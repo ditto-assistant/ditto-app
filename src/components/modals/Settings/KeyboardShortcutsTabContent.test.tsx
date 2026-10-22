@@ -64,8 +64,17 @@ vi.mock("@/lib/platform", () => ({
   }),
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: mocks.success },
+}))
+
+vi.mock("@/i18n", () => ({
+  msg: (value: string) => value,
+  useT: () => (value: string, values?: Record<string, string>) =>
+    Object.entries(values ?? {}).reduce(
+      (text, [key, replacement]) => text.replace(`{{${key}}}`, replacement),
+      value
+    ),
 }))
 
 describe("KeyboardShortcutsTabContent", () => {
@@ -137,5 +146,18 @@ describe("KeyboardShortcutsTabContent", () => {
         name: /Change Open settings shortcut, currently Option plus ,/i,
       })
     ).toBeInTheDocument()
+  })
+
+  it("keeps shortcut binding controls in the same compact row as their names", () => {
+    render(() => <KeyboardShortcutsTabContent />)
+    const binding = screen.getByRole("button", {
+      name: /Change Quick search shortcut/i,
+    })
+    const row = binding.closest(".v2-settings-shortcut-item")
+
+    expect(binding.parentElement?.className).toContain("row-start-1")
+    expect(row?.querySelector("p")?.className).toContain("col-span-2")
+    expect(row).toHaveTextContent("Find conversations, settings, and actions.")
+    expect(binding).toHaveClass("min-h-11")
   })
 })

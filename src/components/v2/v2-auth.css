@@ -1,22 +1,7 @@
+@import "./v2-semantic.css";
+
 .v2-auth-shell {
-  color-scheme: dark;
-  --background: oklch(13.5% 0.006 265);
-  --foreground: oklch(94% 0.006 265);
-  --card: oklch(17.5% 0.006 265);
-  --card-foreground: oklch(94% 0.006 265);
-  --popover: oklch(17.5% 0.006 265);
-  --popover-foreground: oklch(94% 0.006 265);
-  --primary: oklch(94% 0.006 265);
-  --primary-foreground: oklch(17.5% 0.006 265);
-  --secondary: oklch(24% 0.006 265);
-  --secondary-foreground: oklch(94% 0.006 265);
-  --muted: oklch(24% 0.006 265);
-  --muted-foreground: oklch(69% 0.006 265);
-  --accent: oklch(24% 0.006 265);
-  --accent-foreground: oklch(94% 0.006 265);
-  --border: oklch(32% 0.006 265);
-  --input: oklch(24% 0.006 265);
-  --ring: oklch(94% 0.006 265);
+  /* Authentication inherits the same selected palette as the application. */
   background: var(--background) !important;
   color: var(--foreground);
   padding-top: calc(
@@ -25,8 +10,7 @@
   padding-bottom: calc(
     env(safe-area-inset-bottom, 0px) + clamp(0.75rem, 2dvh, 1.5rem)
   );
-  font-family:
-    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  font-family: var(--font-brand);
   line-height: normal;
   letter-spacing: normal;
   -webkit-font-smoothing: antialiased;
@@ -38,9 +22,9 @@
 
 .v2-auth-shell .v2-auth-card {
   border-color: var(--border) !important;
-  border-radius: 24px !important;
+  border-radius: 16px !important;
   background: var(--card) !important;
-  box-shadow: 0 24px 64px rgb(0 0 0 / 0.32) !important;
+  box-shadow: none !important;
 }
 
 .v2-auth-shell .v2-auth-header {
@@ -76,16 +60,17 @@
 .v2-auth-shell input {
   min-height: 46px;
   border-color: var(--border) !important;
-  border-radius: 14px !important;
+  border-radius: 10px !important;
   background: var(--secondary) !important;
-  color: var(--secondary-foreground) !important;
+  color: var(--foreground) !important;
+  font-size: 1rem;
   box-shadow: none !important;
 }
 
 .v2-auth-shell button {
   min-height: 44px;
   border-color: var(--border) !important;
-  border-radius: 14px !important;
+  border-radius: 10px !important;
   box-shadow: none !important;
 }
 
@@ -97,8 +82,8 @@
 }
 
 .v2-auth-shell [data-slot="button"][data-variant="default"] {
-  background: var(--foreground) !important;
-  color: var(--card) !important;
+  background: var(--primary) !important;
+  color: var(--primary-foreground) !important;
 }
 
 @media (min-width: 640px) {

@@ -1,3 +1,5 @@
+import { downloadSkill, guideSkill } from "@/lib/skillMarkdown"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { stepDescription } from "@/components/recipes/stepDescription"
 import { ChevronRight } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
@@ -106,6 +108,7 @@ export const RecipeDetail: Component<{
   onDeleted: () => void
 }> = (props) => {
   const t = useT()
+  const { showConfirmationDialog } = useConfirmationDialog()
   const [editing, setEditing] = createSignal(false)
   const [showInputs, setShowInputs] = createSignal(false)
   // The full recipe the form edits — snapshotted at Edit-click time so the form
@@ -122,6 +125,9 @@ export const RecipeDetail: Component<{
   // A guide is a workflow that runs as a conversation. That is what decides
   // how this page reads, not whether its instructions are in hand: the list
   // row this opens from says it is a guide but has no steps yet.
+  const [exportError, setExportError] = createSignal("")
+  const exportableGuide = () =>
+    detail.isSuccess ? guideSkill(detail.data) : null
   const isGuide = () => recipe()?.runsInChat === true
   // A guide's one step holds what Ditto follows in the conversation.
   const guideInstructions = () =>
@@ -193,6 +199,11 @@ export const RecipeDetail: Component<{
           <T>Back to workflows</T>
         </BackAction>
 
+        <Show when={exportError()}>
+          <p role="alert" class="text-sm text-destructive">
+            {exportError()}
+          </p>
+        </Show>
         {/* On a phone the actions sit under the title, so a long name wraps
           (up to two lines) instead of being cut off beside Run now. */}
         <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -260,18 +271,44 @@ export const RecipeDetail: Component<{
             >
               <T>Edit</T>
             </SecondaryAction>
+            <Show when={isGuide()}>
+              <SecondaryAction
+                disabled={!exportableGuide()}
+                onClick={() => {
+                  const skill = exportableGuide()
+                  if (!skill) return
+                  try {
+                    downloadSkill(skill)
+                    setExportError("")
+                  } catch (error) {
+                    setExportError(
+                      error instanceof Error
+                        ? error.message
+                        : "Couldn’t download the guide."
+                    )
+                  }
+                }}
+              >
+                <T>Download SKILL.md</T>
+              </SecondaryAction>
+            </Show>
             <DeleteAction
               title={t(msg("Delete"))}
               aria-label={t(msg("Delete workflow"))}
               onClick={() => {
-                if (
-                  confirm(
-                    t(msg('Delete workflow "{{name}}"?'), {
-                      name: props.recipe.name,
-                    })
-                  )
-                )
-                  del.mutate(props.recipe.id, { onSuccess: props.onDeleted })
+                const id = props.recipe.id
+                showConfirmationDialog({
+                  title: t(msg("Delete workflow")),
+                  content: t(msg('Delete workflow "{{name}}"?'), {
+                    name: props.recipe.name,
+                  }),
+                  confirmLabel: t(msg("Delete")),
+                  variant: "destructive",
+                  onConfirm: async () => {
+                    await del.mutateAsync(id)
+                    props.onDeleted()
+                  },
+                })
               }}
             />
           </ActionRow>

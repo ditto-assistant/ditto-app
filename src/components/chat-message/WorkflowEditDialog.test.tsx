@@ -46,7 +46,7 @@ vi.mock(
   async () => (await import("@/test/featureFlags")).featuresMock
 )
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
-vi.mock("sonner-solid", () => ({ toast: { success: vi.fn() } }))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn() } }))
 vi.mock("@/hooks/useRecipes", () => ({
   useRecipe: () => ({
     get isSuccess() {

@@ -54,6 +54,7 @@ const providerLabel = (provider: string): string =>
   ({
     googlemessages: "Google Messages",
     whatsapp: "WhatsApp",
+    groupme: "GroupMe",
     telegram: "Telegram",
     slack: "Slack",
     discord: "Discord",

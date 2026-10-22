@@ -29,7 +29,7 @@ import {
   Switch,
 } from "solid-js"
 import { createStore } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { triggerPersonalityAssessment } from "@/api/personalitySync"
 import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
 import Modal from "@/components/modals/Modal"

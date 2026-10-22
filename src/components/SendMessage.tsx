@@ -1,3 +1,11 @@
+import { compactionEntryKey } from "@/api/threadCompaction"
+import {
+  CompactionDrawerEntry,
+  CompactionSummaryDialog,
+} from "@/components/chat/ThreadCompactionGhost"
+import { useThreadCompactions } from "@/hooks/useThreadCompaction"
+import { AgentSkillsSchema, agentSkillsUrl } from "@/api/agentSkills"
+import { useDittoQuery } from "@/lib/useDittoQuery"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { App } from "@capacitor/app"
@@ -50,7 +58,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   FLAG_CHAT_PLACEMENT,
@@ -180,6 +188,9 @@ import {
   resolveThreadTitlePending,
 } from "@/hooks/useThreadTitlePending"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { manualModelAccess } from "@/api/billingResources"
+import { useSavedKeys } from "@/hooks/useKeyStorage"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
@@ -228,6 +239,7 @@ import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
 import {
   mentionAllowedByPolicy,
   mentionToolPolicy,
+  mergeAppMentionOptions,
 } from "@/lib/mentionToolPolicy"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import {
@@ -308,11 +320,13 @@ import {
 } from "@/components/RepoMentionPopover"
 import { useAgentTools } from "@/hooks/useAgentTools"
 import { useThreadToolPolicy } from "@/hooks/useThreadToolPolicy"
+import { useArtifactOwnerAgents } from "@/hooks/useChatAgents"
 import { useComposioApps } from "@/hooks/useComposioApps"
 import { useRecipesList } from "@/hooks/useRecipes"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
 import { useMCPServersList } from "@/hooks/useMCPServers"
+import { useNativeApps } from "@/hooks/useNativeApps"
 import type { MCPServer } from "@/api/mcpServers"
 import {
   activeComposerContextMentions,
@@ -752,6 +766,9 @@ export default function SendMessage(props: SendMessageProps) {
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
   const [isV2ContextMenuOpen, setIsV2ContextMenuOpen] = createSignal(false)
+  const [openCompactionKey, setOpenCompactionKey] = createSignal<string | null>(
+    null
+  )
   const [isV2RecallMenuOpen, setIsV2RecallMenuOpen] = createSignal(false)
   const [isV2ContextFocused, setIsV2ContextFocused] = createSignal(false)
   const [memoryRecallEnabled, setMemoryRecallEnabled] = createSignal(
@@ -892,6 +909,7 @@ export default function SendMessage(props: SendMessageProps) {
       entry,
     })
     updateModelDrawerLayout(() => {
+      setOpenCompactionKey(null)
       setModelSwitchReturnFocusTo(returnFocusTo)
       setIsModelSwitchOpen(true)
     })
@@ -934,6 +952,7 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     updateModelDrawerLayout(() => {
+      setOpenCompactionKey(null)
       const opening = !isV2ContextMenuOpen()
       if (opening) setIsV2RecallMenuOpen(false)
       setIsV2ContextMenuOpen(opening)
@@ -1095,8 +1114,31 @@ export default function SendMessage(props: SendMessageProps) {
   const currentComposerMessage = () =>
     textAreaRef?.isConnected ? textAreaRef.value : composerText()
   const liveMode = useLiveMode()
-  const preferences = useModelPreferences()
-  const fusion = useFusionModels()
+  const modelBilling = useResourceBilling(() => activeGraph().companyID)
+  const savedKeys = useSavedKeys()
+  // Plans without manual models still run a model their own key serves.
+  const modelAccess = () =>
+    manualModelAccess(modelBilling.snapshot(), savedKeys())
+  const preferences = useModelPreferences(
+    () => (activeGraph().companyID ? activeGraph().kgID : undefined),
+    () => modelAccess() === "auto"
+  )
+  const storedFusion = useFusionModels(
+    () => (activeGraph().companyID ? activeGraph().kgID : undefined),
+    // Fail closed until billing resolves: no snapshot means no mutation access.
+    () => modelBilling.snapshot() !== undefined && modelAccess() === "all"
+  )
+  const fusion = {
+    ...storedFusion,
+    get isPending() {
+      return storedFusion.isPending
+    },
+    // Display the retained selection during a billing refresh. Mutation access
+    // remains fail closed in useFusionModels above; execution is server-gated.
+    enabled: () =>
+      (modelBilling.snapshot() === undefined || modelAccess() === "all") &&
+      storedFusion.enabled(),
+  }
   const { enterKeyBehavior } = useEnterKeyBehavior()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
   const currentModelName = () => {
@@ -1128,7 +1170,10 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     lastMissingModelFallback = modelName
-    preferences.updatePreferences({ mainModel: DEFAULT_PREFERENCES.mainModel })
+    preferences.updatePreferences({
+      mainModel: DEFAULT_PREFERENCES.mainModel,
+      reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+    })
   })
   const currentModelButtonState = createMemo<ModelButtonState>(() => {
     if (preferences.isLoading) return "loading"
@@ -1481,29 +1526,38 @@ export default function SendMessage(props: SendMessageProps) {
     isModelSwitchOpen() && !isDesktopViewport()
   const [isMobileModelPickerMounted, setIsMobileModelPickerMounted] =
     createSignal(false)
-  const [modelPickerViewportHeight, setModelPickerViewportHeight] =
+  const [composerDrawerViewportHeight, setComposerDrawerViewportHeight] =
     createSignal<number | undefined>()
   let mobileModelPickerRef: HTMLDivElement | undefined
   createEffect(() => {
+    if (
+      !isMobileModelPickerOpen() &&
+      (isDesktopViewport() || openCompactionKey() === null)
+    )
+      return
+    // Every expanded bottom drawer uses the visible viewport. Read afresh on
+    // open so a keyboard transition or previous picker cannot leave stale room.
+    const updateViewport = () =>
+      updateModelDrawerLayout(() =>
+        setComposerDrawerViewportHeight(
+          window.visualViewport?.height ?? window.innerHeight
+        )
+      )
+    updateViewport()
+    window.visualViewport?.addEventListener("resize", updateViewport)
+    window.addEventListener("resize", updateViewport)
+    onCleanup(() => {
+      window.visualViewport?.removeEventListener("resize", updateViewport)
+      window.removeEventListener("resize", updateViewport)
+    })
+  })
+  createEffect(() => {
     if (isMobileModelPickerOpen()) {
       setIsMobileModelPickerMounted(true)
-      const updateViewport = () =>
-        updateModelDrawerLayout(() =>
-          setModelPickerViewportHeight(
-            window.visualViewport?.height ?? window.innerHeight
-          )
-        )
-      updateViewport()
       const frame = requestAnimationFrame(() =>
         mobileModelPickerRef?.focus({ preventScroll: true })
       )
-      window.visualViewport?.addEventListener("resize", updateViewport)
-      window.addEventListener("resize", updateViewport)
-      onCleanup(() => {
-        cancelAnimationFrame(frame)
-        window.visualViewport?.removeEventListener("resize", updateViewport)
-        window.removeEventListener("resize", updateViewport)
-      })
+      onCleanup(() => cancelAnimationFrame(frame))
       return
     }
     // Keep the outgoing content mounted until the shared card has retracted.
@@ -1679,6 +1733,18 @@ export default function SendMessage(props: SendMessageProps) {
   const currentPlanTier = createMemo(() =>
     user.isPending ? 0 : effectivePlanTier(user.data)
   )
+  const hasRecurringSubscription = createMemo(
+    () =>
+      !user.isPending &&
+      currentPlanTier() > 0 &&
+      ![
+        "free",
+        "none",
+        "canceled",
+        "incomplete",
+        "incomplete_expired",
+      ].includes(user.data?.subscriptionStatus ?? "none")
+  )
   // Hide plan changes once the user is already on the highest tier.
   const showUpgradeCta = createMemo(() => currentPlanTier() < maxPlanTier())
 
@@ -1751,6 +1817,30 @@ export default function SendMessage(props: SendMessageProps) {
   // user starts a mention, so the always-mounted composer never pays for app,
   // MCP, or GitHub discovery during ordinary typing.
   const [mentionActive, setMentionActive] = createSignal(false)
+  const [skillPickerActive, setSkillPickerActive] = createSignal(false)
+  const contextPickerActive = () => mentionActive() && !skillPickerActive()
+  const skillTarget = () =>
+    pendingAgentThread()?.agentId ?? activeThreadId() ?? MAIN_SESSION_ID
+  const skillCatalog = useDittoQuery({
+    queryKey: () => [
+      pendingAgentThread() ? "agentSkills" : "threadSkills",
+      skillTarget(),
+      activeKgID(),
+    ],
+    url: () =>
+      pendingAgentThread()
+        ? agentSkillsUrl(skillTarget(), activeKgID() ?? "")
+        : `/api/v5/chat-threads/${encodeURIComponent(skillTarget())}/skills?kg=${encodeURIComponent(activeKgID() ?? "")}`,
+    schema: AgentSkillsSchema,
+    enabled: () =>
+      mentionActive() &&
+      skillPickerActive() &&
+      activeGraph().ready &&
+      !codeChromeActive() &&
+      !temporaryComposerActive(),
+    staleTime: 0,
+    retry: false,
+  })
   const [mentionQuery, setMentionQuery] = createSignal("")
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
@@ -1759,12 +1849,23 @@ export default function SendMessage(props: SendMessageProps) {
     ComposerContextMention[]
   >([])
   const [composerScrollTop, setComposerScrollTop] = createSignal(0)
+  createEffect(
+    on(
+      () =>
+        `${authUser()?.uid ?? ""}\0${accountScopedStateVersion()}\0${activeKgID()}\0${skillTarget()}`,
+      () => {
+        setMentionActive(false)
+        setSkillPickerActive(false)
+      },
+      { defer: true }
+    )
+  )
   // The mention catalog is ONE narrow request, not the agent's whole corpus
   // paged to exhaustion. Bookmarks/memories are excluded server-side.
   const mentionFiles = useAgentMentionArtifacts(
     () => activeThreadId() ?? MAIN_SESSION_ID,
     {
-      enabled: () => mentionActive() && !pendingAgentThread(),
+      enabled: () => contextPickerActive() && !pendingAgentThread(),
       // The typed term goes to the server, so a file older than the newest
       // page is still findable. The client-side fuzzy rank still runs over
       // whatever comes back, which is what keeps typing responsive.
@@ -1773,13 +1874,14 @@ export default function SendMessage(props: SendMessageProps) {
   )
   // No paging effect: the mention catalog is a single bounded request now,
   // so there is nothing to drain.
-  const savedWorkflows = useRecipesList({ enabled: mentionActive })
-  const githubRepos = useGitHubRepos({ enabled: mentionActive })
-  const githubStatus = useGitHubStatus({ enabled: mentionActive })
-  const googleStatus = useGoogleStatus({ enabled: mentionActive })
-  const mcpServers = useMCPServersList(mentionActive)
+  const savedWorkflows = useRecipesList({ enabled: contextPickerActive })
+  const githubRepos = useGitHubRepos({ enabled: contextPickerActive })
+  const githubStatus = useGitHubStatus({ enabled: contextPickerActive })
+  const googleStatus = useGoogleStatus({ enabled: contextPickerActive })
+  const mcpServers = useMCPServersList(contextPickerActive)
+  const ownedApps = useNativeApps(contextPickerActive)
   const composioApps = useComposioApps(() => ({
-    enabled: mentionActive(),
+    enabled: contextPickerActive(),
     status: "connected",
     limit: 100,
   }))
@@ -1789,14 +1891,32 @@ export default function SendMessage(props: SendMessageProps) {
   // The sidebar's copy of a thread carries no allow-list, so a thread's own
   // policy is read from the thread while a mention is open (the main agent
   // keeps every authorized tool).
+  const pendingSkillAgent = useArtifactOwnerAgents(
+    () => (pendingAgentThread() ? [pendingAgentThread()!.agentId] : []),
+    {
+      enabled: () => mentionActive() && skillPickerActive(),
+      rejectLookupErrors: true,
+    }
+  )
+  const policyThreadId = () => {
+    const pending = pendingAgentThread()
+    if (!pending || !skillPickerActive()) return activeThreadId() ?? null
+    void pendingSkillAgent.dataUpdatedAt
+    const agents = untrackedQueryData(pendingSkillAgent)
+    return Array.isArray(agents)
+      ? agents.find((agent) => agent.id === pending.agentId)?.mainThreadId ||
+          null
+      : null
+  }
   const threadToolPolicy = useThreadToolPolicy(
-    () => activeThreadId() ?? null,
-    () => mentionActive() && !!activeThreadId()
+    policyThreadId,
+    () => mentionActive() && !!policyThreadId()
   )
   const activeAllowedTools = createMemo(() => {
     const id = activeThreadId() ?? MAIN_SESSION_ID
     const fromThread = threadToolPolicy()
     if (fromThread.status === "known") return fromThread.tools ?? undefined
+    if (pendingAgentThread() && skillPickerActive()) return undefined
     return threadSessions().find((session) => session.id === id)?.metadata
       ?.allowed_tools
   })
@@ -1804,8 +1924,13 @@ export default function SendMessage(props: SendMessageProps) {
   // targets yet: failing closed is the only answer that cannot be wrong.
   const threadPolicyPending = () =>
     mentionActive() &&
-    !!activeThreadId() &&
-    threadToolPolicy().status === "pending"
+    (pendingAgentThread() && skillPickerActive()
+      ? !policyThreadId() || threadToolPolicy().status !== "known"
+      : !!activeThreadId() && threadToolPolicy().status === "pending")
+  const skillPolicyError = () =>
+    skillPickerActive() &&
+    ((!!pendingAgentThread() && pendingSkillAgent.isError) ||
+      (!!policyThreadId() && threadToolPolicy().status === "failed"))
   const agentToolCatalog = useAgentTools(
     () => mentionActive() && (activeAllowedTools()?.length ?? 0) > 0
   )
@@ -1932,7 +2057,34 @@ export default function SendMessage(props: SendMessageProps) {
           },
         ]
       : []
-    const apps = [...githubApp, ...googleWorkspaceApp, ...connectedApps]
+    void ownedApps.dataUpdatedAt
+    const nativeOwnedApps: MentionOption[] = (
+      untrackedQueryData(ownedApps)?.apps ?? []
+    )
+      .filter(
+        (app) =>
+          app.enabled &&
+          app.connectionStatus === "connected" &&
+          app.capabilities.some((tool) => tool.enabled)
+      )
+      .map((app) => ({
+        key: `app:${app.id}`,
+        kind: "app",
+        label: app.name,
+        detail: app.description,
+        token: appMentionToken(app.id),
+        iconUrl: app.iconUrl,
+        contextMention: {
+          type: "app",
+          id: app.id,
+          token: appMentionToken(app.id),
+        },
+      }))
+    const apps = mergeAppMentionOptions(
+      nativeOwnedApps,
+      [...githubApp, ...googleWorkspaceApp],
+      connectedApps
+    )
     // React to successful cache revisions without reading Solid Query's data
     // resource under the app-root Suspense owner.
     void mcpServers.dataUpdatedAt
@@ -2046,6 +2198,40 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const mentionFiltered = createMemo(() => {
+    if (skillPickerActive()) {
+      if (
+        skillCatalog.status !== "success" ||
+        threadPolicyPending() ||
+        skillPolicyError()
+      )
+        return []
+      const allowed = activeAllowedTools()
+      if (allowed?.length && !allowed.includes("get_skill")) return []
+      const view = untrackedQueryData(skillCatalog)
+      // Personal Main uses an empty request alias; the server returns its
+      // concrete graph ID. Query keys already bind results to the account,
+      // requested graph and owning target. Compare concrete IDs only.
+      const requestedKg = activeKgID() ?? ""
+      if (!view || (requestedKg && view.scope.kgId !== requestedKg)) return []
+      const q = mentionQuery().toLowerCase()
+      return view.skills
+        .filter(
+          (skill) =>
+            skill.enabled &&
+            (!q ||
+              skill.name.toLowerCase().includes(q) ||
+              skill.description.toLowerCase().includes(q))
+        )
+        .map(
+          (skill): MentionOption => ({
+            key: `skill:${skill.name}`,
+            kind: "artifact",
+            label: `/${skill.name}`,
+            detail: skill.description,
+            token: `/${skill.name} `,
+          })
+        )
+    }
     const q = mentionQuery().trim().toLowerCase()
     const matches = (item: MentionOption) =>
       !q ||
@@ -2126,7 +2312,9 @@ export default function SendMessage(props: SendMessageProps) {
     const before = msg.slice(0, start)
     const replacementLength = mentionOpenedFromMenu()
       ? 0
-      : mentionQuery().length + 1 // +1 for @
+      : skillPickerActive()
+        ? (msg.slice(start).match(/^\/[a-z0-9-]*/)?.[0].length ?? 1)
+        : mentionQuery().length + 1 // +1 for @
     const after = msg.slice(start + replacementLength)
     const insertedToken = item.contextMention
       ? composerMentionDisplayToken(item.displayLabel ?? item.label)
@@ -2163,6 +2351,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const openMobileMentionMenu = () => {
+    setSkillPickerActive(false)
     const caretPosition = textAreaRef?.selectionStart ?? composerText().length
     clearComposerFocusLease()
     setMentionStartPos(caretPosition)
@@ -2295,6 +2484,90 @@ export default function SendMessage(props: SendMessageProps) {
   // The active thread == the active "agent" for queue purposes. The chatQueue
   // cache and the thread topic are both keyed by this id ("main" for default).
   const activeAgentId = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  // Uses the same guarded query/cache as ChatFeed. Mobile compaction belongs
+  // to this attached drawer so it cannot change the timeline's row geometry.
+  const threadCompaction = useThreadCompactions(activeAgentId)
+  const hasDrawerCompaction = () =>
+    !isDesktopViewport() &&
+    !temporaryComposerActive() &&
+    !pendingAgentThread() &&
+    (threadCompaction.latest() !== null ||
+      (threadCompaction.live() !== null &&
+        threadCompaction.live()?.status !== "skipped"))
+  const closeSummaryDrawer = () => {
+    const focusWasInDrawer = composerBodyRef
+      ?.querySelector("#v2-composer-summary-drawer")
+      ?.contains(document.activeElement)
+    updateModelDrawerLayout(() => {
+      setOpenCompactionKey(null)
+      if (focusWasInDrawer) setIsV2ContextFocused(true)
+    })
+    if (focusWasInDrawer)
+      requestAnimationFrame(() => {
+        // A deliberate outside click may already have focused another control.
+        // Restore only when removing this drawer left focus on the document.
+        if (
+          document.activeElement !== document.body &&
+          document.activeElement?.isConnected
+        )
+          return
+        const trigger = composerBodyRef?.querySelector<HTMLButtonElement>(
+          '[data-testid="compaction-drawer-trigger"]:not([disabled])'
+        )
+        if (trigger) trigger.focus({ preventScroll: true })
+        else textAreaRef?.focus({ preventScroll: true })
+      })
+  }
+  const toggleSummaryDrawer = (key: string) =>
+    updateModelDrawerLayout(() => {
+      setIsV2ContextMenuOpen(false)
+      setIsV2RecallMenuOpen(false)
+      setIsModelSwitchOpen(false)
+      setOpenCompactionKey((current) => (current === null ? key : null))
+    })
+  const summaryEntry = (
+    compact: boolean,
+    layout: "context" | "scroll" | "summary-preview"
+  ) => (
+    <Show when={hasDrawerCompaction()}>
+      <CompactionDrawerEntry
+        latest={threadCompaction.latest()}
+        live={threadCompaction.live()}
+        compact={compact}
+        enabled={
+          layout === "context"
+            ? isV2ContextPanelVisible()
+            : v2ComposerLayout() === layout
+        }
+        active={openCompactionKey() !== null}
+        onOpen={toggleSummaryDrawer}
+        onClick={(event) => {
+          if (event.detail === 0) {
+            const latest = threadCompaction.latest()
+            if (latest) toggleSummaryDrawer(compactionEntryKey(latest))
+          } else {
+            event.preventDefault()
+            event.stopPropagation()
+          }
+        }}
+        onPointerDown={(event) => {
+          event.stopPropagation()
+          preserveV2ComposerContextFocus(event)
+        }}
+        onPointerUp={(event) => {
+          event.stopPropagation()
+          if (completeV2ComposerContextTap(event)) {
+            const latest = threadCompaction.latest()
+            if (latest) toggleSummaryDrawer(compactionEntryKey(latest))
+          }
+        }}
+        onPointerCancel={(event) => {
+          event.stopPropagation()
+          cancelV2ComposerContextTap(event)
+        }}
+      />
+    </Show>
+  )
   const composerScopeKey = (): string =>
     JSON.stringify([
       authUser()?.uid ?? "",
@@ -2303,6 +2576,11 @@ export default function SendMessage(props: SendMessageProps) {
       activeAgentId(),
       mainSurface(),
     ])
+  createEffect(on(composerScopeKey, () => setOpenCompactionKey(null)))
+  createEffect(() => {
+    if (openCompactionKey() !== null && !hasDrawerCompaction())
+      setOpenCompactionKey(null)
+  })
   const composerRevisions = createComposerRevisionTracker()
   const observeComposerRevision = (): ComposerRevision =>
     composerRevisions.observe(composerScopeKey(), {
@@ -2462,6 +2740,7 @@ export default function SendMessage(props: SendMessageProps) {
     const control = props.scrollToBottomControl
     return control?.visible &&
       !isV2ContextMenuOpen() &&
+      openCompactionKey() === null &&
       !isV2RecallMenuOpen() &&
       !isModelSwitchOpen()
       ? control
@@ -2471,9 +2750,17 @@ export default function SendMessage(props: SendMessageProps) {
   // for a card. The other layouts size rows of one-line controls, so the card
   // needs its own layout or it inherits a cell it cannot fit in.
   const v2ComposerLayout = createMemo<
-    "idle" | "context" | "model" | "picker" | "scroll" | "blocked"
+    | "idle"
+    | "context"
+    | "model"
+    | "picker"
+    | "scroll"
+    | "summary-preview"
+    | "summary"
+    | "blocked"
   >(() => {
     if (showUsageLimitCard()) return "blocked"
+    if (hasDrawerCompaction() && openCompactionKey() !== null) return "summary"
     if (visibleScrollToBottomControl()) return "scroll"
     if (isMobileModelPickerOpen()) return "picker"
     if (isV2ContextMenuOpen()) return "model"
@@ -2487,7 +2774,9 @@ export default function SendMessage(props: SendMessageProps) {
       isV2RecallMenuOpen() ||
       isModelSwitchOpen()
       ? "context"
-      : "idle"
+      : hasDrawerCompaction()
+        ? "summary-preview"
+        : "idle"
   })
   const isV2ContextPanelVisible = () =>
     v2ComposerLayout() === "context" ||
@@ -4832,7 +5121,12 @@ export default function SendMessage(props: SendMessageProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let composerBodyRef: HTMLDivElement | undefined
   createEffect(() => {
-    if (!isV2ContextMenuOpen() && !isMobileModelPickerOpen()) return
+    if (
+      !isV2ContextMenuOpen() &&
+      !isMobileModelPickerOpen() &&
+      openCompactionKey() === null
+    )
+      return
 
     const closeFromOutside = (event: PointerEvent): void => {
       if (
@@ -4843,13 +5137,15 @@ export default function SendMessage(props: SendMessageProps) {
       if (isMobileModelPickerOpen()) {
         if (hasActiveModalRoot()) return
         closeModelSwitch()
-      } else updateModelDrawerLayout(() => setIsV2ContextMenuOpen(false))
+      } else if (openCompactionKey() !== null) closeSummaryDrawer()
+      else updateModelDrawerLayout(() => setIsV2ContextMenuOpen(false))
     }
     const closeFromKeyboard = (event: KeyboardEvent): void => {
       if (event.key !== "Escape" || event.defaultPrevented) return
       if (isMobileModelPickerOpen() && hasActiveModalRoot()) return
       event.preventDefault()
       if (isMobileModelPickerOpen()) closeModelSwitch()
+      else if (openCompactionKey() !== null) closeSummaryDrawer()
       else closeV2ModelDrawer()
     }
 
@@ -5286,47 +5582,52 @@ export default function SendMessage(props: SendMessageProps) {
         const scope = placementScope
         const sentAt = Date.now()
         placementSentAt = sentAt
-        placementNotice = toast.info(
-          placedChatName
-            ? t(msg("Added to {{chat}}"), { chat: placedChatName })
-            : t(msg("Added to an existing chat")),
-          {
-            duration: 10_000,
-            action: {
-              label: t(msg("Move to new chat")),
-              onClick: () => {
-                // Personal Main is "" in one place and undefined in another;
-                // they are the same memory.
-                if (
-                  authUser()?.uid !== userID ||
-                  (activeKgID() ?? "") !== (target.kgID ?? "")
-                )
-                  return
-                // The move happens in the chat the message went to. If the
-                // reader has gone elsewhere, take them back to it first.
-                if ((activeThreadId() ?? null) !== (placedThreadId ?? null)) {
-                  if (placedThreadId)
-                    composerSurfaces.openThread(placedThreadId)
-                  else composerSurfaces.openMainAgent()
-                }
-                queueConversationMove(
-                  scope,
-                  placedThreadId ?? null,
-                  null,
-                  sentAt
-                )
-                // The feed carries the request out at once when the reply
-                // has already finished. If it is still held a moment later,
-                // the reply is still being written: say the press was heard.
-                queueMicrotask(() => {
-                  if (queuedConversationMove()?.scope === scope) {
-                    toast.info(t(msg("It will move when the reply finishes")))
-                  }
-                })
-              },
-            },
+        const message = placedChatName
+          ? t(msg("Added to {{chat}}"), { chat: placedChatName })
+          : t(msg("Added to an existing chat"))
+        const moveToNewChat = (): void => {
+          // Personal Main is "" in one place and undefined in another;
+          // they are the same memory.
+          if (
+            authUser()?.uid !== userID ||
+            (activeKgID() ?? "") !== (target.kgID ?? "")
+          )
+            return
+          // The move happens in the chat the message went to. If the
+          // reader has gone elsewhere, take them back to it first.
+          if ((activeThreadId() ?? null) !== (placedThreadId ?? null)) {
+            if (placedThreadId) composerSurfaces.openThread(placedThreadId)
+            else composerSurfaces.openMainAgent()
           }
-        )
+          queueConversationMove(scope, placedThreadId ?? null, null, sentAt)
+          // The feed carries the request out at once when the reply
+          // has already finished. If it is still held a moment later,
+          // the reply is still being written: say the press was heard.
+          queueMicrotask(() => {
+            if (queuedConversationMove()?.scope === scope) {
+              toast.info(t(msg("It will move when the reply finishes")))
+            }
+          })
+        }
+        // The placement receipt shares notification scope, expiry, and actions.
+        const dismissPlacementNotice = (): void => {
+          if (placementNotice !== undefined) toast.dismiss(placementNotice)
+        }
+        placementNotice = toast.info(message, {
+          duration: 10_000,
+          retention: "transient",
+          action: {
+            label: t(msg("Move to new chat")),
+            onClick: () => {
+              moveToNewChat()
+              dismissPlacementNotice()
+            },
+          },
+          cancel: {
+            label: t(msg("Keep it here")),
+            onClick: dismissPlacementNotice,
+          },
+        })
       }
       if (homePlacement) {
         // Placed: the target is an existing thread, so nothing is created.
@@ -6474,7 +6775,13 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleKeyDown = (e: KeyboardEvent) => {
-    // Intercept keys when @ mention popover is active
+    // Escape also dismisses an empty or loading skill picker.
+    if (mentionActive() && e.key === "Escape") {
+      e.preventDefault()
+      closeMobileMentionMenu()
+      return
+    }
+    // Intercept keys when the composer picker is active
     if (mentionActive() && mentionFiltered().length > 0) {
       if (e.key === "ArrowDown") {
         e.preventDefault()
@@ -6617,6 +6924,19 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
+    // A skill command starts the message. Arguments remain plain user text.
+    const cursor = e.currentTarget.selectionStart ?? val.length
+    const command = val.slice(0, cursor).match(/^\s*\/([a-z0-9-]*)$/)
+    if (command && !codeChromeActive()) {
+      setSkillPickerActive(true)
+      setMentionActive(true)
+      setMentionQuery(command[1])
+      setMentionStartPos(val.indexOf("/"))
+      setMentionIndex(0)
+      setMentionOpenedFromMenu(false)
+      return
+    }
+    setSkillPickerActive(false)
     // Detect @ mention
     const cursorPos = e.currentTarget.selectionStart ?? val.length
     const textBeforeCursor = val.slice(0, cursorPos)
@@ -7565,6 +7885,7 @@ export default function SendMessage(props: SendMessageProps) {
         open={usageLimitDialogOpen()}
         modelName={currentModelLabel()}
         showPlanOption={showUpgradeCta()}
+        hasSubscription={hasRecurringSubscription()}
         onOpenChange={setUsageLimitDialogOpen}
         onBuyCredits={handleBuyTokens}
         onAddApiKey={handleAddApiKey}
@@ -7598,8 +7919,8 @@ export default function SendMessage(props: SendMessageProps) {
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={v2ComposerLayout()}
           style={{
-            "--v2-picker-viewport-height": modelPickerViewportHeight()
-              ? `${modelPickerViewportHeight()}px`
+            "--v2-picker-viewport-height": composerDrawerViewportHeight()
+              ? `${composerDrawerViewportHeight()}px`
               : undefined,
           }}
         >
@@ -7772,7 +8093,12 @@ export default function SendMessage(props: SendMessageProps) {
                       onClick={handleChangeSubscription}
                     >
                       <Sparkles class="mr-2 h-4 w-4" />
-                      <T>Change subscription</T>
+                      <Show
+                        when={hasRecurringSubscription()}
+                        fallback={<T>Subscribe to keep using Ditto</T>}
+                      >
+                        <T>Change subscription</T>
+                      </Show>
                     </Button>
                   </Show>
                 </CardFooter>
@@ -8315,15 +8641,29 @@ export default function SendMessage(props: SendMessageProps) {
                 <Suspense fallback={null}>
                   <RepoMentionPopover
                     items={mentionFiltered()}
-                    isLoading={
-                      githubRepos.isPending ||
-                      mcpServers.isPending ||
-                      composioApps.isPending ||
-                      mentionFiles.isFetching
+                    skillMode={skillPickerActive()}
+                    filesError={
+                      skillPickerActive()
+                        ? skillCatalog.isError || skillPolicyError()
+                        : mentionFiles.isError
                     }
-                    filesError={mentionFiles.isError}
+                    isLoading={
+                      skillPickerActive()
+                        ? !skillPolicyError() &&
+                          (skillCatalog.isPending || threadPolicyPending())
+                        : githubRepos.isPending ||
+                          mcpServers.isPending ||
+                          composioApps.isPending ||
+                          mentionFiles.isFetching
+                    }
                     onRetryFiles={() => {
-                      void mentionFiles.refetch()
+                      if (skillPickerActive()) {
+                        void skillCatalog.refetch()
+                        if (pendingAgentThread()) {
+                          void pendingSkillAgent.refetch()
+                        }
+                        if (policyThreadId()) void threadToolPolicy.refetch()
+                      } else void mentionFiles.refetch()
                     }}
                     visible={mentionActive()}
                     selectedIndex={mentionIndex()}
@@ -8648,6 +8988,42 @@ export default function SendMessage(props: SendMessageProps) {
                           />
                         </button>
                       </Show>
+                      {summaryEntry(true, "context")}
+                    </div>
+
+                    <div
+                      class="v2-composer-deck-panel v2-composer-summary-preview"
+                      data-active={
+                        v2ComposerLayout() === "summary-preview"
+                          ? "true"
+                          : "false"
+                      }
+                      aria-hidden={v2ComposerLayout() !== "summary-preview"}
+                      inert={v2ComposerLayout() !== "summary-preview"}
+                    >
+                      {summaryEntry(false, "summary-preview")}
+                    </div>
+                    <div
+                      id="v2-composer-summary-drawer"
+                      class="v2-composer-deck-panel v2-composer-summary-panel"
+                      data-active={
+                        v2ComposerLayout() === "summary" ? "true" : "false"
+                      }
+                      aria-hidden={v2ComposerLayout() !== "summary"}
+                      inert={v2ComposerLayout() !== "summary"}
+                    >
+                      <Show when={v2ComposerLayout() === "summary"}>
+                        <CompactionSummaryDialog
+                          open
+                          presentation="drawer"
+                          entries={threadCompaction.entries()}
+                          activeKey={openCompactionKey()}
+                          onActiveKeyChange={setOpenCompactionKey}
+                          onOpenChange={(open) => {
+                            if (!open) closeSummaryDrawer()
+                          }}
+                        />
+                      </Show>
                     </div>
 
                     <div
@@ -8816,6 +9192,7 @@ export default function SendMessage(props: SendMessageProps) {
                           {visibleScrollToBottomControl()?.description}
                         </span>
                       </button>
+                      {summaryEntry(true, "scroll")}
                     </div>
                   </div>
                 </>

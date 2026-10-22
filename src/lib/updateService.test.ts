@@ -366,13 +366,22 @@ describe("updateService", () => {
       // Simulate stored version being older
       mockLocalStorage._store["app-version"] = "1.1.0"
 
-      const { initUpdateService, getUpdateState } = await freshImport()
-
+      const { initUpdateService, getUpdateState, UPDATE_COMPLETED } =
+        await freshImport()
       initUpdateService()
 
       const state = getUpdateState()
       expect(state.justUpdated).toBe(true)
       expect(state.lastCheckedVersion).toBe("1.1.0")
+      expect(window.dispatchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: UPDATE_COMPLETED,
+          detail: expect.objectContaining({
+            currentVersion: "1.2.3",
+            justUpdated: true,
+          }),
+        })
+      )
     })
 
     it("should not flag justUpdated when version is the same", async () => {

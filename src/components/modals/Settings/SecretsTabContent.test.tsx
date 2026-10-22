@@ -37,7 +37,7 @@ vi.mock("@/components/v2/V2AppIcons", () => {
     ShieldCheck: Icon,
   }
 })
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 vi.mock("@/lib/analytics", () => ({ track: mocks.track }))

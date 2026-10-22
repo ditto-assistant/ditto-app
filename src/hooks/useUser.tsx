@@ -3,7 +3,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { normalizeUserHandle, User, UserSchema } from "@/api/getUser"
 import {
   checkHandleAvailability,
@@ -88,7 +88,7 @@ export function useUserPreferences() {
   const queryClient = useQueryClient()
 
   return useMutation<User, Error, UserPreferencesUpdate>(() => ({
-    mutationFn: updateUserPreferences,
+    mutationFn: (preferences) => updateUserPreferences(preferences),
     onSuccess: (updatedUser) => {
       toast.success(t(msg("Preferences updated successfully")))
       // Directly update user data in cache instead of invalidating

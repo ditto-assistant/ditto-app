@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { User } from "firebase/auth"
 import { trustedLinkAPIBaseURL } from "@/lib/apiBase"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
@@ -217,12 +218,14 @@ export function revokeOAuthGrant(grantId: string): Promise<Result<unknown>> {
 export function createOAuthAuthorize(
   req: OAuthAuthorizeRequest,
   /** Override API base URL (e.g. https://staging-api.heyditto.ai for staging consent) */
-  apiBaseOverride?: string
+  apiBaseOverride?: string,
+  actingUser?: User
 ): Promise<Result<OAuthAuthorizeResponse>> {
   const url = consentAPIURL("/api/v2/oauth/authorize", apiBaseOverride)
   return fetchDittoAPI(url, OAuthAuthorizeResponseSchema, {
     method: "POST",
     body: req,
+    user: actingUser,
   })
 }
 

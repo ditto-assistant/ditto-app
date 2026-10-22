@@ -1,6 +1,6 @@
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
+import { For, Show } from "solid-js"
 import { FileText, Lock, Search, Server, X } from "lucide-solid"
-import { Portal } from "solid-js/web"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import type { PromptContextMention } from "@/api/LLM"
 import AppIcon from "@/components/apps/AppIcon"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -31,6 +31,7 @@ export interface MentionOption {
 interface RepoMentionPopoverProps {
   items: MentionOption[]
   isLoading: boolean
+  skillMode?: boolean
   filesError?: boolean
   onRetryFiles?: () => void
   visible: boolean
@@ -56,44 +57,16 @@ const groupLabel = (kind: MentionOptionKind) => {
  */
 export function RepoMentionPopover(props: RepoMentionPopoverProps) {
   const t = useT()
-  const [sheetViewport, setSheetViewport] = createSignal({
-    bottom: 0,
-    height: 0,
-    keyboardOpen: false,
-  })
-
-  createEffect(() => {
-    if (!props.visible || props.mode !== "sheet") return
-    const viewport = window.visualViewport
-    const update = () => {
-      const height = viewport?.height ?? window.innerHeight
-      const bottom = Math.max(
-        0,
-        window.innerHeight - (viewport?.offsetTop ?? 0) - height
-      )
-      setSheetViewport({
-        bottom,
-        height,
-        keyboardOpen:
-          bottom > 100 ||
-          (height < 500 && height < window.screen.height * 0.65),
-      })
-    }
-    update()
-    viewport?.addEventListener("resize", update)
-    viewport?.addEventListener("scroll", update)
-    window.addEventListener("resize", update)
-    onCleanup(() => {
-      viewport?.removeEventListener("resize", update)
-      viewport?.removeEventListener("scroll", update)
-      window.removeEventListener("resize", update)
-    })
-  })
   const options = (touch = false) => (
     <>
       <Show when={props.filesError}>
         <div class="px-3 py-2 text-sm text-destructive" role="status">
-          <T>Some files could not be loaded.</T>{" "}
+          <Show
+            when={props.skillMode}
+            fallback={<T>Some files could not be loaded.</T>}
+          >
+            <T>Skills could not be loaded.</T>
+          </Show>{" "}
           <button
             type="button"
             class="min-h-11 underline focus-visible:ring-2 focus-visible:ring-ring"
@@ -109,7 +82,12 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
           <Show
             when={!props.isLoading}
             fallback={
-              <div class="space-y-1 p-1.5" aria-label="Loading sources">
+              <div
+                class="space-y-1 p-1.5"
+                aria-label={
+                  props.skillMode ? "Loading skills" : "Loading sources"
+                }
+              >
                 <For each={[0, 1, 2]}>
                   {() => (
                     <Skeleton
@@ -125,7 +103,12 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
             }
           >
             <div class="px-3 py-5 text-center text-sm text-muted-foreground">
-              <T>No matching files or connected sources</T>
+              <Show
+                when={props.skillMode}
+                fallback={<T>No matching files or connected sources</T>}
+              >
+                <T>No matching enabled skills for this Ditto</T>
+              </Show>
             </div>
           </Show>
         }
@@ -139,7 +122,9 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                 }
               >
                 <div class="px-2 pb-1 pt-2 text-[11px] font-medium text-muted-foreground">
-                  {groupLabel(item.kind)}
+                  <Show when={props.skillMode} fallback={groupLabel(item.kind)}>
+                    <T>Use a skill</T>
+                  </Show>
                 </div>
               </Show>
               <button
@@ -242,7 +227,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
           <div
             id="composer-mention-listbox"
             role="listbox"
-            aria-label="Connected sources"
+            aria-label={props.skillMode ? "Agent skills" : "Connected sources"}
             data-repo-mention-popover
             class="absolute bottom-full left-0 right-0 z-50 mb-1 max-h-[300px] overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-lg"
           >
@@ -250,51 +235,53 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
           </div>
         }
       >
-        <Portal mount={document.getElementById("modal-root") ?? document.body}>
-          <div
-            class="fixed inset-0 z-50 bg-background/50"
-            aria-hidden="true"
-            onClick={() => props.onClose?.()}
-          />
-          <section
-            data-modal-root="true"
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) props.onClose?.()
+          }}
+        >
+          <DialogContent
+            hideCloseButton
             data-repo-mention-popover
-            role="dialog"
-            aria-modal="true"
+            class="flex flex-col overflow-hidden p-0 sm:max-w-lg"
             aria-labelledby="mobile-mention-title"
-            class="fixed inset-x-0 z-50 flex flex-col rounded-t-2xl border-t border-border bg-popover shadow-xl"
-            style={{
-              bottom: `${sheetViewport().bottom}px`,
-              "max-height": sheetViewport().keyboardOpen
-                ? `${Math.max(0, sheetViewport().height - 12)}px`
-                : "min(72dvh, 34rem)",
-              "padding-bottom": sheetViewport().keyboardOpen
-                ? "0px"
-                : "env(safe-area-inset-bottom)",
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") props.onClose?.()
-            }}
           >
-            <div class="flex justify-center py-2" aria-hidden="true">
-              <span class="h-1 w-9 rounded-full bg-border-strong" />
-            </div>
             <header class="flex items-center gap-3 px-4 pb-3">
               <div class="min-w-0 flex-1">
-                <h2
+                <DialogTitle
                   id="mobile-mention-title"
                   class="font-semibold text-foreground"
                 >
-                  <T>Attach a file or connected source</T>
-                </h2>
+                  <Show
+                    when={props.skillMode}
+                    fallback={<T>Attach a file or connected source</T>}
+                  >
+                    <T>Choose a skill</T>
+                  </Show>
+                </DialogTitle>
                 <p class="text-xs text-muted-foreground">
-                  <T>Choose a file, app, or repository for this message.</T>
+                  <Show
+                    when={props.skillMode}
+                    fallback={
+                      <T>Choose a file, app, or repository for this message.</T>
+                    }
+                  >
+                    <T>
+                      Load instructions for this Ditto. Add your request, then
+                      send.
+                    </T>
+                  </Show>
                 </p>
               </div>
               <button
                 type="button"
                 class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted active:bg-muted"
-                aria-label={t(msg("Close connected sources"))}
+                aria-label={
+                  props.skillMode
+                    ? t(msg("Close skills"))
+                    : t(msg("Close connected sources"))
+                }
                 onClick={() => props.onClose?.()}
               >
                 <X class="h-5 w-5" />
@@ -303,7 +290,12 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
             <div class="px-4 pb-2">
               <label class="relative block">
                 <span class="sr-only">
-                  <T>Search connected sources</T>
+                  <Show
+                    when={props.skillMode}
+                    fallback={<T>Search connected sources</T>}
+                  >
+                    <T>Search skills</T>
+                  </Show>
                 </span>
                 <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <input
@@ -320,7 +312,11 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                     event.preventDefault()
                     props.onSelect(selected)
                   }}
-                  placeholder={t(msg("Search files, apps, and repositories"))}
+                  placeholder={
+                    props.skillMode
+                      ? t(msg("Search skills"))
+                      : t(msg("Search files, apps, and repositories"))
+                  }
                   class="h-11 w-full rounded-xl border border-border bg-input pl-9 pr-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
                   ref={(element) => queueMicrotask(() => element.focus())}
                 />
@@ -329,13 +325,15 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
             <div
               id="composer-mention-listbox"
               role="listbox"
-              aria-label="Connected sources"
+              aria-label={
+                props.skillMode ? "Agent skills" : "Connected sources"
+              }
               class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3"
             >
               {options(true)}
             </div>
-          </section>
-        </Portal>
+          </DialogContent>
+        </Dialog>
       </Show>
     </Show>
   )

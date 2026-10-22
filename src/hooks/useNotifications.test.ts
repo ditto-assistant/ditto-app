@@ -1,10 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { resetActivityIslandPresentationForTests } from "@/lib/activityIslandDevice"
 import type { ChatSocketEvent } from "@/api/chatSocket"
-import {
-  activityIslandNotifications,
-  resetActivityIslandNotificationsForTests,
-} from "@/lib/activityIslandNotifications"
 import {
   resetForegroundNotificationsForTest,
   setNativeNotificationAppActive,
@@ -12,14 +8,11 @@ import {
 import { fileNotifications, handleNotificationEvent } from "./useNotifications"
 import { setVisibleNotificationThread } from "@/lib/notificationPresence"
 
-const toast = vi.hoisted(() =>
-  Object.assign(vi.fn(), {
-    error: vi.fn(),
-    warning: vi.fn(),
-  })
-)
-
-vi.mock("sonner-solid", () => ({ toast }))
+import {
+  getV2Notification,
+  resetV2NotificationsForTest,
+  v2NotificationPeekQueue,
+} from "@/components/v2/v2Notifications"
 
 vi.mock("@/lib/platform", () => ({
   getPlatformString: () => "ios",
@@ -45,14 +38,16 @@ beforeEach(() => {
   vi.clearAllMocks()
   notificationsApi.markNotificationRead.mockResolvedValue({})
   resetActivityIslandPresentationForTests(true)
-  resetActivityIslandNotificationsForTests()
+  resetV2NotificationsForTest()
   resetForegroundNotificationsForTest()
   setNativeNotificationAppActive(true)
   setVisibleNotificationThread("", "")
 })
 
+afterEach(() => resetV2NotificationsForTest())
+
 describe("friend request notifications", () => {
-  it("shows a realtime friend request in the liquid island", () => {
+  it("shows a realtime friend request in the shared drawer", () => {
     handleNotificationEvent({
       type: "notification",
       data: {
@@ -67,15 +62,15 @@ describe("friend request notifications", () => {
       },
     } as ChatSocketEvent)
 
-    expect(activityIslandNotifications()).toEqual([
-      expect.objectContaining({
-        id: "friend-request-42",
-        kind: "friend_request",
-        eyebrow: "Friends",
-        title: "Friend request",
-        body: "@alan wants to be friends.",
-      }),
-    ])
+    expect(getV2Notification("srv:friend-request-42")).toMatchObject({
+      id: "srv:friend-request-42",
+      kind: "friend",
+      serverKind: "friend_request",
+      title: "Friend request",
+      body: "@alan wants to be friends.",
+      feedback: { status: "info", retention: "history" },
+    })
+    expect(v2NotificationPeekQueue()).toEqual(["srv:friend-request-42"])
   })
 })
 
@@ -94,17 +89,17 @@ describe("workflow notifications", () => {
     handleNotificationEvent(event)
     handleNotificationEvent(event)
 
-    expect(toast.warning).toHaveBeenCalledTimes(1)
-    expect(toast.warning).toHaveBeenCalledWith(
-      "OpenRouter balance low",
-      expect.objectContaining({
-        description: "$23.50 remains. Top up OpenRouter.",
-        duration: 15_000,
-      })
-    )
+    expect(getV2Notification("srv:workflow-alert-warning")).toMatchObject({
+      title: "OpenRouter balance low",
+      body: "$23.50 remains. Top up OpenRouter.",
+      severity: "warning",
+      feedback: { status: "warning", duration: 15_000, retention: "history" },
+    })
+    expect(v2NotificationPeekQueue()).toEqual(["srv:workflow-alert-warning"])
+    expect(stored("workflow-alert-warning")).toBeUndefined()
   })
 
-  it("uses the critical toast treatment for exhausted balances", () => {
+  it("keeps critical severity in the shared drawer for exhausted balances", () => {
     handleNotificationEvent({
       data: {
         notificationId: "workflow-alert-critical",
@@ -115,13 +110,13 @@ describe("workflow notifications", () => {
       },
     } as ChatSocketEvent)
 
-    expect(toast.error).toHaveBeenCalledWith(
-      "OpenRouter credits exhausted",
-      expect.objectContaining({
-        description: "Inference is blocked until the account is topped up.",
-        duration: 15_000,
-      })
-    )
+    expect(getV2Notification("srv:workflow-alert-critical")).toMatchObject({
+      title: "OpenRouter credits exhausted",
+      body: "Inference is blocked until the account is topped up.",
+      severity: "critical",
+      feedback: { status: "error", duration: 15_000, retention: "history" },
+    })
+    expect(v2NotificationPeekQueue()).toEqual(["srv:workflow-alert-critical"])
   })
 })
 
@@ -160,8 +155,7 @@ describe("turn-completed notifications", () => {
       "session-a"
     )
 
-    expect(toast).not.toHaveBeenCalled()
-    expect(activityIslandNotifications()).toHaveLength(0)
+    expect(v2NotificationPeekQueue()).toEqual([])
     // Kept in the inbox for history, but already read.
     expect(stored("turn-active")?.read).toBe(true)
     // The server counted it unread when it wrote the row, so tell it.
@@ -224,6 +218,12 @@ describe("turn-completed notifications", () => {
 
     // V2 owns completion badges; the legacy Files badge must stay unchanged.
     expect(stored("file-active")?.read).toBe(false)
-    expect(activityIslandNotifications()).toHaveLength(1)
+    expect(getV2Notification("srv:file-active")).toMatchObject({
+      kind: "share",
+      title: "Ada shared a file",
+      body: "budget.csv",
+      feedback: { status: "info", retention: "history" },
+    })
+    expect(v2NotificationPeekQueue()).toEqual(["srv:file-active"])
   })
 })

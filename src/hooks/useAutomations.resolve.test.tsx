@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "automation-user" }) }),
 }))
-vi.mock("sonner-solid", () => ({ toast: mocks.toast }))
+vi.mock("@/lib/toast", () => ({ toast: mocks.toast }))
 vi.mock("@/lib/errors", () => ({ notifyError: mocks.notifyError }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 vi.mock("@/api/automations", async (importOriginal) => ({

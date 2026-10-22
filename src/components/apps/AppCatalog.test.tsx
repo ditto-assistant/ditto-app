@@ -11,8 +11,33 @@ import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import AppCatalog from "./AppCatalog"
 import type { ComposioApp } from "@/api/composio"
+import type { NativeApp } from "@/api/nativeApps"
+
+vi.mock("@/hooks/useNativeApps", () => ({
+  useNativeApps: () => ({
+    get data() {
+      return { apps: mocks.ownedApps() }
+    },
+    isSuccess: true,
+    isPlaceholderData: false,
+    isPending: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+  useConnectNativeApp: () => ({
+    connect: (...args: unknown[]) => mocks.nativeConnect(...args),
+    busyApp: () => "",
+    checkApp: () => "",
+    isChecking: () => false,
+    isConnecting: () => false,
+  }),
+  useRefreshNativeApps: () => vi.fn(),
+  completeNativeAppCallback: vi.fn(),
+}))
 
 const mocks = vi.hoisted(() => ({
+  ownedApps: (() => []) as () => NativeApp[],
+  nativeConnect: vi.fn(),
   connect: vi.fn(),
   disconnect: vi.fn(),
   updateAlias: vi.fn(),
@@ -255,6 +280,7 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 
 describe("AppCatalog", () => {
   beforeEach(() => {
+    mocks.ownedApps = () => []
     window.history.replaceState({}, "", "/settings/apps")
     localStorage.clear()
     mocks.connect.mockReset()
@@ -283,6 +309,322 @@ describe("AppCatalog", () => {
   })
 
   afterEach(cleanup)
+
+  const classic = (): NativeApp => ({
+    id: "teamsnap",
+    name: "TeamSnap Classic",
+    description:
+      "The original TeamSnap app for schedules, rosters and discussions.",
+    version: "1",
+    source: "ditto",
+    enabled: true,
+    iconUrl: "",
+    categories: ["Sports"],
+    connectionStatus: "available",
+    statusUnavailable: false,
+    providers: [
+      { id: "teamsnap-native", authModel: "user_oauth", canConnect: true },
+    ],
+    connections: [],
+    capabilities: [],
+  })
+  it("reuses the existing chat row and management action for an agent connector", async () => {
+    const app = classic()
+    app.id = "telegram"
+    app.name = "Telegram"
+    app.connectionStatus = "connected"
+    app.providers = [
+      {
+        id: "telegram-personal",
+        authModel: "chat_connection",
+        canConnect: false,
+      },
+    ]
+    mocks.ownedApps = () => [app]
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "telegram",
+            name: "Telegram",
+            description: "Existing personal chat",
+            categories: ["Communication"],
+            connected: true,
+            status: "connected",
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    const buttons = await screen.findAllByRole("button", {
+      name: /(?:Open|Manage) Telegram/,
+    })
+    expect(buttons).toHaveLength(1)
+    await fireEvent.click(buttons[0])
+    expect(manage).toHaveBeenCalledOnce()
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+  })
+  it("keeps GroupMe OAuth account management in its single chat app entry", async () => {
+    const app = classic()
+    app.id = "groupme"
+    app.name = "GroupMe"
+    mocks.ownedApps = () => [app]
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "groupme",
+            name: "GroupMe",
+            description: "Personal account and chat",
+            categories: ["Communication"],
+            connected: true,
+            status: "connected",
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    const buttons = await screen.findAllByRole("button", {
+      name: /(?:Open|Manage) GroupMe/,
+    })
+    expect(buttons).toHaveLength(1)
+    await fireEvent.click(buttons[0])
+    expect(manage).toHaveBeenCalledOnce()
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+  })
+  it("keeps a connected GroupMe OAuth account visible before history import", async () => {
+    const app = classic()
+    app.id = "groupme"
+    app.name = "GroupMe"
+    app.connectionStatus = "connected"
+    mocks.ownedApps = () => [app]
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "groupme",
+            name: "GroupMe",
+            description: "Personal account and chat",
+            categories: ["Communication"],
+            connected: false,
+            status: "available",
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    expect(
+      await screen.findByRole("button", { name: /(?:Open|Manage) GroupMe/ })
+    ).toBeVisible()
+    expect(screen.queryByText("GroupMe agent accounts")).toBeNull()
+  })
+  it.each([
+    ["connecting", true, "Connecting"],
+    ["connected", false, "Connected"],
+  ] as const)(
+    "shows GroupMe account status %s with enabled=%s",
+    async (connectionStatus, enabled, label) => {
+      const app = classic()
+      Object.assign(app, {
+        id: "groupme",
+        name: "GroupMe",
+        connectionStatus,
+        enabled,
+      })
+      mocks.ownedApps = () => [app]
+      render(() => (
+        <AppCatalog
+          connectionDirectory
+          nativeApps={[
+            {
+              slug: "groupme",
+              name: "GroupMe",
+              description: "Personal account and chat",
+              categories: ["Communication"],
+              connected: false,
+              status: "available",
+              onManage: vi.fn(),
+            },
+          ]}
+        />
+      ))
+      await fireEvent.click(screen.getByRole("button", { name: /^Browse$/ }))
+      const manage = await screen.findByRole("button", {
+        name: /(?:Open|Manage) GroupMe/,
+      })
+      const row = manage.closest<HTMLElement>(".v2-settings-row")!
+      await waitFor(() => expect(within(row).getByText(label)).toBeVisible())
+      expect(within(row).queryByText("Needs attention")).toBeNull()
+    }
+  )
+  it("retains native management for mixed-provider apps beside the existing chat row", async () => {
+    const app = classic()
+    app.id = "telegram"
+    app.name = "Telegram agent accounts"
+    app.providers.push({
+      id: "shared-chat",
+      authModel: "chat_connection",
+      canConnect: false,
+    })
+    mocks.ownedApps = () => [app]
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "telegram",
+            name: "Telegram",
+            description: "Existing chat",
+            categories: ["Communication"],
+            connected: true,
+            status: "connected",
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    expect(
+      await screen.findByRole("button", {
+        name: "Open Telegram agent accounts",
+      })
+    ).toBeTruthy()
+  })
+  it("distinguishes Classic from a noninteractive ONE notice only in Browse/search", async () => {
+    mocks.ownedApps = () => [classic()]
+    render(() => <AppCatalog connectionDirectory />)
+    expect(screen.queryByText("TeamSnap ONE")).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    await screen.findByText("TeamSnap Classic")
+    const one = await screen.findByText("TeamSnap ONE")
+    const row = one.closest(".v2-settings-row") as HTMLElement
+    expect(row).toBeTruthy()
+    expect(within(row).getByText("Coming soon")).toBeTruthy()
+    expect(within(row).queryByRole("button")).toBeNull()
+    expect(within(row).queryByRole("link")).toBeNull()
+    expect(row.querySelector("img")?.getAttribute("src")).toBe(
+      "/assets/integrations/teamsnap-icon.png"
+    )
+    expect(
+      screen.getByRole("button", { name: "Open TeamSnap Classic" })
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole("button", { name: /^Needs attention/ })
+    ).toBeNull()
+    await fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      { target: { value: "TeamSnap ONE" } }
+    )
+    await waitFor(() =>
+      expect(screen.queryByText("TeamSnap Classic")).toBeNull()
+    )
+    expect(screen.getByText("TeamSnap ONE")).toBeTruthy()
+    await fireEvent.click(screen.getByRole("button", { name: "Connected" }))
+    expect(screen.queryByText("TeamSnap ONE")).toBeNull()
+  })
+  it("opens initial permissions before the single OAuth authorization", async () => {
+    const app = classic()
+    app.providers[0].supportedAccess = ["read", "read_write"]
+    mocks.ownedApps = () => [app]
+    mocks.nativeConnect.mockReset()
+    render(() => <AppCatalog connectionDirectory />)
+    await fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    const row = (
+      await screen.findByRole("button", { name: "Open TeamSnap Classic" })
+    ).closest(".v2-settings-row") as HTMLElement
+    await fireEvent.click(
+      within(row).getByRole("button", { name: /^Connect$/ })
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "TeamSnap Classic",
+    })
+    expect(
+      (
+        within(dialog).getByRole("checkbox", {
+          name: /Write access/,
+        }) as HTMLInputElement
+      ).checked
+    ).toBe(true)
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Connect TeamSnap Classic" })
+    )
+    expect(mocks.nativeConnect).toHaveBeenCalledOnce()
+    expect(mocks.nativeConnect).toHaveBeenCalledWith(
+      "teamsnap",
+      "teamsnap-native",
+      { access: "read_write" }
+    )
+  })
+  it("withdraws ONE discovery when the current user's Classic rollout is withdrawn", async () => {
+    const [apps, setApps] = createSignal([classic()])
+    mocks.ownedApps = apps
+    render(() => <AppCatalog connectionDirectory />)
+    await fireEvent.click(screen.getByRole("button", { name: "Browse" }))
+    await screen.findByText("TeamSnap ONE")
+    setApps([])
+    await waitFor(() => expect(screen.queryByText("TeamSnap ONE")).toBeNull())
+  })
+  it("renders ONE without a fake Manage or Connect action in the general catalog", async () => {
+    mocks.ownedApps = () => [classic()]
+    render(() => <AppCatalog />)
+    const one = await screen.findByText("TeamSnap ONE")
+    const row = one.closest("article") as HTMLElement
+    expect(within(row).getByText("Coming soon")).toBeTruthy()
+    expect(within(row).queryByRole("button")).toBeNull()
+    expect(row.querySelector("img")?.getAttribute("src")).toBe(
+      "/assets/integrations/teamsnap-icon.png"
+    )
+    const trigger = screen.getByRole("button", { name: "Connection status" })
+    fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+    fireEvent.pointerUp(trigger, { button: 0, pointerType: "mouse" })
+    fireEvent.click(trigger)
+    const available = await screen.findByRole("menuitemradio", {
+      name: "Available",
+    })
+    fireEvent.pointerDown(available, { button: 0, pointerType: "mouse" })
+    fireEvent.pointerUp(available, { button: 0, pointerType: "mouse" })
+    fireEvent.click(available)
+    await waitFor(() => expect(screen.queryByText("TeamSnap ONE")).toBeNull())
+    expect(screen.getByText("TeamSnap Classic")).toBeTruthy()
+  })
+
+  it("labels paused native cleanup as Manage instead of reconnecting", async () => {
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "paused",
+            name: "Paused app",
+            description: "Integration paused",
+            categories: [],
+            connected: false,
+            status: "attention",
+            manageOnly: true,
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    const button = screen.getByRole("button", { name: "Manage Paused app" })
+    expect(
+      within(button.closest(".v2-settings-row") as HTMLElement).getAllByText(
+        "Manage"
+      ).length
+    ).toBeGreaterThan(0)
+    expect(
+      screen.queryByRole("button", { name: "Reconnect Paused app" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(button)
+    expect(manage).toHaveBeenCalledOnce()
+  })
 
   it("defaults to a dense list and persists the optional card view", () => {
     render(() => <AppCatalog />)

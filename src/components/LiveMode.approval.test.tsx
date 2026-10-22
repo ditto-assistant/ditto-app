@@ -124,7 +124,7 @@ describe("LiveMode feedback approval UI", () => {
     ).not.toBeDisabled()
   })
 
-  it("keeps the result of a claimed interrupted action explicitly unconfirmed", () => {
+  it("leaves interrupted-action receipt presentation to the shared drawer", () => {
     mocks.approvalResolution = {
       id: "approval-interrupted",
       name: "file_feedback_for_team",
@@ -133,13 +133,13 @@ describe("LiveMode feedback approval UI", () => {
     }
     render(() => <LiveMode />)
     expect(
-      screen.getByText("Action interrupted — result not confirmed")
-    ).toBeVisible()
+      screen.queryByText("Action interrupted — result not confirmed")
+    ).toBeNull()
     expect(
-      screen.getByText(
+      screen.queryByText(
         "The connection changed after this action started. Its result has not been confirmed."
       )
-    ).toBeVisible()
+    ).toBeNull()
     expect(
       screen.queryByText("Approval canceled — feedback wasn’t sent")
     ).toBeNull()
@@ -179,7 +179,7 @@ describe("LiveMode feedback approval UI", () => {
     }
   )
 
-  it("shows server-confirmed parked approval cancellation without claiming an executing action was undone", () => {
+  it("leaves canceled-approval receipt presentation to the shared drawer", () => {
     mocks.approvalResolution = {
       id: "approval-canceled",
       name: "file_feedback_for_team",
@@ -188,13 +188,13 @@ describe("LiveMode feedback approval UI", () => {
     }
     render(() => <LiveMode />)
     expect(
-      screen.getByText("Approval canceled — feedback wasn’t sent")
-    ).toBeVisible()
+      screen.queryByText("Approval canceled — feedback wasn’t sent")
+    ).toBeNull()
     expect(
-      screen.getByText(
+      screen.queryByText(
         "The connection changed before this request was approved."
       )
-    ).toBeVisible()
+    ).toBeNull()
     expect(screen.queryByText("Your report was filed successfully.")).toBeNull()
   })
 
@@ -239,7 +239,7 @@ describe("LiveMode feedback approval UI", () => {
     expect(mocks.respondToApproval).toHaveBeenCalledWith(true)
   })
 
-  it("renders a clear server-confirmed success state without approval controls", () => {
+  it("does not render a second inline success banner or approval controls", () => {
     mocks.approvalResolution = {
       id: "feedback-1",
       name: "file_feedback_for_team",
@@ -249,11 +249,11 @@ describe("LiveMode feedback approval UI", () => {
     render(() => <LiveMode />)
 
     expect(
-      screen.getByRole("heading", {
+      screen.queryByRole("heading", {
         name: "Feedback sent to the Ditto team",
       })
-    ).toBeTruthy()
-    expect(screen.getByText("Your report was filed successfully.")).toBeTruthy()
+    ).toBeNull()
+    expect(screen.queryByText("Your report was filed successfully.")).toBeNull()
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Decline" })).toBeNull()
   })

@@ -112,7 +112,7 @@ export default function SubjectModal() {
             </p>
             <button
               type="button"
-              class="text-xs text-primary hover:underline"
+              class="text-xs text-primary underline hover:decoration-2"
               onClick={closeModal}
             >
               <T>Close</T>

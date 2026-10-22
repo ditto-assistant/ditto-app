@@ -1,3 +1,4 @@
+import { batch, createSignal } from "solid-js"
 import { registerSW } from "virtual:pwa-register"
 import { version as appVersion } from "../../package.json"
 import {
@@ -22,6 +23,8 @@ const CONFIG = {
   BOOT_WATCHDOG_MS: 15_000,
   // How long a draft flush may hold up an update the user asked for.
   DRAFT_FLUSH_TIMEOUT_MS: 1500,
+  // A requested update must either navigate away or offer a recovery action.
+  ACTIVATION_TIMEOUT_MS: 15_000,
 }
 
 /**
@@ -87,6 +90,7 @@ import type { UpdateServiceState } from "@/types/common"
 // Event names for CustomEvent dispatch
 export const UPDATE_READY = "update-ready"
 export const UPDATE_ERROR = "update-error"
+export const UPDATE_COMPLETED = "update-completed"
 
 // Logger utility with context
 const logger = {
@@ -118,6 +122,48 @@ const initialState: UpdateServiceState = {
 }
 
 let state = { ...initialState }
+
+const [applying, setApplying] = createSignal(false)
+const [applyError, setApplyError] = createSignal<string>()
+export const updateApplying = applying
+export const updateApplyError = applyError
+
+const UPDATE_ACTIVATION_ERROR =
+  "Ditto couldn’t restart. Try updating again. Drafts are kept."
+let activationAttempt = 0
+let activationTimeout: ReturnType<typeof setTimeout> | undefined
+let reviewActivation: "ready" | "applying" | "error" | undefined
+
+const clearActivationTimeout = (): void => {
+  if (activationTimeout !== undefined) clearTimeout(activationTimeout)
+  activationTimeout = undefined
+}
+
+const failActivation = (attempt: number, error?: unknown): void => {
+  if (attempt !== activationAttempt || !applying()) return
+  // A late rejection from this attempt must not reload after recovery appears.
+  activationAttempt += 1
+  clearActivationTimeout()
+  if (error) logger.error("Update activation did not complete", error)
+  batch(() => {
+    setApplyError(UPDATE_ACTIVATION_ERROR)
+    setApplying(false)
+  })
+}
+
+/** Only the simulator can substitute activation; no worker or reload is invoked. */
+export const setUpdateActivationReviewState = (
+  next: "ready" | "applying" | "error" | undefined
+): void => {
+  if (!import.meta.env.VITE_SIMULATOR) return
+  activationAttempt += 1
+  clearActivationTimeout()
+  reviewActivation = next
+  batch(() => {
+    setApplyError(next === "error" ? UPDATE_ACTIVATION_ERROR : undefined)
+    setApplying(next === "applying")
+  })
+}
 
 // Retry mechanism with exponential backoff
 interface RetryConfig {
@@ -237,7 +283,7 @@ const checkForUpdatesWithRetry = (
  * Kept module-local as well as on `window` so the watchdog does not depend on
  * a global that a page script could clobber.
  */
-let activateWaitingWorker: (() => void) | null = null
+let activateWaitingWorker: (() => void | Promise<void>) | null = null
 let appBooted = false
 let bootWatchdog: ReturnType<typeof setTimeout> | undefined
 
@@ -287,7 +333,9 @@ export const recoverFromBrokenBuild = (reason: string): boolean => {
   // No draft flush here on purpose: nothing rendered, so there is no composer
   // and no unsent text, and the local mirror is written on the keystroke
   // anyway. Speed matters more than a round trip when the app is unusable.
-  activateNow()
+  void activateNow().catch((error) => {
+    logger.error("Broken-build recovery failed", error)
+  })
   return true
 }
 
@@ -334,6 +382,9 @@ export const initUpdateService = () => {
       // Set flag to force reload lazy components
       safeLocalStorage.setItem("force-reload-lazy", "true")
       logger.info("Lazy components will be refreshed on next access")
+      // Consumers may already be mounted because registration is idle-deferred.
+      // Publish the installed version, never the version running before reload.
+      window.dispatchEvent(createUpdateEvent(UPDATE_COMPLETED, { ...state }))
     }
 
     // Save current version (only if valid)
@@ -405,26 +456,31 @@ export const initUpdateService = () => {
     // the ONLY thing that activates a waiting worker, so every call site is a
     // deliberate decision: the user pressed Update, a chunk error proved the
     // running build is already broken, or the boot watchdog fired.
-    activateWaitingWorker = () => {
-      try {
-        logger.info("Applying update")
-        // Set flag to force refreshing lazy components
-        safeLocalStorage.setItem("force-reload-lazy", "true")
-        clearBuildCachesWithLogging()
-        // Tell the waiting worker to take over. vite-plugin-pwa's prompt-mode
-        // client reloads the page itself once it is controlling, which is the
-        // correct moment — earlier and the new worker is not in charge yet.
-        updateSW(true)
-        // Belt and braces: if `controlling` never arrives (no waiting worker,
-        // a browser that does not deliver the event), reload anyway rather
-        // than leaving the user looking at an Update button that did nothing.
-        setTimeout(() => {
+    activateWaitingWorker = async () => {
+      logger.info("Applying update")
+      safeLocalStorage.setItem("force-reload-lazy", "true")
+      clearBuildCachesWithLogging()
+      const attempt = activationAttempt
+      // Keep the fallback independent of updateSW's promise: a worker which
+      // never responds must not strand the user on a pending button forever.
+      const reloadTimer = setTimeout(() => {
+        if (attempt !== activationAttempt) return
+        try {
           logger.info("Forcing complete page reload")
           window.location.reload()
-        }, CONFIG.RELOAD_DELAY_MS * 4)
+        } catch (error) {
+          failActivation(attempt, error)
+        }
+      }, CONFIG.RELOAD_DELAY_MS * 4)
+      try {
+        // Prompt mode reloads when the new worker takes control.
+        await updateSW(true)
       } catch (error) {
-        logger.error("Failed to apply update", error)
-        // Fallback to hard reload
+        clearTimeout(reloadTimer)
+        if (attempt !== activationAttempt) return
+        logger.error("Failed to activate the waiting worker", error)
+        // Preserve the hard-reload recovery for a failed worker activation.
+        // If navigation is blocked, the shared timeout exposes Retry update.
         window.location.reload()
       }
     }
@@ -535,24 +591,21 @@ export const getUpdateState = (): UpdateServiceState => {
   return { ...state }
 }
 
-const activateNow = () => {
+const activateNow = async (attempt?: number): Promise<void> => {
   try {
-    // Always set the force reload flag before updating
     safeLocalStorage.setItem("force-reload-lazy", "true")
-
     if (activateWaitingWorker) {
-      activateWaitingWorker()
+      await activateWaitingWorker()
     } else if (typeof window.__updateSW === "function") {
-      window.__updateSW()
+      await window.__updateSW()
     } else {
       logger.warn("Update function not available, falling back to hard reload")
       clearBuildCachesWithLogging()
-      // Force a hard reload to clear browser cache
       window.location.reload()
     }
   } catch (error) {
+    if (attempt !== undefined && attempt !== activationAttempt) return
     logger.error("Failed to apply update", error)
-    // Fallback to hard reload
     window.location.reload()
   }
 }
@@ -567,20 +620,43 @@ const activateNow = () => {
  * the draft on their phone. The flush is bounded: an update the user asked for
  * must not hang on a slow network, and the local copy is already safe.
  */
-export const applyUpdate = () => {
+export const applyUpdate = (): void => {
+  if (applying()) return
+  const attempt = ++activationAttempt
+  clearActivationTimeout()
+  batch(() => {
+    setApplyError(undefined)
+    setApplying(true)
+  })
+  // Catalog buttons exercise the real shared pending state, without touching
+  // drafts, service workers, or navigation. Production never enters this path.
+  if (import.meta.env.VITE_SIMULATOR && reviewActivation !== undefined) return
+
+  activationTimeout = setTimeout(
+    () => failActivation(attempt),
+    CONFIG.ACTIVATION_TIMEOUT_MS
+  )
+  let activated = false
+  let flushTimeout: ReturnType<typeof setTimeout> | undefined
+  const proceed = (): void => {
+    if (activated || attempt !== activationAttempt || !applying()) return
+    activated = true
+    if (flushTimeout !== undefined) clearTimeout(flushTimeout)
+    void activateNow(attempt).catch((error) => failActivation(attempt, error))
+  }
   if (!hasUnflushedDrafts()) {
-    activateNow()
+    proceed()
     return
   }
   logger.info("Flushing composer drafts before activating the update")
-  let done = false
-  const proceed = () => {
-    if (done) return
-    done = true
-    activateNow()
+  flushTimeout = setTimeout(proceed, CONFIG.DRAFT_FLUSH_TIMEOUT_MS)
+  try {
+    void flushRegisteredDrafts().then(proceed, proceed)
+  } catch {
+    // A failed server flush must not discard the already-saved local draft or
+    // prevent the user-requested update; retain the existing bounded behavior.
+    proceed()
   }
-  setTimeout(proceed, CONFIG.DRAFT_FLUSH_TIMEOUT_MS)
-  flushRegisteredDrafts().then(proceed, proceed)
 }
 
 // Declare global interface

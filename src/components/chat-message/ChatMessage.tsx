@@ -1,3 +1,4 @@
+import { mcpHarnessIdentity } from "@/lib/mcpHarness"
 import { Bot, Pencil } from "@/components/v2/V2AppIcons"
 import {
   type Accessor,
@@ -8,7 +9,7 @@ import {
   mergeProps,
   Show,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Card, CardContent } from "@/components/ui/card"
@@ -63,6 +64,9 @@ interface ChatMessageProps {
   isOptimistic?: boolean
   // Source identifies the origin (e.g. "realtime" for live mode summaries)
   source?: string
+  /** Server-stamped MCP attribution, separate from the caller source label. */
+  memoryMetadata?: Record<string, unknown>
+  mcpBrandingEnabled?: boolean
   // Provenance detail for the source; for chat connectors this is the channel
   // or chat label, e.g. "#frontend".
   sourceContext?: string
@@ -301,10 +305,17 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       .join("")
     return prettyJSON(text)
   })
-  // "mcp" is the save_memory default when the client sent no name; anything
-  // else is the saving client/agent (e.g. "claude-code", "cursor", "chatgpt").
-  const agentMemorySourceLabel = () =>
-    props.source && props.source !== "mcp" ? props.source : t(msg("an agent"))
+  const agentMemorySourceLabel = () => {
+    const harness = mcpHarnessIdentity({
+      mcpHarness: props.memoryMetadata?._dittoMCPHarness,
+    })
+    if (props.mcpBrandingEnabled && harness) return harness.name
+    // Older records keep their reported source when no recorded client
+    // identity is available; this text does not establish a branded agent.
+    return props.source && props.source !== "mcp"
+      ? props.source
+      : t(msg("an agent"))
+  }
   const isAndroidExplicitContentHidden = () =>
     isNativePlatform() &&
     getPlatformInfo().isAndroid &&

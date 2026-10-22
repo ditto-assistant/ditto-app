@@ -14,6 +14,7 @@ import {
   ACCOUNT_SESSIONS_STORAGE_KEY,
   ACTIVE_ACCOUNT_STORAGE_KEY,
 } from "@/lib/authStorageKeys"
+import { makePopupOriginValidationRetryable } from "@/lib/popupOriginValidation"
 
 export const DEFAULT_ACCOUNT_ID = "default"
 export { ACCOUNT_SESSIONS_STORAGE_KEY, ACTIVE_ACCOUNT_STORAGE_KEY }
@@ -145,7 +146,9 @@ function getOrCreateAuthForAccount(accountID: string): Auth {
   const app = getOrCreateFirebaseApp(accountID)
 
   if (!Capacitor.isNativePlatform()) {
-    return getAuth(app)
+    const webAuth = getAuth(app)
+    makePopupOriginValidationRetryable(webAuth)
+    return webAuth
   }
 
   try {
@@ -307,6 +310,56 @@ export async function listSignedInUsers(): Promise<
     }
   }
   return signedIn
+}
+
+// Refresh failures that mean the credential itself is gone. The SDK names
+// server codes it does not map by kebab-casing them, so the secure-token
+// INVALID_REFRESH_TOKEN arrives as auth/invalid-refresh-token.
+const ENDED_SESSION_ERROR_CODES = new Set([
+  "auth/user-token-expired",
+  "auth/user-disabled",
+  "auth/user-not-found",
+  "auth/invalid-user-token",
+  "auth/invalid-refresh-token",
+])
+
+/**
+ * The user a saved account's Firebase Auth instance holds once it has finished
+ * restoring persisted state and its credential still refreshes. Null when that
+ * session is gone even though the registry still lists the account: the
+ * refresh token was revoked or expired, another tab signed it out, or the
+ * browser evicted its storage.
+ */
+export async function restoreAccountSessionUser(
+  accountID: string
+): Promise<User | null> {
+  const targetAuth = getOrCreateAuthForAccount(accountID)
+  try {
+    await targetAuth.authStateReady()
+  } catch {
+    // Fall through to whatever currentUser holds.
+  }
+  const user = targetAuth.currentUser
+  if (!user) return null
+
+  // A restored user only proves one was persisted. An instance created during
+  // this page load re-validates it on startup, but one that was already
+  // running does not, so force a refresh: a revoked credential reads as ended
+  // instead of live.
+  try {
+    await user.getIdToken(true)
+  } catch (err) {
+    const code = (err as { code?: unknown } | null)?.code
+    if (typeof code === "string" && ENDED_SESSION_ERROR_CODES.has(code)) {
+      return null
+    }
+    // Offline, rate limited and the like say nothing about the session.
+  }
+  // Only the account whose credential was just checked counts as restored.
+  // Compare uids: another tab can swap in a fresh User object for the same
+  // account while the refresh is in flight.
+  const currentUser = targetAuth.currentUser
+  return currentUser?.uid === user.uid ? currentUser : null
 }
 
 export async function hydrateAccountSession(customToken: string) {

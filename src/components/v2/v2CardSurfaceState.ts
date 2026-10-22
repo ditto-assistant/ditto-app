@@ -1,4 +1,6 @@
 import { createSignal } from "solid-js"
+import { toast } from "@/lib/toast"
+import { onV2NotificationScopeReset } from "./v2Notifications"
 
 export type V2CardSurfaceView = "chat" | "cards"
 export type V2CardReturnSurface =
@@ -17,7 +19,6 @@ export type V2CardReturnTarget = {
 const [cardSurfaceView, setCardSurfaceView] =
   createSignal<V2CardSurfaceView>("chat")
 const [cardAttentionCount, setCardAttentionCountSignal] = createSignal(0)
-const [cardReceipts, setCardReceipts] = createSignal<V2CardReceipt[]>([])
 const [selectedCardID, setSelectedCardIDSignal] = createSignal("")
 const [cardReturnTarget, setCardReturnTargetSignal] =
   createSignal<V2CardReturnTarget | null>(null)
@@ -31,7 +32,6 @@ export type V2CardReceipt = {
 
 export const v2CardSurfaceView = cardSurfaceView
 export const v2CardAttentionCount = cardAttentionCount
-export const v2CardReceiptList = cardReceipts
 export const v2SelectedCardID = selectedCardID
 export const v2CardReturnTarget = cardReturnTarget
 
@@ -135,36 +135,45 @@ export function clearV2CardSelection(): void {
   persistCardSurface()
 }
 
-const RECEIPT_TTL_MS = 8000
-const receiptTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const receiptIDs = new Set<string>()
+onV2NotificationScopeReset(() => receiptIDs.clear())
 
-export function removeV2CardReceipt(id: string): void {
-  const timer = receiptTimers.get(id)
-  if (timer) clearTimeout(timer)
-  receiptTimers.delete(id)
-  setCardReceipts((current) => current.filter((item) => item.id !== id))
+function clearCardReceipts(): void {
+  for (const id of receiptIDs) toast.dismiss(id)
+  receiptIDs.clear()
 }
 
 /**
- * Receipts are transient confirmations, not pinned chrome: one used to sit
- * above the composer forever ("Sent to Ditto" that never went away). Each now
- * expires on its own; re-adding the same id restarts its clock.
+ * Card results share the app's receipt queue. Nothing is inserted into the
+ * conversation, and the drawer starts expiry only once the result is visible.
  */
 export function addV2CardReceipt(
   receipt: V2CardReceipt,
   options: { ttlMs?: number } = {}
 ): void {
-  setCardReceipts((current) => [
-    receipt,
-    ...current.filter((item) => item.id !== receipt.id),
-  ])
-  const existing = receiptTimers.get(receipt.id)
-  if (existing) clearTimeout(existing)
-  const ttl = options.ttlMs ?? RECEIPT_TTL_MS
-  receiptTimers.set(
-    receipt.id,
-    setTimeout(() => removeV2CardReceipt(receipt.id), ttl)
-  )
+  const id = `card-receipt:${encodeURIComponent(cardReceiptScope || cardSurfaceScope)}:${receipt.id}`
+  const detail = receipt.detail.trim()
+  const href = receipt.href
+  const title = !href && detail ? `${receipt.title} · ${detail}` : receipt.title
+  receiptIDs.add(id)
+  toast.success(title, {
+    id,
+    description: href ? detail || undefined : undefined,
+    retention: "transient",
+    duration: options.ttlMs ?? (href ? 8000 : 3000),
+    dismissible: false,
+    action: href
+      ? {
+          label: "Open",
+          onClick: () => {
+            receiptIDs.delete(id)
+            window.location.assign(href)
+          },
+        }
+      : undefined,
+    onAutoClose: () => receiptIDs.delete(id),
+    onDismiss: () => receiptIDs.delete(id),
+  })
 }
 
 /**
@@ -176,7 +185,7 @@ export function setV2CardSurfaceScope(scope: string): void {
   if (scope === cardSurfaceScope) return
   cardSurfaceScope = scope
   cardReceiptScope = ""
-  setCardReceipts([])
+  clearCardReceipts()
   setCardAttentionCountSignal(0)
   setSelectedCardIDSignal("")
   setCardReturnTargetSignal(null)
@@ -188,5 +197,5 @@ export function setV2CardSurfaceScope(scope: string): void {
 export function setV2CardReceiptScope(scope: string): void {
   if (scope === cardReceiptScope) return
   cardReceiptScope = scope
-  setCardReceipts([])
+  clearCardReceipts()
 }

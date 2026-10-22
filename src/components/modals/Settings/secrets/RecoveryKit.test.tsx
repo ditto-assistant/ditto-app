@@ -22,7 +22,7 @@ vi.mock("@/lib/vaultRecoveryKit", async (importOriginal) => ({
 }))
 vi.mock("@/lib/artifactDownloads", () => ({ downloadBlob: mocks.download }))
 vi.mock("@/lib/platform", () => ({ isNativePlatform: mocks.native }))
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { error: mocks.toastError, success: vi.fn() },
 }))
 afterEach(() => {

@@ -119,7 +119,7 @@ describe("mobile Settings section picker", () => {
       name: "Appearance",
     })
     expect(
-      screen.getByRole("menuitemradio", { name: "Companies" })
+      screen.getByRole("menuitemradio", { name: "Notifications" })
     ).toBeVisible()
     setItems(
       visibleNavigationSpaceItems("settings", () => false).map((item) =>
@@ -129,7 +129,7 @@ describe("mobile Settings section picker", () => {
       )
     )
     expect(
-      screen.queryByRole("menuitemradio", { name: "Companies" })
+      screen.queryByRole("menuitemradio", { name: "Notifications" })
     ).toBeNull()
     expect(
       screen.getByRole("menuitemradio", { name: "Zebra appearance" })
@@ -171,7 +171,7 @@ describe("mobile Settings section picker", () => {
             <section aria-label="Settings surface">
               <SettingsSectionSelector
                 items={visibleNavigationSpaceItems("settings", () => true)}
-                activeTab="companies"
+                activeTab="consoles"
                 onSelect={change}
               />
             </section>
@@ -299,8 +299,8 @@ describe("mobile Settings section picker", () => {
   })
 
   it("selects by touch and reflects external deep-link changes without replacing the trigger", async () => {
-    const { trigger, change, setActive } = setup("companies")
-    expect(trigger).toHaveAccessibleDescription("Companies")
+    const { trigger, change, setActive } = setup("consoles")
+    expect(trigger).toHaveAccessibleDescription("Admin & developer")
     await fireEvent.pointerDown(trigger, { pointerType: "touch", button: 0 })
     await fireEvent.pointerUp(trigger, { pointerType: "touch", button: 0 })
     await fireEvent.click(trigger)

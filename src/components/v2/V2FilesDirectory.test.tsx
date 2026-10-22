@@ -81,6 +81,9 @@ const mocks = vi.hoisted(() => ({
   useProjects: vi.fn(),
   projectsError: false,
   artifactsError: false,
+  libraryError: false,
+  refetchLibrary: vi.fn(),
+  refetchArtifacts: vi.fn(),
   projectRows: [] as V2ProjectSummary[],
   loadProject: vi.fn(),
   scope: (): {
@@ -97,6 +100,7 @@ const mocks = vi.hoisted(() => ({
     loaded: [] as Array<{ items: unknown[] }>,
     remaining: [] as Array<{ items: unknown[] }>,
     fetches: 0,
+    failAt: 0,
     // Set by the test file once Solid is imported; the mock factory cannot
     // import it itself.
     revision: (() => 0) as () => number,
@@ -114,6 +118,11 @@ vi.mock("@/hooks/useLibraryItems", () => ({
     items: () => [],
     sources: () => [],
     available: () => false,
+    isError: () => {
+      mocks.feed.revision()
+      return mocks.libraryError
+    },
+    refetch: mocks.refetchLibrary,
     driveSource: () => undefined,
     setFavorite: async () => {},
     setHidden: async () => {},
@@ -206,13 +215,22 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
         return false
       },
       fetchNextPage: () => {
-        const next = mocks.feed.remaining.shift()
-        if (!next) return
+        if (!mocks.feed.remaining.length) return
         mocks.feed.fetches += 1
+        if (mocks.feed.fetches === mocks.feed.failAt) {
+          mocks.artifactsError = true
+          mocks.feed.bump()
+          return
+        }
+        const next = mocks.feed.remaining.shift()!
         mocks.feed.loaded = [...mocks.feed.loaded, next]
         mocks.feed.bump()
       },
-      isError: mocks.artifactsError,
+      refetch: mocks.refetchArtifacts,
+      get isError() {
+        mocks.feed.revision()
+        return mocks.artifactsError
+      },
       isLoading: false,
       isPending: false,
     }
@@ -397,6 +415,391 @@ function DirectoryHarness() {
 }
 
 describe("V2FilesDirectory", () => {
+  it.each([
+    ["notes.txt", "text/plain", "markdown", "notes.txt.md"],
+    ["data.json", "application/json", "markdown", "data.json.md"],
+    ["page.htm", "text/html", "html", "page.htm.html"],
+    ["unknown-mime.htm", "", "html", "unknown-mime.htm.html"],
+  ])(
+    "imports %s with a valid editable-document suffix",
+    async (name, mime, artifactType, path) => {
+      mocks.createArtifact.mockResolvedValueOnce({ ...artifact, artifactType })
+      render(() => (
+        <V2FilesDirectoryProvider>
+          <div />
+        </V2FilesDirectoryProvider>
+      ))
+      await fireEvent.change(
+        screen.getByLabelText("Upload files from device"),
+        {
+          target: { files: [new File(["example"], name, { type: mime })] },
+        }
+      )
+      await waitFor(() =>
+        expect(mocks.createArtifact).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: name,
+            artifactType,
+            path,
+            content: "example",
+            originalFilename: name,
+          })
+        )
+      )
+    }
+  )
+
+  it.each([
+    ["crypto missing", undefined],
+    ["randomUUID missing", {}],
+  ])("creates distinct documents with %s", async (_label, cryptoValue) => {
+    mocks.createArtifact.mockResolvedValue({
+      ...artifact,
+      artifactType: "markdown",
+    })
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    vi.stubGlobal("crypto", cryptoValue)
+    vi.spyOn(Date, "now").mockReturnValue(1234567890)
+    vi.spyOn(Math, "random").mockReturnValue(0.5)
+    try {
+      await directory.createDocument()
+      await directory.createDocument()
+      const paths = mocks.createArtifact.mock.calls.map(([input]) => input.path)
+      expect(paths).toHaveLength(2)
+      expect(paths[0]).not.toBe(paths[1])
+      expect(paths.every((path) => path.endsWith(".md"))).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("gives each new document a distinct path without requiring a rename", async () => {
+    mocks.createArtifact.mockResolvedValue({
+      ...artifact,
+      artifactType: "markdown",
+    })
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    await directory.createDocument()
+    await directory.createDocument()
+    const paths = mocks.createArtifact.mock.calls.map(([input]) => input.path)
+    expect(paths).toHaveLength(2)
+    expect(paths[0]).not.toBe(paths[1])
+    expect(paths.every((path) => path.endsWith(".md"))).toBe(true)
+  })
+
+  it("creates new documents using the backend markdown artifact type", async () => {
+    mocks.createArtifact.mockResolvedValueOnce({
+      ...artifact,
+      artifactType: "markdown",
+    })
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    await directory.createDocument()
+    expect(mocks.createArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: "main",
+        kg: "",
+        artifactType: "markdown",
+        fileType: "md",
+        contentType: "text/markdown",
+        content: "",
+      })
+    )
+  })
+
+  it("uploads CSV with the backend CSV artifact type", async () => {
+    mocks.createArtifact.mockResolvedValueOnce({
+      ...artifact,
+      artifactType: "csv",
+    })
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <div />
+      </V2FilesDirectoryProvider>
+    ))
+    const file = new File(["name,value\na,1"], "qa.csv", { type: "text/csv" })
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: { files: [file] },
+    })
+    await waitFor(() =>
+      expect(mocks.createArtifact).toHaveBeenCalledWith(
+        expect.objectContaining({
+          artifactType: "csv",
+          path: "qa.csv",
+          contentType: "text/csv",
+          content: "name,value\na,1",
+        })
+      )
+    )
+  })
+
+  it("stops all-source filter paging on Drive failure and resumes after retry", async () => {
+    mocks.libraryError = true
+    mocks.feed.loaded = [{ items: [] }]
+    mocks.feed.remaining = [{ items: [otherArtifact] }]
+    mocks.feed.bump()
+    setFilesRouteState({
+      category: "all",
+      artifactId: null,
+      ownerAgentId: null,
+    })
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.setQuery("Meeting")
+    directory.toggleTypeFilter("document")
+    await Promise.resolve()
+    expect(directory.categoryError()).toBe(true)
+    expect(directory.filterDraining()).toBe(false)
+    expect(mocks.feed.fetches).toBe(0)
+    expect(directory.hasMoreFiles()).toBe(true)
+    mocks.refetchLibrary.mockImplementationOnce(() => {
+      mocks.libraryError = false
+      mocks.feed.bump()
+    })
+    directory.retryListing()
+    expect(mocks.refetchLibrary).toHaveBeenCalledOnce()
+    expect(mocks.refetchArtifacts).toHaveBeenCalledOnce()
+    await waitFor(() => expect(mocks.feed.fetches).toBe(1))
+    expect(directory.categoryError()).toBe(false)
+    expect(directory.libraryEntries().map((entry) => entry.name)).toContain(
+      "Meeting notes"
+    )
+  })
+
+  it("keeps artifact-only filter paging available during an unrelated Drive failure", async () => {
+    mocks.libraryError = true
+    mocks.feed.loaded = [{ items: [] }]
+    mocks.feed.remaining = [{ items: [otherArtifact] }]
+    mocks.feed.bump()
+    setFilesRouteState({
+      category: "all",
+      artifactId: null,
+      ownerAgentId: null,
+    })
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.selectSourceFilter("generated")
+    await waitFor(() => expect(mocks.feed.fetches).toBe(1))
+    expect(directory.categoryError()).toBe(false)
+  })
+
+  it("retries the selected Drive listing and reports its failure", () => {
+    mocks.libraryError = true
+    setFilesRouteState({
+      category: "all",
+      artifactId: null,
+      ownerAgentId: null,
+    })
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.selectSourceFilter("google-drive")
+    expect(directory.categoryError()).toBe(true)
+    directory.retryListing()
+    expect(mocks.refetchLibrary).toHaveBeenCalledOnce()
+    expect(mocks.refetchArtifacts).toHaveBeenCalledOnce()
+    directory.selectSourceFilter("generated")
+    expect(directory.categoryError()).toBe(false)
+    directory.retryListing()
+    expect(mocks.refetchLibrary).toHaveBeenCalledOnce()
+  })
+
+  it("continues uploading selected files after a workbook read fails", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <div />
+      </V2FilesDirectoryProvider>
+    ))
+    const invalid = new File(["not XLSX"], "broken.xlsx")
+    Object.defineProperty(invalid, "arrayBuffer", {
+      value: async () => new TextEncoder().encode("not XLSX").buffer,
+    })
+    const next = new File(["keep"], "notes.md", { type: "text/markdown" })
+    Object.defineProperty(next, "text", { value: async () => "keep" })
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: { files: [invalid, next] },
+    })
+    await waitFor(() =>
+      expect(mocks.createArtifact).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "notes.md",
+          artifactType: "markdown",
+          content: "keep",
+        })
+      )
+    )
+  })
+  it("normalizes plain-text uploads and continues with Markdown beside workbook support", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <div />
+      </V2FilesDirectoryProvider>
+    ))
+    const plainText = new File(["skip"], "notes.txt", {
+      type: "text/plain",
+    })
+    const supported = new File(["keep"], "notes.md", {
+      type: "text/markdown",
+    })
+    Object.defineProperty(plainText, "text", { value: async () => "skip" })
+    Object.defineProperty(supported, "text", { value: async () => "keep" })
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: { files: [plainText, supported] },
+    })
+    await waitFor(() => expect(mocks.createArtifact).toHaveBeenCalledTimes(2))
+    expect(mocks.createArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "notes.txt",
+        path: "notes.txt.md",
+        artifactType: "markdown",
+        content: "skip",
+      })
+    )
+    expect(mocks.createArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "notes.md",
+        artifactType: "markdown",
+        content: "keep",
+      })
+    )
+  })
+  it("creates ordinary documents using the backend Markdown artifact contract", async () => {
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    mocks.createArtifact.mockResolvedValueOnce({ ...artifact, agentId: "main" })
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    await directory.createDocument()
+    expect(mocks.createArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        artifactType: "markdown",
+        contentType: "text/markdown",
+        fileType: "md",
+        content: "",
+      })
+    )
+  })
+  it("gives each new document a unique storage path", async () => {
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    mocks.createArtifact
+      .mockClear()
+      .mockResolvedValue({ ...artifact, agentId: "main" })
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    await directory.createDocument()
+    await directory.createDocument()
+    const paths = mocks.createArtifact.mock.calls.map(([input]) => input.path)
+    expect(paths).toHaveLength(2)
+    expect(new Set(paths).size).toBe(2)
+    expect(
+      paths.every(
+        (path) => path.startsWith("Untitled document ") && path.endsWith(".md")
+      )
+    ).toBe(true)
+  })
+  it("creates documents and workbooks when randomUUID is unavailable", async () => {
+    const originalCrypto = globalThis.crypto
+    vi.stubGlobal("crypto", {
+      getRandomValues: (bytes: Uint8Array) => {
+        bytes.fill(7)
+        return bytes
+      },
+    })
+    try {
+      let directory!: ReturnType<typeof useV2FilesDirectory>
+      const Capture = () => {
+        directory = useV2FilesDirectory()
+        return <div />
+      }
+      mocks.createArtifact
+        .mockReset()
+        .mockResolvedValue({ ...artifact, agentId: "main" })
+      render(() => (
+        <V2FilesDirectoryProvider>
+          <Capture />
+        </V2FilesDirectoryProvider>
+      ))
+      await directory.createDocument()
+      await directory.createDocument("spreadsheet")
+      expect(mocks.createArtifact).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          path: expect.stringMatching(/^Untitled document [a-f0-9]+\.md$/),
+        })
+      )
+      expect(mocks.createArtifact).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          path: expect.stringMatching(/^workbooks\/[a-f0-9]+\.md$/),
+          metadata: expect.objectContaining({ workbookFormat: "xlsx" }),
+        })
+      )
+    } finally {
+      vi.stubGlobal("crypto", originalCrypto)
+    }
+  })
   it("opens images directly with the visible ordered collection and keeps the library mounted", () => {
     const image = {
       ...artifact,
@@ -445,6 +848,8 @@ describe("V2FilesDirectory", () => {
         }),
         gallery: [
           expect.objectContaining({
+            url: "https://example.com/original.jpg",
+            thumbnailURL: "https://example.com/thumbnail.jpg",
             artifact: expect.objectContaining({ id: "photo-a" }),
           }),
           expect.objectContaining({
@@ -624,6 +1029,7 @@ describe("V2FilesDirectory", () => {
   beforeEach(() => {
     mocks.projectsError = false
     mocks.artifactsError = false
+    mocks.libraryError = false
     mocks.projectRows = []
     setFilesRouteState({
       category: "docs",
@@ -633,6 +1039,7 @@ describe("V2FilesDirectory", () => {
     mocks.feed.loaded = [{ items: [artifact, otherArtifact, sharedArtifact] }]
     mocks.feed.remaining = []
     mocks.feed.fetches = 0
+    mocks.feed.failAt = 0
     mocks.sidebarAgents = []
     mocks.chatAgents = []
     mocks.feed.bump()
@@ -1078,6 +1485,27 @@ describe("V2FilesDirectory", () => {
     expect(screen.queryByText("Projects could not be loaded.")).toBeNull()
   })
 
+  it("shows the Projects retry instead of paging when Projects fail under a filter", async () => {
+    mocks.projectsError = true
+    mocks.feed.loaded = [{ items: [] }]
+    mocks.feed.remaining = Array.from({ length: 25 }, () => ({ items: [] }))
+    mocks.feed.bump()
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+        <V2FileDirectoryList variant="main" />
+      </V2FilesDirectoryProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Show projects" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Generated" }))
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Projects could not be loaded."
+    )
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible()
+    expect(screen.queryByText(/^Searching/)).toBeNull()
+    expect(mocks.feed.fetches).toBe(0)
+  })
+
   it("includes legacy standalone HTML apps in Projects", async () => {
     mocks.chatAgents = [financialAdviceAgent]
     mocks.feed.loaded = [{ items: [artifact, legacyTaxApp] }]
@@ -1147,6 +1575,45 @@ describe("V2FilesDirectory", () => {
 
     expect(mocks.feed.fetches).toBe(1)
     expect(screen.getByTestId("matches")).toHaveTextContent("")
+  })
+
+  it("retries the failed final page after exhausting the filter-drain budget", async () => {
+    mocks.sidebarAgents = [telegramAgent, telegramSibling]
+    mocks.feed.loaded = [{ items: [artifact] }]
+    mocks.feed.remaining = [
+      ...Array.from({ length: 19 }, () => ({ items: [] })),
+      { items: [telegramArtifact] },
+    ]
+    mocks.feed.failAt = 20
+    mocks.feed.bump()
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.selectAgentFilter("connector:telegram")
+    await waitFor(() => expect(mocks.feed.fetches).toBe(20))
+    expect(directory.categoryError()).toBe(true)
+    expect(directory.filterDraining()).toBe(false)
+    expect(directory.hasMoreFiles()).toBe(true)
+    expect(directory.artifacts()).toHaveLength(0)
+    mocks.refetchArtifacts.mockImplementationOnce(() => {
+      mocks.artifactsError = false
+      mocks.feed.bump()
+    })
+    directory.retryListing()
+    await waitFor(() => expect(mocks.feed.fetches).toBe(21))
+    expect(mocks.refetchArtifacts).toHaveBeenCalledOnce()
+    expect(directory.categoryError()).toBe(false)
+    expect(directory.artifacts().map((row) => row.id)).toContain(
+      telegramArtifact.id
+    )
+    expect(directory.hasMoreFiles()).toBe(false)
   })
   it.each([
     { id: "agent-9", mainThreadId: "launch-main" },

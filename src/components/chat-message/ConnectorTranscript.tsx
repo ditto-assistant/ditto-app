@@ -30,6 +30,8 @@ const PLATFORM_LABEL: Record<ConnectorPlatform, string> = {
   slack: "Slack",
   telegram: "Telegram",
   discord: "Discord",
+  whatsapp: "WhatsApp",
+  groupme: "GroupMe",
   unknown: "Chat",
 }
 

@@ -20,6 +20,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   currentUID: "u1",
+  groupMeSyncEnabled: true,
   sendConnectorMessage: vi.fn(),
   listConnectorMessages: vi.fn(),
   reactToConnectorMessage: vi.fn(),
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => ({
     Promise.resolve({ ok: { reactions: [], customAllowed: false } })
   ),
   syncConnection: vi.fn(),
+  loadGroupMePage: vi.fn(),
   connectionsPending: true,
   connections: undefined as unknown[] | undefined,
 }))
@@ -38,10 +40,15 @@ vi.mock("@/api/connectors", () => ({
   reactToConnectorMessage: mocks.reactToConnectorMessage,
   listConnectorReactionOptions: mocks.listConnectorReactionOptions,
   syncConnection: mocks.syncConnection,
+  loadGroupMePage: mocks.loadGroupMePage,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: mocks.currentUID }) }),
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => mocks.groupMeSyncEnabled,
 }))
 
 vi.mock("@/lib/useDittoQuery", () => ({
@@ -55,7 +62,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
   }),
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { error: vi.fn() },
 }))
 
@@ -81,6 +88,101 @@ const emptyPage: ConnectorMessagesPage = {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe("useConnectorAutoSync", () => {
+  it("waits for a visible GroupMe view and refreshes once without a polling loop", async () => {
+    let visible = false
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => (visible ? "visible" : "hidden"))
+    const queryClient = new QueryClient()
+    mocks.connectionsPending = false
+    mocks.groupMeSyncEnabled = true
+    mocks.connections = [
+      {
+        id: "groupme-activity",
+        provider: "groupme",
+        status: "active",
+        lastSyncedAt: null,
+      },
+    ]
+    mocks.syncConnection.mockReset().mockResolvedValue({ ok: {} })
+    mocks.loadGroupMePage.mockReset().mockResolvedValue({
+      ok: { hydrated: true, hasMore: false, nextBeforeId: "", messages: [] },
+    })
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const hook = renderHook(
+      () =>
+        useConnectorAutoSync(
+          () =>
+            ({
+              id: "groupme-activity-visible",
+              metadata: { provider: "GroupMe" },
+            }) as never
+        ),
+      { wrapper }
+    )
+    await flush()
+    expect(mocks.syncConnection).not.toHaveBeenCalled()
+    visible = true
+    document.dispatchEvent(new Event("visibilitychange"))
+    await waitFor(() =>
+      expect(mocks.loadGroupMePage).toHaveBeenCalledExactlyOnceWith(
+        "groupme-activity-visible"
+      )
+    )
+    document.dispatchEvent(new Event("visibilitychange"))
+    await flush()
+    expect(mocks.loadGroupMePage).toHaveBeenCalledOnce()
+    expect(mocks.syncConnection).not.toHaveBeenCalled()
+    hook.cleanup()
+    visibility.mockRestore()
+    queryClient.clear()
+  })
+
+  it("keeps foreground GroupMe refresh disabled when the cache flag is off", async () => {
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("visible")
+    const queryClient = new QueryClient()
+    mocks.connectionsPending = false
+    mocks.groupMeSyncEnabled = false
+    mocks.connections = [
+      {
+        id: "groupme-disabled",
+        provider: "groupme",
+        status: "active",
+        lastSyncedAt: null,
+      },
+    ]
+    mocks.syncConnection.mockReset()
+    mocks.loadGroupMePage.mockReset()
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const hook = renderHook(
+      () =>
+        useConnectorAutoSync(
+          () =>
+            ({
+              id: "groupme-activity-disabled",
+              metadata: { provider: "GroupMe" },
+            }) as never
+        ),
+      { wrapper }
+    )
+    await flush()
+    expect(mocks.syncConnection).not.toHaveBeenCalled()
+    expect(mocks.loadGroupMePage).not.toHaveBeenCalled()
+    hook.cleanup()
+    visibility.mockRestore()
+    queryClient.clear()
+  })
+
   it("refreshes both native messages and the regular ChatFeed conversation", async () => {
     const queryClient = new QueryClient()
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")

@@ -70,7 +70,7 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
       >
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2">
-            <Flag class="h-5 w-5 text-amber-500" />
+            <Flag class="h-5 w-5 text-muted-foreground" />
             <T>Report response</T>
           </DialogTitle>
           <DialogDescription>
@@ -89,11 +89,8 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
                   variant={
                     selectedReason() === option.value ? "default" : "outline"
                   }
-                  class={cn(
-                    "justify-start",
-                    selectedReason() === option.value &&
-                      "bg-amber-600 hover:bg-amber-700"
-                  )}
+                  class="justify-start"
+                  aria-pressed={selectedReason() === option.value}
                   onClick={() => setSelectedReason(option.value)}
                   disabled={isSubmitting()}
                 >
@@ -129,7 +126,7 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
           <Button
             onClick={handleSubmit}
             disabled={isSubmitting()}
-            class="flex-1 bg-amber-600 hover:bg-amber-700"
+            class="flex-1"
           >
             {isSubmitting() ? <T>Submitting...</T> : <T>Submit report</T>}
           </Button>

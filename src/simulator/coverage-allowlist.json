@@ -123,12 +123,6 @@
   ],
   "naked": [
     {
-      "file": "src/api/buyTokens.ts",
-      "kind": "formSubmit",
-      "target": "form",
-      "reason": "Stripe credit checkout form post. Simulator builds open the demo handoff (src/simulator/demoHandoff.ts) and return before the form is built; the demo CSP (form-action 'none') would block the post anyway."
-    },
-    {
       "file": "src/api/chatSocket.ts",
       "kind": "WebSocket",
       "target": "url",
@@ -205,6 +199,12 @@
       "kind": "fetch",
       "target": "`http://127.0.0.1:${p}/callback`",
       "reason": "Hands a login token to the CLI on the visitor's own machine from the /cli-auth route, which a terminal login opens; not reachable in the demo."
+    },
+    {
+      "file": "src/components/v2/WorkbookEditor.tsx",
+      "kind": "fetch",
+      "target": "url",
+      "reason": "Downloads workbook bytes from a presigned storage URL or imported file URL, not the Ditto API. Ditto authentication headers must not be sent to third-party file origins."
     }
   ],
   "unresolved": [
@@ -217,6 +217,11 @@
       "file": "src/components/v2/V2ConnectorChatSurface.tsx",
       "text": "fetchGalleryImage(props.images[position], position)",
       "reason": "Loads connector media gallery images from attachment URLs carried in message data, via fetchConnectorAttachment."
+    },
+    {
+      "file": "src/components/v2/V2ChatContactsSidebar.tsx",
+      "text": "fetchConnectorAttachment(url, request.signal)",
+      "reason": "Loads Chat info gallery images from authenticated attachment URLs in connector message data, using the same media routes as V2ConnectorChatSurface; mockFetch.ts answers those connector attachment routes."
     }
   ]
 }

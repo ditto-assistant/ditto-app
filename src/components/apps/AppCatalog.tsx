@@ -3,6 +3,13 @@ import ConnectionAccountIdentity, {
   connectionAccountName,
   maskEmail,
 } from "./ConnectionAccountIdentity"
+import NativeAppConnectionDialog from "./NativeAppConnectionDialog"
+import { nativeAppConnectAccess } from "@/api/nativeApps"
+import {
+  completeNativeAppCallback,
+  useConnectNativeApp,
+  useNativeApps,
+} from "@/hooks/useNativeApps"
 import {
   ArrowDownAZ,
   BrainCircuit,
@@ -51,7 +58,7 @@ import {
   untrack,
 } from "solid-js"
 import { createMutable, modifyMutable, reconcile } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type {
   ComposioApp,
   ComposioAppConnectionStatus,
@@ -84,6 +91,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
 import AppIcon from "./AppIcon"
+import { nativeAppIconURL, TEAMSNAP_ICON_URL } from "./nativeAppBranding"
 import {
   SettingsAppRow,
   type SettingsAppStatus,
@@ -130,7 +138,12 @@ export type NativeCatalogApp = {
   /** Bundle issues are counted by their individual catalog services. */
   attentionCountedInCatalog?: boolean
   icon?: JSX.Element
-  onManage: () => void
+  onManage?: () => void
+  onConnect?: () => void
+  connecting?: boolean
+  checkConnection?: boolean
+  /** Native account management can remain available after rollout is paused. */
+  manageOnly?: boolean
 }
 
 const VIEW_STORAGE_KEY = "apps:catalog-view"
@@ -292,6 +305,7 @@ const AppStatus: Component<{
 
 export const AppCatalog: Component<{
   nativeApps?: NativeCatalogApp[]
+  onManageChatApp?: (appId: string) => void
   onComposioGoogleConnected?: () => void
   embedded?: boolean
   connectionDirectory?: boolean
@@ -300,6 +314,116 @@ export const AppCatalog: Component<{
   onDirectoryViewChange?: (view: ConnectionDirectoryView) => void
 }> = (props) => {
   const t = useT()
+  const { user: authUser } = useAuth()
+  const ownedAppsQuery = useNativeApps()
+  const ownedAppsData = useRetainedQueryData({
+    get isSuccess() {
+      return ownedAppsQuery.isSuccess && !ownedAppsQuery.isPlaceholderData
+    },
+    get data() {
+      return ownedAppsQuery.data
+    },
+    get error() {
+      return ownedAppsQuery.error
+    },
+  })
+  const ownedConnect = useConnectNativeApp()
+  const [ownedAppId, setOwnedAppId] = createSignal("")
+  onMount(completeNativeAppCallback)
+  const nativeAppCache = new Map<string, NativeCatalogApp>()
+  const teamSnapOneNotice: NativeCatalogApp = {
+    slug: "teamsnap-one",
+    name: "TeamSnap ONE",
+    get description() {
+      return t(
+        msg(
+          "Not available in Ditto yet. Support for TeamSnap ONE is being confirmed."
+        )
+      )
+    },
+    categories: ["Sports"],
+    icon: <AppIcon url={TEAMSNAP_ICON_URL} alt="" />,
+    connected: false,
+    status: "coming-soon",
+  }
+  const allNativeApps = createMemo<NativeCatalogApp[]>(() => [
+    ...(props.nativeApps ?? []).map((entry) => {
+      if (entry.slug !== "groupme") return entry
+      const account = ownedAppsData()?.apps.find((app) => app.id === "groupme")
+      if (!account) return entry
+      const connected =
+        entry.connected || account.connectionStatus === "connected"
+      const attention =
+        entry.status === "attention" ||
+        account.statusUnavailable ||
+        account.connectionStatus === "needs_attention"
+      return {
+        ...entry,
+        connected,
+        status: attention
+          ? ("attention" as const)
+          : connected
+            ? ("connected" as const)
+            : account.connectionStatus === "connecting"
+              ? ("pending" as const)
+              : entry.status,
+      }
+    }),
+    ...(ownedAppsData()?.apps ?? [])
+      .filter(
+        (app) =>
+          (app.id !== "groupme" &&
+            !app.providers.every(
+              (provider) => provider.authModel === "chat_connection"
+            )) ||
+          !(props.nativeApps ?? []).some((existing) => existing.slug === app.id)
+      )
+      .map((app) => {
+        const next: NativeCatalogApp = {
+          slug: app.id,
+          name: app.name,
+          description: app.description,
+          categories: app.categories,
+          icon: <AppIcon url={nativeAppIconURL(app)} alt="" />,
+          manageOnly: !app.enabled,
+          connected: app.enabled && app.connectionStatus === "connected",
+          status: settingsAppStatus(app.connectionStatus),
+          connecting: ownedConnect.busyApp() === app.id,
+          checkConnection: ownedConnect.checkApp() === app.id,
+          onManage: () => setOwnedAppId(app.id),
+          onConnect:
+            app.enabled && app.providers.some((provider) => provider.canConnect)
+              ? () => {
+                  const provider = app.providers.find((item) => item.canConnect)
+                  if (provider?.supportedAccess?.includes("read_write")) {
+                    setOwnedAppId(app.id)
+                  } else if (provider)
+                    void ownedConnect.connect(
+                      app.id,
+                      provider.id,
+                      nativeAppConnectAccess(provider)
+                    )
+                }
+              : undefined,
+        }
+        const key = `${authUser()?.uid ?? ""}:${app.id}`
+        const cached = nativeAppCache.get(key)
+        if (cached) {
+          untrack(() => modifyMutable(cached, reconcile(next)))
+          return cached
+        }
+        const stable = createMutable(next)
+        nativeAppCache.set(key, stable)
+        return stable
+      }),
+    // Discovery metadata only. ONE has no adapter, account, tools, entitlement
+    // or action, and follows the same current-user rollout as Classic.
+    ...((ownedAppsData()?.apps ?? []).some(
+      (app) => app.id === "teamsnap" && app.enabled
+    )
+      ? [teamSnapOneNotice]
+      : []),
+  ])
   const { showConfirmationDialog } = useConfirmationDialog()
   const [searchInput, setSearchInput] = createSignal("")
   const [query, setQuery] = createSignal("")
@@ -425,7 +549,7 @@ export const AppCatalog: Component<{
     showingConnectedIssues() ? (currentIssuesData()?.pages ?? []) : []
   const attentionCount = () =>
     (attentionData()?.pages[0]?.total ?? 0) +
-    (props.nativeApps ?? []).filter(
+    allNativeApps().filter(
       (app) => app.status === "attention" && !app.attentionCountedInCatalog
     ).length
   const issueStatusPending = () =>
@@ -472,7 +596,15 @@ export const AppCatalog: Component<{
     if (showingConnectedIssues() && connectedIssues.hasNextPage)
       void connectedIssues.fetchNextPage()
   }
-  const { user: authUser } = useAuth()
+  let nativeOwner = authUser()?.uid
+  createEffect(() => {
+    const uid = authUser()?.uid
+    if (uid !== nativeOwner) {
+      nativeAppCache.clear()
+      setOwnedAppId("")
+    }
+    nativeOwner = uid
+  })
   const [catalogData, setCatalogData] = createSignal<typeof catalog.data>()
   const requestKey = () =>
     JSON.stringify([query(), status(), category(), featured(), sort()])
@@ -625,7 +757,10 @@ export const AppCatalog: Component<{
   })
   const nativeApps = createMemo(() => {
     const normalizedQuery = query().toLocaleLowerCase()
-    return (props.nativeApps ?? []).filter((app) => {
+    return allNativeApps().filter((app) => {
+      // A discovery-only entry must not count as connected, an issue, or an
+      // available connector when a status filter is active.
+      if (app.status === "coming-soon" && status()) return false
       if (
         normalizedQuery &&
         !`${app.name} ${app.description}`
@@ -672,7 +807,7 @@ export const AppCatalog: Component<{
     for (const raw of [
       ...categories(),
       ...issuePages().flatMap((page) => page.categories),
-      ...(props.nativeApps ?? []).flatMap((app) => app.categories),
+      ...allNativeApps().flatMap((app) => app.categories),
     ]) {
       const value = raw.trim()
       const key = value.toLowerCase()
@@ -836,6 +971,7 @@ export const AppCatalog: Component<{
   ) => {
     const accountName = privateConnectionName(connection, "this account")
     showConfirmationDialog({
+      drawerPriority: true,
       title: t(msg("Disconnect {{account}} from {{name}}?"), {
         account: accountName,
         name: app.name,
@@ -879,6 +1015,23 @@ export const AppCatalog: Component<{
         props.connectionDirectory ? undefined : "app-catalog-heading"
       }
     >
+      <Show when={ownedAppsQuery.isError}>
+        <div
+          class="flex flex-wrap items-center justify-between gap-3"
+          role="alert"
+        >
+          <p class="text-sm text-muted-foreground">
+            <T>Some app connections couldn't be refreshed.</T>
+          </p>
+          <Button
+            variant="outline"
+            class="min-h-11"
+            onClick={() => void ownedAppsQuery.refetch()}
+          >
+            <T>Try again</T>
+          </Button>
+        </div>
+      </Show>
       <Show when={!props.connectionDirectory}>
         <header class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
           <div class="space-y-1">
@@ -1310,7 +1463,13 @@ export const AppCatalog: Component<{
                   : "grid grid-cols-2 gap-1 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
               )}
             >
-              <Show when={props.nativePending || issueStatusPending()}>
+              <Show
+                when={
+                  props.nativePending ||
+                  ownedAppsQuery.isPending ||
+                  issueStatusPending()
+                }
+              >
                 <div
                   class="p-4"
                   role="status"
@@ -1342,39 +1501,62 @@ export const AppCatalog: Component<{
                           {app.description}
                           <Show when={app.status === "attention"}>
                             <span class="block text-foreground min-[480px]:hidden">
-                              {app.attentionCountedInCatalog
-                                ? t(msg("Review connection"))
-                                : t(msg("Reconnect"))}
+                              {app.manageOnly
+                                ? t(msg("Manage"))
+                                : app.attentionCountedInCatalog
+                                  ? t(msg("Review connection"))
+                                  : t(msg("Reconnect"))}
                             </span>
                           </Show>
                         </>
                       }
                       action={
-                        <span
-                          class="v2-connection-action-label"
-                          aria-hidden="true"
-                        >
-                          {app.status === "attention"
-                            ? app.attentionCountedInCatalog
-                              ? t(msg("Review connection"))
-                              : t(msg("Reconnect"))
-                            : app.connected
+                        !app.connected && app.onConnect ? (
+                          <Button
+                            variant="outline"
+                            class="relative z-10 min-h-11"
+                            disabled={app.connecting}
+                            onClick={app.onConnect}
+                          >
+                            {app.connecting ? (
+                              <T>Connecting</T>
+                            ) : app.checkConnection ? (
+                              <T>Check connection</T>
+                            ) : (
+                              <T>Connect</T>
+                            )}
+                          </Button>
+                        ) : (
+                          <span
+                            class="v2-connection-action-label"
+                            aria-hidden="true"
+                          >
+                            {app.manageOnly
                               ? t(msg("Manage"))
-                              : t(msg("Set up"))}
-                        </span>
+                              : app.status === "attention"
+                                ? app.attentionCountedInCatalog
+                                  ? t(msg("Review connection"))
+                                  : t(msg("Reconnect"))
+                                : app.connected
+                                  ? t(msg("Manage"))
+                                  : t(msg("Set up"))}
+                          </span>
+                        )
                       }
                       status={
                         app.status ??
                         (app.connected ? "connected" : "available")
                       }
                       ariaLabel={
-                        app.status === "attention"
-                          ? app.attentionCountedInCatalog
-                            ? t(msg("Review {{name}} connection"), {
-                                name: app.name,
-                              })
-                            : t(msg("Reconnect {{name}}"), { name: app.name })
-                          : undefined
+                        app.manageOnly
+                          ? t(msg("Manage {{name}}"), { name: app.name })
+                          : app.status === "attention"
+                            ? app.attentionCountedInCatalog
+                              ? t(msg("Review {{name}} connection"), {
+                                  name: app.name,
+                                })
+                              : t(msg("Reconnect {{name}}"), { name: app.name })
+                            : undefined
                       }
                       onOpen={app.onManage}
                     />
@@ -1483,6 +1665,13 @@ export const AppCatalog: Component<{
           />
         )}
       </Show>
+      <NativeAppConnectionDialog
+        app={ownedAppsData()?.apps.find((app) => app.id === ownedAppId())}
+        open={!!ownedAppId()}
+        onOpenChange={(open) => !open && setOwnedAppId("")}
+        onRetry={() => void ownedAppsQuery.refetch()}
+        onManageChat={props.onManageChatApp}
+      />
     </section>
   )
 }
@@ -1492,7 +1681,13 @@ const NativeCatalogAppRow: Component<{
   view: CatalogView
 }> = (props) => {
   const status = (): ComposioAppConnectionStatus =>
-    props.app.connected ? "connected" : "available"
+    props.app.status === "attention"
+      ? "needs_attention"
+      : props.app.status === "pending"
+        ? "connecting"
+        : props.app.connected
+          ? "connected"
+          : "available"
 
   return (
     <article
@@ -1518,15 +1713,22 @@ const NativeCatalogAppRow: Component<{
           )}
         >
           <Show
-            when={props.app.slug !== "github"}
+            when={props.app.icon || props.app.slug !== "github"}
             fallback={<Github class="h-5 w-5" aria-hidden="true" />}
           >
-            <ConnectorLogo
-              logoKey={props.app.logoKey}
-              provider={props.app.slug}
-              size={22}
-              aria-label={`${props.app.name} logo`}
-            />
+            <Show
+              when={props.app.icon}
+              fallback={
+                <ConnectorLogo
+                  logoKey={props.app.logoKey}
+                  provider={props.app.slug}
+                  size={22}
+                  aria-label={`${props.app.name} logo`}
+                />
+              }
+            >
+              {props.app.icon}
+            </Show>
           </Show>
         </div>
         <div class="min-w-0 flex-1">
@@ -1534,7 +1736,17 @@ const NativeCatalogAppRow: Component<{
             <h3 class="truncate text-sm font-semibold text-foreground">
               {props.app.name}
             </h3>
-            <AppStatus status={status()} compact={props.view === "cards"} />
+            <Show
+              when={props.app.status === "coming-soon"}
+              fallback={
+                <AppStatus status={status()} compact={props.view === "cards"} />
+              }
+            >
+              <SettingsAppStatusPill
+                status="coming-soon"
+                compact={props.view === "cards"}
+              />
+            </Show>
           </div>
           <p
             class={cn(
@@ -1548,26 +1760,43 @@ const NativeCatalogAppRow: Component<{
           </p>
         </div>
       </div>
-      <div
-        class={cn(
-          "flex items-center justify-end",
-          props.view === "cards" && "mt-auto pt-2"
-        )}
-      >
-        <Button
-          variant={props.view === "cards" ? "secondary" : "ghost"}
-          size="sm"
+      <Show when={props.app.onConnect || props.app.onManage}>
+        <div
           class={cn(
-            "text-foreground",
-            props.view === "list"
-              ? "min-h-11 min-w-24"
-              : "h-8 min-w-20 rounded-full px-3 text-xs shadow-none"
+            "flex items-center justify-end",
+            props.view === "cards" && "mt-auto pt-2"
           )}
-          onClick={props.app.onManage}
         >
-          <T>Manage</T>
-        </Button>
-      </div>
+          <Button
+            variant={props.view === "cards" ? "secondary" : "ghost"}
+            size="sm"
+            class={cn(
+              "text-foreground",
+              props.view === "list"
+                ? "min-h-11 min-w-24"
+                : "h-8 min-w-20 rounded-full px-3 text-xs shadow-none"
+            )}
+            onClick={
+              !props.app.connected && props.app.onConnect
+                ? props.app.onConnect
+                : props.app.onManage
+            }
+            disabled={props.app.connecting}
+          >
+            {props.app.connecting ? (
+              <T>Connecting</T>
+            ) : !props.app.connected && props.app.onConnect ? (
+              props.app.checkConnection ? (
+                <T>Check connection</T>
+              ) : (
+                <T>Connect</T>
+              )
+            ) : (
+              <T>Manage</T>
+            )}
+          </Button>
+        </div>
+      </Show>
     </article>
   )
 }

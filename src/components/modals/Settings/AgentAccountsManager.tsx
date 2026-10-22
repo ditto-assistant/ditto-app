@@ -220,7 +220,7 @@ export const ReadableThreadsPicker: Component<{
               <Show when={selectedIds().length > 0}>
                 <button
                   type="button"
-                  class="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                  class="text-xs text-muted-foreground underline-offset-2 hover:text-foreground underline hover:decoration-2"
                   onClick={clearAll}
                 >
                   <T>Clear all</T>

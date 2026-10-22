@@ -1,9 +1,11 @@
+import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import { beforeEach, describe, expect, it } from "vitest"
 import {
   pendingAgentThread,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import {
+  activeSubjectData,
   agentTasksReturnSurface,
   autoOpenBrowser,
   browserOpen,
@@ -11,6 +13,7 @@ import {
   filesReturnSurface,
   getLastNavigationSpaceTab,
   mainSurface,
+  memoriesTab,
   normalizeSettingsSurfaceTab,
   rearmBrowserAutoOpen,
   requestAgentTasks,
@@ -30,13 +33,16 @@ import {
   returnFromAgentTasks,
   returnFromFiles,
   returnFromSettings,
+  setActiveSubject,
   setMainSurface,
+  setMemoriesTab,
   setSettingsSurfaceTab,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 
 const resetHomeScreen = () => {
   setMainSurface("new-chat")
+  setActiveSubject(null)
   setSettingsSurfaceTab("general")
   requestSettings()
   returnFromSettings()
@@ -84,6 +90,43 @@ describe("useHomeScreen settings navigation", () => {
     requestSettings()
     returnFromSettings()
     expect(mainSurface()).toBe("memories")
+    expect(activeSubjectData()?.id).toBe("subject-1")
+  })
+
+  it("opens a full subject from the Library surface", () => {
+    requestFiles()
+    const subject = { id: "library-subject", name: "Project notes" }
+    requestSubjectView(subject)
+    expect(mainSurface()).toBe("memories")
+    expect(memoriesTab()).toBe("subjects")
+    expect(activeSubjectData()).toEqual(subject)
+  })
+
+  it("clears retained selection on an explicit entry and keeps a newly requested subject", () => {
+    const subject = { id: "library-subject", name: "Project notes" }
+    requestSubjectView(subject)
+    requestFiles()
+    expect(activeSubjectData()).toEqual(subject)
+    requestMemories()
+    expect(mainSurface()).toBe("memories")
+    expect(memoriesTab()).toBe("subjects")
+    expect(activeSubjectData()).toBeNull()
+    requestNewChat()
+    requestSubjectView(subject)
+    expect(mainSurface()).toBe("memories")
+    expect(activeSubjectData()).toEqual(subject)
+  })
+
+  it("preserves the selected subject through Graph and back to Subjects", () => {
+    const subject = { id: "selected", name: "Subject being read" }
+    requestSubjectView(subject)
+    setMemoriesTab("map")
+    requestMemories()
+    expect(activeSubjectData()).toEqual(subject)
+    setMemoriesTab("subjects")
+    requestMemories()
+    expect(memoriesTab()).toBe("subjects")
+    expect(activeSubjectData()).toEqual(subject)
   })
 
   it("keeps the original return target when settings is requested twice", () => {
@@ -103,6 +146,7 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("private-storage")).toBe("storage")
     expect(normalizeSettingsSurfaceTab("account")).toBe("general")
     expect(normalizeSettingsSurfaceTab("keyboard")).toBe("keyboard")
+    expect(normalizeSettingsSurfaceTab("instructions")).toBe("instructions")
     expect(normalizeSettingsSurfaceTab("groups")).toBe("groups")
     expect(normalizeSettingsSurfaceTab("graphs")).toBe("groups")
     expect(normalizeSettingsSurfaceTab("secrets")).toBe("secrets")
@@ -122,8 +166,10 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("code-mode-docs")).toBe("apps")
   })
 
-  it("resolves the developer tab", () => {
-    expect(normalizeSettingsSurfaceTab("developer")).toBe("developer")
+  it("sends the retired org and developer tabs to the consoles page", () => {
+    expect(normalizeSettingsSurfaceTab("consoles")).toBe("consoles")
+    for (const tab of ["developer", "companies", "endpoints", "router"])
+      expect(normalizeSettingsSurfaceTab(tab)).toBe("consoles")
   })
 })
 
@@ -376,3 +422,45 @@ describe("configuration destination ownership", () => {
     expect(mainSurface()).toBe("archived")
   })
 })
+
+it("opens the Memories directory after a Files selection survives through Chat", () => {
+  requestFiles()
+  const subject = { id: "files-selection", name: "Old Files subject" }
+  setActiveSubject(subject)
+  requestNewChat()
+  expect(activeSubjectData()).toEqual(subject)
+  requestMemories()
+  expect(mainSurface()).toBe("memories")
+  expect(activeSubjectData()).toBeNull()
+  requestSubjectView({ id: "fresh-subject", name: "Fresh explicit subject" })
+  expect(activeSubjectData()?.id).toBe("fresh-subject")
+})
+it.each([false, true])(
+  "preserves selected subject until the explicit directory leave is approved (%s)",
+  async (allowed) => {
+    requestFiles()
+    const subject = { id: "guarded-subject", name: "Guarded subject" }
+    setActiveSubject(subject)
+    let resolve!: (value: boolean) => void
+    const pending = new Promise<boolean>((done) => {
+      resolve = done
+    })
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () => pending,
+    })
+    try {
+      requestMemories()
+      expect(mainSurface()).toBe("files")
+      expect(activeSubjectData()).toEqual(subject)
+      resolve(allowed)
+      await pending
+      await Promise.resolve()
+      expect(mainSurface()).toBe(allowed ? "memories" : "files")
+      expect(activeSubjectData()).toEqual(allowed ? null : subject)
+    } finally {
+      unregister()
+      setActiveSubject(null)
+    }
+  }
+)

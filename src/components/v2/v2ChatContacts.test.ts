@@ -808,3 +808,32 @@ describe("connector thread activity", () => {
     expect(telegram?.updatedAt).toBe("2026-09-06T18:30:00Z")
   })
 })
+
+it.each([true, false, undefined])(
+  "preserves agent names and gates retained harness metadata (flag %s)",
+  (enabled) => {
+    const item = agent("codex-custom", {
+      name: "My compiler assistant",
+      metadata: { mcpHarness: { id: "codex", evidence: "initialize" } },
+    })
+    const contacts = buildV2ChatContacts(
+      [
+        session(item.mainThreadId, {
+          agentId: item.id,
+          threadKind: "main",
+          title: item.name,
+        }),
+        session("saved-task", { agentId: item.id, threadKind: "mcp_session" }),
+      ],
+      [],
+      undefined,
+      [item],
+      "",
+      enabled
+    )
+    const contact = contacts.find((x) => x.agentId === item.id)!
+    expect(contact.name).toBe(item.name)
+    expect(contact.logoKey).toBe(enabled ? "codex" : undefined)
+    expect(contact.conversations.map((x) => x.id)).toContain("saved-task")
+  }
+)

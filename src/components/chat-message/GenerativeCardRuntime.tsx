@@ -50,14 +50,18 @@ import {
   ComposioActionApprovalCard,
   ComposioActionProposalSchema,
 } from "./ComposioActionApprovalCard"
-import { CapabilityWalkthroughSchema, WalkthroughCard } from "./WalkthroughCard"
 import {
   WorkflowApprovalCard,
   WorkflowApprovalProposalSchema,
 } from "./WorkflowApprovalCard"
 import { GenUICard, GenUICardTransportSchema } from "./GenUICard"
+import { BillingControlTransportSchema } from "./genUIProtocol"
+import { ViewCard } from "./ViewCard"
+import { ViewSchema } from "./viewProtocol"
 
 export type GenerativeCardContext = {
+  /** Actual tool-call provenance, never read from the generated payload. */
+  originToolName?: string
   toolCallId?: string
   placement?: "chat" | "deck"
   /** Stable backend session that owns an adaptive Search card action. */
@@ -114,6 +118,14 @@ function defineCardAdapter<T>(
  * only transport normalization, kind selection, and stable render context.
  */
 const CARD_ADAPTERS = [
+  defineCardAdapter(
+    "billing_control",
+    BillingControlTransportSchema,
+    (value, context) =>
+      context.originToolName === "manage_billing" ? (
+        <GenUICard value={value} />
+      ) : null
+  ),
   // backend#2125's general-purpose generative card. `GenUICard` is the single
   // renderer for it in the transcript (a bespoke, hand-styled component, not
   // the A2UI catalog). A client-side card-generation layer (see
@@ -219,17 +231,15 @@ const CARD_ADAPTERS = [
     ArtifactDeleteProposalSchema,
     (proposal) => <ArtifactDeleteApprovalCard proposal={proposal} />
   ),
-  defineCardAdapter(
-    "capability_walkthrough",
-    CapabilityWalkthroughSchema,
-    (walkthrough) => <WalkthroughCard walkthrough={walkthrough} />
-  ),
   // Code Mode destructive app actions (Composio) wait for explicit approval.
   defineCardAdapter(
     "composio_action_proposal",
     ComposioActionProposalSchema,
     (proposal) => <ComposioActionApprovalCard proposal={proposal} />
   ),
+  // show_<kind>: an answer laid out as a card (backend pkg/services/views),
+  // drawn through the A2UI catalog by `a2ui/bridge/viewBridge.ts`.
+  defineCardAdapter("view", ViewSchema, (view) => <ViewCard view={view} />),
 ] as const satisfies readonly GenerativeCardAdapter[]
 
 const ADAPTER_BY_KIND = new Map(
@@ -353,6 +363,14 @@ export function generativeCardMetadata(
         status: "Started",
         complete: true,
       }
+    // An answer laid out as a card: it reports, it never asks for attention.
+    case "view":
+      return {
+        eyebrow: "DITTO",
+        title: textField(record, "title") ?? "Answer",
+        status: "Shown",
+        complete: true,
+      }
     // A saved workflow, not a decision: it never asks for attention.
     case "workflow_card":
       return {
@@ -404,13 +422,6 @@ export function generativeCardMetadata(
         status: complete ? sentenceCase(rawStatus) : "Needs you",
         complete,
       }
-    case "capability_walkthrough":
-      return {
-        eyebrow: "DITTO",
-        title: textField(record, "title", "summary") ?? "Continue with Ditto",
-        status: "Ready",
-        complete: false,
-      }
     case "ui_action":
       return {
         eyebrow: "DITTO",
@@ -441,6 +452,13 @@ export function generativeCardMetadata(
         title: textField(record, "title") ?? "Needs your attention",
         status: complete ? sentenceCase(rawStatus) : "Needs you",
         complete,
+      }
+    case "billing_control":
+      return {
+        eyebrow: "BILLING",
+        title: textField(record, "title", "summary") ?? "Billing",
+        status: "Ready",
+        complete: true,
       }
     default:
       return {
@@ -599,6 +617,11 @@ export function renderGenerativeCard(
 ): JSX.Element | null {
   const match = matchGenerativeCard(value)
   if (!match) return null
+  if (
+    match.kind === "billing_control" &&
+    context.originToolName !== "manage_billing"
+  )
+    return null
   const adapter = ADAPTER_BY_KIND.get(match.kind)
   if (!adapter?.isValid(match.record)) return null
   if (

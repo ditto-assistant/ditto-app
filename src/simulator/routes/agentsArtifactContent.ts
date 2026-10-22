@@ -36,7 +36,9 @@ export async function simulatorArtifactContentResponse(
     artifact.path.split("/").pop() ||
     artifact.title ||
     "artifact"
-  const headers: Record<string, string> = {}
+  const headers: Record<string, string> = {
+    "X-Artifact-Revision": String(artifact.revision ?? 1),
+  }
   if (url.searchParams.get("download") === "1")
     headers["Content-Disposition"] = disposition(filename)
 
@@ -48,20 +50,35 @@ export async function simulatorArtifactContentResponse(
 
   // Images and other uploads carry no inline text: their bytes are the
   // simulator's own bundled asset (the same file the Files grid previews).
-  const assetURL = [
+  const assetCandidates = [
     artifact.fileURL,
     artifact.downloadURL,
     artifact.previewURL,
-  ].find((candidate) => candidate.startsWith("/"))
-  if (!artifact.content && assetURL) {
-    const asset = await fetch(assetURL)
-    if (!asset.ok) return json({ error: "file content unavailable" }, 404)
-    return new Response(await asset.blob(), {
-      headers: {
-        ...headers,
-        "Content-Type": artifact.contentType || "application/octet-stream",
-      },
-    })
+  ].filter(
+    (candidate) =>
+      candidate.startsWith("/") ||
+      candidate.startsWith("blob:") ||
+      candidate.startsWith("data:")
+  )
+  if (!artifact.content && assetCandidates.length > 0) {
+    for (const assetURL of assetCandidates) {
+      try {
+        const asset = await fetch(assetURL)
+        if (!asset.ok) {
+          await asset.body?.cancel()
+          continue
+        }
+        return new Response(await asset.blob(), {
+          headers: {
+            ...headers,
+            "Content-Type": artifact.contentType || "application/octet-stream",
+          },
+        })
+      } catch {
+        // A stale upload URL must not hide another available asset candidate.
+      }
+    }
+    return json({ error: "file content unavailable" }, 404)
   }
 
   return new Response(artifact.content, {

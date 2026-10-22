@@ -15,7 +15,7 @@
  *   primitive for the scroll-anchored conversation feed.
  */
 
-import type { QueryKey } from "@tanstack/solid-query"
+import type { QueryClient, QueryKey } from "@tanstack/solid-query"
 import type { PromptV2Content, TokenUsage } from "@/api/LLM"
 import {
   type ConnectorMessage,
@@ -220,6 +220,19 @@ export function connectorMessageEventUpdates(
   return parseConnectorMessageEventPayload(event, selfUid).updates
 }
 
+/** An event during the initial connection read needs a trailing fetch: query
+ * invalidation alone joins that first request, whose snapshot can predate it. */
+export async function invalidateConnectorQuery(
+  client: Pick<QueryClient, "getQueryState" | "invalidateQueries">,
+  queryKey: QueryKey
+): Promise<void> {
+  const wasFetching =
+    queryKey[0] === "connector-attention" &&
+    client.getQueryState(queryKey)?.fetchStatus === "fetching"
+  await client.invalidateQueries({ queryKey })
+  if (wasFetching) await client.invalidateQueries({ queryKey })
+}
+
 /**
  * Deduplicate invalidation hints and serialize their refetch waves. TanStack
  * cancels an active refetch when invalidateQueries is called again by default;
@@ -281,6 +294,14 @@ export function connectorEventInvalidations(
 ): QueryKey[] {
   if (!selfUid) return []
   const ownTopic = userTopic(selfUid)
+  if (event.type === "connector.connection.updated") {
+    return event.topic === ownTopic
+      ? [
+          ["connector-attention", selfUid],
+          ["notifications", "inbox", selfUid],
+        ]
+      : []
+  }
   const isConnectorMessageUpdate = event.type === "connector.messages.updated"
   const isConnectorThreadUpdate = event.type === "connector.threads.updated"
   // The initial connection has no replay cursor, so non-stream events that
@@ -345,6 +366,9 @@ export function connectorEventInvalidations(
   return [
     ...messageKeys,
     ...sessionKeys,
+    ...(isConnectorResync || isConnectorSubscriptionReady
+      ? [["connector-attention", selfUid]]
+      : []),
     ["connector-thread-read-states", selfUid],
   ]
 }

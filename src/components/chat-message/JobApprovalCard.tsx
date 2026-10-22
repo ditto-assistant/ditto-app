@@ -545,7 +545,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
               href={harnessOption(harness()).keyDocsUrl!}
               target="_blank"
               rel="noopener noreferrer"
-              class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium underline-offset-2 hover:underline"
+              class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium underline-offset-2 underline hover:decoration-2"
             >
               <T>Get a key</T>
               <ExternalLink size={12} />

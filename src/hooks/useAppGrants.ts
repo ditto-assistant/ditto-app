@@ -12,7 +12,7 @@ import {
   Trash2,
   User,
 } from "@/components/v2/V2AppIcons"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { Component } from "solid-js"
 import {
   AppGrantsResponseSchema,

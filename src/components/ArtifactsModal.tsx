@@ -66,7 +66,11 @@ import {
   Switch,
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
-import { toast } from "sonner-solid"
+import { toast, type ToastId } from "@/lib/toast"
+import {
+  getV2NotificationScopeRevision,
+  onV2NotificationScopeReset,
+} from "@/components/v2/v2Notifications"
 import {
   type AgentArtifact,
   type AgentArtifactAttachment,
@@ -1969,7 +1973,7 @@ const ArtifactAssistantPanel: Component<{
   </div>
 )
 
-const ArtifactFloatingAssistant: Component<{
+export const ArtifactFloatingAssistant: Component<{
   open: boolean
   disabled: boolean
   isBusy: boolean
@@ -1998,62 +2002,102 @@ const ArtifactFloatingAssistant: Component<{
   ) => Promise<void>
 }> = (props) => {
   const t = useT()
+  let receiptId: ToastId | undefined
+  let deliveredKey = ""
+  let disposed = false
+  const clearReceipt = () => {
+    if (receiptId !== undefined) toast.dismiss(receiptId)
+    receiptId = undefined
+  }
+  const stopScopeReset = onV2NotificationScopeReset(() => {
+    clearReceipt()
+    // A parent can rerender before its old account data is cleared. Keep the
+    // delivered key suppressed until a new reply or cleared unread state.
+  })
+  createEffect(
+    on(
+      [
+        () => props.writeScopeKey,
+        () => props.hasUnread,
+        () => props.lastAssistantMessage,
+        () => Boolean(props.pending),
+      ],
+      ([scope, unread, message, pending]) => {
+        if (!unread || !message || pending) {
+          clearReceipt()
+          if (!unread) deliveredKey = ""
+          return
+        }
+        const key = JSON.stringify([scope, message])
+        if (key === deliveredKey) return
+        clearReceipt()
+        deliveredKey = key
+        const accountRevision = getV2NotificationScopeRevision()
+        const stillCurrent = () =>
+          !disposed &&
+          accountRevision === getV2NotificationScopeRevision() &&
+          props.writeScopeKey === scope &&
+          props.lastAssistantMessage === message &&
+          props.hasUnread &&
+          !props.pending
+        receiptId = toast.info("Ditto", {
+          id: `artifact-assistant:${scope}`,
+          description: message,
+          retention: "transient",
+          action: {
+            label: t(msg("Show more")),
+            onClick: () => {
+              if (!stillCurrent()) return
+              props.onDismissUnread()
+              props.onOpenHistory()
+            },
+          },
+          cancel: {
+            label: t(msg("Dismiss")),
+            onClick: () => {
+              if (stillCurrent()) props.onDismissUnread()
+            },
+          },
+          // Expiry only retracts the drawer. The unread indicator remains
+          // until the person explicitly dismisses or opens the reply.
+        })
+      }
+    )
+  )
+  onCleanup(() => {
+    disposed = true
+    stopScopeReset()
+    clearReceipt()
+  })
   return (
     <div class="pointer-events-none absolute inset-x-0 bottom-4 z-[70] flex justify-center px-4">
       <Show
-        when={props.open || props.hasUnread}
+        when={props.open || props.pending || props.isBusy}
         fallback={
           <button
             type="button"
             class="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground shadow-xl backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => props.onOpenChange(true)}
-            aria-label={t(msg("Edit this file"))}
+            aria-label={
+              props.hasUnread
+                ? t(msg("Edit this file. Unread assistant reply."))
+                : t(msg("Edit this file"))
+            }
           >
             <PencilLine class="h-4 w-4 text-primary" />
             <span>
               <T>Edit</T>
             </span>
+            <Show when={props.hasUnread}>
+              <span
+                class="h-1.5 w-1.5 rounded-full bg-current"
+                aria-hidden="true"
+              />
+            </Show>
           </button>
         }
       >
         <div class="pointer-events-auto w-full max-w-2xl">
-          <Show
-            when={
-              props.hasUnread && props.lastAssistantMessage && !props.pending
-            }
-          >
-            <div class="mx-auto mb-2 w-full max-w-md rounded-xl border border-border bg-card shadow-xl">
-              <div class="flex items-start gap-3 px-4 pt-3 pb-2">
-                <img
-                  src={DITTO_AVATAR}
-                  alt="Ditto"
-                  class="h-6 w-6 shrink-0 rounded-full mt-0.5"
-                />
-                <p class="min-w-0 flex-1 text-sm leading-relaxed text-foreground line-clamp-3">
-                  {props.lastAssistantMessage}
-                </p>
-              </div>
-              <div class="flex items-center justify-end gap-2 border-t border-border/50 px-3 py-2">
-                <button
-                  type="button"
-                  class="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-                  onClick={() => props.onDismissUnread()}
-                >
-                  <T>Dismiss</T>
-                </button>
-                <button
-                  type="button"
-                  class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-                  onClick={() => {
-                    props.onDismissUnread()
-                    props.onOpenHistory()
-                  }}
-                >
-                  <T>Show more</T>
-                </button>
-              </div>
-            </div>
-          </Show>
           <Show when={props.pending}>
             {(pending) => (
               <div class="mb-2">
@@ -4425,18 +4469,15 @@ export const ArtifactsWorkspace: Component<{
   const artifactListFilters = (): AgentArtifactListFilters => {
     switch (filter()) {
       case "markdown":
-        // The Docs tree needs every path to build the folder hierarchy but
-        // renders no previews, so fetch compact (no presigning) — that lets the
-        // whole corpus, including a 1000-file project, load in one request.
-        return { compact: true }
+        // Keep every Docs path for the folder tree while filtering out other
+        // categories before the server cuts each page.
+        return { surface: "documents", compact: true }
       case "image_generation":
-        // Server-side media filter so the Images grid loads only images (with
-        // presigned thumbnails) instead of scanning the whole corpus.
-        return { kind: "image" }
+        return { surface: "images" }
       case "audio":
-        return { kind: "audio" }
+        return { surface: "audio" }
       case "bookmark":
-        return { artifactType: "bookmark", compact: true }
+        return { surface: "bookmarks", compact: true }
       case "projects":
         return { project: true }
       case "compactions":
@@ -8211,7 +8252,7 @@ ${instruction}`
                   </span>
                   <button
                     type="button"
-                    class="inline-flex items-center gap-1 font-medium text-destructive hover:underline"
+                    class="inline-flex items-center gap-1 font-medium text-destructive underline hover:decoration-2"
                     onClick={() => {
                       artifactsQuery.refetch()
                     }}

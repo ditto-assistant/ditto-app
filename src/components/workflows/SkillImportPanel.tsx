@@ -120,16 +120,31 @@ export const SkillImportPanel: Component<{
           { n: line.n, of: line.of ?? line.n }
         )
       case "model": {
-        const uses =
-          line.n === 0
-            ? t(msg("AI is not used in a run"))
+        const uses = line.perItem
+          ? line.n === 0
+            ? t(
+                msg(
+                  "AI is used once for each item it goes through, with no other AI calls."
+                )
+              )
             : line.n === 1
-              ? t(msg("AI is used once per run"))
-              : t(msg("AI is used {{n}} times per run"), { n: line.n })
-        const each = line.perItem
-          ? t(msg(", plus once for each item it goes through"))
-          : ""
-        return `${uses}${each}. ${asASkill()}`
+              ? t(
+                  msg(
+                    "AI is used once per run, plus once for each item it goes through."
+                  )
+                )
+              : t(
+                  msg(
+                    "AI is used {{n}} times per run, plus once for each item it goes through."
+                  ),
+                  { n: line.n }
+                )
+          : line.n === 0
+            ? t(msg("AI is not used in a run."))
+            : line.n === 1
+              ? t(msg("AI is used once per run."))
+              : t(msg("AI is used {{n}} times per run."), { n: line.n })
+        return `${uses} ${asASkill()}`
       }
       case "asks":
         return line.n === 1
@@ -154,8 +169,9 @@ export const SkillImportPanel: Component<{
           </h4>
           <p class={cn("mt-1", helperText)}>
             <T>
-              Have a skill written for Claude or another AI agent? Ditto turns
-              it into a workflow that does the same job.
+              Turn a Markdown skill into saved steps, or a guide followed in
+              chat. To keep it as reusable agent instructions, open that Ditto’s
+              Skills menu instead.
             </T>
           </p>
         </div>

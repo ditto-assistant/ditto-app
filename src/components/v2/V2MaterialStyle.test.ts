@@ -7,6 +7,10 @@ const studioStyles = readFileSync(
   resolve("src/components/v2/V2StudioShell.css"),
   "utf8"
 )
+const brandThemes = readFileSync(
+  resolve("src/styles/brand-kit-themes.css"),
+  "utf8"
+)
 const tokens = readFileSync(resolve("src/components/v2/v2-tokens.css"), "utf8")
 
 const activeBlurRules = [
@@ -21,6 +25,32 @@ const declarations = (name: string): string[] =>
   )
 
 describe("V2 material style contract", () => {
+  it("paints Vermilion dark header text on its contrasting action surface", () => {
+    const vermilionDark = brandThemes.slice(
+      brandThemes.indexOf(
+        'html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]'
+      )
+    )
+    expect(vermilionDark).toMatch(
+      /--v2-header-surface:\s*var\(--ditto-action\);/
+    )
+    // Studio resolves this alias on the shell; rebind it for expanded
+    // header controls so they retain contrast on the coral surface.
+    expect(vermilionDark).toMatch(
+      /--v2-header-surface:\s*var\(--ditto-action\);[^}]*--v2-studio-accent:\s*var\(--ditto-action-ink\);/
+    )
+    expect(vermilionDark).toMatch(
+      /--v2-header-surface:\s*var\(--ditto-surface\);[^}]*--v2-studio-accent:\s*var\(--ditto-action\);/
+    )
+    expect(vermilionDark).toMatch(
+      /--v2-header-surface:\s*var\(--ditto-surface\);[^}]*--v2-studio-accent-soft:\s*color-mix\(\s*in oklch,\s*var\(--ditto-action\) 16%,\s*var\(--ditto-surface\)\s*\);/
+    )
+    // Every attached drawer restores dark roles instead of inheriting
+    // the coral chrome palette.
+    expect(vermilionDark).toMatch(
+      /\.v2-shell-header\s*:is\(\s*\.v2-header-memory-drawer,\s*\.v2-header-notifications-drawer,\s*\.v2-header-context-drawer\s*\)\s*\{[^}]*--v2-header-surface:\s*var\(--ditto-surface\);/
+    )
+  })
   it("reserves active backdrop blur for the paired mobile edge cards", () => {
     expect(activeBlurRules).toHaveLength(3)
     expect(

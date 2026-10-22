@@ -14,7 +14,7 @@ export function useWhatsNewDismissedVersions() {
     url: (userId) => `/api/v3/users/${userId}/app-preferences/whats-new`,
     schema: WhatsNewPreferencesSchema,
     transform: (data) => data.dismissedVersions,
-    fallback: [],
+    // Errors must stay observable: acknowledgement replaces this full list.
     staleTime: 5 * 60 * 1000, // Consider data fresh for 5 minutes
   })
 }

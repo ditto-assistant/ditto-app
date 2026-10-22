@@ -1,4 +1,4 @@
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useNavigate } from "@solidjs/router"
 import { SettingsNavCount } from "@/components/workflows/WorkflowsNavCount"
@@ -36,10 +36,9 @@ import NotificationsTabContent from "@/components/modals/Settings/NotificationsT
 import SecretsTabContent from "@/components/modals/Settings/SecretsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
-import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
-import InferenceEndpointsSection from "@/components/modals/Settings/InferenceEndpointsSection"
-import CompaniesTabContent from "@/components/modals/Settings/CompaniesTabContent"
+import ConsolesTabContent from "@/components/modals/Settings/ConsolesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
+import InstructionExtensionsSection from "@/components/modals/Settings/InstructionExtensionsSection"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
 import ReferralsTabContent from "@/components/modals/Settings/ReferralsTabContent"
 import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
@@ -249,6 +248,12 @@ function useSettingsContent(
         )
       case "preferences":
         return <PreferencesTabContent onTabChange={onTabChange} />
+      case "instructions":
+        return (
+          <V2SettingsPage class="v2-instructions-page">
+            <InstructionExtensionsSection />
+          </V2SettingsPage>
+        )
       case "keyboard":
         return <KeyboardShortcutsTabContent />
       case "notifications":
@@ -288,14 +293,10 @@ function useSettingsContent(
             <MCPServersTabContent />
           </V2SettingsPage>
         )
-      case "endpoints":
-        return <InferenceEndpointsSection />
       case "secrets":
         return <SecretsTabContent />
-      case "developer":
-        return <AdminTabContent />
-      case "companies":
-        return <CompaniesTabContent />
+      case "consoles":
+        return <ConsolesTabContent />
       case "import":
         return <ImportTabContent />
       case "passport":
@@ -577,6 +578,9 @@ export function SettingsSurfaceContent(props: {
                     <Match when={activeTab() === "preferences"}>
                       {content.tabContent("preferences")}
                     </Match>
+                    <Match when={activeTab() === "instructions"}>
+                      {content.tabContent("instructions")}
+                    </Match>
                     <Match when={activeTab() === "keyboard"}>
                       {content.tabContent("keyboard")}
                     </Match>
@@ -634,18 +638,8 @@ export function SettingsSurfaceContent(props: {
                     <Match when={activeTab() === "secrets"}>
                       {content.tabContent("secrets")}
                     </Match>
-                    {/* settingsNav registers this tab as "Router" and tabContent()
-                    renders InferenceEndpointsSection for it, but without an arm
-                    here the Switch fell through to its "not available" state —
-                    a nav entry a user can reach that renders nothing. */}
-                    <Match when={activeTab() === "endpoints"}>
-                      {content.tabContent("endpoints")}
-                    </Match>
-                    <Match when={activeTab() === "developer"}>
-                      {content.tabContent("developer")}
-                    </Match>
-                    <Match when={activeTab() === "companies"}>
-                      {content.tabContent("companies")}
+                    <Match when={activeTab() === "consoles"}>
+                      {content.tabContent("consoles")}
                     </Match>
                     <Match when={activeTab() === "import"}>
                       {content.tabContent("import")}

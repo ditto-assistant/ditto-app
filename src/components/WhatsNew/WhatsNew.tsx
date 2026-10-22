@@ -1,50 +1,285 @@
-import { mergeProps, Show } from "solid-js"
-import Modal from "@/components/modals/Modal"
-import { ModalId } from "@/hooks/useModal"
-import { msg, T, useT, Var } from "@/i18n"
-import { version as appVersion } from "../../../package.json"
+import { FileText } from "lucide-solid"
+import {
+  batch,
+  createEffect,
+  createResource,
+  createSignal,
+  ErrorBoundary,
+  Show,
+  Suspense,
+  untrack,
+  useContext,
+} from "solid-js"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DrawerDialogContext,
+} from "@/components/ui/dialog"
+import useWhatsNew, {
+  closeWhatsNew,
+  selectedWhatsNewVersion,
+} from "@/hooks/useWhatsNew"
+import { T, Var } from "@/i18n"
+import { track } from "@/lib/analytics"
+import {
+  applyUpdate,
+  updateApplyError,
+  updateApplying,
+} from "@/lib/updateService"
+import {
+  openWhatsNewVersion,
+  selectedWhatsNewReviewState,
+  type WhatsNewReviewState,
+} from "./whatsNewState"
 import { VERSION_COMPONENTS_BY_VERSION } from "./versionsList"
 import "./WhatsNew.css"
 
-interface WhatsNewProps {
-  version?: string
-}
-
-const WhatsNew = (rawProps: WhatsNewProps) => {
-  const props = mergeProps({ version: appVersion }, rawProps)
-  const t = useT()
-
-  const VersionComponent = () => VERSION_COMPONENTS_BY_VERSION[props.version]
-
+function ReleaseNotesLoading() {
   return (
-    <Modal
-      id={ModalId.whatsNew}
-      title={t(msg("What's New in v{{version}}"), { version: props.version })}
-    >
-      <div class="whats-new-content">
-        <Show
-          when={VersionComponent()}
-          fallback={
-            <div class="whats-new-generic">
-              <p>
-                <T>
-                  Welcome to Ditto version <Var>{props.version}</Var>!
-                </T>
-              </p>
-              <p>
-                <T>Check back later for detailed release notes.</T>
-              </p>
-            </div>
-          }
-        >
-          {(Component) => {
-            const Comp = Component()
-            return <Comp />
-          }}
-        </Show>
-      </div>
-    </Modal>
+    <div class="whats-new-loading" role="status">
+      <T>Loading release notes…</T>
+    </div>
   )
 }
 
-export default WhatsNew
+function ReleaseNotesError(props: {
+  onRetry: () => void
+  canReload?: boolean
+}) {
+  return (
+    <div class="whats-new-generic" role="alert">
+      <p>
+        <Show
+          when={props.canReload && updateApplyError()}
+          fallback={
+            <Show
+              when={props.canReload}
+              fallback={<T>Release notes could not load.</T>}
+            >
+              <T>
+                Release notes still couldn’t load. Reload Ditto to try again.
+                Drafts are kept.
+              </T>
+            </Show>
+          }
+        >
+          {updateApplyError()}
+        </Show>
+      </p>
+      <Show
+        when={props.canReload}
+        fallback={
+          <button
+            type="button"
+            class="v2-notification-action is-primary"
+            onClick={() => props.onRetry()}
+          >
+            <T>Try again</T>
+          </button>
+        }
+      >
+        <button
+          type="button"
+          class="v2-notification-action is-primary"
+          disabled={updateApplying()}
+          aria-busy={updateApplying()}
+          onClick={() => applyUpdate()}
+        >
+          <span class="v2-notification-action-label">
+            <span class="is-reserved" aria-hidden="true">
+              <T>Reload Ditto</T>
+            </span>
+            <span class="is-reserved" aria-hidden="true">
+              <T>Reloading…</T>
+            </span>
+            <span class="is-current" aria-live="polite">
+              <Show when={updateApplying()} fallback={<T>Reload Ditto</T>}>
+                <T>Reloading…</T>
+              </Show>
+            </span>
+          </span>
+        </button>
+      </Show>
+    </div>
+  )
+}
+
+function ReleaseNotesUnavailable() {
+  return (
+    <div class="whats-new-generic">
+      <p>
+        <T>Release notes for this version are not available yet.</T>
+      </p>
+    </div>
+  )
+}
+
+type ReleaseNotesContentProps = {
+  version: string
+  review?: WhatsNewReviewState
+  acknowledge?: (version: string) => Promise<void>
+}
+
+/** Mounted inside the local boundary so module and render failures stay here. */
+function ReleaseNotesAttempt(props: ReleaseNotesContentProps) {
+  const [ready] = createResource(async () => {
+    // Preview failures take the same Suspense/ErrorBoundary path as a failed
+    // version module. The retry below remounts a fresh loader in both cases.
+    if (import.meta.env.VITE_SIMULATOR) {
+      if (props.review === "loading") return new Promise<boolean>(() => {})
+      if (props.review === "error" || props.review === "retry-error")
+        throw new Error("Release note review failure")
+    }
+    return true
+  })
+  const VersionComponent = () =>
+    import.meta.env.VITE_SIMULATOR && props.review === "unavailable"
+      ? undefined
+      : VERSION_COMPONENTS_BY_VERSION[props.version]
+
+  return (
+    <Show when={ready()}>
+      <Show
+        when={VersionComponent()}
+        keyed
+        fallback={<ReleaseNotesUnavailable />}
+      >
+        {(Component) => (
+          <>
+            <Component />
+            <AcknowledgeVisibleRelease
+              version={props.version}
+              acknowledge={props.acknowledge}
+            />
+          </>
+        )}
+      </Show>
+    </Show>
+  )
+}
+
+export function ReleaseNotesContent(props: ReleaseNotesContentProps) {
+  const [attempt, setAttempt] = createSignal(0)
+  const retry = (): void => {
+    batch(() => {
+      // Clear a simulator failure, then use precisely the production remount
+      // path. Each version wrapper creates a fresh lazy(loader) on that mount.
+      if (props.review) openWhatsNewVersion(props.version)
+      setAttempt((value) => value + 1)
+    })
+  }
+  return (
+    <Show
+      when={{
+        version: props.version,
+        review: props.review,
+        attempt: attempt(),
+      }}
+      keyed
+    >
+      {(request) => (
+        <ErrorBoundary
+          fallback={() => (
+            <ReleaseNotesError
+              onRetry={retry}
+              canReload={
+                request.attempt > 0 || request.review === "retry-error"
+              }
+            />
+          )}
+        >
+          <Suspense fallback={<ReleaseNotesLoading />}>
+            <ReleaseNotesAttempt
+              version={request.version}
+              review={request.review}
+              acknowledge={props.acknowledge}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+    </Show>
+  )
+}
+
+function AcknowledgeVisibleRelease(props: {
+  version: string
+  acknowledge?: (version: string) => Promise<void>
+}) {
+  const drawer = useContext(DrawerDialogContext)
+  let acknowledged = false
+  createEffect(() => {
+    // This effect is beneath the version's Suspense and only exists in its
+    // successful content branch. Loading, failed and unavailable notes cannot
+    // mark the installed-version announcement read or save an acknowledgement.
+    if (
+      acknowledged ||
+      !props.acknowledge ||
+      !drawer?.active() ||
+      selectedWhatsNewVersion() !== props.version
+    )
+      return
+    acknowledged = true
+    untrack(() => {
+      track("whats_new", {
+        action: "view",
+        context: props.version,
+        entry: "drawer",
+      })
+      void props.acknowledge?.(props.version)
+    })
+  })
+  return null
+}
+
+/** One shared top drawer host, mounted alongside the notification host. */
+export default function WhatsNew() {
+  const notes = useWhatsNew()
+  return (
+    <Dialog
+      open={!!selectedWhatsNewVersion()}
+      onOpenChange={(open) => !open && !updateApplying() && closeWhatsNew()}
+    >
+      <DialogContent
+        class="v2-feedback-dialog whats-new-drawer"
+        hideCloseButton={updateApplying()}
+        aria-busy={updateApplying()}
+        onEscapeKeyDown={(event) => {
+          if (updateApplying()) event.preventDefault()
+        }}
+        onPointerDownOutside={(event) => {
+          if (updateApplying()) event.preventDefault()
+        }}
+      >
+        <DialogHeader class="v2-feedback-dialog-header">
+          <div class="v2-top-drawer-feedback-heading">
+            <span class="v2-top-drawer-feedback-icon" aria-hidden="true">
+              <FileText size={20} />
+            </span>
+            <DialogTitle class="v2-top-drawer-feedback-title">
+              <T>What’s new</T>
+            </DialogTitle>
+          </div>
+          <DialogDescription class="v2-top-drawer-feedback-description">
+            <T>
+              Ditto <Var>v{selectedWhatsNewVersion()}</Var>
+            </T>
+          </DialogDescription>
+        </DialogHeader>
+        <div class="whats-new-content">
+          <Show when={selectedWhatsNewVersion()} keyed>
+            {(version) => (
+              <ReleaseNotesContent
+                version={version}
+                review={selectedWhatsNewReviewState()}
+                acknowledge={notes.acknowledgeVersion}
+              />
+            )}
+          </Show>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

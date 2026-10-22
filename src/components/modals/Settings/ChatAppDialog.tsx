@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  Coins,
   ExternalLink,
   Loader2,
   MessageSquareDashed,
@@ -13,6 +14,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  For,
   type JSX,
   Match,
   on,
@@ -27,17 +29,20 @@ import type {
   Connector,
   ConnectorCredentials,
 } from "@/api/connectors"
+import GroupMeAccountDialog from "@/components/apps/GroupMeAccountDialog"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { isLikelyE164, PhoneInput } from "@/components/ui/phone-input"
 import { Textarea } from "@/components/ui/textarea"
-import { T } from "@/i18n"
+import { formatTokens } from "@/components/onboarding/onboardingModel"
+import { msg, T, useT } from "@/i18n"
 import { connectorOAuthRedirectUri } from "@/lib/connectorOAuth"
 import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
 import {
   SettingsAppDialog,
   SettingsAppSection,
+  SettingsAppStatusPill,
   type SettingsAppStatus,
 } from "./SettingsAppShell"
 import { formatRelative } from "./passport/formatters"
@@ -88,11 +93,40 @@ export type ConnectStep =
  */
 /** One word for a chat app's combined bot + sync state. */
 export function chatAppStatus(app: ChatApp): SettingsAppStatus {
-  if (app.needsAttention) return "attention"
+  if (app.needsAttention || app.connection?.needsReconnect) return "attention"
   if (app.connection?.status === "pending") return "pending"
   if (app.connected) return "connected"
   if (app.comingSoon) return "coming-soon"
   return "available"
+}
+
+/**
+ * The chat app bonus offer, shown before the first connection. The catalog
+ * only carries an amount while this account can still earn it: never for a
+ * provider it has connected before (a reconnect earns nothing) or an app it
+ * was already rewarded for.
+ */
+export const ConnectionBonusOffer: Component<{ app: ChatApp }> = (props) => {
+  const t = useT()
+  const amount = () => props.app.connector?.connectionBonus ?? 0
+  return (
+    <Show when={amount() > 0}>
+      <p
+        class="mb-3 flex items-start gap-2 rounded-lg border border-border bg-muted/25 p-3 text-sm"
+        data-testid="chat-app-connection-bonus"
+      >
+        <Coins class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>
+          {t(
+            msg(
+              "Earn {{amount}} free credits when you connect {{name}} for the first time."
+            ),
+            { amount: formatTokens(amount()), name: props.app.name }
+          )}
+        </span>
+      </p>
+    </Show>
+  )
 }
 
 type QRConnector = Pick<Connector, "id" | "name">
@@ -131,6 +165,10 @@ export function devicePairingNeedsRestart(error?: Error): boolean {
 
 export const ChatAppDialog: Component<{
   app: ChatApp | null
+  paidPlanRequired?: boolean
+  billingChecking?: boolean
+  billingError?: boolean
+  onRetryBilling?: () => void
   onRefresh: () => void
   onOpenChange: (open: boolean) => void
   onConnect: (
@@ -140,6 +178,8 @@ export const ChatAppDialog: Component<{
   ) => Promise<ConnectStep>
   onDisconnect: (conn: Connection) => void
 }> = (props) => {
+  const billingAvailable = () =>
+    !props.paidPlanRequired && !props.billingChecking && !props.billingError
   const openConnectionID = createMemo(() => props.app?.connection?.id ?? null)
 
   createEffect(
@@ -155,74 +195,176 @@ export const ChatAppDialog: Component<{
   )
 
   return (
-    <Show when={props.app}>
-      {(app) => (
-        <SettingsAppDialog
-          open={!!props.app}
-          onOpenChange={props.onOpenChange}
-          icon={
-            <ConnectorLogo
-              avatar
-              logoKey={app().logoKey}
-              provider={app().id}
-              size={22}
-            />
-          }
-          name={app().name}
-          description={app().description}
-          status={chatAppStatus(app())}
-        >
-          <SettingsAppSection
-            title={<T>Chat history</T>}
-            description={
-              <T>
-                Bring this app's history into Ditto's memory. Updates happen
-                automatically while the connection is active.
-              </T>
+    <>
+      <Show
+        when={props.app && props.app.id !== "groupme" ? props.app : undefined}
+      >
+        {(app) => (
+          <SettingsAppDialog
+            open={!!props.app}
+            onOpenChange={props.onOpenChange}
+            icon={
+              <ConnectorLogo
+                avatar
+                logoKey={app().logoKey}
+                provider={app().id}
+                size={22}
+              />
             }
+            name={app().name}
+            description={app().description}
+            status={chatAppStatus(app())}
+            showStatus={app().id !== "groupme"}
           >
-            <ConnectPanel
-              app={app()}
-              onCancel={() => props.onOpenChange(false)}
-              onConnect={props.onConnect}
-              onDisconnect={props.onDisconnect}
-            />
-          </SettingsAppSection>
-
-          <SettingsAppSection
-            title={<>/ditto in {app().name}</>}
-            description={
-              <T>
-                Talk to Ditto from inside the app. It answers from your
-                memories, and only when you address it.
-              </T>
-            }
-          >
-            <Switch
-              fallback={
-                <p class="flex items-start gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-                  <MessageSquareDashed
-                    class="mt-0.5 h-3.5 w-3.5 shrink-0"
-                    aria-hidden="true"
-                  />
-                  <T>
-                    Ditto doesn't have a bot for this app yet. History sync
-                    above still works.
-                  </T>
+            <Show when={props.billingChecking}>
+              <p role="status" class="p-3 text-sm">
+                <T>Checking plan access…</T>
+              </p>
+            </Show>
+            <Show when={props.billingError}>
+              <div role="alert" class="p-3 text-sm">
+                <p>
+                  <T>Could not check plan access. Please try again.</T>
                 </p>
+                <Button
+                  variant="outline"
+                  class="mt-2"
+                  onClick={() => props.onRetryBilling?.()}
+                >
+                  <T>Retry plan access</T>
+                </Button>
+              </div>
+            </Show>
+            <Show
+              when={
+                props.paidPlanRequired &&
+                !props.billingChecking &&
+                !props.billingError
               }
             >
-              <Match when={app().bot === "slack"}>
-                <SlackBotPanel />
-              </Match>
-              <Match when={app().bot === "discord"}>
-                <DiscordBotPanel />
-              </Match>
-            </Switch>
-          </SettingsAppSection>
-        </SettingsAppDialog>
-      )}
-    </Show>
+              <p role="status" class="p-3 text-sm">
+                <T>
+                  Chat connections require a paid plan. Compare plans in
+                  Settings › Usage to connect this app.
+                </T>
+              </p>
+            </Show>
+            <SettingsAppSection
+              title={
+                <span class="flex items-center gap-2">
+                  <T>Chat history</T>
+                  <Show when={app().id === "groupme"}>
+                    <SettingsAppStatusPill status={chatAppStatus(app())} />
+                  </Show>
+                </span>
+              }
+              description={
+                <T>
+                  Bring this app's history into Ditto's memory. Updates happen
+                  automatically while the connection is active.
+                </T>
+              }
+            >
+              <Show when={billingAvailable() && !app().connection}>
+                <ConnectionBonusOffer app={app()} />
+              </Show>
+              <Show when={billingAvailable() || app().connection}>
+                <ConnectPanel
+                  app={app()}
+                  canReconnect={billingAvailable()}
+                  onCancel={() => props.onOpenChange(false)}
+                  onConnect={props.onConnect}
+                  onDisconnect={props.onDisconnect}
+                />
+              </Show>
+            </SettingsAppSection>
+
+            <Show when={app().id !== "groupme"}>
+              <SettingsAppSection
+                title={<>/ditto in {app().name}</>}
+                description={
+                  <T>
+                    Talk to Ditto from inside the app. It answers from your
+                    memories, and only when you address it.
+                  </T>
+                }
+              >
+                <Show
+                  when={
+                    billingAvailable() ||
+                    app().bot === null ||
+                    app().botInstalls > 0
+                  }
+                  fallback={
+                    <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                      <Show
+                        when={!props.billingChecking && !props.billingError}
+                        fallback={
+                          <Show
+                            when={props.billingError}
+                            fallback={<T>Checking plan access…</T>}
+                          >
+                            <T>
+                              Could not check plan access. Please try again.
+                            </T>
+                          </Show>
+                        }
+                      >
+                        <T>
+                          Using the Ditto bot in this app requires a paid plan.
+                          Compare plans in Settings › Usage.
+                        </T>
+                      </Show>
+                    </p>
+                  }
+                >
+                  <Switch
+                    fallback={
+                      <p class="flex items-start gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                        <MessageSquareDashed
+                          class="mt-0.5 h-3.5 w-3.5 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <T>Ditto doesn't have a bot for this app yet.</T>
+                      </p>
+                    }
+                  >
+                    <Match when={app().bot === "slack"}>
+                      <SlackBotPanel
+                        paidPlanRequired={props.paidPlanRequired}
+                        billingChecking={
+                          props.billingChecking || props.billingError
+                        }
+                      />
+                    </Match>
+                    <Match when={app().bot === "discord"}>
+                      <DiscordBotPanel
+                        paidPlanRequired={props.paidPlanRequired}
+                        billingChecking={
+                          props.billingChecking || props.billingError
+                        }
+                      />
+                    </Match>
+                  </Switch>
+                </Show>
+              </SettingsAppSection>
+            </Show>
+          </SettingsAppDialog>
+        )}
+      </Show>
+      <Show when={props.app?.id === "groupme"}>
+        <GroupMeAccountDialog
+          historyActive={
+            props.app?.connection?.status === "active" &&
+            !props.app.connection.needsReconnect
+          }
+          onClose={() => {
+            props.onRefresh()
+            props.onOpenChange(false)
+          }}
+        />
+      </Show>
+    </>
   )
 }
 
@@ -283,6 +425,7 @@ const ReconnectSlack: Component<{
 /** The history half: connect once, then updates continue automatically. */
 const ConnectPanel: Component<{
   app: ChatApp
+  canReconnect: boolean
   onCancel: () => void
   onConnect: (
     provider: string,
@@ -290,83 +433,126 @@ const ConnectPanel: Component<{
     signal?: AbortSignal
   ) => Promise<ConnectStep>
   onDisconnect: (conn: Connection) => void
-}> = (props) => (
-  <Switch
-    fallback={
-      <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
-        <T>History sync isn't available for this app yet.</T>
-      </p>
-    }
-  >
-    {/* Reauthorize in place without disconnecting or deleting history. */}
-    <Match when={props.app.connection}>
-      {(conn) => (
-        <div class="space-y-3">
-          <ConnectionDiagnostics connection={conn()} />
-          <Show when={conn().lastError}>
-            <p
-              class="flex items-start gap-1.5 text-xs"
-              style={{ color: "var(--v2-danger, var(--destructive))" }}
-              role="alert"
-            >
-              <AlertTriangle
-                class="mt-0.5 h-3.5 w-3.5 shrink-0"
-                aria-hidden="true"
-              />
-              {conn().lastError}
-            </p>
-          </Show>
-          <div class="flex flex-wrap justify-end gap-2">
-            <Show when={props.app.id === "slack"}>
-              <ReconnectSlack onConnect={props.onConnect} />
+}> = (props) => {
+  const [reconnecting, setReconnecting] = createSignal(false)
+  const t = useT()
+  createEffect(() => {
+    if (!props.app.connection?.needsReconnect) setReconnecting(false)
+  })
+  return (
+    <Switch
+      fallback={
+        <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+          <T>History sync isn't available for this app yet.</T>
+        </p>
+      }
+    >
+      {/* Reauthorize in place without disconnecting or deleting history. */}
+      <Match when={props.app.connection}>
+        {(conn) => (
+          <div class="space-y-3">
+            <ConnectionDiagnostics connection={conn()} />
+            <Show when={conn().needsReconnect || conn().lastError}>
+              <p
+                class="flex items-start gap-1.5 text-xs"
+                style={{ color: "var(--v2-danger, var(--destructive))" }}
+                role="alert"
+              >
+                <AlertTriangle
+                  class="mt-0.5 h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                />
+                <Show when={conn().needsReconnect} fallback={conn().lastError}>
+                  {t(
+                    msg(
+                      "Reconnect {{name}} to resume updates. Your imported history is kept."
+                    ),
+                    { name: props.app.name }
+                  )}
+                </Show>
+              </p>
             </Show>
-            <Button
-              size="sm"
-              variant="ghost"
-              class="text-muted-foreground hover:text-destructive"
-              onClick={() => props.onDisconnect(conn())}
+            <div class="flex flex-wrap justify-end gap-2">
+              <Show when={props.app.id === "slack" && props.canReconnect}>
+                <ReconnectSlack onConnect={props.onConnect} />
+              </Show>
+              <Show
+                when={
+                  props.app.id === "telegram" &&
+                  conn().needsReconnect &&
+                  props.app.connector &&
+                  props.canReconnect &&
+                  !reconnecting()
+                }
+              >
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setReconnecting(true)}
+                >
+                  <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
+                  <T>Reconnect Telegram</T>
+                </Button>
+              </Show>
+              <Button
+                size="sm"
+                variant="ghost"
+                class="text-muted-foreground hover:text-destructive"
+                onClick={() => props.onDisconnect(conn())}
+              >
+                <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
+                <T>Disconnect</T>
+              </Button>
+            </div>
+            <Show
+              when={reconnecting() && props.canReconnect && props.app.connector}
             >
-              <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
-              <T>Disconnect</T>
-            </Button>
+              {(connector) => (
+                <ConnectForm
+                  connector={connector()}
+                  onCancel={() => setReconnecting(false)}
+                  onConnect={props.onConnect}
+                />
+              )}
+            </Show>
           </div>
+        )}
+      </Match>
+
+      {/* Scaffolded server-side, no live client yet. */}
+      <Match when={props.app.connector && props.app.comingSoon}>
+        <div class="flex items-center justify-between gap-2">
+          <Show when={props.app.connector?.setupUrl}>
+            {(url) => (
+              <a
+                href={url()}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+              >
+                <T>Setup guide</T>
+                <ExternalLink class="h-3 w-3" aria-hidden="true" />
+              </a>
+            )}
+          </Show>
+          <Button size="sm" variant="secondary" disabled class="ml-auto">
+            <T>Coming soon</T>
+          </Button>
         </div>
-      )}
-    </Match>
+      </Match>
 
-    {/* Scaffolded server-side, no live client yet. */}
-    <Match when={props.app.connector && props.app.comingSoon}>
-      <div class="flex items-center justify-between gap-2">
-        <Show when={props.app.connector?.setupUrl}>
-          {(url) => (
-            <a
-              href={url()}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-            >
-              <T>Setup guide</T>
-              <ExternalLink class="h-3 w-3" aria-hidden="true" />
-            </a>
-          )}
-        </Show>
-        <Button size="sm" variant="secondary" disabled class="ml-auto">
-          <T>Coming soon</T>
-        </Button>
-      </div>
-    </Match>
-
-    <Match when={props.app.connector}>
-      {(connector) => (
-        <ConnectForm
-          connector={connector()}
-          onCancel={props.onCancel}
-          onConnect={props.onConnect}
-        />
-      )}
-    </Match>
-  </Switch>
-)
+      <Match when={props.app.connector}>
+        {(connector) => (
+          <ConnectForm
+            connector={connector()}
+            onCancel={props.onCancel}
+            onConnect={props.onConnect}
+          />
+        )}
+      </Match>
+    </Switch>
+  )
+}
 
 const ConnectionDiagnostics: Component<{ connection: Connection }> = (
   props
@@ -374,6 +560,7 @@ const ConnectionDiagnostics: Component<{ connection: Connection }> = (
   const connectionLabel = (): JSX.Element => {
     switch (props.connection.status) {
       case "error":
+        if (props.connection.needsReconnect) return <T>Reconnect required</T>
         return <T>Needs attention</T>
       case "pending":
         return <T>Connecting</T>
@@ -403,10 +590,15 @@ const ConnectionDiagnostics: Component<{ connection: Connection }> = (
           aria-atomic="true"
         >
           <Show
-            fallback={<T>Automatic</T>}
-            when={props.connection.isCatchingUp}
+            when={!props.connection.needsReconnect}
+            fallback={<T>Paused</T>}
           >
-            <T>Catching up</T>
+            <Show
+              fallback={<T>Automatic</T>}
+              when={props.connection.isCatchingUp}
+            >
+              <T>Catching up</T>
+            </Show>
           </Show>
         </dd>
       </div>
@@ -475,6 +667,8 @@ const ConnectForm: Component<{
   // Active interactive challenge (code / 2FA password) plus its answer.
   const [challenge, setChallenge] = createSignal<Challenge | null>(null)
   const [answer, setAnswer] = createSignal("")
+  const [selectedAnswers, setSelectedAnswers] = createSignal<string[]>([])
+  const [choicesUnavailable, setChoicesUnavailable] = createSignal(false)
 
   let pollTimer: number | undefined
   let pollAbort: AbortController | undefined
@@ -520,8 +714,19 @@ const ConnectForm: Component<{
       // An "oauth" challenge is a redirect, not an input: the parent stashes
       // the encrypted state and navigates, so this form just stays disabled.
       if (step.challenge.kind === "oauth") return
+      if (
+        step.challenge.kind === "select" &&
+        (!step.challenge.options?.length ||
+          step.challenge.options.some((option) => option.id.includes(",")))
+      ) {
+        setChallenge(null)
+        setChoicesUnavailable(true)
+        return
+      }
+      setChoicesUnavailable(false)
       setChallenge(step.challenge)
       setAnswer("")
+      setSelectedAnswers([])
       setDeviceFailed(false)
       setDeviceNeedsRestart(false)
       if (step.challenge.kind === "qr" || step.challenge.kind === "emoji") {
@@ -588,12 +793,17 @@ const ConnectForm: Component<{
   })
 
   const canSubmit = (): boolean => {
-    if (manualChallenge()) return answer().trim() !== ""
+    const challenge = manualChallenge()
+    if (challenge?.kind === "select" && challenge.multiSelect)
+      return selectedAnswers().length > 0
+    if (challenge) return answer().trim() !== ""
     switch (props.connector.authKind) {
       case "phone":
         return isLikelyE164(phone())
       case "oauth":
         // No fields: the provider's authorize page collects everything.
+        return true
+      case "account":
         return true
       case "qr":
         // The first round asks the backend to open a linked-device session.
@@ -607,7 +817,14 @@ const ConnectForm: Component<{
 
   const buildCreds = (): ConnectorCredentials | null => {
     const ch = manualChallenge()
-    if (ch) return { [ch.field]: answer().trim(), _state: ch.state }
+    if (ch)
+      return {
+        [ch.field]:
+          ch.kind === "select" && ch.multiSelect
+            ? selectedAnswers().join(",")
+            : answer().trim(),
+        _state: ch.state,
+      }
     switch (props.connector.authKind) {
       case "phone":
         return { phone: phone() }
@@ -616,6 +833,8 @@ const ConnectForm: Component<{
         // the same URI must be registered in the provider's app config.
         return { redirectUri: connectorOAuthRedirectUri(props.connector.id) }
       case "qr":
+        return { start: "1" }
+      case "account":
         return { start: "1" }
       case "cookies":
         return { cookies: cookies().trim() }
@@ -665,20 +884,68 @@ const ConnectForm: Component<{
 
   return (
     <form class="space-y-3" onSubmit={submit}>
+      <Show when={choicesUnavailable()}>
+        <p role="alert" class="text-sm text-muted-foreground">
+          <T>Choices could not be loaded. Try connecting again.</T>
+        </p>
+      </Show>
       <Switch>
         {/* An interactive challenge overrides the initial fields. */}
         <Match when={manualChallenge()}>
           {(ch) => (
             <Field label={ch().prompt}>
-              <Input
-                value={answer()}
-                onInput={(e) => setAnswer(e.currentTarget.value)}
-                type={ch().kind === "password" ? "password" : "text"}
-                inputmode={ch().kind === "code" ? "numeric" : undefined}
-                autocomplete="one-time-code"
-                autofocus
-                disabled={submitting()}
-              />
+              <Show
+                when={ch().kind === "select"}
+                fallback={
+                  <Input
+                    value={answer()}
+                    onInput={(e) => setAnswer(e.currentTarget.value)}
+                    type={ch().kind === "password" ? "password" : "text"}
+                    inputmode={ch().kind === "code" ? "numeric" : undefined}
+                    autocomplete="one-time-code"
+                    autofocus
+                    disabled={submitting()}
+                  />
+                }
+              >
+                <select
+                  multiple={ch().multiSelect}
+                  value={ch().multiSelect ? undefined : answer()}
+                  onChange={(event) => {
+                    if (ch().multiSelect)
+                      setSelectedAnswers(
+                        Array.from(
+                          event.currentTarget.selectedOptions,
+                          (option) => option.value
+                        )
+                      )
+                    else setAnswer(event.currentTarget.value)
+                  }}
+                  disabled={submitting()}
+                  autofocus
+                  class="min-h-11 w-full rounded-md border bg-background px-3 text-sm text-foreground"
+                >
+                  <Show when={!ch().multiSelect}>
+                    <option value="" disabled>
+                      Choose an account
+                    </option>
+                  </Show>
+                  <For each={ch().options}>
+                    {(option) => (
+                      <option
+                        value={option.id}
+                        selected={
+                          ch().multiSelect
+                            ? selectedAnswers().includes(option.id)
+                            : undefined
+                        }
+                      >
+                        {option.label}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </Show>
             </Field>
           )}
         </Match>
@@ -785,6 +1052,12 @@ const ConnectForm: Component<{
           </p>
         </Match>
 
+        <Match when={!challenge() && props.connector.authKind === "account"}>
+          <p class="text-xs text-muted-foreground">
+            {props.connector.setupSummary}
+          </p>
+        </Match>
+
         <Match when={!challenge() && props.connector.authKind === "qr"}>
           <p class="text-xs text-muted-foreground">
             {connectorQRIntro(props.connector)}
@@ -823,7 +1096,15 @@ const ConnectForm: Component<{
             class="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive"
             aria-hidden="true"
           />
-          {props.connector.setupSummary}
+          <Show
+            when={props.connector.id === "whatsapp"}
+            fallback={props.connector.setupSummary}
+          >
+            <T>
+              This is an unofficial WhatsApp connection. WhatsApp may disconnect
+              or restrict it. If it disconnects, reconnect it here.
+            </T>
+          </Show>
         </p>
       </Show>
 

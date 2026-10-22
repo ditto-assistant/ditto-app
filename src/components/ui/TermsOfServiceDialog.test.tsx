@@ -61,8 +61,8 @@ it.each(["failed", "rejected"])(
     }) as HTMLButtonElement
     fireEvent.click(accept)
     expect(acceptTOS).toHaveBeenCalledWith(1, true, {
-      noticeVersion: "signup-email-2026-10-06-v1",
-      onboarding: false,
+      noticeVersion: "signup-email-2026-10-14-v2",
+      onboarding: true,
       newsletter: true,
       productUpdates: false,
     })

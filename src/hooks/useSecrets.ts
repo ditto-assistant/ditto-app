@@ -29,7 +29,7 @@ import {
   type UnlockInput,
   unlockSecrets,
 } from "@/api/secrets"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"

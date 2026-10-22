@@ -156,6 +156,57 @@ export function seedNotifications({ state }: Pick<SetupContext, "state">) {
   state.insert(PREFS, { id: "me", preferences: {} })
 }
 
+/** A synthetic socket frame has the same durable inbox row the real backend
+ * writes before publishing it. Keep simulator refetches faithful to that pair. */
+export function persistSocketNotification(
+  state: SetupContext["state"],
+  frame: Record<string, unknown>
+): void {
+  if (frame.type !== "notification") return
+  const data = frame.data
+  if (!data || typeof data !== "object" || Array.isArray(data)) return
+  const fields = data as Record<string, unknown>
+  if (
+    typeof fields.notificationId !== "string" ||
+    !fields.notificationId ||
+    typeof fields.title !== "string" ||
+    !fields.title
+  )
+    return
+  const id = fields.notificationId
+  const existing = state.get<SimulatorNotification>(COLLECTION, id)
+  const str = (value: unknown) => (typeof value === "string" ? value : "")
+  const kind = str(fields.kind) || str(fields.type) || "system"
+  const metadata = { ...existing?.metadata }
+  const sourceMetadata =
+    fields.metadata &&
+    typeof fields.metadata === "object" &&
+    !Array.isArray(fields.metadata)
+      ? fields.metadata
+      : {}
+  for (const [key, value] of Object.entries(sourceMetadata)) {
+    if (typeof value === "string") metadata[key] = value
+  }
+  metadata.kind = kind
+  metadata.severity = str(fields.severity) || "info"
+  if (typeof fields.href === "string") metadata.href = fields.href
+  state.upsert(COLLECTION, {
+    id,
+    type: str(fields.type) || kind,
+    title: fields.title,
+    body: str(fields.body),
+    resourceType: str(fields.resourceType),
+    resourceId: str(fields.resourceId),
+    agentId: str(fields.agentId),
+    kgId: str(fields.kgId) || str(frame.graphID),
+    readAt: existing?.readAt ?? "",
+    createdAt:
+      str(fields.createdAt) || str(frame.createdAt) || new Date().toISOString(),
+    read: existing?.read ?? false,
+    metadata,
+  } satisfies SimulatorNotification)
+}
+
 const list = (ctx: { state: SetupContext["state"] }) =>
   ctx.state.list<SimulatorNotification & { id: string }>(COLLECTION, {
     sort: (a, b) => b.createdAt.localeCompare(a.createdAt),

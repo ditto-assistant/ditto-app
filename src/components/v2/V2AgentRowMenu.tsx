@@ -1,5 +1,5 @@
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { SessionSchema } from "@/api/sessions"
 import { isMainThread } from "@/components/threads/agentFolders"
 import {
@@ -14,6 +14,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { AgentProjectsDialog } from "@/components/agents/AgentProjectsDialog"
+import { AgentSkillsDialog } from "@/components/agents/AgentSkillsDialog"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -35,6 +36,7 @@ export default function V2AgentRowMenu(props: {
   const [loading, setLoading] = createSignal(false)
   // The dialog owns the projects queries: a row menu per agent must not.
   const [projectsOpen, setProjectsOpen] = createSignal(false)
+  const [skillsOpen, setSkillsOpen] = createSignal(false)
   let request: AbortController | undefined
 
   const cancel = () => {
@@ -138,12 +140,26 @@ export default function V2AgentRowMenu(props: {
           <V2Icon name="folder" aria-hidden="true" />
           <T>Projects…</T>
         </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => setSkillsOpen(true)}
+          data-testid="agent-skills-menu-item"
+        >
+          <V2Icon name="sliders" aria-hidden="true" />
+          <T>Skills…</T>
+        </DropdownMenuItem>
       </DropdownMenuContent>
       <Show when={projectsOpen()}>
         <AgentProjectsDialog
           agentId={props.agentId}
           agentName={props.agentName}
           onClose={() => setProjectsOpen(false)}
+        />
+      </Show>
+      <Show when={skillsOpen()}>
+        <AgentSkillsDialog
+          agentId={props.agentId}
+          agentName={props.agentName}
+          onClose={() => setSkillsOpen(false)}
         />
       </Show>
     </DropdownMenu>

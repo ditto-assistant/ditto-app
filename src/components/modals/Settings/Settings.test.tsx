@@ -229,10 +229,6 @@ vi.mock("@/components/modals/Settings/AccountTabContent", () => ({
     return <div>Account settings content</div>
   },
 }))
-vi.mock("@/components/modals/Settings/CompaniesTabContent", () => ({
-  default: () => <div>Companies settings content</div>,
-}))
-
 vi.mock("@/components/modals/Settings/VoiceSettingsContent", () => ({
   default: () => <div>Voice settings content</div>,
 }))
@@ -257,7 +253,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 // Feature-flag tab gating reads useFeatures(); mock it (all flags on) so the
-// rollout-gated tabs (graphs/apps/developer/companies) stay visible in tests.
+// rollout-gated tabs (graphs/apps) stay visible in tests.
 vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({
     isLoading: false,
@@ -269,8 +265,8 @@ vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => true,
 }))
 
-vi.mock("@/components/modals/Settings/AdminTabContent", () => ({
-  default: () => <div>Admin settings content</div>,
+vi.mock("@/components/modals/Settings/ConsolesTabContent", () => ({
+  default: () => <div>Consoles settings content</div>,
 }))
 
 vi.mock("@/components/modals/Settings/KnowledgeGraphsTabContent", () => ({
@@ -334,7 +330,7 @@ describe("SettingsSurfaceContent", () => {
     const selector = screen.getByRole("button", { name: "Settings section" })
     expect(selector).toHaveTextContent("Profile")
     for (const [value, label, content] of [
-      ["companies", "Companies", "Companies settings content"],
+      ["consoles", "Admin & developer", "Consoles settings content"],
       ["preferences", "Appearance", "Preferences settings content"],
       ["usage", "Plans & usage", "Usage settings content"],
     ]) {
@@ -358,11 +354,9 @@ describe("SettingsSurfaceContent", () => {
     expect(
       selector.queryByRole("menuitemradio", { name: "Apps & services" })
     ).toBeNull()
+    // The consoles page keeps the gates of the pages it replaced.
     expect(
-      selector.queryByRole("menuitemradio", { name: "Companies" })
-    ).toBeNull()
-    expect(
-      selector.queryByRole("menuitemradio", { name: "App development" })
+      selector.queryByRole("menuitemradio", { name: "Admin & developer" })
     ).toBeNull()
     expect(
       selector.queryByRole("menuitemradio", { name: "Notifications" })
@@ -493,7 +487,7 @@ describe("SettingsSurfaceContent", () => {
   })
 
   it("constructs Account and MCP content only for their selected tabs", () => {
-    mocks.settingsTab = "companies"
+    mocks.settingsTab = "consoles"
     const first = render(() => (
       <SettingsSurfaceContent showDesktopSidebar={false} />
     ))
@@ -568,13 +562,12 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.queryByText("Account settings content")).toBeNull()
   })
 
-  // The Developer tab (renamed from Admin) must render its content — guards the
-  // easy-to-forget <Match when={... === "developer"}> wiring.
-  it("renders the Developer tab content when the developer tab is active", () => {
-    mocks.settingsTab = "developer"
+  // Guards the easy-to-forget <Match when={... === "consoles"}> wiring.
+  it("renders the console links when the consoles tab is active", () => {
+    mocks.settingsTab = "consoles"
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
 
-    expect(screen.getByText("Admin settings content")).toBeInTheDocument()
+    expect(screen.getByText("Consoles settings content")).toBeInTheDocument()
     expect(screen.queryByText("Account settings content")).toBeNull()
   })
 
@@ -618,7 +611,7 @@ describe("SettingsSurfaceContent", () => {
 
     fireEvent.keyDown(tablist, { key: "ArrowDown" })
 
-    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("companies")
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
     expect(preferencesTab).toHaveAttribute("tabindex", "-1")
   })
 
@@ -776,7 +769,6 @@ describe("Studio settings navigation", () => {
       "Memory settings",
       "Workflows",
       "Models",
-      "Model routing",
       "Apps & services",
     ]) {
       expect(
@@ -829,11 +821,17 @@ describe("Studio settings navigation", () => {
       within(navigation).getByRole("tab", { name: "Profile" })
     ).toBeInTheDocument()
     expect(
-      within(navigation).getByRole("tab", { name: "Companies" })
+      within(navigation).getByRole("tab", { name: "Admin & developer" })
     ).toBeInTheDocument()
     expect(
       within(navigation).getByRole("tab", { name: "Plans & usage" })
     ).toBeInTheDocument()
+    expect(
+      within(navigation).queryByRole("tab", { name: "Companies" })
+    ).toBeNull()
+    expect(
+      within(navigation).queryByRole("tab", { name: "Model routing" })
+    ).toBeNull()
     expect(within(navigation).queryByRole("tab", { name: "Models" })).toBeNull()
     expect(
       within(navigation).queryByRole("tab", { name: "Apps & services" })
@@ -842,7 +840,7 @@ describe("Studio settings navigation", () => {
 
   it("moves through the grouped Settings rail in visible order", async () => {
     const [activeTab, setActiveTab] =
-      createSignal<SettingsSurfaceTab>("companies")
+      createSignal<SettingsSurfaceTab>("general")
     render(() => (
       <V2StudioSettingsNav
         space="settings"
@@ -854,9 +852,9 @@ describe("Studio settings navigation", () => {
     const navigation = screen.getByRole("tablist", {
       name: "Settings sections",
     })
-    const companies = within(navigation).getByRole("tab", { name: "Companies" })
-    companies.focus()
-    await fireEvent.keyDown(companies, { key: "ArrowDown" })
+    const profile = within(navigation).getByRole("tab", { name: "Profile" })
+    profile.focus()
+    await fireEvent.keyDown(profile, { key: "ArrowDown" })
     expect(activeTab()).toBe("usage")
     await waitFor(() =>
       expect(

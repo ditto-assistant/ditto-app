@@ -9,6 +9,7 @@ import {
 import { isNewUserScenario } from "./simulatorScenario"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
+import servedViews from "@/components/chat-message/served-views.json"
 
 export const simulatorTimestamp = "2026-04-30T00:00:00.000Z"
 
@@ -273,6 +274,29 @@ const workflowEditParts: ContentV2[] = [
   },
 ]
 
+/**
+ * One turn per served view (the backend's own show_<kind> output, from
+ * served-views.json): a lead-in sentence, the call, and its result. The view
+ * call rows should disappear and each card should stand as the reply.
+ */
+const viewTurnParts = (raw: unknown, i: number): ContentV2[] => {
+  const view = raw as { type: string }
+  const id = `sim-view-call-${i}`
+  return [
+    { type: "text", content: `Here is the ${view.type} view.` },
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id, name: `show_${view.type}`, args: "{}" },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id, output: JSON.stringify(raw) },
+    },
+  ]
+}
+
 /** The workflow proposal card's tool call and result, under a call id. */
 export const workflowProposalPartsFor = (callId: string): ContentV2[] => [
   {
@@ -382,6 +406,14 @@ const toolStatusParts: ContentV2[] = [
 const slowImage = (name: string, variant: string) =>
   `/assets/simulator/${name}.svg?variant=${variant}`
 
+const makeGeneratedImageReaderMemory = (number: number) =>
+  makeSimulatorMemory(
+    `sim-generated-image-reader-${number}`,
+    `Follow-up ${number}: review the generated memory map.`,
+    `Keep the sketch in context while I read the notes below it. ${"This paragraph gives the reader a stable message anchor after the generated image. ".repeat(6)}`,
+    `2026-04-30T01:${String(12 + number).padStart(2, "0")}:00.000Z`
+  )
+
 export const simulatorSessions: Session[] = [
   ...Array.from(
     { length: 12 },
@@ -417,6 +449,18 @@ export const simulatorSessions: Session[] = [
     threadKind: "normal",
     createdAt: "2026-04-29T19:00:00.000Z",
     updatedAt: "2026-04-30T01:10:00.000Z",
+  },
+  {
+    id: "sim-generated-image-qa",
+    type: "chat",
+    title: "Generated Image QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-29T19:10:00.000Z",
+    updatedAt: "2026-04-30T01:12:00.000Z",
   },
   {
     id: "sim-history-long",
@@ -460,6 +504,16 @@ export const simulatorSessions: Session[] = [
     metadata: null,
     createdAt: "2026-04-30T01:25:00.000Z",
     updatedAt: "2026-04-30T01:25:00.000Z",
+  },
+  {
+    id: "sim-views",
+    type: "chat",
+    title: "Views QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:27:00.000Z",
+    updatedAt: "2026-04-30T01:27:00.000Z",
   },
   {
     id: "sim-workflow-edit",
@@ -1233,6 +1287,21 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
     ],
   ],
   [
+    "sim-views",
+    // Newest-first like every feed here: the first page holds the last five
+    // views, and scrolling up loads the rest.
+    (servedViews as unknown[])
+      .map((raw, i) =>
+        makeSimulatorPartsMemory(
+          `sim-views-memory-${i}`,
+          [makeText(`Show me a ${(raw as { type: string }).type} view.`)],
+          viewTurnParts(raw, i),
+          `2026-04-30T01:27:${String(10 + i).padStart(2, "0")}.000Z`
+        )
+      )
+      .reverse(),
+  ],
+  [
     "sim-workflow-edit",
     [
       makeSimulatorPartsMemory(
@@ -1367,6 +1436,35 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         "Use the current milestone language: Ditto already captures and reuses context from chats, files, and published artifacts. Workspace-wide Drive search is the next trust layer, gated behind verification, user intent, and a security budget we can schedule deliberately.",
         "2026-04-30T00:30:00.000Z"
       ),
+    ],
+  ],
+  [
+    "sim-generated-image-qa",
+    [
+      ...[6, 5, 4].map(makeGeneratedImageReaderMemory),
+      makeSimulatorPartsMemory(
+        "sim-generated-image-qa-1",
+        [makeText("Create a memory map sketch I can inspect in Files.")],
+        [
+          makeText(
+            "Here is the [finished sketch](ditto://artifact/main/sim-image-1)."
+          ),
+          {
+            type: "tool_result_image",
+            content: slowImage("slow-portrait", "generated-image-qa"),
+            toolCallResponse: {
+              id: "sim-generated-image-result",
+              output: JSON.stringify({
+                title: "Generated memory map sketch",
+                artifactId: "sim-image-1",
+                agentId: "main",
+              }),
+            },
+          },
+        ],
+        "2026-04-30T01:15:30.000Z"
+      ),
+      ...[3, 2, 1].map(makeGeneratedImageReaderMemory),
     ],
   ],
   [
@@ -2123,6 +2221,42 @@ export const simulatorConnectorThreadMessages = new Map<
 ])
 
 // ---------------------------------------------------------------------------
+// GroupMe passthrough fixture is opt-in and never contacts a provider.
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("groupmeQA")
+) {
+  simulatorSessions.push({
+    id: "external:groupme-synthetic-1",
+    type: "external",
+    title: "Synthetic GroupMe group",
+    status: "active",
+    pinned: false,
+    metadata: {
+      source: "groupme",
+      provider: "groupme",
+      logoKey: "groupme",
+      connector: "GroupMe",
+      chat: "Synthetic GroupMe group",
+      threadId: "personal:g1",
+      threadKind: "group",
+    },
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  })
+  simulatorConnectorThreadMessages.set("external:groupme-synthetic-1", [
+    {
+      id: "groupme-row-1",
+      messageId: "groupme-message-1",
+      senderId: "synthetic-peer",
+      senderName: "Synthetic teammate",
+      text: "Synthetic availability context from GroupMe",
+      sentAt: simulatorTimestamp,
+      isFromSelf: false,
+    },
+  ])
+}
+
 // Private "silent Ditto" exchanges on connector sessions
 // ---------------------------------------------------------------------------
 // Connector threads are ordinary sessions, so private Ditto turns are plain
@@ -2200,6 +2334,90 @@ export const listSimulatorConnectorMessages = (
       ? { nextCursor: encodeSimulatorConnectorCursor(oldest.sentAt) }
       : {}),
   }
+}
+
+// Opt-in GroupMe fixture: listing exposes metadata, and only an explicit page
+// action populates the normal connector-message store.
+const groupMePages = new Map<
+  string,
+  ReturnType<typeof loadGroupMeFixturePage>
+>()
+const groupMeStats = { requests: 0, providerPages: 0 }
+let groupMeHydrated = false
+let groupMeNext = ""
+const groupMeHistory = Array.from({ length: 230 }, (_, index) => ({
+  ...cm(
+    "groupme",
+    index % 2 ? "peer-a" : "peer-b",
+    index % 2 ? "Synthetic Alex" : "Synthetic Blair",
+    `Synthetic old message ${index}: a deliberately long line that wraps across a narrow phone and gives the reader a stable position while older messages prepend.`,
+    new Date(Date.UTC(2010, 0, 1) - index * 60_000).toISOString()
+  ),
+  senderAvatarUrl: `/api/v5/users/${SIMULATOR_USER_ID}/connectors/groupme/avatar?url=https%3A%2F%2Fi.groupme.com%2Fpeer-${index % 2}`,
+}))
+export const simulatorGroupMePageState = () => ({
+  hydrated: groupMeHydrated,
+  hasMore: !!groupMeNext,
+  nextBeforeId: groupMeNext,
+})
+function loadGroupMeFixturePage(before: string) {
+  const found = before
+    ? groupMeHistory.findIndex((message) => message.messageId === before)
+    : -1
+  const index = !before ? 0 : found < 0 ? groupMeHistory.length : found + 1
+  const messages = groupMeHistory.slice(index, index + 100)
+  groupMeHydrated = true
+  groupMeNext =
+    index + 100 < groupMeHistory.length ? messages.at(-1)!.messageId : ""
+  const existing =
+    simulatorConnectorThreadMessages.get("external:groupme-qa-old") ?? []
+  simulatorConnectorThreadMessages.set("external:groupme-qa-old", [
+    ...new Map(
+      [...existing, ...messages].map((message) => [message.messageId, message])
+    ).values(),
+  ])
+  groupMeStats.providerPages++
+  return { ...simulatorGroupMePageState(), messages }
+}
+export const loadSimulatorGroupMePage = (
+  session: string,
+  before: string,
+  refresh = false
+) => {
+  groupMeStats.requests++
+  if (session !== "external:groupme-qa-old")
+    return { hydrated: true, hasMore: false, nextBeforeId: "", messages: [] }
+  const cached = groupMePages.get(before)
+  if (cached && !refresh) return cached
+  const older = groupMeNext
+  const page = loadGroupMeFixturePage(before)
+  if (refresh && groupMePages.size > 1) groupMeNext = older
+  groupMePages.set(before, page)
+  return page
+}
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("groupmeQA")
+) {
+  Object.assign(window, { __dittoGroupMeQA: groupMeStats })
+  simulatorSessions.unshift({
+    id: "external:groupme-qa-old",
+    type: "external",
+    title: "Synthetic old GroupMe",
+    status: "active",
+    pinned: false,
+    metadata: {
+      provider: "groupme",
+      source: "groupme",
+      logoKey: "groupme",
+      connector: "GroupMe",
+      threadKind: "group",
+      threadId: "fixture-account:fixture-group",
+      avatarUrl: `/api/v5/users/${SIMULATOR_USER_ID}/connectors/groupme/avatar?url=https%3A%2F%2Fi.groupme.com%2Fgroup`,
+    },
+    createdAt: "2010-01-01T00:00:00.000Z",
+    updatedAt: "2010-01-01T00:00:00.000Z",
+  })
 }
 
 /**

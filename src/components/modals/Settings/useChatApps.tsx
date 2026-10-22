@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createMemo, createResource } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   Connection,
   Connector,
@@ -16,8 +16,12 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useDiscordStatus } from "@/hooks/useDiscord"
 import { useFeature } from "@/hooks/useFeatures"
 import { useSlackStatus } from "@/hooks/useSlack"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { flexiblePlanRestricts } from "@/api/billingResources"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { announceConnectionBonus } from "@/lib/connectionBonus"
 import { savePendingConnectorOAuth } from "@/lib/connectorOAuth"
 import type { BotKind, ChatApp, ConnectStep } from "./ChatAppDialog"
 
@@ -37,9 +41,14 @@ const BOT_APPS: { id: string; kind: BotKind; name: string }[] = [
  * A hook rather than a component because the list and the dialog need the same
  * merged state, and the Apps tab renders them in different places.
  */
-export function useChatApps() {
+export function useChatApps(
+  options: { openBillingOnPaidPlanRequired?: boolean } = {}
+) {
   const t = useT()
   const queryClient = useQueryClient()
+  const resourceBilling = useResourceBilling()
+  const requiresPaidPlan = () =>
+    flexiblePlanRestricts(resourceBilling.snapshot(), "paidChatConnections")
   const { showConfirmationDialog } = useConfirmationDialog()
   const slackEnabled = useFeature(FLAG_SLACK)
   const discordEnabled = useFeature(FLAG_DISCORD)
@@ -125,10 +134,23 @@ export function useChatApps() {
     return map
   })
 
-  const allConnectors = createMemo<Connector[]>(() => {
-    if (connectorsResource.loading) return []
-    return unwrap(connectorsResource.latest) ?? []
-  })
+  // Keep the last good catalog through a refetch (the one after a granted
+  // connection bonus, a retry): blanking it would drop every catalog-backed
+  // row until the request lands. `state` gates the read because `.latest` on
+  // a never-resolved resource suspends.
+  const allConnectors = createMemo<Connector[]>((previous) => {
+    const state = connectorsResource.state
+    if (state !== "ready" && state !== "refreshing") return previous
+    return unwrap(connectorsResource.latest) ?? previous
+  }, [])
+  // Sticky: once a catalog has loaded, a later failed refresh still leaves
+  // allConnectors showing it, so a further refresh is not a first load.
+  const hasCatalog = createMemo<boolean>((previous) => {
+    const state = connectorsResource.state
+    if (state !== "ready" && state !== "refreshing") return previous
+    const outcome = connectorsResource.latest
+    return previous || (!!outcome && "ok" in outcome)
+  }, false)
 
   /** The first failed list load, if either list errored. */
   const listError = createMemo<Error | null>(() => {
@@ -220,6 +242,26 @@ export function useChatApps() {
     creds: ConnectorCredentials,
     signal?: AbortSignal
   ): Promise<ConnectStep> => {
+    let billingSnapshot = resourceBilling.snapshot()
+    if (!billingSnapshot) {
+      const result = await resourceBilling.query.refetch()
+      if (signal?.aborted) return { kind: "error" }
+      if (!result.data) {
+        toast.error(t(msg("Unable to load billing status. Try again.")))
+        return { kind: "error" }
+      }
+      billingSnapshot = result.data
+    }
+    // The backend gates every connect/reconnect before resolving the provider.
+    // Existing connections remain readable/disconnectable, but do not bypass that gate.
+    if (flexiblePlanRestricts(billingSnapshot, "paidChatConnections")) {
+      toast.error(t(msg("Chat connections require a paid plan")))
+      if (options.openBillingOnPaidPlanRequired) {
+        setSettingsSurfaceTab("usage")
+        requestSettings()
+      }
+      return { kind: "error" }
+    }
     track("connectors", { action: "connect_started", provider })
     const result = await connectProvider(provider, creds, signal)
     // A device-pairing poll may be cancelled when the user closes the form.
@@ -262,13 +304,15 @@ export function useChatApps() {
       return { kind: "error" }
     }
     track("connectors", { action: "connect_succeeded", provider })
-    toast.success(
-      t(msg("Connected {{name}}."), {
-        name: conn.displayName || conn.name || provider,
-      })
-    )
+    const name = conn.displayName || conn.name || provider
+    toast.success(t(msg("Connected {{name}}."), { name }))
+    announceConnectionBonus(result.ok.connectionBonus, name, t)
     void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+    void queryClient.invalidateQueries({ queryKey: ["connector-connections"] })
     void refetchConnections()
+    void queryClient.invalidateQueries({ queryKey: ["connector-attention"] })
+    // The catalog carries the bonus offer; a first connection uses it up.
+    if (result.ok.connectionBonus > 0) void refetchConnectors()
     return { kind: "done" }
   }
 
@@ -286,7 +330,10 @@ export function useChatApps() {
       cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
         void (async () => {
-          track("connectors", { action: "disconnect", provider: conn.provider })
+          track("connectors", {
+            action: "disconnect",
+            provider: conn.provider,
+          })
           const result = await disconnectConnection(conn.id)
           if (result.err) {
             toast.error(
@@ -297,7 +344,13 @@ export function useChatApps() {
             return
           }
           toast.success(t(msg("Disconnected {{name}}."), { name: label }))
+          void queryClient.invalidateQueries({
+            queryKey: ["connector-connections"],
+          })
           void refetchConnections()
+          void queryClient.invalidateQueries({
+            queryKey: ["connector-attention"],
+          })
         })()
       },
     })
@@ -305,11 +358,17 @@ export function useChatApps() {
 
   return {
     apps,
-    loading: () => connectorsResource.loading,
+    // Pending only until a catalog exists; a refresh keeps showing it.
+    loading: () => connectorsResource.loading && !hasCatalog(),
     error: listError,
     retryLists,
     refreshConnections,
     handleConnect,
     handleDisconnect,
+    requiresPaidPlan,
+    billingReady: () => resourceBilling.snapshot() !== undefined,
+    billingError: () =>
+      !resourceBilling.snapshot() && resourceBilling.query.isError,
+    retryBilling: () => resourceBilling.query.refetch(),
   }
 }

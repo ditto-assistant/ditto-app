@@ -19,7 +19,7 @@ import { useAuth } from "@/hooks/useAuth"
 import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
 import { msg, T, useT, Var } from "@/i18n"
-import { formatSpendingUSD } from "@/lib/oauthSpendingConsent"
+import { formatSpendingUSD, TOKENS_PER_USD } from "@/lib/oauthSpendingConsent"
 import { formatDateTime } from "@/lib/time"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -44,6 +44,12 @@ const LEG_FILTERS: { id: ReceiptLeg; label: string }[] = [
  */
 const ReceiptsSection: Component = () => {
   const t = useT()
+  const formatCharge = (tokens: number) =>
+    tokens > 0 && tokens < TOKENS_PER_USD / 10_000
+      ? t(msg("Less than {{amount}}"), {
+          amount: formatSpendingUSD(TOKENS_PER_USD / 10_000),
+        })
+      : formatSpendingUSD(tokens)
   const { user } = useAuth()
   const [leg, setLeg] = createSignal<ReceiptLeg>("")
   const [app, setApp] = createSignal("")
@@ -146,7 +152,7 @@ const ReceiptsSection: Component = () => {
                 </dt>
                 <dd class="font-medium">
                   {legId === "ditto"
-                    ? formatSpendingUSD(tokens)
+                    ? formatCharge(tokens)
                     : t(msg("No Ditto charge"))}
                 </dd>
               </div>
@@ -226,7 +232,7 @@ const ReceiptsSection: Component = () => {
                     </td>
                     <td class="py-1.5 text-right whitespace-nowrap">
                       {r.leg === "ditto"
-                        ? formatSpendingUSD(r.dittoTokens)
+                        ? formatCharge(r.dittoTokens)
                         : t(msg("—"))}
                     </td>
                   </tr>

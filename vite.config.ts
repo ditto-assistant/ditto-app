@@ -204,6 +204,10 @@ export default defineConfig(({ mode }) => ({
                 "icons/splash/*.png",
               ],
               cleanupOutdatedCaches: true,
+              // Web push for the installed app: `push` shows FCM messages as
+              // system notifications and `notificationclick` routes the tap
+              // back into the app (src/lib/webPush.ts).
+              importScripts: ["push-sw.js"],
               // A freshly-installed worker WAITS instead of taking over. This
               // is what makes deferring an update safe: the running page keeps
               // the exact asset set it booted with, so a lazy import after
@@ -219,7 +223,16 @@ export default defineConfig(({ mode }) => ({
               clientsClaim: false,
               maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5MB
               navigateFallback: "/index.html",
-              navigateFallbackDenylist: [/^\/api/], // Don't cache API responses
+              navigateFallbackDenylist: [
+                /^\/api/, // Don't cache API responses
+                // OAuth consent always loads the deployed build from the
+                // network (index.html is served no-store). A cached shell
+                // would show whatever consent screen this browser last
+                // installed — DITTO-1009's raw "org" row was a pre-Oct-1
+                // build — and the update prompt never reaches a one-off
+                // visitor arriving from another app's sign-in (DITTO-1057).
+                /^\/oauth\//,
+              ],
               runtimeCaching: [
                 {
                   // Cache a locale dictionary only once the user actually

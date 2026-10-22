@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   type ChatSocketEvent,
   ChatSocketEventSchema,
+  connectorProjectionRevision,
   userTopic,
 } from "@/api/chatSocket"
 import type { ConnectorMessage, ConnectorMessagesPage } from "@/api/connectors"
@@ -55,6 +56,35 @@ function page(current: ConnectorMessage): InfiniteData<ConnectorMessagesPage> {
 }
 
 describe("applyConnectorRealtimeEvent", () => {
+  it("refreshes the inbox and Apps immediately only for the connection owner", () => {
+    const queryClient = new QueryClient()
+    const enqueue = vi.fn()
+    const revision = connectorProjectionRevision()
+    const frame = ChatSocketEventSchema.parse({
+      type: "connector.connection.updated",
+      topic: userTopic(uid),
+      data: { provider: "telegram", connectionID: "connection-1" },
+    })
+    expect(
+      applyConnectorRealtimeEvent(frame, uid, queryClient, { enqueue })
+    ).toBe(true)
+    expect(enqueue).toHaveBeenLastCalledWith([
+      ["connector-attention", uid],
+      ["notifications", "inbox", uid],
+    ])
+    expect(connectorProjectionRevision()).toBe(revision + 1)
+    expect(
+      applyConnectorRealtimeEvent(
+        { ...frame, topic: userTopic("other") },
+        uid,
+        queryClient,
+        { enqueue }
+      )
+    ).toBe(false)
+    expect(enqueue).toHaveBeenLastCalledWith([])
+    expect(connectorProjectionRevision()).toBe(revision + 1)
+  })
+
   it("turns Telegram refresh-only reaction events into an immediate targeted refetch", () => {
     const queryClient = new QueryClient()
     const enqueue = vi.fn()

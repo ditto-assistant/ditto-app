@@ -724,6 +724,13 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"] {
     .v2-mobile-settings-header
   ) {
     --v2-surface: var(--ditto-action);
+    --v2-header-surface: var(--ditto-action);
+    --v2-studio-accent: var(--ditto-action-ink);
+    --v2-studio-accent-soft: color-mix(
+      in oklch,
+      var(--ditto-action-ink) 16%,
+      var(--ditto-action)
+    );
     --v2-ink: var(--ditto-action-ink);
     --v2-muted: color-mix(
       in oklch,
@@ -758,10 +765,21 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"] {
     --ditto-paper-ink: var(--ditto-action);
   }
 
-  /* This menu is intentionally mounted inside the header. Other header
-     menus portal into their own v2-portal-scope; only this attached drawer
-     needs to restore dark roles after inheriting the coral chrome palette. */
-  .v2-shell-header .v2-header-memory-drawer {
+  /* Attached drawers restore dark roles after inheriting the coral chrome
+     palette. Menus portaled into their own v2-portal-scope already do so. */
+  .v2-shell-header
+    :is(
+      .v2-header-memory-drawer,
+      .v2-header-notifications-drawer,
+      .v2-header-context-drawer
+    ) {
+    --v2-header-surface: var(--ditto-surface);
+    --v2-studio-accent: var(--ditto-action);
+    --v2-studio-accent-soft: color-mix(
+      in oklch,
+      var(--ditto-action) 16%,
+      var(--ditto-surface)
+    );
     --v2-canvas: var(--ditto-canvas);
     --v2-surface: var(--ditto-surface);
     --v2-raised: var(--ditto-raised);

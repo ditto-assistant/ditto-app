@@ -18,6 +18,28 @@ describe("capability manifest", () => {
     expect(result.success).toBe(true)
   })
 
+  it("preserves qualification availability and real Settings gates", () => {
+    expect(getCapability("settings.dev")?.availability).toBe("internal")
+    expect(getCapability("integration.calendar")?.availability).toBe(
+      "conditional"
+    )
+    expect(getCapability("integration.calendar")?.requires).toContain(
+      "calendar-connected"
+    )
+    expect(getCapability("settings.apps")?.requiresAny).toEqual([
+      "feature:apps",
+      "feature:chat_connectors",
+    ])
+    expect(getCapability("settings.apps")?.availability).toBe("conditional")
+    expect(getCapability("settings.developer")).toBeUndefined()
+    expect(getCapability("settings.consoles")?.summary).toContain(
+      "admin.heyditto.ai"
+    )
+    expect(getCapability("action.workflow-from-chat")?.requires).toContain(
+      "feature:workflow_from_chat"
+    )
+  })
+
   it("has unique ids", () => {
     const ids = allCapabilities().map((c) => c.id)
     expect(new Set(ids).size).toBe(ids.length)

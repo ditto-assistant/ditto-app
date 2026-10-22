@@ -8,7 +8,7 @@ import {
   X,
 } from "lucide-solid"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -244,7 +244,7 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                   </Show>
                   <button
                     type="button"
-                    class="mt-1 inline-flex items-center gap-1 underline-offset-2 hover:underline"
+                    class="mt-1 inline-flex items-center gap-1 underline-offset-2 underline hover:decoration-2"
                     onClick={() => void copyDetails()}
                   >
                     <Copy aria-hidden="true" class="size-3" />
