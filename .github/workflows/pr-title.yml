@@ -7,14 +7,17 @@ name: PR Title
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    # Only the title matters, so pushes (synchronize) don't re-run it.
+    types: [opened, edited, reopened]
 
 permissions:
   contents: read
 
 jobs:
   validate:
-    runs-on: [self-hosted]
+    # GitHub-hosted: this runs the PR's own copy of the script, which must not
+    # execute on a persistent self-hosted runner.
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
