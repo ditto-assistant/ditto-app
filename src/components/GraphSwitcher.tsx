@@ -276,7 +276,11 @@ export default function GraphSwitcher(props: {
   const openPalette = () => {
     const focused = document.activeElement as HTMLElement | null
     previouslyFocused =
-      focused && focused !== document.body ? focused : (triggerRef ?? null)
+      focused &&
+      focused !== document.body &&
+      focused !== document.documentElement
+        ? focused
+        : (triggerRef ?? null)
     props.onBeforeOpen?.()
     setQuery("")
     setMode("list")

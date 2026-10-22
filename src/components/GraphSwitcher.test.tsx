@@ -283,6 +283,29 @@ describe("GraphSwitcher backdrop dismissal", () => {
     }
   )
 
+  it("returns focus to the trigger when the document root was focused", async () => {
+    giveElementsLayout()
+    const root = document.documentElement
+    root.tabIndex = -1
+    try {
+      render(() => <GraphSwitcher />)
+      root.focus()
+      expect(document.activeElement).toBe(root)
+
+      const trigger = screen.getByRole("button", {
+        name: /Space: Main Memory/i,
+      })
+      fireEvent.click(trigger)
+      const dialog = screen.getByRole("dialog", { name: "Switch Space" })
+      fireEvent.keyDown(dialog, { key: "Escape" })
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      await waitFor(() => expect(document.activeElement).toBe(trigger))
+    } finally {
+      root.removeAttribute("tabindex")
+    }
+  })
+
   it("dismisses a mounted backdrop without activating underlying UI", async () => {
     const underlying = vi.fn()
     render(() => (
