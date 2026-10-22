@@ -68,6 +68,7 @@ jobs:
       - name: Establish release baseline
         id: baseline
         continue-on-error: true
+        timeout-minutes: 5
         run: |
           set -euo pipefail
           package_version="$(bun -p "require('./package.json').version")"
@@ -91,6 +92,10 @@ jobs:
         id: semrel
         if: steps.baseline.outputs.tagged != 'true'
         continue-on-error: true
+        # Bounded so a hung API call cannot hold the live-deploy slot; the
+        # timeout counts as a failure, which continue-on-error turns into a
+        # warning and the deploy proceeds.
+        timeout-minutes: 15
         run: bunx semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
