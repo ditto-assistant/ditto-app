@@ -46,8 +46,14 @@ bun run cap:build:android
 ```
 
 ```bash
-cd android && ./gradlew :app:bundleRelease
+cd android && ./gradlew -q :app:printVersion   # check the version first
+./gradlew :app:bundleRelease
 ```
+
+Build from the release's tag (`git checkout v<version>`) so the bundle matches
+what CI would ship. Gradle picks up the version from the tags (see
+[Versioning](#versioning)); pass `DITTO_APP_VERSION=<version>` to set it
+explicitly.
 
 The bundle lands at `android/app/build/outputs/bundle/release/app-release.aab`.
 
@@ -74,10 +80,16 @@ DITTO_ANDROID_KEY_PASSWORD=… \
 
 `versionCode` and `versionName` are **derived from the released app version**
 and must not be hand-edited, so the native app and the web app cannot drift
-apart. The released version is the newest `v*` tag cut by semantic-release (see
-[`release.config.js`](../release.config.js)). The release workflow passes it to
-gradle as `DITTO_APP_VERSION`; local builds fall back to `package.json`, which
-the automated release-notes PR keeps in step with the tags.
+apart. Releases are `v*` tags cut by semantic-release (see
+[`release.config.js`](../release.config.js)). Gradle takes the version from:
+
+1. `DITTO_APP_VERSION`, which the release workflow sets to the release tag on
+   the merge commit it is shipping;
+2. otherwise the higher of `package.json` and the newest strict `vX.Y.Z` tag
+   reachable from `HEAD`. `package.json` lags the tags until the automated
+   release-notes PR merges, so the tag keeps a hand build from producing the
+   previous version; `package.json` wins only for a deliberate jump made
+   ahead of the tags.
 
 ```
 versionName = released version                     e.g. 2.0.0

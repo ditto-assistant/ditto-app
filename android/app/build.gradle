@@ -32,10 +32,15 @@ if (hasAnyReleaseSigning && !hasReleaseSigning) {
 
 // --- Version ----------------------------------------------------------------
 // The native app derives its version from the released app version so web and
-// native never drift again. The release workflow passes the newest semantic-
-// release tag as DITTO_APP_VERSION; local builds fall back to package.json,
-// which the release-notes PR keeps in step with the tags. CI reads the result
-// back via `:app:printVersion` rather than recomputing the formula.
+// native never drift again. Sources, in order:
+//   1. DITTO_APP_VERSION (property or env). The release workflow passes the
+//      release tag on the merge commit it is shipping.
+//   2. Otherwise the higher of package.json and the newest strict vX.Y.Z tag
+//      reachable from HEAD. The tag covers a hand build made before the
+//      release-notes PR brought package.json up to it; package.json covers a
+//      deliberate jump (raised ahead of the tags, see the release job).
+// CI reads the result back via `:app:printVersion` rather than recomputing
+// the formula.
 //
 // versionCode packs semver into a strictly increasing integer:
 //   major * 1000000 + minor * 1000 + patch
@@ -46,12 +51,31 @@ if (hasAnyReleaseSigning && !hasReleaseSigning) {
 // Overrides (property or env), for one-off or hotfix builds only:
 //   DITTO_ANDROID_VERSION_NAME, DITTO_ANDROID_VERSION_CODE
 def packageJsonFile = rootProject.file('../package.json')
+def semverRank = { String v -> v.tokenize('.').collect { it as long }.inject(0L) { acc, n -> acc * 1000000L + n } }
+def newestReleaseTag = {
+    try {
+        def proc = ['git', 'tag', '--merged', 'HEAD', '--list', 'v*'].execute(null, rootProject.file('..'))
+        def out = new StringBuilder()
+        proc.consumeProcessOutput(out, new StringBuilder())
+        if (!proc.waitFor(10, java.util.concurrent.TimeUnit.SECONDS) || proc.exitValue() != 0) return null
+        def versions = out.toString().readLines()*.trim()
+            .findAll { it ==~ /^v\d+\.\d+\.\d+$/ }
+            .collect { it.substring(1) }
+        return versions ? versions.max(semverRank) : null
+    } catch (Exception ignored) {
+        return null
+    }
+}
 def packageVersion = findProperty('DITTO_APP_VERSION') ?: System.getenv('DITTO_APP_VERSION')
 if (!packageVersion) {
     if (!packageJsonFile.exists()) {
         throw new GradleException("Cannot resolve the app version: ${packageJsonFile} not found")
     }
     packageVersion = new groovy.json.JsonSlurper().parse(packageJsonFile).version
+    def tagVersion = newestReleaseTag()
+    if (tagVersion && packageVersion ==~ /^\d+\.\d+\.\d+$/ && semverRank(tagVersion) > semverRank(packageVersion)) {
+        packageVersion = tagVersion
+    }
 }
 def semver = packageVersion =~ /^(\d+)\.(\d+)\.(\d+)$/
 if (!semver.matches()) {

@@ -88,8 +88,9 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
 - **Android versions are derived, never hand-edited.** `android/app/build.gradle`
   computes `versionName` (the semver string) and `versionCode`
   (`major×1000000 + minor×1000 + patch`) from `DITTO_APP_VERSION` when set (the
-  release workflow passes the newest `v*` tag) and from `package.json`
-  otherwise. Do not reintroduce literal `versionCode` / `versionName` values.
+  release workflow passes the release tag on the merge commit it ships),
+  otherwise from the higher of `package.json` and the newest `vX.Y.Z` tag
+  reachable from `HEAD`. Do not reintroduce literal `versionCode` / `versionName` values.
   Read the resolved values with `cd android && ./gradlew -q :app:printVersion`.
   `.github/workflows/android-release.yml` ships each new release to the Play
   internal track; see `docs/android-release.md`. iOS is still hand-edited.
