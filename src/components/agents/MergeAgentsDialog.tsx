@@ -5,9 +5,8 @@ import {
   bothInferenceEndpoints,
   mergeCandidates,
 } from "@/components/agents/agentMoveMerge"
-import { Input } from "@/components/ui/input"
-import { useThreadSearch } from "@/hooks/useThreads"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import {
   Dialog,
   DialogContent,
@@ -19,6 +18,7 @@ import {
 import { Label } from "@/components/ui/label"
 import { ThemedSelect } from "@/components/ui/themed-select"
 import { useMergeChatAgents } from "@/hooks/useChatAgents"
+import { useThreadSearch } from "@/hooks/useThreads"
 import { msg, T, useT, Var } from "@/i18n"
 
 /**
@@ -118,7 +118,7 @@ export const MergeAgentsDialog: Component<{
             when={candidates().length > 0}
             fallback={
               <p class="text-sm text-muted-foreground">
-                <T>There is no other agent in this Ditto to merge into.</T>
+                <T>There is no other agent in this Space to merge into.</T>
               </p>
             }
           >

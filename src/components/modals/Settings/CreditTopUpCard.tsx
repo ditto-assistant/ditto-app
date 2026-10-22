@@ -1,5 +1,12 @@
+import "./V2UsageSettings.css"
 import { useQuery } from "@tanstack/solid-query"
-import { Check, Coins, CreditCard, ExternalLink, Loader2 } from "lucide-solid"
+import {
+  Check,
+  Coins,
+  CreditCard,
+  ExternalLink,
+  Loader2,
+} from "@/components/v2/V2AppIcons"
 import {
   Component,
   createMemo,
@@ -9,8 +16,9 @@ import {
   Match,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   type CreditPack,
   getCreditPacks,
@@ -20,16 +28,14 @@ import {
   DEFAULT_TOKEN_TOPUP_USD,
   estimateTokenTopUpTokens,
   MIN_TOKEN_TOPUP_USD,
+  setupCreditFunding,
   startTokenCheckout,
 } from "@/api/buyTokens"
 import { Button } from "@/components/ui/button"
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
+  V2SettingsGroup,
+  V2SettingsRow,
+} from "@/components/v2/V2SettingsPrimitives"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -51,12 +57,13 @@ import {
 } from "@/lib/revenueCatPurchases"
 import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
+import { notifyError } from "@/lib/errors"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 
 const CREDIT_PACK_STALE_TIME_MS = 5 * 60 * 1000
 const CREDIT_PURCHASE_REFRESH_ATTEMPTS = 4
 const CREDIT_PURCHASE_REFRESH_DELAY_MS = 1250
-const WEB_TOP_UP_AMOUNTS_USD = [5, 10, 25, 50, 100] as const
+const WEB_TOP_UP_AMOUNTS_USD = [25, 50, 100] as const
 
 function wait(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
@@ -295,6 +302,10 @@ export const NativeCreditTopUpSection: Component<{
       toast.error(t(msg("You must be signed in to buy credits")))
       return
     }
+    if (userQuery.isPending || userQuery.isError || !userQuery.data) {
+      toast.error(t(msg("Your billing profile is not available yet")))
+      return
+    }
 
     const productId = pack.revenueCatProductId
     setPurchasingProductId(productId)
@@ -421,10 +432,10 @@ export const NativeCreditTopUpSection: Component<{
                         </div>
                         <div class="mt-3">
                           <div class="text-xs font-medium uppercase text-muted-foreground">
-                            <T>Tokens</T>
+                            <T>Credits</T>
                           </div>
                           <div class="mt-0.5 text-sm font-semibold text-foreground">
-                            {formatTokenBalance(pack.tokens)}
+                            {formatTokenBalance(pack.tokens, t)}
                           </div>
                         </div>
                         <Show when={isSelected() || isPurchasing()}>
@@ -450,7 +461,13 @@ export const NativeCreditTopUpSection: Component<{
             </div>
             <Button
               class="w-full"
-              disabled={isBusy() || !selectedPack()}
+              disabled={
+                isBusy() ||
+                !selectedPack() ||
+                userQuery.isPending ||
+                userQuery.isError ||
+                !untrack(() => userQuery.data)
+              }
               onClick={() => {
                 const pack = selectedPack()
                 if (pack) void handleNativePurchase(pack)
@@ -492,21 +509,33 @@ export const NativeCreditTopUpSection: Component<{
   )
 }
 
-const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
+const CreditTopUpCard: Component<{
+  showBalance?: boolean
+  companyId?: string
+}> = (props) => {
   const t = useT()
   const userQuery = useUser()
   const [webTopUpUsdInput, setWebTopUpUsdInput] = createSignal(
     String(DEFAULT_TOKEN_TOPUP_USD)
   )
   const [isStartingWebCheckout, setIsStartingWebCheckout] = createSignal(false)
+  const [needsBillingDetails, setNeedsBillingDetails] = createSignal(false)
+  const [fundingUnavailable, setFundingUnavailable] = createSignal(false)
   const isNativeIOS = isNativeIOSPlatform()
   const isOtherNative = isNativePlatform() && !isNativeIOS
 
-  const balance = createMemo(() =>
-    userQuery.isLoading || userQuery.isPending
-      ? undefined
-      : userQuery.data?.balance
-  )
+  const balance = createMemo(() => {
+    if (userQuery.isLoading || userQuery.isPending || userQuery.isError)
+      return undefined
+    void userQuery.dataUpdatedAt
+    return untrack(() => userQuery.data)?.balance
+  })
+  const isUserReady = (): boolean => {
+    if (props.companyId) return true
+    if (userQuery.isPending || userQuery.isError) return false
+    void userQuery.dataUpdatedAt
+    return !!untrack(() => userQuery.data)
+  }
   const webTopUpUsd = createMemo(() => {
     const value = webTopUpUsdInput().trim()
     if (!/^\d+$/.test(value)) return null
@@ -531,11 +560,15 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
     const tokens = estimatedWebTopUpTokens()
     return tokens === null
       ? t(msg("Select amount"))
-      : formatTokenBalance(tokens)
+      : formatTokenBalance(tokens, t)
   })
   const isBusy = () => isStartingWebCheckout()
 
   const handleWebCheckout = async () => {
+    if (!isUserReady()) {
+      toast.error(t(msg("Your billing profile is not available yet")))
+      return
+    }
     const amount = webTopUpUsd()
     const error = webTopUpError()
     if (amount === null || error) {
@@ -543,44 +576,130 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
       return
     }
 
+    setFundingUnavailable(false)
     setIsStartingWebCheckout(true)
     try {
-      await startTokenCheckout(amount)
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(msg("Unable to start credit checkout"))
+      // false: the simulator opened the demo handoff instead of leaving.
+      if (
+        (await (props.companyId
+          ? startTokenCheckout(amount, props.companyId)
+          : startTokenCheckout(amount))) === false
       )
+        setIsStartingWebCheckout(false)
+    } catch (error) {
+      const code = getErrorCode(error)
+      if (code === "billing_details_required") setNeedsBillingDetails(true)
+      else if (
+        code === "funding_policy_unavailable" ||
+        code === "unsupported_payment_rail"
+      )
+        setFundingUnavailable(true)
+      else
+        notifyError(error, t, {
+          operation: t(msg("Unable to start credit checkout")),
+          where: "Settings › Billing",
+        })
       setIsStartingWebCheckout(false)
     }
   }
 
+  const prepareFunding = async () => {
+    if (isStartingWebCheckout()) return
+    if (!isUserReady()) {
+      toast.error(t(msg("Your billing profile is not available yet")))
+      return
+    }
+    setIsStartingWebCheckout(true)
+    try {
+      if (import.meta.env.VITE_SIMULATOR) {
+        const { showDemoHandoff } = await import("@/simulator/demoHandoff")
+        showDemoHandoff()
+        setIsStartingWebCheckout(false)
+        return
+      }
+      const result = await (props.companyId
+        ? setupCreditFunding(props.companyId)
+        : setupCreditFunding())
+      setNeedsBillingDetails(false)
+      window.location.assign(result.url)
+    } catch (error) {
+      setIsStartingWebCheckout(false)
+      const code = getErrorCode(error)
+      if (
+        code === "funding_policy_unavailable" ||
+        code === "unsupported_payment_rail"
+      ) {
+        setNeedsBillingDetails(false)
+        setFundingUnavailable(true)
+      } else
+        notifyError(error, t, {
+          operation: t(msg("Unable to prepare billing details")),
+          where: "Settings › Billing",
+        })
+    }
+  }
+
   return (
-    <Card class="rounded-lg border bg-card/80 shadow-sm">
-      <CardHeader class="pb-3">
-        <CardTitle class="flex items-center gap-2 text-base">
+    <V2SettingsGroup
+      class="v2-credit-top-up-settings"
+      title={
+        <span class="flex items-center gap-2">
           <Coins class="h-4 w-4 text-muted-foreground" />
           <T>Top up credits</T>
-        </CardTitle>
-        <CardDescription>
-          <T>Add one-time credits when your Ditto balance runs low.</T>
-        </CardDescription>
-      </CardHeader>
-      <CardContent class="space-y-4">
-        <div class="rounded-md border bg-background/60 p-3">
-          <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            <T>Current balance</T>
-          </div>
-          <div class="mt-1 text-sm font-medium">
-            {formatDollarBalance(balance())}
-          </div>
-        </div>
+        </span>
+      }
+      description={
+        <T>Add one-time credits when your Ditto balance runs low.</T>
+      }
+    >
+      <Show when={!props.companyId && props.showBalance !== false}>
+        <V2SettingsRow
+          title={<T>Current balance</T>}
+          action={
+            <Show
+              when={!userQuery.isPending}
+              fallback={<Skeleton class="h-4 w-16 rounded" />}
+            >
+              <span class="text-sm font-medium">
+                {userQuery.isError
+                  ? t(msg("Unavailable"))
+                  : formatDollarBalance(balance())}
+              </span>
+            </Show>
+          }
+        />
+      </Show>
 
+      <Show when={!props.companyId && userQuery.isError}>
+        <V2SettingsRow
+          tone="warning"
+          role="alert"
+          title={<T>Balance unavailable</T>}
+          description={
+            <T>
+              Ditto could not verify your credit balance. Purchases stay
+              disabled until it loads.
+            </T>
+          }
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              class="min-h-11"
+              onClick={() => void userQuery.refetch()}
+            >
+              <T>Try again</T>
+            </Button>
+          }
+        />
+      </Show>
+
+      <div class="v2-credit-top-up-body p-4">
         <Switch>
           <Match when={!isNativePlatform()}>
             <div class="space-y-3">
-              <div class="space-y-3 rounded-md border bg-background/60 p-3">
+              <div class="space-y-3">
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
                   <div class="min-w-0 flex-1">
                     <Label for="credit-top-up-usd">
@@ -645,9 +764,40 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
                   )}
                 </Show>
               </div>
+              <Show when={needsBillingDetails()}>
+                <p role="status" class="text-sm">
+                  <T>
+                    Save your billing address and supported payment method with
+                    Stripe, then return to buy credits. This does not enable
+                    automatic top-ups.
+                  </T>
+                </p>
+                <Button
+                  variant="outline"
+                  disabled={isBusy()}
+                  onClick={prepareFunding}
+                >
+                  <T>Prepare billing details</T>
+                </Button>
+              </Show>
+              <Show when={fundingUnavailable()}>
+                <p role="alert" class="text-sm">
+                  <T>
+                    Credit purchases are paused because the payment or tax
+                    policy could not be verified. No credits or charges were
+                    created. Try again after billing support confirms
+                    availability.
+                  </T>
+                </p>
+              </Show>
               <Button
                 class="w-full"
-                disabled={isBusy() || !!webTopUpError()}
+                disabled={
+                  isBusy() ||
+                  !!webTopUpError() ||
+                  !isUserReady() ||
+                  needsBillingDetails()
+                }
                 onClick={handleWebCheckout}
               >
                 <Show
@@ -666,6 +816,14 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
             </div>
           </Match>
 
+          <Match when={isNativePlatform() && !!props.companyId}>
+            <p role="status">
+              <T>
+                Org credit purchases are available in the web billing controls.
+              </T>
+            </p>
+          </Match>
+
           <Match when={isOtherNative}>
             <Button
               as="a"
@@ -679,13 +837,12 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
               <T>Buy credits on web</T>
             </Button>
           </Match>
-
           <Match when={isNativeIOS}>
             <NativeCreditTopUpSection />
           </Match>
         </Switch>
-      </CardContent>
-    </Card>
+      </div>
+    </V2SettingsGroup>
   )
 }
 

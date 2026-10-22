@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { Suspense } from "solid-js"
+import { For, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
@@ -19,6 +19,11 @@ function deferred<T>(): Deferred<T> {
 
 const state = vi.hoisted(() => ({
   pending: undefined as Deferred<unknown> | undefined,
+  chatEnabled: false,
+  retryChatLists: vi.fn(),
+  githubNeedsAuth: false,
+  googleStatusError: false,
+  reconnectGitHub: vi.fn(),
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
 }))
 
@@ -31,16 +36,26 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 vi.mock("@/components/apps/AppCatalog", () => ({
   default: (props: {
-    nativeApps: { slug: string; onManage: () => void }[]
+    onRetryNative?: () => void
+    nativeApps: {
+      slug: string
+      name: string
+      status?: string
+      onManage: () => void
+    }[]
   }) => (
-    <button
-      type="button"
-      onClick={() =>
-        props.nativeApps.find((app) => app.slug === "google")?.onManage()
-      }
-    >
-      Manage Google
-    </button>
+    <>
+      <button onClick={() => props.onRetryNative?.()}>
+        Retry linked connector
+      </button>
+      <For each={props.nativeApps}>
+        {(app) => (
+          <button type="button" data-status={app.status} onClick={app.onManage}>
+            Open {app.name}
+          </button>
+        )}
+      </For>
+    </>
   ),
 }))
 vi.mock("@/components/modals/Settings/AppSpendingGrants", () => ({
@@ -58,6 +73,23 @@ vi.mock("@/components/modals/Settings/GitHubLinkedAccounts", () => ({
 vi.mock("@/components/automations/ToolAccessMatrix", () => ({
   ToolAccessMatrix: () => null,
 }))
+vi.mock("@/hooks/useGoogleApps", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useGoogleApps")>()
+  return {
+    ...actual,
+    useGoogleStatus: () =>
+      state.googleStatusError
+        ? {
+            data: undefined,
+            isPending: false,
+            isSuccess: false,
+            isError: true,
+            error: new Error("Google status unavailable"),
+            refetch: vi.fn(),
+          }
+        : actual.useGoogleStatus(),
+  }
+})
 vi.mock("@/hooks/useGoogleOAuth", () => ({
   useGoogleOAuth: () => ({ connect: vi.fn(), isConnecting: () => false }),
 }))
@@ -66,8 +98,18 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 }))
 vi.mock("@/hooks/useGitHub", () => ({
   useGitHubStatus: () => ({
+    refetch: vi.fn(),
     isSuccess: true,
-    data: { connected: false },
+    data: {
+      connected: true,
+      reauthorizationRequired: state.githubNeedsAuth,
+      connection: {
+        id: "gh1",
+        githubLogin: "existing-user",
+        avatarUrl: "",
+        createdAt: "2026-01-01",
+      },
+    },
     error: null,
     isPending: false,
     isError: false,
@@ -80,7 +122,7 @@ vi.mock("@/hooks/useGitHub", () => ({
     isError: false,
   }),
   useGitHubOAuth: () => ({
-    connect: vi.fn(),
+    connect: state.reconnectGitHub,
     disconnect: vi.fn(),
     prepareAppInstallation: vi.fn(),
     isConnecting: () => false,
@@ -103,8 +145,14 @@ vi.mock("@/hooks/useDiscord", () => ({
   }),
 }))
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeatures: () => ({ isSuccess: true, data: { features: {} }, error: null }),
-  useFeature: () => () => false,
+  useFeatures: () => ({
+    isSuccess: true,
+    data: { features: {} },
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useFeature: (key: string) => () =>
+    key === "chat_connectors" && state.chatEnabled,
 }))
 vi.mock("@/hooks/useAppStore", () => ({
   useMyAppInvites: () => ({
@@ -120,6 +168,31 @@ vi.mock("@/hooks/useCodeModePreference", () => ({
     codeMode: () => false,
     setCodeMode: vi.fn(),
     isPending: () => false,
+  }),
+}))
+// V2-only surfaces the Apps tab mounts unconditionally.
+vi.mock("./useChatApps", () => ({
+  useChatApps: () => ({
+    apps: () => [],
+    loading: () => false,
+    error: () => null,
+    retryLists: state.retryChatLists,
+    refreshConnections: vi.fn(),
+    handleConnect: vi.fn(),
+    handleDisconnect: vi.fn(),
+  }),
+}))
+vi.mock("@/components/apps/GoogleWorkspaceBundle", () => ({
+  GoogleWorkspaceBundleDialog: () => null,
+  useGoogleWorkspaceBundle: () => ({
+    summary: () => ({
+      accounts: [],
+      connectedSlugs: [],
+      needsAttention: false,
+    }),
+    isError: () => false,
+    isPending: () => false,
+    refetch: vi.fn(),
   }),
 }))
 vi.mock("@/hooks/useGitHubToolPreferences", () => ({
@@ -153,7 +226,12 @@ const google = {
 }
 
 beforeEach(() => {
+  state.chatEnabled = false
+  state.retryChatLists.mockClear()
   state.pending = undefined
+  state.githubNeedsAuth = false
+  state.googleStatusError = false
+  state.reconnectGitHub.mockClear()
   state.fetch.mockReset()
   state.fetch.mockImplementation((url) =>
     url === "/api/v4/users/apps-user/google/status"
@@ -163,7 +241,71 @@ beforeEach(() => {
 })
 afterEach(() => cleanup())
 
+describe("Linked connector retries", () => {
+  it.each([false, true])(
+    "respects chat connector access when enabled=%s",
+    async (enabled) => {
+      state.chatEnabled = enabled
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      render(() => (
+        <QueryClientProvider client={client}>
+          <AppsTabContent />
+        </QueryClientProvider>
+      ))
+      fireEvent.click(
+        screen.getByRole("button", { name: "Retry linked connector" })
+      )
+      expect(state.retryChatLists).toHaveBeenCalledTimes(enabled ? 1 : 0)
+    }
+  )
+})
+
+describe("GitHub access recovery", () => {
+  it("prioritizes expired access over a stale connected flag", async () => {
+    state.githubNeedsAuth = true
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    fireEvent.click(await screen.findByRole("button", { name: "Open GitHub" }))
+    expect(
+      await screen.findByText("GitHub connection expired")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect GitHub" }))
+    expect(state.reconnectGitHub).toHaveBeenCalledOnce()
+  })
+})
+
 describe("Apps native Google manager query reset", () => {
+  it("keeps legacy Google management reachable when its initial status fails", async () => {
+    state.googleStatusError = true
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    const openGoogle = await screen.findByRole("button", {
+      name: "Open Google Workspace (legacy)",
+    })
+    expect(openGoogle).toHaveAttribute("data-status", "attention")
+    fireEvent.click(openGoogle)
+    expect(
+      await screen.findByRole("dialog", {
+        name: /^Google Workspace \(legacy\)/,
+      })
+    ).toBeVisible()
+  })
+
   it("keeps the open focused nickname input through a delayed status reset", async () => {
     const client = new QueryClient({
       defaultOptions: {
@@ -178,8 +320,12 @@ describe("Apps native Google manager query reset", () => {
         </Suspense>
       </QueryClientProvider>
     ))
-    await screen.findByRole("button", { name: "Manage Google" })
-    fireEvent.click(screen.getByRole("button", { name: "Manage Google" }))
+    // The V2 Apps tab lists the legacy Google connection as its own row and
+    // opens the manager from there.
+    const openGoogle = await screen.findByRole("button", {
+      name: "Open Google Workspace (legacy)",
+    })
+    fireEvent.click(openGoogle)
     const nickname = await screen.findByRole("textbox", {
       name: "Nickname for work@example.com",
     })

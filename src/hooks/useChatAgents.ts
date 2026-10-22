@@ -1,6 +1,6 @@
-import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   acceptAgentTransfer,
   type AcceptAgentTransferInput,
@@ -43,12 +43,18 @@ import {
   type UpdateOAuthGrantInput,
 } from "@/api/oauth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
 import {
   INFERENCE_ENDPOINTS_QUERY_KEY,
   INFERENCE_KEYS_QUERY_KEY,
 } from "@/hooks/useInferenceEndpoints"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import {
+  chatSidebarItemUrl,
+  ChatSidebarSelectedItemSchema,
+} from "@/api/chatSidebar"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 export const CHAT_AGENTS_QUERY_KEY = "chatAgents"
 export const CHAT_AGENT_THREADS_QUERY_KEY = "chatAgentThreads"
@@ -80,6 +86,91 @@ export function useChatAgents(options: { enabled?: Accessor<boolean> } = {}) {
       (options.enabled ? options.enabled() : true),
     staleTime: 60 * 1000,
     retry: false,
+  })
+}
+
+const EMPTY_ARTIFACT_OWNER_AGENTS: ChatAgent[] = []
+
+/**
+ * Resolve artifact owners that predate first-class chat agents.
+ *
+ * `/api/v5/chat-agents` intentionally returns first-class rows only, while an
+ * older artifact can still be owned by its legacy main-thread id. The sidebar
+ * item endpoint is the compatibility bridge that returns the synthesized
+ * agent name for that id. Keep this narrowly scoped to unknown owners rather
+ * than paging every chat-app conversation merely to name a handful of files.
+ */
+export function useArtifactOwnerAgents(
+  agentIds: Accessor<readonly string[]>,
+  options: { enabled?: Accessor<boolean>; rejectLookupErrors?: boolean } = {}
+) {
+  const { user } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+
+  return useQuery<ChatAgent[], Error>(() => {
+    const uid = user()?.uid ?? ""
+    const kgID = activeKgID()
+    const ids = [...new Set(agentIds().filter(Boolean))].sort().slice(0, 50)
+    return {
+      queryKey: [
+        "artifact-owner-agents",
+        kgID ?? "",
+        uid,
+        ids.join("|"),
+        !!options.rejectLookupErrors,
+      ],
+      queryFn: async () => {
+        const resolved = await Promise.all(
+          ids.map(async (id): Promise<ChatAgent | null> => {
+            try {
+              const response = await fetchDittoAPIOrThrow(
+                () => chatSidebarItemUrl(uid, id, kgID ?? ""),
+                ChatSidebarSelectedItemSchema
+              )
+              const authoritative = response.agents.find(
+                (agent) => agent.id === id
+              )
+              if (authoritative) return authoritative
+              const item = response.item
+              const provider = item.metadata?.provider?.trim() ?? ""
+              return {
+                id,
+                kind:
+                  item.type === "external" && provider && provider !== "ditto"
+                    ? "connector"
+                    : "chat",
+                name: item.title.trim(),
+                mainThreadId: item.id,
+                kgId: kgID ?? "",
+                status: item.status,
+                pinned: item.pinned,
+                threadCount: 1,
+                lastActivityAt: item.updatedAt
+                  ? new Date(item.updatedAt)
+                  : null,
+                metadata: item.metadata ?? {},
+                connections: [],
+              }
+            } catch (error) {
+              if (options.rejectLookupErrors) throw error
+              return null
+            }
+          })
+        )
+        return resolved.filter((agent): agent is ChatAgent => agent !== null)
+      },
+      enabled:
+        !!uid &&
+        kgID !== undefined &&
+        ids.length > 0 &&
+        (options.enabled?.() ?? true),
+      initialData: EMPTY_ARTIFACT_OWNER_AGENTS,
+      initialDataUpdatedAt: 0,
+      staleTime: 5 * 60 * 1000,
+      retry: false,
+      // Lookup rejection becomes isError for the caller's retry UI.
+      throwOnError: false,
+    }
   })
 }
 
@@ -178,13 +269,14 @@ export function useUpdateChatAgent() {
 export function useCreateChatAgentThread() {
   const t = useT()
   const queryClient = useQueryClient()
+  const kgID = useActiveGraphKgID()
   return useMutation(() => ({
     mutationFn: async (vars: {
       agentId: string
       input?: CreateAgentThreadInput
     }) =>
       unwrap(
-        await createChatAgentThread(vars.agentId, vars.input),
+        await createChatAgentThread(vars.agentId, vars.input, kgID()),
         "Failed to create thread"
       ),
     onSuccess: (_thread, vars) => {

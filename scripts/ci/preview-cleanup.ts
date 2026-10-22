@@ -1,6 +1,6 @@
 import { appendFileSync, readFileSync } from "node:fs"
 import { spawnSync } from "node:child_process"
-import { FirebasePreviews } from "./firebase-preview-channels"
+import { FirebasePreviews, previewSites } from "./firebase-preview-channels"
 
 export type API = <T>(route: string, body?: unknown) => Promise<T>
 type PR = {
@@ -183,6 +183,60 @@ export async function cleanupPreview(
   return true
 }
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * GitHub REST client for cleanup. A close event runs this job once, so a
+ * transient 5xx or network error used to drop that PR's cleanup for good
+ * (a `discover` 500 for ditto-app#2799 did; DITTO-1051). GETs are retried with
+ * backoff on 5xx/429 and network errors; 4xx answers and POSTs are not, so a
+ * receipt comment is never posted twice.
+ */
+export function githubAPI(
+  token: string,
+  fetcher: typeof fetch = fetch,
+  wait: (ms: number) => Promise<unknown> = sleep,
+  delays: readonly number[] = [2_000, 5_000, 15_000]
+): API {
+  return async <T>(route: string, body?: unknown): Promise<T> => {
+    const method = body ? "POST" : "GET"
+    for (let attempt = 0; ; attempt++) {
+      const retry = method === "GET" && attempt < delays.length
+      let response: Response
+      try {
+        response = await fetcher(`https://api.github.com/${route}`, {
+          method,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: "application/vnd.github+json",
+            "Content-Type": "application/json",
+          },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        })
+      } catch (error) {
+        if (!retry) throw error
+        console.log(`GitHub ${route}: ${error}; retrying`)
+        await wait(delays[attempt])
+        continue
+      }
+      if (response.ok) return (await response.json()) as T
+      if (retry && (response.status >= 500 || response.status === 429)) {
+        console.log(`GitHub API ${response.status} for ${route}; retrying`)
+        // Release the connection instead of leaving it to the GC.
+        await response.body?.cancel().catch(() => {})
+        await wait(delays[attempt])
+        continue
+      }
+      // Callers handle some of these (a 404 in eligibleCleanupPR) and carry on.
+      await response.body?.cancel().catch(() => {})
+      throw Object.assign(
+        new Error(`GitHub API ${response.status} for ${route}`),
+        { status: response.status }
+      )
+    }
+  }
+}
+
 function accessToken(): string {
   const result = spawnSync("bun", ["scripts/firebase-auth-access-token.ts"], {
     encoding: "utf8",
@@ -195,17 +249,28 @@ function accessToken(): string {
 function firebase(): FirebasePreviews {
   return new FirebasePreviews(accessToken())
 }
-function removeDomain(number: number) {
-  const result = spawnSync(
-    "bash",
-    ["scripts/sync-firebase-auth-domains.sh", "--remove-pr", String(number)],
-    {
-      env: { ...process.env, FIREBASE_ACCESS_TOKEN: accessToken() },
-      stdio: "inherit",
-    }
-  )
-  if (result.error || result.status !== 0)
-    throw new Error("Auth domain cleanup failed")
+// Each preview site registers <site>--pr<N>-*.web.app with Firebase Auth.
+export function removeDomains(
+  number: number,
+  token = accessToken(),
+  spawn: typeof spawnSync = spawnSync
+) {
+  for (const site of previewSites) {
+    const result = spawn(
+      "bash",
+      ["scripts/sync-firebase-auth-domains.sh", "--remove-pr", String(number)],
+      {
+        env: {
+          ...process.env,
+          FIREBASE_ACCESS_TOKEN: token,
+          FIREBASE_HOSTING_SITE: site,
+        },
+        stdio: "inherit",
+      }
+    )
+    if (result.error || result.status !== 0)
+      throw new Error(`Auth domain cleanup failed for ${site}`)
+  }
 }
 
 async function main() {
@@ -213,23 +278,7 @@ async function main() {
     throw new Error("Unexpected repository")
   const token = process.env.GITHUB_TOKEN
   if (!token) throw new Error("GITHUB_TOKEN is required")
-  const api: API = async <T>(route: string, body?: unknown): Promise<T> => {
-    const response = await fetch(`https://api.github.com/${route}`, {
-      method: body ? "POST" : "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: "application/vnd.github+json",
-        "Content-Type": "application/json",
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    })
-    if (!response.ok)
-      throw Object.assign(
-        new Error(`GitHub API ${response.status} for ${route}`),
-        { status: response.status }
-      )
-    return (await response.json()) as T
-  }
+  const api = githubAPI(token)
   if (process.argv[2] === "discover") {
     const event = JSON.parse(
       readFileSync(process.env.GITHUB_EVENT_PATH!, "utf8")
@@ -263,8 +312,22 @@ async function main() {
       const pr = await eligibleCleanupPR(number, api, true)
       if (!pr) return
       await firebase().removeChannels(number)
-      removeDomain(number)
-      console.log(`PR ${number}: reconciled Firebase preview URLs`)
+      removeDomains(number)
+      // The close-time run may never have reached its accounts stage; the
+      // sweep re-reads the PR state and only deletes this closed scope.
+      const sweep = spawnSync(
+        "bun",
+        [
+          "scripts/preview-account-sweep.ts",
+          "--scope",
+          `pr${number}`,
+          "--apply",
+        ],
+        { stdio: "inherit" }
+      )
+      if (sweep.error || sweep.status !== 0)
+        throw new Error(`PR ${number}: preview account sweep failed`)
+      console.log(`PR ${number}: reconciled Firebase preview URLs and logins`)
       return
     }
     const cleaned = await cleanupPreview(number, api, async (pr, stage) => {
@@ -273,42 +336,20 @@ async function main() {
         PR_NUMBER: String(pr.number),
         PR_BODY: pr.body ?? "",
       }
-      const run = (
-        args: string[],
-        extra: Record<string, string> = {},
-        capture = false
-      ) => {
+      const run = (args: string[]) => {
         const result = spawnSync(args[0], args.slice(1), {
-          env: { ...env, ...extra },
-          stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit",
-          encoding: "utf8",
+          env,
+          stdio: "inherit",
         })
         if (result.error || result.status !== 0)
           throw new Error(`${stage} command failed`)
-        return result.stdout?.trim() ?? ""
       }
       if (stage === "accounts")
         run(["bun", "scripts/manage-preview-test-accounts.ts", "destroy"])
       else if (stage === "channel") await firebase().removeChannels(pr.number)
       else if (stage === "backend")
         run(["bun", "scripts/manage-preview-backend.ts", "destroy"])
-      else {
-        const accessToken = run(
-          ["bun", "scripts/firebase-auth-access-token.ts"],
-          {},
-          true
-        )
-        if (!accessToken) throw new Error("No Firebase access token")
-        run(
-          [
-            "bash",
-            "scripts/sync-firebase-auth-domains.sh",
-            "--remove-pr",
-            String(pr.number),
-          ],
-          { FIREBASE_ACCESS_TOKEN: accessToken }
-        )
-      }
+      else removeDomains(pr.number)
     })
     console.log(
       `PR ${number}: ${cleaned ? "cleanup completed" : "skipped (open, other owner, paused, or already cleaned)"}`

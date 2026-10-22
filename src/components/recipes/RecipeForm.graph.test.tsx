@@ -1,5 +1,11 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -7,6 +13,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   createRecipe: vi.fn(),
   updateRecipe: vi.fn(),
+  mobile: false,
+}))
+
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => () => mocks.mobile,
+}))
+vi.mock("@/hooks/useWorkflowTemplates", () => ({
+  useWorkflowTemplates: () => ({
+    isSuccess: true,
+    data: { templates: [], categories: [] },
+  }),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -49,10 +66,12 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
 
 import {
   RecipeForm,
+  type RecipeFormHandle,
   restitchEdgesAfterRemoval,
   validateRecipeGraph,
 } from "./RecipeForm"
-import { RECIPE_TEMPLATES } from "./recipeTemplates"
+import catalog from "@/simulator/fixtures/workflowTemplates.json"
+import { WorkflowTemplatesResponseSchema } from "@/api/workflowTemplates"
 import type { RecipeWriteSpec } from "@/api/recipes"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -65,6 +84,68 @@ const withQuery = (ui: () => JSX.Element) => {
     <QueryClientProvider client={queryClient}>{ui()}</QueryClientProvider>
   )
 }
+
+it("uses the shared drawer for mobile step and connection inspectors", async () => {
+  mocks.mobile = true
+  let handle!: RecipeFormHandle
+  const view = render(
+    withQuery(() => (
+      <RecipeForm
+        embedded
+        onDone={() => {}}
+        onReady={(value) => {
+          handle = value
+        }}
+        initialSpec={{
+          name: "Mobile workflow",
+          steps: [
+            {
+              key: "first",
+              name: "First",
+              kind: "agentic",
+              goal: "First goal",
+            },
+            {
+              key: "second",
+              name: "Second",
+              kind: "agentic",
+              goal: "Second goal",
+            },
+          ],
+          edges: [{ from: "first", to: "second", kind: "seq" }],
+        }}
+      />
+    ))
+  )
+  try {
+    const step = await screen.findByRole("dialog", {
+      name: "Step settings: First",
+    })
+    expect(step.closest("#v2-top-drawer-root")).not.toBeNull()
+    fireEvent.input(within(step).getByLabelText("Goal"), {
+      target: { value: "Updated mobile draft" },
+    })
+    expect(handle.spec().steps[0].goal).toBe("Updated mobile draft")
+    fireEvent.click(within(step).getByLabelText("Close editor"))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Edit .* connection from First to Second/,
+      })
+    )
+    const connection = await screen.findByRole("dialog", {
+      name: "Connection settings: 1. First to 2. Second",
+    })
+    expect(connection.closest("#v2-top-drawer-root")).not.toBeNull()
+    expect(screen.getAllByRole("dialog")).toHaveLength(1)
+    fireEvent.keyDown(connection, { key: "Escape" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(handle.spec().steps[0].goal).toBe("Updated mobile draft")
+  } finally {
+    view.unmount()
+    mocks.mobile = false
+  }
+})
 
 // A full EdgeForm for the pure re-stitch tests.
 const edge = (from: string, to: string, kind = "seq") => ({
@@ -218,10 +299,16 @@ describe("validateRecipeGraph (finding #5)", () => {
   })
 })
 
-describe("RECIPE_TEMPLATES pass client graph validation (finding #10)", () => {
-  for (const t of RECIPE_TEMPLATES) {
+// The backend template catalog (exported into the simulator fixture) must pass
+// the client's graph validation too, or a template opens in an editor that
+// refuses to save it.
+describe("catalog templates pass client graph validation (finding #10)", () => {
+  for (const t of WorkflowTemplatesResponseSchema.parse(catalog).templates) {
     it(`"${t.label}" is a valid graph`, () => {
-      const err = validateRecipeGraph(t.spec.steps, t.spec.edges)
+      const err = validateRecipeGraph(
+        t.spec.steps as RecipeWriteSpec["steps"],
+        t.spec.edges as RecipeWriteSpec["edges"]
+      )
       expect(err, err?.message).toBeNull()
     })
   }
@@ -276,5 +363,82 @@ describe("RecipeForm fanout defaults (finding #6)", () => {
     const saved = mocks.createRecipe.mock.calls.at(-1)![1] as RecipeWriteSpec
     expect(saved.steps[0].control?.maxItems).toBe(20)
     expect(saved.steps[0].control?.concurrency).toBe(4)
+  })
+})
+
+describe("RecipeForm keeps suggested next steps through the graph editor", () => {
+  // The graph editor has no control for it: what was loaded is what is sent,
+  // said out loud, so a save never drops it or turns it on by accident.
+  const mount = (spec: RecipeWriteSpec) => {
+    let handle: RecipeFormHandle | undefined
+    render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          initialSpec={spec}
+          onReady={(h) => (handle = h)}
+          onDone={() => {}}
+        />
+      ))
+    )
+    return handle!
+  }
+  const spec: RecipeWriteSpec = {
+    name: "Pricing comparison",
+    steps: [
+      {
+        id: "s1",
+        key: "s1",
+        name: "Research and compare pricing",
+        kind: "agentic",
+        goal: "Compare what each service charges.",
+        suggestNextSteps: true,
+      },
+      {
+        id: "s2",
+        key: "s2",
+        name: "Recommend one",
+        kind: "agentic",
+        goal: "Say which fits.",
+        suggestNextSteps: false,
+      },
+      { id: "s3", key: "s3", name: "Plain", kind: "agentic", goal: "Tidy up." },
+    ],
+  }
+
+  it("sends true when on, false when off, and nothing when never said", () => {
+    const steps = mount(spec).spec().steps
+    expect(steps.map((s) => s.suggestNextSteps)).toEqual([
+      true,
+      false,
+      undefined,
+    ])
+    // The goal goes back as written: the answer format is the server's.
+    expect(steps[0].goal).toBe("Compare what each service charges.")
+    expect(steps[0].outputSchema).toBeUndefined()
+  })
+
+  it("keeps it when a repaired spec is loaded in place", () => {
+    const handle = mount({
+      name: "Pricing comparison",
+      steps: [{ name: "Old", kind: "agentic", goal: "Old goal" }],
+    })
+    handle.load(spec)
+    expect(handle.spec().steps.map((s) => s.suggestNextSteps)).toEqual([
+      true,
+      false,
+      undefined,
+    ])
+  })
+
+  it("turns it off when the step stops being an AI step", () => {
+    const handle = mount({ ...spec, steps: [spec.steps[0]] })
+    fireEvent.change(screen.getByLabelText("Type"), {
+      target: { value: "script" },
+    })
+    expect(handle.spec().steps[0]).toMatchObject({
+      kind: "script",
+      suggestNextSteps: false,
+    })
   })
 })

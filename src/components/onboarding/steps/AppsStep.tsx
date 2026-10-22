@@ -1,0 +1,487 @@
+import { useQueryClient } from "@tanstack/solid-query"
+import { Check, ChevronDown, Coins, Loader2 } from "lucide-solid"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  type JSX,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js"
+import { toast } from "@/lib/toast"
+import type { ComposioApp } from "@/api/composio"
+import type { OnboardingCredits } from "@/api/onboardingProfile"
+import AppIcon from "@/components/apps/AppIcon"
+import {
+  GoogleWorkspaceBundleDialog,
+  useGoogleWorkspaceBundle,
+} from "@/components/apps/GoogleWorkspaceBundle"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { ChatAppDialog } from "@/components/modals/Settings/ChatAppDialog"
+import { useChatApps } from "@/components/modals/Settings/useChatApps"
+import StepFrame from "@/components/onboarding/StepFrame"
+import {
+  formatTokens,
+  type OnboardingAppOption,
+  orderAppsForRole,
+  rewardFor,
+  ROLE_OPTIONS,
+} from "@/components/onboarding/onboardingModel"
+import { useAuth } from "@/hooks/useAuth"
+import { useComposioApps, useConnectComposioApp } from "@/hooks/useComposioApps"
+import { releaseComposioAuthorization } from "@/hooks/useComposioConnectionCompletion"
+import { useGitHubOAuth, useGitHubStatus } from "@/hooks/useGitHub"
+import { onboardingProfileBaseKey } from "@/hooks/useOnboardingProfile"
+import { msg, T, useT } from "@/i18n"
+import { SiGoogleColor } from "@/lib/brand-icons"
+import {
+  onComposioConnectionComplete,
+  openComposioConnectPopup,
+} from "@/lib/composioConnectFlow"
+import { setOnboardingReturn } from "@/lib/onboardingReturn"
+import { cn } from "@/lib/utils"
+import { getErrorMessage } from "@/types/errors"
+
+const SINGLE_COMPOSIO_SLUGS = ["notion", "linear", "hubspot"]
+
+type AppState = "connected" | "connecting" | "idle"
+
+/**
+ * Connect your apps — the step that decides whether Ditto is useful on day one.
+ *
+ * Every connection goes through the flow Settings → Apps already owns (the
+ * Composio Google Workspace bundle, native GitHub, the chat-app connector
+ * dialog, single Composio toolkits). The legacy Google OAuth integration is
+ * deliberately NOT reachable from here: its redirect URI is built from the
+ * page origin and fails on any host Google has not registered.
+ */
+export default function AppsStep(props: {
+  eyebrow: JSX.Element
+  role: string
+  credits: OnboardingCredits | null | undefined
+  onContinue: (connectedCount: number) => void
+  onSkip: () => void
+}) {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+
+  // --- Google Workspace (Composio bundle) --------------------------------
+  const google = useGoogleWorkspaceBundle()
+  const [googleDialogOpen, setGoogleDialogOpen] = createSignal(false)
+
+  // --- GitHub (native OAuth) ----------------------------------------------
+  const githubStatus = useGitHubStatus()
+  const githubOAuth = useGitHubOAuth()
+
+  // --- Chat apps (connector catalog + bot installs) -------------------------
+  const chat = useChatApps()
+  const [openChatAppId, setOpenChatAppId] = createSignal<string | null>(null)
+  const openChatApp = createMemo(
+    () => chat.apps().find((app) => app.id === openChatAppId()) ?? null
+  )
+
+  // --- Single Composio toolkits ---------------------------------------------
+  const singles = useComposioApps(() => ({
+    slugs: SINGLE_COMPOSIO_SLUGS,
+    limit: SINGLE_COMPOSIO_SLUGS.length,
+  }))
+  const connectComposio = useConnectComposioApp()
+  // Read in an effect, never a memo: a memo read can register the step's
+  // Suspense boundary and tear the whole screen down on a background refetch.
+  const [singleApps, setSingleApps] = createSignal<ComposioApp[]>([])
+  createEffect(() => {
+    setSingleApps(
+      singles.isSuccess
+        ? (singles.data?.pages.flatMap((page) => page.apps) ?? [])
+        : []
+    )
+  })
+  const [connectingSlug, setConnectingSlug] = createSignal("")
+  const popupTimers = new Set<number>()
+  onCleanup(() => {
+    for (const timer of popupTimers) window.clearInterval(timer)
+  })
+  onCleanup(
+    onComposioConnectionComplete(() => {
+      void singles.refetch()
+      google.refetch()
+    })
+  )
+
+  const githubConnected = () =>
+    githubStatus.isSuccess && !!githubStatus.data?.connected
+
+  const chatApp = (id: string) => chat.apps().find((app) => app.id === id)
+
+  const available = (app: OnboardingAppOption): boolean => {
+    switch (app.kind) {
+      case "google":
+        return !google.isError()
+      case "github":
+        return true
+      case "chat": {
+        // Flag-gated connectors (Telegram, Discord…) are simply absent from
+        // the catalog for accounts without the flag, so this is the gate.
+        const entry = chatApp(app.ref)
+        return !!entry && !entry.comingSoon
+      }
+      case "composio":
+        return singleApps().some((candidate) => candidate.slug === app.ref)
+    }
+  }
+
+  const stateOf = (app: OnboardingAppOption): AppState => {
+    switch (app.kind) {
+      case "google":
+        return google.summary().connectedSlugs.length > 0 ? "connected" : "idle"
+      case "github":
+        if (githubConnected()) return "connected"
+        return githubOAuth.isConnecting() ? "connecting" : "idle"
+      case "chat":
+        return chatApp(app.ref)?.connected ? "connected" : "idle"
+      case "composio": {
+        const entry = singleApps().find((c) => c.slug === app.ref)
+        if (entry?.connectionStatus === "connected") return "connected"
+        if (
+          connectingSlug() === app.ref ||
+          entry?.connectionStatus === "connecting"
+        )
+          return "connecting"
+        return "idle"
+      }
+    }
+  }
+
+  const connectSingle = (slug: string, name: string) => {
+    // The window must open inside the click or it is blocked as a popup.
+    const popup = openComposioConnectPopup(slug)
+    if (!popup) {
+      toast.error(t(msg("Allow pop-ups to connect {{name}}."), { name }))
+      return
+    }
+    setConnectingSlug(slug)
+    connectComposio.mutate(
+      { slug },
+      {
+        onSuccess: ({ redirectUrl, connectedAccountId }) => {
+          popup.location.href = redirectUrl
+          const timer = window.setInterval(() => {
+            if (!popup.closed) return
+            window.clearInterval(timer)
+            popupTimers.delete(timer)
+            releaseComposioAuthorization(user()?.uid ?? "", connectedAccountId)
+            setConnectingSlug("")
+            void singles.refetch()
+          }, 400)
+          popupTimers.add(timer)
+        },
+        onError: (error) => {
+          popup.close()
+          setConnectingSlug("")
+          toast.error(getErrorMessage(error))
+        },
+      }
+    )
+  }
+
+  const connect = (app: OnboardingAppOption) => {
+    switch (app.kind) {
+      case "google":
+        setGoogleDialogOpen(true)
+        return
+      case "github":
+        void githubOAuth.connect().catch((error: unknown) => {
+          toast.error(getErrorMessage(error))
+        })
+        return
+      case "chat":
+        setOpenChatAppId(app.ref)
+        return
+      case "composio":
+        connectSingle(app.ref, app.name)
+        return
+    }
+  }
+
+  const ordered = createMemo(() => orderAppsForRole(props.role, available))
+  const connectedCount = createMemo(
+    () =>
+      [...ordered().suggested, ...ordered().more].filter(
+        (app) => stateOf(app) === "connected"
+      ).length
+  )
+  const [showMore, setShowMore] = createSignal(false)
+
+  // A new connection may have earned credits server-side. Refresh the profile
+  // so the meter tells the truth, and say so once when it moves.
+  createEffect(
+    on(connectedCount, (count, previous) => {
+      if (previous === undefined || count <= previous) return
+      void queryClient.invalidateQueries({ queryKey: onboardingProfileBaseKey })
+    })
+  )
+  createEffect(
+    on(
+      () => props.credits?.earned ?? 0,
+      (earned, previous) => {
+        if (previous === undefined || earned <= previous) return
+        toast.success(
+          t(msg("{{amount}} free credits added to your balance."), {
+            amount: formatTokens(earned - previous),
+          })
+        )
+      }
+    )
+  )
+
+  const roleLabel = () =>
+    ROLE_OPTIONS.find((role) => role.id === props.role)?.label ?? ""
+  const remainingReward = () => {
+    const credits = props.credits
+    if (!credits?.eligible) return 0
+    return Math.max(0, credits.cap - credits.signupGrant - credits.earned)
+  }
+
+  const Tile = (tileProps: { app: OnboardingAppOption; large?: boolean }) => {
+    const state = () => stateOf(tileProps.app)
+    const reward = () => rewardFor(props.credits, tileProps.app.rewardGroup)
+    return (
+      <div
+        class={cn(
+          // min-w-0: a grid item's automatic minimum is its content width,
+          // which would let the truncated blurb push the tile off-screen.
+          "flex min-w-0 items-center gap-4 rounded-xl border border-border p-4 transition-colors",
+          state() === "connected" && "border-status-positive/40 bg-muted/25"
+        )}
+        data-onboarding-app={tileProps.app.id}
+        data-state={state()}
+      >
+        <span
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border bg-background"
+          aria-hidden="true"
+        >
+          <AppMark app={tileProps.app} icon={iconFor(tileProps.app)} />
+        </span>
+        <span class="min-w-0 flex-1">
+          <span class="flex flex-wrap items-center gap-2">
+            <span class="text-sm font-semibold">{tileProps.app.name}</span>
+            <Show when={reward() > 0 && state() !== "connected"}>
+              <span class="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                <Coins class="h-3 w-3" aria-hidden="true" />+
+                {formatTokens(reward())}
+              </span>
+            </Show>
+          </span>
+          <span class="mt-0.5 block truncate text-xs text-muted-foreground">
+            {t(msg(tileProps.app.blurb))}
+          </span>
+        </span>
+        <Show
+          when={state() !== "connected"}
+          fallback={
+            <span class="inline-flex items-center gap-1.5 text-sm font-medium text-status-positive">
+              <Check class="h-4 w-4" aria-hidden="true" />
+              <T>Connected</T>
+            </span>
+          }
+        >
+          <button
+            type="button"
+            class="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+            disabled={state() === "connecting"}
+            onClick={() => connect(tileProps.app)}
+            aria-label={t(msg("Connect {{name}}"), {
+              name: tileProps.app.name,
+            })}
+          >
+            <Show when={state() === "connecting"}>
+              <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+            </Show>
+            <T>Connect</T>
+          </button>
+        </Show>
+      </div>
+    )
+  }
+
+  const iconFor = (app: OnboardingAppOption): string =>
+    singleApps().find((candidate) => candidate.slug === app.ref)?.iconUrl ?? ""
+
+  return (
+    <StepFrame
+      eyebrow={props.eyebrow}
+      title={<T>Connect your apps</T>}
+      lede={
+        <Show
+          when={roleLabel()}
+          fallback={
+            <T>
+              Ditto works across the tools you already use. Nothing connects
+              until you approve it on that app's own sign-in.
+            </T>
+          }
+        >
+          {t(
+            msg(
+              "Picked for {{role}} work. Nothing connects until you approve it on that app's own sign-in."
+            ),
+            { role: roleLabel().toLowerCase() }
+          )}
+        </Show>
+      }
+      primary={{
+        label: <T>Continue</T>,
+        onClick: () => props.onContinue(connectedCount()),
+        testId: "onboarding-apps-continue",
+      }}
+      tertiary={
+        connectedCount() > 0
+          ? undefined
+          : { label: <T>I'll connect apps later</T>, onClick: props.onSkip }
+      }
+    >
+      <Show when={remainingReward() > 0}>
+        <div class="mb-6 flex items-start gap-3 rounded-xl border border-border bg-muted/25 p-4">
+          <Coins class="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+          <div class="min-w-0 flex-1">
+            <p class="text-sm font-semibold">
+              {t(msg("Earn up to {{amount}} more free credits"), {
+                amount: formatTokens(remainingReward()),
+              })}
+            </p>
+            <p class="mt-1 text-sm leading-6 text-muted-foreground">
+              <T>
+                Each app you connect now adds 1B credits; GitHub and Google
+                Workspace add 2B each.
+              </T>
+            </p>
+            <div
+              class="mt-3 h-1.5 overflow-hidden rounded-full bg-muted"
+              role="progressbar"
+              aria-label={t(msg("Free credits earned"))}
+              aria-valuemin={0}
+              aria-valuemax={props.credits?.cap ?? 0}
+              aria-valuenow={
+                (props.credits?.signupGrant ?? 0) + (props.credits?.earned ?? 0)
+              }
+            >
+              <div
+                class="h-full rounded-full bg-foreground transition-[width]"
+                style={{
+                  width: `${Math.min(
+                    100,
+                    (((props.credits?.signupGrant ?? 0) +
+                      (props.credits?.earned ?? 0)) /
+                      Math.max(1, props.credits?.cap ?? 1)) *
+                      100
+                  )}%`,
+                }}
+              />
+            </div>
+            <p class="mt-2 text-xs text-muted-foreground">
+              {t(msg("{{have}} of {{cap}} credits"), {
+                have: formatTokens(
+                  (props.credits?.signupGrant ?? 0) +
+                    (props.credits?.earned ?? 0)
+                ),
+                cap: formatTokens(props.credits?.cap ?? 0),
+              })}
+            </p>
+          </div>
+        </div>
+      </Show>
+
+      <h2 class="mb-3 text-sm font-semibold text-muted-foreground">
+        <T>Suggested for you</T>
+      </h2>
+      <div class="grid gap-3 sm:grid-cols-2" data-testid="onboarding-suggested">
+        <For each={ordered().suggested}>
+          {(app) => <Tile app={app} large />}
+        </For>
+      </div>
+
+      <Show when={ordered().more.length > 0}>
+        <button
+          type="button"
+          class="mt-6 inline-flex min-h-11 items-center gap-2 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-expanded={showMore()}
+          onClick={() => setShowMore((open) => !open)}
+        >
+          <Show
+            when={showMore()}
+            fallback={t(msg("More apps ({{count}})"), {
+              count: ordered().more.length,
+            })}
+          >
+            <T>Fewer apps</T>
+          </Show>
+          <ChevronDown
+            class={cn(
+              "h-4 w-4 transition-transform",
+              showMore() && "rotate-180"
+            )}
+            aria-hidden="true"
+          />
+        </button>
+        <Show when={showMore()}>
+          <div class="mt-3 grid gap-3 sm:grid-cols-2">
+            <For each={ordered().more}>{(app) => <Tile app={app} />}</For>
+          </div>
+        </Show>
+      </Show>
+
+      <GoogleWorkspaceBundleDialog
+        bundle={google}
+        open={googleDialogOpen()}
+        onOpenChange={setGoogleDialogOpen}
+      />
+      <ChatAppDialog
+        app={openChatApp()}
+        paidPlanRequired={chat.requiresPaidPlan?.()}
+        billingChecking={
+          chat.billingReady?.() === false && !chat.billingError?.()
+        }
+        billingError={chat.billingError?.()}
+        onRetryBilling={() => void chat.retryBilling?.()}
+        onRefresh={chat.refreshConnections}
+        onOpenChange={(open) => {
+          if (!open) setOpenChatAppId(null)
+        }}
+        onConnect={async (provider, creds, signal) => {
+          // A same-tab OAuth connector leaves this page; come back here.
+          setOnboardingReturn("/onboarding")
+          const step = await chat.handleConnect(provider, creds, signal)
+          if (step.kind === "done" && !signal?.aborted) setOpenChatAppId(null)
+          return step
+        }}
+        onDisconnect={chat.handleDisconnect}
+      />
+    </StepFrame>
+  )
+}
+
+function AppMark(props: { app: OnboardingAppOption; icon: string }) {
+  return (
+    <Show
+      when={props.app.kind !== "google"}
+      fallback={<SiGoogleColor class="h-6 w-6" />}
+    >
+      <Show
+        when={props.app.kind === "composio"}
+        fallback={
+          <ConnectorLogo
+            logoKey={props.app.ref}
+            provider={props.app.id}
+            size={24}
+            aria-label={props.app.name}
+          />
+        }
+      >
+        <AppIcon url={props.icon} alt="" class="h-7 w-7 rounded-md" />
+      </Show>
+    </Show>
+  )
+}

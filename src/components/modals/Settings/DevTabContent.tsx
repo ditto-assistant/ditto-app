@@ -1,14 +1,15 @@
-import { Check, Copy, RefreshCw, ServerCog } from "lucide-solid"
-import { createMemo, createSignal, For, Show } from "solid-js"
-import { toast } from "sonner-solid"
-import { Badge } from "@/components/ui/badge"
+import { Check, Copy, RefreshCw } from "@/components/v2/V2AppIcons"
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
+import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Separator } from "@/components/ui/separator"
+import {
+  V2SettingsIntro,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { clearQueryCaches } from "@/lib/queryClient"
-import { cn } from "@/lib/utils"
 import {
   clearConfiguredDevAPIBaseURL,
   DEV_API_BASE_OPTIONS,
@@ -42,10 +43,8 @@ function reloadAfterBackendChange() {
 
 export default function DevTabContent() {
   const t = useT()
-  const [selectedBaseURL, setSelectedBaseURL] = createSignal(
-    getDevAPIBaseOptionByURL(getAPIBaseURL())?.url ??
-      DEV_API_BASE_OPTIONS[0].url
-  )
+  const controlId = createUniqueId()
+  const [selectedBaseURL, setSelectedBaseURL] = createSignal(getAPIBaseURL())
 
   const activeOption = () => getDevAPIBaseOptionByURL(getAPIBaseURL())
   const selectedOption = () => getDevAPIBaseOptionByURL(selectedBaseURL())
@@ -111,151 +110,139 @@ export default function DevTabContent() {
   }
 
   return (
-    <div class="p-4">
-      <div class="mx-auto flex max-w-3xl flex-col gap-6">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div class="space-y-1">
-            <div class="flex items-center gap-2">
-              <ServerCog class="h-5 w-5 text-primary" />
-              <h3 class="text-base font-semibold">
-                <T>API Backend</T>
-              </h3>
-            </div>
-            <p class="text-sm text-muted-foreground">
-              <Show
-                when={isUnlocked()}
-                fallback={
-                  <T>This build is pinned to a specific Ditto API backend.</T>
-                }
-              >
-                <T>Connect this build to a specific Ditto API backend.</T>
-              </Show>
-            </p>
-          </div>
-          <Badge variant={activeOption() ? "success" : "outline"}>
-            {activeOption()?.label ?? t(msg("Custom"))}
-          </Badge>
-        </div>
-
-        <div class="rounded-md border border-border bg-muted/20 p-3">
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div class="min-w-0">
-              <p class="text-sm font-medium">
-                <T>Current endpoint</T>
-              </p>
-              <p class="truncate font-mono text-xs text-muted-foreground">
-                {getAPIBaseURL()}
-              </p>
-            </div>
-            <Show when={isUnlocked() && configuredBaseURL()}>
-              <Button variant="outline" size="sm" onClick={resetSelection}>
-                <RefreshCw class="h-4 w-4" />
-                <T>Build Default</T>
-              </Button>
-            </Show>
-          </div>
-          <Separator class="my-3" />
-          <div class="min-w-0">
-            <p class="text-xs font-medium uppercase text-muted-foreground">
-              <T>Build default</T>
-            </p>
-            <p class="truncate font-mono text-xs text-muted-foreground">
-              {buildDefaultBaseURL()}
-            </p>
-          </div>
-        </div>
-
-        <Show when={isUnlocked()}>
-          <div class="grid gap-2">
+    <V2SettingsPage class="v2-settings-dev-page">
+      <V2SettingsIntro
+        class="v2-dev-intro"
+        title={<T>API backend</T>}
+        description={
+          <Show
+            when={isUnlocked()}
+            fallback={
+              <T>This build is pinned to a specific Ditto API backend.</T>
+            }
+          >
+            <T>Choose the API used by this build.</T>
+          </Show>
+        }
+      />
+      <Show
+        when={isUnlocked()}
+        fallback={
+          <p class="v2-dev-pinned">
+            <span>{activeOption()?.label ?? t(msg("Custom"))}</span>
+            <span>
+              <T>Pinned build</T>
+            </span>
+          </p>
+        }
+      >
+        <fieldset class="v2-dev-backends">
+          <legend>
+            <T>Backend</T>
+          </legend>
+          <div class="v2-dev-options">
             <For each={DEV_API_BASE_OPTIONS}>
               {(option) => {
                 const isSelected = () => selectedBaseURL() === option.url
                 const isActive = () => getAPIBaseURL() === option.url
 
                 return (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedBaseURL(option.url)}
-                    class={cn(
-                      "flex w-full items-center justify-between gap-3 rounded-md border p-3 text-left transition-colors",
-                      "hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      isSelected()
-                        ? "border-primary bg-primary/5"
-                        : "border-border bg-background"
-                    )}
-                    aria-pressed={isSelected()}
-                  >
-                    <div class="flex min-w-0 items-center gap-3">
-                      <span
-                        class={cn(
-                          "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
-                          isSelected()
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-muted-foreground/40"
-                        )}
-                      >
-                        <Show when={isSelected()}>
-                          <Check class="h-3.5 w-3.5" />
-                        </Show>
+                  <label class="v2-dev-option" data-selected={isSelected()}>
+                    <input
+                      type="radio"
+                      name={`${controlId}-backend`}
+                      value={option.url}
+                      checked={isSelected()}
+                      onChange={() => setSelectedBaseURL(option.url)}
+                    />
+                    <span class="v2-dev-option-copy">
+                      <span class="v2-dev-option-name">{option.label}</span>
+                      <code>{option.host}</code>
+                    </span>
+                    <Show when={isActive()}>
+                      <span class="v2-dev-active">
+                        <Check aria-hidden="true" />
+                        <T>In use</T>
                       </span>
-                      <span class="min-w-0">
-                        <span class="flex flex-wrap items-center gap-2">
-                          <span class="text-sm font-medium">
-                            {option.label}
-                          </span>
-                          <Show when={isActive()}>
-                            <Badge variant="success">
-                              <T>Connected</T>
-                            </Badge>
-                          </Show>
-                        </span>
-                        <span class="block truncate font-mono text-xs text-muted-foreground">
-                          {option.host}
-                        </span>
-                      </span>
-                    </div>
-                  </button>
+                    </Show>
+                  </label>
                 )
               }}
             </For>
           </div>
-
-          <div class="flex flex-col gap-3 rounded-md border border-border p-3">
-            <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <Input
-                value={shareURL()}
-                readOnly
-                class="font-mono text-xs"
-                onFocus={(event) => event.currentTarget.select()}
-              />
-              <Button variant="outline" onClick={copyShareURL}>
-                <Copy class="h-4 w-4" />
-                <T>Copy Link</T>
+          <div class="v2-dev-actions">
+            <p aria-live="polite">
+              <Show
+                when={hasPendingChange() && selectedOption()}
+                fallback={<T>Changes take effect after reload.</T>}
+              >
+                {t(msg("Reload to use {{backend}}."), {
+                  backend: selectedOption()?.label ?? "",
+                })}
+              </Show>
+            </p>
+            <div class="v2-dev-action-buttons">
+              <Show when={configuredBaseURL()}>
+                <Button variant="ghost" size="sm" onClick={resetSelection}>
+                  <T>Use build default</T>
+                </Button>
+              </Show>
+              <Button
+                size="sm"
+                onClick={applySelection}
+                disabled={!hasPendingChange() || !selectedOption()}
+              >
+                <RefreshCw class="h-4 w-4" aria-hidden="true" />
+                <T>Apply & Reload</T>
               </Button>
             </div>
-            <p class="text-xs text-muted-foreground">
-              <T>
-                The link uses <span class="font-mono">apiBase</span> and opens
-                this tab after login.
-              </T>
-            </p>
           </div>
+        </fieldset>
 
-          <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button
-              variant="outline"
-              onClick={resetSelection}
-              disabled={!configuredBaseURL()}
-            >
-              <T>Reset</T>
-            </Button>
-            <Button onClick={applySelection} disabled={!hasPendingChange()}>
-              <RefreshCw class="h-4 w-4" />
-              <T>Apply & Reload</T>
-            </Button>
+        <Show when={selectedOption()}>
+          <div class="v2-dev-share">
+            <label for={`${controlId}-link`}>
+              <T>Backend link</T>
+            </label>
+            <div class="v2-dev-share-field">
+              <Input
+                id={`${controlId}-link`}
+                value={shareURL()}
+                aria-label={t(msg("Backend link"))}
+                readOnly
+                onFocus={(event) => event.currentTarget.select()}
+              />
+              <Button variant="outline" size="sm" onClick={copyShareURL}>
+                <Copy class="h-4 w-4" aria-hidden="true" />
+                <T>Copy link</T>
+              </Button>
+            </div>
           </div>
         </Show>
-      </div>
-    </div>
+      </Show>
+      <details class="v2-dev-details" open={!isUnlocked()}>
+        <summary>
+          <T>Connection details</T>
+        </summary>
+        <dl>
+          <div>
+            <dt>
+              <T>Current endpoint</T>
+            </dt>
+            <dd>
+              <code>{getAPIBaseURL()}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>
+              <T>Build default</T>
+            </dt>
+            <dd>
+              <code>{buildDefaultBaseURL()}</code>
+            </dd>
+          </div>
+        </dl>
+      </details>
+    </V2SettingsPage>
   )
 }

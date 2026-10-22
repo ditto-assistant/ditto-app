@@ -1,4 +1,4 @@
-import { appendTurnCompaction } from "@/api/turnCompaction"
+import type { ToolCallResponse } from "@/types/memory"
 import {
   InfiniteData,
   useInfiniteQuery,
@@ -13,6 +13,7 @@ import {
   JSX,
   on,
   onCleanup,
+  untrack,
   useContext,
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
@@ -26,9 +27,17 @@ import {
   ToolCallInfo,
 } from "@/api/LLM"
 import { Memory, MemorySchema } from "@/api/memories"
+import {
+  type ConversationStart,
+  conversationStartMetadata,
+  conversationStartOf,
+} from "@/lib/conversationStart"
 import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
 import { findBrowserSessionInToolResult } from "@/lib/browserToolResult"
+import { parseInferenceContext } from "@/lib/inferenceTrace"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { createQueryProjection } from "@/lib/createQueryProjection"
+import { afterLayoutSettles } from "@/lib/afterLayoutSettles"
 import {
   captureChatScrollState,
   restoreChatScrollState,
@@ -50,11 +59,32 @@ import { useAuth } from "@/hooks/useAuth"
 import { autoOpenBrowser, rearmBrowserAutoOpen } from "@/hooks/useHomeScreen"
 import { useThreads } from "./useThreads"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { setPersonalMainIsEmpty } from "@/hooks/usePendingAgentThread"
 
 // Conversation feed cache lifetimes. See the query options for the rationale.
 const CONVERSATION_STALE_TIME_SOCKET_MS = 30 * 60 * 1000
 const CONVERSATION_STALE_TIME_POLLING_MS = 5 * 60 * 1000
 const CONVERSATION_GC_TIME_MS = 24 * 60 * 60 * 1000
+
+/** What an optimistic row carries beyond its content. */
+export interface OptimisticMessageOptions {
+  /**
+   * The turn began a new conversation in its thread (sent from Home). The
+   * backend records the same mark on the saved pair; setting it here draws the
+   * divider at once, and the finalize steps keep it because they spread the
+   * pending row.
+   */
+  conversationStart?: ConversationStart
+  /** The turn was sent from a Ditto Code task's thread. */
+  codeTask?: boolean
+}
+
+const optimisticMessageMetadata = (
+  options: OptimisticMessageOptions
+): Pick<Memory, "metadata"> =>
+  options.conversationStart
+    ? { metadata: conversationStartMetadata(options.conversationStart) }
+    : {}
 
 // Zod schema for conversation list response
 // Note: nextCursor uses omitempty in Go, so it's omitted when empty (no more pages)
@@ -73,6 +103,104 @@ const conversationKeys = {
   list: (uid: string, kgID: string, sessionId: string) =>
     ["conversations", uid, kgID, sessionId] as const,
 } as const
+
+// Command turns are driven by the websocket rather than the local SSE prompt
+// lifecycle. Keep their confirmed outgoing rows outside ConversationProvider so
+// an app-shell Suspense remount cannot erase them before the durable pair lands.
+type PendingCommandMessage = Memory & {
+  isCodeTask?: boolean
+  answeringStreamID?: string
+  answeringTurnID?: string
+}
+const PENDING_COMMAND_STORAGE_PREFIX = "ditto:confirmed-command:"
+// The same bridge survives both shell remounts and reloads in this tab. Storage
+// is best effort; blocked/full storage must never prevent a confirmed send.
+class PendingCommandMessages extends Map<string, PendingCommandMessage[]> {
+  override get(scope: string): PendingCommandMessage[] | undefined {
+    const existing = super.get(scope)
+    if (existing || !scope.split("\x00")[0]) return existing
+    try {
+      const stored = sessionStorage.getItem(
+        PENDING_COMMAND_STORAGE_PREFIX + scope
+      )
+      if (!stored) return undefined
+      const values: unknown = JSON.parse(stored)
+      if (!Array.isArray(values)) return undefined
+      const messages = values.flatMap((value) => {
+        const parsed = MemorySchema.safeParse(value)
+        if (!parsed.success) return []
+        return [
+          {
+            ...parsed.data,
+            isCodeTask: value.isCodeTask === true,
+            answeringStreamID:
+              typeof value.answeringStreamID === "string"
+                ? value.answeringStreamID
+                : undefined,
+            answeringTurnID:
+              typeof value.answeringTurnID === "string"
+                ? value.answeringTurnID
+                : undefined,
+          },
+        ]
+      })
+      if (messages.length) super.set(scope, messages)
+      return messages
+    } catch {
+      return undefined
+    }
+  }
+
+  override set(scope: string, messages: PendingCommandMessage[]): this {
+    super.set(scope, messages)
+    if (scope.split("\x00")[0]) {
+      try {
+        sessionStorage.setItem(
+          PENDING_COMMAND_STORAGE_PREFIX + scope,
+          JSON.stringify(messages)
+        )
+      } catch {
+        /* Retain the in-memory bridge if storage is unavailable. */
+      }
+    }
+    return this
+  }
+
+  override delete(scope: string): boolean {
+    try {
+      sessionStorage.removeItem(PENDING_COMMAND_STORAGE_PREFIX + scope)
+    } catch {
+      /* Storage is best effort. */
+    }
+    return super.delete(scope)
+  }
+}
+const pendingCommandMessages = new PendingCommandMessages()
+const [pendingCommandRevision, setPendingCommandRevision] = createSignal(0)
+
+export const resetPendingCommandMessagesForTesting = (
+  preserveStorage = false
+): void => {
+  pendingCommandMessages.clear()
+  if (!preserveStorage) {
+    try {
+      for (let index = sessionStorage.length - 1; index >= 0; index--) {
+        const key = sessionStorage.key(index)
+        if (key?.startsWith(PENDING_COMMAND_STORAGE_PREFIX))
+          sessionStorage.removeItem(key)
+      }
+    } catch {
+      /* Storage is best effort; the in-memory reset still completes. */
+    }
+  }
+  setPendingCommandRevision((revision) => revision + 1)
+}
+
+const pendingCommandScopeKey = (
+  uid: string,
+  graphID: string,
+  sessionID: string
+): string => `${uid}\x00${graphID}\x00${sessionID}`
 
 // A cache-only scope used while a non-main alias is unresolved. Network reads
 // are disabled in this state; keeping it distinct from "" prevents stale or
@@ -100,6 +228,14 @@ export function resolveVisibleMessagePages(
 }
 
 // Data needed to restore user input when stopping a stream
+export interface OptimisticRollbackOwner {
+  uid: string
+  accountVersion: number
+  sessionId: string
+  graphID: string
+  pendingMessageID: string
+}
+
 export interface RollbackData {
   messageText: string
   images: Array<string | File>
@@ -125,6 +261,10 @@ interface SessionStreamState {
   pendingSessionId: string | null
   pendingGraphID: string
   pendingInput: PromptV2Content[]
+  // The turn began a new conversation in its thread (see OptimisticMessageOptions).
+  // Kept on the slot because the slot, not the cache, is what the pending row
+  // is rebuilt from when a cold thread's history replaces the cache mid-turn.
+  conversationStart?: ConversationStart
   // The clientMessageID this turn was enqueued/sent with, so the chat-socket
   // bridge can match THIS turn's own WS echo frames and suppress only them
   // (per-turn dedupe). "" when the send path supplied none — an empty-id frame
@@ -135,6 +275,13 @@ interface SessionStreamState {
   // mutating the live slot already owned by turn B on the same session.
   remoteStreamID?: string
   remoteTurnID?: string
+  // A Ditto Router turn (a Ditto Code run) that answers this device's queued
+  // message streams under its own ids; this is the queue row's turn id, so the
+  // row's durable completion still finds the slot.
+  queueTurnID?: string
+  // This device's composer started the turn through a chat command, so the
+  // feed treats the `remote-*` slot as a local send (see ChatFeed's slide-up).
+  localSend?: boolean
   finalizedPairID?: string
   // A durable queue `message: completed` frame is independent from the live
   // stream transport. When it arrives before (or instead of) stream.done, keep
@@ -158,6 +305,10 @@ export interface StreamingAssistant {
   generatedImagePartial?: string
   /** Live streaming args by tool call ID — signal-backed for guaranteed reactivity */
   streamingArgs: Accessor<Map<string, string>>
+  /** Provenance of a remote turn (a Router-recorded turn's inference context). */
+  sourceContext?: string
+  /** A `remote-*` slot this device's own command send started. */
+  localSend?: boolean
 }
 
 export interface RemoteStreamIdentity {
@@ -193,13 +344,25 @@ interface ConversationContextType {
   hasNextPage: Accessor<boolean>
   /** Has cached pages not yet revealed (progressive reveal) */
   hasUnrevealedPages: Accessor<boolean>
-  fetchNextPage: () => void
+  fetchNextPage: () => Promise<void>
   refetch: InfiniteQueryResult["refetch"]
   setRollbackData: (data: RollbackData | null) => void
   addOptimisticMessage: (
     input: PromptV2Content[],
     sessionId?: string | null,
-    clientMessageID?: string
+    clientMessageID?: string,
+    options?: OptimisticMessageOptions
+  ) => string
+  /**
+   * Insert a server-confirmed command turn into the feed before its websocket
+   * stream starts. The id matches startRemoteStream's synthetic id so the
+   * outgoing message and streamed reply remain one stable conversation row.
+   */
+  addCommandMessage: (
+    input: PromptV2Content[],
+    sessionId: string | null,
+    turnID: string,
+    options?: OptimisticMessageOptions
   ) => string
   updateOptimisticResponse: (responseChunk: string) => void
   addPendingModerationResponse: (responseChunk: string) => void
@@ -207,7 +370,9 @@ interface ConversationContextType {
   revealPendingModerationResponse: (responseText: string) => void
   flagOptimisticInputForAndroidModeration: (payload: unknown) => void
   finalizeOptimisticMessage: (finalizedPairId: string) => void
-  rollbackOptimisticMessage: () => RollbackData | null
+  rollbackOptimisticMessage: (
+    owner?: OptimisticRollbackOwner
+  ) => RollbackData | null
   setImagePartial: (toolCallId: string, index: number, b64: string) => void
   setImageCompleted: (
     toolCallId: string,
@@ -218,17 +383,10 @@ interface ConversationContextType {
   addToolCalls: (toolCalls: ToolCallInfo[]) => void
   addToolCallProgress: (toolCallData: ToolCallProgressData) => void
   addToolCallCompleted: (id: string, name: string) => void
-  addToolResult: (toolResult: { id: string; output: string }) => void
+  addToolResult: (toolResult: ToolCallResponse) => void
   addReasoningContent: (reasoningContent: string) => void
   setReasoningComplete: () => void
   setTokenUsage: (usage: TokenUsage) => void
-  addCompaction: (snapshot: unknown) => void
-  addRemoteCompaction: (
-    sessionId: string,
-    snapshot: unknown,
-    graphID?: string,
-    identity?: RemoteStreamIdentity
-  ) => void
   addSeedMemories: (seedMemories: {
     memories: Array<{
       pairID: string
@@ -287,13 +445,22 @@ interface ConversationContextType {
    * Begin live rendering a REMOTE (socket-driven) stream on the given session.
    * The optional optimistic input supplies the complete local user bubble while
    * stream.start content remains the fallback for remote/replayed turns.
+   * `localSend` marks the slot as started by this device's composer; later
+   * stream.start frames for the same turn keep the mark.
    */
+  /** Record the exact queue row the server has started, before its Router stream arrives. */
+  markCommandMessageRunning: (
+    sessionId: string,
+    graphID: string,
+    turnID: string
+  ) => void
   startRemoteStream: (
     sessionId: string,
     content: string,
     graphID?: string,
     identity?: RemoteStreamIdentity,
-    optimisticInput?: PromptV2Content[]
+    optimisticInput?: PromptV2Content[],
+    localSend?: boolean
   ) => void
   /** Append a streamed DELTA token to a session's remote streaming slot. */
   appendRemoteStream: (
@@ -385,17 +552,50 @@ interface ConversationContextType {
     graphID?: string,
     identity?: RemoteStreamIdentity
   ) => void
+  /**
+   * Prepare a failed command turn's `remote-<turnID>` row for a retry of the
+   * same turn: keep the prompt, drop the previous attempt's error output, and
+   * recreate the row from `input` when it is gone (e.g. after a reload, where
+   * only the failed card survived).
+   */
+  restartCommandMessage: (
+    input: PromptV2Content[],
+    sessionId: string | null,
+    graphID: string,
+    turnID: string
+  ) => void
+  /**
+   * Forget a command turn's `remote-<turnID>` row, e.g. when its failed turn
+   * is dismissed: the timeline hides that row only while the turn is failed.
+   */
+  discardCommandMessage: (
+    sessionId: string | null,
+    graphID: string,
+    turnID: string
+  ) => void
   /** Finalize only the matching remote turn, preserving its DOM row in-place. */
   finishRemoteStream: (
     sessionId: string,
     pairID?: string,
     graphID?: string,
-    identity?: RemoteStreamIdentity
+    identity?: RemoteStreamIdentity,
+    errorMessage?: string
   ) => void
   confirmRemoteStreamCompletion: (
     sessionId: string,
     graphID?: string,
     identity?: RemoteStreamIdentity
+  ) => void
+  /**
+   * Settle the send's placeholder when its queue row ended (canceled or
+   * failed) before any stream started for it. `canceled` also drops the
+   * send's still-unanswered bubble (a stopped Ditto Code follow-up).
+   */
+  settleUnstartedRemoteStream: (
+    sessionId: string,
+    graphID?: string,
+    turnID?: string,
+    options?: { canceled?: boolean; canceledQueueRow?: boolean }
   ) => void
   /** Drop a matching session stream without finalizing (stop/resume miss). */
   clearRemoteStream: (
@@ -508,7 +708,10 @@ const appendSeedMemoriesOutput = (
   if (!seedMemories || typeof seedMemories !== "object") return
   const memories = (seedMemories as Record<string, unknown>).memories
   if (!Array.isArray(memories) || memories.length === 0) return
-  output.unshift({
+  // This event is part of the streamed activity timeline. Prepending it makes
+  // a later retrieval appear before earlier reasoning/tools and can also join
+  // reasoning deltas that were separated by the retrieval.
+  output.push({
     type: "seed_memories",
     content: JSON.stringify(seedMemories),
   })
@@ -783,6 +986,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const isRemote = slot.pendingMessageId.startsWith("remote-")
     return {
       pendingMessageId: slot.pendingMessageId,
+      sourceContext: slot.sourceContext,
+      localSend: slot.localSend,
       output: slot.output,
       pendingModerationText: slot.pendingModerationText,
       generatedImagePartial: slot.generatedImagePartial,
@@ -813,7 +1018,22 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     deferredFinalizePairId = undefined
   }
 
+  interface RetiredRemoteStream {
+    pendingID: string
+    sessionID: string
+    graphID: string
+    streamID: string
+    turnID: string
+    pairID: string
+    queueTurnID?: string
+  }
+  const retiredRemoteStreams = new Map<string, RetiredRemoteStream>()
+  onCleanup(() => retiredRemoteStreams.clear())
+  const runningCommandTurns = new Map<string, string>()
+  onCleanup(() => runningCommandTurns.clear())
   const resetStreamingState = () => {
+    runningCommandTurns.clear()
+    retiredRemoteStreams.clear()
     setStreamingArgs(new Map())
     setRemoteStreamingArgs(new Map())
     resetModerationRevealState()
@@ -936,10 +1156,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         ? CONVERSATION_STALE_TIME_SOCKET_MS
         : CONVERSATION_STALE_TIME_POLLING_MS,
     // Keep visited threads in memory for the whole session (the default 15 min
-    // GC evicted any thread not reopened quickly, forcing a cold fetch). The
-    // page cap below bounds the per-thread footprint.
+    // GC evicted any thread not reopened quickly, forcing a cold fetch).
+    // Keep every loaded page: fetchNextPage loads OLDER history, so maxPages
+    // would evict the NEWEST page, lose visible replies, and make subsequent
+    // refetches start at an old cursor. Inactive threads expire via gcTime.
     gcTime: CONVERSATION_GC_TIME_MS,
-    maxPages: 10, // limits cache to ~50 conversations
     // Stale-while-revalidate: render the cached feed instantly (placeholderData),
     // then refetch in the background and let the ID-keyed <For> diff + re-render
     // only what changed. This fixes the stale-feed bug where a persisted cache
@@ -974,6 +1195,57 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // that stale query as soon as connectivity returns.
     refetchOnReconnect: () => !hasActivePendingMessage(),
   }))
+
+  // Earlier versions evicted the head while paging backwards. A persisted
+  // infinite query then keeps refetching from that old first cursor forever.
+  // Repair its cursor before refetching, retaining the visible rows until the
+  // current head arrives. Defer while a stream or another fetch owns the feed.
+  createEffect(() => {
+    void query.dataUpdatedAt
+    const uid = user()?.uid
+    if (!uid || query.fetchStatus !== "idle" || hasActivePendingMessage())
+      return
+    const key = conversationKeys.list(
+      uid,
+      activeConversationGraphID(),
+      currentConversationSessionId()
+    )
+    const data =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(key)
+    if (!data?.pageParams[0]) return
+    queryClient.setQueryData(key, {
+      ...data,
+      pageParams: ["", ...data.pageParams.slice(1)],
+    })
+    void queryClient
+      .invalidateQueries({ queryKey: key, exact: true })
+      .catch(() => undefined)
+  })
+
+  // Personal Main has never been written when its own feed (not a placeholder
+  // carried over from another key) settled with no pairs. A Main draft loads
+  // exactly this feed, so the answer is free; read from the cache, never
+  // `query.data`, so this effect cannot register a Suspense boundary.
+  createEffect(() => {
+    void query.dataUpdatedAt
+    const uid = user()?.uid
+    const key = conversationKeys.list(uid ?? "", "", "main")
+    const empty =
+      !!uid &&
+      activeKgID() === "" &&
+      activeThreadId() === null &&
+      query.status === "success" &&
+      !hasActivePendingMessage() &&
+      untrack(() => {
+        const data =
+          queryClient.getQueryData<InfiniteData<ConversationResponse>>(key)
+        return (
+          !!data &&
+          data.pages.every((page) => !page.items.length && !page.nextCursor)
+        )
+      })
+    setPersonalMainIsEmpty(empty)
+  })
 
   // A completed queue row is persisted only after PromptV2 saved its pair. The
   // terminal queue frame can outlive (or race past) stream.done, so it marks the
@@ -1141,13 +1413,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })
   )
 
-  // Access query.data inside createMemo, only including visible pages.
-  const rawMessages = createMemo(() => {
+  // Keep query resource reads out of render tracking. A persisted feed can
+  // render immediately while its startup refetch is still pending; subscribing
+  // an ancestor Suspense here detaches that feed and its focused composer when
+  // the refetch emits, even though the query already has successful data.
+  const rawMessages = createQueryProjection(() => {
     conversationCacheVersion()
     const isPending = query.isLoading || query.isPending
-    // While the query is pending we must NOT read `query.data` — doing so
-    // suspends this subtree (Solid Query suspends on `.data` reads during
-    // render). But an optimistic pair written by addOptimisticMessage — and the
+    // While the query is pending, use the authoritative cache snapshot. An
+    // optimistic pair written by addOptimisticMessage — and the
     // finalized pair written on stream end — live in the query CACHE even while
     // the cold conversation query is still settling / has just re-keyed. Pull
     // that cache snapshot directly (getQueryData never suspends) and prefer it
@@ -1164,7 +1438,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       )
     )?.pages
     // Read the observer even when the synchronous cache snapshot wins this
-    // render. That keeps the memo subscribed to later background refetches;
+    // update. That keeps the projection subscribed to background refetches;
     // getQueryData itself is intentionally non-reactive. Placeholder data is
     // the PREVIOUS thread's feed (placeholderData: previousData) — never render
     // it as this thread's messages; an uncached switch shows the skeleton until
@@ -1220,14 +1494,50 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       stableMessages().length > 0
         ? stableMessages()
         : rawMessages()
+    pendingCommandRevision()
+    const commandScopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      activeConversationGraphID(),
+      currentSessionId
+    )
+    const commandMessages = pendingCommandMessages.get(commandScopeKey) ?? []
+    const itemIds = new Set(items.map((item) => item.id))
+    const visibleItems = [
+      ...commandMessages.filter((message) => !itemIds.has(message.id)),
+      ...items,
+    ]
     const slot =
       streamingStore.bySession[
         getConversationStreamKey(currentSessionId, activeConversationGraphID())
       ]
+    const retiredCommandIDs = new Set(
+      [...retiredRemoteStreams.values()]
+        .filter(
+          (retired) =>
+            retired.sessionID === currentSessionId &&
+            retired.graphID === activeConversationGraphID() &&
+            retired.queueTurnID
+        )
+        .map((retired) => `remote-${retired.queueTurnID}`)
+    )
+    const projectedItems = visibleItems.filter(
+      (item) => !retiredCommandIDs.has(item.id)
+    )
     const pendingId = slot?.pendingMessageId
-    if (!pendingId) return items
+    if (!pendingId) return projectedItems
 
-    if (items.some((item) => item.id === pendingId)) return items
+    // A refetch while a Router turn runs (a socket reconnect, a focus) loads
+    // the pair the gateway has recorded for it so far; the live row already
+    // shows that turn, so the partial pair must not render beside it.
+    const ownPairID = slot.finalizedPairID
+    const answeredCommandID = slot.queueTurnID
+      ? `remote-${slot.queueTurnID}`
+      : ""
+    const shownItems = projectedItems.filter(
+      (item) => item.id !== ownPairID && item.id !== answeredCommandID
+    )
+
+    if (shownItems.some((item) => item.id === pendingId)) return shownItems
 
     return [
       {
@@ -1239,21 +1549,55 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         score: 0,
         vector_distance: 0,
         depth: 0,
+        ...optimisticMessageMetadata(slot),
       },
-      ...items,
+      ...shownItems,
     ]
   })
 
-  // Helper to check if there are more cached pages to reveal
-  // Not a memo - computed fresh each call to ensure reactive tracking
+  // Once the conversation endpoint contains a command's durable pair, the
+  // module-level bridge is no longer needed. Only finalized IDs are pruned:
+  // synthetic `remote-*` IDs must survive an empty/error response and shell
+  // remount so the user never loses a server-confirmed outgoing message.
+  createEffect(() => {
+    pendingCommandRevision()
+    if (query.isLoading || query.isPending) return
+    const currentSessionId = currentConversationSessionId()
+    const commandScopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      activeConversationGraphID(),
+      currentSessionId
+    )
+    const commandMessages = pendingCommandMessages.get(commandScopeKey) ?? []
+    if (commandMessages.length === 0) return
+    const durableIDs = new Set(rawMessages().map((message) => message.id))
+    const remainingMessages = commandMessages.filter(
+      (message) =>
+        message.id.startsWith("remote-") || !durableIDs.has(message.id)
+    )
+    if (remainingMessages.length === commandMessages.length) return
+    if (remainingMessages.length === 0) {
+      pendingCommandMessages.delete(commandScopeKey)
+    } else {
+      pendingCommandMessages.set(commandScopeKey, remainingMessages)
+    }
+    setPendingCommandRevision((revision) => revision + 1)
+  })
+
+  // Shell controls call the pagination accessors during rendering. Project
+  // the resource once here so those callers cannot register their boundaries.
+  const cachedPageCount = createQueryProjection(() =>
+    query.isPending ? 0 : (query.data?.pages.length ?? 0)
+  )
+
+  // Helper to check if there are more cached pages to reveal.
   const checkHasUnrevealedPages = () => {
     if (query.isLoading || query.isPending) return false
-    const totalPages = query.data?.pages.length ?? 0
-    return visiblePageCount() < totalPages
+    return visiblePageCount() < cachedPageCount()
   }
 
   // Smart "load more" that reveals cached pages first, then fetches from server
-  const loadMore = () => {
+  const loadMore = async (): Promise<void> => {
     if (checkHasUnrevealedPages()) {
       // Revealing a cached older page prepends rows at the visual top, which
       // shoves the viewport down. Capture the reading anchor before the reveal
@@ -1280,7 +1624,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       data.pages.every((page) => page.items.length === 0)
     if (allEmpty) {
       setVisiblePageCount(1)
-      void queryClient.resetQueries({
+      await queryClient.resetQueries({
         queryKey: conversationKeys.list(
           user()?.uid ?? "",
           activeConversationGraphID(),
@@ -1293,7 +1637,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // Fetch from server AND increment visiblePageCount so new page is shown
     // (slice handles visiblePageCount > pages.length gracefully)
     setVisiblePageCount((prev) => prev + 1)
-    query.fetchNextPage()
+    await query.fetchNextPage()
   }
 
   // Listen for memory updates (deletions) — optimistically remove from cache
@@ -1334,7 +1678,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const addOptimisticMessage = (
     input: PromptV2Content[],
     sessionId: string | null = activeThreadId(),
-    clientMessageID = ""
+    clientMessageID = "",
+    options: OptimisticMessageOptions = {}
   ): string => {
     const timestamp = Date.now()
     const tempPairId = `pending-${timestamp}`
@@ -1351,6 +1696,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       score: 0,
       vector_distance: 0,
       depth: 0,
+      ...optimisticMessageMetadata(options),
     }
 
     // Optimistically bump thread's updatedAt so it sorts to top immediately
@@ -1394,6 +1740,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingSessionId: cacheSessionId,
       pendingGraphID: graphID,
       pendingInput: input,
+      conversationStart: options.conversationStart,
       // Recorded so the socket bridge suppresses only THIS turn's own WS echo
       // (per-turn dedupe), letting a concurrent turn on the same session render.
       clientMessageID,
@@ -1409,13 +1756,225 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return tempPairId
   }
 
+  const addCommandMessage = (
+    input: PromptV2Content[],
+    sessionId: string | null,
+    turnID: string,
+    options: OptimisticMessageOptions = {}
+  ): string => {
+    const pendingMessageId = `remote-${turnID}`
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const graphID = activeConversationGraphID()
+    const timestamp = Date.now()
+    const pendingMessage: PendingCommandMessage = {
+      id: pendingMessageId,
+      isCodeTask: options.codeTask,
+      input,
+      output: [],
+      timestamp: new Date(timestamp),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+      ...optimisticMessageMetadata(options),
+    }
+    const commandScopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      graphID,
+      cacheSessionId
+    )
+    const existingCommandMessages =
+      pendingCommandMessages.get(commandScopeKey) ?? []
+    if (
+      !existingCommandMessages.some(
+        (message) => message.id === pendingMessageId
+      )
+    ) {
+      pendingCommandMessages.set(commandScopeKey, [
+        pendingMessage,
+        ...existingCommandMessages,
+      ])
+      setPendingCommandRevision((revision) => revision + 1)
+    }
+
+    if (sessionId) {
+      touchSession(sessionId)
+    }
+
+    const queryKey = conversationKeys.list(
+      user()?.uid ?? "",
+      graphID,
+      cacheSessionId
+    )
+    const existingConversationCache =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
+    const hasHydratedConversationCache =
+      existingConversationCache !== undefined &&
+      existingConversationCache.pages.length > 0
+
+    const ensureCommandMessage = (
+      oldData: InfiniteData<ConversationResponse> | undefined
+    ): InfiniteData<ConversationResponse> | undefined => {
+      const alreadyInserted = oldData?.pages.some((page) =>
+        page.items.some((item) => item.id === pendingMessageId)
+      )
+      return alreadyInserted
+        ? oldData
+        : insertPendingPair(oldData, pendingMessage)
+    }
+    const cacheWriteOptions = hasHydratedConversationCache
+      ? undefined
+      : { updatedAt: 0 }
+
+    const cancellation = queryClient.cancelQueries({ queryKey })
+    queryClient.setQueryData(queryKey, ensureCommandMessage, cacheWriteOptions)
+    // cancelQueries may asynchronously restore the query's pre-cancel snapshot.
+    // Re-assert the server-confirmed command row after cancellation settles so
+    // an in-flight history request cannot erase the just-sent message — unless
+    // the row has meanwhile been finalized or replaced by the turn answering it.
+    void cancellation.then(() => {
+      const stillPending = pendingCommandMessages
+        .get(commandScopeKey)
+        ?.some((message) => message.id === pendingMessageId)
+      if (!stillPending) return
+      queryClient.setQueryData(
+        queryKey,
+        ensureCommandMessage,
+        cacheWriteOptions
+      )
+    })
+
+    return pendingMessageId
+  }
+
+  const finalizeCommandMessage = (
+    sessionId: string,
+    graphID: string,
+    pendingMessageId: string,
+    finalizedPairID: string,
+    output?: ContentV2[]
+  ): void => {
+    if (!pendingMessageId) return
+    const commandScopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      graphID,
+      getConversationSessionId(sessionId)
+    )
+    const existing = pendingCommandMessages.get(commandScopeKey)
+    if (!existing?.some((message) => message.id === pendingMessageId)) return
+    pendingCommandMessages.set(
+      commandScopeKey,
+      existing.map((message) =>
+        message.id === pendingMessageId
+          ? {
+              ...message,
+              id: finalizedPairID || message.id,
+              output: output ?? message.output,
+            }
+          : message
+      )
+    )
+    setPendingCommandRevision((revision) => revision + 1)
+  }
+
+  const restartCommandMessage = (
+    input: PromptV2Content[],
+    sessionId: string | null,
+    graphID: string,
+    turnID: string
+  ): void => {
+    if (!turnID) return
+    const pendingMessageId = `remote-${turnID}`
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const commandScopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      graphID,
+      cacheSessionId
+    )
+    const existing = pendingCommandMessages.get(commandScopeKey)
+    if (!existing?.some((message) => message.id === pendingMessageId)) {
+      if (graphID === activeConversationGraphID())
+        addCommandMessage(input, sessionId, turnID)
+      return
+    }
+    const clearOutput = (
+      message: PendingCommandMessage
+    ): PendingCommandMessage =>
+      message.id === pendingMessageId
+        ? {
+            ...message,
+            output: [],
+            answeringStreamID: undefined,
+            answeringTurnID: undefined,
+          }
+        : message
+    pendingCommandMessages.set(commandScopeKey, existing.map(clearOutput))
+    setPendingCommandRevision((revision) => revision + 1)
+    queryClient.setQueryData(
+      conversationKeys.list(user()?.uid ?? "", graphID, cacheSessionId),
+      (oldData: InfiniteData<ConversationResponse> | undefined) =>
+        oldData && {
+          ...oldData,
+          pages: oldData.pages.map((page) => ({
+            ...page,
+            items: page.items.map(clearOutput),
+          })),
+        }
+    )
+    notifyConversationCacheMutation()
+  }
+
+  const discardCommandMessage = (
+    sessionId: string | null,
+    graphID: string,
+    turnID: string
+  ): void => {
+    if (!turnID) return
+    const pendingMessageId = `remote-${turnID}`
+    const cacheSessionId = getConversationSessionId(sessionId)
+    const commandScopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      graphID,
+      cacheSessionId
+    )
+    const existing = pendingCommandMessages.get(commandScopeKey)
+    if (existing?.some((message) => message.id === pendingMessageId)) {
+      const remaining = existing.filter(
+        (message) => message.id !== pendingMessageId
+      )
+      if (remaining.length === 0) pendingCommandMessages.delete(commandScopeKey)
+      else pendingCommandMessages.set(commandScopeKey, remaining)
+      setPendingCommandRevision((revision) => revision + 1)
+    }
+    queryClient.setQueryData(
+      conversationKeys.list(user()?.uid ?? "", graphID, cacheSessionId),
+      (oldData: InfiniteData<ConversationResponse> | undefined) =>
+        removeMemoryFromAllPages(oldData, pendingMessageId)
+    )
+    notifyConversationCacheMutation()
+  }
+
   // Roll back pending message and return user input data for restoration
-  const rollbackOptimisticMessage = (): RollbackData | null => {
-    resetModerationRevealState()
-    const rollbackData = streamingStore.rollbackData
-    const key = activeStreamKey()
+  const rollbackOptimisticMessage = (
+    owner?: OptimisticRollbackOwner
+  ): RollbackData | null => {
+    if (
+      owner &&
+      (owner.uid !== user()?.uid ||
+        owner.accountVersion !== accountScopedStateVersion() ||
+        !owner.pendingMessageID)
+    )
+      return null
+    const key = owner
+      ? getConversationStreamKey(owner.sessionId, owner.graphID)
+      : activeStreamKey()
     const slot = key == null ? undefined : streamingStore.bySession[key]
     const pendingId = slot?.pendingMessageId ?? null
+    // A late failure can arrive after another turn took this slot. Neither its
+    // partial response nor its composer rollback payload belongs to that failure.
+    if (owner && pendingId !== owner.pendingMessageID) return null
+    const ownsActiveStream = key === activeStreamKey()
+    if (ownsActiveStream) resetModerationRevealState()
+    const rollbackData = ownsActiveStream ? streamingStore.rollbackData : null
 
     // Remove pending message from cache. Removing the pending pair shrinks the
     // feed, so preserve the reader's anchor across the layout change — exactly
@@ -1440,7 +1999,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     // Clear streaming state
     if (key != null) clearSessionStream(key)
-    setStreamingStore("rollbackData", null)
+    if (ownsActiveStream) setStreamingStore("rollbackData", null)
 
     return rollbackData
   }
@@ -1532,6 +2091,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const pendingSessionId = slot?.pendingSessionId ?? "main"
     const pendingGraphID = slot?.pendingGraphID ?? activeConversationGraphID()
     const pendingInput = slot?.pendingInput ?? []
+    const pendingMetadata = optimisticMessageMetadata(slot ?? {})
     const streamedOutput = slot?.output ?? []
 
     if (!pendingId) {
@@ -1571,6 +2131,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       score: 0,
       vector_distance: 0,
       depth: 0,
+      ...pendingMetadata,
     }
 
     queryClient.setQueryData(
@@ -1583,15 +2144,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // after the DOM has settled. This causes a <For> row swap, but since
     // the content is already rendered, the height doesn't change and
     // scrollTop is stable.
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        queryClient.setQueryData(
-          queryKey,
-          (oldData: InfiniteData<ConversationResponse> | undefined) =>
-            swapPendingPairId(oldData, pendingId, finalizedPairId)
-        )
-        restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
-      })
+    afterLayoutSettles(() => {
+      queryClient.setQueryData(
+        queryKey,
+        (oldData: InfiniteData<ConversationResponse> | undefined) =>
+          swapPendingPairId(oldData, pendingId, finalizedPairId)
+      )
+      restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
     })
 
     // Clear streaming state immediately - user message DOM is stable,
@@ -2034,7 +2593,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
   }
 
-  const addToolResult = (toolResult: { id: string; output: string }) => {
+  const addToolResult = (toolResult: ToolCallResponse) => {
     if (!toolResult || !toolResult.id) return
 
     mutateActiveStream((state) => {
@@ -2056,8 +2615,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             output[i].toolCallResponse?.id === toolResult.id
           ) {
             output[i].toolCallResponse = {
-              id: toolResult.id,
-              output: toolResult.output,
+              ...output[i].toolCallResponse,
+              ...toolResult,
             }
             break
           }
@@ -2067,10 +2626,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         const toolResultContent: ContentV2 = {
           type: "tool_result",
           content: "",
-          toolCallResponse: {
-            id: toolResult.id,
-            output: toolResult.output,
-          },
+          toolCallResponse: { ...toolResult },
         }
         output.push(toolResultContent)
       }
@@ -2163,16 +2719,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // unfinished queued turn is not present in the durable conversation feed yet,
   // so the synthetic row owns both halves until terminal rehydration.
 
-  interface RetiredRemoteStream {
-    pendingID: string
-    sessionID: string
-    graphID: string
-    streamID: string
-    turnID: string
-    pairID: string
-  }
-  const retiredRemoteStreams = new Map<string, RetiredRemoteStream>()
-  onCleanup(() => retiredRemoteStreams.clear())
   const remoteIdentityKeys = (identity?: RemoteStreamIdentity) =>
     [
       identity?.streamID ? `stream:${identity.streamID}` : "",
@@ -2197,6 +2743,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     for (const [identityKey, candidate] of retiredRemoteStreams) {
       if (candidate === retired) retiredRemoteStreams.delete(identityKey)
     }
+    setPendingCommandRevision((revision) => revision + 1)
   }
   const cacheRemoteStreamSnapshot = (
     slot: SessionStreamState,
@@ -2218,6 +2765,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       score: 0,
       vector_distance: 0,
       depth: 0,
+      ...optimisticMessageMetadata(slot),
     }
     queryClient.setQueryData(
       queryKey,
@@ -2240,24 +2788,200 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       streamID: slot.remoteStreamID ?? "",
       turnID: slot.remoteTurnID ?? "",
       pairID: slot.finalizedPairID ?? "",
+      queueTurnID: slot.queueTurnID,
     })
   }
 
+  const markCommandMessageRunning = (
+    sessionId: string,
+    graphID: string,
+    turnID: string
+  ) => {
+    const uid = user()?.uid
+    if (!uid || !turnID) return
+    const live =
+      streamingStore.bySession[getConversationStreamKey(sessionId, graphID)]
+    if (live?.queueTurnID === turnID) return
+    if (
+      [...retiredRemoteStreams.values()].some(
+        (retired) =>
+          retired.sessionID === sessionId &&
+          retired.graphID === graphID &&
+          retired.queueTurnID === turnID
+      )
+    )
+      return
+    const scopeKey = pendingCommandScopeKey(
+      uid,
+      graphID,
+      getConversationSessionId(sessionId)
+    )
+    if (
+      pendingCommandMessages
+        .get(scopeKey)
+        ?.some((message) => message.id === `remote-${turnID}`)
+    ) {
+      runningCommandTurns.set(scopeKey, turnID)
+    }
+  }
+
+  // The queued message of this device that a starting Ditto Router turn
+  // answers, as its queue turn id ("" = none). A Router-recorded turn (a Ditto
+  // Code run) streams under its own stream/turn ids and records the harness
+  // prompt, which wraps what the user typed, so neither the ids nor the text
+  // match the optimistic `remote-<turnID>` bubble. It answers the send this
+  // slot was opened for (a started or steered follow-up). A waiting message
+  // without explicit association cannot identify the Router turn.
+  const clearRunningCommandTurn = (
+    sessionId: string,
+    graphID: string,
+    turnID?: string
+  ) => {
+    if (!turnID) return
+    const scopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      graphID,
+      getConversationSessionId(sessionId)
+    )
+    if (runningCommandTurns.get(scopeKey) === turnID)
+      runningCommandTurns.delete(scopeKey)
+  }
+
+  const storedRouterCommandTurn = (
+    sessionId: string,
+    graphID: string,
+    identity?: RemoteStreamIdentity
+  ): string => {
+    const message = pendingCommandMessages
+      .get(
+        pendingCommandScopeKey(
+          user()?.uid ?? "",
+          graphID,
+          getConversationSessionId(sessionId)
+        )
+      )
+      ?.find(
+        (candidate) =>
+          (identity?.streamID &&
+            candidate.answeringStreamID === identity.streamID) ||
+          (identity?.turnID && candidate.answeringTurnID === identity.turnID)
+      )
+    return message?.id.startsWith("remote-")
+      ? message.id.slice("remote-".length)
+      : ""
+  }
+
+  const commandTurnAnsweredByRouterTurn = (
+    existing: SessionStreamState | undefined,
+    identity: RemoteStreamIdentity,
+    sessionId: string,
+    graphID: string
+  ): string => {
+    if (!parseInferenceContext(identity.sourceContext)) return ""
+    const storedTurn = storedRouterCommandTurn(sessionId, graphID, identity)
+    if (storedTurn) return storedTurn
+    const waiting = (
+      pendingCommandMessages.get(
+        pendingCommandScopeKey(
+          user()?.uid ?? "",
+          graphID,
+          getConversationSessionId(sessionId)
+        )
+      ) ?? []
+    ).filter(
+      (message) =>
+        message.id.startsWith("remote-") && (message.output?.length ?? 0) === 0
+    )
+    const placeholderTurnID = existing?.remoteTurnID ?? ""
+    if (
+      placeholderTurnID &&
+      !existing?.remoteStreamID &&
+      existing?.pendingMessageId === `remote-${placeholderTurnID}` &&
+      waiting.some((message) => message.id === existing.pendingMessageId)
+    ) {
+      return placeholderTurnID
+    }
+    const scopeKey = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      graphID,
+      getConversationSessionId(sessionId)
+    )
+    const runningTurnID = runningCommandTurns.get(scopeKey)
+    if (
+      runningTurnID &&
+      waiting.some((message) => message.id === `remote-${runningTurnID}`)
+    ) {
+      runningCommandTurns.delete(scopeKey)
+      return runningTurnID
+    }
+    return ""
+  }
+
   // Begin (or preserve) a remote streaming slot for a session.
+  const commandMessageConversationStart = (
+    sessionId: string,
+    graphID: string,
+    pendingMessageId: string
+  ): ConversationStart | undefined => {
+    const row = pendingCommandMessages
+      .get(
+        pendingCommandScopeKey(
+          user()?.uid ?? "",
+          graphID,
+          getConversationSessionId(sessionId)
+        )
+      )
+      ?.find((message) => message.id === pendingMessageId)
+    return row ? conversationStartOf(row) : undefined
+  }
+
   const startRemoteStream = (
     sessionId: string,
     content: string,
     graphID = activeConversationGraphID(),
     identity: RemoteStreamIdentity = {},
-    optimisticInput?: PromptV2Content[]
+    optimisticInput?: PromptV2Content[],
+    localSend = false
   ) => {
     const key = getConversationStreamKey(sessionId, graphID)
     const existing = streamingStore.bySession[key]
     const existingRemote = remoteStreamMatches(existing, identity)
     const stableRemoteID =
       identity.turnID || identity.streamID || `${Date.now()}`
+    const answeredQueueTurnID = existingRemote
+      ? existing.queueTurnID
+      : commandTurnAnsweredByRouterTurn(existing, identity, sessionId, graphID)
     if (!existingRemote) {
-      if (existing) retireRemoteStream(existing, sessionId, graphID)
+      // Hide the answered bubble in the visible projection while this stream
+      // owns it. stream.start precedes persistence; keep the original input in
+      // the bridge until pair.created confirms that the server saved it.
+      if (answeredQueueTurnID) {
+        const scope = pendingCommandScopeKey(
+          user()?.uid ?? "",
+          graphID,
+          getConversationSessionId(sessionId)
+        )
+        const messages = pendingCommandMessages.get(scope) ?? []
+        pendingCommandMessages.set(
+          scope,
+          messages.map((message) =>
+            message.id === `remote-${answeredQueueTurnID}`
+              ? {
+                  ...message,
+                  answeringStreamID: identity.streamID,
+                  answeringTurnID: identity.turnID,
+                }
+              : message
+          )
+        )
+        setPendingCommandRevision((revision) => revision + 1)
+      }
+      if (
+        existing &&
+        existing.pendingMessageId !== `remote-${answeredQueueTurnID}`
+      ) {
+        retireRemoteStream(existing, sessionId, graphID)
+      }
       clearRemoteStreamingArgs(key)
       // A queued or command-scheduled turn never touches addOptimisticMessage,
       // so this is where those turns earn a fresh auto-open. Only on a NEW
@@ -2274,6 +2998,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         (existingRemote ? existing.sourceContext : undefined),
       pendingSessionId: getConversationSessionId(sessionId),
       pendingGraphID: graphID,
+      // A command-driven local send marked its confirmed row; the stream that
+      // follows is the same turn under the same `remote-<turnID>` id.
+      conversationStart: existingRemote
+        ? existing.conversationStart
+        : commandMessageConversationStart(
+            sessionId,
+            graphID,
+            // The command row is stored under its turn id. A start frame with
+            // no turn id falls back to its stream id, which would miss it.
+            `remote-${answeredQueueTurnID || stableRemoteID}`
+          ),
       // A command-driven local send already has the complete uploaded input,
       // including image/file parts. Keep that richer optimistic bubble when the
       // backend's later stream.start echo carries only its text summary.
@@ -2292,6 +3027,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         identity.streamID || (existingRemote ? existing.remoteStreamID : ""),
       remoteTurnID:
         identity.turnID || (existingRemote ? existing.remoteTurnID : ""),
+      queueTurnID: answeredQueueTurnID || undefined,
+      localSend: localSend || (existingRemote && !!existing.localSend),
       finalizedPairID: existingRemote ? existing.finalizedPairID : undefined,
       output: existingRemote ? existing.output : [],
       pendingModerationText: existingRemote
@@ -2365,28 +3102,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       graphID,
       identity
     )
-  }
-
-  const addRemoteCompaction = (
-    sessionId: string,
-    snapshot: unknown,
-    graphID = activeConversationGraphID(),
-    identity?: RemoteStreamIdentity
-  ) => {
-    mutateStream(
-      sessionId,
-      (state) => {
-        if (state.pendingMessageId) appendTurnCompaction(state.output, snapshot)
-      },
-      graphID,
-      identity
-    )
-  }
-
-  const addCompaction = (snapshot: unknown) => {
-    mutateActiveStream((state) => {
-      if (state.pendingMessageId) appendTurnCompaction(state.output, snapshot)
-    })
   }
 
   const completeRemoteReasoning = (
@@ -2548,6 +3263,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!record) return
     const id = typeof record.id === "string" ? record.id : ""
     const output = typeof record.output === "string" ? record.output : ""
+    const response: ToolCallResponse = {
+      id,
+      output,
+      ...(typeof record.originToolName === "string"
+        ? { originToolName: record.originToolName }
+        : typeof record.OriginToolName === "string"
+          ? { originToolName: record.OriginToolName }
+          : {}),
+    }
     if (!id) return
     mutateStream(
       sessionId,
@@ -2558,12 +3282,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             part.toolCallResponse?.id === id && part.type.includes("result")
         )
         if (existing) {
-          existing.toolCallResponse = { id, output }
+          existing.toolCallResponse = {
+            ...existing.toolCallResponse,
+            ...response,
+          }
         } else {
           state.output.push({
             type: "tool_result",
             content: "",
-            toolCallResponse: { id, output },
+            toolCallResponse: response,
           })
         }
         const toolItem = state.output.find(
@@ -2752,11 +3479,21 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     identity?: RemoteStreamIdentity
   ) => {
     if (!pairID) return
+    const storedTurn = storedRouterCommandTurn(sessionId, graphID, identity)
+    if (storedTurn) discardCommandMessage(sessionId, graphID, storedTurn)
     const key = getConversationStreamKey(sessionId, graphID)
     const slot = streamingStore.bySession[key]
     if (!remoteStreamMatches(slot, identity)) {
       const retired = findRetiredRemoteStream(identity)
-      if (retired) retired.pairID = pairID
+      if (retired) {
+        retired.pairID = pairID
+        if (retired.queueTurnID)
+          discardCommandMessage(
+            retired.sessionID,
+            retired.graphID,
+            retired.queueTurnID
+          )
+      }
       return
     }
     mutateStream(
@@ -2767,15 +3504,24 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       graphID,
       identity
     )
+    if (slot?.queueTurnID)
+      discardCommandMessage(sessionId, graphID, slot.queueTurnID)
   }
 
   const finishRetiredRemoteStream = (
     pairID: string,
-    identity?: RemoteStreamIdentity
+    identity?: RemoteStreamIdentity,
+    errorMessage = ""
   ) => {
     const retired = findRetiredRemoteStream(identity)
     if (!retired) return false
     const finalizedPairID = pairID || retired.pairID
+    if (finalizedPairID && retired.queueTurnID)
+      discardCommandMessage(
+        retired.sessionID,
+        retired.graphID,
+        retired.queueTurnID
+      )
     const queryKey = conversationKeys.list(
       user()?.uid ?? "",
       retired.graphID,
@@ -2784,26 +3530,41 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     forgetRetiredRemoteStream(retired)
 
     if (!finalizedPairID) {
+      if (retired.queueTurnID && errorMessage)
+        finalizeCommandMessage(
+          retired.sessionID,
+          retired.graphID,
+          `remote-${retired.queueTurnID}`,
+          "",
+          [{ type: "text", content: errorMessage }]
+        )
       queryClient.setQueryData(
         queryKey,
         (oldData: InfiniteData<ConversationResponse> | undefined) =>
-          removePendingPairFromFirstPage(oldData, retired.pendingID)
+          removeMemoryFromAllPages(
+            removePendingPairFromFirstPage(oldData, retired.pendingID),
+            retired.queueTurnID ? `remote-${retired.queueTurnID}` : ""
+          )
       )
       notifyConversationCacheMutation()
       queryClient.invalidateQueries({ queryKey })
       return true
     }
 
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        queryClient.setQueryData(
-          queryKey,
-          (oldData: InfiniteData<ConversationResponse> | undefined) =>
-            swapPendingPairId(oldData, retired.pendingID, finalizedPairID)
-        )
-        notifyConversationCacheMutation()
-        queryClient.invalidateQueries({ queryKey, refetchType: "none" })
-      })
+    afterLayoutSettles(() => {
+      queryClient.setQueryData(
+        queryKey,
+        (oldData: InfiniteData<ConversationResponse> | undefined) =>
+          swapPendingPairId(oldData, retired.pendingID, finalizedPairID)
+      )
+      notifyConversationCacheMutation()
+      finalizeCommandMessage(
+        retired.sessionID,
+        retired.graphID,
+        retired.pendingID,
+        finalizedPairID
+      )
+      queryClient.invalidateQueries({ queryKey, refetchType: "none" })
     })
     return true
   }
@@ -2817,24 +3578,57 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     sessionId: string,
     pairID = "",
     graphID = activeConversationGraphID(),
-    identity?: RemoteStreamIdentity
+    identity?: RemoteStreamIdentity,
+    errorMessage = ""
   ) => {
     const key = getConversationStreamKey(sessionId, graphID)
     const slot = streamingStore.bySession[key]
+    const errorOutput: ContentV2[] = errorMessage
+      ? [{ type: "text", content: errorMessage }]
+      : []
     if (!slot) {
-      if (finishRetiredRemoteStream(pairID, identity)) return
+      if (finishRetiredRemoteStream(pairID, identity, errorMessage)) return
+      const storedTurn = storedRouterCommandTurn(sessionId, graphID, identity)
+      if (storedTurn) {
+        if (pairID) discardCommandMessage(sessionId, graphID, storedTurn)
+        else
+          finalizeCommandMessage(
+            sessionId,
+            graphID,
+            `remote-${storedTurn}`,
+            "",
+            errorOutput
+          )
+      }
       invalidateConversation(sessionId, graphID)
+      const pendingMessageId = identity?.turnID
+        ? `remote-${identity.turnID}`
+        : identity?.streamID
+          ? `remote-${identity.streamID}`
+          : ""
+      if (pendingMessageId) {
+        finalizeCommandMessage(
+          sessionId,
+          graphID,
+          pendingMessageId,
+          pairID,
+          errorOutput
+        )
+      }
       return
     }
     // A terminal from an older turn must never clear or refetch underneath the
     // newer live turn that now owns this session slot.
     if (!remoteStreamMatches(slot, identity)) {
-      finishRetiredRemoteStream(pairID, identity)
+      finishRetiredRemoteStream(pairID, identity, errorMessage)
       return
     }
 
     const pendingID = slot.pendingMessageId
     const finalizedPairID = pairID || slot.finalizedPairID || ""
+    const terminalOutput = errorMessage
+      ? [...slot.output, ...errorOutput]
+      : slot.output
     const queryKey = conversationKeys.list(
       user()?.uid ?? "",
       graphID,
@@ -2842,15 +3636,23 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
 
     if (pendingID && finalizedPairID) {
+      if (slot.queueTurnID)
+        discardCommandMessage(sessionId, graphID, slot.queueTurnID)
       const scrollSnapshot = captureChatScrollState()
       const finalizedMessage: Memory = {
         id: pendingID,
+        // The live row renders from the slot's provenance (a Router-recorded
+        // turn is an inference trace, not a chat bubble); dropping it here
+        // re-rendered the finished turn as a plain chat pair until the
+        // refetch brought the recorded pair's sourceContext back.
+        sourceContext: slot.sourceContext,
         input: slot.pendingInput,
-        output: slot.output,
+        output: terminalOutput,
         timestamp: new Date(),
         score: 0,
         vector_distance: 0,
         depth: 0,
+        ...optimisticMessageMetadata(slot),
       }
       queryClient.setQueryData(
         queryKey,
@@ -2862,27 +3664,51 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           )
       )
       notifyConversationCacheMutation()
+      finalizeCommandMessage(
+        sessionId,
+        graphID,
+        pendingID,
+        finalizedPairID,
+        terminalOutput
+      )
       clearRemoteStreamingArgs(key)
       clearSessionStream(key)
       restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
 
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          queryClient.setQueryData(
-            queryKey,
-            (oldData: InfiniteData<ConversationResponse> | undefined) =>
-              swapPendingPairId(oldData, pendingID, finalizedPairID)
-          )
-          notifyConversationCacheMutation()
-          restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
-          queryClient.invalidateQueries({ queryKey, refetchType: "none" })
-        })
+      afterLayoutSettles(() => {
+        queryClient.setQueryData(
+          queryKey,
+          (oldData: InfiniteData<ConversationResponse> | undefined) =>
+            swapPendingPairId(oldData, pendingID, finalizedPairID)
+        )
+        notifyConversationCacheMutation()
+        restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
+        queryClient.invalidateQueries({ queryKey, refetchType: "none" })
       })
       return
     }
 
     clearRemoteStreamingArgs(key)
     clearSessionStream(key)
+    if (pendingID) {
+      finalizeCommandMessage(
+        sessionId,
+        graphID,
+        slot.queueTurnID ? `remote-${slot.queueTurnID}` : pendingID,
+        "",
+        terminalOutput
+      )
+      if (slot.queueTurnID) {
+        // The bridge now owns the restored input and failure reply. Remove the
+        // stale cache-only bubble so it cannot mask that updated local row.
+        queryClient.setQueryData(
+          queryKey,
+          (oldData: InfiniteData<ConversationResponse> | undefined) =>
+            removeMemoryFromAllPages(oldData, `remote-${slot.queueTurnID}`)
+        )
+        notifyConversationCacheMutation()
+      }
+    }
     invalidateConversation(sessionId, graphID)
   }
 
@@ -2901,20 +3727,32 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // same thread.
     if (!identity?.streamID && !identity?.turnID) return
 
+    clearRunningCommandTurn(sessionId, graphID, identity.turnID)
+
     const key = getConversationStreamKey(sessionId, graphID)
     const slot = streamingStore.bySession[key]
-    if (!remoteStreamMatches(slot, identity)) return
-
-    if (slot.finalizedPairID) {
-      finishRemoteStream(sessionId, slot.finalizedPairID, graphID, identity)
-      return
-    }
-
     const queryKey = conversationKeys.list(
       user()?.uid ?? "",
       graphID,
       getConversationSessionId(sessionId)
     )
+    // A Router turn answering this queue row streams under its own ids.
+    const answersQueueRow =
+      !!identity.turnID &&
+      !!slot?.queueTurnID &&
+      slot.queueTurnID === identity.turnID
+    if (!answersQueueRow && !remoteStreamMatches(slot, identity)) {
+      return
+    }
+    const slotIdentity: RemoteStreamIdentity = answersQueueRow
+      ? { streamID: slot.remoteStreamID, turnID: slot.remoteTurnID }
+      : identity
+
+    if (slot.finalizedPairID) {
+      finishRemoteStream(sessionId, slot.finalizedPairID, graphID, slotIdentity)
+      return
+    }
+
     const baseline = queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0
     const pendingMessageID = slot.pendingMessageId
     const recoveryID = ++durableCompletionRecoverySequence
@@ -2931,6 +3769,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         // `invalidateQueries` refetches only active observers by default. Mark
         // this exact key stale without starting a competing request, then fetch
         // it explicitly so a completed BACKGROUND thread retires too.
+        await queryClient.cancelQueries({ queryKey, exact: true })
         await queryClient.invalidateQueries({
           queryKey,
           exact: true,
@@ -2948,7 +3787,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           initialPageParam: "",
           getNextPageParam: (lastPage: ConversationResponse) =>
             lastPage.nextCursor || undefined,
-          maxPages: 10,
         })
         retireDurablyHydratedStream(key, pendingMessageID, recoveryID)
       } catch (error) {
@@ -2963,6 +3801,65 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })()
   }
 
+  // With no stream association or saved-pair identity, completion alone cannot
+  // prove which recorded row answers an optimistic bubble. Preserve that bubble
+  // rather than drop user input after a possibly stale or empty REST response.
+
+  // A queue row that ended without its turn ever streaming (a Ditto Code
+  // follow-up stopped or failed while its continuation job was starting)
+  // gets no stream terminal, so the placeholder the send opened for it would
+  // stay live. Settle it like a stopped stream; a started stream ends on its
+  // own terminal frame instead.
+  //
+  // `canceled`: the row was stopped before it ran. Nothing was recorded for
+  // it — a turn that never started has no pair, so a reload shows no trace of
+  // it — and its optimistic bubble, still unanswered, is dropped with the
+  // placeholder rather than left as a row that only this tab shows. A bubble
+  // that holds an answer (a "Stopped" reply, streamed text) is kept.
+  const settleUnstartedRemoteStream = (
+    sessionId: string,
+    graphID = activeConversationGraphID(),
+    turnID?: string,
+    options: { canceled?: boolean; canceledQueueRow?: boolean } = {}
+  ) => {
+    if (!turnID) return
+    clearRunningCommandTurn(sessionId, graphID, turnID)
+    const slot =
+      streamingStore.bySession[getConversationStreamKey(sessionId, graphID)]
+    if (
+      slot?.pendingMessageId?.startsWith("remote-") &&
+      !slot.remoteStreamID &&
+      slot.remoteTurnID === turnID
+    ) {
+      clearRemoteStream(sessionId, graphID, { turnID })
+    }
+    const pendingMessageId = `remote-${turnID}`
+    const bubble = pendingCommandMessages
+      .get(
+        pendingCommandScopeKey(
+          user()?.uid ?? "",
+          graphID,
+          getConversationSessionId(sessionId)
+        )
+      )
+      ?.find((message) => message.id === pendingMessageId)
+    if (!options.canceled && !(options.canceledQueueRow && bubble?.isCodeTask))
+      return
+    if (!bubble || (bubble.output?.length ?? 0) > 0) return
+    // This input has already reached a Router stream. A late queue settle may
+    // follow loss of that transient slot, but cannot prove the input was saved.
+    if (bubble.answeringStreamID || bubble.answeringTurnID) return
+    const live =
+      streamingStore.bySession[getConversationStreamKey(sessionId, graphID)]
+    // A stream that took this bubble over is still answering it.
+    if (
+      live?.pendingMessageId === pendingMessageId ||
+      live?.queueTurnID === turnID
+    )
+      return
+    discardCommandMessage(sessionId, graphID, turnID)
+  }
+
   // Drop a matching session stream without finalizing (explicit stop or a
   // resume miss). Identity is optional for deliberate user-driven cleanup.
   const clearRemoteStream = (
@@ -2973,6 +3870,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const key = getConversationStreamKey(sessionId, graphID)
     const slot = streamingStore.bySession[key]
     if (!remoteStreamMatches(slot, identity)) return
+    const pendingMessageId = slot?.pendingMessageId ?? ""
+    const output = slot?.output
     const scrollSnapshot =
       sessionId === currentConversationSessionId() &&
       graphID === activeConversationGraphID()
@@ -2980,6 +3879,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         : null
     clearRemoteStreamingArgs(key)
     clearSessionStream(key)
+    finalizeCommandMessage(sessionId, graphID, pendingMessageId, "", output)
     restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
@@ -3005,19 +3905,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     hasNextPage: () => {
       // Has unrevealed cached pages OR has more on server
       if (query.isLoading || query.isPending) return false
-      const totalPages = query.data?.pages.length ?? 0
-      return visiblePageCount() < totalPages || query.hasNextPage
+      return visiblePageCount() < cachedPageCount() || query.hasNextPage
     },
     hasUnrevealedPages: () => {
       // More cached pages than currently visible
       if (query.isLoading || query.isPending) return false
-      const totalPages = query.data?.pages.length ?? 0
-      return visiblePageCount() < totalPages
+      return visiblePageCount() < cachedPageCount()
     },
     fetchNextPage: loadMore,
     refetch: query.refetch,
     setRollbackData,
     addOptimisticMessage,
+    addCommandMessage,
     updateOptimisticResponse,
     addPendingModerationResponse,
     approvePendingModerationResponse,
@@ -3034,14 +3933,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
-    addCompaction,
-    addRemoteCompaction,
     setTokenUsage,
     cancelPrompt,
     isSessionStreaming,
     isAnySessionStreaming,
     isLocalEcho,
     completeOptimisticMessageWithoutPair,
+    markCommandMessageRunning,
     startRemoteStream,
     appendRemoteStream,
     appendRemoteReasoning,
@@ -3056,8 +3954,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setRemoteImageCompleted,
     presentRemoteArtifact,
     setRemotePairID,
+    restartCommandMessage,
+    discardCommandMessage,
     finishRemoteStream,
     confirmRemoteStreamCompletion,
+    settleUnstartedRemoteStream,
     clearRemoteStream,
     invalidateConversation,
     invalidateAllConversations,

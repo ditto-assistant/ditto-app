@@ -366,13 +366,22 @@ describe("updateService", () => {
       // Simulate stored version being older
       mockLocalStorage._store["app-version"] = "1.1.0"
 
-      const { initUpdateService, getUpdateState } = await freshImport()
-
+      const { initUpdateService, getUpdateState, UPDATE_COMPLETED } =
+        await freshImport()
       initUpdateService()
 
       const state = getUpdateState()
       expect(state.justUpdated).toBe(true)
       expect(state.lastCheckedVersion).toBe("1.1.0")
+      expect(window.dispatchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: UPDATE_COMPLETED,
+          detail: expect.objectContaining({
+            currentVersion: "1.2.3",
+            justUpdated: true,
+          }),
+        })
+      )
     })
 
     it("should not flag justUpdated when version is the same", async () => {
@@ -642,9 +651,12 @@ describe("updateService", () => {
 
       window.__updateSW?.()
 
-      // Advance past RELOAD_DELAY_MS (500ms)
+      // The plugin's prompt-mode client reloads once the new worker is
+      // controlling; this timer is only the fallback for when that event never
+      // arrives, so it is deliberately later than the old 500ms.
       vi.advanceTimersByTime(600)
-
+      expect(window.location.reload).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1600)
       expect(window.location.reload).toHaveBeenCalled()
     })
 
@@ -780,5 +792,226 @@ describe("updateService", () => {
 
       expect(getUpdateState().status).toBe("update-error")
     })
+  })
+})
+
+/**
+ * Update CONSENT.
+ *
+ * The app shipped with `registerType: "autoUpdate"` and workbox
+ * skipWaiting/clientsClaim, so vite-plugin-pwa's register client reloaded the
+ * page itself the moment a new worker activated, and never called
+ * `onNeedRefresh`. The consequence was twofold and both halves are covered
+ * here: the app's own "A new version is available" prompt was unreachable in
+ * production, and a deploy landing while someone was typing took their unsent
+ * text with it.
+ */
+describe("updateService consent", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    Object.defineProperty(globalThis, "localStorage", {
+      value: createMockLocalStorage(),
+      writable: true,
+      configurable: true,
+    })
+    Object.defineProperty(globalThis, "sessionStorage", {
+      value: createMockLocalStorage(),
+      writable: true,
+      configurable: true,
+    })
+    swCallbacks = {}
+    delete window.__updateSW
+    mockUpdateSW.mockReset()
+    vi.stubEnv("DEV", false)
+    vi.spyOn(window, "dispatchEvent").mockImplementation(() => true)
+    Object.defineProperty(window, "location", {
+      value: { reload: vi.fn(), href: "https://app.heyditto.ai/" },
+      writable: true,
+      configurable: true,
+    })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it("announces a waiting update instead of activating it", async () => {
+    const { initUpdateService, getUpdateState, markAppBooted } =
+      await freshImport()
+    initUpdateService()
+    // A healthy build that rendered: the boot watchdog is satisfied, so a
+    // waiting update is an offer rather than a rescue.
+    markAppBooted()
+
+    swCallbacks.onNeedRefresh?.()
+
+    // The prompt is reachable...
+    expect(getUpdateState().needsRefresh).toBe(true)
+    expect(getUpdateState().status).toBe("update-ready")
+    // ...and NOTHING has been activated or reloaded. This is the whole fix:
+    // an update becomes available, the user keeps typing.
+    vi.advanceTimersByTime(60_000)
+    expect(mockUpdateSW).not.toHaveBeenCalled()
+    expect(window.location.reload).not.toHaveBeenCalled()
+  })
+
+  it("keeps a deferred update waiting indefinitely", async () => {
+    const { initUpdateService, markAppBooted } = await freshImport()
+    initUpdateService()
+    markAppBooted()
+    swCallbacks.onNeedRefresh?.()
+    // "Later" is UI-only; the service must not reconsider on a timer, on a
+    // visibility change, or on a later update check.
+    document.dispatchEvent(new Event("visibilitychange"))
+    window.dispatchEvent(new Event("online"))
+    vi.advanceTimersByTime(30 * 60_000)
+    expect(mockUpdateSW).not.toHaveBeenCalled()
+    expect(window.location.reload).not.toHaveBeenCalled()
+  })
+
+  it("activates only when the user asks", async () => {
+    const { initUpdateService, applyUpdate } = await freshImport()
+    initUpdateService()
+    swCallbacks.onNeedRefresh?.()
+
+    applyUpdate()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mockUpdateSW).toHaveBeenCalledWith(true)
+  })
+
+  it("flushes composer drafts before activating an update the user approved", async () => {
+    const { initUpdateService, applyUpdate, markAppBooted } =
+      await freshImport()
+    // Imported AFTER freshImport so this is the same module instance the
+    // update service just loaded.
+    const { registerDraftFlush } = await import("./draftFlushRegistry")
+    const order: string[] = []
+    registerDraftFlush(
+      () => {
+        order.push("flush")
+        return Promise.resolve()
+      },
+      () => true
+    )
+    mockUpdateSW.mockImplementation(() => order.push("activate"))
+
+    initUpdateService()
+    markAppBooted()
+    swCallbacks.onNeedRefresh?.()
+    applyUpdate()
+    await vi.advanceTimersByTimeAsync(0)
+
+    // The local mirror already holds the text; this is what keeps the SERVER
+    // copy current so the draft is on the user's other devices too.
+    expect(order).toEqual(["flush", "activate"])
+  })
+
+  it("does not let a stuck draft flush block an update the user asked for", async () => {
+    const { initUpdateService, applyUpdate, markAppBooted } =
+      await freshImport()
+    const { registerDraftFlush } = await import("./draftFlushRegistry")
+    registerDraftFlush(
+      () => new Promise<void>(() => {}),
+      () => true
+    )
+
+    initUpdateService()
+    markAppBooted()
+    applyUpdate()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(mockUpdateSW).toHaveBeenCalledWith(true)
+  })
+})
+
+/**
+ * The anti-deadlock escape hatch that justified autoUpdate: a cached build
+ * broken enough never to render cannot show a prompt, so nobody could press
+ * it. It is preserved, but conditional on the app ACTUALLY failing to start.
+ */
+describe("updateService broken-build recovery", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    Object.defineProperty(globalThis, "localStorage", {
+      value: createMockLocalStorage(),
+      writable: true,
+      configurable: true,
+    })
+    Object.defineProperty(globalThis, "sessionStorage", {
+      value: createMockLocalStorage(),
+      writable: true,
+      configurable: true,
+    })
+    swCallbacks = {}
+    delete window.__updateSW
+    mockUpdateSW.mockReset()
+    vi.stubEnv("DEV", false)
+    vi.spyOn(window, "dispatchEvent").mockImplementation(() => true)
+    Object.defineProperty(window, "location", {
+      value: { reload: vi.fn(), href: "https://app.heyditto.ai/" },
+      writable: true,
+      configurable: true,
+    })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+
+  it("activates a waiting update when the app never renders", async () => {
+    const { initUpdateService } = await freshImport()
+    initUpdateService()
+    swCallbacks.onNeedRefresh?.()
+
+    // markAppBooted() is never called: the cached build did not start.
+    await vi.advanceTimersByTimeAsync(16_000)
+    expect(mockUpdateSW).toHaveBeenCalledWith(true)
+  })
+
+  it("leaves a healthy build alone once the app reports it rendered", async () => {
+    const { initUpdateService, markAppBooted } = await freshImport()
+    initUpdateService()
+    swCallbacks.onNeedRefresh?.()
+    markAppBooted()
+
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(mockUpdateSW).not.toHaveBeenCalled()
+    expect(window.location.reload).not.toHaveBeenCalled()
+  })
+
+  it("does not reload when nothing is waiting to fix the failure", async () => {
+    const { initUpdateService } = await freshImport()
+    initUpdateService()
+    // No onNeedRefresh: the build is broken in a way no update can repair, so
+    // reloading would just loop on the same bundle.
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(mockUpdateSW).not.toHaveBeenCalled()
+    expect(window.location.reload).not.toHaveBeenCalled()
+  })
+
+  it("stops recovering after two attempts instead of looping forever", async () => {
+    const { initUpdateService, recoverFromBrokenBuild } = await freshImport()
+    initUpdateService()
+
+    expect(recoverFromBrokenBuild("first")).toBe(true)
+    expect(recoverFromBrokenBuild("second")).toBe(true)
+    // The new build is broken too. Reloading again would be an infinite
+    // stale-asset loop; the error UI is the correct destination.
+    expect(recoverFromBrokenBuild("third")).toBe(false)
+  })
+
+  it("restores the recovery budget once a build renders", async () => {
+    const { initUpdateService, recoverFromBrokenBuild, markAppBooted } =
+      await freshImport()
+    initUpdateService()
+
+    expect(recoverFromBrokenBuild("first")).toBe(true)
+    expect(recoverFromBrokenBuild("second")).toBe(true)
+    markAppBooted()
+    // A later, unrelated broken deploy gets its own two attempts.
+    expect(recoverFromBrokenBuild("after a healthy boot")).toBe(true)
   })
 })

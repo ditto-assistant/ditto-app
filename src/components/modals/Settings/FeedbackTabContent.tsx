@@ -1,4 +1,4 @@
-import { Inbox, Megaphone, MessageSquareReply, Paperclip } from "lucide-solid"
+import { Inbox, MessageSquareReply, Paperclip } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import {
   FEEDBACK_CATEGORY_LABELS,
@@ -6,6 +6,8 @@ import {
   isFeedbackOpen,
   ticketLabel,
 } from "@/api/feedbackReports"
+import { useComposeContext } from "@/contexts/ComposeContext"
+import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
 import {
   FeedbackEngineeringBadge,
   FeedbackReportDialog,
@@ -15,10 +17,19 @@ import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
+  V2SettingsIntro,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
+import {
   useFeedbackReport,
   useFeedbackReports,
   useFeedbackSummary,
 } from "@/hooks/useFeedbackReports"
+import { requestNewChat } from "@/hooks/useHomeScreen"
+import { useThreads } from "@/hooks/useThreads"
+import { useAuth } from "@/hooks/useAuth"
+import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { msg, T, useT, Var } from "@/i18n"
 import { formatDateTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -62,6 +73,9 @@ function hasUnreadTeamReply(r: FeedbackReport): boolean {
  */
 const FeedbackTabContent: Component = () => {
   const t = useT()
+  const compose = useComposeContext()
+  const threads = useThreads()
+  const { user } = useAuth()
   const [filter, setFilter] = createSignal<Filter>("all")
   const [selectedId, setSelectedId] = createSignal<string | undefined>()
   const reports = useFeedbackReports()
@@ -76,51 +90,73 @@ const FeedbackTabContent: Component = () => {
     Object.entries(counts())
       .filter(([status]) => isFeedbackOpen(status))
       .reduce((sum, [, n]) => sum + n, 0)
+  const closedCount = () => (counts().resolved ?? 0) + (counts().closed ?? 0)
   const selectedReport = () => (selected.isSuccess ? selected.data : undefined)
+  const startReportInChat = () => {
+    if (!user()?.uid) return
+    runAfterSurfaceLeave(() => {
+      const uid = user()?.uid
+      if (!uid) return
+      const prompt = t(
+        msg(
+          "Help me draft a report about a problem or idea. Don't send it yet."
+        )
+      )
+      const switchingFromThread = !!threads.activeThreadId()
+      if (switchingFromThread) {
+        queueComposerPrefill(uid, MAIN_SESSION_ID, prompt, {
+          onBlocked: "discard",
+        })
+        threads.setActiveThreadId(null)
+        requestNewChat()
+      } else {
+        requestNewChat()
+        if (!compose.message().trim()) compose.setMessage(prompt)
+      }
+      requestAnimationFrame(() => compose.focusMainInput())
+    })
+  }
 
   return (
-    <div class="mx-auto flex w-full max-w-4xl flex-col gap-4 p-4 md:p-6">
-      <div class="rounded-lg border bg-card/80 p-5 shadow-sm">
-        <h2 class="flex items-center gap-2 text-lg font-semibold tracking-tight">
-          <Megaphone class="h-5 w-5 text-primary" />
-          <T>Feedback</T>
-        </h2>
-        <p class="mt-1 max-w-3xl text-sm text-muted-foreground">
+    <V2SettingsPage>
+      <V2SettingsIntro
+        title={<T>Feedback</T>}
+        description={
           <T>
-            Everything you've sent the Ditto team, with its ticket number and
-            where it stands. Ask Ditto in chat to file feedback, revise a draft,
-            or check on a ticket ("has the team looked at FB-3?").
+            Track your reports and replies from the Ditto team. Ask Ditto in
+            chat to report a problem or suggest an improvement.
+          </T>
+        }
+      />
+      <Show when={summary.isSuccess}>
+        <p class="mt-2 text-xs text-muted-foreground">
+          <T>
+            <Var>{openCount()}</Var> open · <Var>{counts().draft ?? 0}</Var>{" "}
+            drafts · <Var>{closedCount()}</Var> closed
           </T>
         </p>
-        <Show when={summary.isSuccess}>
-          <p class="mt-2 text-xs text-muted-foreground">
-            <T>
-              <Var>{openCount()}</Var> open · <Var>{counts().draft ?? 0}</Var>{" "}
-              drafts · <Var>{counts().resolved ?? 0}</Var> resolved
-            </T>
-          </p>
-        </Show>
-      </div>
-
-      <div
-        class="flex flex-wrap gap-2"
-        role="tablist"
-        aria-label={t(msg("Filter feedback"))}
-      >
-        <For each={FILTERS}>
-          {(f) => (
-            <Button
-              size="sm"
-              role="tab"
-              aria-selected={filter() === f.id}
-              variant={filter() === f.id ? "default" : "outline"}
-              onClick={() => setFilter(f.id)}
-            >
-              {t(f.label)}
-            </Button>
-          )}
-        </For>
-      </div>
+      </Show>
+      <Show when={reports.isSuccess}>
+        <div
+          class="grid min-w-0 grid-cols-4 gap-2 sm:flex sm:flex-wrap"
+          role="group"
+          aria-label={t(msg("Filter feedback"))}
+        >
+          <For each={FILTERS}>
+            {(f) => (
+              <Button
+                size="sm"
+                class="min-h-11 min-w-0 px-2"
+                aria-pressed={filter() === f.id}
+                variant={filter() === f.id ? "default" : "outline"}
+                onClick={() => setFilter(f.id)}
+              >
+                {t(f.label)}
+              </Button>
+            )}
+          </For>
+        </div>
+      </Show>
 
       <Show when={reports.isPending}>
         <div class="space-y-2">
@@ -136,16 +172,31 @@ const FeedbackTabContent: Component = () => {
         />
       </Show>
       <Show when={reports.isSuccess && visible().length === 0}>
-        <div class="flex flex-col items-center gap-2 rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+        <div class="flex flex-col items-center gap-3 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
           <Inbox class="h-6 w-6" />
           <Show
             when={filter() === "all"}
-            fallback={<T>Nothing here for this filter.</T>}
+            fallback={
+              <p>
+                <T>Nothing here for this filter.</T>
+              </p>
+            }
           >
-            <T>
-              No feedback yet. Tell Ditto about a bug or an idea and it will
-              draft a report for the team.
-            </T>
+            <div class="space-y-1">
+              <p class="font-medium text-foreground">
+                <T>No feedback reports yet</T>
+              </p>
+              <p>
+                <T>
+                  Start in chat. Ditto will help prepare a draft, and nothing is
+                  sent until you choose to send it.
+                </T>
+              </p>
+              <Button class="mt-2 min-h-11" onClick={startReportInChat}>
+                <MessageSquareReply class="mr-2 size-4" />
+                <T>Start a report in chat</T>
+              </Button>
+            </div>
           </Show>
         </div>
       </Show>
@@ -157,7 +208,7 @@ const FeedbackTabContent: Component = () => {
                 <button
                   type="button"
                   class={cn(
-                    "flex w-full flex-col gap-1 px-4 py-3 text-left hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "flex w-full min-w-0 flex-col gap-1.5 px-4 py-3 text-left hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     hasUnreadTeamReply(r) && "bg-primary/5"
                   )}
                   onClick={() => setSelectedId(r.id)}
@@ -183,8 +234,10 @@ const FeedbackTabContent: Component = () => {
                       </span>
                     </Show>
                   </div>
-                  <span class="truncate font-medium">{r.title}</span>
-                  <span class="line-clamp-1 text-sm text-muted-foreground">
+                  <span class="line-clamp-2 w-full break-words font-medium [overflow-wrap:anywhere]">
+                    {r.title}
+                  </span>
+                  <span class="line-clamp-2 w-full break-words text-sm text-muted-foreground [overflow-wrap:anywhere]">
                     {r.summary}
                   </span>
                   <span class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
@@ -214,7 +267,7 @@ const FeedbackTabContent: Component = () => {
           if (!open) setSelectedId(undefined)
         }}
       />
-    </div>
+    </V2SettingsPage>
   )
 }
 

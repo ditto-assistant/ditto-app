@@ -61,6 +61,14 @@ function makePreferencesUpdate(
 // ============================================================================
 
 describe("updateUserPreferences", () => {
+  it("passes the captured Firebase principal to the UID-bound transport", async () => {
+    const actor = { uid: "captured-member" } as import("firebase/auth").User
+    const preferences = { reasoningEffort: "" } as const
+    await updateUserPreferences(preferences, "org-space", actor)
+    const [url, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(url(actor.uid)).toBe("/api/v2/users/captured-member?kgId=org-space")
+    expect(options).toEqual({ method: "PATCH", body: preferences, user: actor })
+  })
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -114,6 +122,16 @@ describe("updateUserPreferences", () => {
 
     const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
     expect(options.method).toBe("PATCH")
+  })
+  it("attaches the actual workspace only as an encoded admission scope", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+    const preferences = { preferredModels: { mainModel: "manual-model" } }
+    await updateUserPreferences(preferences, "app_space/user?private")
+    const [url, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(url("member")).toBe(
+      "/api/v2/users/member?kgId=app_space%2Fuser%3Fprivate"
+    )
+    expect(options.body).toEqual(preferences)
   })
 
   it("sends theme preference in body", async () => {
@@ -265,4 +283,30 @@ describe("updateUserPreferences", () => {
       })
     ).toEqual({ timezone: "America/Los_Angeles" })
   })
+})
+
+describe("brand-kit appearance round trip", () => {
+  for (const palette of [
+    "carbon",
+    "parchment",
+    "signal",
+    "vermilion",
+    "tide",
+  ]) {
+    for (const mode of ["light", "dark"]) {
+      const theme = `${palette}-${mode}`
+      it(`keeps ${theme} through both write and user response schemas`, () => {
+        const update = UserPreferencesUpdateSchema.parse({
+          appearance: { theme },
+        })
+        expect(update.appearance?.theme).toBe(theme)
+        const response = makeUserResponse()
+        const user = UserSchema.parse({
+          ...response,
+          preferences: { ...response.preferences, appearance: { theme } },
+        })
+        expect(user.preferences.appearance?.theme).toBe(theme)
+      })
+    }
+  }
 })

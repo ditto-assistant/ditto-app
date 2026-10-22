@@ -1,35 +1,106 @@
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 
-/** A single agent's persisted composer draft. */
+/**
+ * One composer's persisted draft.
+ *
+ * `metadata` and `updatedAt` are written by the v5 endpoint and were
+ * previously dropped on the floor here. They are load-bearing now:
+ * `updatedAt` is how a late GET is compared against the local mirror
+ * (see `resolveDraftHydration`), and `metadata` carries the reply context and
+ * attachment references that make a restored draft usable rather than just
+ * textual. Both stay tolerant — an older backend omits them.
+ */
+const DraftMetadataSchema = z.object({
+  attachments: z
+    .array(
+      z.object({
+        name: z.string(),
+        size: z.number().optional().default(0),
+        type: z.string().optional().default(""),
+      })
+    )
+    .optional(),
+  replyTo: z
+    .object({
+      messageId: z.string(),
+      preview: z.string().optional().default(""),
+      author: z.string().optional(),
+    })
+    .optional(),
+  editingMessageId: z.string().optional(),
+  mentions: z
+    .array(z.object({ userId: z.string(), label: z.string() }))
+    .optional(),
+  /**
+   * Which composer the text was written for, on a surface that has more
+   * than one. A connected-chat conversation has a PLATFORM composer (this
+   * goes to Telegram) and a private "ask Ditto" composer (nobody else ever
+   * sees it), and the choice is otherwise in-memory only. Restoring the
+   * text without it could put a private question about a chat into the box
+   * that posts to that chat — so the mode is part of the draft.
+   */
+  composerMode: z.enum(["thread", "ditto"]).optional(),
+})
+
 export const AgentDraftSchema = z.object({
   agentID: z.string().optional().default("main"),
   kgID: z.string().optional().default(""),
   prompt: z.string(),
+  metadata: DraftMetadataSchema.nullish()
+    .transform((value) => value ?? undefined)
+    .optional(),
+  updatedAt: z
+    .string()
+    .nullish()
+    .transform((value) => {
+      if (!value) return 0
+      const parsed = Date.parse(value)
+      return Number.isFinite(parsed) ? parsed : 0
+    }),
 })
 export type AgentDraft = z.infer<typeof AgentDraftSchema>
+export type AgentDraftMetadata = z.infer<typeof DraftMetadataSchema>
 
 /**
  * Draft storage is per-agent, keyed by the active thread/agent id ("main" for
  * the default thread). These hit the agent-scoped endpoints
- * (GET/PATCH/DELETE /api/v5/agents/{id}/draft) so each agent keeps its own
- * in-progress composer text; the GET side is fetched by usePromptStorage via
+ * (GET/PATCH/DELETE /api/v5/agents/{id}/draft) so each composer keeps its own
+ * in-progress text; the GET side is fetched by `useComposerDraft` via
  * useDittoQuery.
+ *
+ * `kgID === null` OMITS the `kg` query parameter entirely, which is not the
+ * same as passing "". An explicit `kg` must match the thread's own persisted
+ * workspace or the server answers 409; omitting it lets the server derive the
+ * workspace from the thread itself. Connected-chat sessions live under their
+ * connection's graph rather than whatever graph the app has active, so they
+ * must omit it.
  */
-export const agentDraftPath = (agentID: string, kgID: string) =>
-  `/api/v5/agents/${encodeURIComponent(agentID)}/draft?kg=${encodeURIComponent(kgID)}`
+export const agentDraftPath = (agentID: string, kgID: string | null) =>
+  kgID === null
+    ? `/api/v5/agents/${encodeURIComponent(agentID)}/draft`
+    : `/api/v5/agents/${encodeURIComponent(agentID)}/draft?kg=${encodeURIComponent(kgID)}`
 
-/** Persist an agent's draft (PATCH). */
-export function saveAgentDraft(agentID: string, kgID: string, prompt: string) {
-  return fetchDittoAPI(agentDraftPath(agentID, kgID), z.void(), {
+/** Persist a composer's draft (PATCH). */
+export function saveAgentDraft(
+  agentID: string,
+  kgID: string | null,
+  prompt: string,
+  metadata?: AgentDraftMetadata
+) {
+  return fetchDittoAPI(agentDraftPath(agentID, kgID), AgentDraftSchema, {
     method: "PATCH",
-    body: { prompt },
+    body: metadata ? { prompt, metadata } : { prompt },
+    // The unload flush issues this while the document is going away; without
+    // keepalive the browser cancels it and the server copy stays stale.
+    keepalive: true,
   })
 }
 
-/** Clear an agent's draft (DELETE) — used when the composer is emptied/sent. */
-export function deleteAgentDraft(agentID: string, kgID: string) {
+/** Clear a composer's draft (DELETE) — used when the composer is emptied/sent. */
+export function deleteAgentDraft(agentID: string, kgID: string | null) {
   return fetchDittoAPI(agentDraftPath(agentID, kgID), z.void(), {
     method: "DELETE",
+    keepalive: true,
   })
 }

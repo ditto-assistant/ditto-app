@@ -1,4 +1,4 @@
-import type { LucideIcon } from "lucide-solid"
+import type { DittoAppIcon } from "@/components/v2/V2AppIcons"
 import {
   ArrowDown,
   ArrowUp,
@@ -17,7 +17,7 @@ import {
   Search,
   Sparkles,
   Target,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import {
   Component,
   createMemo,
@@ -351,7 +351,7 @@ function MatchedSnippet(props: { snippet: string }) {
 
 /** Colored reason pill explaining why a memory was recalled */
 function ReasonTag(props: {
-  icon: LucideIcon
+  icon: DittoAppIcon
   label: string
   color: string
   bgColor: string
@@ -371,11 +371,16 @@ function ReasonTag(props: {
 function memoryReasonTags(
   node: MemoryNodeData,
   retrieval: RetrievalInfo | undefined
-): Array<{ icon: LucideIcon; label: string; color: string; bgColor: string }> {
+): Array<{
+  icon: DittoAppIcon
+  label: string
+  color: string
+  bgColor: string
+}> {
   if (!retrieval?.variant || retrieval.variant !== "v2") return []
 
   const tags: Array<{
-    icon: LucideIcon
+    icon: DittoAppIcon
     label: string
     color: string
     bgColor: string
@@ -516,7 +521,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
               <button
                 onClick={() => props.onViewMemory(props.pairID)}
                 disabled={isNodeLoading()}
-                class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 w-full text-left min-w-0"
+                class="text-sm text-blue-600 dark:text-blue-400 underline hover:decoration-2 flex items-center gap-1 disabled:opacity-50 w-full text-left min-w-0"
                 aria-label={t(msg("View memory details"))}
               >
                 <Eye size={14} class="shrink-0" />
@@ -678,7 +683,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
   )
 }
 
-const intentMeta: Record<string, { label: string; icon: LucideIcon }> = {
+const intentMeta: Record<string, { label: string; icon: DittoAppIcon }> = {
   semantic: { label: msg("By meaning"), icon: Sparkles },
   topic_match: { label: msg("By topic"), icon: Target },
   temporal: { label: msg("By recency"), icon: Clock },

@@ -1,0 +1,286 @@
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
+
+const mocks = vi.hoisted(() => ({
+  updateThread: vi.fn(async () => {}),
+  setActiveThreadId: vi.fn(),
+  activeThreadId: () => "thread-1",
+  setEditingSession: vi.fn(),
+  openNewThreadModal: vi.fn(),
+  synthesize: vi.fn(),
+  openWorkflowTarget: vi.fn(),
+  toastLoading: vi.fn(() => "drafting"),
+  toastDismiss: vi.fn(),
+}))
+
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId: mocks.activeThreadId,
+    setActiveThreadId: mocks.setActiveThreadId,
+    updateThread: mocks.updateThread,
+    setEditingSession: mocks.setEditingSession,
+  }),
+}))
+// Rename hands the session to NewThreadModal through the modal registry.
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { newThread: "newThread" },
+  useModal: () => ({ createOpenHandler: () => mocks.openNewThreadModal }),
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+    loading: mocks.toastLoading,
+    dismiss: mocks.toastDismiss,
+  },
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "menu-user" }) }),
+}))
+vi.mock("@/api/recipes", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/recipes")>()),
+  synthesizeRecipeFromThread: mocks.synthesize,
+}))
+vi.mock("@/components/workflows/workflowNavigation", () => ({
+  openWorkflowTarget: mocks.openWorkflowTarget,
+}))
+
+import V2ThreadRowMenu from "./V2ThreadRowMenu"
+
+const session = {
+  id: "thread-1",
+  type: "chat" as const,
+  title: "Quarterly plan",
+  status: "active",
+  pinned: true,
+  createdAt: "",
+  updatedAt: "",
+}
+
+beforeEach(() => setTestFlags(WORKFLOW_FLAGS_ON))
+afterEach(() => vi.clearAllMocks())
+
+describe("V2ThreadRowMenu", () => {
+  // Kobalte menus open on pointerdown, not click.
+  const openMenu = async () => {
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: /^Chat actions for / }),
+      {
+        button: 0,
+        pointerType: "mouse",
+      }
+    )
+    return screen.findByRole("menuitem", { name: "Archive" })
+  }
+
+  // Retiring the legacy shell (#2178) deleted TopBar and MenuPanelContent and
+  // left ThreadSidebarContent unrendered, which quietly took rename and pin
+  // with it: `updateThread(..., { title })` lost every caller, and nothing
+  // could set `pinned` even though the sidebar still sorts by it. This menu is
+  // now the only per-chat menu in the app, so assert the actions exist here.
+  it("offers rename and pin alongside archive", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    await openMenu()
+
+    expect(screen.getByRole("menuitem", { name: "Rename" })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: "Unpin" })).toBeInTheDocument()
+  })
+
+  it("hands the session to the editor when renaming", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+
+    expect(mocks.setEditingSession).toHaveBeenCalledWith(session)
+    expect(mocks.openNewThreadModal).toHaveBeenCalled()
+  })
+
+  it("toggles pinning against the session's current state", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }))
+
+    expect(mocks.updateThread).toHaveBeenCalledWith("thread-1", {
+      pinned: false,
+    })
+  })
+
+  // Any chat can become a workflow: the whole chat is drafted (tools or not,
+  // imported or not) and the review editor opens on it, unsaved.
+  it("makes a workflow from the whole chat and opens the review editor", async () => {
+    let finish!: (value: unknown) => void
+    mocks.synthesize.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    const imported = {
+      ...session,
+      id: "imported-1",
+      title: "August investor update draft",
+      metadata: { source: "import:chatgpt:conversation" },
+    }
+    render(() => <V2ThreadRowMenu session={imported} />)
+    await openMenu()
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Make a workflow from this chat" })
+    )
+
+    expect(mocks.synthesize.mock.calls[0].slice(0, 2)).toEqual([
+      "menu-user",
+      { sessionId: "imported-1", wholeChat: true, entry: "chat_menu" },
+    ])
+    // Drafting takes a while; once it does, say so until it is done, with a
+    // way out on the status itself.
+    await waitFor(
+      () =>
+        expect(mocks.toastLoading).toHaveBeenCalledWith(
+          "Drafting a workflow from this chat…",
+          expect.objectContaining({
+            cancel: expect.objectContaining({ label: "Cancel" }),
+          })
+        ),
+      { timeout: 2000 }
+    )
+    finish({
+      ok: {
+        name: "Monthly investor update",
+        description: "",
+        steps: [
+          {
+            name: "Draft the update",
+            key: "draft",
+            kind: "agentic",
+            goal: "Write it",
+            script: "",
+            outputKey: "draft",
+            control: null,
+            allowedTools: [],
+            autoApproveTools: [],
+            onError: "stop",
+            condition: null,
+          },
+        ],
+        edges: [],
+        inputSchema: [],
+        issues: [],
+        model: "",
+        attempts: 1,
+        ok: true,
+        source: { sessionId: "imported-1", pairIds: ["p1", "p2"] },
+        toolsNotInTrace: [],
+        suggestedSchedule: undefined,
+      },
+    })
+    await waitFor(() => expect(mocks.openWorkflowTarget).toHaveBeenCalled())
+    const target = mocks.openWorkflowTarget.mock.calls[0][0]
+    expect(target.draft.draft.name).toBe("Monthly investor update")
+    expect(target.draft.source).toEqual({
+      sessionId: "imported-1",
+      pairIds: ["p1", "p2"],
+    })
+    expect(target.draft.origin).toEqual({ entry: "chat_menu" })
+    expect(mocks.toastDismiss).toHaveBeenCalledWith("drafting")
+  })
+
+  it("stops drafting from the status's Cancel, and opens nothing", async () => {
+    let finish!: (value: unknown) => void
+    mocks.synthesize.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    render(() => <V2ThreadRowMenu session={session} />)
+    await openMenu()
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Make a workflow from this chat" })
+    )
+    await waitFor(() => expect(mocks.toastLoading).toHaveBeenCalled(), {
+      timeout: 2000,
+    })
+    const [, options] = mocks.toastLoading.mock.calls[0] as unknown as [
+      string,
+      { cancel: { onClick: () => void } },
+    ]
+    options.cancel.onClick()
+    await waitFor(() =>
+      expect(mocks.toastDismiss).toHaveBeenCalledWith("drafting")
+    )
+    expect(mocks.synthesize.mock.calls[0][2].aborted).toBe(true)
+    finish({ err: new Error("aborted") })
+    await Promise.resolve()
+    expect(mocks.openWorkflowTarget).not.toHaveBeenCalled()
+  })
+
+  it("has no Make a workflow item with workflow_from_chat off", async () => {
+    setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_from_chat: false })
+    render(() => <V2ThreadRowMenu session={session} />)
+    await openMenu()
+    expect(
+      screen.queryByRole("menuitem", { name: "Make a workflow from this chat" })
+    ).toBeNull()
+    // The rest of the menu is as it was.
+    expect(screen.getByRole("menuitem", { name: "Rename" })).toBeInTheDocument()
+  })
+
+  it("offers Pin for a chat that is not pinned", async () => {
+    render(() => <V2ThreadRowMenu session={{ ...session, pinned: false }} />)
+    await openMenu()
+
+    expect(screen.getByRole("menuitem", { name: "Pin" })).toBeInTheDocument()
+  })
+
+  // Archiving removes a chat from the sidebar and the trigger sits under the
+  // pointer while scrolling, so it must not fire straight from the menu.
+  it("does not archive until the dialog is confirmed", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    fireEvent.click(await openMenu())
+
+    await screen.findByText("Archive this chat?")
+    expect(mocks.updateThread).not.toHaveBeenCalled()
+  })
+
+  it("names the chat it is about to archive", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    fireEvent.click(await openMenu())
+
+    expect(await screen.findByText(/Quarterly plan/)).toBeInTheDocument()
+  })
+
+  it("archives and clears pinning once confirmed", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    fireEvent.click(await openMenu())
+    await screen.findByText("Archive this chat?")
+
+    const buttons = screen.getAllByRole("button", { name: "Archive" })
+    fireEvent.click(buttons[buttons.length - 1])
+
+    await waitFor(() =>
+      expect(mocks.updateThread).toHaveBeenCalledWith("thread-1", {
+        status: "archived",
+        pinned: false,
+      })
+    )
+    // Staying on an archived chat would strand the user on a conversation
+    // that is no longer in the list.
+    expect(mocks.setActiveThreadId).toHaveBeenCalledWith(null)
+  })
+
+  it("cancels without touching the thread", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    fireEvent.click(await openMenu())
+    await screen.findByText("Archive this chat?")
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+
+    await waitFor(() =>
+      expect(screen.queryByText("Archive this chat?")).toBeNull()
+    )
+    expect(mocks.updateThread).not.toHaveBeenCalled()
+  })
+})

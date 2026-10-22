@@ -2,18 +2,13 @@ import {
   type BillingStoreEnvironment,
   isTestBillingEnvironment,
 } from "@/lib/billingEnvironment"
+import { planTierDisplayName } from "@/lib/planTierNames"
 
 type TestFlightBillingAccount = {
   email?: string
   testBalance?: number
   testPlanTier?: number
   testSubscriptionStatus?: string
-}
-
-const DITTO_TIER_NAMES_BY_PLAN_TIER: Record<number, string> = {
-  1: "Spark Ditto",
-  2: "Strong Ditto",
-  3: "Hero Ditto",
 }
 
 function hasVisibleTestFlightSubscriptionState(
@@ -75,11 +70,10 @@ export function formatTestFlightSubscriptionStatus(
   tierName: string | null | undefined,
   tierNumber: number | null | undefined
 ) {
-  const dittoTierName = DITTO_TIER_NAMES_BY_PLAN_TIER[tierNumber ?? 0]
-  if (dittoTierName) return `${dittoTierName} - TestFlight`
-
   const normalizedTierName = tierName?.trim()
+  if ((tierNumber ?? 0) > 0) {
+    return `${planTierDisplayName(tierNumber ?? 0, normalizedTierName)} - TestFlight`
+  }
   if (normalizedTierName) return `${normalizedTierName} - TestFlight`
-  if ((tierNumber ?? 0) > 0) return `Tier ${tierNumber} - TestFlight`
   return "TestFlight"
 }

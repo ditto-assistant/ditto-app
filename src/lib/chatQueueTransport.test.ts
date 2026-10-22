@@ -9,6 +9,7 @@ import {
   reorderChatQueueMessage,
   retryChatQueueMessage,
   steerChatQueueMessage,
+  steerInlineChatQueueMessage,
 } from "./chatQueueTransport"
 import {
   cancelChatMessageREST,
@@ -34,6 +35,7 @@ vi.mock("@/api/chatSocket", () => {
     CHAT_COMMAND_CAPABILITY: "chat_commands_v2",
     CHAT_FAILED_TURN_RETRY_CAPABILITY: "failed_turn_retry_v1",
     CHAT_QUEUE_REORDER_CAPABILITY: "queue_reorder_v1",
+    CHAT_QUEUE_STEER_CAPABILITY: "queue_steer_inline_v1",
     chatCommandResult: (event: { data?: unknown }) => event.data ?? null,
     enqueueChatMessageREST: vi.fn(async () => restEvent()),
     editQueuedChatMessageREST: vi.fn(async () => restEvent()),
@@ -314,6 +316,69 @@ describe("chatQueueTransport", () => {
         payload: { turnID: "row-1", queuePosition: 2 },
       })
     )
+  })
+
+  it("steers a queued row inline through the turn.steer command", async () => {
+    const client = makeClient("open")
+    client.supports.mockReturnValue(true)
+    client.executeCommand.mockResolvedValue({
+      type: "command.ack",
+      data: {
+        turnID: "row-1",
+        messageID: "row-1",
+        message: {
+          type: "message",
+          id: "row-1",
+          messageID: "row-1",
+          status: "queued",
+          agentID: "main",
+          role: "user",
+          content: "use Rust instead",
+          metadata: { steer: true },
+        },
+      },
+    })
+
+    const result = await steerInlineChatQueueMessage({
+      client,
+      topic: "thread:u1\u0000main",
+      agentID: "main",
+      graphID: "graph-1",
+      messageID: "row-1",
+      allowRestFallback: true,
+    })
+
+    expect(client.executeCommand).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "turn.steer",
+        target: { graphID: "graph-1", threadID: "main" },
+        payload: { turnID: "row-1" },
+      })
+    )
+    expect(client.steer).not.toHaveBeenCalled()
+    expect(result.event).toEqual(
+      expect.objectContaining({ id: "row-1", status: "queued" })
+    )
+  })
+
+  it("rejects inline steer when the server lacks the capability", async () => {
+    const client = makeClient("open")
+    client.supports.mockImplementation(
+      (capability) => capability === "chat_commands_v2"
+    )
+
+    await expect(
+      steerInlineChatQueueMessage({
+        client,
+        topic: "thread:u1\u0000main",
+        agentID: "main",
+        graphID: "",
+        messageID: "row-1",
+        allowRestFallback: true,
+      })
+    ).rejects.toThrow("Steering is unavailable")
+    expect(client.executeCommand).not.toHaveBeenCalled()
+    expect(client.steer).not.toHaveBeenCalled()
   })
 
   it("retries the original saved turn through the command protocol", async () => {

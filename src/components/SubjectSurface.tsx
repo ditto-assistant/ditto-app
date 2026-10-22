@@ -3,6 +3,7 @@ import {
   createMemo,
   createSignal,
   For,
+  type JSX,
   Match,
   Show,
   Switch,
@@ -19,10 +20,11 @@ import {
   Search,
   X,
 } from "lucide-solid"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { V2Icon } from "@/components/v2/V2Brand"
 import { patchSubject } from "@/api/kg"
 import {
   fetchSubjectWithMemories,
@@ -34,10 +36,12 @@ import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { useAuth } from "@/hooks/useAuth"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import {
   type ActiveSubjectData,
   activeSubjectData,
+  requestSubjectView,
   setActiveSubject,
   setSubjectsFilter,
   subjectsFilter,
@@ -45,6 +49,7 @@ import {
 import { Subject } from "@/types/common"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
 const MEMORY_LIMIT = 25
@@ -170,54 +175,132 @@ function getMemoryHeadline(detail: {
 /**
  * Subject browser body: sidebar list + detail viewer on desktop, single panel
  * on mobile. Rendered inside the Memories surface's "Subjects" subtab. Pass
- * `onBack` to show a back-to-list control on mobile when a subject is selected
- * (the embedded subtab has no full-page header).
+ * `onBack` to show a back-to-list control when a subject is selected on either
+ * V2 layout (the embedded subtab has no full-page header).
  */
-export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
+export const SubjectBrowser: Component<{
+  desktopFallback?: () => JSX.Element
+  directoryOutsideDesktop?: boolean
+  listChrome?: JSX.Element
+  onBack?: () => void
+  v2?: boolean
+}> = (props) => {
   const subject = activeSubjectData
+  const isV2Desktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const hasSelectedSubject = createMemo(() => {
     const s = subject()
     return s != null && s.id !== ""
   })
 
   return (
-    <div class="h-full min-h-0">
-      {/* Desktop: sidebar + viewer */}
-      <div class="hidden h-full md:flex">
-        <div class="w-72 shrink-0 border-r border-border overflow-y-auto">
-          <SubjectList />
-        </div>
-        <div class="native-bottom-reachability-scroll flex-1 min-w-0 overflow-y-auto">
-          <Show
-            when={hasSelectedSubject()}
-            fallback={
-              <div class="flex h-full items-center justify-center text-sm text-muted-foreground">
-                <T>Select a subject to view its memories</T>
-              </div>
-            }
-          >
-            <SubjectDetail subject={subject()!} />
-          </Show>
-        </div>
-      </div>
+    <Show
+      when={props.v2}
+      fallback={
+        <div class="h-full min-h-0">
+          {/* Desktop: sidebar + viewer */}
+          <div class="hidden h-full md:flex">
+            <div class="w-72 shrink-0 border-r border-border overflow-y-auto">
+              <SubjectList />
+            </div>
+            <div class="native-bottom-reachability-scroll flex-1 min-w-0 overflow-y-auto">
+              <Show
+                when={hasSelectedSubject()}
+                fallback={
+                  <div class="flex h-full items-center justify-center text-sm text-muted-foreground">
+                    <T>Select a subject to view its memories</T>
+                  </div>
+                }
+              >
+                <SubjectDetail subject={subject()!} />
+              </Show>
+            </div>
+          </div>
 
-      {/* Mobile: single panel */}
-      <div class="native-bottom-reachability-scroll h-full overflow-y-auto md:hidden">
-        <Show when={hasSelectedSubject()} fallback={<SubjectList />}>
-          <Show when={props.onBack}>
-            <button
-              type="button"
-              onClick={props.onBack}
-              class="flex items-center gap-1 px-4 pt-3 text-sm text-muted-foreground hover:text-foreground"
+          {/* Mobile: single panel */}
+          <div class="native-bottom-reachability-scroll h-full overflow-y-auto md:hidden">
+            <Show when={hasSelectedSubject()} fallback={<SubjectList />}>
+              <Show when={props.onBack}>
+                <button
+                  type="button"
+                  onClick={props.onBack}
+                  class="flex items-center gap-1 px-4 pt-3 text-sm text-muted-foreground hover:text-foreground"
+                >
+                  <ArrowLeft class="h-4 w-4" />
+                  All subjects
+                </button>
+              </Show>
+              <SubjectDetail subject={subject()!} />
+            </Show>
+          </div>
+        </div>
+      }
+    >
+      <Show
+        when={isV2Desktop()}
+        fallback={
+          <div class="v2-subject-browser is-mobile">
+            <Show
+              when={hasSelectedSubject()}
+              fallback={<SubjectList chrome={props.listChrome} v2 />}
             >
-              <ArrowLeft class="h-4 w-4" />
-              <T>All subjects</T>
-            </button>
+              <Show when={props.onBack}>
+                <button
+                  type="button"
+                  onClick={props.onBack}
+                  class="v2-memory-detail-back"
+                >
+                  <V2Icon name="back" />
+                  <T>All memories</T>
+                </button>
+              </Show>
+              <SubjectDetail subject={subject()!} v2 />
+            </Show>
+          </div>
+        }
+      >
+        <div class="v2-subject-browser is-desktop">
+          <Show when={!props.directoryOutsideDesktop}>
+            <aside class="v2-subject-inline-directory">
+              <SubjectList sidebar v2 />
+            </aside>
           </Show>
-          <SubjectDetail subject={subject()!} />
-        </Show>
-      </div>
-    </div>
+          <div class="v2-subject-detail-pane">
+            <Show when={hasSelectedSubject() && props.onBack}>
+              <button
+                type="button"
+                onClick={props.onBack}
+                class="v2-memory-detail-back"
+              >
+                <V2Icon name="back" />
+                <T>All memories</T>
+              </button>
+            </Show>
+            <Show
+              when={hasSelectedSubject()}
+              fallback={
+                props.desktopFallback?.() ?? (
+                  <section
+                    class="v2-desktop-owner-empty"
+                    aria-label="Memories workspace"
+                  >
+                    <span aria-hidden="true">
+                      <V2Icon name="graph" />
+                    </span>
+                    <h2>Select a memory</h2>
+                    <p>
+                      Your subjects stay in the sidebar. Their memories open
+                      here for focused review.
+                    </p>
+                  </section>
+                )
+              }
+            >
+              <SubjectDetail subject={subject()!} v2 />
+            </Show>
+          </div>
+        </div>
+      </Show>
+    </Show>
   )
 }
 
@@ -225,7 +308,16 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
 // Subject List — shared between desktop sidebar and mobile view
 // ---------------------------------------------------------------------------
 
-const SubjectList: Component = () => {
+export const V2SubjectDirectory: Component<{ fileTray?: boolean }> = (
+  props
+) => <SubjectList fileTray={props.fileTray} sidebar={!props.fileTray} v2 />
+
+const SubjectList: Component<{
+  chrome?: JSX.Element
+  fileTray?: boolean
+  sidebar?: boolean
+  v2?: boolean
+}> = (props) => {
   const t = useT()
   const topSubjects = useTopSubjects()
   const atlas = useAtlasStatus()
@@ -241,12 +333,10 @@ const SubjectList: Component = () => {
     const pending = atlas.status()?.pendingSubjects ?? []
     const loadedById = new Map(topSubjects.subjects().map((s) => [s.id, s]))
     return pending.map(
-      (p): Subject =>
-        loadedById.get(p.id) ?? {
-          id: p.id,
-          subjectText: p.title,
-          pending: true,
-        }
+      (p): Subject => ({
+        ...(loadedById.get(p.id) ?? { id: p.id, subjectText: p.title }),
+        pending: true,
+      })
     )
   })
 
@@ -262,6 +352,13 @@ const SubjectList: Component = () => {
     if (!term) return base
     return base.filter((s) => s.subjectText.toLowerCase().includes(term))
   })
+  // Same durable-id keying SubjectRows uses, for the V2 list below.
+  const v2SubjectKeys = createMemo(() =>
+    filteredSubjects().map((subject) => subject.id)
+  )
+  const v2SubjectsByKey = createMemo(
+    () => new Map(filteredSubjects().map((subject) => [subject.id, subject]))
+  )
 
   // In "all" mode the initial top-subjects fetch gates the loader; in
   // "ingesting" mode the (fast) status poll does. Use isPending (not
@@ -280,67 +377,88 @@ const SubjectList: Component = () => {
       : null
 
   return (
-    <div class="flex h-full flex-col">
+    <div
+      class={cn(
+        "flex h-full flex-col",
+        props.v2 && "v2-memory-directory",
+        props.fileTray && "is-file-tray",
+        props.sidebar && "is-sidebar"
+      )}
+    >
       {/* Search filter + view toggle */}
-      <div class="shrink-0 space-y-2 p-3">
-        <div class="relative">
-          <Search class="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder={t(msg("Filter subjects..."))}
-            value={filterText()}
-            onInput={(e) => setFilterText(e.currentTarget.value)}
-            class={cn(
-              "w-full rounded-lg border border-border bg-background py-1.5 pl-8 pr-3 text-sm",
-              "placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
-            )}
-            aria-label={t(msg("Filter subjects"))}
-          />
-        </div>
-        <div
-          role="group"
-          aria-label={t(msg("Filter subjects by ingestion state"))}
-          class="flex items-center gap-1 rounded-lg bg-muted/60 p-1 text-xs"
-        >
-          <button
-            type="button"
-            aria-pressed={!isIngesting()}
-            onClick={() => setSubjectsFilter("all")}
-            class={cn(
-              "flex-1 rounded-md px-2 py-1 font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
-              !isIngesting()
-                ? "bg-background text-foreground shadow-sm ring-1 ring-border/70"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <T>All</T>
-          </button>
-          <button
-            type="button"
-            aria-pressed={isIngesting()}
-            onClick={() => setSubjectsFilter("ingesting")}
-            class={cn(
-              "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
-              isIngesting()
-                ? "bg-background text-amber-600 shadow-sm ring-1 ring-border/70 dark:text-amber-400"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            <Show when={atlas.pendingCount() > 0}>
-              <span
-                class="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500"
-                aria-hidden="true"
+      <Show
+        when={props.v2}
+        fallback={
+          <div class="shrink-0 space-y-2 p-3">
+            <div class="relative">
+              <Search class="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="text"
+                placeholder={t(msg("Filter subjects..."))}
+                value={filterText()}
+                onInput={(e) => setFilterText(e.currentTarget.value)}
+                class={cn(
+                  "w-full rounded-lg border border-border bg-background py-1.5 pl-8 pr-3 text-sm",
+                  "placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
+                )}
+                aria-label={t(msg("Filter subjects"))}
               />
-            </Show>
-            <T>Ingesting</T>
-            <Show when={atlas.pendingCount() > 0}>
-              <span class="tabular-nums">({atlas.pendingCount()})</span>
-            </Show>
-          </button>
-        </div>
-      </div>
+            </div>
+            <div
+              role="group"
+              aria-label={t(msg("Filter subjects by ingestion state"))}
+              class="flex items-center gap-1 rounded-lg bg-muted/60 p-1 text-xs"
+            >
+              <button
+                type="button"
+                aria-pressed={!isIngesting()}
+                onClick={() => setSubjectsFilter("all")}
+                class={cn(
+                  "flex-1 rounded-md px-2 py-1 font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+                  !isIngesting()
+                    ? "bg-background text-foreground shadow-sm ring-1 ring-border/70"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <T>All</T>
+              </button>
+              <button
+                type="button"
+                aria-pressed={isIngesting()}
+                onClick={() => setSubjectsFilter("ingesting")}
+                class={cn(
+                  "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+                  isIngesting()
+                    ? "bg-background text-amber-600 shadow-sm ring-1 ring-border/70 dark:text-amber-400"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <Show when={atlas.pendingCount() > 0}>
+                  <span
+                    class="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500"
+                    aria-hidden="true"
+                  />
+                </Show>
+                <T>Ingesting</T>
+                <Show when={atlas.pendingCount() > 0}>
+                  <span class="tabular-nums">({atlas.pendingCount()})</span>
+                </Show>
+              </button>
+            </div>
+          </div>
+        }
+      >
+        <Show when={props.chrome}>
+          <div class="v2-memory-directory-controls">{props.chrome}</div>
+        </Show>
+      </Show>
 
-      <div class="native-bottom-reachability-scroll flex-1 min-h-0 overflow-y-auto px-3 pb-3">
+      <div
+        class={cn(
+          "native-bottom-reachability-scroll flex-1 min-h-0 overflow-y-auto px-3 pb-3",
+          props.v2 && "v2-memory-directory-scroll"
+        )}
+      >
         <Switch>
           <Match when={listError()}>
             {(errMsg) => (
@@ -353,56 +471,166 @@ const SubjectList: Component = () => {
             )}
           </Match>
           <Match when={isListLoading()}>
-            <div class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-              <Loader2 class="h-4 w-4 animate-spin" />
-              <T>Loading…</T>
-            </div>
+            <Show
+              when={props.v2}
+              fallback={
+                <div class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                  <T>Loading…</T>
+                </div>
+              }
+            >
+              <div class="v2-directory-state" role="status">
+                <T>Loading memories…</T>
+              </div>
+            </Show>
           </Match>
           <Match when={filteredSubjects().length === 0}>
-            <div class="py-12 text-center text-sm text-muted-foreground">
-              {filterText().trim() ? (
-                <T>No subjects match your filter</T>
-              ) : isIngesting() ? (
-                <T>
-                  Nothing is ingesting right now — new subjects connect into
-                  your atlas after your next message.
-                </T>
-              ) : (
-                <T>
-                  No subjects yet. Start chatting to build your knowledge graph.
-                </T>
+            <div
+              class={cn(
+                "py-12 text-center text-sm text-muted-foreground",
+                props.v2 && "v2-directory-state"
               )}
+            >
+              {filterText().trim()
+                ? t(msg("No subjects match your filter"))
+                : isIngesting()
+                  ? props.v2
+                    ? t(
+                        msg(
+                          "Nothing is ingesting. New subjects connect after your next message."
+                        )
+                      )
+                    : t(
+                        msg(
+                          "Nothing is ingesting right now — new subjects connect into your atlas after your next message."
+                        )
+                      )
+                  : t(
+                      msg(
+                        "No subjects yet. Start chatting to build your knowledge graph."
+                      )
+                    )}
             </div>
           </Match>
           <Match when={true}>
-            <SubjectRows
-              subjects={filteredSubjects()}
-              selectedId={selected()?.id}
-              onSelect={setActiveSubject}
-            />
+            <Show
+              when={props.v2}
+              fallback={
+                <>
+                  <SubjectRows
+                    subjects={filteredSubjects()}
+                    selectedId={selected()?.id}
+                    onSelect={setActiveSubject}
+                  />
 
-            <Show when={!isIngesting() && topSubjects.hasNextPage()}>
-              <div class="flex justify-center pt-3">
-                <Button
-                  variant="ghost"
-                  size="sm"
+                  <Show when={!isIngesting() && topSubjects.hasNextPage()}>
+                    <div class="flex justify-center pt-3">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => topSubjects.fetchNextPage()}
+                        disabled={topSubjects.isFetchingNextPage()}
+                        class="text-xs text-muted-foreground"
+                      >
+                        <Show
+                          when={!topSubjects.isFetchingNextPage()}
+                          fallback={
+                            <>
+                              <Loader2 class="h-3 w-3 animate-spin mr-1.5" />
+                              <T>Loading…</T>
+                            </>
+                          }
+                        >
+                          <T>Load more</T>
+                        </Show>
+                      </Button>
+                    </div>
+                  </Show>
+                </>
+              }
+            >
+              <ul
+                class={cn(
+                  "v2-file-list v2-memory-subject-list",
+                  props.sidebar && "is-sidebar"
+                )}
+                role="list"
+              >
+                {/* Keyed by durable subject id so a refetch reconciles rows in
+                    place instead of remounting them (#2623). */}
+                <For each={v2SubjectKeys()}>
+                  {(subjectId) => {
+                    const subject = () => v2SubjectsByKey().get(subjectId)!
+                    const isSelected = () => selected()?.id === subjectId
+                    const detail = () => {
+                      const count = subject().pairCount
+                      const countLabel =
+                        count == null
+                          ? "Memory subject"
+                          : `${count} ${count === 1 ? "memory" : "memories"}`
+                      if (subject().pending) {
+                        return `Ingesting · ${countLabel}`
+                      }
+                      const description = subject().description?.trim()
+                      return description
+                        ? `${countLabel} · ${description}`
+                        : countLabel
+                    }
+
+                    return (
+                      <li>
+                        <button
+                          type="button"
+                          class={cn(
+                            "v2-file-row v2-memory-subject-row",
+                            props.sidebar && "is-sidebar"
+                          )}
+                          classList={{
+                            "is-selected": isSelected(),
+                            "is-pending": !!subject().pending,
+                          }}
+                          onClick={() => {
+                            const target = {
+                              id: subject().id,
+                              name: subject().subjectText,
+                              description: subject().description,
+                              pairCount: subject().pairCount,
+                            }
+                            if (props.fileTray && !subject().pending)
+                              requestSubjectView(target)
+                            else setActiveSubject(target)
+                          }}
+                          aria-current={isSelected() ? "page" : undefined}
+                          aria-label={`View memory subject: ${subject().subjectText}`}
+                        >
+                          <span class="v2-subject-kind">
+                            <V2Icon name="subject" size={32} />
+                          </span>
+                          <span class="v2-person-copy">
+                            <strong>{subject().subjectText}</strong>
+                            <small>{detail()}</small>
+                          </span>
+                          <V2Icon name="forward" />
+                        </button>
+                      </li>
+                    )
+                  }}
+                </For>
+              </ul>
+
+              <Show when={!isIngesting() && topSubjects.hasNextPage()}>
+                <button
+                  type="button"
+                  class="v2-memory-load-more"
                   onClick={() => topSubjects.fetchNextPage()}
                   disabled={topSubjects.isFetchingNextPage()}
-                  class="text-xs text-muted-foreground"
                 >
-                  <Show
-                    when={!topSubjects.isFetchingNextPage()}
-                    fallback={
-                      <>
-                        <Loader2 class="h-3 w-3 animate-spin mr-1.5" />
-                        <T>Loading…</T>
-                      </>
-                    }
-                  >
-                    <T>Load more</T>
-                  </Show>
-                </Button>
-              </div>
+                  {topSubjects.isFetchingNextPage()
+                    ? t(msg("Loading more…"))
+                    : t(msg("Load more"))}
+                </button>
+              </Show>
             </Show>
           </Match>
         </Switch>
@@ -415,7 +643,10 @@ const SubjectList: Component = () => {
 // Subject Detail — shows all memories for a single subject
 // ---------------------------------------------------------------------------
 
-const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
+const SubjectDetail: Component<{
+  subject: ActiveSubjectData
+  v2?: boolean
+}> = (props) => {
   const t = useT()
   const { user } = useAuth()
   const { viewMemory, isLoading: isMemoryLoading } = useMemoryViewer()
@@ -551,15 +782,25 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
   )
 
   return (
-    <div class="px-6 py-5">
+    <div class={cn("px-6 py-5", props.v2 && "v2-memory-detail")}>
       {/* Editable subject name */}
       <div class="flex items-start gap-2 mb-1 group">
-        <Hash class="mt-0.5 h-4 w-4 shrink-0 text-primary/80" />
+        <Show
+          when={props.v2}
+          fallback={<Hash class="mt-0.5 h-4 w-4 shrink-0 text-primary/80" />}
+        >
+          <V2Icon name="bookmark" />
+        </Show>
         <Show
           when={editingName()}
           fallback={
             <div class="flex items-center gap-2 min-w-0">
-              <h2 class="font-serif text-xl font-semibold leading-tight text-foreground">
+              <h2
+                class={cn(
+                  "text-xl font-semibold leading-tight text-foreground",
+                  !props.v2 && "font-serif"
+                )}
+              >
                 {props.subject.name}
               </h2>
               <Show when={writable()}>
@@ -587,7 +828,8 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
               disabled={isSaving()}
               class={cn(
                 "flex-1 min-w-0 rounded-md border border-border bg-background px-2 py-1",
-                "font-serif text-xl font-semibold text-foreground",
+                "text-xl font-semibold text-foreground",
+                !props.v2 && "font-serif",
                 "focus:outline-none focus:ring-2 focus:ring-primary/35"
               )}
               ref={(el) => requestAnimationFrame(() => el.focus())}
@@ -763,7 +1005,8 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
                       class={cn(
                         "group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-4 py-3",
                         "text-left transition-all hover:border-primary/30 hover:bg-muted",
-                        "disabled:cursor-wait disabled:opacity-60"
+                        "disabled:cursor-wait disabled:opacity-60",
+                        props.v2 && "v2-memory-detail-row"
                       )}
                       aria-label={t(msg("View memory: {{headline}}"), {
                         headline: memory().headline,
@@ -773,7 +1016,14 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
                         <Show
                           when={isMemoryLoading(memory().pairId)}
                           fallback={
-                            <MessageSquare class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70 group-hover:text-primary" />
+                            <Show
+                              when={props.v2}
+                              fallback={
+                                <MessageSquare class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70 group-hover:text-primary" />
+                              }
+                            >
+                              <V2Icon name="chat" />
+                            </Show>
                           }
                         >
                           <Loader2 class="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-primary" />

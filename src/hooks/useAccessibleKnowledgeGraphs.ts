@@ -1,6 +1,6 @@
-import { type Accessor, createMemo } from "solid-js"
+import { type Accessor, createMemo, untrack } from "solid-js"
 import { createMutation, useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   type AccessibleKnowledgeGraph,
   AccessibleKnowledgeGraphSchema,
@@ -98,9 +98,22 @@ export function selectedKgWritable(
 // remains authoritative during a failed background refetch. Match aliases the
 // same way the active-graph resolver does (`minos` == `@minos`) so a public graph
 // deep link cannot briefly mount writable controls.
+//
+// Every chat row's actions call this, and the query refetches on every mount
+// (`refetchOnMount: "always"`), so a row mounted by a send reads `.data` while
+// that fetch is in flight. A tracked read there registers the row with the
+// conversation's Suspense boundary, which then swaps the whole message list for
+// its skeleton when the fetch starts and again when it settles. Track the
+// query's plain store props and read the data untracked (AGENTS.md, Solid
+// Query: a guard does not fix ancestor suspension).
 export function useSelectedKgWritable() {
   const kgQuery = useAccessibleKnowledgeGraphs()
-  return createMemo(() => selectedKgWritable(kgQuery, activeGraphAlias()))
+  return createMemo(() => {
+    const alias = activeGraphAlias()
+    if (kgQuery.isPending) return false
+    void kgQuery.dataUpdatedAt
+    return untrack(() => selectedKgWritable(kgQuery, alias))
+  })
 }
 
 // The kg_id of the currently-selected graph, resolved from the accessible-graph

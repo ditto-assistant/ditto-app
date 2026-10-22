@@ -1,0 +1,1177 @@
+import {
+  AlertTriangle,
+  Coins,
+  ExternalLink,
+  Loader2,
+  MessageSquareDashed,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  type JSX,
+  Match,
+  on,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js"
+import QRCode from "qrcode"
+import type {
+  Challenge,
+  Connection,
+  Connector,
+  ConnectorCredentials,
+} from "@/api/connectors"
+import GroupMeAccountDialog from "@/components/apps/GroupMeAccountDialog"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { isLikelyE164, PhoneInput } from "@/components/ui/phone-input"
+import { Textarea } from "@/components/ui/textarea"
+import { formatTokens } from "@/components/onboarding/onboardingModel"
+import { msg, T, useT } from "@/i18n"
+import { connectorOAuthRedirectUri } from "@/lib/connectorOAuth"
+import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
+import {
+  SettingsAppDialog,
+  SettingsAppSection,
+  SettingsAppStatusPill,
+  type SettingsAppStatus,
+} from "./SettingsAppShell"
+import { formatRelative } from "./passport/formatters"
+
+/** Which chat app hosts a Ditto bot you can talk to from inside it. */
+export type BotKind = "slack" | "discord"
+
+/**
+ * One chat app as this tab presents it: a single card for a service, merging
+ * its two independent halves.
+ *
+ * The backend models them separately (a connector/connection for history sync,
+ * a bot install for /ditto), and the old tab showed them as separate cards, so
+ * Slack could read as connected in one place and not in another. Merging them
+ * into one entry is what lets the list answer "is this app connected?" with one
+ * status, and the dialog explain the two halves under their own headings.
+ */
+export interface ChatApp {
+  id: string
+  name: string
+  logoKey: string
+  description: string
+  /** Catalog entry for history sync. Absent when only the bot exists. */
+  connector?: Connector
+  /** The live sync connection, if the user has set one up. */
+  connection?: Connection
+  /** The bot half, when this app hosts one and its flag is on. */
+  bot: BotKind | null
+  botInstalls: number
+  /** True once either half is live. */
+  connected: boolean
+  /** A live half that needs the user (expired session, sync error). */
+  needsAttention: boolean
+  comingSoon: boolean
+}
+
+export type ConnectStep =
+  | { kind: "challenge"; challenge: Challenge }
+  | { kind: "done" }
+  | { kind: "error"; error?: Error }
+
+/**
+ * One app's settings: history sync on top, the in-app /ditto bot underneath.
+ *
+ * The split is the point. Connecting an app and talking to Ditto inside it are
+ * different jobs with different controls, and flattening them into one card is
+ * what made the old tab unreadable.
+ */
+/** One word for a chat app's combined bot + sync state. */
+export function chatAppStatus(app: ChatApp): SettingsAppStatus {
+  if (app.needsAttention || app.connection?.needsReconnect) return "attention"
+  if (app.connection?.status === "pending") return "pending"
+  if (app.connected) return "connected"
+  if (app.comingSoon) return "coming-soon"
+  return "available"
+}
+
+/**
+ * The chat app bonus offer, shown before the first connection. The catalog
+ * only carries an amount while this account can still earn it: never for a
+ * provider it has connected before (a reconnect earns nothing) or an app it
+ * was already rewarded for.
+ */
+export const ConnectionBonusOffer: Component<{ app: ChatApp }> = (props) => {
+  const t = useT()
+  const amount = () => props.app.connector?.connectionBonus ?? 0
+  return (
+    <Show when={amount() > 0}>
+      <p
+        class="mb-3 flex items-start gap-2 rounded-lg border border-border bg-muted/25 p-3 text-sm"
+        data-testid="chat-app-connection-bonus"
+      >
+        <Coins class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>
+          {t(
+            msg(
+              "Earn {{amount}} free credits when you connect {{name}} for the first time."
+            ),
+            { amount: formatTokens(amount()), name: props.app.name }
+          )}
+        </span>
+      </p>
+    </Show>
+  )
+}
+
+type QRConnector = Pick<Connector, "id" | "name">
+
+export function connectorQRAlt(connector: QRConnector): string {
+  if (connector.id === "whatsapp") return "WhatsApp linked-device QR code"
+  if (connector.id === "googlemessages") {
+    return "Google Messages device-pairing QR code"
+  }
+  return `${connector.name} device-pairing QR code`
+}
+
+export function connectorQRInstructions(connector: QRConnector): string {
+  if (connector.id === "whatsapp") {
+    return "In WhatsApp, open Linked devices, choose Link a device, and scan this code."
+  }
+  if (connector.id === "googlemessages") {
+    return "On your Android phone, open Google Messages, tap your profile picture, choose Device pairing, then QR code scanner and scan this code."
+  }
+  return `Open ${connector.name} on your primary phone and scan this code from its device-pairing screen.`
+}
+
+export function connectorQRIntro(connector: QRConnector): string {
+  if (connector.id === "googlemessages") {
+    return "Ditto will link as a Google Messages web device. Your Android phone must remain online. QR pairing may not be available for every account or region."
+  }
+  return "Ditto will create a linked device. Your primary phone stays in control and must remain active."
+}
+
+export function devicePairingNeedsRestart(error?: Error): boolean {
+  if (!error) return false
+  return /(?:session|qr code) expired|different backend instance/i.test(
+    error.message
+  )
+}
+
+export const ChatAppDialog: Component<{
+  app: ChatApp | null
+  paidPlanRequired?: boolean
+  billingChecking?: boolean
+  billingError?: boolean
+  onRetryBilling?: () => void
+  onRefresh: () => void
+  onOpenChange: (open: boolean) => void
+  onConnect: (
+    provider: string,
+    creds: ConnectorCredentials,
+    signal?: AbortSignal
+  ) => Promise<ConnectStep>
+  onDisconnect: (conn: Connection) => void
+}> = (props) => {
+  const billingAvailable = () =>
+    !props.paidPlanRequired && !props.billingChecking && !props.billingError
+  const openConnectionID = createMemo(() => props.app?.connection?.id ?? null)
+
+  createEffect(
+    on(openConnectionID, (connectionID) => {
+      if (!connectionID) return
+      props.onRefresh()
+      const timer = window.setInterval(
+        props.onRefresh,
+        CONNECTION_DIAGNOSTICS_REFRESH_MS
+      )
+      onCleanup(() => window.clearInterval(timer))
+    })
+  )
+
+  return (
+    <>
+      <Show
+        when={props.app && props.app.id !== "groupme" ? props.app : undefined}
+      >
+        {(app) => (
+          <SettingsAppDialog
+            open={!!props.app}
+            onOpenChange={props.onOpenChange}
+            icon={
+              <ConnectorLogo
+                avatar
+                logoKey={app().logoKey}
+                provider={app().id}
+                size={22}
+              />
+            }
+            name={app().name}
+            description={app().description}
+            status={chatAppStatus(app())}
+            showStatus={app().id !== "groupme"}
+          >
+            <Show when={props.billingChecking}>
+              <p role="status" class="p-3 text-sm">
+                <T>Checking plan access…</T>
+              </p>
+            </Show>
+            <Show when={props.billingError}>
+              <div role="alert" class="p-3 text-sm">
+                <p>
+                  <T>Could not check plan access. Please try again.</T>
+                </p>
+                <Button
+                  variant="outline"
+                  class="mt-2"
+                  onClick={() => props.onRetryBilling?.()}
+                >
+                  <T>Retry plan access</T>
+                </Button>
+              </div>
+            </Show>
+            <Show
+              when={
+                props.paidPlanRequired &&
+                !props.billingChecking &&
+                !props.billingError
+              }
+            >
+              <p role="status" class="p-3 text-sm">
+                <T>
+                  Chat connections require a paid plan. Compare plans in
+                  Settings › Usage to connect this app.
+                </T>
+              </p>
+            </Show>
+            <SettingsAppSection
+              title={
+                <span class="flex items-center gap-2">
+                  <T>Chat history</T>
+                  <Show when={app().id === "groupme"}>
+                    <SettingsAppStatusPill status={chatAppStatus(app())} />
+                  </Show>
+                </span>
+              }
+              description={
+                <T>
+                  Bring this app's history into Ditto's memory. Updates happen
+                  automatically while the connection is active.
+                </T>
+              }
+            >
+              <Show when={billingAvailable() && !app().connection}>
+                <ConnectionBonusOffer app={app()} />
+              </Show>
+              <Show when={billingAvailable() || app().connection}>
+                <ConnectPanel
+                  app={app()}
+                  canReconnect={billingAvailable()}
+                  onCancel={() => props.onOpenChange(false)}
+                  onConnect={props.onConnect}
+                  onDisconnect={props.onDisconnect}
+                />
+              </Show>
+            </SettingsAppSection>
+
+            <Show when={app().id !== "groupme"}>
+              <SettingsAppSection
+                title={<>/ditto in {app().name}</>}
+                description={
+                  <T>
+                    Talk to Ditto from inside the app. It answers from your
+                    memories, and only when you address it.
+                  </T>
+                }
+              >
+                <Show
+                  when={
+                    billingAvailable() ||
+                    app().bot === null ||
+                    app().botInstalls > 0
+                  }
+                  fallback={
+                    <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                      <Show
+                        when={!props.billingChecking && !props.billingError}
+                        fallback={
+                          <Show
+                            when={props.billingError}
+                            fallback={<T>Checking plan access…</T>}
+                          >
+                            <T>
+                              Could not check plan access. Please try again.
+                            </T>
+                          </Show>
+                        }
+                      >
+                        <T>
+                          Using the Ditto bot in this app requires a paid plan.
+                          Compare plans in Settings › Usage.
+                        </T>
+                      </Show>
+                    </p>
+                  }
+                >
+                  <Switch
+                    fallback={
+                      <p class="flex items-start gap-2 rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+                        <MessageSquareDashed
+                          class="mt-0.5 h-3.5 w-3.5 shrink-0"
+                          aria-hidden="true"
+                        />
+                        <T>Ditto doesn't have a bot for this app yet.</T>
+                      </p>
+                    }
+                  >
+                    <Match when={app().bot === "slack"}>
+                      <SlackBotPanel
+                        paidPlanRequired={props.paidPlanRequired}
+                        billingChecking={
+                          props.billingChecking || props.billingError
+                        }
+                      />
+                    </Match>
+                    <Match when={app().bot === "discord"}>
+                      <DiscordBotPanel
+                        paidPlanRequired={props.paidPlanRequired}
+                        billingChecking={
+                          props.billingChecking || props.billingError
+                        }
+                      />
+                    </Match>
+                  </Switch>
+                </Show>
+              </SettingsAppSection>
+            </Show>
+          </SettingsAppDialog>
+        )}
+      </Show>
+      <Show when={props.app?.id === "groupme"}>
+        <GroupMeAccountDialog
+          historyActive={
+            props.app?.connection?.status === "active" &&
+            !props.app.connection.needsReconnect
+          }
+          onClose={() => {
+            props.onRefresh()
+            props.onOpenChange(false)
+          }}
+        />
+      </Show>
+    </>
+  )
+}
+
+/** Refresh the existing history connection through the same OAuth callback. */
+const ReconnectSlack: Component<{
+  onConnect: (
+    provider: string,
+    creds: ConnectorCredentials,
+    signal?: AbortSignal
+  ) => Promise<ConnectStep>
+}> = (props) => {
+  const [pending, setPending] = createSignal(false)
+  const [failed, setFailed] = createSignal(false)
+  let controller: AbortController | undefined
+  onCleanup(() => controller?.abort())
+  const reconnect = async () => {
+    if (pending()) return
+    setPending(true)
+    setFailed(false)
+    controller = new AbortController()
+    try {
+      await props.onConnect(
+        "slack",
+        { redirectUri: connectorOAuthRedirectUri("slack") },
+        controller.signal
+      )
+    } catch {
+      if (!controller.signal.aborted) setFailed(true)
+    } finally {
+      if (!controller.signal.aborted) setPending(false)
+    }
+  }
+  return (
+    <div class="space-y-1">
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={pending()}
+        aria-busy={pending()}
+        onClick={() => void reconnect()}
+      >
+        <RefreshCw
+          class="h-3.5 w-3.5"
+          classList={{ "animate-spin": pending() }}
+          aria-hidden="true"
+        />
+        <T>Reconnect Slack</T>
+      </Button>
+      <Show when={failed()}>
+        <p role="alert" class="text-xs text-destructive">
+          <T>Couldn't reconnect Slack. Try again.</T>
+        </p>
+      </Show>
+    </div>
+  )
+}
+
+/** The history half: connect once, then updates continue automatically. */
+const ConnectPanel: Component<{
+  app: ChatApp
+  canReconnect: boolean
+  onCancel: () => void
+  onConnect: (
+    provider: string,
+    creds: ConnectorCredentials,
+    signal?: AbortSignal
+  ) => Promise<ConnectStep>
+  onDisconnect: (conn: Connection) => void
+}> = (props) => {
+  const [reconnecting, setReconnecting] = createSignal(false)
+  const t = useT()
+  createEffect(() => {
+    if (!props.app.connection?.needsReconnect) setReconnecting(false)
+  })
+  return (
+    <Switch
+      fallback={
+        <p class="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">
+          <T>History sync isn't available for this app yet.</T>
+        </p>
+      }
+    >
+      {/* Reauthorize in place without disconnecting or deleting history. */}
+      <Match when={props.app.connection}>
+        {(conn) => (
+          <div class="space-y-3">
+            <ConnectionDiagnostics connection={conn()} />
+            <Show when={conn().needsReconnect || conn().lastError}>
+              <p
+                class="flex items-start gap-1.5 text-xs"
+                style={{ color: "var(--v2-danger, var(--destructive))" }}
+                role="alert"
+              >
+                <AlertTriangle
+                  class="mt-0.5 h-3.5 w-3.5 shrink-0"
+                  aria-hidden="true"
+                />
+                <Show when={conn().needsReconnect} fallback={conn().lastError}>
+                  {t(
+                    msg(
+                      "Reconnect {{name}} to resume updates. Your imported history is kept."
+                    ),
+                    { name: props.app.name }
+                  )}
+                </Show>
+              </p>
+            </Show>
+            <div class="flex flex-wrap justify-end gap-2">
+              <Show when={props.app.id === "slack" && props.canReconnect}>
+                <ReconnectSlack onConnect={props.onConnect} />
+              </Show>
+              <Show
+                when={
+                  props.app.id === "telegram" &&
+                  conn().needsReconnect &&
+                  props.app.connector &&
+                  props.canReconnect &&
+                  !reconnecting()
+                }
+              >
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setReconnecting(true)}
+                >
+                  <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
+                  <T>Reconnect Telegram</T>
+                </Button>
+              </Show>
+              <Button
+                size="sm"
+                variant="ghost"
+                class="text-muted-foreground hover:text-destructive"
+                onClick={() => props.onDisconnect(conn())}
+              >
+                <Trash2 class="h-3.5 w-3.5" aria-hidden="true" />
+                <T>Disconnect</T>
+              </Button>
+            </div>
+            <Show
+              when={reconnecting() && props.canReconnect && props.app.connector}
+            >
+              {(connector) => (
+                <ConnectForm
+                  connector={connector()}
+                  onCancel={() => setReconnecting(false)}
+                  onConnect={props.onConnect}
+                />
+              )}
+            </Show>
+          </div>
+        )}
+      </Match>
+
+      {/* Scaffolded server-side, no live client yet. */}
+      <Match when={props.app.connector && props.app.comingSoon}>
+        <div class="flex items-center justify-between gap-2">
+          <Show when={props.app.connector?.setupUrl}>
+            {(url) => (
+              <a
+                href={url()}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+              >
+                <T>Setup guide</T>
+                <ExternalLink class="h-3 w-3" aria-hidden="true" />
+              </a>
+            )}
+          </Show>
+          <Button size="sm" variant="secondary" disabled class="ml-auto">
+            <T>Coming soon</T>
+          </Button>
+        </div>
+      </Match>
+
+      <Match when={props.app.connector}>
+        {(connector) => (
+          <ConnectForm
+            connector={connector()}
+            onCancel={props.onCancel}
+            onConnect={props.onConnect}
+          />
+        )}
+      </Match>
+    </Switch>
+  )
+}
+
+const ConnectionDiagnostics: Component<{ connection: Connection }> = (
+  props
+) => {
+  const connectionLabel = (): JSX.Element => {
+    switch (props.connection.status) {
+      case "error":
+        if (props.connection.needsReconnect) return <T>Reconnect required</T>
+        return <T>Needs attention</T>
+      case "pending":
+        return <T>Connecting</T>
+      case "disconnected":
+        return <T>Disconnected</T>
+      default:
+        return <T>Connected</T>
+    }
+  }
+
+  return (
+    <dl class="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border bg-muted/20 p-3">
+      <div class="min-w-0">
+        <dt class="text-[11px] font-medium text-muted-foreground">
+          <T>Connection</T>
+        </dt>
+        <dd class="truncate text-sm text-foreground">{connectionLabel()}</dd>
+      </div>
+      <div class="min-w-0">
+        <dt class="text-[11px] font-medium text-muted-foreground">
+          <T>Updates</T>
+        </dt>
+        <dd
+          class="truncate text-sm text-foreground"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          <Show
+            when={!props.connection.needsReconnect}
+            fallback={<T>Paused</T>}
+          >
+            <Show
+              fallback={<T>Automatic</T>}
+              when={props.connection.isCatchingUp}
+            >
+              <T>Catching up</T>
+            </Show>
+          </Show>
+        </dd>
+      </div>
+      <Show when={props.connection.lastCheckedAt}>
+        {(date) => (
+          <div class="min-w-0">
+            <dt class="text-[11px] font-medium text-muted-foreground">
+              <T>Last update check</T>
+            </dt>
+            <dd class="truncate text-sm text-foreground">
+              {formatRelative(date())}
+            </dd>
+          </div>
+        )}
+      </Show>
+      <Show when={props.connection.lastSyncedAt}>
+        {(date) => (
+          <div class="min-w-0">
+            <dt class="text-[11px] font-medium text-muted-foreground">
+              <T>Last import with messages</T>
+            </dt>
+            <dd class="truncate text-sm text-foreground">
+              {formatRelative(date())}
+            </dd>
+          </div>
+        )}
+      </Show>
+      <div class="min-w-0">
+        <dt class="text-[11px] font-medium text-muted-foreground">
+          <T>Messages imported</T>
+        </dt>
+        <dd class="truncate text-sm text-foreground">
+          {props.connection.messageCount.toLocaleString()}
+        </dd>
+      </div>
+    </dl>
+  )
+}
+
+export const CONNECTION_DIAGNOSTICS_REFRESH_MS = 5_000
+
+/**
+ * Credential form, shaped by the connector's authKind. Drives the (possibly
+ * interactive) connect flow: it starts with the provider's initial input
+ * (phone), then follows any challenge rounds (e.g. Telegram's login code, then
+ * 2FA password) until connected.
+ */
+const ConnectForm: Component<{
+  connector: Connector
+  onCancel: () => void
+  onConnect: (
+    provider: string,
+    creds: ConnectorCredentials,
+    signal?: AbortSignal
+  ) => Promise<ConnectStep>
+}> = (props) => {
+  const [submitting, setSubmitting] = createSignal(false)
+  const [polling, setPolling] = createSignal(false)
+  const [deviceFailed, setDeviceFailed] = createSignal(false)
+  const [deviceNeedsRestart, setDeviceNeedsRestart] = createSignal(false)
+  const [qrFailed, setQrFailed] = createSignal(false)
+  const [phone, setPhone] = createSignal("") // E.164 from PhoneInput
+  const [cookies, setCookies] = createSignal("")
+  const [qrDataUrl, setQrDataUrl] = createSignal("")
+
+  // Active interactive challenge (code / 2FA password) plus its answer.
+  const [challenge, setChallenge] = createSignal<Challenge | null>(null)
+  const [answer, setAnswer] = createSignal("")
+  const [selectedAnswers, setSelectedAnswers] = createSignal<string[]>([])
+  const [choicesUnavailable, setChoicesUnavailable] = createSignal(false)
+
+  let pollTimer: number | undefined
+  let pollAbort: AbortController | undefined
+  let pollGeneration = 0
+  let qrGeneration = 0
+
+  const deviceChallenge = (): Challenge | null => {
+    const current = challenge()
+    return current && (current.kind === "qr" || current.kind === "emoji")
+      ? current
+      : null
+  }
+
+  const manualChallenge = (): Challenge | null => {
+    const current = challenge()
+    return current && current.kind !== "qr" && current.kind !== "emoji"
+      ? current
+      : null
+  }
+
+  const cookiesAreValid = (): boolean => {
+    const value = cookies().trim()
+    if (!value) return false
+    try {
+      const parsed: unknown = JSON.parse(value)
+      return typeof parsed === "object" && parsed !== null
+    } catch {
+      return false
+    }
+  }
+
+  const stopDevicePolling = () => {
+    pollGeneration += 1
+    if (pollTimer !== undefined) window.clearTimeout(pollTimer)
+    pollAbort?.abort()
+    pollAbort = undefined
+    pollTimer = undefined
+    setPolling(false)
+  }
+
+  function acceptStep(step: ConnectStep) {
+    if (step.kind === "challenge") {
+      // An "oauth" challenge is a redirect, not an input: the parent stashes
+      // the encrypted state and navigates, so this form just stays disabled.
+      if (step.challenge.kind === "oauth") return
+      if (
+        step.challenge.kind === "select" &&
+        (!step.challenge.options?.length ||
+          step.challenge.options.some((option) => option.id.includes(",")))
+      ) {
+        setChallenge(null)
+        setChoicesUnavailable(true)
+        return
+      }
+      setChoicesUnavailable(false)
+      setChallenge(step.challenge)
+      setAnswer("")
+      setSelectedAnswers([])
+      setDeviceFailed(false)
+      setDeviceNeedsRestart(false)
+      if (step.challenge.kind === "qr" || step.challenge.kind === "emoji") {
+        scheduleDevicePoll(step.challenge)
+      }
+      return
+    }
+    if (step.kind === "done") stopDevicePolling()
+  }
+
+  function scheduleDevicePoll(current: Challenge) {
+    stopDevicePolling()
+    const generation = pollGeneration
+    pollTimer = window.setTimeout(() => {
+      void (async () => {
+        if (generation !== pollGeneration) return
+        setPolling(true)
+        const controller = new AbortController()
+        pollAbort = controller
+        const step = await props.onConnect(
+          props.connector.id,
+          {
+            [current.field]: "1",
+            _state: current.state,
+          },
+          controller.signal
+        )
+        if (generation !== pollGeneration) return
+        pollAbort = undefined
+        setPolling(false)
+        if (step.kind === "error") {
+          setDeviceFailed(true)
+          setDeviceNeedsRestart(devicePairingNeedsRestart(step.error))
+          return
+        }
+        acceptStep(step)
+      })()
+    }, 1800)
+  }
+
+  createEffect(() => {
+    const current = deviceChallenge()
+    const payload = current?.kind === "qr" ? current.prompt : ""
+    const generation = ++qrGeneration
+    setQrDataUrl("")
+    setQrFailed(false)
+    if (!payload) return
+    void QRCode.toDataURL(payload, {
+      errorCorrectionLevel: "M",
+      margin: 2,
+      width: 240,
+    })
+      .then((url) => {
+        if (generation === qrGeneration) setQrDataUrl(url)
+      })
+      .catch(() => {
+        if (generation === qrGeneration) setQrFailed(true)
+      })
+  })
+
+  onCleanup(() => {
+    stopDevicePolling()
+    qrGeneration += 1
+  })
+
+  const canSubmit = (): boolean => {
+    const challenge = manualChallenge()
+    if (challenge?.kind === "select" && challenge.multiSelect)
+      return selectedAnswers().length > 0
+    if (challenge) return answer().trim() !== ""
+    switch (props.connector.authKind) {
+      case "phone":
+        return isLikelyE164(phone())
+      case "oauth":
+        // No fields: the provider's authorize page collects everything.
+        return true
+      case "account":
+        return true
+      case "qr":
+        // The first round asks the backend to open a linked-device session.
+        return true
+      case "cookies":
+        return cookiesAreValid()
+      default:
+        return false
+    }
+  }
+
+  const buildCreds = (): ConnectorCredentials | null => {
+    const ch = manualChallenge()
+    if (ch)
+      return {
+        [ch.field]:
+          ch.kind === "select" && ch.multiSelect
+            ? selectedAnswers().join(",")
+            : answer().trim(),
+        _state: ch.state,
+      }
+    switch (props.connector.authKind) {
+      case "phone":
+        return { phone: phone() }
+      case "oauth":
+        // The backend builds the authorize URL around this exact redirect URI;
+        // the same URI must be registered in the provider's app config.
+        return { redirectUri: connectorOAuthRedirectUri(props.connector.id) }
+      case "qr":
+        return { start: "1" }
+      case "account":
+        return { start: "1" }
+      case "cookies":
+        return { cookies: cookies().trim() }
+      default:
+        return null
+    }
+  }
+
+  const submit = async (e: Event) => {
+    e.preventDefault()
+    const creds = buildCreds()
+    if (!creds || !canSubmit()) return
+    stopDevicePolling()
+    setSubmitting(true)
+    let redirecting = false
+    try {
+      const step = await props.onConnect(props.connector.id, creds)
+      if (step.kind === "challenge" && step.challenge.kind === "oauth") {
+        redirecting = true
+        return
+      }
+      acceptStep(step)
+      // "done": the parent closes the dialog. "error": toast shown, stay put.
+    } finally {
+      // Keep the button disabled while the browser navigates to the authorize
+      // page; re-enabling mid-redirect invites a double connect.
+      if (!redirecting) setSubmitting(false)
+    }
+  }
+
+  const restartDevicePairing = async () => {
+    stopDevicePolling()
+    setDeviceFailed(false)
+    setDeviceNeedsRestart(false)
+    setChallenge(null)
+    setSubmitting(true)
+    try {
+      acceptStep(
+        await props.onConnect(props.connector.id, {
+          start: "1",
+        })
+      )
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <form class="space-y-3" onSubmit={submit}>
+      <Show when={choicesUnavailable()}>
+        <p role="alert" class="text-sm text-muted-foreground">
+          <T>Choices could not be loaded. Try connecting again.</T>
+        </p>
+      </Show>
+      <Switch>
+        {/* An interactive challenge overrides the initial fields. */}
+        <Match when={manualChallenge()}>
+          {(ch) => (
+            <Field label={ch().prompt}>
+              <Show
+                when={ch().kind === "select"}
+                fallback={
+                  <Input
+                    value={answer()}
+                    onInput={(e) => setAnswer(e.currentTarget.value)}
+                    type={ch().kind === "password" ? "password" : "text"}
+                    inputmode={ch().kind === "code" ? "numeric" : undefined}
+                    autocomplete="one-time-code"
+                    autofocus
+                    disabled={submitting()}
+                  />
+                }
+              >
+                <select
+                  multiple={ch().multiSelect}
+                  value={ch().multiSelect ? undefined : answer()}
+                  onChange={(event) => {
+                    if (ch().multiSelect)
+                      setSelectedAnswers(
+                        Array.from(
+                          event.currentTarget.selectedOptions,
+                          (option) => option.value
+                        )
+                      )
+                    else setAnswer(event.currentTarget.value)
+                  }}
+                  disabled={submitting()}
+                  autofocus
+                  class="min-h-11 w-full rounded-md border bg-background px-3 text-sm text-foreground"
+                >
+                  <Show when={!ch().multiSelect}>
+                    <option value="" disabled>
+                      Choose an account
+                    </option>
+                  </Show>
+                  <For each={ch().options}>
+                    {(option) => (
+                      <option
+                        value={option.id}
+                        selected={
+                          ch().multiSelect
+                            ? selectedAnswers().includes(option.id)
+                            : undefined
+                        }
+                      >
+                        {option.label}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </Show>
+            </Field>
+          )}
+        </Match>
+
+        <Match when={deviceChallenge()}>
+          {(current) => (
+            <div class="space-y-3 text-center">
+              <Show
+                when={current().kind === "qr"}
+                fallback={
+                  <div
+                    class="mx-auto flex h-28 w-28 items-center justify-center rounded-2xl border bg-background text-6xl"
+                    role="img"
+                    aria-label={`Pairing emoji ${current().prompt}`}
+                  >
+                    {current().prompt}
+                  </div>
+                }
+              >
+                <Show
+                  when={qrDataUrl()}
+                  fallback={
+                    <div class="mx-auto flex h-60 w-60 items-center justify-center rounded-xl border bg-white">
+                      <Show
+                        when={qrFailed()}
+                        fallback={
+                          <Loader2
+                            class="h-6 w-6 animate-spin text-black"
+                            aria-label="Generating QR code"
+                          />
+                        }
+                      >
+                        <p
+                          class="max-w-44 text-sm text-destructive"
+                          role="alert"
+                        >
+                          <T>
+                            Couldn't generate the QR code. Cancel and try again.
+                          </T>
+                        </p>
+                      </Show>
+                    </div>
+                  }
+                >
+                  {(url) => (
+                    <img
+                      src={url()}
+                      alt={connectorQRAlt(props.connector)}
+                      class="mx-auto h-60 w-60 rounded-xl border bg-white p-2"
+                    />
+                  )}
+                </Show>
+              </Show>
+              <p class="text-xs text-muted-foreground">
+                <Show
+                  when={current().kind === "qr"}
+                  fallback={
+                    <T>
+                      Confirm that this emoji matches the one shown in Google
+                      Messages on your Android phone.
+                    </T>
+                  }
+                >
+                  {connectorQRInstructions(props.connector)}
+                </Show>
+              </p>
+              <p
+                class="flex items-center justify-center gap-1.5 text-xs text-muted-foreground"
+                role="status"
+                aria-live="polite"
+              >
+                <Show when={polling()}>
+                  <Loader2
+                    class="h-3.5 w-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                </Show>
+                <Show
+                  when={deviceFailed()}
+                  fallback={<T>Waiting for your phone...</T>}
+                >
+                  <T>Pairing check failed. Try again.</T>
+                </Show>
+              </p>
+            </div>
+          )}
+        </Match>
+
+        <Match when={!challenge() && props.connector.authKind === "phone"}>
+          <Field label="Phone number">
+            <PhoneInput onChange={setPhone} disabled={submitting()} />
+          </Field>
+          <p class="text-xs text-muted-foreground">
+            <T>
+              We'll send a login code to this number. Ditto reads your chats
+              server-side, so there's nothing to install.
+            </T>
+          </p>
+        </Match>
+
+        <Match when={!challenge() && props.connector.authKind === "oauth"}>
+          <p class="text-xs text-muted-foreground">
+            <T>You'll authorize read-only access, then land back here.</T>
+          </p>
+        </Match>
+
+        <Match when={!challenge() && props.connector.authKind === "account"}>
+          <p class="text-xs text-muted-foreground">
+            {props.connector.setupSummary}
+          </p>
+        </Match>
+
+        <Match when={!challenge() && props.connector.authKind === "qr"}>
+          <p class="text-xs text-muted-foreground">
+            {connectorQRIntro(props.connector)}
+          </p>
+        </Match>
+
+        <Match when={!challenge() && props.connector.authKind === "cookies"}>
+          <Field label="Google Messages web cookie JSON">
+            <Textarea
+              value={cookies()}
+              onInput={(event) => setCookies(event.currentTarget.value)}
+              rows={5}
+              placeholder='{"OSID":"…","__Secure-1PSID":"…"}'
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck={false}
+              disabled={submitting()}
+            />
+          </Field>
+          <p class="text-xs text-muted-foreground">
+            <T>
+              Paste a JSON object exported from your Google Messages web
+              session. Ditto encrypts it before storage. Never send it to anyone
+              else.
+            </T>
+          </p>
+        </Match>
+      </Switch>
+
+      <Show when={props.connector.risk === "high"}>
+        <p
+          class="flex items-start gap-1.5 rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-xs text-muted-foreground"
+          role="note"
+        >
+          <AlertTriangle
+            class="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive"
+            aria-hidden="true"
+          />
+          <Show
+            when={props.connector.id === "whatsapp"}
+            fallback={props.connector.setupSummary}
+          >
+            <T>
+              This is an unofficial WhatsApp connection. WhatsApp may disconnect
+              or restrict it. If it disconnects, reconnect it here.
+            </T>
+          </Show>
+        </p>
+      </Show>
+
+      <div class="flex items-center justify-end gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            stopDevicePolling()
+            props.onCancel()
+          }}
+          disabled={submitting() && !deviceChallenge()}
+        >
+          <X class="h-3.5 w-3.5" aria-hidden="true" />
+          <T>Cancel</T>
+        </Button>
+        <Show
+          when={!deviceChallenge()}
+          fallback={
+            <Show when={deviceFailed()}>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  const current = deviceChallenge()
+                  if (deviceNeedsRestart()) {
+                    void restartDevicePairing()
+                  } else if (current) {
+                    setDeviceFailed(false)
+                    scheduleDevicePoll(current)
+                  }
+                }}
+              >
+                <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
+                <T>Try again</T>
+              </Button>
+            </Show>
+          }
+        >
+          <Button
+            type="submit"
+            size="sm"
+            disabled={!canSubmit() || submitting()}
+          >
+            <Show
+              when={submitting()}
+              fallback={
+                <>
+                  <Plus class="h-3.5 w-3.5" aria-hidden="true" />
+                  <T>Connect</T>
+                </>
+              }
+            >
+              <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              <T>Connecting...</T>
+            </Show>
+          </Button>
+        </Show>
+      </div>
+    </form>
+  )
+}
+
+const Field: Component<{ label: string; children: JSX.Element }> = (props) => (
+  <label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+    {props.label}
+    {props.children}
+  </label>
+)

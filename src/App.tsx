@@ -2,13 +2,14 @@ import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
 import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
 import { Portal } from "solid-js/web"
-import { Toaster } from "sonner-solid"
+import { AppToaster } from "@/components/ui/AppToaster"
 import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
-import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
+import PageLoader from "@/components/ui/loading/PageLoader"
 import { AuthProvider } from "@/hooks/useAuth"
 import { AppTranslationProvider } from "@/i18n"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
+import PinchTextScale from "@/components/PinchTextScale"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
 import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
@@ -69,13 +70,7 @@ const ToasterWrapper = () => {
 
   return (
     <Portal mount={getInteractiveOverlayRoot()}>
-      <Toaster
-        position="top-center"
-        closeButton
-        richColors
-        offset={toasterLayout.offset}
-        style={toasterLayout.style}
-      />
+      <AppToaster offset={toasterLayout.offset} style={toasterLayout.style} />
     </Portal>
   )
 }
@@ -97,11 +92,18 @@ const UpdateNotificationWrapper = () => {
 // via OnboardingApp's `*` route fallback, so the right tree always mounts.
 const FullApp = lazy(() => import("./FullApp"))
 const OnboardingApp = lazy(() => import("./OnboardingApp"))
+const StudioPrototype = import.meta.env.VITE_SIMULATOR
+  ? lazy(() => import("./simulator/studio/StudioPrototype"))
+  : null
 
 const isOnboardingEntry =
   typeof window !== "undefined" &&
   (window.location.pathname.startsWith("/mcp") ||
     window.location.pathname.startsWith("/connect/"))
+const isStudioPrototypeEntry =
+  import.meta.env.VITE_SIMULATOR &&
+  typeof window !== "undefined" &&
+  window.location.pathname === "/studio-prototype"
 
 function applySnapshotThemeOverride() {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
@@ -118,14 +120,18 @@ function App() {
     const { isIOS, isAndroid } = getPlatformInfo()
     applyPlatformClasses()
 
-    // --- Android PWA viewport height fix ---
-    // Only needed on Android where 100dvh is unreliable
-    // iOS uses dvh which handles keyboard automatically
+    // Android Chrome resizes and pans the visual viewport independently of
+    // the layout viewport. Keep the dock on its visible bottom on both events;
+    // iOS follows the same geometry in its keyboard handler below.
     let timeoutId: ReturnType<typeof setTimeout> | null = null
     const updateHeight = () => {
       const viewportHeight = window.visualViewport?.height ?? window.innerHeight
       const vh = viewportHeight * 0.01
       document.documentElement.style.setProperty("--vh", `${vh}px`)
+      document.documentElement.style.setProperty(
+        "--android-visual-viewport-offset-top",
+        `${window.visualViewport?.offsetTop ?? 0}px`
+      )
     }
     // Android soft-keyboard detection. iOS gets keyboard state from the richer
     // handler below; Android has no equivalent, so the welcome hero used to stay
@@ -134,6 +140,11 @@ function App() {
     let androidInitialHeight =
       window.visualViewport?.height ?? window.innerHeight
     const handleAndroidKeyboard = () => {
+      if (
+        isNativePlatform() &&
+        document.body.classList.contains("native-keyboard-motion")
+      )
+        return
       const vv = window.visualViewport
       if (!vv) return
       // Track the tallest stable viewport as the no-keyboard baseline (covers
@@ -153,6 +164,7 @@ function App() {
       window.addEventListener("resize", updateHeight)
       window.addEventListener("orientationchange", updateHeight)
       window.visualViewport?.addEventListener("resize", updateHeight)
+      window.visualViewport?.addEventListener("scroll", updateHeight)
       window.visualViewport?.addEventListener("resize", handleAndroidKeyboard)
       window.addEventListener("orientationchange", handleAndroidKeyboard)
     }
@@ -164,6 +176,11 @@ function App() {
     let initialHeight = window.visualViewport?.height ?? window.innerHeight
     let dismissedKeyboardFocus: HTMLElement | null = null
     const handleKeyboard = () => {
+      if (
+        isNativePlatform() &&
+        document.body.classList.contains("native-keyboard-motion")
+      )
+        return
       const vv = window.visualViewport
       if (!vv) return
 
@@ -200,6 +217,14 @@ function App() {
     }
 
     const clearKeyboardState = () => {
+      // Native iOS owns the state and safe-area padding for the entire closing
+      // animation. A dismissal intent must not snap that padding ahead of it.
+      if (
+        isIOS &&
+        isNativePlatform() &&
+        document.body.classList.contains("native-keyboard-motion")
+      )
+        return
       document.documentElement.style.setProperty("--ios-keyboard-height", "0px")
       document.body.classList.remove("ios-keyboard-open")
       document.body.classList.remove("kb-open")
@@ -249,6 +274,7 @@ function App() {
         window.removeEventListener("resize", updateHeight)
         window.removeEventListener("orientationchange", updateHeight)
         window.visualViewport?.removeEventListener("resize", updateHeight)
+        window.visualViewport?.removeEventListener("scroll", updateHeight)
         window.visualViewport?.removeEventListener(
           "resize",
           handleAndroidKeyboard
@@ -256,6 +282,9 @@ function App() {
         window.removeEventListener("orientationchange", handleAndroidKeyboard)
         document.body.classList.remove("kb-open")
         document.documentElement.style.removeProperty("--keyboard-height")
+        document.documentElement.style.removeProperty(
+          "--android-visual-viewport-offset-top"
+        )
       }
 
       if (isIOS) {
@@ -298,10 +327,17 @@ function App() {
             <FontSizeProvider>
               <ConfirmationDialogProvider>
                 <AppErrorBoundary>
-                  <Suspense fallback={<FullScreenSpinner />}>
-                    {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
+                  <Suspense fallback={<PageLoader />}>
+                    {isStudioPrototypeEntry && StudioPrototype ? (
+                      <StudioPrototype />
+                    ) : isOnboardingEntry ? (
+                      <OnboardingApp />
+                    ) : (
+                      <FullApp />
+                    )}
                   </Suspense>
                 </AppErrorBoundary>
+                <PinchTextScale />
                 <UpdateNotificationWrapper />
                 <ToasterWrapper />
               </ConfirmationDialogProvider>

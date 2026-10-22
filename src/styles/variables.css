@@ -1,11 +1,10 @@
 /*
   Main CSS variables for Ditto app.
-  Source palette: /Users/peyton/code/ditto/landing-astro/.impeccable.md
+  Source palette: docs/design/ditto-v2-onboarding-screen-review-live.html
 */
 
 :root {
-  /* Accent + typography axes (overridable per-user via applyAppearance) */
-  --accent-hue: 75; /* brass */
+  /* Typography axes (overridable per-user via applyAppearance) */
   --font-ui:
     -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "Roboto", "Oxygen",
     "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue",
@@ -54,48 +53,55 @@
   --scrollbar-width: 8px;
   --spinner-size: 16px;
 
-  /*
-    Paper Light. This is the warm paper palette from the landing brief.
-    It was incorrectly living under .dark in the branch.
-  */
-  --paper: oklch(97% 0.008 85);
-  --ink: oklch(22% 0.015 60);
-  /* Brass family derives from --accent-hue so one variable recolors the brand. */
-  --brass: oklch(62% 0.13 var(--accent-hue));
-  --brass-deep: oklch(46% 0.105 var(--accent-hue));
-  --plum: oklch(32% 0.08 340);
-  --bone: oklch(92% 0.018 85);
-  --night-ground: oklch(18% 0.03 260);
-  --night-paper: oklch(22% 0.032 260);
-  --night-paper-accent: oklch(26% 0.028 260);
+  /* Neutral light mode mirrors the V2 dark hierarchy by lightness only. */
+  --neutral-ground: oklch(97% 0.004 265);
+  --neutral-raised: oklch(94% 0.004 265);
+  --neutral-panel: oklch(90% 0.004 265);
+  --neutral-panel-strong: oklch(84% 0.004 265);
+  --neutral-line: oklch(76% 0.004 265);
+  --neutral-line-strong: oklch(56% 0.004 265);
+  --neutral-text: oklch(18% 0.006 265);
+  --neutral-muted: oklch(40% 0.006 265);
+  --neutral-quiet: oklch(54% 0.006 265);
 
-  --background: var(--paper);
-  --foreground: var(--ink);
-  --card: oklch(99% 0.006 85);
-  --card-foreground: var(--ink);
-  --popover: oklch(99% 0.006 85);
-  --popover-foreground: var(--ink);
-  --primary: var(--brass-deep);
-  --primary-rgb: 146, 94, 24;
-  --primary-hover: oklch(40% 0.095 var(--accent-hue));
-  --primary-foreground: var(--paper);
-  --secondary: oklch(93% 0.012 85);
-  --secondary-foreground: var(--ink);
-  --muted: oklch(92% 0.014 85);
-  --more-muted: oklch(88% 0.018 85);
-  --muted-foreground: oklch(42% 0.025 65);
-  --accent: oklch(91% 0.026 78);
-  --accent-foreground: var(--ink);
+  --v2-dark-ground: oklch(13.5% 0.006 265);
+  --v2-dark-raised: oklch(17.5% 0.006 265);
+  --v2-dark-panel: oklch(20.5% 0.006 265);
+  --v2-dark-panel-strong: oklch(24% 0.006 265);
+  --v2-dark-line: oklch(32% 0.006 265);
+  --v2-dark-line-strong: oklch(46% 0.006 265);
+  --v2-dark-text: oklch(94% 0.006 265);
+  /* 80% (not 69%) so muted text clears 7:1 — WCAG 1.4.6 (AAA) — on the
+     dark panels it lands on, down to 7.20:1 on --v2-dark-panel-strong. */
+  --v2-dark-muted: oklch(80% 0.006 265);
+  --v2-dark-quiet: oklch(54% 0.006 265);
+
+  --background: var(--neutral-ground);
+  --foreground: var(--neutral-text);
+  --card: var(--neutral-raised);
+  --card-foreground: var(--neutral-text);
+  --popover: var(--neutral-raised);
+  --popover-foreground: var(--neutral-text);
+  --primary: var(--neutral-text);
+  --primary-rgb: 42, 42, 44;
+  --primary-hover: oklch(26% 0.006 265);
+  --primary-foreground: var(--neutral-ground);
+  --secondary: var(--neutral-panel);
+  --secondary-foreground: var(--neutral-text);
+  --muted: var(--neutral-panel);
+  --more-muted: var(--neutral-panel-strong);
+  --muted-foreground: var(--neutral-muted);
+  --accent: var(--neutral-panel-strong);
+  --accent-foreground: var(--neutral-text);
   --destructive: oklch(45% 0.13 28);
-  --destructive-foreground: var(--paper);
-  --border: oklch(78% 0.025 78);
-  --border-strong: oklch(62% 0.035 75);
-  --border-dark: oklch(38% 0.03 65);
-  --input: oklch(99% 0.006 85);
-  --ring: color-mix(in oklch, var(--brass-deep) 45%, transparent);
+  --destructive-foreground: var(--neutral-ground);
+  --border: var(--neutral-line);
+  --border-strong: var(--neutral-line-strong);
+  --border-dark: oklch(34% 0.006 265);
+  --input: var(--neutral-raised);
+  --ring: color-mix(in oklch, var(--foreground) 42%, transparent);
 
-  /* Code editor (CodeMirror) syntax colors — tuned for contrast on the light
-     paper background (WCAG AA against --background). */
+  /* Code editor syntax colors are semantic and contrast-safe. */
   --cm-keyword: oklch(45% 0.16 300);
   --cm-string: oklch(43% 0.13 145);
   --cm-number: oklch(48% 0.14 55);
@@ -106,19 +112,19 @@
 
   /* Status colors */
   --status-positive: oklch(45% 0.1 145);
-  --status-positive-foreground: var(--paper);
-  --status-warning: var(--brass-deep);
-  --status-warning-foreground: var(--paper);
+  --status-positive-foreground: var(--neutral-ground);
+  --status-warning: oklch(48% 0.11 75);
+  --status-warning-foreground: var(--neutral-ground);
   --status-danger: var(--destructive);
   --status-danger-foreground: var(--destructive-foreground);
 
   /* Sidebar and app chrome */
-  --sidebar: oklch(94% 0.012 85);
-  --sidebar-foreground: var(--ink);
+  --sidebar: var(--neutral-raised);
+  --sidebar-foreground: var(--neutral-text);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: oklch(90% 0.018 85);
-  --sidebar-accent-foreground: var(--ink);
+  --sidebar-accent: var(--neutral-panel);
+  --sidebar-accent-foreground: var(--neutral-text);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
 
@@ -134,21 +140,21 @@
   --background-active: color-mix(in oklch, var(--foreground) 11%, transparent);
   --text-normal: var(--foreground);
   --text-muted: var(--muted-foreground);
-  --text-link: var(--plum);
+  --text-link: var(--foreground);
   --text-positive: var(--status-positive);
   --text-warning: var(--status-warning);
   --text-danger: var(--destructive);
   --text-brand: var(--primary);
   --text-white: var(--primary-foreground);
-  --text-secondary: oklch(36% 0.025 65);
+  --text-secondary: var(--neutral-muted);
   --border-color: var(--border);
   --header-background: color-mix(in oklch, var(--background) 94%, var(--card));
   --footer-background: color-mix(in oklch, var(--background) 92%, var(--card));
   --hover-overlay: color-mix(in oklch, var(--foreground) 9%, transparent);
   --hover-element: color-mix(in oklch, var(--foreground) 6%, transparent);
-  --overlay-background: oklch(18% 0.03 260 / 78%);
-  --overlay-background-strong: oklch(18% 0.03 260 / 90%);
-  --overlay-foreground: var(--bone);
+  --overlay-background: oklch(13.5% 0.006 265 / 78%);
+  --overlay-background-strong: oklch(13.5% 0.006 265 / 90%);
+  --overlay-foreground: var(--v2-dark-text);
   --interactive-normal: var(--muted-foreground);
   --interactive-hover: var(--foreground);
   --interactive-active: var(--primary);
@@ -183,43 +189,59 @@
     transparent
   );
 
-  /* Paperism shadow */
-  --shadow-paper:
-    0 2px 8px -2px color-mix(in oklch, var(--ink) 10%, transparent),
-    0 4px 16px -4px color-mix(in oklch, var(--ink) 8%, transparent);
+  /* Neutral surface shadow */
+  --shadow-surface:
+    0 2px 8px -2px color-mix(in oklch, var(--foreground) 10%, transparent),
+    0 4px 16px -4px color-mix(in oklch, var(--foreground) 8%, transparent);
 
-  /* Muted construction-paper roles used by existing components */
-  --construction-red: #dd776d;
-  --construction-gold: var(--brass);
-  --construction-green: #79bd82;
-  --construction-blue: #c8bbe6;
-  --construction-purple: #c8bbe6;
-  --construction-red-text: oklch(35% 0.1 25);
-  --construction-gold-text: oklch(35% 0.08 75);
-  --construction-green-text: oklch(35% 0.08 145);
-  --construction-blue-text: var(--plum);
-  --construction-purple-text: var(--plum);
-  --construction-yellow: var(--brass);
-  --construction-red-light: oklch(93% 0.035 28);
-  --construction-gold-light: oklch(93% 0.04 82);
-  --construction-green-light: oklch(92% 0.032 145);
-  --construction-blue-light: oklch(91% 0.028 340);
-  --construction-purple-light: oklch(91% 0.028 340);
-  --construction-blue-alpha: color-mix(in oklch, var(--plum) 20%, transparent);
+  /* Compatibility roles render through neutral or semantic state tokens. */
+  --construction-red: var(--destructive);
+  --construction-highlight: var(--foreground);
+  --construction-green: var(--status-positive);
+  --construction-blue: var(--neutral-muted);
+  --construction-purple: var(--neutral-quiet);
+  --construction-red-text: var(--destructive);
+  --construction-highlight-text: var(--foreground);
+  --construction-green-text: var(--status-positive);
+  --construction-blue-text: var(--foreground);
+  --construction-purple-text: var(--foreground);
+  --construction-yellow: var(--foreground);
+  --construction-red-light: color-mix(
+    in oklch,
+    var(--destructive) 12%,
+    var(--background)
+  );
+  --construction-highlight-light: var(--neutral-panel);
+  --construction-green-light: color-mix(
+    in oklch,
+    var(--status-positive) 12%,
+    var(--background)
+  );
+  --construction-blue-light: var(--neutral-panel);
+  --construction-purple-light: var(--neutral-panel-strong);
+  --construction-blue-alpha: color-mix(
+    in oklch,
+    var(--foreground) 12%,
+    transparent
+  );
   --construction-green-alpha: color-mix(
     in oklch,
     var(--status-positive) 20%,
     transparent
   );
 
-  /* Data and commerce accents */
-  --chart-1: var(--brass-deep);
-  --chart-2: var(--plum);
+  /* Data and commerce use a neutral ramp unless semantics require color. */
+  --chart-1: var(--foreground);
+  --chart-2: var(--neutral-muted);
   --chart-3: var(--status-positive);
   --chart-4: oklch(46% 0.095 25);
-  --chart-5: oklch(42% 0.08 260);
-  --token-gold: var(--brass);
-  --token-gold-glow: color-mix(in oklch, var(--brass) 30%, transparent);
+  --chart-5: var(--neutral-quiet);
+  --token-highlight: var(--foreground);
+  --token-highlight-glow: color-mix(
+    in oklch,
+    var(--foreground) 18%,
+    transparent
+  );
   --token-button-gradient: var(--primary);
   --token-button-hover-gradient: var(--primary-hover);
   --font-size-selector-selected: var(--primary);
@@ -232,70 +254,66 @@
   --slider-thumb-background: var(--input);
   --slider-thumb-shadow:
     0 0 0 1px var(--border),
-    0 2px 8px color-mix(in oklch, var(--ink) 18%, transparent);
+    0 2px 8px color-mix(in oklch, var(--foreground) 18%, transparent);
   --slider-thumb-hover-shadow:
     0 0 0 1px var(--border-strong),
-    0 4px 12px color-mix(in oklch, var(--ink) 22%, transparent),
+    0 4px 12px color-mix(in oklch, var(--foreground) 22%, transparent),
     0 0 0 4px color-mix(in oklch, var(--primary) 18%, transparent);
   --slider-thumb-active-shadow:
     0 0 0 2px var(--border-strong),
-    0 4px 16px color-mix(in oklch, var(--ink) 28%, transparent),
+    0 4px 16px color-mix(in oklch, var(--foreground) 28%, transparent),
     0 0 0 6px color-mix(in oklch, var(--primary) 26%, transparent);
 }
 
 .dark {
-  /*
-    Paper Night from the landing brief: ink-blue ground, bone text, sparse
-    brass lamp emphasis. No neon blue, no glass effects.
-  */
-  --background: var(--night-ground);
-  --foreground: var(--bone);
-  --card: var(--night-paper);
-  --card-foreground: var(--bone);
-  --popover: oklch(23% 0.035 260);
-  --popover-foreground: var(--bone);
-  --primary: oklch(74% 0.12 var(--accent-hue));
-  --primary-rgb: 209, 158, 55;
-  --primary-hover: oklch(80% 0.115 var(--accent-hue));
-  --primary-foreground: var(--night-ground);
-  --secondary: var(--night-paper-accent);
-  --secondary-foreground: var(--bone);
-  --muted: var(--night-paper-accent);
-  --more-muted: oklch(24% 0.026 260);
-  --muted-foreground: oklch(76% 0.018 85);
-  --accent: oklch(30% 0.035 260);
-  --accent-foreground: var(--bone);
+  /* V2 monochrome dark hierarchy from the live-review reference. */
+  --background: var(--v2-dark-ground);
+  --foreground: var(--v2-dark-text);
+  --card: var(--v2-dark-raised);
+  --card-foreground: var(--v2-dark-text);
+  --popover: var(--v2-dark-panel);
+  --popover-foreground: var(--v2-dark-text);
+  --primary: var(--v2-dark-text);
+  --primary-rgb: 239, 239, 240;
+  --primary-hover: oklch(88% 0.006 265);
+  --primary-foreground: var(--v2-dark-ground);
+  --secondary: var(--v2-dark-panel);
+  --secondary-foreground: var(--v2-dark-text);
+  --muted: var(--v2-dark-panel-strong);
+  --more-muted: var(--v2-dark-panel);
+  --muted-foreground: var(--v2-dark-muted);
+  --accent: var(--v2-dark-panel-strong);
+  --accent-foreground: var(--v2-dark-text);
   --destructive: oklch(68% 0.13 28);
-  --destructive-foreground: var(--night-ground);
-  --border: oklch(35% 0.03 260);
-  --border-strong: oklch(46% 0.035 260);
-  --border-dark: oklch(14% 0.025 260);
-  --input: oklch(25% 0.028 260);
+  --destructive-foreground: var(--v2-dark-ground);
+  --border: var(--v2-dark-line);
+  --border-strong: var(--v2-dark-line-strong);
+  --border-dark: oklch(9% 0.006 265);
+  --input: var(--v2-dark-panel);
   --ring: color-mix(in oklch, var(--primary) 50%, transparent);
 
-  /* Code editor (CodeMirror) syntax colors — brighter tones for contrast on the
-     dark night-ground background (WCAG AA against --background). */
+  /* Code editor syntax colors retain semantic differentiation. */
   --cm-keyword: oklch(80% 0.13 300);
   --cm-string: oklch(82% 0.14 145);
   --cm-number: oklch(84% 0.13 70);
-  --cm-comment: oklch(64% 0.03 260);
+  --cm-comment: var(--v2-dark-muted);
   --cm-function: oklch(82% 0.12 240);
   --cm-property: oklch(84% 0.1 205);
   --cm-operator: var(--muted-foreground);
 
   --status-positive: oklch(72% 0.11 145);
-  --status-positive-foreground: var(--night);
+  --status-positive-foreground: var(--v2-dark-ground);
   --status-warning: var(--primary);
-  --status-warning-foreground: var(--night);
+  --status-warning-foreground: var(--v2-dark-ground);
   --status-danger: var(--destructive);
   --status-danger-foreground: var(--destructive-foreground);
 
-  --sidebar: var(--night-ground);
-  --sidebar-foreground: var(--bone);
+  --sidebar: var(--v2-dark-raised);
+  --sidebar-foreground: var(--v2-dark-text);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--night-paper-accent);
-  --sidebar-accent-foreground: var(--bone);
+  --sidebar-accent: var(--v2-dark-panel-strong);
+  --sidebar-accent-foreground: var(--v2-dark-text);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
 
@@ -304,27 +322,27 @@
   --background-tertiary: var(--muted);
   --background-input: var(--input);
   --background-floating: var(--popover);
-  --background-editor: oklch(20% 0.03 260);
+  --background-editor: var(--v2-dark-panel);
   --background-editor-header: var(--muted);
   --background-hover: color-mix(in oklch, var(--foreground) 8%, transparent);
   --background-active: color-mix(in oklch, var(--foreground) 12%, transparent);
   --text-normal: var(--foreground);
   --text-muted: var(--muted-foreground);
-  --text-link: oklch(82% 0.11 75);
+  --text-link: var(--foreground);
   --text-positive: var(--status-positive);
   --text-warning: var(--status-warning);
   --text-danger: var(--destructive);
   --text-brand: var(--primary);
   --text-white: var(--primary-foreground);
-  --text-secondary: oklch(82% 0.018 85);
+  --text-secondary: var(--v2-dark-muted);
   --border-color: var(--border);
   --header-background: color-mix(in oklch, var(--background) 90%, var(--card));
   --footer-background: color-mix(in oklch, var(--background) 90%, var(--card));
   --hover-overlay: color-mix(in oklch, var(--foreground) 12%, transparent);
   --hover-element: color-mix(in oklch, var(--foreground) 8%, transparent);
-  --overlay-background: oklch(14% 0.025 260 / 78%);
-  --overlay-background-strong: oklch(14% 0.025 260 / 90%);
-  --overlay-foreground: var(--bone);
+  --overlay-background: oklch(9% 0.006 265 / 78%);
+  --overlay-background-strong: oklch(9% 0.006 265 / 90%);
+  --overlay-foreground: var(--v2-dark-text);
   --interactive-normal: var(--muted-foreground);
   --interactive-hover: var(--foreground);
   --interactive-active: var(--primary);
@@ -353,26 +371,26 @@
     transparent
   );
 
-  --shadow-paper:
+  --shadow-surface:
     0 2px 8px -2px color-mix(in oklch, var(--border-dark) 38%, transparent),
     0 4px 16px -4px color-mix(in oklch, var(--border-dark) 30%, transparent);
 
-  --construction-red: #dd776d;
-  --construction-gold: var(--primary);
-  --construction-green: #79bd82;
-  --construction-blue: #c8bbe6;
-  --construction-purple: #c8bbe6;
-  --construction-red-text: #dd776d;
-  --construction-gold-text: var(--primary);
-  --construction-green-text: #79bd82;
-  --construction-blue-text: #c8bbe6;
-  --construction-purple-text: #c8bbe6;
+  --construction-red: var(--destructive);
+  --construction-highlight: var(--primary);
+  --construction-green: var(--status-positive);
+  --construction-blue: var(--v2-dark-muted);
+  --construction-purple: var(--v2-dark-quiet);
+  --construction-red-text: var(--destructive);
+  --construction-highlight-text: var(--primary);
+  --construction-green-text: var(--status-positive);
+  --construction-blue-text: var(--foreground);
+  --construction-purple-text: var(--foreground);
   --construction-yellow: var(--primary);
   --construction-red-light: oklch(32% 0.045 28);
-  --construction-gold-light: oklch(31% 0.04 78);
+  --construction-highlight-light: var(--v2-dark-panel-strong);
   --construction-green-light: oklch(30% 0.04 145);
-  --construction-blue-light: oklch(29% 0.04 300);
-  --construction-purple-light: oklch(29% 0.04 300);
+  --construction-blue-light: var(--v2-dark-panel);
+  --construction-purple-light: var(--v2-dark-panel-strong);
   --construction-blue-alpha: color-mix(
     in oklch,
     var(--construction-purple) 28%,
@@ -385,12 +403,12 @@
   );
 
   --chart-1: var(--primary);
-  --chart-2: var(--construction-purple);
+  --chart-2: var(--v2-dark-muted);
   --chart-3: var(--status-positive);
   --chart-4: var(--destructive);
-  --chart-5: oklch(74% 0.055 260);
-  --token-gold: var(--primary);
-  --token-gold-glow: color-mix(in oklch, var(--primary) 24%, transparent);
+  --chart-5: var(--v2-dark-quiet);
+  --token-highlight: var(--primary);
+  --token-highlight-glow: color-mix(in oklch, var(--primary) 24%, transparent);
   --token-button-gradient: var(--primary);
   --token-button-hover-gradient: var(--primary-hover);
   --font-size-selector-selected: var(--primary);
@@ -420,21 +438,27 @@
   only the tokens that differ from that base.
 */
 
-/* Sepia — warm light paper, browner ink. */
+/*
+  Sepia — warm paper for long reading sessions (renders on the light base).
+  The light theme derives every surface, text and border token from the
+  --neutral-* ramp, so warming the ramp itself re-tints the whole app at the
+  same lightness hierarchy. Only the handful of tokens that hardcode a cool
+  neutral instead of reading the ramp need restating below.
+*/
 [data-theme="sepia"] {
-  --paper: oklch(94% 0.025 80);
-  --ink: oklch(28% 0.04 55);
-  --card: oklch(96% 0.022 80);
-  --popover: oklch(96% 0.022 80);
-  --secondary: oklch(90% 0.03 80);
-  --muted: oklch(89% 0.03 80);
-  --more-muted: oklch(85% 0.034 80);
-  --accent: oklch(88% 0.04 78);
-  --border: oklch(74% 0.04 75);
-  --border-strong: oklch(60% 0.05 75);
-  --input: oklch(96% 0.022 80);
-  --sidebar: oklch(91% 0.03 80);
-  --sidebar-accent: oklch(87% 0.038 80);
+  --neutral-ground: oklch(94% 0.024 82);
+  --neutral-raised: oklch(91.5% 0.026 82);
+  --neutral-panel: oklch(88% 0.028 82);
+  --neutral-panel-strong: oklch(82.5% 0.032 80);
+  --neutral-line: oklch(75% 0.036 78);
+  --neutral-line-strong: oklch(56% 0.04 72);
+  --neutral-text: oklch(27% 0.035 58);
+  --neutral-muted: oklch(37% 0.035 62); /* 7.56:1 on the warmest panel */
+  --neutral-quiet: oklch(56% 0.032 66);
+
+  --primary-hover: oklch(34% 0.04 58);
+  --primary-rgb: 66, 54, 38;
+  --border-dark: oklch(42% 0.04 70);
 }
 
 /* High contrast — accessibility-first light scheme. */
@@ -452,7 +476,7 @@
   --muted-foreground: oklch(24% 0 0);
   --accent: oklch(92% 0 0);
   --accent-foreground: oklch(0% 0 0);
-  --primary: oklch(32% 0.18 var(--accent-hue));
+  --primary: oklch(0% 0 0);
   --primary-foreground: oklch(100% 0 0);
   --border: oklch(0% 0 0);
   --border-strong: oklch(0% 0 0);
@@ -464,15 +488,18 @@
   --sidebar-border: oklch(0% 0 0);
 }
 
-/* Midnight — deeper, bluer dark scheme (renders on the .dark base). */
+/* Midnight — deeper neutral dark scheme (renders on the .dark base). */
 [data-theme="midnight"] {
-  --night-ground: oklch(12% 0.035 265);
-  --night-paper: oklch(16% 0.04 265);
-  --night-paper-accent: oklch(20% 0.042 265);
-  --popover: oklch(17% 0.042 265);
-  --border: oklch(28% 0.045 265);
-  --border-strong: oklch(40% 0.05 265);
-  --input: oklch(19% 0.04 265);
+  --background: oklch(10% 0.006 265);
+  --card: oklch(14% 0.006 265);
+  --popover: oklch(17% 0.006 265);
+  --secondary: oklch(18% 0.006 265);
+  --muted: oklch(21% 0.006 265);
+  --accent: oklch(24% 0.006 265);
+  --border: oklch(28% 0.006 265);
+  --border-strong: oklch(40% 0.006 265);
+  --input: oklch(19% 0.006 265);
+  --sidebar: oklch(14% 0.006 265);
 }
 
 /*
@@ -532,18 +559,18 @@ html[data-density="compact"] {
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-construction-red: var(--construction-red);
-  --color-construction-gold: var(--construction-gold);
+  --color-construction-highlight: var(--construction-highlight);
   --color-construction-green: var(--construction-green);
   --color-construction-blue: var(--construction-blue);
   --color-construction-purple: var(--construction-purple);
   --color-construction-red-text: var(--construction-red-text);
-  --color-construction-gold-text: var(--construction-gold-text);
+  --color-construction-highlight-text: var(--construction-highlight-text);
   --color-construction-green-text: var(--construction-green-text);
   --color-construction-blue-text: var(--construction-blue-text);
   --color-construction-purple-text: var(--construction-purple-text);
   --color-construction-yellow: var(--construction-yellow);
   --color-construction-red-light: var(--construction-red-light);
-  --color-construction-gold-light: var(--construction-gold-light);
+  --color-construction-highlight-light: var(--construction-highlight-light);
   --color-construction-green-light: var(--construction-green-light);
   --color-construction-blue-light: var(--construction-blue-light);
   --color-construction-purple-light: var(--construction-purple-light);
@@ -552,5 +579,5 @@ html[data-density="compact"] {
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
-  --shadow-paper: var(--shadow-paper);
+  --shadow-surface: var(--shadow-surface);
 }

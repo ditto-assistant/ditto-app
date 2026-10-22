@@ -1,21 +1,23 @@
 import {
   Bookmark,
   BookmarkCheck,
-  Check,
-  Copy,
-  EllipsisVertical,
-  Flag,
+  ClipboardCopy,
+  FileText,
+  Link2,
   Loader2,
-  Pencil,
-  ThumbsDown,
-  ThumbsUp,
+  Share2,
   Trash,
   Volume2,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import { Component, createSignal, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { marked } from "marked"
+import { toast } from "@/lib/toast"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
+import {
+  V2ResponseActionIcon,
+  V2ResponseActions,
+} from "@/components/v2/V2ResponseActions"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,18 +26,46 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { useBookmarkContext } from "@/contexts/BookmarkContext"
-import { msg, T, useT } from "@/i18n"
+import { msg, T, useT, Var } from "@/i18n"
 import { usePairFeedback } from "@/hooks/usePairFeedback"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { ensureConversationMemoryShare } from "@/api/memoryShares"
+import { useAuth } from "@/hooks/useAuth"
+import { notifyError } from "@/lib/errors"
+import { isClientPlaceholderPairId } from "@/lib/memory-utils"
+import { canLinkMemoryInGraph } from "@/lib/memoryLinks"
+import MemoryShareDialog from "./MemoryShareDialog"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
 import FeedbackFlagDialog from "./FeedbackFlagDialog"
+import { useResponseDocument } from "./useResponseDocument"
 
 interface MessageActionsProps {
   isUser: boolean
+  /** Readable sent time remains available through the keyboard/touch menu. */
+  timestampLabel?: string
+  /** Exact model provenance stays available without repeating it above each answer. */
+  modelLabel?: string
+  /** Ordinary user messages keep Copy and Edit in the single More menu. */
+  compactUser?: boolean
+  /** Ordinary replies offer document actions once, through More. */
+  menuOnlyDocumentAction?: boolean
+  /** Keep Copy absent when this row contains no readable text. */
+  canCopy?: boolean
+  /** A rating requires an actual output to evaluate, not activity alone. */
+  canEvaluate?: boolean
+  /** Assistant default: Copy + More, with feedback inside More. */
+  compact?: boolean
+  /** Whether this row currently contains rendered Markdown that can be flattened. */
+  canCopyUnformatted?: boolean
+  /** Canonical final-answer Markdown, used even when its disclosure is collapsed. */
+  copyUnformattedSource?: string
+  /** Save the actual answer, never rendered tool metadata. */
+  saveResponseSource?: string
   pairID: string
   /** Immutable canonical KG of the rendered source pair. */
   kgID?: string
@@ -60,6 +90,61 @@ interface MessageActionsProps {
   onEdit?: () => void
 }
 
+const paragraphTags = "h1, h2, h3, h4, h5, h6, p, blockquote, pre, table"
+
+/**
+ * Extract the text people see after Markdown rendering. Using the semantic DOM
+ * keeps source punctuation out of the clipboard while retaining useful block
+ * spacing and link destinations for plain-text destinations such as email.
+ */
+export const renderedMarkdownToPlainText = (element: HTMLElement): string => {
+  const clone = element.cloneNode(true) as HTMLElement
+
+  clone
+    .querySelectorAll("script, style, [aria-hidden='true']")
+    .forEach((node) => node.remove())
+  clone
+    .querySelectorAll(".copy-button, .quote-copy-button, .inline-copy-button")
+    .forEach((button) => button.remove())
+  clone.querySelectorAll("button").forEach((button) => {
+    button.replaceWith(document.createTextNode(button.textContent ?? ""))
+  })
+  clone.querySelectorAll("img").forEach((image) => {
+    image.replaceWith(document.createTextNode(image.getAttribute("alt") ?? ""))
+  })
+  clone.querySelectorAll<HTMLAnchorElement>("a[href]").forEach((link) => {
+    const label = (link.textContent ?? "").trim()
+    const href = (link.getAttribute("href") ?? "").trim()
+    const text = !href || href === label ? label : `${label} (${href})`
+    link.replaceWith(document.createTextNode(text))
+  })
+  clone
+    .querySelectorAll("br")
+    .forEach((lineBreak) => lineBreak.replaceWith("\n"))
+  clone.querySelectorAll("th, td").forEach((cell) => cell.append("\t"))
+  clone.querySelectorAll("tr").forEach((row) => row.append("\n"))
+  clone.querySelectorAll(paragraphTags).forEach((block) => block.append("\n\n"))
+  clone.querySelectorAll("li").forEach((item) => item.append("\n"))
+  clone.querySelectorAll("ul, ol").forEach((list) => list.append("\n"))
+
+  return (clone.textContent ?? "")
+    .replace(/\u00a0/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+}
+
+export const markdownSourceToPlainText = (source: string): string => {
+  // Parse in an inert document: this markup is never sanitized for display,
+  // and a live-document element would load its images and run their handlers.
+  const root = document.implementation
+    .createHTMLDocument("")
+    .createElement("div")
+  root.innerHTML = marked.parse(source, { async: false }) as string
+  return renderedMarkdownToPlainText(root)
+}
+
 const MessageActions: Component<MessageActionsProps> = (props) => {
   const t = useT()
   // On a read-only graph (a subscribed/viewer graph you don't own) the memories
@@ -67,9 +152,61 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   // mutate another user's graph. The backend is the real enforcement; this hides
   // the affordance + the misleading optimistic "deleted" on a no-op cross-user call.
   const isWritable = useSelectedKgWritable()
+  const responseDocument = useResponseDocument(() => ({
+    markdown: props.isUser ? undefined : props.saveResponseSource,
+    pairID: props.pairID,
+    kgID: props.kgID,
+    isOptimistic: props.isOptimistic,
+  }))
   const [copied, setCopied] = createSignal(false)
   const [flagDialogOpen, setFlagDialogOpen] = createSignal(false)
+  const [shareDialogOpen, setShareDialogOpen] = createSignal(false)
+  const [linkPending, setLinkPending] = createSignal(false)
+  const { user } = useAuth()
+  // A memory link names one saved turn in the viewer's personal graph. Rows
+  // still streaming (optimistic) have no saved pair yet, and a finished row can
+  // briefly keep its client placeholder id (`pending-*`/`remote-*`) until the
+  // durable pair id is swapped in; linking either would 404.
+  const linkableRow = () =>
+    !!props.pairID &&
+    !props.isOptimistic &&
+    canLinkMemoryInGraph(props.kgID, user()?.uid)
+  const linkStillSaving = () =>
+    linkableRow() && isClientPlaceholderPairId(props.pairID)
+  const canLinkMemory = () => linkableRow() && !linkStillSaving()
+  let actionsRoot: HTMLDivElement | undefined
+  let moreActionsTrigger: HTMLButtonElement | undefined
+  let editFromMenu = false
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
+  const compactUserActions = () => props.isUser && props.compactUser === true
+
+  const handleCopyLink = async () => {
+    triggerLightHaptic()
+    setLinkPending(true)
+    try {
+      const share = await ensureConversationMemoryShare(props.pairID)
+      // An empty URL would "copy" as a no-op; show the dialog instead.
+      if (share.publicUrl && (await copyTextToClipboard(share.publicUrl))) {
+        track("conversation", { action: "copy_link" })
+        toast.success(t(msg("Link copied")), {
+          description:
+            share.visibility === "shared"
+              ? t(msg("Only you and people you give access can open it."))
+              : undefined,
+        })
+      } else {
+        // Some browsers refuse a clipboard write after the network wait; show
+        // the link where it can be copied by hand.
+        setShareDialogOpen(true)
+      }
+    } catch (error) {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't copy a link to this message")),
+      })
+    } finally {
+      setLinkPending(false)
+    }
+  }
 
   // Show toast with option to add comment after feedback is submitted
   const showFeedbackToast = (type: FeedbackType) => {
@@ -138,6 +275,32 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     }
   }
 
+  const handlePlainTextCopy = async () => {
+    triggerLightHaptic()
+    track("conversation", { action: "copy_unformatted" })
+
+    const source = props.copyUnformattedSource?.trim()
+    const messageRow = actionsRoot?.closest<HTMLElement>(".chat-message-row")
+    const markdownElements = messageRow?.querySelectorAll<HTMLElement>(
+      ".chat-message-bubble .markdown-content"
+    )
+    const plainText = source
+      ? markdownSourceToPlainText(source)
+      : Array.from(markdownElements ?? [])
+          .filter((element) => !element.closest(".chat-activity-group"))
+          .map(renderedMarkdownToPlainText)
+          .filter(Boolean)
+          .join("\n\n")
+
+    if (!plainText || !(await copyTextToClipboard(plainText))) {
+      toast.error(t(msg("Failed to copy to clipboard")))
+      return
+    }
+
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
   const handleEditClick = () => {
     triggerLightHaptic()
     track("conversation", { action: "edit" })
@@ -172,128 +335,281 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   }
 
   return (
-    <div class={cn("flex flex-col gap-2 w-full", props.isUser && "items-end")}>
-      <div
-        class={cn(
-          "flex items-center gap-1",
-          props.isUser && "flex-row-reverse"
-        )}
-      >
-        {/* Copy button - always visible, always enabled */}
-        <Button
-          variant="ghost"
-          size="icon"
-          class="h-8 w-8 text-foreground/70 hover:bg-background/20"
-          onClick={handleCopy}
-          aria-label={copied() ? t(msg("Copied!")) : t(msg("Copy message"))}
+    <div
+      ref={(element) => {
+        actionsRoot = element
+      }}
+      class={cn(
+        // shrink-0: the rail carries fixed 44px tap targets that cannot
+        // compress, so it must never be the flex item that gives way. On a
+        // narrow phone the timestamp truncates instead of the overflow "…"
+        // button being clipped off the edge of the row.
+        "flex flex-col gap-2 shrink-0",
+        props.isUser && "items-end"
+      )}
+    >
+      <V2ResponseActions isUser={props.isUser}>
+        <Show
+          when={
+            !props.isUser &&
+            props.compact &&
+            !props.menuOnlyDocumentAction &&
+            ((props.saveResponseSource?.length ?? 0) > 600 ||
+              /^#{1,3}\s/m.test(props.saveResponseSource ?? "")) &&
+            (responseDocument.canSave() || responseDocument.saved())
+          }
         >
-          <Show when={copied()} fallback={<Copy class="h-5 w-5" />}>
-            <Check class="h-5 w-5 text-green-500" />
-          </Show>
-        </Button>
+          <button
+            type="button"
+            class="v2-response-save-document"
+            disabled={responseDocument.pending()}
+            onClick={() =>
+              responseDocument.saved()
+                ? responseDocument.open()
+                : void responseDocument.save()
+            }
+          >
+            <FileText size={14} aria-hidden="true" />
+            {responseDocument.saved()
+              ? "Open document"
+              : responseDocument.pending()
+                ? "Saving…"
+                : responseDocument.error()
+                  ? "Retry saving"
+                  : "Save as document"}
+          </button>
+        </Show>
+        <Show when={props.canCopy !== false && !compactUserActions()}>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-11 w-11 text-foreground/70 transition-transform duration-150 ease-out motion-safe:active:scale-95 hover:bg-background/20"
+            onClick={handleCopy}
+            aria-label={copied() ? t(msg("Copied!")) : t(msg("Copy message"))}
+          >
+            <Show
+              when={copied()}
+              fallback={<V2ResponseActionIcon name="copy" />}
+            >
+              <V2ResponseActionIcon
+                name="check"
+                class="motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-75 motion-safe:duration-200"
+              />
+            </Show>
+          </Button>
+        </Show>
 
         {/* Edit button - only for the latest user message pair. Starts a
             transactional composer state; deletion is deferred until Submit so
             Cancel leaves the original pair untouched. */}
-        <Show when={props.isUser && props.canEdit && isWritable()}>
+        <Show
+          when={
+            props.isUser &&
+            props.canEdit &&
+            isWritable() &&
+            !compactUserActions()
+          }
+        >
           <Button
             variant="ghost"
             size="icon"
-            class="h-11 w-11 text-foreground/70 hover:bg-background/20 sm:h-8 sm:w-8"
+            class="h-11 w-11 text-foreground/70 hover:bg-background/20"
             onClick={handleEditClick}
             disabled={props.isOptimistic}
             aria-label={t(msg("Edit message"))}
           >
-            <Pencil class="h-5 w-5" />
+            <V2ResponseActionIcon name="edit" />
           </Button>
         </Show>
 
         {/* Feedback buttons - only for assistant messages, inline for quick access */}
         <Show
-          when={!props.isUser && !props.hideActions.feedback && isWritable()}
+          when={
+            !props.isUser &&
+            !props.compact &&
+            props.canEvaluate !== false &&
+            !props.hideActions.feedback &&
+            isWritable()
+          }
         >
           <Button
             variant="ghost"
             size="icon"
             class={cn(
-              "h-8 w-8 text-foreground/70 hover:bg-background/20 hover:text-green-500 transition-colors",
-              feedback.feedbackType() === "like" && "text-green-500",
+              "h-11 w-11 text-foreground/70 hover:bg-background/20 transition-colors",
               props.isOptimistic && "opacity-40 pointer-events-none"
             )}
             onClick={() => handleFeedbackClick("like")}
             disabled={props.isOptimistic || feedback.isSubmitting()}
+            aria-pressed={feedback.feedbackType() === "like"}
             aria-label={
               feedback.feedbackType() === "like"
                 ? t(msg("Remove like"))
                 : t(msg("Like response"))
             }
           >
-            <ThumbsUp
-              class={cn(
-                "h-5 w-5 transition-all",
-                feedback.feedbackType() === "like" && "fill-current"
-              )}
-            />
+            <V2ResponseActionIcon name="positive" />
           </Button>
           <Button
             variant="ghost"
             size="icon"
             class={cn(
-              "h-8 w-8 text-foreground/70 hover:bg-background/20 hover:text-red-500 transition-colors",
-              feedback.feedbackType() === "dislike" && "text-red-500",
+              "h-11 w-11 text-foreground/70 hover:bg-background/20 transition-colors",
               props.isOptimistic && "opacity-40 pointer-events-none"
             )}
             onClick={() => handleFeedbackClick("dislike")}
             disabled={props.isOptimistic || feedback.isSubmitting()}
+            aria-pressed={feedback.feedbackType() === "dislike"}
             aria-label={
               feedback.feedbackType() === "dislike"
                 ? t(msg("Remove dislike"))
                 : t(msg("Dislike response"))
             }
           >
-            <ThumbsDown
-              class={cn(
-                "h-5 w-5 transition-all",
-                feedback.feedbackType() === "dislike" && "fill-current"
-              )}
-            />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            class={cn(
-              "h-8 w-8 text-foreground/70 hover:bg-background/20 hover:text-amber-600 transition-colors",
-              props.isOptimistic && "opacity-40 pointer-events-none"
-            )}
-            onClick={() => {
-              triggerLightHaptic()
-              setFlagDialogOpen(true)
-            }}
-            disabled={props.isOptimistic || feedback.isSubmitting()}
-            aria-label={t(msg("Report response"))}
-          >
-            <Flag class="h-5 w-5" />
+            <V2ResponseActionIcon name="negative" />
           </Button>
         </Show>
 
         {/* Overflow menu - secondary actions */}
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger
+            ref={(element: HTMLButtonElement) => {
+              moreActionsTrigger = element
+            }}
             as={Button}
             variant="ghost"
             size="icon"
-            class="h-8 w-8 text-foreground/70 hover:bg-background/20"
-            disabled={props.isOptimistic}
+            class="h-11 w-11 text-foreground/70 hover:bg-background/20"
+            disabled={props.isOptimistic && !compactUserActions()}
             aria-label={t(msg("More actions"))}
           >
-            <EllipsisVertical class="h-5 w-5" />
+            <V2ResponseActionIcon name="more" />
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align={props.isUser ? "end" : "start"}
             class="min-w-[160px]"
+            onCloseAutoFocus={(event) => {
+              // The report dialog owns focus after its menu item is selected.
+              if (flagDialogOpen() || shareDialogOpen() || editFromMenu)
+                event.preventDefault()
+              editFromMenu = false
+            }}
           >
+            <Show when={props.timestampLabel || props.modelLabel}>
+              <div class="chat-message-menu-metadata max-w-72 space-y-1 px-2 py-1.5 text-xs font-normal text-muted-foreground">
+                <Show when={props.timestampLabel}>
+                  <div>{props.timestampLabel}</div>
+                </Show>
+                <Show when={props.modelLabel}>
+                  <div class="wrap-anywhere">
+                    <T>
+                      Model: <Var>{props.modelLabel}</Var>
+                    </T>
+                  </div>
+                </Show>
+              </div>
+              <DropdownMenuSeparator />
+            </Show>
+            <Show when={compactUserActions()}>
+              <Show when={props.canCopy !== false}>
+                <DropdownMenuItem
+                  class="gap-2"
+                  onSelect={() => void handleCopy()}
+                >
+                  <V2ResponseActionIcon name={copied() ? "check" : "copy"} />
+                  <span>{copied() ? <T>Copied!</T> : <T>Copy message</T>}</span>
+                </DropdownMenuItem>
+              </Show>
+              <Show when={props.canEdit && isWritable()}>
+                <DropdownMenuItem
+                  class="gap-2"
+                  disabled={props.isOptimistic}
+                  onSelect={() => {
+                    editFromMenu = true
+                    handleEditClick()
+                  }}
+                >
+                  <V2ResponseActionIcon name="edit" />
+                  <span>
+                    <T>Edit message</T>
+                  </span>
+                </DropdownMenuItem>
+              </Show>
+            </Show>
+            <Show
+              when={
+                !props.isUser &&
+                props.compact &&
+                props.canEvaluate !== false &&
+                !props.hideActions.feedback &&
+                isWritable()
+              }
+            >
+              <DropdownMenuItem
+                class="gap-2"
+                disabled={props.isOptimistic || feedback.isSubmitting()}
+                onSelect={() => handleFeedbackClick("like")}
+              >
+                <V2ResponseActionIcon name="positive" />
+                <span>
+                  {feedback.feedbackType() === "like"
+                    ? t(msg("Remove like"))
+                    : t(msg("Helpful response"))}
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                class="gap-2"
+                disabled={props.isOptimistic || feedback.isSubmitting()}
+                onSelect={() => handleFeedbackClick("dislike")}
+              >
+                <V2ResponseActionIcon name="negative" />
+                <span>
+                  {feedback.feedbackType() === "dislike"
+                    ? t(msg("Remove dislike"))
+                    : t(msg("Unhelpful response"))}
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </Show>
+            <Show when={!props.isUser && props.canCopyUnformatted}>
+              <DropdownMenuItem
+                class="gap-2"
+                disabled={props.isOptimistic}
+                onSelect={() => void handlePlainTextCopy()}
+              >
+                <ClipboardCopy class="h-4 w-4" />
+                <span>
+                  <T>Copy unformatted</T>
+                </span>
+              </DropdownMenuItem>
+            </Show>
+
+            <Show when={responseDocument.canSave() || responseDocument.saved()}>
+              <DropdownMenuItem
+                class="gap-2"
+                disabled={responseDocument.pending()}
+                onSelect={() => {
+                  if (responseDocument.saved()) responseDocument.open()
+                  else void responseDocument.save()
+                }}
+              >
+                <FileText class="h-4 w-4" />
+                <span>
+                  {responseDocument.saved() ? (
+                    <T>Open saved document</T>
+                  ) : responseDocument.pending() ? (
+                    <T>Saving document…</T>
+                  ) : responseDocument.error() ? (
+                    <T>Retry saving document</T>
+                  ) : (
+                    <T>Save as document</T>
+                  )}
+                </span>
+              </DropdownMenuItem>
+            </Show>
+
             {/* Read Aloud */}
-            <Show when={readAloud.isSupported()}>
+            <Show when={readAloud.isSupported() && props.canCopy !== false}>
               <DropdownMenuItem
                 class="gap-2"
                 closeOnSelect={false}
@@ -307,7 +623,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                       when={isThisPlaying()}
                       fallback={<Volume2 class="h-4 w-4" />}
                     >
-                      <Volume2 class="h-4 w-4 text-blue-500" />
+                      <Volume2 class="h-4 w-4" />
                     </Show>
                   }
                 >
@@ -336,12 +652,65 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                 when={isBookmarked()}
                 fallback={<Bookmark class="h-4 w-4" />}
               >
-                <BookmarkCheck class="h-4 w-4 text-amber-500 fill-current" />
+                <BookmarkCheck class="h-4 w-4 fill-current" />
               </Show>
               <span>
                 {isBookmarked() ? <T>Remove bookmark</T> : <T>Bookmark</T>}
               </span>
             </DropdownMenuItem>
+
+            <Show when={linkStillSaving()}>
+              <DropdownMenuItem class="gap-2" disabled>
+                <Loader2 class="h-4 w-4 animate-spin" />
+                <span>
+                  <T>Still saving…</T>
+                </span>
+              </DropdownMenuItem>
+            </Show>
+            <Show when={canLinkMemory()}>
+              <DropdownMenuItem
+                class="gap-2"
+                disabled={linkPending()}
+                onSelect={() => void handleCopyLink()}
+              >
+                <Link2 class="h-4 w-4" />
+                <span>
+                  <T>Copy link</T>
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                class="gap-2"
+                onSelect={() => {
+                  triggerLightHaptic()
+                  setShareDialogOpen(true)
+                }}
+              >
+                <Share2 class="h-4 w-4" />
+                <span>
+                  <T>Share</T>
+                </span>
+              </DropdownMenuItem>
+            </Show>
+
+            <Show
+              when={
+                !props.isUser && !props.hideActions.feedback && isWritable()
+              }
+            >
+              <DropdownMenuItem
+                class="gap-2"
+                disabled={props.isOptimistic || feedback.isSubmitting()}
+                onSelect={() => {
+                  triggerLightHaptic()
+                  setFlagDialogOpen(true)
+                }}
+              >
+                <V2ResponseActionIcon name="flag" />
+                <span>
+                  <T>Report response</T>
+                </span>
+              </DropdownMenuItem>
+            </Show>
 
             <Show
               when={
@@ -369,11 +738,67 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             </Show>
           </DropdownMenuContent>
         </DropdownMenu>
-      </div>
+      </V2ResponseActions>
+      <Show when={compactUserActions() && copied()}>
+        <span class="sr-only" role="status">
+          <T>Copied!</T>
+        </span>
+      </Show>
+      <Show when={responseDocument.pending()}>
+        <span class="text-xs text-muted-foreground" role="status">
+          <T>Saving document…</T>
+        </span>
+      </Show>
+      <Show when={responseDocument.saved()}>
+        <div
+          class="flex items-center gap-1 text-xs text-muted-foreground"
+          role="status"
+        >
+          <span>
+            <T>Document saved</T>
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="min-h-11 px-2"
+            onClick={responseDocument.open}
+          >
+            <T>Open document</T>
+          </Button>
+        </div>
+      </Show>
+      <Show when={responseDocument.error()}>
+        <div
+          class="flex items-center gap-1 text-xs text-muted-foreground"
+          role="status"
+        >
+          <span>
+            <T>Document could not be saved.</T>
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="min-h-11 px-2"
+            disabled={!responseDocument.canSave() || responseDocument.pending()}
+            onClick={() => void responseDocument.save()}
+          >
+            <T>Try again</T>
+          </Button>
+        </div>
+      </Show>
+      <Show when={canLinkMemory()}>
+        <MemoryShareDialog
+          open={shareDialogOpen()}
+          pairID={props.pairID}
+          onClose={() => setShareDialogOpen(false)}
+          returnFocus={() => moreActionsTrigger}
+        />
+      </Show>
       <FeedbackFlagDialog
         open={flagDialogOpen()}
         onSubmit={handleFlagSubmit}
         onClose={() => setFlagDialogOpen(false)}
+        returnFocus={() => moreActionsTrigger}
       />
     </div>
   )

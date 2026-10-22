@@ -218,10 +218,12 @@ export const CodeModeReference: Component<{
           <p class="text-xs leading-relaxed">
             <T>
               Code Mode powers script steps in workflows, and it&apos;s also how
-              the chat agent calls tools at scale. Turn it on for chat under
+              the chat agent calls tools at scale. Turn it on under
             </T>{" "}
             <Strong>
-              <T>Settings → Apps → &ldquo;Use Code Mode for tools&rdquo;</T>
+              <T>
+                Settings → Code Mode → &ldquo;Use Code Mode for tools&rdquo;
+              </T>
             </Strong>
             <T>
               ; Ditto also switches to it automatically once you connect more
@@ -315,6 +317,7 @@ export const CodeModeReference: Component<{
           </h2>
           <Input
             placeholder={t(msg("Filter tools…"))}
+            aria-label={t(msg("Filter tools"))}
             value={query()}
             onInput={(e) => setQuery(e.currentTarget.value)}
             class="h-8 w-full max-w-xs sm:w-56"
@@ -322,8 +325,8 @@ export const CodeModeReference: Component<{
         </div>
         <p class="text-xs">
           <T>
-            Every tool below is callable from your script. Each card shows the
-            call path, its inputs, and what it returns.
+            Every tool below is callable from your script. Expand a row to see
+            its inputs and return value.
           </T>
         </p>
         <Show when={props.error}>
@@ -343,20 +346,9 @@ export const CodeModeReference: Component<{
                 {grp.label}{" "}
                 <span class="font-normal">({grp.items.length})</span>
               </p>
-              <Show
-                when={props.compact}
-                fallback={
-                  <div class="grid gap-2 sm:grid-cols-2">
-                    <For each={grp.items}>
-                      {(t) => <ToolSignature tool={t} />}
-                    </For>
-                  </div>
-                }
-              >
-                <div class="flex flex-col gap-1">
-                  <For each={grp.items}>{(t) => <ToolRow tool={t} />}</For>
-                </div>
-              </Show>
+              <div class="flex flex-col gap-1">
+                <For each={grp.items}>{(t) => <ToolRow tool={t} />}</For>
+              </div>
             </div>
           )}
         </For>
@@ -382,22 +374,7 @@ const Rule: Component<{ children: JSX.Element }> = (props) => (
   </li>
 )
 
-// ToolSignature renders one tool as a Code Mode call card: its call path, what
-// it does, its typed inputs, and what it returns.
-const ToolSignature: Component<{ tool: AutomationTool }> = (props) => {
-  const params = createMemo(() => paramRows(props.tool.parameters))
-  return (
-    <div class="flex flex-col gap-1.5 rounded-md border border-border bg-background/50 p-2.5">
-      <code class="break-all font-mono text-[11px] font-medium text-foreground">
-        {jsCallPath(props.tool.name)}({params().length ? "{ … }" : ""})
-      </code>
-      <ToolDetails tool={props.tool} params={params()} />
-    </div>
-  )
-}
-
-// ToolRow is the condensed variant for the docs side panel: a collapsed
-// one-line call path that expands in place to the same details as the card.
+// ToolRow keeps the large live catalog collapsed until a signature is needed.
 const ToolRow: Component<{ tool: AutomationTool }> = (props) => {
   const [open, setOpen] = createSignal(false)
   const params = createMemo(() => paramRows(props.tool.parameters))
@@ -534,16 +511,15 @@ tools.call("github__create_issue", {}) // any tool by raw name`
 
 const EXAMPLE_SCRIPT = `// A script is a real program: gather once, then let JavaScript
 // filter, branch, group, and format — logic is free, tool calls are not.
-const found = tools.search_memories({ queries: ["this week"] })
-const items = (Array.isArray(found) ? found : []).filter(
-  (m) => m && (m.content || m.text)
-)
+// search_memories returns { memories: [{ id, preview, timestamp, … }] }.
+const found = tools.search_memories({ queries: ["this week"], since: "7d" })
+const items = ((found && found.memories) || []).filter((m) => m && m.preview)
 if (items.length === 0) return "Nothing new this week — skipped the digest."
 
 // Group into themes with plain code (regex rules, object maps, loops).
 const themes = { work: [], ideas: [], other: [] }
 for (const m of items) {
-  const text = m.content || m.text
+  const text = m.preview
   if (/meeting|standup|review/i.test(text)) themes.work.push(text)
   else if (/idea|maybe|what if/i.test(text)) themes.ideas.push(text)
   else themes.other.push(text)

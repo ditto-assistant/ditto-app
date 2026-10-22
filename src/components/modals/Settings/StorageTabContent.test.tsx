@@ -21,6 +21,7 @@ const bucket = (overrides: Record<string, unknown> = {}) => ({
   name: "first-test-bucket",
   enabled: true,
   default: true,
+  credentialState: "ready",
   keyHint: "hip_1234",
   bucket: "first-test-bucket",
   endpoint: "https://s3.hippius.com",
@@ -36,6 +37,11 @@ const status = (buckets = [bucket()]) => ({
   defaultBucketID:
     (buckets.find((item) => item.default)?.id as string | undefined) ?? "",
   buckets,
+  credentialState: buckets.some(
+    (item) => item.credentialState === "reconnect_required"
+  )
+    ? "reconnect_required"
+    : "ready",
   updatedAt: new Date("2026-06-29T18:00:00Z"),
 })
 
@@ -65,7 +71,7 @@ vi.mock("lucide-solid", () => {
   }
 })
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: {
     success: mocks.toastSuccess,
     error: mocks.toastError,
@@ -189,5 +195,32 @@ describe("StorageTabContent", () => {
       expect(mocks.deleteMutateAsync).toHaveBeenCalledWith(undefined)
     )
     expect(mocks.refetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps recovery controls available when the stored token cannot decrypt", async () => {
+    mocks.status = status([bucket({ credentialState: "reconnect_required" })])
+    render(() => <StorageTabContent />)
+
+    expect(screen.getByText("Reconnect required")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Test" })).toBeDisabled()
+    expect(
+      screen.getByLabelText("Default for new files for first-test-bucket")
+    ).toBeDisabled()
+
+    fireEvent.click(screen.getByLabelText("Enable first-test-bucket"))
+    await waitFor(() =>
+      expect(mocks.toggleMutateAsync).toHaveBeenCalledWith({
+        id: "bucket-1",
+        enabled: false,
+      })
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }))
+    expect(
+      screen.getByText(
+        "Re-enter both keys to reconnect this bucket in the current environment."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled()
   })
 })

@@ -1,0 +1,1340 @@
+import { Editor, Extension, Node as TiptapNode } from "@tiptap/core"
+import {
+  DOMSerializer,
+  Fragment,
+  DOMParser as ProseMirrorDOMParser,
+  Slice,
+  type Node as ProseMirrorNode,
+} from "@tiptap/pm/model"
+import { closeHistory } from "@tiptap/pm/history"
+import { EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state"
+import { Decoration, DecorationSet } from "@tiptap/pm/view"
+import { DocumentPagination } from "./documentEditorPagination"
+import StarterKit from "@tiptap/starter-kit"
+import { TextStyleKit } from "@tiptap/extension-text-style"
+import TextAlign from "@tiptap/extension-text-align"
+import { TableKit } from "@tiptap/extension-table"
+import { TaskItem, TaskList } from "@tiptap/extension-list"
+import { lexer, type Token, type Tokens } from "marked"
+import DOMPurify from "dompurify"
+import { isSafeImageSrc, isSafeLinkHref } from "@/components/MarkdownRenderer"
+import { parseDittoLink } from "@/lib/ditto-links"
+import {
+  type ArtifactImageURLLoader,
+  type ArtifactImageURLResolver,
+  editableElementToMarkdown,
+  markdownToEditableHtml,
+} from "./MarkdownWysiwygEditor"
+import { needsRichFormatting } from "./markdownEditorFormatting"
+
+export class DocumentEditorCompatibilityError extends Error {
+  constructor(
+    message = "This document contains formatting that requires the source editor."
+  ) {
+    super(message)
+    this.name = "DocumentEditorCompatibilityError"
+  }
+}
+
+export interface DocumentEditorOptions {
+  element: HTMLElement
+  markdown: string
+  editable: boolean
+  onUpdate: (markdown: string, editor: Editor) => void
+  onSelectionUpdate: (editor: Editor) => void
+  onSave: () => void | Promise<void>
+  resolveArtifactImageURL?: ArtifactImageURLResolver
+  loadArtifactImageURL?: ArtifactImageURLLoader
+}
+
+export interface DocumentEditorMatch {
+  from: number
+  to: number
+}
+
+const supportedLineHeight = /^(?:[12](?:\.\d+)?|3(?:\.0+)?)$/
+const documentSearchKey = new PluginKey<DecorationSet>("documentSearch")
+
+const DocumentSearch = Extension.create({
+  name: "documentSearch",
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<DecorationSet>({
+        key: documentSearchKey,
+        state: {
+          init: () => DecorationSet.empty,
+          apply: (transaction, previous) => {
+            const match: DocumentEditorMatch | null | undefined =
+              transaction.getMeta(documentSearchKey)
+            if (match === null) return DecorationSet.empty
+            if (match)
+              return DecorationSet.create(transaction.doc, [
+                Decoration.inline(match.from, match.to, {
+                  class: "v2-doc-search-match",
+                  style: "background-color: #ffdf80; color: #202124;",
+                }),
+              ])
+            if (transaction.selectionSet) return DecorationSet.empty
+            return previous.map(transaction.mapping, transaction.doc)
+          },
+        },
+        props: {
+          decorations: (state) => documentSearchKey.getState(state),
+        },
+      }),
+    ]
+  },
+})
+
+/** Search decoration is view state, never document content or undo history. */
+export function clearDocumentEditorSearch(editor: Editor): void {
+  if (editor.isDestroyed) return
+  editor.view.dispatch(
+    editor.state.tr
+      .setMeta(documentSearchKey, null)
+      .setMeta("addToHistory", false)
+  )
+}
+
+function scrollDocumentMatchIntoView(
+  editor: Editor,
+  match: DocumentEditorMatch
+): void {
+  const scrollOwner = editor.view.dom.closest<HTMLElement>(
+    ".v2-document-content-scroll"
+  )
+  if (!scrollOwner || !scrollOwner.clientHeight) return
+  const bounds = scrollOwner.getBoundingClientRect()
+  const coordinates = editor.view.coordsAtPos(match.from)
+  const panel = scrollOwner
+    .closest(".v2-document-editor")
+    ?.querySelector(".v2-doc-search-panel")
+  const overlayBottom = panel?.getBoundingClientRect().bottom ?? bounds.top
+  const visibleTop = Math.min(
+    Math.max(bounds.top, overlayBottom + 12),
+    bounds.bottom - 48
+  )
+  const center = (visibleTop + bounds.bottom) / 2
+  // Scroll this document only. ProseMirror's scrollIntoView does not scroll an
+  // unfocused view, and focusing would dismiss the mobile search keyboard.
+  scrollOwner.scrollTop = Math.max(
+    0,
+    scrollOwner.scrollTop + coordinates.top - center
+  )
+}
+
+/** Literal, case-insensitive matches may span marks, but never block or atom boundaries. */
+export function findDocumentEditorMatches(
+  editor: Editor,
+  query: string
+): DocumentEditorMatch[] {
+  if (!query || editor.isDestroyed) return []
+  // Escape every regex operator. Unicode case folding keeps match offsets in
+  // the original UTF-16 text, unlike lowercasing strings such as Turkish İ.
+  const pattern = new RegExp(
+    query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    "giu"
+  )
+  const matches: DocumentEditorMatch[] = []
+  editor.state.doc.descendants((block, position) => {
+    if (!block.isTextblock) return true
+    let text = ""
+    let start = position + 1
+    const flush = () => {
+      pattern.lastIndex = 0
+      for (const match of text.matchAll(pattern)) {
+        const from = start + match.index
+        matches.push({ from, to: from + match[0].length })
+      }
+      text = ""
+    }
+    block.forEach((node, offset) => {
+      if (!node.isText) {
+        flush()
+        return
+      }
+      if (!text) start = position + 1 + offset
+      text += node.text
+    })
+    flush()
+    return false
+  })
+  return matches
+}
+
+/** Select the next/previous match, wrapping without taking focus from the find field. */
+export function selectDocumentEditorMatch(
+  editor: Editor,
+  query: string,
+  direction: 1 | -1 = 1
+): number {
+  const matches = findDocumentEditorMatches(editor, query)
+  if (!matches.length) {
+    clearDocumentEditorSearch(editor)
+    return -1
+  }
+  const { from, to } = editor.state.selection
+  const selected = matches.findIndex(
+    (match) => match.from === from && match.to === to
+  )
+  const candidate =
+    selected >= 0
+      ? (selected + direction + matches.length) % matches.length
+      : direction === 1
+        ? matches.findIndex((match) => match.from >= from)
+        : matches.findLastIndex((match) => match.to <= from)
+  const index =
+    candidate >= 0 ? candidate : direction === 1 ? 0 : matches.length - 1
+  const match = matches[index]!
+  editor.view.dispatch(
+    editor.state.tr
+      .setSelection(
+        TextSelection.create(editor.state.doc, match.from, match.to)
+      )
+      .setMeta("addToHistory", false)
+      .setMeta(documentSearchKey, match)
+  )
+  scrollDocumentMatchIntoView(editor, match)
+  return index
+}
+
+function replaceMatches(
+  editor: Editor,
+  matches: DocumentEditorMatch[],
+  replacement: string
+): number {
+  if (!editor.isEditable || editor.isDestroyed || !matches.length) return 0
+  const transaction = closeHistory(editor.state.tr)
+  let replaced = 0
+  for (const { from, to } of matches.toReversed()) {
+    if (editor.state.doc.textBetween(from, to) === replacement) continue
+    // Replacement text inherits the first matched character's formatting;
+    // marks and structure outside the replaced range are left untouched.
+    const marks = editor.state.doc.nodeAt(from)?.marks ?? []
+    const text = replacement.replace(/\r\n?/g, "\n")
+    const content: ProseMirrorNode[] = []
+    if (editor.state.doc.resolve(from).parent.type.spec.code) {
+      if (text) content.push(editor.schema.text(text, marks))
+    } else {
+      text.split("\n").forEach((line, index) => {
+        if (index)
+          content.push(editor.schema.nodes.hardBreak!.create(null, null, marks))
+        if (line) content.push(editor.schema.text(line, marks))
+      })
+    }
+    transaction.replaceWith(from, to, Fragment.fromArray(content))
+    replaced += 1
+  }
+  if (!replaced) return 0
+  editor.view.dispatch(transaction.scrollIntoView())
+  // Neither prior typing nor the user's next edit should join this command.
+  editor.view.dispatch(closeHistory(editor.state.tr))
+  return replaced
+}
+
+/** Replace the selected match, or the next match at/after the selection, with wraparound. */
+export function replaceDocumentEditorMatch(
+  editor: Editor,
+  query: string,
+  replacement: string
+): boolean {
+  const matches = findDocumentEditorMatches(editor, query)
+  const { from, to } = editor.state.selection
+  const match =
+    matches.find(
+      (candidate) => candidate.from === from && candidate.to === to
+    ) ??
+    matches.find((candidate) => candidate.from >= from) ??
+    matches[0]
+  return !!match && replaceMatches(editor, [match], replacement) > 0
+}
+
+/** Replace all non-overlapping matches in one undoable transaction. */
+export function replaceAllDocumentEditorMatches(
+  editor: Editor,
+  query: string,
+  replacement: string
+): number {
+  return replaceMatches(
+    editor,
+    findDocumentEditorMatches(editor, query),
+    replacement
+  )
+}
+
+/** Apply paragraph spacing without turning it into an inline text mark. */
+export function setDocumentEditorLineHeight(
+  editor: Editor,
+  lineHeight: string | null
+): boolean {
+  if (!editor.isEditable || editor.isDestroyed) return false
+  if (lineHeight !== null && !supportedLineHeight.test(lineHeight)) return false
+  const value = lineHeight === null ? null : String(Number(lineHeight))
+  const transaction = closeHistory(editor.state.tr)
+  const { from, to } = editor.state.selection
+  editor.state.doc.nodesBetween(from, to, (node, position) => {
+    if (!["paragraph", "heading"].includes(node.type.name)) return true
+    if (node.attrs.lineHeight !== value)
+      transaction.setNodeMarkup(position, undefined, {
+        ...node.attrs,
+        lineHeight: value,
+      })
+    return false
+  })
+  if (!transaction.docChanged) return false
+  editor.view.dispatch(transaction)
+  editor.view.dispatch(closeHistory(editor.state.tr))
+  return true
+}
+
+const originalDocuments = new WeakMap<
+  Editor,
+  { doc: ProseMirrorNode; markdown: string }
+>()
+
+// token.raw is unsanitized Markdown source, and the compatibility probes parse
+// it before DOMPurify runs. Elements owned by this inert document never fetch
+// images or run inline handlers; a detached div of the live document does.
+const inertDocument = document.implementation.createHTMLDocument("")
+const container = (html: string): HTMLDivElement => {
+  const root = inertDocument.createElement("div")
+  root.innerHTML = html
+  return root
+}
+const canonicalDittoHref = (element: HTMLElement): string => {
+  const kind = element.dataset.dittoKind ?? ""
+  const id = element.dataset.dittoId ?? ""
+  const owner = element.dataset.agentid
+  return `ditto://${kind}/${kind === "artifact" && owner ? `${encodeURIComponent(owner)}/` : ""}${encodeURIComponent(id)}`
+}
+
+// The existing codec owns Ditto links, fenced code and safe styled HTML.
+// Marked only supplies recursive list boundaries missing from that codec.
+const tokenHTML = (
+  token: Token,
+  recoverClipboard = false,
+  insideMarkdownList = false
+): string => {
+  if (token.type === "space") return ""
+  if (
+    token.type === "html" &&
+    container(token.raw).querySelector(
+      '[colspan]:not([colspan="1"]),[rowspan]:not([rowspan="1"])'
+    )
+  )
+    throw new DocumentEditorCompatibilityError(
+      "Merged table cells require the source editor."
+    )
+  if (token.type === "html") {
+    // Repair malformed legacy list wrappers after Markdown identifies HTML.
+    // Reinterpret supported heading/paragraph content only for actual clipboard input.
+    const recovered = recoverRichClipboardMarkdown(
+      token.raw,
+      recoverClipboard,
+      insideMarkdownList
+    )
+    if (recovered !== token.raw)
+      return lexer(recovered)
+        .map((nested) =>
+          tokenHTML(nested, recoverClipboard, insideMarkdownList)
+        )
+        .join("")
+    for (const element of container(token.raw).querySelectorAll("*")) {
+      if (!documentHtmlInputTags.has(element.tagName.toLowerCase()))
+        throw new DocumentEditorCompatibilityError()
+    }
+    return sanitizeDocumentHtml(token.raw)
+  }
+  if (token.type !== "list") {
+    // The legacy Markdown renderer drops inline line height, so reject it
+    // before the unsupported formatting can disappear from a draft.
+    for (const element of container(token.raw).querySelectorAll<HTMLElement>(
+      "[style]"
+    )) {
+      if (element.style.lineHeight && !/^(P|H[1-6])$/.test(element.tagName))
+        throw new DocumentEditorCompatibilityError()
+    }
+    return markdownToEditableHtml(token.raw.replace(/\n+$/, ""))
+  }
+  const list = token as Tokens.List
+  const groups: string[] = []
+  let current: string[] = []
+  let task = !!list.items[0]?.task
+  let start = typeof list.start === "number" ? list.start : 1
+  const flush = () => {
+    if (!current.length) return
+    const tag = list.ordered ? "ol" : "ul"
+    const attrs = task
+      ? ' data-type="taskList"'
+      : list.ordered
+        ? ` start="${start}"`
+        : ""
+    groups.push(`<${tag}${attrs}>${current.join("")}</${tag}>`)
+    start += current.length
+    current = []
+  }
+  for (const item of list.items) {
+    if (!!item.task !== task) {
+      flush()
+      task = !!item.task
+    }
+    const content =
+      lexer(item.text)
+        .map((nested) => tokenHTML(nested, recoverClipboard, true))
+        .join("") || "<p><br></p>"
+    current.push(
+      `<li${task ? ` data-type="taskItem" data-checked="${!!item.checked}"` : ""}>${content}</li>`
+    )
+  }
+  flush()
+  return groups.join("")
+}
+
+const supportedStyles = new Set([
+  "font-family",
+  "font-size",
+  "font-weight",
+  "font-style",
+  "text-decoration",
+  "text-align",
+  "line-height",
+  "color",
+  "background-color",
+])
+
+const documentHtmlTags = [
+  "a",
+  "b",
+  "blockquote",
+  "br",
+  "code",
+  "del",
+  "div",
+  "em",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "hr",
+  "i",
+  "li",
+  "ol",
+  "p",
+  "pre",
+  "s",
+  "span",
+  "strong",
+  "table",
+  "tbody",
+  "td",
+  "th",
+  "thead",
+  "tr",
+  "u",
+  "ul",
+]
+const documentHtmlInputTags = new Set([...documentHtmlTags, "col", "colgroup"])
+
+/** Preserve editor structure while admitting only model-supported HTML. */
+const sanitizeDocumentHtml = (html: string): string => {
+  const root = document.createElement("template")
+  root.innerHTML = DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: documentHtmlTags,
+    ALLOWED_ATTR: [
+      "href",
+      "title",
+      "style",
+      "start",
+      "colspan",
+      "rowspan",
+      "data-type",
+      "data-checked",
+    ],
+    // Ditto references have their own scheme. All resulting links are checked below.
+    ALLOWED_URI_REGEXP: /./,
+  })
+  for (const element of root.content.querySelectorAll<HTMLElement>("*")) {
+    if (element.hasAttribute("style")) {
+      for (const property of Array.from(element.style)) {
+        const value = element.style.getPropertyValue(property).trim()
+        if (
+          property === "min-width" &&
+          /^(TD|TH|TABLE)$/.test(element.tagName)
+        ) {
+          element.style.removeProperty(property)
+          continue
+        }
+        if (
+          !supportedStyles.has(property) ||
+          /url\s*\(|expression\s*\(|[{}]/i.test(value)
+        )
+          throw new DocumentEditorCompatibilityError()
+      }
+      const family = element.style.fontFamily
+        .replace(/["']/g, "")
+        .split(",")[0]
+        ?.trim()
+        .toLowerCase()
+      if (family === "ditto brand local")
+        element.style.fontFamily = '"Ditto Brand Local", Arial, sans-serif'
+    }
+    if (element instanceof HTMLAnchorElement) {
+      const href = element.getAttribute("href") ?? ""
+      if (!parseDittoLink(href) && !isSafeLinkHref(href))
+        element.removeAttribute("href")
+    }
+  }
+  return root.innerHTML
+}
+
+/** Convert persisted Markdown to the engine schema without touching stored data. */
+export function documentEditorHTML(markdown: string): string {
+  return documentEditorHTMLFromInput(markdown, false)
+}
+
+function documentEditorHTMLFromInput(
+  markdown: string,
+  recoverClipboard: boolean
+): string {
+  const root = container(
+    lexer(markdown)
+      .map((token) => tokenHTML(token, recoverClipboard))
+      .join("") || "<p></p>"
+  )
+  for (const header of root.querySelectorAll(".code-block-header"))
+    header.remove()
+  for (const caption of root.querySelectorAll("[data-artifact-image-fallback]"))
+    caption.remove()
+  for (const anchor of root.querySelectorAll("a")) {
+    anchor.removeAttribute("contenteditable")
+    anchor.removeAttribute("data-markdown-link")
+    const href = anchor.getAttribute("href") ?? ""
+    if (parseDittoLink(href)) {
+      anchor.setAttribute("data-document-ditto", href)
+      anchor.setAttribute("data-document-label", anchor.textContent ?? "")
+    }
+  }
+  for (const link of root.querySelectorAll<HTMLElement>(
+    "[data-ditto-kind][data-ditto-id]"
+  )) {
+    const label =
+      link.querySelector(".ditto-link-label")?.textContent ??
+      link.textContent ??
+      ""
+    link.setAttribute("data-document-ditto", canonicalDittoHref(link))
+    link.setAttribute("data-document-label", label)
+  }
+  for (const task of root.querySelectorAll<HTMLInputElement>(
+    "input[data-markdown-task]"
+  )) {
+    const item = task.closest("li")
+    if (!item) throw new DocumentEditorCompatibilityError()
+    item.dataset.type = "taskItem"
+    item.dataset.checked = String(task.checked)
+    if (item.parentElement) item.parentElement.dataset.type = "taskList"
+    task.remove()
+  }
+  // Block-level text styles become marks; paragraph layout remains block attributes.
+  for (const element of root.querySelectorAll<HTMLElement>("[style]")) {
+    for (const property of Array.from(element.style)) {
+      if (!supportedStyles.has(property))
+        throw new DocumentEditorCompatibilityError()
+    }
+    if (
+      element.style.fontWeight &&
+      !["normal", "bold", "400", "700"].includes(element.style.fontWeight)
+    )
+      throw new DocumentEditorCompatibilityError()
+    if (element.style.lineHeight && !/^(P|H[1-6])$/.test(element.tagName))
+      throw new DocumentEditorCompatibilityError()
+    if (/^(P|H[1-6]|LI|TD|TH|BLOCKQUOTE|DIV)$/.test(element.tagName)) {
+      const style = element.style.cssText
+      const span = document.createElement("span")
+      span.style.cssText = style
+      span.style.removeProperty("text-align")
+      span.style.removeProperty("line-height")
+      if (span.style.length) {
+        span.append(...Array.from(element.childNodes))
+        element.append(span)
+      }
+      const alignment = element.style.textAlign
+      const lineHeight = element.style.lineHeight
+      element.removeAttribute("style")
+      if (alignment) element.style.textAlign = alignment
+      if (lineHeight) element.style.lineHeight = lineHeight
+    }
+  }
+  if (root.querySelector("mark")) throw new DocumentEditorCompatibilityError()
+  return root.innerHTML
+}
+
+const markdownClipboardSyntax =
+  /(?:^|\n)\s{0,3}(?:#{1,6}[ \t]*\S|>\s?|(?:[-+*]|\d+[.)])\s+|(?:```|~~~)|(?:---|\*\*\*|___)\s*$)|!\[[^\]]*\]\([^\n)]+\)|\[[^\]]+\]\([^\n)]+\)|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|`[^`\n]+`/m
+
+function hasMarkdownClipboardSyntax(text: string): boolean {
+  return markdownClipboardSyntax.test(text)
+}
+
+/** Recover Markdown that older rich clipboard handling wrapped in HTML blocks. */
+function recoverRichClipboardMarkdown(
+  markdown: string,
+  recoverClipboard: boolean,
+  insideMarkdownList: boolean
+): string {
+  // Persisted HTML remains literal, while already-tokenized Markdown lists
+  // retain recovery of legacy paragraph-wrapped nested list items.
+  if (!recoverClipboard && !insideMarkdownList) return markdown
+  const recovered = markdown.replace(
+    /\n([ \t]*)([-+*]|\d+[.)])\s+<p>([\s\S]*?)<\/p>/g,
+    (_match, indent: string, marker: string, body: string) =>
+      `\n\n${indent}${marker} ${body.replace(/<br\s*\/?>/gi, "\n")}`
+  )
+  if (!recoverClipboard) return recovered
+  return recovered
+    .replace(
+      /<h1>(#{2,6})[ \t]+([^<]+)<\/h1>/gi,
+      (match, hashes: string, text: string) =>
+        /[`*_~]|&(?:lt|gt);/i.test(text) ? match : `${hashes} ${text}`
+    )
+    .replace(
+      /<p>(#{1,6})[ \t]+([^<]+)<\/p>/gi,
+      (match, hashes: string, text: string) =>
+        /[`*_~]|&(?:lt|gt);/i.test(text) ? match : `${hashes} ${text}`
+    )
+    .replace(
+      /<p>([-+*])\s+\[([^\]]+)\]\(<a\s+href="([^"]+)"[^>]*>[^<]*<\/a>\)([^<]*)<\/p>/gi,
+      (_match, marker: string, label: string, href: string, suffix: string) =>
+        `${marker} [${label}](${href})${suffix}`
+    )
+}
+
+const DocumentMetadata = Extension.create({
+  name: "documentMetadata",
+  addGlobalAttributes() {
+    return [
+      {
+        types: ["paragraph", "heading"],
+        attributes: {
+          lineHeight: {
+            default: null,
+            parseHTML: (element) => element.style.lineHeight || null,
+            renderHTML: (attrs) =>
+              attrs.lineHeight
+                ? { style: `line-height: ${attrs.lineHeight}` }
+                : {},
+          },
+        },
+      },
+      {
+        types: ["codeBlock"],
+        attributes: {
+          sourceInfo: {
+            default: null,
+            parseHTML: (element) =>
+              element.getAttribute("data-markdown-code-language"),
+            renderHTML: (attrs) =>
+              attrs.sourceInfo
+                ? { "data-markdown-code-language": attrs.sourceInfo }
+                : {},
+          },
+          sourceFence: {
+            default: null,
+            parseHTML: (element) =>
+              element.getAttribute("data-markdown-code-fence"),
+            renderHTML: (attrs) =>
+              attrs.sourceFence
+                ? { "data-markdown-code-fence": attrs.sourceFence }
+                : {},
+          },
+        },
+      },
+    ]
+  },
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        filterTransaction: (transaction) => {
+          if (!transaction.docChanged) return true
+          let supported = true
+          transaction.doc.descendants((node) => {
+            if (
+              ["paragraph", "heading"].includes(node.type.name) &&
+              node.attrs.lineHeight !== null &&
+              !supportedLineHeight.test(String(node.attrs.lineHeight))
+            )
+              supported = false
+            if (
+              ["tableCell", "tableHeader"].includes(node.type.name) &&
+              (node.attrs.colspan !== 1 || node.attrs.rowspan !== 1)
+            )
+              supported = false
+          })
+          return supported
+        },
+      }),
+    ]
+  },
+})
+
+const DittoReference = TiptapNode.create({
+  name: "dittoReference",
+  inline: true,
+  group: "inline",
+  atom: true,
+  addAttributes() {
+    return {
+      href: {
+        default: "",
+        parseHTML: (el) => el.getAttribute("data-document-ditto"),
+      },
+      label: {
+        default: "",
+        parseHTML: (el) =>
+          el.getAttribute("data-document-label") ?? el.textContent,
+      },
+      title: { default: null },
+    }
+  },
+  parseHTML() {
+    return [{ tag: "[data-document-ditto]" }]
+  },
+  renderHTML({ node }) {
+    const parsed = parseDittoLink(node.attrs.href)
+    return [
+      "button",
+      {
+        type: "button",
+        contenteditable: "false",
+        "data-document-ditto": node.attrs.href,
+        "data-document-label": node.attrs.label,
+        "data-ditto-kind": parsed?.kind,
+        "data-ditto-id": parsed?.id,
+        "data-agentid": parsed?.agentId,
+        class: "document-ditto-reference",
+        title: node.attrs.title,
+      },
+      node.attrs.label,
+    ]
+  },
+})
+
+const imageRequests = new WeakMap<HTMLImageElement, symbol>()
+const safeImage = (href: string) =>
+  !!parseDittoLink(href) || isSafeImageSrc(href)
+
+function hydrateImage(
+  image: HTMLImageElement,
+  resolver?: ArtifactImageURLResolver,
+  loader?: ArtifactImageURLLoader
+) {
+  const href = image.dataset.markdownSrc ?? ""
+  if (!parseDittoLink(href)) return
+  const resolved = resolver?.(href)
+  const generation = Symbol()
+  imageRequests.set(image, generation)
+  const caption = image.parentElement?.querySelector<HTMLElement>(
+    "[data-artifact-image-fallback]"
+  )
+  const show = (url: string) => {
+    image.src = url
+    image.hidden = false
+    if (caption) caption.hidden = true
+  }
+  const unavailable = () => {
+    if (imageRequests.get(image) !== generation) return
+    image.hidden = true
+    if (caption) {
+      caption.textContent = "Image artifact preview is unavailable"
+      caption.hidden = false
+    }
+  }
+  image.onerror = unavailable
+  if (resolved) {
+    show(resolved)
+    return
+  }
+  if (!loader) {
+    unavailable()
+    return
+  }
+  void loader(href)
+    .then((url) => {
+      if (
+        !image.isConnected ||
+        imageRequests.get(image) !== generation ||
+        image.dataset.markdownSrc !== href
+      )
+        return
+      if (url) show(url)
+      else unavailable()
+    })
+    .catch(unavailable)
+}
+
+export function hydrateDocumentEditorImages(
+  editor: Editor,
+  resolver?: ArtifactImageURLResolver,
+  loader?: ArtifactImageURLLoader
+): void {
+  hydrateDocumentEditorPreviewImages(editor.view.dom, resolver, loader)
+}
+
+/** Read-only assistant previews hydrate images without changing canonical sources. */
+export function hydrateDocumentEditorPreviewImages(
+  root: HTMLElement,
+  resolver?: ArtifactImageURLResolver,
+  loader?: ArtifactImageURLLoader
+): void {
+  for (const image of root.querySelectorAll<HTMLImageElement>(
+    "img[data-markdown-src]"
+  ))
+    hydrateImage(image, resolver, loader)
+}
+
+const documentImage = (options: DocumentEditorOptions) =>
+  TiptapNode.create({
+    name: "documentImage",
+    group: "block",
+    atom: true,
+    draggable: true,
+    addAttributes() {
+      const imageIn = (el: HTMLElement) =>
+        el.matches("img") ? el : el.querySelector("img")
+      return {
+        src: {
+          default: "",
+          parseHTML: (el) =>
+            imageIn(el)?.getAttribute("data-markdown-src") ??
+            imageIn(el)?.getAttribute("src"),
+        },
+        alt: {
+          default: "",
+          parseHTML: (el) => imageIn(el)?.getAttribute("alt"),
+        },
+        title: {
+          default: null,
+          parseHTML: (el) =>
+            imageIn(el)?.getAttribute("data-markdown-title") ??
+            imageIn(el)?.getAttribute("title"),
+        },
+      }
+    },
+    parseHTML() {
+      return [
+        {
+          tag: "figure[data-markdown-image]",
+          getAttrs: (el) =>
+            safeImage(
+              el.querySelector("img")?.getAttribute("data-markdown-src") ?? ""
+            )
+              ? null
+              : false,
+        },
+        {
+          tag: "img[src]",
+          getAttrs: (el) =>
+            safeImage(
+              el.getAttribute("data-markdown-src") ??
+                el.getAttribute("src") ??
+                ""
+            )
+              ? null
+              : false,
+        },
+      ]
+    },
+    renderHTML({ node }) {
+      return [
+        "figure",
+        { "data-markdown-image": "true" },
+        [
+          "img",
+          {
+            src: node.attrs.src,
+            "data-markdown-src": node.attrs.src,
+            alt: node.attrs.alt,
+            title: node.attrs.title,
+          },
+        ],
+      ]
+    },
+    addNodeView() {
+      return ({ node }) => {
+        const figure = document.createElement("figure")
+        figure.dataset.markdownImage = "true"
+        const image = document.createElement("img")
+        image.dataset.markdownSrc = node.attrs.src
+        image.alt = node.attrs.alt ?? ""
+        if (node.attrs.title) image.title = node.attrs.title
+        if (parseDittoLink(node.attrs.src)) image.hidden = true
+        else image.src = node.attrs.src
+        figure.append(image)
+        if (parseDittoLink(node.attrs.src)) {
+          const caption = document.createElement("figcaption")
+          caption.dataset.artifactImageFallback = "true"
+          caption.textContent = "Loading image artifact"
+          figure.append(caption)
+        }
+        // Node views mount after construction; allow asynchronous hydration to see them.
+        queueMicrotask(() => {
+          if (!imageRequests.has(image))
+            hydrateImage(
+              image,
+              options.resolveArtifactImageURL,
+              options.loadArtifactImageURL
+            )
+        })
+        return { dom: figure }
+      }
+    },
+  })
+
+const serializeOne = (element: Element): string => {
+  const root = inertDocument.createElement("div")
+  root.append(element.cloneNode(true))
+  const copy = root.firstElementChild as HTMLElement
+  if (
+    copy.querySelector("br") ||
+    [copy, ...Array.from(copy.querySelectorAll<HTMLElement>("[style]"))].some(
+      (node) => !!node.style.lineHeight
+    )
+  )
+    copy.classList.add("markdown-html-block")
+  // Leading whitespace in a paragraph is literal, including Markdown code indentation.
+  if (copy.matches("p") && /^[ \t]/.test(copy.textContent ?? ""))
+    copy.classList.add("markdown-html-block")
+  // Entity-like literal text must remain text, including inside link labels.
+  if (
+    !copy.matches("pre") &&
+    /&(?:#(?:\d+|x[0-9a-f]+)|[a-z][a-z0-9]+);/i.test(copy.textContent ?? "")
+  )
+    copy.classList.add("markdown-html-block")
+  // Literal punctuation must not become Markdown on reopening. Safe HTML is
+  // already part of the persisted format and avoids ambiguous escaping rules.
+  if (!copy.matches("pre") && !needsRichFormatting(copy)) {
+    const walker = document.createTreeWalker(copy, NodeFilter.SHOW_TEXT)
+    while (walker.nextNode()) {
+      const text = walker.currentNode as Text
+      if (text.parentElement?.closest("pre,code,a,[data-markdown-link]"))
+        continue
+      if (
+        /[\\`*_[\]<>~]|^[ \t]{0,3}(?:#{1,6}|[-+>]|\d+[.)])\s|^(?:-{3,}|=+)[ \t]*$/.test(
+          text.data
+        )
+      ) {
+        copy.classList.add("markdown-html-block")
+        break
+      }
+    }
+  }
+  if (
+    copy.classList.contains("markdown-html-block") ||
+    needsRichFormatting(copy)
+  )
+    return sanitizeDocumentHtml(copy.outerHTML)
+  return editableElementToMarkdown(root)
+}
+
+const containsSerializedHTML = (value: string): boolean =>
+  /<\/?[a-z][^>]*>/i.test(value)
+
+function serializeBlock(element: Element): string {
+  const tag = element.tagName.toLowerCase()
+  if (tag === "ul" || tag === "ol") {
+    if (
+      (element as HTMLElement).hasAttribute("style") ||
+      element.querySelector("[style]")
+    )
+      return sanitizeDocumentHtml(element.outerHTML)
+    const start = Number(element.getAttribute("start") ?? 1)
+    const items = Array.from(element.children).map((item, index) => {
+      const task = item.getAttribute("data-type") === "taskItem"
+      const prefix = task
+        ? `- [${item.getAttribute("data-checked") === "true" ? "x" : " "}] `
+        : tag === "ol"
+          ? `${start + index}. `
+          : "- "
+      const content = Array.from(item.children)
+        .filter((child) => child.tagName !== "LABEL")
+        .flatMap((child) =>
+          child.tagName === "DIV" ? Array.from(child.children) : [child]
+        )
+      const body = content.map(serializeBlock).join("\n").trim()
+      return (
+        prefix +
+        body.replace(/\n/g, `\n${" ".repeat(task ? 2 : prefix.length)}`)
+      )
+    })
+    // Markdown list markers cannot safely contain raw HTML blocks. Preserve
+    // the whole list when a child needs HTML for literal text or formatting.
+    return items.some(containsSerializedHTML)
+      ? sanitizeDocumentHtml(element.outerHTML)
+      : items.join("\n")
+  }
+  if (tag === "blockquote") {
+    const children = Array.from(element.children).map(serializeBlock)
+    return children.some(containsSerializedHTML)
+      ? sanitizeDocumentHtml(element.outerHTML)
+      : children.join("\n\n").replace(/^/gm, "> ")
+  }
+  if (tag === "table") {
+    if (
+      element.querySelector(
+        '[colspan]:not([colspan="1"]),[rowspan]:not([rowspan="1"])'
+      )
+    )
+      throw new DocumentEditorCompatibilityError(
+        "Merged table cells require the source editor."
+      )
+    // The legacy renderer preserves safe table HTML, including nested cell paragraphs.
+    const clone = element.cloneNode(true) as HTMLElement
+    clone.classList.add("markdown-html-block")
+    return serializeOne(clone)
+  }
+  if (tag === "pre") {
+    const copy = element.cloneNode(true) as HTMLElement
+    if (!copy.dataset.markdownCodeLanguage) {
+      copy.dataset.markdownCodeLanguage =
+        copy.querySelector("code")?.className.replace(/^language-/, "") ?? ""
+    }
+    return serializeOne(copy)
+  }
+  if (
+    tag === "p" &&
+    !(element as HTMLElement).style.lineHeight &&
+    !element.textContent &&
+    !element.querySelector("br,img,[data-document-ditto]")
+  )
+    return "<p></p>"
+  return serializeOne(element)
+}
+
+/** Serialize the model, never its hydrated node-view DOM. */
+export function documentEditorMarkdown(editor: Editor): string {
+  const original = originalDocuments.get(editor)
+  if (original && editor.state.doc.eq(original.doc)) return original.markdown
+  return serializeDocumentEditorNode(editor.state.doc)
+}
+
+/** Serialize an immutable candidate with the exact same rules as live editing. */
+export function serializeDocumentEditorNode(doc: ProseMirrorNode): string {
+  const root = container("")
+  root.append(
+    DOMSerializer.fromSchema(doc.type.schema).serializeFragment(doc.content, {
+      document: inertDocument,
+    })
+  )
+  for (const link of root.querySelectorAll<HTMLElement>(
+    "[data-document-ditto]"
+  )) {
+    const anchor = document.createElement("a")
+    anchor.href = link.dataset.documentDitto ?? ""
+    anchor.textContent = link.dataset.documentLabel ?? link.textContent
+    if (link.title) anchor.title = link.title
+    const label = (anchor.textContent ?? "").replace(/([\\[\]])/g, "\\$1")
+    const title = link.title
+      ? ` "${link.title.replace(/([\\"])/g, "\\$1")}"`
+      : ""
+    anchor.dataset.markdownLink = `[${label}](${anchor.getAttribute("href")}${title})`
+    link.replaceWith(anchor)
+  }
+  return Array.from(root.children).map(serializeBlock).join("\n\n")
+}
+
+const contentSignature = (html: string): string => {
+  const root = container(html)
+  for (const label of root.querySelectorAll("label,.code-block-header,svg"))
+    label.remove()
+  const text = (root.textContent ?? "").replace(/[\s\u200b]+/g, " ").trim()
+  const images = Array.from(root.querySelectorAll("img")).map((img) => [
+    img.getAttribute("data-markdown-src") ?? img.getAttribute("src"),
+    img.alt,
+  ])
+  const links = Array.from(
+    root.querySelectorAll<HTMLElement>("a,[data-document-ditto]")
+  ).map((link) => [
+    link.dataset.documentDitto ?? link.getAttribute("href"),
+    link.textContent,
+  ])
+  const structure = Array.from(
+    root.querySelectorAll("h1,h2,h3,h4,h5,h6,li,pre,table,tr,th,td")
+  ).map((node) => node.tagName)
+  const formatting: Array<[string, string]> = []
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text
+    if (!(node.textContent ?? "").replace(/[\s\u200b]+/g, "")) continue
+    const chain: HTMLElement[] = []
+    for (
+      let ancestor = node.parentElement;
+      ancestor && ancestor !== root;
+      ancestor = ancestor.parentElement
+    )
+      chain.unshift(ancestor)
+    const style: Record<string, string> = {}
+    for (const ancestor of chain) {
+      if (["B", "STRONG"].includes(ancestor.tagName))
+        style["font-weight"] = "bold"
+      if (["I", "EM"].includes(ancestor.tagName)) style["font-style"] = "italic"
+      if (ancestor.tagName === "U") style.underline = "true"
+      if (["S", "DEL", "STRIKE"].includes(ancestor.tagName))
+        style.strike = "true"
+      for (const property of Array.from(ancestor.style)) {
+        if (!supportedStyles.has(property)) continue
+        const value = ancestor.style.getPropertyValue(property)
+        if (property === "text-decoration") {
+          if (value === "underline") style.underline = "true"
+          else if (value === "line-through") style.strike = "true"
+        } else if (property === "font-weight")
+          style[property] =
+            value === "700" ? "bold" : value === "400" ? "normal" : value
+        else if (property === "font-family")
+          style[property] = value.replace(/["']/g, "").toLowerCase()
+        else style[property] = value
+      }
+    }
+    for (const property of Object.keys(style)) {
+      if (
+        style[property] === "normal" ||
+        (property === "text-align" && style[property] === "left")
+      )
+        delete style[property]
+    }
+    const key = JSON.stringify(
+      Object.entries(style).sort(([a], [b]) => a.localeCompare(b))
+    )
+    const value = node.data.replace(/[\s\u200b]+/g, "")
+    const previous = formatting.at(-1)
+    if (previous?.[0] === key) previous[1] += value
+    else formatting.push([key, value])
+  }
+  return JSON.stringify([text, images, links, structure, formatting])
+}
+
+export function createDocumentEditor(options: DocumentEditorOptions): Editor {
+  const html = documentEditorHTML(options.markdown)
+  const editor = new Editor({
+    element: options.element,
+    editable: options.editable,
+    coreExtensionOptions: { tabindex: { value: "0" } },
+    injectCSS: false,
+    content: html,
+    parseOptions: { preserveWhitespace: true },
+    extensions: [
+      StarterKit.configure({
+        trailingNode: false,
+        link: {
+          openOnClick: false,
+          autolink: true,
+          isAllowedUri: (href) => isSafeLinkHref(href),
+        },
+        codeBlock: { enableTabIndentation: true },
+      }),
+      TextStyleKit.configure({ lineHeight: false }),
+      TextAlign.configure({
+        types: ["heading", "paragraph", "tableCell", "tableHeader"],
+      }),
+      TableKit.configure({ table: { resizable: false } }),
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      DocumentMetadata,
+      DocumentSearch,
+      DocumentPagination,
+      DittoReference,
+      documentImage(options),
+    ],
+    editorProps: {
+      attributes: {
+        class: "artifact-markdown-preview v2-doc-page",
+        role: "textbox",
+        "aria-label": "Document content",
+        "aria-multiline": "true",
+        spellcheck: "true",
+      },
+      transformPastedHTML: (pasted) =>
+        DOMPurify.sanitize(pasted, { USE_PROFILES: { html: true } }),
+      clipboardTextParser: (text, context, _plain, view) => {
+        const plain = inertDocument.createElement("div")
+        text.split(/(?:\r\n?|\n)+/).forEach((block) => {
+          const paragraph = inertDocument.createElement("p")
+          paragraph.textContent = block
+          plain.append(paragraph)
+        })
+        if (!hasMarkdownClipboardSyntax(text))
+          return ProseMirrorDOMParser.fromSchema(view.state.schema).parseSlice(
+            plain,
+            { context }
+          )
+        try {
+          const markdownHTML = DOMPurify.sanitize(
+            documentEditorHTMLFromInput(text, true),
+            {
+              USE_PROFILES: { html: true },
+            }
+          )
+          return ProseMirrorDOMParser.fromSchema(view.state.schema).parseSlice(
+            container(markdownHTML),
+            { context }
+          )
+        } catch (error) {
+          if (!(error instanceof DocumentEditorCompatibilityError)) throw error
+          return ProseMirrorDOMParser.fromSchema(view.state.schema).parseSlice(
+            plain,
+            { context }
+          )
+        }
+      },
+      handlePaste: (view, event, slice) => {
+        // ProseMirror already inserts literal text in code blocks. Intercepting
+        // it here would reinterpret Markdown-looking code as document blocks.
+        if (view.state.selection.$from.parent.type.spec.code) return false
+        const clipboard = event.clipboardData
+        // An unformatted HTML wrapper is common when copying Markdown text.
+        // Preserve actual rich structure/marks rather than reinterpreting its
+        // plain-text fallback (for example, a code block containing # comment).
+        if (clipboard?.getData("text/html")) {
+          let rich = false
+          slice.content.descendants((node) => {
+            if (
+              node.marks.length ||
+              !["paragraph", "text"].includes(node.type.name)
+            )
+              rich = true
+          })
+          if (rich) return false
+        }
+        const text = clipboard?.getData("text/plain") ?? ""
+        if (!text || !hasMarkdownClipboardSyntax(text)) return false
+
+        try {
+          const markdownHTML = DOMPurify.sanitize(
+            documentEditorHTMLFromInput(text, true),
+            {
+              USE_PROFILES: { html: true },
+            }
+          )
+          const markdownSlice = ProseMirrorDOMParser.fromSchema(
+            view.state.schema
+          ).parseSlice(container(markdownHTML), {
+            context: view.state.selection.$from,
+          })
+          const pastedType = markdownSlice.content.firstChild?.type
+          const joinsSurroundingList =
+            ["bulletList", "orderedList", "taskList"].includes(
+              pastedType?.name ?? ""
+            ) &&
+            Array.from(
+              { length: view.state.selection.$from.depth + 1 },
+              (_, depth) =>
+                view.state.selection.$from.node(depth).type === pastedType
+            ).some(Boolean)
+          event.preventDefault()
+          view.dispatch(
+            view.state.tr
+              .replaceSelection(
+                (markdownSlice.content.childCount === 1 &&
+                  markdownSlice.content.firstChild?.type.name ===
+                    "paragraph") ||
+                  joinsSurroundingList
+                  ? markdownSlice
+                  : new Slice(markdownSlice.content, 0, 0)
+              )
+              .scrollIntoView()
+              .setMeta("paste", true)
+              .setMeta("uiEvent", "paste")
+          )
+          return true
+        } catch (error) {
+          if (!(error instanceof DocumentEditorCompatibilityError)) throw error
+          // Let ProseMirror insert its safe clipboard slice when this Markdown
+          // contains formatting the visual editor cannot preserve.
+          return false
+        }
+      },
+      handleKeyDown: (view, event) => {
+        if (
+          !view.composing &&
+          !event.isComposing &&
+          (event.metaKey || event.ctrlKey) &&
+          event.key.toLowerCase() === "s"
+        ) {
+          event.preventDefault()
+          if (view.editable) void options.onSave()
+          return true
+        }
+        return false
+      },
+    },
+    onUpdate: ({ editor: updated }) =>
+      options.onUpdate(documentEditorMarkdown(updated), updated),
+    onTransaction: ({ editor: updated }) => options.onSelectionUpdate(updated),
+  })
+  // Reject unsupported input before it can become an edited/saved draft.
+  if (contentSignature(html) !== contentSignature(editor.getHTML())) {
+    editor.destroy()
+    throw new DocumentEditorCompatibilityError()
+  }
+  originalDocuments.set(editor, {
+    doc: editor.state.doc,
+    markdown: options.markdown,
+  })
+  return editor
+}
+
+/** Explicit server/conflict restore starts a fresh history, never an undo path
+ * into a previous document or the draft that the user chose to discard. */
+export function replaceDocumentEditorContent(
+  editor: Editor,
+  markdown: string
+): void {
+  const doc = parseDocumentEditorContent(editor, markdown)
+  editor.view.updateState(
+    EditorState.create({
+      schema: editor.schema,
+      doc,
+      plugins: editor.state.plugins,
+    })
+  )
+  originalDocuments.set(editor, { doc, markdown })
+}
+
+/** AI candidates use the same sanitization and compatibility gate as the editor. */
+export function parseDocumentEditorContent(
+  editor: Editor,
+  markdown: string
+): ProseMirrorNode {
+  const html = documentEditorHTML(markdown)
+  const doc = ProseMirrorDOMParser.fromSchema(editor.schema).parse(
+    container(html),
+    { preserveWhitespace: true }
+  )
+  const output = inertDocument.createElement("div")
+  output.append(
+    DOMSerializer.fromSchema(editor.schema).serializeFragment(doc.content, {
+      document: inertDocument,
+    })
+  )
+  if (contentSignature(html) !== contentSignature(output.innerHTML))
+    throw new DocumentEditorCompatibilityError()
+  doc.check()
+  doc.descendants((node) => {
+    if (
+      ["paragraph", "heading"].includes(node.type.name) &&
+      node.attrs.lineHeight !== null &&
+      !supportedLineHeight.test(String(node.attrs.lineHeight))
+    )
+      throw new DocumentEditorCompatibilityError(
+        "This line spacing is not supported by the document editor."
+      )
+    if (
+      ["tableCell", "tableHeader"].includes(node.type.name) &&
+      (node.attrs.colspan !== 1 || node.attrs.rowspan !== 1)
+    )
+      throw new DocumentEditorCompatibilityError(
+        "Merged table cells require the source editor."
+      )
+  })
+  return doc
+}

@@ -45,6 +45,8 @@ export const ComposioConnectionSchema = z.object({
   status: ComposioConnectedAccountStatusSchema,
   alias: z.string(),
   label: z.string().optional(),
+  // The account app actions use when they do not name one.
+  isDefault: z.boolean().optional(),
   identity: z
     .object({
       email: z.string().default(""),
@@ -143,6 +145,8 @@ export type ComposioActionProposalResponse = z.infer<
 
 export interface ComposioAppsParams {
   query?: string
+  /** Restrict the page to an explicit set of app slugs (curated bundles). */
+  slugs?: string[]
   status?: ComposioAppConnectionStatus
   category?: string
   featured?: boolean
@@ -173,6 +177,8 @@ export function listComposioApps(
   const category = params.category?.trim()
 
   if (query) queryParams.set("query", query)
+  const slugs = params.slugs?.map((slug) => slug.trim()).filter(Boolean)
+  if (slugs?.length) queryParams.set("slugs", slugs.join(","))
   if (params.status) queryParams.set("status", params.status)
   if (category) queryParams.set("category", category)
   if (params.featured) queryParams.set("featured", "true")
@@ -222,6 +228,18 @@ export function updateComposioConnectionAlias(
     `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}`,
     ComposioUpdateConnectionResponseSchema,
     { method: "PATCH", body: { alias } }
+  )
+}
+
+export function setComposioDefaultConnection(
+  userId: string,
+  slug: string,
+  connectionId: string
+): Promise<Result<ComposioUpdateConnectionResponse>> {
+  return fetchDittoAPI(
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/default`,
+    ComposioUpdateConnectionResponseSchema,
+    { method: "PUT", body: {} }
   )
 }
 

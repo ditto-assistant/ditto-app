@@ -206,7 +206,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
 
   return (
     <section
-      class="rounded-xl border border-border bg-card/60 p-3 shadow-paper"
+      class="rounded-xl border border-border bg-card/60 p-3 shadow-surface"
       aria-label={t(msg("Insight scope"))}
     >
       <div class="flex flex-wrap items-center gap-2">
@@ -304,7 +304,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
                     <button
                       type="button"
                       onClick={() => subjects.refetch()}
-                      class="mt-1 font-medium text-primary hover:underline"
+                      class="mt-1 font-medium text-primary underline hover:decoration-2"
                     >
                       <T>Retry</T>
                     </button>
@@ -386,7 +386,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
                 <button
                   type="button"
                   onClick={() => setSelected([])}
-                  class="text-xs font-medium text-primary hover:underline"
+                  class="text-xs font-medium text-primary underline hover:decoration-2"
                 >
                   <T>Clear</T>
                 </button>

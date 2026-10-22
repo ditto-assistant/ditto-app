@@ -1,0 +1,105 @@
+@import "./v2-semantic.css";
+
+.v2-auth-shell {
+  /* Authentication inherits the same selected palette as the application. */
+  background: var(--background) !important;
+  color: var(--foreground);
+  padding-top: calc(
+    env(safe-area-inset-top, 0px) + clamp(0.75rem, 2dvh, 1.5rem)
+  );
+  padding-bottom: calc(
+    env(safe-area-inset-bottom, 0px) + clamp(0.75rem, 2dvh, 1.5rem)
+  );
+  font-family: var(--font-brand);
+  line-height: normal;
+  letter-spacing: normal;
+  -webkit-font-smoothing: antialiased;
+}
+
+.v2-auth-shell :is(h1, h2, h3, h4, h5, h6) {
+  font-family: inherit;
+}
+
+.v2-auth-shell .v2-auth-card {
+  border-color: var(--border) !important;
+  border-radius: 16px !important;
+  background: var(--card) !important;
+  box-shadow: none !important;
+}
+
+.v2-auth-shell .v2-auth-header {
+  border-color: var(--border) !important;
+  background: var(--card) !important;
+}
+
+.v2-auth-glyph {
+  display: grid;
+  width: 58px;
+  height: 58px;
+  margin: 0 auto clamp(0.5rem, 1.5dvh, 1rem);
+  place-items: center;
+  color: var(--foreground);
+}
+
+.v2-auth-glyph .v2-glyph {
+  display: block;
+  width: 54px;
+  height: 54px;
+}
+
+.v2-auth-glyph .v2-glyph-dot {
+  fill: currentColor;
+}
+
+.v2-auth-glyph .v2-glyph-bowl {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: butt;
+}
+
+.v2-auth-shell input {
+  min-height: 46px;
+  border-color: var(--border) !important;
+  border-radius: 10px !important;
+  background: var(--secondary) !important;
+  color: var(--foreground) !important;
+  font-size: 1rem;
+  box-shadow: none !important;
+}
+
+.v2-auth-shell button {
+  min-height: 44px;
+  border-color: var(--border) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+
+.v2-auth-shell button:focus-visible,
+.v2-auth-shell input:focus-visible,
+.v2-auth-shell a:focus-visible {
+  outline: 3px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.v2-auth-shell [data-slot="button"][data-variant="default"] {
+  background: var(--primary) !important;
+  color: var(--primary-foreground) !important;
+}
+
+@media (min-width: 640px) {
+  .v2-auth-shell {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 2rem);
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 2rem);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-auth-shell *,
+  .v2-auth-shell *::before,
+  .v2-auth-shell *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

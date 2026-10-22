@@ -29,7 +29,7 @@ import {
   Switch,
 } from "solid-js"
 import { createStore } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { triggerPersonalityAssessment } from "@/api/personalitySync"
 import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
 import Modal from "@/components/modals/Modal"
@@ -412,7 +412,7 @@ export default function PersonalityAssessmentOverlay() {
                                 class={cn(
                                   "h-3 w-3",
                                   i < Math.round(dim.score)
-                                    ? "text-[var(--construction-gold)] fill-current"
+                                    ? "text-[var(--construction-highlight)] fill-current"
                                     : "text-gray-300"
                                 )}
                               />
@@ -774,7 +774,7 @@ export default function PersonalityAssessmentOverlay() {
                 {/* Syncing indicator - can appear alongside other states */}
                 <Show when={isSyncing()}>
                   <div class="mb-6">
-                    <Card class="border-border bg-[var(--construction-purple-light)] shadow-paper ring-1 ring-[var(--construction-purple)]/10">
+                    <Card class="border-border bg-[var(--construction-purple-light)] shadow-surface ring-1 ring-[var(--construction-purple)]/10">
                       <CardContent class="p-6">
                         <div class="flex items-center gap-4">
                           <div class="relative">
@@ -856,7 +856,7 @@ export default function PersonalityAssessmentOverlay() {
                   >
                     <div class="text-center max-w-lg mx-auto">
                       <div class="mb-8">
-                        <div class="w-24 h-24 bg-[var(--construction-purple)] rounded-full flex items-center justify-center mx-auto mb-6 shadow-paper">
+                        <div class="w-24 h-24 bg-[var(--construction-purple)] rounded-full flex items-center justify-center mx-auto mb-6 shadow-surface">
                           <Brain class="h-12 w-12 text-primary-foreground" />
                         </div>
                         <h3 class="text-2xl font-bold text-foreground mb-2">
@@ -1097,7 +1097,7 @@ export default function PersonalityAssessmentOverlay() {
                       <div class="grid gap-4">
                         <For each={sortedAssessments()}>
                           {(assessment, index) => (
-                            <Card class="border-0 shadow-paper bg-card pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200">
+                            <Card class="border-0 shadow-surface bg-card pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200">
                               <div
                                 class={cn(
                                   "h-2 w-full bg-linear-to-r",

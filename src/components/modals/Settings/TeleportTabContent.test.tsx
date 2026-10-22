@@ -17,6 +17,11 @@ const mocks = vi.hoisted(() => ({
   del: vi.fn(),
   showConfirmationDialog: vi.fn(),
   setActiveThreadId: vi.fn(),
+  navigate: vi.fn(),
+}))
+
+vi.mock("@solidjs/router", () => ({
+  useNavigate: () => mocks.navigate,
 }))
 
 vi.mock("lucide-solid", () => {
@@ -97,7 +102,7 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ setActiveThreadId: mocks.setActiveThreadId }),
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
@@ -265,6 +270,7 @@ describe("TeleportTabContent", () => {
     mocks.del.mockReset()
     mocks.showConfirmationDialog.mockReset()
     mocks.setActiveThreadId.mockReset()
+    mocks.navigate.mockReset()
   })
 
   it("shows the CLI empty state when there are no capsules", () => {
@@ -352,6 +358,33 @@ describe("TeleportTabContent", () => {
     await waitFor(() =>
       expect(mocks.setActiveThreadId).toHaveBeenCalledWith("thread-9")
     )
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
+
+  it("opens a launched thread in the graph that holds it, not the selected one", async () => {
+    // Live QA 2026-09-27: with a team graph selected, a session recorded in
+    // another graph opened under the selected graph and failed with "You
+    // don't have access to that conversation".
+    mocks.capsules = [capsule]
+    mocks.launch.mockResolvedValue({
+      ok: {
+        jobId: "job-1",
+        threadId: "external:inference-42cc",
+        agentId: "agent-1",
+        graphAlias: "omniaura/ditto",
+        threadUrl: "",
+      },
+    })
+    renderTab()
+    fireEvent.click(screen.getByLabelText("Open heyditto-stack in Ditto Code"))
+    await screen.findByText("Launch")
+    fireEvent.click(screen.getByLabelText("Launch cloud session"))
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        "/chat/external%3Ainference-42cc?graph=omniaura%2Fditto"
+      )
+    )
+    expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
   })
 
   it("asks for confirmation before deleting a capsule", () => {

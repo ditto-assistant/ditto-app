@@ -39,11 +39,12 @@ export const hippiusStorageObjectsQueryKey = (
   prefix = ""
 ) => [...hippiusStorageObjectsBaseQueryKey(bucketID, prefix), userId] as const
 
-export function useHippiusStorage() {
+export function useHippiusStorage(enabled: Accessor<boolean> = () => true) {
   return useDittoQuery({
     queryKey: HIPPIUS_STORAGE_QUERY_BASE_KEY,
     url: hippiusStorageUrl,
     schema: HippiusStorageStatusSchema,
+    enabled,
     staleTime: 30 * 1000,
   })
 }

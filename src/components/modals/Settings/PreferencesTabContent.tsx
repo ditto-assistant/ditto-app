@@ -1,33 +1,57 @@
-import InstructionExtensionsSection from "./InstructionExtensionsSection"
 import {
-  Contrast,
+  ArrowRight,
+  Check,
+  ChevronDown,
   Keyboard,
   Languages,
+  Models,
   Palette,
   RotateCcw,
+  Settings2,
   Square,
-  Sun,
   Type,
-} from "lucide-solid"
-import { Component, createEffect, createSignal, For, JSX, Show } from "solid-js"
-import { EnterKeyBehavior } from "@/api/getUser"
+  VoiceSettings,
+} from "@/components/v2/V2AppIcons"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  For,
+  type JSX,
+  onCleanup,
+  Show,
+} from "solid-js"
+import type { EnterKeyBehavior } from "@/api/getUser"
 import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
+import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { useMediaQuery, useReducedMotion } from "@/hooks/useMediaQuery"
 import { localeEndonym, msg, T, useAppLocale, useT } from "@/i18n"
 import {
-  ChatFont,
+  type AppearancePatch,
+  brandPaletteFor,
+  clampTextScale,
   CUSTOM_PALETTE_KEYS,
-  Density,
-  FontFamily,
-  FontSize,
-  FontStyle,
-  Radius,
-  TextSpacing,
-  Theme,
+  type Density,
+  FONT_SIZE_SCALE_VALUE,
+  type FontSize,
+  fontSizePresetFor,
+  type Radius,
+  resolveBase,
+  TEXT_SCALE_MAX,
+  TEXT_SCALE_MIN,
+  TEXT_SCALE_STEP,
+  type TextSpacing,
+  type Theme,
 } from "@/lib/appearance"
-import { cn } from "@/lib/utils"
+import {
+  interfaceMotionEnabled,
+  setInterfaceMotionEnabled,
+} from "@/lib/interfaceMotion"
+import { textScalePercent } from "@/lib/pinchTextScale"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 interface Choice<T extends string> {
   value: T
@@ -36,22 +60,15 @@ interface Choice<T extends string> {
   icon?: Component<{ class?: string }>
 }
 
-// A titled card grouping related settings (e.g. Typography, Layout).
 function SettingsGroup(props: { title: string; children: JSX.Element }) {
   return (
-    <section>
-      <h2 class="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        {props.title}
-      </h2>
-      <Card class="overflow-hidden rounded-lg border bg-card/80 py-0 shadow-sm">
-        <CardContent class="px-0">{props.children}</CardContent>
-      </Card>
+    <section class="v2-interface-settings-group">
+      <h2 class="v2-interface-settings-group-title">{props.title}</h2>
+      <div class="v2-interface-settings-group-body">{props.children}</div>
     </section>
   )
 }
 
-// One setting row: icon + title + description, with the control stacked below so
-// it stays readable in the narrower left column of the two-pane layout.
 function SettingsSection(props: {
   title: string
   description: string
@@ -60,25 +77,106 @@ function SettingsSection(props: {
 }) {
   const Icon = props.icon
   return (
-    <div class="border-b px-4 py-4 last:border-b-0">
-      <div class="flex items-start gap-3">
-        <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-          <Icon class="h-4 w-4" />
-        </span>
-        <div class="min-w-0 flex-1">
-          <h3 class="text-sm font-semibold text-foreground">{props.title}</h3>
-          <p class="mt-0.5 text-sm text-muted-foreground">
-            {props.description}
-          </p>
-          <div class="mt-3">{props.children}</div>
-        </div>
+    <div class="v2-interface-settings-row">
+      <span class="v2-interface-setting-icon" aria-hidden="true">
+        <Icon class="h-4 w-4" />
+      </span>
+      <div class="v2-interface-setting-copy">
+        <h3>{props.title}</h3>
+        <p>{props.description}</p>
       </div>
+      <div class="v2-interface-setting-control">{props.children}</div>
+    </div>
+  )
+}
+
+function RovingRadioGroup<T extends string>(props: {
+  value: T | null
+  choices: Choice<T>[]
+  onChange: (value: T) => void
+  disabled?: boolean
+  ariaLabel: string
+  class: string
+  buttonClass: string
+  children: (choice: Choice<T>, selected: boolean) => JSX.Element
+}) {
+  let group: HTMLDivElement | undefined
+
+  const buttons = (): HTMLButtonElement[] =>
+    group
+      ? Array.from(group.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
+      : []
+  const hasSelection = (): boolean =>
+    props.choices.some((choice) => choice.value === props.value)
+
+  const moveSelection = (event: KeyboardEvent, index: number): void => {
+    const options = buttons()
+    if (options.length === 0) return
+
+    let nextIndex = index
+    switch (event.key) {
+      case "ArrowRight":
+      case "ArrowDown":
+        nextIndex = (index + 1) % options.length
+        break
+      case "ArrowLeft":
+      case "ArrowUp":
+        nextIndex = (index - 1 + options.length) % options.length
+        break
+      case "Home":
+        nextIndex = 0
+        break
+      case "End":
+        nextIndex = options.length - 1
+        break
+      default:
+        return
+    }
+
+    event.preventDefault()
+    props.onChange(props.choices[nextIndex].value)
+    options[nextIndex]?.focus()
+  }
+
+  return (
+    <div
+      ref={(element) => {
+        group = element
+      }}
+      class={props.class}
+      role="radiogroup"
+      aria-label={props.ariaLabel}
+    >
+      <For each={props.choices}>
+        {(choice, index) => {
+          const selected = () => props.value === choice.value
+          return (
+            <button
+              type="button"
+              role="radio"
+              aria-checked={selected()}
+              data-value={choice.value}
+              tabIndex={
+                selected() || (!hasSelection() && index() === 0) ? 0 : -1
+              }
+              disabled={props.disabled}
+              class={props.buttonClass}
+              onClick={() => props.onChange(choice.value)}
+              onKeyDown={(event) => moveSelection(event, index())}
+              title={choice.description}
+            >
+              {props.children(choice, selected())}
+            </button>
+          )
+        }}
+      </For>
     </div>
   )
 }
 
 function SegmentedChoices<T extends string>(props: {
-  value: T
+  /** null renders every stop unselected — the pinch gesture lands between them. */
+  value: T | null
   choices: Choice<T>[]
   onChange: (value: T) => void
   disabled?: boolean
@@ -86,285 +184,183 @@ function SegmentedChoices<T extends string>(props: {
 }) {
   const t = useT()
   return (
-    <div
-      class="grid gap-1 rounded-lg border bg-background/60 p-1 sm:grid-cols-[repeat(var(--choice-count),minmax(0,1fr))]"
-      style={{ "--choice-count": String(props.choices.length) }}
-      role="radiogroup"
-      aria-label={props.ariaLabel}
+    <RovingRadioGroup
+      value={props.value}
+      choices={props.choices}
+      onChange={props.onChange}
+      disabled={props.disabled}
+      ariaLabel={props.ariaLabel}
+      class="v2-interface-segmented"
+      buttonClass="v2-interface-segment"
     >
-      <For each={props.choices}>
-        {(choice) => {
-          const Icon = choice.icon
-          const isSelected = () => props.value === choice.value
-          return (
-            <button
-              type="button"
-              role="radio"
-              aria-checked={isSelected()}
-              disabled={props.disabled}
-              class={cn(
-                "flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
-                isSelected()
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              )}
-              onClick={() => props.onChange(choice.value)}
-              title={choice.description && t(choice.description)}
-            >
-              {Icon && <Icon class="h-4 w-4" />}
-              <span>{t(choice.label)}</span>
-            </button>
-          )
-        }}
-      </For>
-    </div>
+      {(choice) => {
+        const Icon = choice.icon
+        return (
+          <>
+            {Icon && <Icon class="h-4 w-4" />}
+            <span>{t(choice.label)}</span>
+          </>
+        )
+      }}
+    </RovingRadioGroup>
   )
 }
 
-// A theme swatch shows a mini preview of the scheme's surface + accent.
-interface ThemeChoice {
-  value: Theme
-  label: string
-  surface: string
-  ink: string
-  accent: string
-}
-
-const themeChoices: ThemeChoice[] = [
-  {
-    value: "system",
-    label: msg("System"),
-    surface: "linear-gradient(135deg, #f7f2e6 50%, #1d2233 50%)",
-    ink: "#925e18",
-    accent: "#925e18",
-  },
-  {
-    value: "light",
-    label: msg("Light"),
-    surface: "#f7f2e6",
-    ink: "#2a2118",
-    accent: "#925e18",
-  },
-  {
-    value: "dark",
-    label: msg("Dark"),
-    surface: "#1d2233",
-    ink: "#f2ecde",
-    accent: "#d19e37",
-  },
-  {
-    value: "sepia",
-    label: msg("Sepia"),
-    surface: "#f1e7d0",
-    ink: "#3a2e1e",
-    accent: "#9a6a1c",
-  },
-  {
-    value: "high-contrast",
-    label: msg("Contrast"),
-    surface: "#ffffff",
-    ink: "#000000",
-    accent: "#000000",
-  },
-  {
-    value: "midnight",
-    label: msg("Midnight"),
-    surface: "#0b0f1a",
-    ink: "#dbe2f0",
-    accent: "#d19e37",
-  },
-  {
-    value: "custom",
-    label: msg("Custom"),
-    surface: "#e8dcc0",
-    ink: "#2a2118",
-    accent: "#925e18",
-  },
+const primaryThemeChoices: Choice<Theme>[] = [
+  { value: "system", label: msg("System") },
+  { value: "light", label: msg("Light") },
+  { value: "dark", label: msg("Dark") },
 ]
 
-function ThemeGrid(props: {
+const advancedThemeChoices: Choice<Theme>[] = [
+  { value: "carbon-light", label: msg("Carbon light") },
+  { value: "carbon-dark", label: msg("Carbon dark") },
+  { value: "parchment-light", label: msg("Parchment light") },
+  { value: "parchment-dark", label: msg("Parchment dark") },
+  { value: "signal-light", label: msg("Signal light") },
+  { value: "signal-dark", label: msg("Signal dark") },
+  { value: "vermilion-light", label: msg("Vermilion light") },
+  { value: "vermilion-dark", label: msg("Vermilion dark") },
+  { value: "tide-light", label: msg("Tide light") },
+  { value: "tide-dark", label: msg("Tide dark") },
+
+  { value: "sepia", label: msg("Sepia") },
+  { value: "high-contrast", label: msg("High contrast") },
+  { value: "midnight", label: msg("Midnight") },
+  { value: "custom", label: msg("Custom") },
+]
+
+function ThemeMiniUI(props: { theme: Theme }) {
+  const panel = (tone: string) => (
+    <span
+      class="v2-personalization-theme-mini"
+      data-preview-tone={tone}
+      data-ditto-theme="carbon"
+      data-ditto-mode={tone}
+    >
+      <span class="v2-personalization-theme-mini-rail">
+        <span />
+        <span />
+        <span />
+      </span>
+      <span class="v2-personalization-theme-mini-main">
+        <span class="v2-personalization-theme-mini-heading" />
+        <span class="v2-personalization-theme-mini-message is-ditto" />
+        <span class="v2-personalization-theme-mini-message is-user" />
+        <span class="v2-personalization-theme-mini-composer" />
+      </span>
+    </span>
+  )
+
+  return (
+    <span class="v2-personalization-theme-thumbnail" aria-hidden="true">
+      <Show when={props.theme === "system"} fallback={panel(props.theme)}>
+        <span class="v2-personalization-theme-system">
+          {panel("light")}
+          {panel("dark")}
+        </span>
+      </Show>
+    </span>
+  )
+}
+
+function PrimaryThemePicker(props: {
   value: Theme
-  accentHue: number | null
   onChange: (value: Theme) => void
 }) {
   const t = useT()
-  // The dot previews the active accent (matching the accent picker's swatches),
-  // so it tracks the chosen hue; falls back to each theme's native brass when
-  // the accent is left on "Default".
-  const dotColor = (choice: ThemeChoice) =>
-    props.accentHue == null
-      ? choice.accent
-      : `oklch(62% 0.15 ${props.accentHue})`
   return (
-    <div
-      class="grid grid-cols-3 gap-2 sm:grid-cols-4"
-      role="radiogroup"
-      aria-label={t(msg("Theme"))}
+    <RovingRadioGroup
+      value={props.value}
+      choices={primaryThemeChoices}
+      onChange={props.onChange}
+      ariaLabel={t(msg("Theme"))}
+      class="v2-personalization-primary-themes"
+      buttonClass="v2-personalization-theme-card"
     >
-      <For each={themeChoices}>
-        {(choice) => {
-          const isSelected = () => props.value === choice.value
-          return (
-            <button
-              type="button"
-              role="radio"
-              aria-checked={isSelected()}
-              class={cn(
-                "flex flex-col items-center gap-1.5 rounded-lg border p-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                isSelected()
-                  ? "border-primary ring-1 ring-primary"
-                  : "border-border hover:border-border-strong"
-              )}
-              onClick={() => props.onChange(choice.value)}
-            >
-              <span
-                class="flex h-9 w-full items-center justify-center rounded-md border border-black/10 text-sm font-semibold"
-                style={{ background: choice.surface, color: choice.ink }}
-                aria-hidden="true"
-              >
-                <span
-                  class="h-2.5 w-2.5 rounded-full"
-                  style={{ background: dotColor(choice) }}
-                />
-              </span>
-              <span class="text-xs font-medium text-foreground">
-                {t(choice.label)}
-              </span>
-            </button>
-          )
-        }}
-      </For>
-    </div>
+      {(choice, selected) => (
+        <>
+          <ThemeMiniUI theme={choice.value} />
+          <span class="v2-personalization-theme-card-label">
+            <span>{t(choice.label)}</span>
+            <span class="v2-personalization-theme-selected">
+              <Show when={selected}>
+                <Check class="h-3.5 w-3.5" />
+                <T>Selected</T>
+              </Show>
+            </span>
+          </span>
+        </>
+      )}
+    </RovingRadioGroup>
   )
 }
 
-const DEFAULT_ACCENT_HUE = 75
-
-// Curated accent hues (oklch hue angles). `null` = the theme's default brass.
-const accentPresets: { label: string; hue: number | null }[] = [
-  { label: msg("Default"), hue: null },
-  { label: msg("Amber"), hue: 60 },
-  { label: msg("Crimson"), hue: 25 },
-  { label: msg("Rose"), hue: 350 },
-  { label: msg("Violet"), hue: 300 },
-  { label: msg("Indigo"), hue: 270 },
-  { label: msg("Blue"), hue: 240 },
-  { label: msg("Teal"), hue: 195 },
-  { label: msg("Green"), hue: 150 },
-]
-
-function accentSwatchBackground(hue: number | null): string {
-  return `oklch(62% 0.15 ${hue ?? DEFAULT_ACCENT_HUE})`
-}
-
-function isPresetAccentHue(hue: number | null): boolean {
-  return accentPresets.some((preset) => preset.hue === hue)
-}
-
-type AccentPresetSelection = number | null | undefined
-
-function accentPresetSelectionForHue(
-  hue: number | null
-): AccentPresetSelection {
-  return isPresetAccentHue(hue) ? hue : undefined
-}
-
-function AccentPicker(props: {
-  hue: number | null
-  onChange: (hue: number | null) => void
+function AdvancedThemePicker(props: {
+  value: Theme
+  onChange: (value: Theme) => void
 }) {
   const t = useT()
-  const [selectedPresetHue, setSelectedPresetHue] =
-    createSignal<AccentPresetSelection>(accentPresetSelectionForHue(props.hue))
-  const [hasUserChangedAccent, setHasUserChangedAccent] = createSignal(false)
-
-  createEffect(() => {
-    if (hasUserChangedAccent()) return
-    setSelectedPresetHue(accentPresetSelectionForHue(props.hue))
-  })
-
   return (
-    <div class="flex flex-col gap-3">
-      <div
-        class="flex flex-wrap gap-2"
-        role="radiogroup"
-        aria-label={t(msg("Accent color"))}
-      >
-        <For each={accentPresets}>
-          {(preset) => {
-            const isSelected = () => selectedPresetHue() === preset.hue
-            return (
-              <button
-                type="button"
-                role="radio"
-                aria-checked={isSelected()}
-                aria-label={t(preset.label)}
-                title={t(preset.label)}
-                class={cn(
-                  "h-8 w-8 rounded-full border transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  isSelected()
-                    ? "border-foreground ring-2 ring-foreground/40 scale-110"
-                    : "border-black/10 hover:scale-105"
-                )}
-                style={{
-                  background: accentSwatchBackground(preset.hue),
-                }}
-                onClick={() => {
-                  setHasUserChangedAccent(true)
-                  setSelectedPresetHue(preset.hue)
-                  props.onChange(preset.hue)
-                }}
-              />
-            )
-          }}
-        </For>
-      </div>
-      <label class="flex items-center gap-3 text-xs text-muted-foreground">
-        <span class="shrink-0">
-          <T>Fine-tune</T>
-        </span>
-        <input
-          type="range"
-          min="0"
-          max="360"
-          step="1"
-          value={props.hue ?? DEFAULT_ACCENT_HUE}
-          aria-label={t(msg("Accent hue"))}
-          class="h-2 w-full cursor-pointer appearance-none rounded-full"
-          style={{
-            background:
-              "linear-gradient(to right, oklch(62% 0.15 0), oklch(62% 0.15 60), oklch(62% 0.15 120), oklch(62% 0.15 180), oklch(62% 0.15 240), oklch(62% 0.15 300), oklch(62% 0.15 360))",
-          }}
-          onInput={(e) => {
-            setHasUserChangedAccent(true)
-            setSelectedPresetHue(undefined)
-            props.onChange(Number(e.currentTarget.value))
-          }}
-        />
-      </label>
-    </div>
+    <RovingRadioGroup
+      value={props.value}
+      choices={advancedThemeChoices}
+      onChange={props.onChange}
+      ariaLabel={t(msg("Advanced themes"))}
+      class="v2-personalization-advanced-theme-grid"
+      buttonClass="v2-personalization-advanced-theme"
+    >
+      {(choice, selected) => (
+        <>
+          <span
+            class="v2-personalization-advanced-theme-swatch"
+            data-preview-tone={choice.value}
+            data-ditto-theme={
+              choice.value === "custom" ||
+              choice.value.endsWith("-light") ||
+              choice.value.endsWith("-dark")
+                ? brandPaletteFor(choice.value)
+                : undefined
+            }
+            data-ditto-mode={
+              choice.value === "custom" ||
+              choice.value.endsWith("-light") ||
+              choice.value.endsWith("-dark")
+                ? resolveBase(choice.value, false)
+                : undefined
+            }
+            aria-hidden="true"
+          >
+            <span />
+          </span>
+          <span>{t(choice.label)}</span>
+          <Show when={selected}>
+            <Check class="v2-personalization-advanced-check h-4 w-4" />
+          </Show>
+        </>
+      )}
+    </RovingRadioGroup>
   )
 }
 
-// Hex defaults used to seed the custom-palette color inputs.
 const customPaletteFields: {
   key: (typeof CUSTOM_PALETTE_KEYS)[number]
   label: string
   fallback: string
 }[] = [
-  { key: "--background", label: msg("Background"), fallback: "#f7f2e6" },
-  { key: "--foreground", label: msg("Text"), fallback: "#2a2118" },
-  { key: "--card", label: msg("Card"), fallback: "#fbf7ec" },
-  { key: "--primary", label: msg("Primary"), fallback: "#925e18" },
+  { key: "--background", label: msg("Background"), fallback: "#f7f7f8" },
+  { key: "--foreground", label: msg("Text"), fallback: "#2a2a2c" },
+  { key: "--card", label: msg("Card"), fallback: "#efeff0" },
+  { key: "--primary", label: msg("Primary"), fallback: "#2a2a2c" },
   {
     key: "--primary-foreground",
     label: msg("Primary text"),
-    fallback: "#f7f2e6",
+    fallback: "#f7f7f8",
   },
-  { key: "--secondary", label: msg("Secondary"), fallback: "#ece3cf" },
-  { key: "--muted", label: msg("Muted"), fallback: "#eae0c9" },
-  { key: "--accent", label: msg("Accent"), fallback: "#e8dcc0" },
-  { key: "--border", label: msg("Border"), fallback: "#cbb892" },
+  { key: "--secondary", label: msg("Secondary"), fallback: "#e5e5e7" },
+  { key: "--muted", label: msg("Muted"), fallback: "#dedee0" },
+  { key: "--accent", label: msg("Accent"), fallback: "#d3d3d6" },
+  { key: "--border", label: msg("Border"), fallback: "#b8b8bc" },
 ]
 
 function CustomPaletteEditor(props: {
@@ -373,68 +369,271 @@ function CustomPaletteEditor(props: {
 }) {
   const t = useT()
   return (
-    <div class="flex flex-wrap gap-3">
-      <For each={customPaletteFields}>
-        {(field) => (
-          <label class="flex flex-col items-center gap-1 text-xs text-muted-foreground">
-            <input
-              type="color"
-              aria-label={t(field.label)}
-              value={props.palette?.[field.key] ?? field.fallback}
-              class="h-9 w-12 cursor-pointer rounded-md border border-border bg-transparent p-0.5"
-              onInput={(e) => props.onChange(field.key, e.currentTarget.value)}
-            />
-            <span>{t(field.label)}</span>
-          </label>
-        )}
-      </For>
-    </div>
+    <fieldset class="v2-personalization-palette">
+      <legend>
+        <T>Custom palette</T>
+      </legend>
+      <div class="v2-personalization-palette-grid">
+        <For each={customPaletteFields}>
+          {(field) => (
+            <label>
+              <input
+                type="color"
+                aria-label={t(field.label)}
+                value={props.palette?.[field.key] ?? field.fallback}
+                onInput={(event) =>
+                  props.onChange(field.key, event.currentTarget.value)
+                }
+              />
+              <span>{t(field.label)}</span>
+            </label>
+          )}
+        </For>
+      </div>
+    </fieldset>
   )
 }
 
-// Renders sample chrome so users see their choices applied immediately. The
-// chat bubbles use the same role classes (chat-text-user / chat-text-agent) and
-// font-size var as real messages, so font size, spacing, and per-role fonts all
-// show up here exactly as they will in a conversation.
-function LivePreview() {
+function AppearancePreview() {
   return (
-    <div class="rounded-lg border bg-background p-4">
-      <div class="flex flex-col gap-3">
-        <div class="chat-text-user self-end max-w-[80%] rounded-lg bg-secondary px-3 py-2 text-base text-secondary-foreground">
-          <T>How does this look? This is your message.</T>
+    <section
+      class="v2-personalization-preview"
+      aria-labelledby="v2-personalization-preview-title"
+    >
+      <div class="v2-personalization-preview-copy">
+        <div>
+          <h2 id="v2-personalization-preview-title">
+            <T>Appearance preview</T>
+          </h2>
+          <p>
+            <T>See each change in a familiar Ditto conversation.</T>
+          </p>
         </div>
-        <div class="chat-text-agent self-start max-w-[80%] rounded-lg bg-card px-3 py-2 text-base text-card-foreground">
-          <T>
-            And this is the assistant. Adjust the controls and watch the size,
-            spacing, and fonts update live. Visit a
-          </T>{" "}
-          <a
-            href="#"
-            class="text-link underline"
-            onClick={(e) => e.preventDefault()}
-          >
-            <T>sample link</T>
-          </a>
-          .
+        <span>
+          <T>Live</T>
+        </span>
+      </div>
+
+      <div class="v2-personalization-preview-stage" aria-hidden="true">
+        <div class="v2-personalization-preview-rail">
+          <span class="v2-personalization-preview-mark">
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+          <span class="is-active" />
+          <span />
+          <span />
         </div>
-        <div class="flex gap-2">
-          <Button size="sm">
-            <T>Primary</T>
-          </Button>
-          <Button size="sm" variant="outline">
-            <T>Secondary</T>
-          </Button>
+        <div class="v2-personalization-preview-chat">
+          <div class="v2-personalization-preview-header">
+            <span />
+            <strong>Ditto</strong>
+            <i />
+          </div>
+          <div class="v2-personalization-preview-messages">
+            <span class="is-ditto">A calm space to think.</span>
+            <span class="is-user">That feels right.</span>
+          </div>
+          <div class="v2-personalization-preview-composer">
+            <span>Message Ditto</span>
+            <i>↑</i>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
   )
 }
 
-const fontFamilyChoices: Choice<FontFamily>[] = [
-  { value: "system", label: msg("System") },
-  { value: "serif", label: msg("Serif") },
-  { value: "mono", label: msg("Mono") },
-]
+/**
+ * The keyboard- and screen-reader-operable path to the same `textScale` the
+ * pinch gesture writes. Native browser zoom is off app-wide, so this control is
+ * load-bearing for WCAG 1.4.4 — a gesture alone would leave anyone who cannot
+ * perform it with no way to reach 200%.
+ */
+function TextScaleControls(props: {
+  value: number
+  onChange: (value: number) => void
+  onPresetChange: (value: FontSize) => void
+}) {
+  const t = useT()
+  const percent = () => textScalePercent(props.value)
+  let input!: HTMLInputElement
+  let presets!: HTMLDivElement
+  let frame = 0
+  let dragging = false
+  let settleFrames = 0
+  let settleDeadline = 0
+  let anchor:
+    | {
+        element: HTMLElement
+        centerY: number
+        left: number
+        scroll: HTMLElement
+        freezeHorizontal: boolean
+      }
+    | undefined
+  let originalScrollBehavior = ""
+  let originalOverflowAnchor = ""
+  let offsetX = 0
+
+  const release = () => {
+    if (!anchor) return
+    anchor.scroll.style.scrollBehavior = originalScrollBehavior
+    anchor.scroll.style.overflowAnchor = originalOverflowAnchor
+    input.style.removeProperty("width")
+    input.style.removeProperty("max-width")
+    input.style.removeProperty("translate")
+    anchor = undefined
+    offsetX = 0
+  }
+
+  // Root rem scaling reflows every row above this control. Keep the range's
+  // viewport center where the gesture began, after the provider applies it.
+  // Preset selection anchors the preset row instead. Only range gestures freeze
+  // horizontal geometry, so the thumb cannot move out from under a finger.
+  const preserveAnchor = () => {
+    frame = 0
+    if (!anchor) return
+    const rect = anchor.element.getBoundingClientRect()
+    if (anchor.freezeHorizontal) {
+      offsetX += anchor.left - rect.left
+      input.style.translate = `${offsetX}px 0`
+    }
+    const driftY = rect.top + rect.height / 2 - anchor.centerY
+    anchor.scroll.scrollTop += driftY
+    // Segmented buttons above us can still be finishing a size transition.
+    settleFrames = Math.abs(driftY) > 0.25 ? 3 : settleFrames - 1
+    if (dragging || (settleFrames > 0 && performance.now() < settleDeadline)) {
+      frame = requestAnimationFrame(preserveAnchor)
+    } else {
+      release()
+    }
+  }
+
+  const captureAnchor = (element: HTMLElement = input) => {
+    const freezeHorizontal = element === input && dragging
+    if (
+      anchor &&
+      (anchor.element !== element ||
+        anchor.freezeHorizontal !== freezeHorizontal)
+    )
+      release()
+    settleFrames = 3
+    settleDeadline = performance.now() + 500
+    if (!anchor) {
+      let scroll = element.parentElement
+      while (
+        scroll &&
+        !/(auto|scroll)/.test(getComputedStyle(scroll).overflowY)
+      ) {
+        scroll = scroll.parentElement
+      }
+      if (!scroll) return
+      const rect = element.getBoundingClientRect()
+      anchor = {
+        element,
+        centerY: rect.top + rect.height / 2,
+        left: rect.left,
+        scroll,
+        freezeHorizontal,
+      }
+      originalScrollBehavior = scroll.style.scrollBehavior
+      originalOverflowAnchor = scroll.style.overflowAnchor
+      scroll.style.scrollBehavior = "auto"
+      scroll.style.overflowAnchor = "none"
+      if (freezeHorizontal) {
+        input.style.width = `${rect.width}px`
+        input.style.maxWidth = "none"
+      }
+    }
+    if (!frame) frame = requestAnimationFrame(preserveAnchor)
+  }
+
+  const finishDrag = () => {
+    dragging = false
+    window.removeEventListener("pointerup", finishDrag, true)
+    window.removeEventListener("pointercancel", finishDrag, true)
+    settleFrames = 3
+    settleDeadline = performance.now() + 500
+  }
+  onCleanup(() => {
+    finishDrag()
+    cancelAnimationFrame(frame)
+    release()
+  })
+
+  return (
+    <>
+      <div
+        ref={(element) => {
+          presets = element
+        }}
+      >
+        <SegmentedChoices
+          value={fontSizePresetFor(props.value)}
+          choices={fontSizeChoices}
+          onChange={(fontSize) => {
+            captureAnchor(presets)
+            props.onPresetChange(fontSize)
+          }}
+          ariaLabel={t(msg("Global font size"))}
+        />
+      </div>
+      <div class="v2-personalization-text-scale">
+        <label
+          for="appearance-text-scale"
+          class="shrink-0 text-xs font-medium text-muted-foreground"
+        >
+          <T>Text size</T>
+        </label>
+        <input
+          ref={(element) => {
+            input = element
+          }}
+          id="appearance-text-scale"
+          type="range"
+          class="v2-personalization-text-scale-range"
+          style={{
+            "--text-scale-progress": `${((props.value - TEXT_SCALE_MIN) / (TEXT_SCALE_MAX - TEXT_SCALE_MIN)) * 100}%`,
+          }}
+          min={TEXT_SCALE_MIN}
+          max={TEXT_SCALE_MAX}
+          step={TEXT_SCALE_STEP}
+          value={props.value}
+          aria-label={t(msg("Text size"))}
+          aria-valuetext={t(msg("{{percent}} percent"), {
+            percent: String(percent()),
+          })}
+          onPointerDown={(event) => {
+            if (!event.isPrimary || event.button !== 0) return
+            // WebKit owns the range thumb's capture; capturing the input itself
+            // prevents native dragging. Observe release even outside the input.
+            window.addEventListener("pointerup", finishDrag, true)
+            window.addEventListener("pointercancel", finishDrag, true)
+            dragging = true
+            captureAnchor()
+          }}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
+          onLostPointerCapture={finishDrag}
+          onBlur={finishDrag}
+          onInput={(event) => {
+            captureAnchor()
+            props.onChange(clampTextScale(event.currentTarget.valueAsNumber))
+          }}
+        />
+        <span
+          aria-hidden="true"
+          class="w-12 shrink-0 text-right text-xs tabular-nums text-muted-foreground"
+        >
+          {percent()}%
+        </span>
+      </div>
+    </>
+  )
+}
 
 const fontSizeChoices: Choice<FontSize>[] = [
   { value: "small", label: msg("Small") },
@@ -447,39 +646,6 @@ const textSpacingChoices: Choice<TextSpacing>[] = [
   { value: "normal", label: msg("Normal") },
   { value: "relaxed", label: msg("Relaxed") },
 ]
-
-const fontStyleChoices: Choice<FontStyle>[] = [
-  { value: "normal", label: msg("Normal") },
-  { value: "italic", label: msg("Italic") },
-]
-
-// Two stacked segmented controls (family + style) for one chat role.
-function ChatFontControls(props: {
-  value: ChatFont
-  onChange: (next: ChatFont) => void
-  label: string
-}) {
-  const t = useT()
-  return (
-    <div class="flex flex-col gap-2">
-      <span class="text-xs font-medium text-muted-foreground">
-        {props.label}
-      </span>
-      <SegmentedChoices
-        value={props.value.family}
-        choices={fontFamilyChoices}
-        onChange={(family) => props.onChange({ ...props.value, family })}
-        ariaLabel={t(msg("{{label}} font family"), { label: props.label })}
-      />
-      <SegmentedChoices
-        value={props.value.style}
-        choices={fontStyleChoices}
-        onChange={(style) => props.onChange({ ...props.value, style })}
-        ariaLabel={t(msg("{{label}} font style"), { label: props.label })}
-      />
-    </div>
-  )
-}
 
 const densityChoices: Choice<Density>[] = [
   { value: "comfortable", label: msg("Comfortable") },
@@ -505,16 +671,17 @@ const enterKeyChoices: Choice<EnterKeyBehavior>[] = [
   },
 ]
 
-// App-wide display language. Locale codes come from the translation manifest
-// (solid-translate.config.json); each option shows the language's own name.
-function LanguagePicker() {
+function LanguagePicker(props: { onChange: () => void }) {
   const { t, locale, setLocale, availableLocales } = useAppLocale()
 
   return (
     <select
-      class="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      class="v2-personalization-language"
       value={locale()}
-      onChange={(event) => setLocale(event.currentTarget.value)}
+      onChange={(event) => {
+        setLocale(event.currentTarget.value)
+        props.onChange()
+      }}
       aria-label={t(msg("App language"))}
     >
       <For each={availableLocales()}>
@@ -524,73 +691,150 @@ function LanguagePicker() {
   )
 }
 
-const PreferencesTabContent: Component = () => {
+const PreferencesTabContent: Component<{
+  onTabChange: (tab: SettingsSurfaceTab) => void
+}> = (props) => {
   const t = useT()
   const appearance = useAppearance()
   const enterKey = useEnterKeyBehavior()
+  const reducedMotion = useReducedMotion()
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const { showConfirmationDialog } = useConfirmationDialog()
+  const [status, setStatus] = createSignal("")
+  let advancedAppearance: HTMLDetailsElement | undefined
+
   const current = () => appearance.appearance()
+  const currentThemeLabel = () =>
+    t(
+      [...primaryThemeChoices, ...advancedThemeChoices].find(
+        (choice) => choice.value === current().theme
+      )?.label ?? current().theme
+    )
+  const advancedThemeSelected = createMemo(() =>
+    advancedThemeChoices.some((choice) => choice.value === current().theme)
+  )
+
+  const announce = (message: string): void => {
+    setStatus("")
+    queueMicrotask(() => setStatus(message))
+  }
+
+  const setAppearance = (patch: AppearancePatch): void => {
+    appearance.setAppearance(patch)
+    announce(t(msg("Personalization updated")))
+  }
+
+  const setTheme = (theme: Theme): void => setAppearance({ theme })
+
+  const focusHighContrastTheme = (): void => {
+    if (advancedAppearance) advancedAppearance.open = true
+    queueMicrotask(() =>
+      advancedAppearance
+        ?.querySelector<HTMLButtonElement>(
+          '.v2-personalization-advanced-theme[data-value="high-contrast"]'
+        )
+        ?.focus()
+    )
+  }
+
+  const confirmReset = (): void => {
+    showConfirmationDialog({
+      title: t(msg("Reset appearance and layout?")),
+      content: (
+        <p class="text-sm text-muted-foreground">
+          <T>
+            Theme, layout, type, and custom colors will return to their
+            defaults. Language and Enter key behavior stay as they are.
+          </T>
+        </p>
+      ),
+      confirmLabel: t(msg("Reset appearance and layout")),
+      cancelLabel: t(msg("Keep changes")),
+      onConfirm: () => {
+        appearance.resetAppearance()
+        announce(t(msg("Appearance and layout reset to defaults")))
+      },
+    })
+  }
 
   return (
-    <div class="mx-auto w-full max-w-5xl p-4 md:p-6">
-      <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-6">
-        {/* Live preview — pinned so it stays visible while any control changes.
-            On mobile it sticks to the top; on lg it's a sticky right rail. */}
-        <aside class="sticky top-0 z-20 order-first lg:order-last lg:top-4">
-          <div class="rounded-lg border bg-card p-4 shadow-sm">
-            <div class="mb-3 flex items-center gap-2">
-              <Sun class="h-4 w-4 text-muted-foreground" />
-              <h2 class="text-sm font-semibold text-foreground">
-                <T>Live preview</T>
-              </h2>
+    <div
+      class="v2-interface-settings v2-personalization-settings"
+      data-layout={isDesktop() ? "desktop" : "mobile"}
+    >
+      <header class="v2-personalization-intro">
+        <div>
+          <p>
+            <T>Appearance changes apply immediately.</T>
+          </p>
+        </div>
+        <p
+          class="v2-personalization-save-status"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {enterKey.isPending ? (
+            <T>
+              Enter key behavior changed on this device. Syncing to your
+              account.
+            </T>
+          ) : (
+            status()
+          )}
+        </p>
+      </header>
+
+      <div class="v2-interface-settings-list">
+        <SettingsGroup title={t(msg("Theme"))}>
+          <div class="v2-personalization-current-theme">
+            <span
+              class="v2-personalization-advanced-theme-swatch"
+              data-preview-tone={current().theme}
+              aria-hidden="true"
+            >
+              <span />
+            </span>
+            <div>
+              <strong>{currentThemeLabel()}</strong>
+              <p class="text-xs text-muted-foreground">
+                <T>Current theme</T>
+              </p>
             </div>
-            <LivePreview />
-            <Button
-              variant="outline"
-              size="sm"
-              class="mt-3 w-full"
-              onClick={() => appearance.resetAppearance()}
-            >
-              <RotateCcw class="mr-2 h-4 w-4" />
-              <T>Reset to defaults</T>
-            </Button>
           </div>
-        </aside>
-
-        <div class="flex flex-col gap-5">
-          <InstructionExtensionsSection />
-          <SettingsGroup title={t(msg("Language"))}>
-            <SettingsSection
-              title={t(msg("App language"))}
-              description={t(
-                msg("Choose the language Ditto's interface is displayed in.")
-              )}
-              icon={Languages}
+          <SettingsSection
+            title={t(msg("Choose a theme"))}
+            description={t(
+              msg("System follows your device. Light and Dark stay fixed.")
+            )}
+            icon={Palette}
+          >
+            <PrimaryThemePicker value={current().theme} onChange={setTheme} />
+            <details
+              ref={(element) => {
+                advancedAppearance = element
+              }}
+              class="v2-personalization-advanced"
+              open={advancedThemeSelected()}
             >
-              <LanguagePicker />
-            </SettingsSection>
-          </SettingsGroup>
-
-          <SettingsGroup title={t(msg("Color & theme"))}>
-            <SettingsSection
-              title={t(msg("Theme"))}
-              description={t(
-                msg(
-                  "Pick a complete color scheme. System follows your device's light/dark setting."
-                )
-              )}
-              icon={Palette}
-            >
-              <div class="flex flex-col gap-3">
-                <ThemeGrid
+              <summary>
+                <span>
+                  <strong>
+                    <T>More themes</T>
+                  </strong>
+                </span>
+                <ChevronDown class="h-4 w-4" />
+              </summary>
+              <div class="v2-personalization-advanced-body">
+                <AdvancedThemePicker
                   value={current().theme}
-                  accentHue={current().accent?.hue ?? null}
-                  onChange={(theme) => appearance.setAppearance({ theme })}
+                  onChange={setTheme}
                 />
                 <Show when={current().theme === "custom"}>
                   <CustomPaletteEditor
                     palette={current().customPalette}
                     onChange={(key, value) =>
-                      appearance.setAppearance({
+                      setAppearance({
                         customPalette: {
                           ...(current().customPalette ?? {}),
                           [key]: value,
@@ -600,158 +844,238 @@ const PreferencesTabContent: Component = () => {
                   />
                 </Show>
               </div>
-            </SettingsSection>
+            </details>
+          </SettingsSection>
+        </SettingsGroup>
 
-            <SettingsSection
-              title={t(msg("Accent color"))}
-              description={t(
-                msg("Recolors primary buttons, links, and focus highlights.")
-              )}
-              icon={Contrast}
-            >
-              <AccentPicker
-                hue={current().accent?.hue ?? null}
-                onChange={(hue) =>
-                  appearance.setAppearance({
-                    accent: hue === null ? null : { hue },
-                  })
-                }
-              />
-            </SettingsSection>
-          </SettingsGroup>
+        <details class="v2-personalization-advanced">
+          <summary>
+            <span>
+              <strong>
+                <T>Preview appearance</T>
+              </strong>
+            </span>
+            <ChevronDown class="h-4 w-4" />
+          </summary>
+          <AppearancePreview />
+        </details>
 
-          <SettingsGroup title={t(msg("Typography"))}>
-            <SettingsSection
-              title={t(msg("Interface font"))}
-              description={t(
-                msg("The typeface used across the app, menus, and settings.")
-              )}
-              icon={Type}
-            >
-              <SegmentedChoices
-                value={current().fontFamily}
-                choices={fontFamilyChoices}
-                onChange={(fontFamily) =>
-                  appearance.setAppearance({ fontFamily })
-                }
-                ariaLabel={t(msg("Interface font"))}
-              />
-            </SettingsSection>
+        <SettingsGroup title={t(msg("Interface character"))}>
+          <SettingsSection
+            title={t(msg("Density"))}
+            description={t(
+              msg("Choose more breathing room or fit more on screen.")
+            )}
+            icon={Settings2}
+          >
+            <SegmentedChoices
+              value={current().density}
+              choices={densityChoices}
+              onChange={(density) => setAppearance({ density })}
+              ariaLabel={t(msg("Density"))}
+            />
+          </SettingsSection>
+          <SettingsSection
+            title={t(msg("Corner shape"))}
+            description={t(
+              msg("Set the character of buttons, cards, and inputs.")
+            )}
+            icon={Square}
+          >
+            <SegmentedChoices
+              value={current().radius}
+              choices={radiusChoices}
+              onChange={(radius) => setAppearance({ radius })}
+              ariaLabel={t(msg("Corner radius"))}
+            />
+          </SettingsSection>
+        </SettingsGroup>
 
-            <SettingsSection
-              title={t(msg("Chat fonts"))}
-              description={t(
-                msg(
-                  "Give your messages and Ditto's replies distinct typefaces."
-                )
-              )}
-              icon={Type}
-            >
-              <div class="flex flex-col gap-4">
-                <ChatFontControls
-                  label={t(msg("Your messages"))}
-                  value={current().userChat}
-                  onChange={(userChat) =>
-                    appearance.setAppearance({ userChat })
-                  }
-                />
-                <ChatFontControls
-                  label="Ditto"
-                  value={current().agentChat}
-                  onChange={(agentChat) =>
-                    appearance.setAppearance({ agentChat })
-                  }
-                />
-              </div>
-            </SettingsSection>
+        <SettingsGroup title={t(msg("Ditto behavior"))}>
+          <SettingsSection
+            title={t(msg("Enter key behavior"))}
+            description={t(
+              msg("Choose how the composer handles the Enter key.")
+            )}
+            icon={Keyboard}
+          >
+            <SegmentedChoices
+              value={enterKey.enterKeyBehavior()}
+              choices={enterKeyChoices}
+              onChange={(value) => {
+                enterKey.setEnterKeyBehavior(value)
+                announce(t(msg("Enter key behavior changed on this device")))
+              }}
+              disabled={enterKey.isPending}
+              ariaLabel={t(msg("Enter key behavior"))}
+            />
+          </SettingsSection>
+        </SettingsGroup>
 
-            <SettingsSection
-              title={t(msg("Global font size"))}
-              description={t(
-                msg("Scales the entire interface, including conversations.")
-              )}
-              icon={Type}
-            >
-              <SegmentedChoices
-                value={current().fontSize}
-                choices={fontSizeChoices}
-                onChange={(fontSize) => appearance.setAppearance({ fontSize })}
-                ariaLabel={t(msg("Global font size"))}
-              />
-            </SettingsSection>
+        <SettingsGroup title={t(msg("Communication"))}>
+          <SettingsSection
+            title={t(msg("App language"))}
+            description={t(
+              msg("Choose the language used by Ditto's interface.")
+            )}
+            icon={Languages}
+          >
+            <LanguagePicker
+              onChange={() => announce(t(msg("App language updated")))}
+            />
+          </SettingsSection>
+          <SettingsSection
+            title={t(msg("Voice and models"))}
+            description={t(
+              msg(
+                "Use the existing settings for read-aloud voice and AI models."
+              )
+            )}
+            icon={VoiceSettings}
+          >
+            <div class="v2-personalization-destination-actions">
+              <button type="button" onClick={() => props.onTabChange("voice")}>
+                <VoiceSettings class="h-4 w-4" />
+                <span>
+                  <T>Read-aloud voice</T>
+                </span>
+                <ArrowRight class="h-4 w-4" />
+              </button>
+              <button type="button" onClick={() => props.onTabChange("models")}>
+                <Models class="h-4 w-4" />
+                <span>
+                  <T>AI models</T>
+                </span>
+                <ArrowRight class="h-4 w-4" />
+              </button>
+            </div>
+          </SettingsSection>
+        </SettingsGroup>
 
-            <SettingsSection
-              title={t(msg("Text spacing"))}
-              description={t(
-                msg("Line height and letter spacing for comfortable reading.")
-              )}
-              icon={Type}
+        <SettingsGroup title={t(msg("Motion"))}>
+          <SettingsSection
+            title={t(msg("Interface motion"))}
+            description={
+              reducedMotion()
+                ? t(
+                    msg(
+                      "Your device requests reduced motion. Ditto will keep transitions still."
+                    )
+                  )
+                : t(
+                    msg(
+                      "Allow small transitions when panels open. Saved on this device."
+                    )
+                  )
+            }
+            icon={Settings2}
+          >
+            <button
+              type="button"
+              role="switch"
+              class="v2-studio-motion-switch"
+              aria-label={t(msg("Interface motion"))}
+              aria-checked={interfaceMotionEnabled() && !reducedMotion()}
+              disabled={reducedMotion()}
+              onClick={() =>
+                setInterfaceMotionEnabled(!interfaceMotionEnabled())
+              }
             >
-              <SegmentedChoices
-                value={current().textSpacing}
-                choices={textSpacingChoices}
-                onChange={(textSpacing) =>
-                  appearance.setAppearance({ textSpacing })
-                }
-                ariaLabel={t(msg("Text spacing"))}
-              />
-            </SettingsSection>
-          </SettingsGroup>
+              <span />
+            </button>
+          </SettingsSection>
+        </SettingsGroup>
 
-          <SettingsGroup title={t(msg("Layout"))}>
-            <SettingsSection
-              title={t(msg("Density"))}
-              description={t(
-                msg(
-                  "Compact tightens spacing across the whole app to fit more on screen."
-                )
-              )}
-              icon={Square}
+        <SettingsGroup title={t(msg("Accessibility"))}>
+          <SettingsSection
+            title={t(msg("Global font size"))}
+            description={t(
+              msg("Scale the interface and conversations together.")
+            )}
+            icon={Type}
+          >
+            <TextScaleControls
+              value={current().textScale}
+              onChange={(textScale) => appearance.setAppearance({ textScale })}
+              onPresetChange={(fontSize) =>
+                setAppearance({
+                  fontSize,
+                  textScale: FONT_SIZE_SCALE_VALUE[fontSize],
+                })
+              }
+            />
+          </SettingsSection>
+          <SettingsSection
+            title={t(msg("Text spacing"))}
+            description={t(
+              msg("Adjust line height and letter spacing for reading.")
+            )}
+            icon={Type}
+          >
+            <SegmentedChoices
+              value={current().textSpacing}
+              choices={textSpacingChoices}
+              onChange={(textSpacing) => setAppearance({ textSpacing })}
+              ariaLabel={t(msg("Text spacing"))}
+            />
+          </SettingsSection>
+          <SettingsSection
+            title={t(msg("High contrast"))}
+            description={t(
+              msg("Find the existing High contrast option in More themes.")
+            )}
+            icon={Palette}
+          >
+            <button
+              type="button"
+              class="v2-personalization-jump-action"
+              onClick={focusHighContrastTheme}
             >
-              <SegmentedChoices
-                value={current().density}
-                choices={densityChoices}
-                onChange={(density) => appearance.setAppearance({ density })}
-                ariaLabel={t(msg("Density"))}
-              />
-            </SettingsSection>
+              <span>
+                <T>Review High contrast</T>
+              </span>
+              <ArrowRight class="h-4 w-4" />
+            </button>
+          </SettingsSection>
+        </SettingsGroup>
 
-            <SettingsSection
-              title={t(msg("Corner radius"))}
-              description={t(
-                msg("Set how rounded buttons, cards, and inputs appear.")
-              )}
-              icon={Square}
+        <SettingsGroup title={t(msg("Instructions"))}>
+          <SettingsSection
+            title={t(msg("How Ditto responds"))}
+            description={t(
+              msg(
+                "Set response preferences for your account or an individual agent."
+              )
+            )}
+            icon={Settings2}
+          >
+            <button
+              type="button"
+              class="v2-personalization-jump-action"
+              onClick={() => props.onTabChange("instructions")}
             >
-              <SegmentedChoices
-                value={current().radius}
-                choices={radiusChoices}
-                onChange={(radius) => appearance.setAppearance({ radius })}
-                ariaLabel={t(msg("Corner radius"))}
-              />
-            </SettingsSection>
-          </SettingsGroup>
+              <span>
+                <T>Edit instructions</T>
+              </span>
+              <ArrowRight class="h-4 w-4" />
+            </button>
+          </SettingsSection>
+        </SettingsGroup>
 
-          <SettingsGroup title={t(msg("Behavior"))}>
-            <SettingsSection
-              title={t(msg("Enter key behavior"))}
-              description={t(
-                msg(
-                  "Pick the composer behavior that matches your keyboard habits."
-                )
-              )}
-              icon={Keyboard}
-            >
-              <SegmentedChoices
-                value={enterKey.enterKeyBehavior()}
-                choices={enterKeyChoices}
-                onChange={enterKey.setEnterKeyBehavior}
-                disabled={enterKey.isPending}
-                ariaLabel={t(msg("Enter key behavior"))}
-              />
-            </SettingsSection>
-          </SettingsGroup>
-        </div>
+        <section class="v2-personalization-reset" aria-labelledby="reset-title">
+          <div>
+            <h2 id="reset-title">
+              <T>Reset appearance and layout</T>
+            </h2>
+            <p>
+              <T>Return appearance and layout choices to Ditto's defaults.</T>
+            </p>
+          </div>
+          <Button variant="outline" onClick={confirmReset}>
+            <RotateCcw class="h-4 w-4" />
+            <T>Reset appearance and layout</T>
+          </Button>
+        </section>
       </div>
     </div>
   )

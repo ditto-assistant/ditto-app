@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,19 @@ REPOSITORIES = {"ditto-assistant/ditto-app": ("pr", "frontend"),
                 "ditto-assistant/backend": ("be", "backend")}
 MAX_CLEANUP = 10
 CLOSE_GRACE = 3600
+# ditto-preview-1's tailnet address first. Depot jobs join the omniaura tailnet as
+# tag:depot, whose only grant is port 22 on this host (infra
+# tailscale/policy.hujson). No public SSH fallback is permitted.
+PREVIEW_HOSTS = ("100.95.18.117",)
+
+
+def preview_address(hosts=PREVIEW_HOSTS, port=22, timeout=5):
+    address = hosts[0]
+    try:
+        socket.create_connection((address, port), timeout=timeout).close()
+    except OSError as error:
+        raise RuntimeError("Preview SSH requires the omniaura Tailscale network; check the CI join and preview-host ACL") from error
+    return address
 
 
 def closed(pr, number, repository, now):
@@ -117,13 +131,16 @@ def main():
         key.write_text(os.environ["PREVIEW_SSH_KEY"] + "\n")
         key.chmod(0o600)
         known_hosts = Path(os.environ["PREVIEW_KNOWN_HOSTS"]).resolve(strict=True)
+        address = preview_address()
+        print("Preview host: " + address + " (tailnet)",
+              file=sys.stderr)
 
         def host(request):
             result = subprocess.run([
                 "ssh", "-i", str(key), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
                 "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=yes",
                 "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=20",
-                "-o", "UserKnownHostsFile=" + str(known_hosts), "deploy@88.99.56.60",
+                "-o", "UserKnownHostsFile=" + str(known_hosts), "deploy@" + address,
                 "sudo -n /usr/bin/python3 /opt/ditto/preview/previewctl.py"],
                 input=json.dumps(request), text=True, stdout=subprocess.PIPE,
                 check=True, timeout=1800)

@@ -1,4 +1,11 @@
-import { Check, Loader2, Megaphone, Paperclip, Send, X } from "lucide-solid"
+import {
+  Check,
+  Loader2,
+  Megaphone,
+  Paperclip,
+  Send,
+  X,
+} from "@/components/v2/V2AppIcons"
 import { Component, createMemo, createSignal, Show } from "solid-js"
 import { z } from "zod"
 import {
@@ -294,7 +301,7 @@ export const FeedbackApprovalCard: Component<{
             </Show>
             <button
               type="button"
-              class="underline-offset-2 hover:underline"
+              class="underline-offset-2 underline hover:decoration-2"
               onClick={() => setOpen(true)}
             >
               <T>Review</T>

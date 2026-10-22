@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+import socket
 import unittest
 
 spec = importlib.util.spec_from_file_location("scheduled_cleanup", Path(__file__).with_name("scheduled-preview-cleanup.py"))
@@ -23,6 +24,19 @@ def entry(name, status="ready"):
 
 
 class ScheduledCleanupTests(unittest.TestCase):
+    def test_tailnet_address_is_preferred_when_reachable(self):
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            port = server.getsockname()[1]
+            self.assertEqual(m.preview_address(("127.0.0.1", "public"), port=port), "127.0.0.1")
+
+    def test_unreachable_tailnet_fails_closed(self):
+        # Bound but never listening: the port stays ours and refuses connections.
+        with socket.socket() as held:
+            held.bind(("127.0.0.1", 0))
+            port = held.getsockname()[1]
+            with self.assertRaisesRegex(RuntimeError, "requires.*Tailscale"):
+                m.preview_address(("127.0.0.1", "public"), port=port, timeout=1)
+
     def test_only_closed_own_repository_previews_are_selected(self):
         data = report(entry("pr-1"), entry("pr-2"), entry("be-3"), entry("staging"), entry("pr-4", "failed"))
         self.assertEqual(m.discover(data, REPO, lambda n: pr(n, "open" if n == 1 else "closed"), NOW), [2])

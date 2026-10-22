@@ -30,7 +30,15 @@ Source tests named without directories are under `src/hooks` or
 The full unit suite also retains the artifact, subject, insight history,
 dialog and composer regressions from #2623.
 
-## CI enforcement
+## CI enforcement (temporarily paused)
+
+As of DITTO-843, automatic app validation and its required merge gate are
+paused for cost. The definitions below describe the retained workflows in
+`.github/workflows/ci.yml.disabled` and `.depot/workflows/ci.yml.disabled`.
+Run relevant checks locally until restoration; see [the canonical cost audit
+and pause policy](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md).
+
+### Retained workflow behavior
 
 - App-impacting changes always run validation; the CI optimizer cannot skip it.
 - Jobs checkout the triggering PR head SHA, not a moving branch name.

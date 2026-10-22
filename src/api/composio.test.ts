@@ -149,10 +149,24 @@ describe("Composio API", () => {
     )
   })
 
+  it("asks for a curated bundle by slug in one request", async () => {
+    fetchDittoAPI.mockResolvedValue({ ok: catalogResponse })
+
+    await listComposioApps("u1", {
+      slugs: [" gmail ", "googlecalendar", ""],
+      limit: 11,
+    })
+
+    expect(fetchDittoAPI).toHaveBeenCalledWith(
+      "/api/v2/users/u1/composio/apps?slugs=gmail%2Cgooglecalendar&limit=11",
+      ComposioAppsResponseSchema
+    )
+  })
+
   it("omits empty catalog filters", async () => {
     fetchDittoAPI.mockResolvedValue({ ok: catalogResponse })
 
-    await listComposioApps("u1", { query: "  ", category: "" })
+    await listComposioApps("u1", { query: "  ", category: "", slugs: [] })
 
     expect(fetchDittoAPI).toHaveBeenCalledWith(
       "/api/v2/users/u1/composio/apps",

@@ -1,6 +1,6 @@
 import { Loader2, Paperclip, Square, X } from "lucide-solid"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   commandUnavailable,
   filterCommands,
@@ -332,7 +332,7 @@ export default function RemoteControlComposer(
 
   return (
     <div
-      class="border-t border-border bg-background px-3 py-2"
+      class="w-full min-w-0 max-w-full border-t border-border bg-background px-3 py-2 [contain:inline-size]"
       data-testid="remote-control-composer"
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
@@ -568,7 +568,7 @@ export default function RemoteControlComposer(
                 aria-disabled={unavailable(command)}
                 data-testid={`remote-control-command-${command.name}`}
                 data-disabled={unavailable(command) ? "true" : undefined}
-                class="flex cursor-pointer items-baseline gap-2 px-3 py-1.5"
+                class="flex min-w-0 cursor-pointer items-baseline gap-2 px-3 py-1.5"
                 classList={{
                   "bg-muted": index() === paletteIndex(),
                   "cursor-not-allowed opacity-50": unavailable(command),
@@ -579,13 +579,15 @@ export default function RemoteControlComposer(
                   insertCommand(command)
                 }}
               >
-                <span class="font-mono text-foreground">/{command.name}</span>
+                <span class="shrink-0 font-mono text-foreground">
+                  /{command.name}
+                </span>
                 <Show when={command.argsHint}>
                   <span class="font-mono text-xs text-muted-foreground">
                     {command.argsHint}
                   </span>
                 </Show>
-                <span class="truncate text-xs text-muted-foreground">
+                <span class="min-w-0 truncate text-xs text-muted-foreground">
                   {unavailableReason(command) || command.description}
                 </span>
                 <span class="ml-auto shrink-0 rounded-full bg-muted px-1.5 text-[10px] uppercase tracking-wide text-muted-foreground">
@@ -617,7 +619,7 @@ export default function RemoteControlComposer(
         </ul>
       </Show>
 
-      <div class="flex items-end gap-2">
+      <div class="flex min-w-0 items-end gap-2">
         <input
           ref={(el) => {
             fileInput = el
@@ -646,7 +648,7 @@ export default function RemoteControlComposer(
           id="remote-control-input"
           aria-autocomplete="list"
           aria-expanded={paletteOpen()}
-          class="max-h-40 min-h-[40px] flex-1 resize-none rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          class="max-h-40 min-h-[40px] min-w-0 flex-1 resize-none rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           rows={1}
           placeholder={t(
             msg("Tell {{harness}} what to do next, or / for commands…"),

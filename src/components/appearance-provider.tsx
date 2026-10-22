@@ -16,6 +16,7 @@ import { useUser } from "@/hooks/useUser"
 import {
   Appearance,
   APPEARANCE_STORAGE_KEY,
+  appearanceMetaColor,
   AppearancePatch,
   applyAppearance,
   DEFAULT_APPEARANCE,
@@ -26,6 +27,8 @@ import {
   writeStoredAppearance,
   writeStoredAppearanceMeta,
 } from "@/lib/appearance"
+import { syncNativeSystemBars } from "@/lib/systemBars"
+import { observeAndroidNavigationSurface } from "@/lib/androidNavigationSurface"
 
 interface AppearanceContextValue {
   appearance: () => Appearance
@@ -97,7 +100,7 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
         appearance: next,
         // Mirror into the legacy top-level `theme` so server-side readers and
         // older clients stay consistent. Only the legacy trio is valid there;
-        // named presets (sepia/midnight/custom/...) leave it at its last value.
+        // named presets leave it at their last value.
         ...(next.theme === "light" ||
         next.theme === "dark" ||
         next.theme === "system"
@@ -219,10 +222,21 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
     }
   })
 
+  onMount(() => onCleanup(observeAndroidNavigationSurface()))
+
   // Apply to the DOM whenever appearance or the OS color scheme changes
   // (the latter matters for theme === "system").
   createEffect(() => {
-    applyAppearance(document.documentElement, appearance(), !!prefersDark())
+    const next = appearance()
+    const darkPreferred = !!prefersDark()
+    const base = resolveBase(next.theme, darkPreferred)
+    applyAppearance(document.documentElement, next, darkPreferred)
+    void syncNativeSystemBars(
+      base,
+      appearanceMetaColor(next, darkPreferred)
+    ).catch((error) => {
+      console.warn("[appearance] failed to sync native system bars", error)
+    })
   })
 
   onCleanup(() => {

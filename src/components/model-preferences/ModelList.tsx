@@ -1,10 +1,12 @@
 import { CircleAlert, Loader2, SearchX } from "lucide-solid"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { ImageModel, LLMModel } from "@/api/services"
+import { DittoLoader } from "@/components/brand"
 import { Button } from "@/components/ui/button"
+import { DEFAULT_MANUAL_REASONING } from "@/constants"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
@@ -17,20 +19,22 @@ import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { autoLevelOf } from "@/lib/autoModel"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { groupIntoFamilies, type ModelFamily } from "@/lib/model-families"
 import { normalizeReasoningEffortForModel } from "@/lib/model-reasoning"
 import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { FamilyCard } from "./FamilyCard"
-import {
-  getBestAccessibleFlavor,
-  isExpensiveModel,
-  ModelFamilyRow,
-} from "./ModelFamilyRow"
+import { isExpensiveModel, ModelFamilyRow } from "./ModelFamilyRow"
 import { ModelDetails } from "./ModelDetails"
 
 interface ModelListProps {
+  workspaceMissing?: boolean
+  billingError?: boolean
+  billingReady?: boolean
+  canWrite: boolean
+  billingKGID?: string
   models: (LLMModel | ImageModel)[]
   activeTab: "main"
   groupedModels: Record<string, unknown>
@@ -39,10 +43,15 @@ interface ModelListProps {
   hasMore?: boolean
   isFetchingMore?: boolean
   onLoadMore?: () => void
+  /** Catalog/filter/search identity; result refetches must keep this stable. */
+  paginationKey?: string
   fusionEnabled: boolean
   isInFusion: (model: LLMModel) => boolean
-  onToggleFusionModel: (model: LLMModel) => boolean
+  onToggleFusionModel: (model: LLMModel) => boolean | undefined
   onResetFilters?: () => void
+  onToggleCompare?: (model: LLMModel) => void
+  isCompared?: (model: LLMModel) => boolean
+  comparisonFull?: boolean
 }
 
 // Solid's <For> keys object rows by reference. Catalog responses allocate fresh
@@ -55,7 +64,7 @@ const modelFamilyKey = (family: ModelFamily) =>
 export const ModelList = (props: ModelListProps) => {
   const t = useT()
   const userQuery = useUser()
-  const modelPrefs = useModelPreferences()
+  const modelPrefs = useModelPreferences(() => props.billingKGID)
   const modelCuration = useModelCuration()
   const starModel = useStarModel()
   const unstarModel = useUnstarModel()
@@ -65,6 +74,8 @@ export const ModelList = (props: ModelListProps) => {
     string | null
   >(null)
   const [justSelected, setJustSelected] = createSignal<string | null>(null)
+  const [detailReturnFocusTo, setDetailReturnFocusTo] =
+    createSignal<HTMLElement | null>(null)
 
   const user = () => (userQuery.isPending ? undefined : userQuery.data)
 
@@ -166,17 +177,22 @@ export const ModelList = (props: ModelListProps) => {
   }
 
   const selectLLMModel = (model: LLMModel) => {
+    if (!props.canWrite) return
     track("model_preferences", {
       action: "select",
       context: model.name,
     })
     triggerHaptic(VibrationPatterns.Success)
     maybeWarnBeforeModelSelect(model, () => {
+      if (!props.canWrite) return
       modelPrefs.updatePreferences({
         mainModel: model.name,
         reasoningEffort: normalizeReasoningEffortForModel(
           model,
-          modelPrefs.preferences?.reasoningEffort ?? ""
+          !modelPrefs.preferences ||
+            autoLevelOf(modelPrefs.preferences.mainModel)
+            ? DEFAULT_MANUAL_REASONING
+            : (modelPrefs.preferences?.reasoningEffort ?? "")
         ),
       })
       setJustSelected(model.name)
@@ -189,15 +205,15 @@ export const ModelList = (props: ModelListProps) => {
       title: t(msg("Expensive Model")),
       content: (
         <div class="space-y-3">
-          <div class="flex items-center gap-2 text-red-500">
-            <CircleAlert class="h-5 w-5 shrink-0" />
+          <div class="flex items-center gap-2 text-[var(--v2-ink)]">
+            <CircleAlert class="h-5 w-5 shrink-0 text-[var(--v2-muted)]" />
             <span class="font-semibold">
               <T>
                 <Var>{model.displayName}</Var> is extremely expensive
               </T>
             </span>
           </div>
-          <div class="space-y-1 text-sm text-muted-foreground">
+          <div class="space-y-1 text-sm text-[var(--v2-muted)]">
             <div>
               <T>
                 Input: $<Var>{model.costPerMillionInputTokens.toFixed(2)}</Var>{" "}
@@ -230,12 +246,13 @@ export const ModelList = (props: ModelListProps) => {
   }
 
   const toggleFusionModel = (model: LLMModel) => {
-    triggerHaptic(VibrationPatterns.Success)
-    if (!props.onToggleFusionModel(model)) {
+    if (!props.canWrite) return
+    const applied = props.onToggleFusionModel(model)
+    if (applied === false) {
       toast.error(
         t(msg("You can fuse up to {{max}} models"), { max: MAX_FUSION_MODELS })
       )
-    }
+    } else if (applied) triggerHaptic(VibrationPatterns.Success)
   }
 
   const viewMode = () => props.viewMode ?? "grid"
@@ -248,10 +265,18 @@ export const ModelList = (props: ModelListProps) => {
   // query is paging in the background) and the list races through all
   // remaining pages.
   let lastTriggeredHeight = 0
+  createEffect(
+    on(
+      () => props.paginationKey,
+      () => {
+        lastTriggeredHeight = 0
+      }
+    )
+  )
   const handleScroll = (event?: Event) => {
     const el = (event?.currentTarget as HTMLDivElement | null) ?? scrollRef
     if (!el) return
-    if (!props.hasMore || props.isFetchingMore) return
+    if (!props.hasMore || props.isFetchingMore || props.isCatalogLoading) return
     if (el.scrollHeight <= lastTriggeredHeight) return
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
     if (distanceFromBottom < 240) {
@@ -261,19 +286,34 @@ export const ModelList = (props: ModelListProps) => {
   }
 
   return (
-    <Show when={modelPrefs.preferences} fallback={null}>
+    <Show
+      when={props.billingReady !== false && modelPrefs.preferences}
+      fallback={
+        props.billingReady === false ? (
+          <p class="p-4 text-sm text-muted-foreground" role="status">
+            <Show
+              when={props.workspaceMissing}
+              fallback={
+                <Show
+                  when={props.billingError}
+                  fallback={<T>Checking model access…</T>}
+                >
+                  <T>Could not check model access. Please try again.</T>
+                </Show>
+              }
+            >
+              <T>This workspace is unavailable. Choose another workspace.</T>
+            </Show>
+          </p>
+        ) : null
+      }
+    >
       <div class="flex h-full min-h-0 w-full flex-col">
-        <div class="sticky top-0 z-10 hidden items-center justify-between bg-background/95 px-6 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/60 md:flex">
-          <h2 class="text-lg font-semibold tracking-tight">
-            <T>Models</T>
-          </h2>
-        </div>
-
         {/* Keep the nested scroller mounted while a cold catalog resets. */}
         <div
           ref={(el) => (scrollRef = el)}
           onScroll={handleScroll}
-          class="min-h-0 flex-1 overflow-y-auto px-3 pb-24 md:px-6"
+          class="min-h-0 flex-1 overflow-y-auto px-4 py-3 md:px-6"
           data-model-list-scroll="true"
           data-scroll-reset-guard
           data-scroll-reset-key="model-list"
@@ -291,20 +331,34 @@ export const ModelList = (props: ModelListProps) => {
                     </div>
                     <div>
                       <p class="text-sm font-medium text-foreground">
-                        <T>No models found</T>
+                        {props.hasMore ? (
+                          <T>No matching models loaded yet</T>
+                        ) : (
+                          <T>No models found</T>
+                        )}
                       </p>
                       <p class="text-xs text-muted-foreground mt-1">
-                        <T>Try adjusting your filters or search.</T>
+                        {props.hasMore ? (
+                          <T>More may be available on later pages.</T>
+                        ) : (
+                          <T>Try adjusting your filters or search.</T>
+                        )}
                       </p>
                     </div>
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={
-                        props.onResetFilters || (() => window.location.reload())
-                      }
+                      onClick={() => {
+                        if (props.hasMore) props.onLoadMore?.()
+                        else if (props.onResetFilters) props.onResetFilters()
+                        else window.location.reload()
+                      }}
                     >
-                      <T>Reset filters</T>
+                      {props.hasMore ? (
+                        <T>Load more models</T>
+                      ) : (
+                        <T>Reset filters</T>
+                      )}
                     </Button>
                   </div>
                 }
@@ -313,10 +367,11 @@ export const ModelList = (props: ModelListProps) => {
                   class="flex flex-col justify-center items-center h-64 text-center gap-3"
                   role="status"
                 >
-                  <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
-                  <p class="text-sm text-muted-foreground">
-                    <T>Loading models…</T>
-                  </p>
+                  <DittoLoader
+                    size={48}
+                    label={t(msg("Loading models…"))}
+                    delayedLabel
+                  />
                 </div>
               </Show>
             }
@@ -324,14 +379,26 @@ export const ModelList = (props: ModelListProps) => {
             <Show
               when={viewMode() === "grid"}
               fallback={
-                <div class="flex h-full flex-col gap-1 pb-8">
+                <div class="flex min-h-full flex-col gap-1 pb-4">
                   <For each={sortedFamilies()}>
                     {(family) => (
                       <ModelFamilyRow
                         family={family}
                         currentModelName={modelPrefs.preferences?.mainModel}
                         recommendedModelName={recommendedModelName()}
+                        recommendationLabel={
+                          modelCuration.isPending
+                            ? undefined
+                            : modelCuration.data?.dittoPicks.find((pick) =>
+                                family.flavors.some(
+                                  (model) =>
+                                    (model.openrouterName || model.name) ===
+                                    pick.modelId
+                                )
+                              )?.label
+                        }
                         userTier={accessTier()}
+                        disabled={!props.canWrite}
                         isModelAccessible={isLLMModelAccessible}
                         isPending={modelPrefs.isPending}
                         pendingModel={modelPrefs.pendingModel}
@@ -343,11 +410,15 @@ export const ModelList = (props: ModelListProps) => {
                         }
                         isStarred={isModelStarred}
                         onToggleStar={toggleStar}
-                        onReasoningChange={(effort) =>
+                        onToggleCompare={props.onToggleCompare}
+                        isCompared={props.isCompared}
+                        comparisonFull={props.comparisonFull}
+                        onReasoningChange={(effort) => {
+                          if (!props.canWrite) return
                           modelPrefs.updatePreferences({
                             reasoningEffort: effort as any,
                           })
-                        }
+                        }}
                         onSelectPill={(name) => {
                           const model = family.flavors.find(
                             (flavor) => flavor.name === name
@@ -361,30 +432,18 @@ export const ModelList = (props: ModelListProps) => {
                             toggleFusionModel(model)
                             return
                           }
+                          if (model.name === modelPrefs.preferences?.mainModel)
+                            return
                           requestLLMModelSelection(model)
                         }}
-                        onSelectDefault={() => {
-                          const best = getBestAccessibleFlavor(
-                            family,
-                            accessTier(),
-                            isLLMModelAccessible
-                          )
-                          if (!isLLMModelAccessible(best)) {
-                            redirectToAPIKeysTab()
-                            return
-                          }
-                          if (props.fusionEnabled) {
-                            toggleFusionModel(best)
-                            return
-                          }
-                          requestLLMModelSelection(best)
-                        }}
-                        onLongPress={(model) =>
+                        onLongPress={(model, target) => {
+                          setDetailReturnFocusTo(target)
                           setSelectedModelDetailsId(
                             model.openrouterName || model.name
                           )
-                        }
-                        onShowDetails={(model) => {
+                        }}
+                        onShowDetails={(model, target) => {
+                          setDetailReturnFocusTo(target)
                           track("model_preferences", {
                             action: "view_details",
                             context: model.name,
@@ -402,7 +461,7 @@ export const ModelList = (props: ModelListProps) => {
             >
               {/* Family-based grid — fewer, richer cards */}
               <div class="pb-8">
-                <div class="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))] gap-4">
                   <For each={sortedFamilies()}>
                     {(family) => (
                       <FamilyCard
@@ -422,20 +481,6 @@ export const ModelList = (props: ModelListProps) => {
                           }
                           if (model) requestLLMModelSelection(model)
                         }}
-                        onSelectDefault={() => {
-                          const best = getBestAccessibleFlavor(
-                            family,
-                            accessTier(),
-                            isLLMModelAccessible
-                          )
-                          if (!isLLMModelAccessible(best)) {
-                            redirectToAPIKeysTab()
-                            return
-                          }
-                          if (best.name === modelPrefs.preferences?.mainModel)
-                            return
-                          requestLLMModelSelection(best)
-                        }}
                         onInaccessibleSelect={() => {
                           track("model_preferences", {
                             action: "upgrade_prompt",
@@ -444,7 +489,8 @@ export const ModelList = (props: ModelListProps) => {
                           triggerHaptic(VibrationPatterns.Warning)
                           redirectToAPIKeysTab()
                         }}
-                        onShowDetails={(model) => {
+                        onShowDetails={(model, target) => {
+                          setDetailReturnFocusTo(target ?? null)
                           track("model_preferences", {
                             action: "view_details",
                             context: model.name,
@@ -455,6 +501,9 @@ export const ModelList = (props: ModelListProps) => {
                         }}
                         isStarred={isModelStarred}
                         onToggleStar={toggleStar}
+                        onToggleCompare={props.onToggleCompare}
+                        isCompared={props.isCompared}
+                        comparisonFull={props.comparisonFull}
                       />
                     )}
                   </For>
@@ -469,6 +518,7 @@ export const ModelList = (props: ModelListProps) => {
           model={selectedModelDetails()}
           isOpen={!!selectedModelDetails()}
           onClose={() => setSelectedModelDetailsId(null)}
+          returnFocusTo={detailReturnFocusTo()}
         />
       </div>
     </Show>

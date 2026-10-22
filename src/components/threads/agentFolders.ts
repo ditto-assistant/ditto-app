@@ -20,6 +20,21 @@ export interface AgentFolder {
 }
 
 /**
+ * Connector-backed threads (Telegram, Slack, …) keep one folder per service:
+ * every remote chat is its own agent after the backfill, and a folder per chat
+ * would flood the sidebar.
+ */
+export interface ConnectorFolder {
+  kind: "connector"
+  key: string
+  label: string
+  logoKey: string
+  sessions: Session[]
+}
+
+export type SidebarFolder = AgentFolder | ConnectorFolder
+
+/**
  * Reconcile a server-ranked ID list without moving rows the user can already
  * see. Background session/agent refreshes update row data frequently (stream
  * progress alone changes updatedAt); treating every new rank as UI intent made
@@ -88,8 +103,12 @@ export function promoteStablePinnedId(
 export interface AgentSidebarModel {
   /** Normal threads under the Main Agent (its main thread is the fixed row). */
   mainThreads: Session[]
-  /** Dittos and router-owned agents, pinned first, then by activity. */
+  /** Chat agents (type chat), pinned first, then by activity. */
   chatFolders: AgentFolder[]
+  /** Endpoint / MCP / agent-account agents, by activity. */
+  externalFolders: AgentFolder[]
+  /** Connector services, each holding its chats. */
+  connectorFolders: ConnectorFolder[]
 }
 
 const updatedMs = (s: Session) => new Date(s.updatedAt).getTime()
@@ -161,6 +180,27 @@ function sortFolders(folders: AgentFolder[]): AgentFolder[] {
   )
 }
 
+function connectorFolderFor(
+  main: Session,
+  groups: Map<string, ConnectorFolder>
+): ConnectorFolder {
+  const provider = main.metadata?.provider ?? "connector"
+  let group = groups.get(provider)
+  if (!group) {
+    group = {
+      kind: "connector",
+      key: `connector:${provider}`,
+      label:
+        main.metadata?.connector ||
+        provider.charAt(0).toUpperCase() + provider.slice(1),
+      logoKey: main.metadata?.logoKey || provider,
+      sessions: [],
+    }
+    groups.set(provider, group)
+  }
+  return group
+}
+
 /**
  * Builds the sidebar model from the thread list plus, when available, the
  * agents API. Without agents the grouping falls back to the thread metadata
@@ -188,6 +228,8 @@ export function buildAgentSidebarModel(
   const agentIds = new Set<string>([...byAgent.keys(), ...agentsById.keys()])
   const mainThreads: Session[] = []
   const chatFolders: AgentFolder[] = []
+  const externalFolders: AgentFolder[] = []
+  const connectorGroups = new Map<string, ConnectorFolder>()
 
   for (const agentId of agentIds) {
     const threads = byAgent.get(agentId) ?? []
@@ -210,6 +252,11 @@ export function buildAgentSidebarModel(
       }
     }
     const agentKind = agent?.kind ?? inferAgentKind(main)
+    if (agentKind === "connector") {
+      const group = connectorFolderFor(main, connectorGroups)
+      group.sessions.push(main, ...normal)
+      continue
+    }
     const folder: AgentFolder = {
       kind: "agent",
       key: `agent:${agentId}`,
@@ -219,18 +266,29 @@ export function buildAgentSidebarModel(
       mainThread: main,
       threads: normal,
     }
-    // Every connection belongs to its persisted Ditto. Historical generated
-    // owners remain visible until an explicit history transfer moves them.
-    chatFolders.push(folder)
+    if (agentKind === "chat" || agentKind === "main") chatFolders.push(folder)
+    else externalFolders.push(folder)
   }
+
+  const connectorFolders = [...connectorGroups.values()].map((g) => ({
+    ...g,
+    sessions: sortThreads(g.sessions),
+  }))
+  connectorFolders.sort(
+    (a, b) => updatedMs(b.sessions[0]) - updatedMs(a.sessions[0])
+  )
 
   return {
     mainThreads,
     chatFolders: sortFolders(chatFolders),
+    externalFolders: sortFolders(externalFolders),
+    connectorFolders,
   }
 }
 
 /** Every thread a folder shows, for search and "holds the active thread". */
-export function folderSessions(folder: AgentFolder): Session[] {
-  return [folder.mainThread, ...folder.threads]
+export function folderSessions(folder: SidebarFolder): Session[] {
+  return folder.kind === "agent"
+    ? [folder.mainThread, ...folder.threads]
+    : folder.sessions
 }

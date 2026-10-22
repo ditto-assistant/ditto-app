@@ -122,6 +122,7 @@ const isConnectedAppSource = (source: AgentTool["group"]) =>
   source === "composio" || source === "app"
 
 export function AgentToolPicker(props: {
+  showHeading?: boolean
   catalog?: AgentToolsResponse
   loading: boolean
   error: boolean
@@ -331,18 +332,26 @@ export function AgentToolPicker(props: {
   }
 
   return (
-    <section class="space-y-2.5" aria-labelledby="agent-tools-heading">
-      <div>
-        <h3 id="agent-tools-heading" class="text-sm font-medium">
-          <T>Tools</T>
-        </h3>
-        <p class="text-xs text-muted-foreground">
-          <T>Control what this agent can access.</T>
-        </p>
-      </div>
+    <section
+      class="space-y-4"
+      aria-labelledby={
+        props.showHeading === false ? undefined : "agent-tools-heading"
+      }
+      aria-label={props.showHeading === false ? t(msg("Tools")) : undefined}
+    >
+      <Show when={props.showHeading !== false}>
+        <div>
+          <h3 id="agent-tools-heading" class="text-base font-semibold">
+            <T>Tools</T>
+          </h3>
+          <p class="mt-1 text-sm text-muted-foreground">
+            <T>Control what this agent can access.</T>
+          </p>
+        </div>
+      </Show>
 
       <div
-        class="grid grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1"
+        class="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-muted/30 p-1"
         role="radiogroup"
         aria-label={t(msg("Tool access"))}
       >
@@ -351,17 +360,17 @@ export function AgentToolPicker(props: {
           role="radio"
           aria-checked={props.mode === "all"}
           onClick={() => setMode("all")}
-          class={`flex min-h-12 items-center justify-between gap-2 rounded-md px-3 py-2 text-left transition-colors ${
+          class={`flex min-h-16 items-center justify-between gap-2 rounded-xl px-3 py-3 text-left transition-colors ${
             props.mode === "all"
-              ? "bg-background text-foreground shadow-sm"
+              ? "bg-accent text-accent-foreground"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
           <span>
-            <span class="block text-xs font-semibold">
+            <span class="block text-sm font-semibold">
               <T>All tools</T>
             </span>
-            <span class="block text-[11px]">
+            <span class="mt-1 block text-xs leading-5">
               <T>Current and future connections</T>
             </span>
           </span>
@@ -374,17 +383,17 @@ export function AgentToolPicker(props: {
           role="radio"
           aria-checked={props.mode === "custom"}
           onClick={() => setMode("custom")}
-          class={`flex min-h-12 items-center justify-between gap-2 rounded-md px-3 py-2 text-left transition-colors ${
+          class={`flex min-h-16 items-center justify-between gap-2 rounded-xl px-3 py-3 text-left transition-colors ${
             props.mode === "custom"
-              ? "bg-background text-foreground shadow-sm"
+              ? "bg-accent text-accent-foreground"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
           <span>
-            <span class="block text-xs font-semibold">
+            <span class="block text-sm font-semibold">
               <T>Limited access</T>
             </span>
-            <span class="block text-[11px]">
+            <span class="mt-1 block text-xs leading-5">
               <T>Choose by source</T>
             </span>
           </span>
@@ -637,7 +646,7 @@ export function AgentToolPicker(props: {
                                   onClick={() =>
                                     setGroupEnabled(group.tools, !allSelected())
                                   }
-                                  class="text-[11px] font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
+                                  class="text-[11px] font-medium text-primary underline hover:decoration-2 disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
                                 >
                                   <Show
                                     when={allSelected()}

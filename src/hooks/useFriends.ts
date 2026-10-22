@@ -1,7 +1,8 @@
 import { createMutation, useQueryClient } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
+  FriendProfileSchema,
   FriendshipsSchema,
   removeFriendship,
   sendFriendRequest,
@@ -15,6 +16,8 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export const friendsQueryKey = ["friends"] as const
 export const friendRequestsQueryKey = ["friend-requests"] as const
+export const friendProfileQueryKey = (username: string) =>
+  ["friend-profile", username] as const
 
 /** Accepted friendships for the current user. Data is undefined until success. */
 export function useFriends() {
@@ -36,6 +39,20 @@ export function useFriendRequests() {
   })
 }
 
+/** Public profile metadata used to render a friend's avatar. */
+export function useFriendProfile(username: Accessor<string>) {
+  const normalizedUsername = () => username().trim().toLowerCase()
+
+  return useDittoQuery({
+    queryKey: () => friendProfileQueryKey(normalizedUsername()),
+    url: () => `/api/v4/profile/${encodeURIComponent(normalizedUsername())}`,
+    schema: FriendProfileSchema,
+    enabled: () => normalizedUsername().length > 0,
+    fallback: { avatarURL: "" },
+    staleTime: 5 * 60 * 1000,
+  })
+}
+
 /**
  * Search users by username prefix, name prefix, or exact email.
  * Enabled once the trimmed term reaches 2 characters.
@@ -46,7 +63,12 @@ export function useUserSearch(term: Accessor<string>) {
     url: () => `/api/v4/users/search?q=${encodeURIComponent(term().trim())}`,
     schema: UserSearchResultsSchema,
     enabled: () => term().trim().length >= 2,
-    fallback: [],
+    // No `fallback` on purpose. A fallback makes the query resolve
+    // *successfully* with [] on a fetch/validation failure, so `isError` never
+    // fires and an offline search is indistinguishable from "nobody matched"
+    // (AGENTS.md, "`fallback` also masks errors"). Consumers already read
+    // `data ?? []`, so dropping it costs them nothing and lets search surfaces
+    // render a real error state.
     staleTime: 30 * 1000,
   })
 }

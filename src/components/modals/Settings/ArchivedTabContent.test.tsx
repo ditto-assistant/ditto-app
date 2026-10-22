@@ -51,6 +51,10 @@ const mocks = vi.hoisted(() => ({
       createdAt: string
       updatedAt: string
     }>,
+    isFetching: false,
+    isLoading: false,
+    isPending: false,
+    isError: false,
   },
 }))
 
@@ -135,7 +139,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
   }),
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),
@@ -241,11 +245,38 @@ describe("ArchivedTabContent", () => {
     )
   })
 
-  it("renders empty state when no archived agents exist", () => {
+  it("keeps search available alongside the instructional empty state", () => {
     render(() => <ArchivedTabContent />)
 
     expect(screen.getByText("Archived agents")).toBeInTheDocument()
     expect(screen.getByText("No archived agents")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Agents you archive will appear here. You can restore or permanently delete them."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Search archived agents")).toBeInTheDocument()
+    expect(
+      screen
+        .getByLabelText("Search archived agents")
+        .parentElement?.querySelector("svg")
+    ).toHaveClass("left-6")
+  })
+
+  it("does not announce an empty archive while archived agents are loading", () => {
+    Object.assign(mocks.state.query, {
+      isSuccess: false,
+      isPending: true,
+      isLoading: true,
+      isFetching: true,
+      data: undefined,
+    })
+
+    render(() => <ArchivedTabContent />)
+
+    expect(screen.getByText("Loading archived agents")).toBeInTheDocument()
+    expect(screen.queryByText("No archived agents")).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Search archived agents")).toBeInTheDocument()
   })
 
   it("searches archived agents and restores a selected agent", async () => {

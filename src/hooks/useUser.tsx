@@ -3,7 +3,7 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { normalizeUserHandle, User, UserSchema } from "@/api/getUser"
 import {
   checkHandleAvailability,
@@ -17,6 +17,7 @@ import {
 } from "@/api/userPreferences"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { userAvatarSrc } from "@/lib/userAvatar"
 import { isPaymentRequiredError } from "@/types/errors"
 import { useAuth } from "@/hooks/useAuth"
 import { createMemo } from "solid-js"
@@ -30,7 +31,9 @@ export const userQueryKey = (userId: string | undefined) =>
  * Hook to fetch user profile data
  */
 export function useUser() {
-  return useDittoQuery({
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const query = useDittoQuery({
     queryKey: USER_QUERY_BASE_KEY,
     url: (userId) => `/api/v2/users/${userId}`,
     schema: UserSchema,
@@ -38,6 +41,22 @@ export function useUser() {
     staleTime: USER_PROFILE_STALE_TIME_MS, // Balance changes with every message.
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: true,
+  })
+
+  // User data is consumed by always-mounted shell chrome (composer, theme,
+  // model preferences, avatars). Solid Query's suspense-backed `data` getter
+  // can register a background refetch with the app-wide boundary even when a
+  // cached value exists, which remounts the shell and drops focus/scroll.
+  // Preserve the complete query result API, but serve `data` synchronously
+  // from the auth-scoped cache. `dataUpdatedAt` keeps cache reads reactive.
+  return new Proxy(query, {
+    get(target, property, receiver) {
+      if (property === "data") {
+        void target.dataUpdatedAt
+        return queryClient.getQueryData<User>(userQueryKey(user()?.uid))
+      }
+      return Reflect.get(target, property, receiver)
+    },
   })
 }
 
@@ -51,9 +70,9 @@ export function useUserAvatarSource() {
   return createMemo(() => {
     const uid = authUser()?.uid
     void userQuery.dataUpdatedAt
-    if (!uid) return authUser()?.photoURL
-    return (
-      queryClient.getQueryData<User>(userQueryKey(uid))?.avatarURL ||
+    if (!uid) return userAvatarSrc(authUser()?.photoURL)
+    return userAvatarSrc(
+      queryClient.getQueryData<User>(userQueryKey(uid))?.avatarURL,
       authUser()?.photoURL
     )
   })
@@ -69,7 +88,7 @@ export function useUserPreferences() {
   const queryClient = useQueryClient()
 
   return useMutation<User, Error, UserPreferencesUpdate>(() => ({
-    mutationFn: updateUserPreferences,
+    mutationFn: (preferences) => updateUserPreferences(preferences),
     onSuccess: (updatedUser) => {
       toast.success(t(msg("Preferences updated successfully")))
       // Directly update user data in cache instead of invalidating

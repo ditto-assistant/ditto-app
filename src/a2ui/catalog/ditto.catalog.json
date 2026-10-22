@@ -1,0 +1,2382 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://heyditto.ai/a2ui/v0_9/catalogs/ditto/catalog.json",
+  "catalogId": "https://heyditto.ai/a2ui/v0_9/catalogs/ditto/catalog.json",
+  "title": "Ditto V2 Catalog",
+  "description": "The Ditto V2 generative-UI catalog. A monochrome, prompt-first component vocabulary derived from the Ditto V2 design system (DESIGN.md) and rendered with Basecoat UI (luma).\n\nTHIS CATALOG IS THE GUARDRAIL. Agents may only emit components defined here, so the design system's rules are enforced structurally rather than by instruction:\n\n1. MONOCHROME RULE \u2014 no component accepts a color, fill, gradient, or hex property. The palette lives in the renderer's tokens. The only chromatic affordance is `tone: \"destructive\"`, permitted on a small set of components, and only for removing access, revoking, deleting, destructive confirmation, or a genuine error. It is never a brand accent.\n2. STATE IS NEVER COLOR ALONE \u2014 components that express state carry a label and/or icon alongside any tone, satisfying the Contrast Rule.\n3. NO NESTED CARDS \u2014 `Card`, `DecisionCard`, and `PermissionCard` reject card-family children (see `$defs/NonCardChild`).\n4. ONE COMPOSER GRAMMAR \u2014 `Composer` is fixed as plus-left, text-center, send-right. There is no property to reorder, relabel, or restyle it, and list surfaces simply omit it.\n5. HONEST STATE \u2014 `EmptyState`, `WhatsNextItem`, and `ChoicePanel` require real copy and expose explicit result/status states so an agent cannot fake completion.\n6. TOUCH TARGETS AND FOCUS are renderer-owned (min 44x44px, visible focus ring); no component can opt out.\n\nTypography, spacing, radii, elevation, and motion are renderer-owned and follow DESIGN.md. Agents choose semantics, never styling.",
+  "components": {
+    "Text": {
+      "type": "object",
+      "description": "A run of text. Variants map to the DESIGN.md type ramp; agents pick meaning, not size. Supports light Markdown for emphasis and links.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Text"
+            },
+            "text": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "The text to display."
+            },
+            "variant": {
+              "type": "string",
+              "enum": [
+                "display",
+                "headline",
+                "title",
+                "body",
+                "label",
+                "caption"
+              ],
+              "default": "body",
+              "description": "display: a single onboarding or empty-state statement. headline: a surface statement, permission value, or deck introduction. title: navigation titles, chat/file/person names, sheet headings. body: messages, explanations, card copy (capped at 65-75 characters per line by the renderer). label: metadata, tabs, statuses, structural eyebrows. caption: timestamps and the quietest supporting metadata."
+            },
+            "tone": {
+              "type": "string",
+              "enum": ["default", "muted", "destructive"],
+              "default": "default",
+              "description": "muted renders secondary/metadata text. destructive is permitted ONLY for a genuine error message or destructive confirmation copy."
+            },
+            "uppercase": {
+              "type": "boolean",
+              "default": false,
+              "description": "Reserved for short structural eyebrow labels. Only honoured when variant is 'label'."
+            },
+            "maxLines": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Truncate to this many lines with an ellipsis. Omit to let text wrap fully."
+            }
+          },
+          "required": ["component", "text"]
+        }
+      ]
+    },
+    "Icon": {
+      "type": "object",
+      "description": "A glyph from the Ditto icon set. Icons are monochrome and inherit the surrounding text colour.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Icon"
+            },
+            "name": {
+              "$ref": "#/$defs/IconName"
+            },
+            "size": {
+              "type": "string",
+              "enum": ["sm", "md", "lg"],
+              "default": "md"
+            }
+          },
+          "required": ["component", "name"]
+        }
+      ]
+    },
+    "Image": {
+      "type": "object",
+      "description": "A real image: user content, file preview, or avatar photo. Never decorative ornament.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Image"
+            },
+            "fileId": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Id of a file the USER owns. Resolved to a real URL by the host. A URL cannot be supplied: rendering a model-chosen URL would leak the viewer's IP to that host."
+            },
+            "alt": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Describes the content, not the styling. Required: images without meaningful alt text should not be sent."
+            },
+            "aspect": {
+              "type": "string",
+              "enum": ["square", "video", "auto"],
+              "default": "auto"
+            },
+            "fit": {
+              "type": "string",
+              "enum": ["cover", "contain"],
+              "default": "cover"
+            }
+          },
+          "required": ["component", "fileId", "alt"]
+        }
+      ]
+    },
+    "Column": {
+      "type": "object",
+      "description": "Vertical stack. The default layout container.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Column"
+            },
+            "children": {
+              "type": "array",
+              "items": {
+                "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId"
+              }
+            },
+            "gap": {
+              "$ref": "#/$defs/Gap"
+            },
+            "align": {
+              "type": "string",
+              "enum": ["start", "center", "end", "stretch"],
+              "default": "stretch"
+            },
+            "padding": {
+              "$ref": "#/$defs/Gap"
+            }
+          },
+          "required": ["component", "children"]
+        }
+      ]
+    },
+    "Row": {
+      "type": "object",
+      "description": "Horizontal stack. Wraps to protect small viewports unless `wrap` is false.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Row"
+            },
+            "children": {
+              "type": "array",
+              "items": {
+                "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId"
+              }
+            },
+            "gap": {
+              "$ref": "#/$defs/Gap"
+            },
+            "align": {
+              "type": "string",
+              "enum": ["start", "center", "end", "baseline"],
+              "default": "center"
+            },
+            "justify": {
+              "type": "string",
+              "enum": ["start", "center", "end", "between"],
+              "default": "start"
+            },
+            "wrap": {
+              "type": "boolean",
+              "default": true
+            }
+          },
+          "required": ["component", "children"]
+        }
+      ]
+    },
+    "Divider": {
+      "type": "object",
+      "description": "A 1px rule. Ditto is border-led, so dividers do real structural work.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Divider"
+            }
+          },
+          "required": ["component"]
+        }
+      ]
+    },
+    "Section": {
+      "type": "object",
+      "description": "A titled group of related content, with an optional structural eyebrow and one trailing action. Use instead of nesting cards.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Section"
+            },
+            "eyebrow": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "title": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "child": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId"
+            },
+            "action": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId",
+              "description": "Optional trailing Button, usually 'ghost'."
+            }
+          },
+          "required": ["component", "child"]
+        }
+      ]
+    },
+    "Card": {
+      "type": "object",
+      "description": "A bordered, shadowless surface grouping one coherent idea. NESTED CARDS ARE FORBIDDEN: `child` must not resolve to Card, DecisionCard, or PermissionCard.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Card"
+            },
+            "child": {
+              "$ref": "#/$defs/NonCardChild"
+            }
+          },
+          "required": ["component", "child"]
+        }
+      ]
+    },
+    "Button": {
+      "type": "object",
+      "description": "A text action in a fully rounded pill, minimum 44x44px. A focused region contains exactly one 'primary'.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Button"
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "variant": {
+              "type": "string",
+              "enum": ["primary", "secondary", "ghost"],
+              "default": "secondary",
+              "description": "primary: solid Ink, the single strongest action. secondary: surface with a full 1px rule. ghost: transparent, for tertiary or trailing actions."
+            },
+            "tone": {
+              "type": "string",
+              "enum": ["default", "destructive"],
+              "default": "default",
+              "description": "destructive ONLY for revoke, remove access, delete, or destructive confirmation."
+            },
+            "icon": {
+              "$ref": "#/$defs/IconName",
+              "description": "Optional leading icon."
+            },
+            "disabled": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicBoolean"
+            },
+            "disabledReason": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Required when a disabled cause is not self-evident; surfaced to the user and to assistive tech."
+            },
+            "busy": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicBoolean",
+              "description": "Shows the Ditto sweep loader inside the button without changing its width."
+            },
+            "action": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            }
+          },
+          "required": ["component", "label", "action"]
+        }
+      ]
+    },
+    "IconButton": {
+      "type": "object",
+      "description": "A circular icon-only action, minimum 44x44px. `label` is required as its accessible name.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "IconButton"
+            },
+            "icon": {
+              "$ref": "#/$defs/IconName"
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Accessible name. Never rendered visually, always announced."
+            },
+            "variant": {
+              "type": "string",
+              "enum": ["primary", "secondary", "ghost"],
+              "default": "ghost"
+            },
+            "tone": {
+              "type": "string",
+              "enum": ["default", "destructive"],
+              "default": "default"
+            },
+            "disabled": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicBoolean"
+            },
+            "action": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            }
+          },
+          "required": ["component", "icon", "label", "action"]
+        }
+      ]
+    },
+    "StatusChip": {
+      "type": "object",
+      "description": "A compact state pill. Always pairs an icon with text so state never depends on colour alone.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "StatusChip"
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "status": {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "idle",
+                    "working",
+                    "waiting",
+                    "needs-approval",
+                    "done",
+                    "failed"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["path"],
+                  "description": "Binding, so a templated row can carry its own state."
+                }
+              ],
+              "default": "idle",
+              "description": "Selects a monochrome glyph AND the label weight. May be bound so each row in a List reflects its own state \u2014 the glyph must never be a constant while the label varies, or state becomes text-only."
+            }
+          },
+          "required": ["component", "label", "status"]
+        }
+      ]
+    },
+    "Avatar": {
+      "type": "object",
+      "description": "A person, workspace, or Ditto identity. Falls back to monochrome initials; never a coloured identity chip.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Avatar"
+            },
+            "name": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Used for initials and as the accessible name."
+            },
+            "imageUrl": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "size": {
+              "type": "string",
+              "enum": ["sm", "md", "lg", "xl"],
+              "default": "md"
+            },
+            "kind": {
+              "type": "string",
+              "enum": ["person", "workspace", "ditto"],
+              "default": "person",
+              "description": "'ditto' renders the canonical Ditto glyph rather than initials."
+            }
+          },
+          "required": ["component", "name"]
+        }
+      ]
+    },
+    "ListRow": {
+      "type": "object",
+      "description": "The workhorse row for chats, files, people, connections, and settings entries. Border-led, 44px minimum, no coloured side stripe.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "ListRow"
+            },
+            "title": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "subtitle": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "One line of real supporting context: last message, file metadata, handle, or current value."
+            },
+            "meta": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Trailing metadata such as a timestamp or size."
+            },
+            "leading": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId",
+              "description": "Optional Avatar or Icon."
+            },
+            "trailing": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId",
+              "description": "Optional Switch, StatusChip, Button, or IconButton."
+            },
+            "selected": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicBoolean"
+            },
+            "action": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            }
+          },
+          "required": ["component", "title"]
+        }
+      ]
+    },
+    "List": {
+      "type": "object",
+      "description": "Repeats a template component over a bound collection. Prefer this over emitting many ListRows by hand.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "List"
+            },
+            "items": {
+              "type": "object",
+              "description": "A binding to an array in the data model.",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "template": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId"
+            },
+            "dividers": {
+              "type": "boolean",
+              "default": true
+            },
+            "emptyState": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId",
+              "description": "Shown when the collection is empty. Required so lists never render as a blank void."
+            }
+          },
+          "required": ["component", "items", "template", "emptyState"]
+        }
+      ]
+    },
+    "DecisionCard": {
+      "type": "object",
+      "description": "One decision: an approval, suggestion, or staged piece of work. Anatomy is fixed to one title, a concise effect, source metadata, and one or two explicit actions. Nested cards are forbidden.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "DecisionCard"
+            },
+            "title": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "body": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "The concrete benefit or effect of acting. Not marketing copy."
+            },
+            "source": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Where this came from, e.g. 'Founder Ops - 3 cards'. Required: a decision with no provenance is not actionable."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "idle",
+                "working",
+                "waiting",
+                "needs-approval",
+                "done",
+                "failed"
+              ],
+              "default": "needs-approval"
+            },
+            "preview": {
+              "$ref": "#/$defs/NonCardChild",
+              "description": "Optional product-shaped preview of the actual effect."
+            },
+            "primaryAction": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId",
+              "description": "The 'Act now' Button. Also bound to swipe-right."
+            },
+            "secondaryAction": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId",
+              "description": "The 'Save for later' Button. Also bound to swipe-left. Every gesture MUST have this visible button equivalent."
+            }
+          },
+          "required": ["component", "title", "body", "source", "primaryAction"]
+        }
+      ]
+    },
+    "DecisionDeck": {
+      "type": "object",
+      "description": "A stack of DecisionCards reviewed one at a time. Swipe right acts on the current decision, swipe left saves the whole deck to What's Next. Both gestures always have visible button equivalents, and a saved deck must persist to the real queue.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "DecisionDeck"
+            },
+            "cards": {
+              "type": "array",
+              "items": {
+                "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId"
+              },
+              "minItems": 1
+            },
+            "onAct": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            },
+            "onSaveDeck": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            },
+            "coach": {
+              "type": "boolean",
+              "default": true,
+              "description": "Show the swipe gesture coach until the user has interacted once."
+            }
+          },
+          "required": ["component", "cards", "onAct", "onSaveDeck"]
+        }
+      ]
+    },
+    "ChoicePanel": {
+      "type": "object",
+      "description": "The generative-UI mini-app: rendered inside a conversation when a choice is clearer than prose. One headline, concise context, up to FOUR direct options, and an honest selected/result state. Do not use it to replace ordinary prose answers.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "ChoicePanel"
+            },
+            "headline": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "context": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "One or two sentences of real context. Optional."
+            },
+            "options": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 4,
+              "description": "Two to four direct options. More than four means this should be a List, not a ChoicePanel.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+                  },
+                  "description": {
+                    "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+                  },
+                  "icon": {
+                    "$ref": "#/$defs/IconName"
+                  }
+                },
+                "required": ["id", "label"]
+              }
+            },
+            "selectedId": {
+              "type": "object",
+              "description": "Binding to the chosen option id. Renders the honest selected state.",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "resultText": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Shown after a choice resolves. Must describe what ACTUALLY happened, never an assumed success."
+            },
+            "action": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            }
+          },
+          "required": ["component", "headline", "options", "action"]
+        }
+      ]
+    },
+    "PermissionCard": {
+      "type": "object",
+      "description": "A single contextual OS permission request. Every field is mandatory because a permission asked without benefit, scope, and processing location is not honest. `preview` must be a product-shaped miniature showing the data in use: a decorative mark or orbiting dots are explicitly insufficient.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "PermissionCard"
+            },
+            "title": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "benefit": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "What the user gets. Concrete, not aspirational."
+            },
+            "dataUsed": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Exactly which data is accessed."
+            },
+            "processing": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Where processing occurs. NEVER claim on-device, encrypted, or private processing unless the product genuinely does it."
+            },
+            "preview": {
+              "$ref": "#/$defs/NonCardChild",
+              "description": "Required product-shaped preview: contact rows, conversation cards, file results, calendar items, or notification actions built from real components."
+            },
+            "allowAction": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId"
+            },
+            "denyAction": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId",
+              "description": "The 'Not now' Button. Required: permissions are always optional and denial never blocks core use."
+            }
+          },
+          "required": [
+            "component",
+            "title",
+            "benefit",
+            "dataUsed",
+            "processing",
+            "preview",
+            "allowAction",
+            "denyAction"
+          ]
+        }
+      ]
+    },
+    "WhatsNextItem": {
+      "type": "object",
+      "description": "One actionable returning-work item with source, status, and consequence. Presented one at a time. If it autoplays, a visible countdown with pause and defer is mandatory.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "WhatsNextItem"
+            },
+            "title": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "consequence": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "What happens if this proceeds. Required so autoplay is never a surprise."
+            },
+            "source": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "waiting",
+                "working",
+                "needs-approval",
+                "done",
+                "failed"
+              ],
+              "description": "These states must remain visually distinct; 'done' must link to a real result."
+            },
+            "resultUrl": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Required when status is 'done': links to the real result or source thread."
+            },
+            "countdownSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Enables autoplay. The renderer always draws a visible countdown plus pause, open, and defer controls."
+            },
+            "openAction": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            },
+            "deferAction": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            }
+          },
+          "required": [
+            "component",
+            "title",
+            "consequence",
+            "source",
+            "status",
+            "openAction"
+          ]
+        }
+      ]
+    },
+    "Composer": {
+      "type": "object",
+      "description": "The one composer grammar: plus on the left, editable text in the centre, send on the right. There is deliberately no property to reorder or restyle it. Send is disabled while empty and activates without layout shift. NEVER place a Composer on a list surface (Chats, Friends, Files, Search).",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Composer"
+            },
+            "value": {
+              "type": "object",
+              "description": "Two-way binding to the composer text.",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "placeholder": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "busy": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicBoolean"
+            },
+            "onSend": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            },
+            "onPlus": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action",
+              "description": "Opens contextual media and model actions."
+            }
+          },
+          "required": ["component", "value", "onSend"]
+        }
+      ]
+    },
+    "SegmentedControl": {
+      "type": "object",
+      "description": "Level-one context switch, most often Life/Work. The indicator slides 190-240ms with ease-out-quint and never bounces. A segment may be locked until configured.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "SegmentedControl"
+            },
+            "segments": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 4,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+                  },
+                  "locked": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Visibly locked until configured, e.g. Work before setup. Selecting it should explain setup rather than silently failing."
+                  }
+                },
+                "required": ["id", "label"]
+              }
+            },
+            "value": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "action": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            }
+          },
+          "required": ["component", "segments", "value", "action"]
+        }
+      ]
+    },
+    "FilterPills": {
+      "type": "object",
+      "description": "Level-two horizontally scrollable filters: real workspaces, organizations, or ownership buckets. Labels come from real data; never invent demo organizations.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "FilterPills"
+            },
+            "pills": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": ["id", "label"]
+              }
+            },
+            "value": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "action": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            }
+          },
+          "required": ["component", "pills", "value", "action"]
+        }
+      ]
+    },
+    "TextField": {
+      "type": "object",
+      "description": "A single-line input with a full 1px rule, visible focus, and inline validation.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "TextField"
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "value": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "placeholder": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "hint": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "text",
+                "email",
+                "tel",
+                "url",
+                "password",
+                "number",
+                "search"
+              ],
+              "default": "text"
+            },
+            "multiline": {
+              "type": "boolean",
+              "default": false
+            },
+            "disabled": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicBoolean"
+            },
+            "checks": {
+              "type": "array",
+              "items": {
+                "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Check"
+              }
+            }
+          },
+          "required": ["component", "label", "value"]
+        }
+      ]
+    },
+    "Switch": {
+      "type": "object",
+      "description": "A binary control. Use `tone: destructive` only when ON grants access that turning OFF revokes, so revocation reads as removal.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Switch"
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "value": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "tone": {
+              "type": "string",
+              "enum": ["default", "destructive"],
+              "default": "default"
+            },
+            "disabled": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicBoolean"
+            },
+            "action": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            }
+          },
+          "required": ["component", "label", "value"]
+        }
+      ]
+    },
+    "CheckBox": {
+      "type": "object",
+      "description": "A checkbox with a visible label. Use for multi-select and consent, never as a styled button.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "CheckBox"
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "value": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "disabled": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicBoolean"
+            },
+            "action": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            }
+          },
+          "required": ["component", "label", "value"]
+        }
+      ]
+    },
+    "Progress": {
+      "type": "object",
+      "description": "Determinate progress for real, measurable work. For indeterminate waits use ThinkingIndicator or LoaderSweep instead.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Progress"
+            },
+            "value": {
+              "type": "object",
+              "description": "Binding to a number from 0 to 100.",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            }
+          },
+          "required": ["component", "value"]
+        }
+      ]
+    },
+    "ThinkingIndicator": {
+      "type": "object",
+      "description": "The Ditto orbital thinking motion. Emit ONLY while reasoning is genuinely happening; never as ambient decoration.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "ThinkingIndicator"
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Optional honest caption, e.g. 'Remembering...'."
+            }
+          },
+          "required": ["component"]
+        }
+      ]
+    },
+    "LoaderSweep": {
+      "type": "object",
+      "description": "The canonical Ditto sweep-land-wink loader for waits longer than 2.5 seconds. Set `done` when the work truly completes so the sweep lands as the face.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "LoaderSweep"
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "done": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicBoolean"
+            }
+          },
+          "required": ["component"]
+        }
+      ]
+    },
+    "Skeleton": {
+      "type": "object",
+      "description": "A wireframe placeholder that mirrors the shape of the content being loaded, preventing layout shift on arrival.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Skeleton"
+            },
+            "shape": {
+              "type": "string",
+              "enum": ["row", "card", "text", "avatar"],
+              "default": "row"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12,
+              "default": 3
+            }
+          },
+          "required": ["component"]
+        }
+      ]
+    },
+    "EmptyState": {
+      "type": "object",
+      "description": "An honest, instructional empty state. New-user mode is empty and explanatory, never populated with placeholder people, fake workspaces, or mock data.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "EmptyState"
+            },
+            "title": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "body": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Explain how this surface will populate. Required: an empty state with no explanation is a dead end."
+            },
+            "icon": {
+              "$ref": "#/$defs/IconName"
+            },
+            "action": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId",
+              "description": "Optional Button that genuinely populates the surface."
+            }
+          },
+          "required": ["component", "title", "body"]
+        }
+      ]
+    },
+    "Callout": {
+      "type": "object",
+      "description": "An inline notice. Full border, no coloured side stripe. `destructive` is reserved for genuine errors and destructive confirmation.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Callout"
+            },
+            "title": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "body": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "tone": {
+              "type": "string",
+              "enum": ["default", "destructive"],
+              "default": "default"
+            },
+            "icon": {
+              "$ref": "#/$defs/IconName"
+            },
+            "action": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId"
+            }
+          },
+          "required": ["component", "title"]
+        }
+      ]
+    },
+    "Tabs": {
+      "type": "object",
+      "description": "Switches between sibling views inside one surface. Tabs must be real filters over real content, not decoration.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Tabs"
+            },
+            "tabs": {
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+                  },
+                  "child": {
+                    "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId"
+                  }
+                },
+                "required": ["id", "label", "child"]
+              }
+            },
+            "value": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "action": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            }
+          },
+          "required": ["component", "tabs", "value"]
+        }
+      ]
+    },
+    "Sheet": {
+      "type": "object",
+      "description": "A temporary surface above the current task: create actions, confirmations, or detail. It carries Overlay Lift because it genuinely floats. It must NOT introduce a second navigation shell (the One-Surface Rule).",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Sheet"
+            },
+            "title": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "child": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId"
+            },
+            "open": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "onClose": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            }
+          },
+          "required": ["component", "title", "child", "open"]
+        }
+      ]
+    },
+    "Table": {
+      "type": "object",
+      "description": "Tabular data with a sticky header and horizontal overflow contained to the table itself. Use when the user needs to COMPARE rows across the same fields; a List is better for scanning or acting on individual items. Never use it purely for layout.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Table"
+            },
+            "caption": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Accessible description of what the table contains. Required so the table is understandable without reading every cell."
+            },
+            "columns": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "description": "Field name, resolved relative to each row."
+                  },
+                  "label": {
+                    "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+                  },
+                  "align": {
+                    "type": "string",
+                    "enum": ["start", "end"],
+                    "default": "start",
+                    "description": "Use 'end' for numeric columns."
+                  }
+                },
+                "required": ["key", "label"]
+              }
+            },
+            "rows": {
+              "type": "object",
+              "description": "Binding to an array of row objects.",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "emptyState": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId",
+              "description": "Required: a table with no rows must explain why."
+            },
+            "flag": {
+              "type": "object",
+              "description": "Marks rows whose `key` field is true with a labelled chip, for example 'Differs' on a comparison. The label is required so the mark is never colour or position alone. The value is computed by Ditto, never asserted by the agent.",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "description": "Boolean field name, resolved relative to each row."
+                },
+                "label": {
+                  "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+                }
+              },
+              "required": ["key", "label"]
+            }
+          },
+          "required": ["component", "caption", "columns", "rows", "emptyState"]
+        }
+      ]
+    },
+    "Metric": {
+      "type": "object",
+      "description": "One key number as a tile: a label, the value as it reads, an optional line of context, and optionally its recent history drawn as small monochrome bars with the direction written out. Use when a number IS the answer. Never use it for a number that is incidental to a sentence.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Metric"
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "value": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "detail": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "series": {
+              "type": "object",
+              "description": "Binding to an array of numbers, oldest first. Drawn as bars without an axis.",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "trend": {
+              "type": "string",
+              "enum": ["up", "down", "flat"],
+              "description": "Direction of the series, written as a word beside a glyph. Ditto derives it from the numbers; an agent may not assert it."
+            },
+            "estimate": {
+              "type": "boolean",
+              "default": false,
+              "description": "Marks the value as worked out or approximated rather than read from a source. Shown as the word 'Estimate'."
+            }
+          },
+          "required": ["component", "label", "value"]
+        }
+      ]
+    },
+    "Timeline": {
+      "type": "object",
+      "description": "Events in time order, each with its date in words, a title and an optional detail. Use for a history, an itinerary or a schedule. Ordering and date wording come from Ditto, never from the agent.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Timeline"
+            },
+            "items": {
+              "type": "object",
+              "description": "Binding to an array of { when, datetime, title, detail?, tone? } objects in display order.",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "emptyState": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId",
+              "description": "Required: a timeline with no events must explain why."
+            }
+          },
+          "required": ["component", "items", "emptyState"]
+        }
+      ]
+    },
+    "Accordion": {
+      "type": "object",
+      "description": "Progressive disclosure. DESIGN.md requires technical detail (harness steps, agent traces, raw output) to stay collapsed behind ONE disclosure by default \u2014 this is that control. Do not use it to hide information the user needs to make the current decision.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Accordion"
+            },
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+                  },
+                  "child": {
+                    "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId"
+                  },
+                  "open": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Default-open. Reserve for the one item that genuinely matters first."
+                  }
+                },
+                "required": ["id", "label", "child"]
+              }
+            }
+          },
+          "required": ["component", "items"]
+        }
+      ]
+    },
+    "Select": {
+      "type": "object",
+      "description": "A native select for choosing ONE option from many. Use when there are more than four options, where ChoicePanel would be wrong; for two to four meaningful choices prefer ChoicePanel or RadioGroup, which show the options without a click.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Select"
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "value": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "options": {
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+                  }
+                },
+                "required": ["value", "label"]
+              }
+            },
+            "hint": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "disabled": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicBoolean"
+            },
+            "action": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            }
+          },
+          "required": ["component", "label", "value", "options"]
+        }
+      ]
+    },
+    "RadioGroup": {
+      "type": "object",
+      "description": "Single-select where every option must stay visible, e.g. a plan, a scope, or a privacy level. Unlike ChoicePanel this is a form control inside a larger form, not a standalone conversational mini-app.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "RadioGroup"
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "value": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": ["path"]
+            },
+            "options": {
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+                  },
+                  "description": {
+                    "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+                  }
+                },
+                "required": ["value", "label"]
+              }
+            },
+            "action": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            }
+          },
+          "required": ["component", "label", "value", "options"]
+        }
+      ]
+    },
+    "Badge": {
+      "type": "object",
+      "description": "A small count or classification label. For a live activity/progress state use StatusChip instead, which pairs an icon with the label so state never depends on colour.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Badge"
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+            },
+            "variant": {
+              "type": "string",
+              "enum": ["secondary", "outline", "destructive"],
+              "default": "secondary",
+              "description": "destructive ONLY for a genuine failure or removal count."
+            }
+          },
+          "required": ["component", "label"]
+        }
+      ]
+    },
+    "Kbd": {
+      "type": "object",
+      "description": "A keyboard shortcut rendered as a key cap. Use when teaching a real, currently-bound shortcut \u2014 never as decoration.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Kbd"
+            },
+            "keys": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "string"
+              },
+              "description": "e.g. ['Cmd','K']. Rendered as separate caps."
+            }
+          },
+          "required": ["component", "keys"]
+        }
+      ]
+    },
+    "ButtonGroup": {
+      "type": "object",
+      "description": "Segments related actions into one control. Use for a small set of sibling actions on the same object; it is NOT a navigation or filter control (use SegmentedControl or FilterPills for those).",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "ButtonGroup"
+            },
+            "children": {
+              "type": "array",
+              "minItems": 2,
+              "items": {
+                "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId"
+              },
+              "description": "Button or IconButton ids."
+            }
+          },
+          "required": ["component", "children"]
+        }
+      ]
+    },
+    "Breadcrumb": {
+      "type": "object",
+      "description": "Shows WHERE the user is across the organization / workspace / folder hierarchy, satisfying the One-Glance Rule. The final entry is the current location and is not a link.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Breadcrumb"
+            },
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString"
+                  }
+                },
+                "required": ["id", "label"]
+              }
+            },
+            "action": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/Action"
+            }
+          },
+          "required": ["component", "items"]
+        }
+      ]
+    },
+    "Wordmark": {
+      "type": "object",
+      "description": "The Ditto wordmark. With `animateIn`, the dots appear, the bowl and letter strokes draw left to right, and the O closes with no seam. Use for launch, first-run, and brand moments \u2014 NOT as a header on ordinary surfaces, which already carry the mark in app chrome.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Wordmark"
+            },
+            "size": {
+              "type": "string",
+              "enum": ["sm", "md", "lg"],
+              "default": "lg"
+            },
+            "animateIn": {
+              "type": "boolean",
+              "default": false,
+              "description": "Play the assembly once on mount. Under reduced motion the wordmark resolves immediately instead of drawing."
+            },
+            "wink": {
+              "type": "boolean",
+              "default": false,
+              "description": "Idle blink. The mark in the horizontal wordmark lies on its side, so its eyelids close along the face's own axis \u2014 the renderer owns this; there is no way to get it wrong from here."
+            }
+          },
+          "required": ["component"]
+        }
+      ]
+    },
+    "BrandWave": {
+      "type": "object",
+      "description": "The brand kit wavegrid in the selected theme and mode. It loops behind either the hybrid wordmark or sculptural-D app icon. Reserved for launch, hero, and brand-export surfaces. Use animated:false when authored content would compete with motion. The shared renderer pauses when offscreen or hidden and uses the matching kit still under reduced motion.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "BrandWave"
+            },
+            "variant": {
+              "type": "string",
+              "enum": ["banner", "square"],
+              "default": "banner",
+              "description": "banner: the hybrid wordmark. square: the sculptural-D app icon."
+            },
+            "animated": {
+              "type": "boolean",
+              "default": true,
+              "description": "false renders the matching kit still directly, for exports and any surface where motion would compete with a task."
+            },
+            "child": {
+              "$ref": "#/$defs/NonCardChild",
+              "description": "Optional content laid over the kit field, e.g. the launch Composer. Set animated:false when that content should have a still background."
+            }
+          },
+          "required": ["component"]
+        }
+      ]
+    },
+    "ActivityIsland": {
+      "type": "object",
+      "description": "The top activity capsule reporting real current state without consuming a toolbar row. Compact shows the activity plus ONE relevant action; it is not a generic notification drawer. Devices without hardware islands get an equivalent top-centre capsule.",
+      "x-reach": "library",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "ActivityIsland"
+            },
+            "activity": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "The real current activity. Omit the island entirely when nothing is happening."
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "working",
+                "waiting",
+                "needs-approval",
+                "done",
+                "failed"
+              ],
+              "default": "working"
+            },
+            "expanded": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicBoolean"
+            },
+            "detail": {
+              "$ref": "#/$defs/NonCardChild",
+              "description": "Expanded-state content, rendered beneath the island while the underlying screen stays visible and stable."
+            },
+            "action": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId"
+            }
+          },
+          "required": ["component", "activity", "status"]
+        }
+      ]
+    },
+    "MediaPlayer": {
+      "type": "object",
+      "description": "An audio or video player for a file the user owns. Never autoplays and fetches nothing until the user presses play.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "MediaPlayer"
+            },
+            "fileId": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Id of a user-owned media file. A URL cannot be supplied."
+            },
+            "title": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Human label; defaults to the file's own name."
+            },
+            "kind": {
+              "type": "string",
+              "enum": ["audio", "video"],
+              "description": "Optional override; inferred from the file's MIME type otherwise."
+            },
+            "transcript": {
+              "oneOf": [
+                {
+                  "type": "array",
+                  "maxItems": 200,
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "timeMs": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["timeMs", "text"],
+                    "additionalProperties": false
+                  }
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["path"]
+                }
+              ],
+              "description": "Time-coded cues. Rendered as a clickable transcript that seeks the player."
+            }
+          },
+          "required": ["component", "fileId"]
+        }
+      ]
+    },
+    "FileRefCard": {
+      "type": "object",
+      "description": "A reference to one of the user's own files. Clicking opens it in the Files surface.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "FileRefCard"
+            },
+            "fileId": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Id of a user-owned file."
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Defaults to the file's own name."
+            },
+            "caption": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "Short context, e.g. why this file is relevant."
+            }
+          },
+          "required": ["component", "fileId"]
+        }
+      ]
+    },
+    "CitationChip": {
+      "type": "object",
+      "description": "An external source reference. Inert until clicked: no favicon, preview, or prefetch is ever loaded, so displaying a citation does not tell the linked host that this user read this card. Non-http(s) links refuse to render.",
+      "x-reach": "product",
+      "allOf": [
+        {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentCommon"
+        },
+        {
+          "$ref": "#/$defs/CatalogComponentCommon"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "CitationChip"
+            },
+            "href": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "An http(s) URL. Other schemes render as inert text."
+            },
+            "label": {
+              "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicString",
+              "description": "What the source says or is. The domain is shown separately, parsed locally."
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Optional footnote number."
+            }
+          },
+          "required": ["component", "href", "label"]
+        }
+      ]
+    }
+  },
+  "functions": {
+    "required": {
+      "description": "Validates that a bound value is present and non-empty.",
+      "properties": {
+        "value": {}
+      },
+      "required": ["value"]
+    },
+    "email": {
+      "description": "Validates an email address.",
+      "properties": {
+        "value": {}
+      },
+      "required": ["value"]
+    },
+    "length": {
+      "description": "Validates string length against min and/or max.",
+      "properties": {
+        "value": {},
+        "min": {
+          "type": "integer"
+        },
+        "max": {
+          "type": "integer"
+        }
+      },
+      "required": ["value"]
+    },
+    "regex": {
+      "description": "Validates a value against a regular expression.",
+      "properties": {
+        "value": {},
+        "pattern": {
+          "type": "string"
+        }
+      },
+      "required": ["value", "pattern"]
+    },
+    "formatString": {
+      "description": "Interpolates data-model values into a template, e.g. 'Hello, ${/user/name}'.",
+      "properties": {
+        "template": {
+          "type": "string"
+        }
+      },
+      "required": ["template"]
+    },
+    "formatDate": {
+      "description": "Formats a date for display, honouring the user's locale.",
+      "properties": {
+        "value": {},
+        "style": {
+          "type": "string",
+          "enum": ["relative", "short", "long"]
+        }
+      },
+      "required": ["value"]
+    },
+    "pluralize": {
+      "description": "Selects a singular or plural form based on a count.",
+      "properties": {
+        "count": {},
+        "one": {
+          "type": "string"
+        },
+        "other": {
+          "type": "string"
+        }
+      },
+      "required": ["count", "one", "other"]
+    },
+    "openUrl": {
+      "description": "Opens a URL. Capacitor builds hand subscription and billing URLs to the external browser; never render in-app checkout.",
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": ["url"]
+    },
+    "not": {
+      "description": "Boolean negation, for binding disabled and visibility states.",
+      "properties": {
+        "value": {}
+      },
+      "required": ["value"]
+    },
+    "and": {
+      "description": "Boolean conjunction.",
+      "properties": {
+        "values": {
+          "type": "array"
+        }
+      },
+      "required": ["values"]
+    },
+    "or": {
+      "description": "Boolean disjunction.",
+      "properties": {
+        "values": {
+          "type": "array"
+        }
+      },
+      "required": ["values"]
+    }
+  },
+  "$defs": {
+    "CatalogComponentCommon": {
+      "type": "object",
+      "properties": {
+        "weight": {
+          "type": "number",
+          "description": "Relative flex weight within a Row or Column. May ONLY be set on a direct child of a Row or Column."
+        },
+        "visible": {
+          "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/DynamicBoolean",
+          "description": "Conditionally render this component. Prefer this over emitting empty containers."
+        },
+        "testId": {
+          "type": "string",
+          "description": "Stable hook for automated tests. Never rendered to users."
+        }
+      }
+    },
+    "NonCardChild": {
+      "$ref": "https://a2ui.org/specification/v0_9/common_types.json#/$defs/ComponentId",
+      "description": "A ComponentId that MUST NOT resolve to Card, DecisionCard, or PermissionCard. Nested cards are forbidden by the design system, and the renderer rejects them at runtime."
+    },
+    "Gap": {
+      "type": "string",
+      "enum": ["none", "xs", "sm", "md", "lg", "xl"],
+      "default": "md",
+      "description": "Maps to the DESIGN.md spacing scale: xs 4px, sm 8px, md 16px, lg 24px, xl 32px."
+    },
+    "IconName": {
+      "type": "string",
+      "description": "A glyph from the V2 icon set (src/components/v2/V2Brand.tsx). Kept in lockstep with the shell so generated UI and product chrome never diverge.",
+      "enum": [
+        "audio",
+        "back",
+        "bell",
+        "bolt",
+        "bookmark",
+        "bot",
+        "calendar",
+        "camera",
+        "chat",
+        "check",
+        "clock",
+        "close",
+        "copy",
+        "ditto",
+        "doc",
+        "doc-plus",
+        "down",
+        "edit",
+        "eye",
+        "flag",
+        "flask",
+        "folder",
+        "forward",
+        "graph",
+        "grid",
+        "hash",
+        "home",
+        "image",
+        "info",
+        "link",
+        "lock",
+        "mic",
+        "minus",
+        "more",
+        "paperclip",
+        "pause",
+        "people",
+        "phone",
+        "pin",
+        "play",
+        "plug",
+        "plus",
+        "reset",
+        "search",
+        "send",
+        "share",
+        "sidebar",
+        "sliders",
+        "stop",
+        "tag",
+        "thumb-down",
+        "thumb-up",
+        "trash",
+        "up",
+        "user",
+        "video",
+        "volume"
+      ]
+    }
+  },
+  "x-reachLegend": {
+    "product": "A Ditto bridge can emit this today, so a user can actually encounter it.",
+    "library": "Supported by the renderer and shown in the demo, but no bridge emits it yet \u2014 it cannot appear in the product. Kept because the design system needs it; `a2ui.test.ts` fails if this claim is wrong in either direction."
+  }
+}

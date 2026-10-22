@@ -6,6 +6,8 @@ import {
   cleanupPreview,
   discoverCleanupPRs,
   eligibleCleanupPR,
+  githubAPI,
+  removeDomains,
 } from "./preview-cleanup"
 
 const repo = "ditto-assistant/ditto-app"
@@ -233,4 +235,84 @@ test("daily reconciliation ignores old receipts and legacy heads after Depot cut
     /channel/
   )
   assert.equal(f.calls.filter((c) => c.body).length, 0)
+})
+
+test("Auth domain cleanup runs once per preview site and stops on failure", () => {
+  const sites: (string | undefined)[] = []
+  const spawn = ((
+    _cmd: string,
+    args: string[],
+    options: { env: NodeJS.ProcessEnv }
+  ) => {
+    assert.deepEqual(args, [
+      "scripts/sync-firebase-auth-domains.sh",
+      "--remove-pr",
+      "123",
+    ])
+    assert.equal(options.env.FIREBASE_ACCESS_TOKEN, "token")
+    sites.push(options.env.FIREBASE_HOSTING_SITE)
+    return { status: 0 }
+  }) as unknown as Parameters<typeof removeDomains>[2]
+  removeDomains(123, "token", spawn)
+  assert.deepEqual(sites, ["ditto-app-dev", "ditto-v2"])
+  const failing = ((
+    _cmd: string,
+    _args: string[],
+    options: { env: NodeJS.ProcessEnv }
+  ) => ({
+    status: options.env.FIREBASE_HOSTING_SITE === "ditto-v2" ? 1 : 0,
+  })) as unknown as Parameters<typeof removeDomains>[2]
+  assert.throws(() => removeDomains(123, "token", failing), /ditto-v2/)
+})
+
+test("GitHub GETs retry transient failures; 4xx and POSTs fail at once", async () => {
+  const waits: number[] = []
+  const wait = async (ms: number) => void waits.push(ms)
+  let cancelled = 0
+  const script = (...steps: (number | Error)[]) => {
+    const calls: string[] = []
+    const fetcher = (async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method} ${url}`)
+      const step = steps.shift()!
+      if (step instanceof Error) throw step
+      const response = new Response(JSON.stringify({ step }), { status: step })
+      const cancel = response.body!.cancel.bind(response.body)
+      response.body!.cancel = async (reason?: unknown) => {
+        cancelled++
+        return cancel(reason)
+      }
+      return response
+    }) as unknown as typeof fetch
+    return { calls, api: githubAPI("t", fetcher, wait, [1, 2, 3]) }
+  }
+
+  // A discover-time 500 (ditto-app#2799) and a dropped connection recover.
+  const flaky = script(500, new Error("ECONNRESET"), 200)
+  assert.deepEqual(await flaky.api(`${root}/pulls/2799`), { step: 200 })
+  assert.equal(flaky.calls.length, 3)
+  assert.deepEqual(waits, [1, 2])
+  // The discarded 500 body was released before retrying.
+  assert.equal(cancelled, 1)
+
+  // Retries are bounded and the final status is reported.
+  const down = script(502, 502, 502, 503)
+  await assert.rejects(down.api(`${root}/pulls/1`), { status: 503 })
+  assert.equal(down.calls.length, 4)
+
+  // A 404 is an answer, not an outage.
+  const missing = script(404, 200)
+  const before404 = cancelled
+  await assert.rejects(missing.api(`${root}/pulls/1`), { status: 404 })
+  assert.equal(missing.calls.length, 1)
+  // A handled error still releases its connection.
+  assert.equal(cancelled, before404 + 1)
+
+  // The receipt comment is never retried, so it cannot be posted twice.
+  const post = script(500, 201)
+  await assert.rejects(post.api(`${root}/issues/1/comments`, { body: "x" }), {
+    status: 500,
+  })
+  assert.deepEqual(post.calls, [
+    `POST https://api.github.com/${root}/issues/1/comments`,
+  ])
 })

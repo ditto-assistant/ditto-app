@@ -1,0 +1,111 @@
+@import "./V2StudioChat.css";
+
+/* Studio layout roles inherit the selected brand palette and appearance preset. */
+html:has(.v2-studio-shell) :is(.v2-studio-shell, .v2-portal-scope) {
+  --v2-studio-sidebar: var(--ditto-raised, var(--v2-raised));
+  --v2-studio-hover: var(--v2-control-hover);
+  --v2-studio-accent: var(--v2-action);
+  --v2-studio-accent-soft: var(--v2-selection);
+  --v2-accent-soft: var(--v2-studio-accent-soft);
+  --v2-accent-ink: var(--v2-studio-accent);
+  --v2-content-rail-max: 820px;
+  --v2-message-rail-max: 740px;
+  --v2-surface-rail-max: 1160px;
+  --v2-font-meta: 0.75rem;
+  --v2-font-control: 0.875rem;
+  --v2-font-body: 1rem;
+  --v2-font-section: 1.25rem;
+  --v2-font-title: 1.5rem;
+  --v2-weight-body: 400;
+  --v2-weight-control: 600;
+  --v2-weight-heading: 600;
+  --v2-radius-control: 8px;
+  --v2-radius-panel: 12px;
+  --v2-panel-radius: 12px;
+  --v2-message-radius: 16px;
+  --v2-floating-menu-shadow: 0 14px 45px
+    color-mix(in srgb, var(--v2-ink) 9%, transparent);
+  --v2-chat-card-shadow: none;
+  --v2-message-shadow: none;
+  --v2-motion-fast: 120ms;
+  --v2-motion-state: 190ms;
+  --v2-motion-surface: 240ms;
+  --v2-ease-out-quart: cubic-bezier(0.22, 1, 0.36, 1);
+  font-family: var(--font-brand);
+  font-weight: 400;
+  color: var(--v2-ink);
+}
+html
+  .v2-product-shell.v2-studio-shell
+  :is(h1, h2, h3, h4, h5, h6, .v2-header-title):not(
+    :where(.chat-text-user *, .chat-text-agent *)
+  ) {
+  font-weight: var(--v2-weight-heading);
+  letter-spacing: -0.025em;
+}
+html
+  .v2-product-shell.v2-studio-shell
+  :is(button, label, summary, [role="tab"]) {
+  font-weight: var(--v2-weight-control);
+}
+html
+  .v2-product-shell.v2-studio-shell
+  :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--v2-action);
+  outline-offset: 3px;
+}
+html
+  .v2-product-shell.v2-studio-shell
+  :is(.v2-directory-search, .v2-directory-search-input) {
+  border-radius: 8px;
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-studio-shell,
+  .v2-studio-shell *,
+  .v2-studio-shell *::before,
+  .v2-studio-shell *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.v2-studio-shortcut {
+  margin-left: auto;
+  color: var(--v2-muted);
+  font-family: inherit;
+  font-size: 12px;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+.v2-studio-sidebar.is-collapsed .v2-studio-shortcut,
+.v2-studio-sidebar.is-mobile .v2-studio-shortcut {
+  display: none;
+}
+.v2-studio-theme-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: var(--v2-muted);
+  font-size: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.v2-studio-theme-toggle:hover {
+  background: var(--v2-hover);
+  color: var(--v2-ink);
+}
+.v2-studio-sidebar.is-collapsed .v2-studio-theme-toggle span {
+  display: none;
+}
+@media (max-width: 1279px) {
+  .v2-studio-theme-toggle {
+    min-height: 44px;
+  }
+}

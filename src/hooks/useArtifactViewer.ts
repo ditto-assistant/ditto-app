@@ -1,7 +1,12 @@
 import { createSignal } from "solid-js"
-import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { ModalId, useModal } from "@/hooks/useModal"
+import { mainSurface } from "@/hooks/useHomeScreen"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  requestV2FilePreview,
+  resolveV2PreviewTarget,
+} from "@/lib/v2FilePreview"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
+import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 
 const [requestedArtifact, setRequestedArtifact] = createSignal<{
   id: string | null
@@ -14,7 +19,7 @@ const [rightSidebarOpen, setRightSidebarOpen] = createSignal(false)
 const [rightSidebarFullscreen, setRightSidebarFullscreen] = createSignal(false)
 const [requestedEditWithDitto, setRequestedEditWithDitto] = createSignal(false)
 
-export type RightPaneTab = "files" | "agent-tasks"
+export type RightPaneTab = "files" | "contact" | "agent-tasks"
 const [rightPaneTab, setRightPaneTab] = createSignal<RightPaneTab>("files")
 
 export const selectedArtifactViewerId = () => requestedArtifact().id
@@ -46,42 +51,63 @@ export function requestArtifactWorkspaceMode(
   setRequestedArtifactWorkspaceMode(mode)
 }
 
+/**
+ * The single entry point every "open this file" affordance funnels through —
+ * chat-feed artifact cards, generated-image chips, composer attachments,
+ * markdown `ditto://artifact` links, agent-task outputs, subject files and the
+ * Folders surface itself.
+ *
+ * V2 is now the only shell and the preview component is shared across both
+ * presentations: desktop opens beside the current chat, while narrow layouts
+ * overlay that same conversation. Files keeps its own preview surface. `ArtifactsModal` stays registered for the
+ * artifact/bookmark *browser* paths that still ask for it by modal id.
+ */
 export function useArtifactViewer() {
-  const modal = useModal()
-  const isWidescreen = useMediaQuery("(min-width: 1280px)")
+  const surfaces = useSurfaceCoordinator()
+  const inConversation = () =>
+    ["chat", "new-chat", "temporary"].includes(mainSurface())
 
   const viewArtifact = (
     artifactId?: string | null,
     agentId?: string | null
   ) => {
-    const id = artifactId?.trim() || null
-    if (typeof document !== "undefined") {
+    if (deferSurfaceLeave(() => viewArtifact(artifactId, agentId))) return
+    const target = resolveV2PreviewTarget(artifactId, agentId)
+    const opensFullSurface = target.kind === "browser" || !inConversation()
+    if (opensFullSurface && typeof document !== "undefined") {
       const activeElement = document.activeElement
       if (activeElement instanceof HTMLElement) {
         activeElement.blur()
       }
     }
-    requestArtifactViewer(id, agentId)
+    // Kept in sync so anything still reading the requested-artifact signal
+    // (the legacy modal, deep-link restore) agrees with what V2 is showing.
+    requestArtifactViewer(
+      target.kind === "file" ? target.artifactId : null,
+      target.kind === "file" ? target.agentId : null
+    )
 
-    // Match TopBar Files: open the sidebar under scroll preservation without first
-    // mounting the fullscreen modal. Opening the modal sync (then having
-    // DesktopLayout close it) can reflow `.messages-scroll-view` and capture
-    // scrollTop=0 in the RAF, jumping the thread — especially during streaming.
-    if (typeof document !== "undefined" && isWidescreen()) {
-      if (!id) {
-        requestArtifactWorkspaceMode("artifacts")
-      }
-      withScrollPreservationSync(() => {
-        setRightPaneTab("files")
-        setRightSidebarOpen(true)
-      })
+    if (target.kind === "browser") {
+      setRightSidebarOpen(false)
+      setRightSidebarFullscreen(false)
+      setRightPaneTab("files")
+      requestArtifactWorkspaceMode("artifacts")
+      surfaces.openFiles({ workspaceId: null })
       return
     }
 
-    modal.createOpenHandler(
-      ModalId.artifacts,
-      id ? `artifact:${id}` : "artifacts"
-    )()
+    const openPreview = () => {
+      setRightSidebarOpen(inConversation())
+      setRightSidebarFullscreen(false)
+      setRightPaneTab("files")
+      requestV2FilePreview(target.artifactId, target.agentId)
+    }
+
+    if (inConversation()) {
+      withScrollPreservationSync(openPreview)
+    } else {
+      openPreview()
+    }
   }
 
   return { viewArtifact }

@@ -1,3 +1,4 @@
+import { APPEARANCE_THEME_VALUES } from "@/lib/appearance"
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
@@ -55,33 +56,11 @@ const ChatFontSchema = z.object({
   style: z.enum(["normal", "italic"]).optional(),
 })
 
-// V2 can save palette names that this client cannot render. Preserve their
-// light/dark base without rejecting the entire profile (including the model).
-const AppearanceThemeSchema = z.preprocess(
-  (value) => {
-    if (typeof value !== "string") return value
-    if (value.endsWith("-dark")) return "dark"
-    if (value.endsWith("-light")) return "light"
-    return value
-  },
-  z
-    .enum([
-      "system",
-      "light",
-      "dark",
-      "sepia",
-      "high-contrast",
-      "midnight",
-      "custom",
-    ])
-    .catch("system")
-)
-
 // Comprehensive appearance/styling preferences. `theme` is the merged scheme
 // axis (light/dark/system + named presets); `accent` is a separate hue axis.
 // All fields optional so partial backend payloads validate cleanly.
 const AppearanceSchema = z.object({
-  theme: AppearanceThemeSchema.optional(),
+  theme: z.enum(APPEARANCE_THEME_VALUES).catch("system").optional(),
   accent: z.object({ hue: z.number() }).nullable().optional(),
   fontFamily: z.enum(["system", "serif", "mono"]).optional(),
   fontSize: z.enum(["small", "medium", "large"]).optional(),
@@ -109,6 +88,17 @@ export const ProfileLinkSchema = z.object({
   url: z.string().url(),
 })
 
+// Chats-sidebar layout: how the rail groups rows and how it sorts them.
+// Everything optional with `.catch()` so an older backend that omits the field
+// parses fine, and a value from a newer build degrades to "no opinion" instead
+// of failing the whole UserSchema (which would blank the account surface).
+const SidebarPreferencesSchema = z.object({
+  organize: z.enum(["by-agent", "one-list"]).catch("one-list").optional(),
+  sort: z.enum(["priority", "updated", "manual"]).catch("updated").optional(),
+})
+
+export type SidebarPreferences = z.infer<typeof SidebarPreferencesSchema>
+
 // Define the preferences schema
 const UserPreferencesSchema = z.object({
   preferredModels: PreferredModelsSchema,
@@ -120,10 +110,11 @@ const UserPreferencesSchema = z.object({
   enterKeyBehavior: EnterKeyBehaviorSchema.optional(),
   voice: VoicePreferencesSchema.optional(),
   dittoCode: DittoCodePreferencesSchema.optional(),
+  sidebar: SidebarPreferencesSchema.optional(),
   reasoningEffort: z
     .enum(["", "minimal", "low", "medium", "high", "xhigh"])
     .optional()
-    .default("medium"),
+    .default(""),
   // Optional IANA timezone override (e.g., "America/New_York") used for
   // time-of-day greetings. Falls back to the browser timezone when absent.
   timezone: z.string().optional(),

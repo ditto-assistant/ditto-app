@@ -107,9 +107,9 @@ describe("MCPKeysTabContent", () => {
     expect(webTab).toHaveAttribute("aria-pressed", "true")
 
     // The Web surface surfaces the MCP URL as a copyable field.
-    const urlValues = Array.from(document.querySelectorAll("code")).filter(
-      (el) => (el.textContent ?? "").includes("https://api.heyditto.ai/mcp")
-    )
+    const urlValues = screen
+      .getAllByText("https://api.heyditto.ai/mcp")
+      .filter((el) => el.tagName === "CODE")
     expect(urlValues.length).toBeGreaterThan(0)
   })
 
@@ -136,10 +136,33 @@ describe("MCPKeysTabContent", () => {
     expect(screen.queryByText(/No API keys yet/)).not.toBeInTheDocument()
   })
 
-  it("expands the API Keys card when its header is clicked", () => {
+  it("uses flat settings groups and a semantic API key disclosure", () => {
+    const { container } = renderTab()
+
+    expect(
+      screen.getByRole("region", { name: "Setup Instructions" })
+    ).toBeInTheDocument()
+    const disclosure = screen.getByRole("button", {
+      name: "Toggle API key management",
+    })
+    expect(disclosure).toHaveAttribute("aria-expanded", "false")
+    expect(disclosure).toHaveAttribute("aria-controls")
+    expect(container.querySelector('[data-slot="card"]')).toBeNull()
+
+    fireEvent.click(disclosure)
+
+    expect(disclosure).toHaveAttribute("aria-expanded", "true")
+    expect(
+      document.getElementById(disclosure.getAttribute("aria-controls")!)
+    ).toBeInTheDocument()
+  })
+
+  it("expands API key management from its disclosure control", () => {
     renderTab()
 
-    fireEvent.click(screen.getByText("Manage API Keys"))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Toggle API key management" })
+    )
 
     expect(screen.getByText(/No API keys yet/)).toBeInTheDocument()
   })

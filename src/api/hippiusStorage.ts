@@ -30,6 +30,11 @@ export function storageProviderKindForEndpoint(
   }
 }
 
+export const HippiusStorageCredentialStateSchema = z
+  .enum(["ready", "reconnect_required"])
+  .optional()
+  .default("ready")
+
 const HttpURLStringSchema = z
   .string()
   .url()
@@ -59,6 +64,7 @@ export const HippiusStorageBucketSchema = z.object({
   endpoint: z.string(),
   region: z.string(),
   tokenKind: z.string().optional(),
+  credentialState: HippiusStorageCredentialStateSchema,
   expiresAt: z.coerce.date().optional(),
   lastUsedAt: z.coerce.date().optional(),
   updatedAt: z.coerce.date().optional(),
@@ -73,6 +79,7 @@ export const HippiusStorageStatusSchema = z.object({
   region: z.string().optional(),
   tokenKind: z.string().optional(),
   defaultBucketID: z.string().optional(),
+  credentialState: HippiusStorageCredentialStateSchema,
   buckets: z.array(HippiusStorageBucketSchema).optional().default([]),
   expiresAt: z.coerce.date().optional(),
   lastUsedAt: z.coerce.date().optional(),

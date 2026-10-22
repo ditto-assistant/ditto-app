@@ -1,7 +1,7 @@
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
 import { Capacitor } from "@capacitor/core"
 import { Auth, User } from "firebase/auth"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   Accessor,
   batch,
@@ -22,6 +22,7 @@ import {
   onAccountSessionsChanged,
   onActiveAuthChanged,
   removeAccountSession,
+  restoreAccountSessionUser,
   setActiveAccountSession,
   syncActiveAccountSession,
 } from "../lib/firebase"
@@ -40,6 +41,7 @@ import {
   ACTIVE_ACCOUNT_STORAGE_KEY,
 } from "../lib/authStorageKeys"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "../lib/apiBase"
+import { unregisterNativeNotificationDevice } from "@/api/nativeNotifications"
 import { prefetchQueries } from "../lib/prefetchQueries"
 import { clearQueryCaches, queryClient } from "../lib/queryClient"
 import {
@@ -47,10 +49,13 @@ import {
   logOutRevenueCatPurchases,
 } from "../lib/revenueCatPurchases"
 import { msg, useT } from "@/i18n"
+import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import { onCredentialRevoked } from "@/lib/sessionRevocation"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { userQueryKey } from "./useUser"
 import { preloadAvatar } from "./useUserAvatar"
+import { getDeviceID } from "@/lib/deviceId"
+import { isWebPushSupported } from "@/lib/webPush"
 
 type AuthContextType = {
   user: Accessor<User | null>
@@ -228,16 +233,25 @@ export const AuthProvider = (props: AuthProviderProps) => {
     if (hydrated || !sharedSessionSupported()) return
     hydrated = true
     let shared = await readSharedSession()
-    const rosterUIDs = new Set(
-      (shared?.accounts ?? []).map((account) => account.userID)
-    )
+    // A roster that could not be read is not an empty one. Enrolling against
+    // it would re-mint the cookie of every account it already holds.
+    if (!shared) return
+    const rosterUIDs = new Set(shared.accounts.map((account) => account.userID))
     let enrolled = 0
     for (const { user: signedInUser } of await listSignedInUsers()) {
       if (rosterUIDs.has(signedInUser.uid)) continue
-      if (await enrollAccount(signedInUser)) {
+      const outcome = await enrollAccount(signedInUser)
+      if (outcome === "enrolled") {
         rosterUIDs.add(signedInUser.uid)
         enrolled += 1
+        continue
       }
+      // A 401 is normally about this account's own token and says nothing
+      // about the next one. A full roster (the backend's 409), any other
+      // refusal and a request that got no answer would repeat for every
+      // later account, and each attempt still fetches an ID token and sends
+      // the whole cookie jar, so stop.
+      if (outcome !== "failed") break
     }
     if (enrolled > 0) shared = await readSharedSession()
     if (!shared || shared.accounts.length === 0) return
@@ -312,6 +326,19 @@ export const AuthProvider = (props: AuthProviderProps) => {
     })
   }
 
+  const unregisterNativeNotifications = async (action: string) => {
+    if (!Capacitor.isNativePlatform() && !isWebPushSupported()) return
+    await unregisterNativeNotificationDevice(getDeviceID()).catch((err) => {
+      // Logout/account switching must still complete when the network is down.
+      // The token is also deleted locally by NativeNotificationsController,
+      // and an invalid-token response will eventually revoke the stale row.
+      console.warn(
+        `[notifications] Unable to unregister this device ${action}`,
+        err
+      )
+    })
+  }
+
   const addAccount = async () => {
     await logOutNativePurchases("before adding account")
     // iOS/Android use a singleton Capacitor FirebaseAuthentication bridge.
@@ -325,19 +352,50 @@ export const AuthProvider = (props: AuthProviderProps) => {
   const uidForAccount = (accountID: string) =>
     listAccountSessions().find((account) => account.id === accountID)?.uid ?? ""
 
+  /**
+   * The slot to activate for a saved account. The registry outlives Firebase
+   * sessions, so a listed account can point at a slot with nobody in it;
+   * activating that slot would leave the user signed out with the account
+   * silently gone from the list. Restore it from the shared HeyDitto session
+   * when the browser still holds one, otherwise say so.
+   */
+  const liveAccountSlot = async (accountID: string): Promise<string> => {
+    const account = listAccountSessions().find(
+      (candidate) => candidate.id === accountID
+    )
+    if (!account) return accountID
+    if (await restoreAccountSessionUser(accountID)) return accountID
+
+    const customToken = await requestHandoff(account.uid)
+    if (customToken) {
+      // Registering the restored slot replaces the stale entry (same uid). A
+      // failed redemption is usually the network, so it surfaces as a
+      // retryable error rather than an ended session.
+      return (await hydrateAccountSession(customToken)).id
+    }
+
+    // The entry stays: requestHandoff also answers null when the network is
+    // down, so this is not proof the account is gone for good, and signing
+    // back in to it replaces the entry anyway.
+    throw new AccountSessionEndedError(account)
+  }
+
   const switchAccount = async (accountID: string) => {
     if (accountID === activeAccountID()) return
+    const targetAccountID = await liveAccountSlot(accountID)
+    await unregisterNativeNotifications("before account switch")
     await logOutNativePurchases("before account switch")
     await resetNativeAuthSession("before account switch")
-    setActiveAccountSession(accountID)
+    setActiveAccountSession(targetAccountID)
     resetAccountScopedState()
-    void mirrorSwitch(uidForAccount(accountID))
+    void mirrorSwitch(uidForAccount(targetAccountID))
   }
 
   const removeAccount = async (accountID: string) => {
     const removingActiveAccount = accountID === activeAccountID()
     const removedUID = uidForAccount(accountID)
     if (removingActiveAccount) {
+      await unregisterNativeNotifications("while removing account")
       await logOutNativePurchases("while removing account")
     }
     await resetNativeAuthSession("while removing account")
@@ -356,6 +414,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     const accountID = activeAccountID()
     const signedOutUID = uidForAccount(accountID) || user()?.uid || ""
 
+    await unregisterNativeNotifications("during sign out")
     if (Capacitor.isNativePlatform()) {
       await logOutRevenueCatPurchases()
       await resetNativeAuthSession("during sign out")

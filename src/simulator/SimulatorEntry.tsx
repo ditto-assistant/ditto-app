@@ -10,7 +10,7 @@ import "./simulator-global.css"
 import { MemoryRouter, Route } from "@solidjs/router"
 import { UserCheck } from "lucide-solid"
 import { Component, lazy, onMount, Suspense } from "solid-js"
-import { Toaster } from "sonner-solid"
+import { AppToaster } from "@/components/ui/AppToaster"
 import { Portal } from "solid-js/web"
 import LiveMode from "@/components/LiveMode"
 import { AppTranslationProvider } from "@/i18n"
@@ -21,7 +21,6 @@ import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import { ThemeProvider } from "@/components/theme-provider"
-import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
@@ -29,7 +28,10 @@ import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import { AuthProvider } from "@/hooks/useAuth"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { FontSizeProvider } from "@/hooks/useFontSize"
-import { ImageViewerProvider } from "@/hooks/useImageViewer"
+import {
+  ImageViewerProvider,
+  MediaViewerModalScope,
+} from "@/hooks/useImageViewer"
 import {
   MemoryLinkHandler,
   MemoryNodeViewerProvider,
@@ -51,6 +53,7 @@ import { installSimulatorScrollProbe } from "./simulatorScrollProbe"
 import { installSimulatorSnapshotController } from "./snapshotController"
 
 const HomeScreen = lazy(() => import("@/components/HomeScreen"))
+const StudioPrototype = lazy(() => import("@/simulator/studio/StudioPrototype"))
 
 function applySnapshotThemeOverride() {
   if (typeof window === "undefined") return
@@ -65,12 +68,14 @@ function applySnapshotThemeOverride() {
 const modalRegistry: ModalRegistry = {
   [ModalId.imageViewer]: {
     component: () => (
-      <LazyShow
-        load={() => import("@/components/modals/ImageViewer")}
-        fallback={null}
-      >
-        {(ImageViewer) => <ImageViewer />}
-      </LazyShow>
+      <MediaViewerModalScope>
+        <LazyShow
+          load={() => import("@/components/modals/ImageViewer")}
+          fallback={null}
+        >
+          {(ImageViewer) => <ImageViewer />}
+        </LazyShow>
+      </MediaViewerModalScope>
     ),
   },
   [ModalId.memoryNodeViewer]: {
@@ -98,9 +103,6 @@ const modalRegistry: ModalRegistry = {
         {(PersonalityOverlay) => <PersonalityOverlay />}
       </LazyShow>
     ),
-  },
-  [ModalId.whatsNew]: {
-    component: () => <WhatsNew />,
   },
   [ModalId.artifacts]: {
     component: () => (
@@ -164,18 +166,19 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                                                   fallback={<AppSkeleton />}
                                                 >
                                                   <Layout class="main-layout simulator-layout">
-                                                    <HomeScreen />
+                                                    {window.location
+                                                      .pathname ===
+                                                    "/studio-prototype" ? (
+                                                      <StudioPrototype />
+                                                    ) : (
+                                                      <HomeScreen />
+                                                    )}
                                                   </Layout>
                                                 </Suspense>
                                                 <Portal
                                                   mount={getInteractiveOverlayRoot()}
                                                 >
-                                                  <Toaster
-                                                    position="top-center"
-                                                    closeButton
-                                                    richColors
-                                                    offset={50}
-                                                  />
+                                                  <AppToaster offset={50} />
                                                 </Portal>
                                               </SimulatorGateProvider>
                                             </BookmarkProvider>

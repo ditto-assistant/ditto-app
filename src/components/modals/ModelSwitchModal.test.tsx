@@ -1,12 +1,45 @@
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { type JSX } from "solid-js"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@solidjs/testing-library"
+import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DEFAULT_MANUAL_MODEL, DEFAULT_MANUAL_REASONING } from "@/constants"
 import type { LLMModel } from "@/api/services"
+import type { BillingResources } from "@/api/billingResources"
+import { resourcesFixture } from "./Settings/resourceBilling.test.fixtures"
 
 const mocks = vi.hoisted(() => ({
+  billing: undefined as BillingResources | undefined,
+  savedKeys: undefined as
+    | {
+        provider: string
+        label: string
+        enabled: boolean
+        configured: boolean
+      }[]
+    | undefined,
+  graph: {
+    ready: true,
+    canWrite: true,
+    companyID: undefined as string | undefined,
+    kgID: "main",
+  },
+  billingError: false,
+  fusionEnabled: false,
+  fusionCanPersist: true,
+  fusionToggle: vi.fn(),
+  toastError: vi.fn(),
+  billingRefetch: vi.fn(),
+  autoOnly: undefined as undefined | (() => boolean),
   promptModels: [] as LLMModel[],
   updatePreferences: vi.fn(),
+  hasNextPromptModels: false,
+  fetchNextPromptModels: vi.fn(),
   maybeWarnBeforeModelSelect: vi.fn((_model: LLMModel, select: () => void) =>
     select()
   ),
@@ -22,6 +55,23 @@ const mocks = vi.hoisted(() => ({
     reasoningEffort: "",
   },
 }))
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    snapshot: () => mocks.billing,
+    query: {
+      get isError() {
+        return mocks.billingError
+      },
+      refetch: mocks.billingRefetch,
+    },
+  }),
+}))
+vi.mock("@/hooks/useKeyStorage", () => ({
+  useSavedKeys: () => () => mocks.savedKeys,
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => mocks.graph,
+}))
 
 vi.mock("lucide-solid", () => {
   const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
@@ -31,20 +81,55 @@ vi.mock("lucide-solid", () => {
     Check: Icon,
     CircleAlert: Icon,
     Info: Icon,
+    Layers: Icon,
     Loader2: Icon,
     Lock: Icon,
     RefreshCw: Icon,
     Search: Icon,
     Star: Icon,
+    X: Icon,
   }
 })
 
-vi.mock("sonner-solid", () => ({
-  toast: { error: vi.fn() },
+vi.mock("@/lib/toast", () => ({
+  toast: { error: mocks.toastError },
 }))
 
-vi.mock("@/components/model-preferences/FusionModeControl", () => ({
-  FusionModeControl: () => <div data-testid="fusion-mode-control" />,
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => false,
+}))
+
+vi.mock("@/components/model-preferences/AutoModelControl", () => ({
+  AutoModelControl: (props: {
+    level: string | undefined
+    lockedToAuto?: boolean
+    disabled?: boolean
+    offByPickingModel?: boolean
+    onChange: (level: string | undefined) => void
+  }) => (
+    <div
+      data-testid="auto-model-control"
+      data-level={props.level ?? "off"}
+      data-locked={String(!!props.lockedToAuto)}
+      data-pick-model={String(!!props.offByPickingModel)}
+      data-disabled={String(!!props.disabled)}
+    >
+      <button
+        type="button"
+        disabled={props.disabled}
+        onClick={() => props.onChange("balanced")}
+      >
+        auto balanced
+      </button>
+      <button
+        type="button"
+        disabled={props.disabled}
+        onClick={() => props.onChange(undefined)}
+      >
+        auto off
+      </button>
+    </div>
+  ),
 }))
 
 vi.mock("@/components/model-preferences/ModelDetails", () => ({
@@ -58,7 +143,9 @@ vi.mock("@/components/ui/button", () => ({
 }))
 
 vi.mock("@/components/ui/dialog", () => ({
-  Dialog: (props: { children: JSX.Element }) => <div>{props.children}</div>,
+  Dialog: (props: { children: JSX.Element }) => (
+    <div data-testid="model-picker-dialog">{props.children}</div>
+  ),
   DialogContent: (props: {
     children: JSX.Element
     class?: string
@@ -90,33 +177,43 @@ vi.mock("@/components/ui/tooltip", () => ({
   TooltipTrigger: (props: { children: JSX.Element }) => <>{props.children}</>,
 }))
 
+vi.mock("@/components/model-preferences/ModelBillingSource", () => ({
+  ModelBillingSource: (props: { provider: string }) => (
+    <div data-testid="billing-source" data-provider={props.provider} />
+  ),
+}))
+
 vi.mock("@/hooks/useAllServices", () => ({
   useAllServices: () => ({
     promptModels: () => mocks.promptModels,
     isLoadingPromptModels: () => false,
     isErrorPromptModels: () => false,
     refetchPromptModels: vi.fn(),
-    hasNextPromptModels: () => false,
+    hasNextPromptModels: () => mocks.hasNextPromptModels,
     isFetchingNextPromptModels: () => false,
-    fetchNextPromptModels: vi.fn(),
+    fetchNextPromptModels: mocks.fetchNextPromptModels,
   }),
 }))
 
 vi.mock("@/hooks/useModelPreferences", () => ({
-  useModelPreferences: () => ({
-    preferences: mocks.preferences,
-    updatePreferences: mocks.updatePreferences,
-    isPending: false,
-    pendingModel: undefined,
-  }),
+  useModelPreferences: (_graph: unknown, autoOnly?: () => boolean) => {
+    mocks.autoOnly = autoOnly
+    return {
+      preferences: mocks.preferences,
+      updatePreferences: mocks.updatePreferences,
+      isPending: false,
+      pendingModel: undefined,
+    }
+  },
 }))
 
 vi.mock("@/hooks/useFusionModels", () => ({
   useFusionModels: () => ({
-    enabled: () => false,
+    enabled: () => mocks.fusionEnabled,
+    canPersist: () => mocks.fusionCanPersist,
     count: () => 0,
     setEnabled: vi.fn(),
-    toggleModel: vi.fn(() => true),
+    toggleModel: mocks.fusionToggle,
     isModelInFusion: () => false,
   }),
 }))
@@ -227,6 +324,20 @@ function highlightedRow(container: HTMLElement) {
 describe("ModelSwitchModal keyboard search navigation", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    Object.assign(mocks.graph, {
+      ready: true,
+      canWrite: true,
+      companyID: undefined,
+      kgID: "main",
+    })
+    mocks.billingError = false
+    mocks.autoOnly = undefined
+    mocks.fusionEnabled = false
+    mocks.fusionCanPersist = true
+    mocks.fusionToggle.mockReset().mockReturnValue(true)
+    mocks.billing = resourcesFixture({ status: "legacy" })
+    mocks.savedKeys = undefined
+    mocks.hasNextPromptModels = false
     Object.assign(mocks.platformInfo, { isMobile: false, isTablet: false })
     Object.assign(mocks.preferences, {
       mainModel: "openrouter/current-model",
@@ -242,9 +353,341 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     })
   })
 
+  it("explains read-only Fusion access after billing has resolved", () => {
+    Object.assign(mocks.graph, {
+      companyID: "org",
+      ready: true,
+      canWrite: false,
+    })
+    render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+    expect(screen.getByText("Read-only workspace")).toBeTruthy()
+    expect(
+      screen.getByRole("switch", { name: "Toggle Fusion mode" })
+    ).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(screen.getByRole("switch", { name: "Toggle Fusion mode" }))
+    expect(mocks.fusionToggle).not.toHaveBeenCalled()
+    expect(screen.queryByText("Checking model access…")).toBeNull()
+  })
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+  })
+
+  it("blocks Auto and model writes in an entitled read-only company workspace", () => {
+    Object.assign(mocks.graph, {
+      companyID: "org",
+      kgID: "org-kg",
+      canWrite: false,
+    })
+    render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+    expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+      "data-disabled",
+      "true"
+    )
+    fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+    fireEvent.click(screen.getByRole("button", { name: "auto off" }))
+    const modelButton = screen.getByRole("button", {
+      name: "Select Model Alpha",
+    })
+    expect(modelButton).toBeDisabled()
+    expect(
+      screen.getByRole("switch", { name: "Toggle Fusion mode" })
+    ).toHaveAttribute("aria-disabled", "true")
+    expect(screen.getByText("Read-only workspace")).toBeTruthy()
+    fireEvent.click(modelButton)
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    expect(mocks.maybeWarnBeforeModelSelect).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])(
+    "explains a rejected Fusion toggle (canPersist=%s)",
+    (canPersist) => {
+      mocks.fusionEnabled = true
+      mocks.fusionCanPersist = canPersist
+      mocks.fusionToggle.mockReturnValue(false)
+      render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Add Model Alpha to fusion" })
+      )
+      expect(mocks.fusionToggle).toHaveBeenCalledOnce()
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        canPersist
+          ? "You can fuse up to 5 models"
+          : "Sign in or switch to a writable workspace to use Fusion"
+      )
+      expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    }
+  )
+  it("keeps manual models unavailable until billing entitlements resolve", () => {
+    mocks.billing = undefined
+    render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(screen.queryByText("Model Alpha")).toBeNull()
+    expect(screen.queryByText(/Your plan uses Auto/)).toBeNull()
+    expect(screen.getByText("Checking model access…")).toBeTruthy()
+    expect(screen.queryByTestId("auto-model-control")).toBeNull()
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
+  })
+  it("keeps unresolved entitlements fail closed and offers a retry on fetch failure", () => {
+    mocks.billing = undefined
+    mocks.billingError = true
+    render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+    expect(
+      screen.getByText("Could not check model access. Please try again.")
+    ).toBeTruthy()
+    expect(screen.queryByText(/Your plan uses Auto/)).toBeNull()
+    expect(screen.queryByText("Model Alpha")).toBeNull()
+    expect(screen.queryByTestId("auto-model-control")).toBeNull()
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(mocks.billingRefetch).toHaveBeenCalledOnce()
+  })
+  describe("Auto", () => {
+    const open = () =>
+      render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+    it.each(["free", "payg", "solo"])(
+      "keeps flexible %s on Auto and offers an upgrade instead of manual models",
+      (planKey) => {
+        mocks.billing = resourcesFixture({
+          planKey,
+          billingModel: "flexible_credits",
+          features: {
+            review: true,
+            customDomains: false,
+            remoteControl: true,
+            manualModels: false,
+            paidChatConnections: true,
+          },
+        })
+        open()
+        expect(screen.getByText(/Your plan uses Auto/)).toBeTruthy()
+        expect(mocks.autoOnly?.()).toBe(true)
+        expect(screen.queryByPlaceholderText("Search models")).toBeNull()
+        fireEvent.click(screen.getByRole("button", { name: "auto off" }))
+        expect(mocks.updatePreferences).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+        expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+          mainModel: "ditto/auto-balanced",
+          reasoningEffort: "",
+        })
+      }
+    )
+
+    it("lets Plus pick the models its own key runs, without Fusion", () => {
+      mocks.billing = resourcesFixture({
+        planKey: "solo",
+        billingModel: "flexible_credits",
+        features: {
+          review: true,
+          customDomains: false,
+          remoteControl: true,
+          manualModels: false,
+          paidChatConnections: true,
+        },
+      })
+      mocks.savedKeys = [
+        { provider: "openrouter", label: "", enabled: true, configured: true },
+      ]
+      open()
+      expect(screen.queryByText(/Your plan uses Auto/)).toBeNull()
+      expect(screen.getByText(/your own provider keys run/)).toBeTruthy()
+      expect(mocks.autoOnly?.()).toBe(false)
+      expect(screen.getByPlaceholderText("Search models")).toBeTruthy()
+      expect(screen.getByText("Fusion requires Pro")).toBeTruthy()
+      fireEvent.click(
+        screen.getByRole("switch", { name: "Toggle Fusion mode" })
+      )
+      expect(mocks.fusionToggle).not.toHaveBeenCalled()
+    })
+
+    it("hides manual models and Fusion while model access is loading", () => {
+      mocks.billing = undefined
+      open()
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Checking model access"
+      )
+      expect(screen.queryByPlaceholderText("Search models")).toBeNull()
+      expect(screen.queryByTestId("fusion-mode-control")).toBeNull()
+      expect(screen.queryByTestId("auto-model-control")).toBeNull()
+      expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    })
+
+    it("is offered to everyone, and is off until chosen", () => {
+      open()
+
+      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+        "data-level",
+        "off"
+      )
+    })
+
+    it("stores the chosen level as the model and clears the replaced model's thinking effort", () => {
+      open()
+
+      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+        "data-level",
+        "off"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "auto balanced" }))
+
+      // Auto picks the effort per message; none is left over from before.
+      expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+        mainModel: "ditto/auto-balanced",
+        reasoningEffort: "",
+      })
+    })
+
+    it("uses a supported manual reasoning default when selecting a model from Auto", () => {
+      Object.assign(mocks.preferences, {
+        mainModel: "ditto/auto",
+        reasoningEffort: "",
+      })
+      mocks.promptModels[0] = {
+        ...mocks.promptModels[0],
+        maxReasoningLevel: 3,
+        reasoningEfforts: ["low", "medium", "high"],
+      }
+      open()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Select Model Alpha" })
+      )
+      expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+        mainModel: "openrouter/model-alpha",
+        reasoningEffort: "medium",
+      })
+    })
+
+    it("stays reachable for someone already on Auto, and turning it off selects the manual defaults", () => {
+      Object.assign(mocks.preferences, { mainModel: "ditto/auto-thorough" })
+      open()
+
+      expect(screen.getByTestId("auto-model-control")).toHaveAttribute(
+        "data-level",
+        "thorough"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "auto off" }))
+
+      expect(mocks.updatePreferences).toHaveBeenCalledExactlyOnceWith({
+        mainModel: DEFAULT_MANUAL_MODEL,
+        reasoningEffort: DEFAULT_MANUAL_REASONING,
+      })
+    })
+  })
+
+  it.each(["dialog", "drawer"] as const)(
+    "keeps the %s payment source tied to the provider being browsed",
+    (presentation) => {
+      mocks.promptModels.push({
+        ...model("claude-direct", "Claude Direct", 3),
+        name: "anthropic/claude-direct",
+        catalogProvider: "anthropic",
+        provider: "anthropic",
+      })
+      render(() => (
+        <ModelSwitchModal
+          isOpen
+          onClose={vi.fn()}
+          presentation={presentation}
+        />
+      ))
+      expect(screen.getByTestId("billing-source")).toHaveAttribute(
+        "data-provider",
+        "openrouter"
+      )
+      fireEvent.click(screen.getByRole("button", { name: /Anthropic/ }))
+      expect(screen.getByTestId("billing-source")).toHaveAttribute(
+        "data-provider",
+        "anthropic"
+      )
+      expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    }
+  )
+
+  it("keeps the full drawer inline without taking focus or managing its closing presence", async () => {
+    mocks.platformInfo.isMobile = true
+    const triggerView = render(() => <button>Open models</button>)
+    const trigger = triggerView.getByRole("button", { name: "Open models" })
+    trigger.focus()
+    const [isOpen, setIsOpen] = createSignal(true)
+    const onClose = vi.fn()
+    const { container } = render(() => (
+      <div data-testid="composer-drawer">
+        <ModelSwitchModal
+          isOpen={isOpen()}
+          onClose={onClose}
+          presentation="drawer"
+        />
+      </div>
+    ))
+    const picker = within(container).getByRole("region", { name: "Models" })
+    const input = within(picker).getByPlaceholderText("Search models")
+    expect(screen.getByTestId("composer-drawer")).toContainElement(picker)
+    expect(screen.queryByTestId("model-picker-dialog")).not.toBeInTheDocument()
+    expect(within(picker).getByTestId("billing-source")).toBeInTheDocument()
+    expect(
+      within(picker).getByRole("switch", { name: "Toggle Fusion mode" })
+    ).toBeInTheDocument()
+    expect(
+      within(picker).getByRole("button", { name: "Select Model Alpha" })
+    ).toBeInTheDocument()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(trigger).toHaveFocus()
+    expect(input).not.toHaveAttribute("autofocus")
+
+    fireEvent.click(
+      within(picker).getByRole("button", { name: "Close model picker" })
+    )
+    expect(onClose).toHaveBeenCalledOnce()
+    setIsOpen(false)
+    expect(within(container).getByRole("region", { name: "Models" })).toBe(
+      picker
+    )
+    expect(within(picker).getByPlaceholderText("Search models")).toBe(input)
+  })
+
+  it("searches and selects from the inline mobile catalog through existing safeguards", () => {
+    mocks.platformInfo.isMobile = true
+    render(() => (
+      <ModelSwitchModal isOpen onClose={vi.fn()} presentation="drawer" />
+    ))
+    const picker = screen.getByRole("region", { name: "Models" })
+    const input = within(picker).getByPlaceholderText("Search models")
+    fireEvent.input(input, { target: { value: "Beta" } })
+    expect(
+      within(picker).queryByRole("button", { name: "Select Model Alpha" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(
+      within(picker).getByRole("button", { name: "Select Model Beta" })
+    )
+    expect(mocks.maybeWarnBeforeModelSelect).toHaveBeenCalledWith(
+      mocks.promptModels[1],
+      expect.any(Function)
+    )
+    expect(mocks.updatePreferences).toHaveBeenCalledWith({
+      mainModel: "openrouter/model-beta",
+      reasoningEffort: "",
+    })
+    expect(within(picker).getByPlaceholderText("Search models")).toBe(input)
+    expect(input).toHaveValue("Beta")
+  })
+
+  it("paginates from the drawer's outer scroll area", () => {
+    mocks.platformInfo.isMobile = true
+    mocks.hasNextPromptModels = true
+    render(() => (
+      <ModelSwitchModal isOpen onClose={vi.fn()} presentation="drawer" />
+    ))
+    mocks.fetchNextPromptModels.mockClear()
+    const picker = screen.getByRole("region", { name: "Models" })
+    Object.defineProperties(picker, {
+      scrollHeight: { configurable: true, value: 900 },
+      clientHeight: { configurable: true, value: 400 },
+      scrollTop: { configurable: true, value: 480 },
+    })
+    fireEvent.scroll(picker)
+    expect(mocks.fetchNextPromptModels).toHaveBeenCalledOnce()
+    fireEvent.scroll(picker)
+    expect(mocks.fetchNextPromptModels).toHaveBeenCalledOnce()
   })
 
   it("moves the highlight with arrow keys without moving input focus and selects with Enter", () => {

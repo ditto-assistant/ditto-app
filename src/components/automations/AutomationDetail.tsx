@@ -12,15 +12,24 @@ import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import {
   useAutomationRuns,
-  useAutomationTools,
   useDeleteAutomation,
   useRunAutomationNow,
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
 import { msg, T, useT, Var } from "@/i18n"
+import { autoModelLabel } from "@/lib/autoModel"
 import { AutomationForm } from "./AutomationForm"
-import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
+import {
+  fmtCost,
+  fmtDateTime,
+  fmtShortDateTime,
+  StatusBadge,
+} from "./automationsShared"
+import { triggerLabel } from "@/components/recipes/recipeLabels"
 import { formatCron } from "./cronFormat"
+import { WorkflowAttentionBanner } from "@/components/workflows/WorkflowAttentionBadges"
+import { attentionFor } from "@/components/workflows/workflowAttention"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 
 /**
  * AutomationDetail exposes every aspect of one automation: its full
@@ -34,31 +43,28 @@ export const AutomationDetail: Component<{
   onSelectRun: (runId: string) => void
   onDeleted: () => void
   writable: boolean
+  // Open the workflow editor for this workflow. When given, the pencil goes
+  // there, the same place "Configure" in the list goes, instead of to the
+  // schedule form here.
+  onEdit?: () => void
 }> = (props) => {
   const t = useT()
   const a = () => props.automation
+  const { showConfirmationDialog } = useConfirmationDialog()
   const runs = useAutomationRuns(() => props.automation.id)
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
   const del = useDeleteAutomation()
-  const tools = useAutomationTools()
   const [editing, setEditing] = createSignal(false)
 
   createEffect(() => {
     if (!props.writable) setEditing(false)
   })
 
-  // The exact model a run uses: the pinned one, else the backend default —
-  // shown explicitly rather than the opaque "default" for cost transparency.
-  const modelLabel = () => {
-    const x = a()
-    if (x.model) return x.model
-    if (tools.isPending) return t(msg("default"))
-    const def = tools.data?.defaultModel
-    return def
-      ? t(msg("{{model}} (default)"), { model: def })
-      : t(msg("default"))
-  }
+  // The model a run uses: the picked one, else Auto, which is what a run with
+  // no model chosen gets.
+  const modelLabel = () =>
+    autoModelLabel(a().model, t) || a().model || t(msg("Auto (default)"))
 
   // A one-time automation fires a single occurrence, so pause/resume is
   // meaningless (there is no recurring schedule to suspend) — hide it and let
@@ -77,16 +83,19 @@ export const AutomationDetail: Component<{
     const x = a()
     const out: Array<[string, string | undefined]> = [
       [t(msg("Schedule")), schedule()],
-      [t(msg("Mode")), x.executionMode],
       [t(msg("Model")), modelLabel()],
       [
         t(msg("Next run")),
-        x.enabled ? fmtDateTime(x.nextRunAt) : t(msg("paused")),
+        x.enabled ? fmtShortDateTime(x.nextRunAt) : t(msg("paused")),
       ],
       [
         t(msg("Last run")),
         x.lastRunAt
-          ? `${fmtDateTime(x.lastRunAt)} (${x.lastRunStatus || "—"})`
+          ? // A workflow's schedule row carries no status of its own: the
+            // run history below says how each run went.
+            x.lastRunStatus
+            ? `${fmtShortDateTime(x.lastRunAt)} (${x.lastRunStatus})`
+            : fmtShortDateTime(x.lastRunAt)
           : t(msg("never")),
       ],
       [
@@ -129,7 +138,14 @@ export const AutomationDetail: Component<{
               count: x.disableOnFailureCount,
               streak: x.consecutiveFailures,
             })
-          : t(msg("off")),
+          : // No explicit limit still has a safety net (backend
+            // fn_automation_failure_pauses): "off" was never true of it.
+            t(
+              msg(
+                "automatic, after 5 failed runs over 6+ hours (current streak {{streak}})"
+              ),
+              { streak: x.consecutiveFailures }
+            ),
       ],
       [t(msg("Starts")), x.startAt ? fmtDateTime(x.startAt) : undefined],
       [t(msg("Expires")), x.expiresAt ? fmtDateTime(x.expiresAt) : undefined],
@@ -163,12 +179,16 @@ export const AutomationDetail: Component<{
           <ArrowLeft size={14} /> <T>Back to workflows</T>
         </button>
 
-        <div class="flex items-start justify-between gap-3">
+        {/* On a phone the actions sit under the title, so a long name wraps
+          (up to two lines) instead of being cut off beside Run now. */}
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <h3 class="truncate text-lg font-semibold">{a().name}</h3>
-              <Show when={!a().enabled}>
-                <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+            <div class="flex items-start gap-2">
+              <h3 class="line-clamp-2 text-lg font-semibold break-words text-pretty">
+                {a().name}
+              </h3>
+              <Show when={!a().enabled && !attentionFor(a())}>
+                <span class="mt-1 shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                   <T>paused</T>
                 </span>
               </Show>
@@ -181,21 +201,28 @@ export const AutomationDetail: Component<{
             <div class="flex shrink-0 gap-1">
               <Button
                 size="sm"
-                variant="ghost"
-                title={t(msg("Edit"))}
-                aria-label={t(msg("Edit workflow"))}
-                onClick={() => setEditing(true)}
+                title={t(msg("Run now"))}
+                disabled={runNow.isPending}
+                onClick={() =>
+                  runNow.mutate(a().id, {
+                    // Land on the live run; its view follows a multi-step
+                    // workflow's dispatch to the run doing the work.
+                    onSuccess: (run) => props.onSelectRun(run.id),
+                  })
+                }
               >
-                <Pencil size={15} />
+                <Run size={15} /> <T>Run now</T>
               </Button>
               <Button
                 size="sm"
                 variant="ghost"
-                title={t(msg("Run now"))}
-                aria-label={t(msg("Run now"))}
-                onClick={() => runNow.mutate(a().id)}
+                title={t(msg("Edit"))}
+                aria-label={t(msg("Edit workflow"))}
+                onClick={() =>
+                  props.onEdit ? props.onEdit() : setEditing(true)
+                }
               >
-                <Run size={15} />
+                <Pencil size={15} />
               </Button>
               <Show when={!isOnce()}>
                 <Button
@@ -222,16 +249,19 @@ export const AutomationDetail: Component<{
                 title={t(msg("Delete"))}
                 aria-label={t(msg("Delete workflow"))}
                 onClick={() => {
-                  if (
-                    confirm(
-                      t(msg('Delete automation "{{name}}"?'), {
-                        name: a().name,
-                      })
-                    )
-                  ) {
-                    del.mutate(a().id)
-                    props.onDeleted()
-                  }
+                  const id = a().id
+                  showConfirmationDialog({
+                    title: t(msg("Delete workflow")),
+                    content: t(msg('Delete automation "{{name}}"?'), {
+                      name: a().name,
+                    }),
+                    confirmLabel: t(msg("Delete")),
+                    variant: "destructive",
+                    onConfirm: async () => {
+                      await del.mutateAsync(id)
+                      props.onDeleted()
+                    },
+                  })
                 }}
               >
                 <Trash2 size={15} class="text-destructive" />
@@ -240,6 +270,17 @@ export const AutomationDetail: Component<{
           </Show>
         </div>
 
+        {/* Why it needs you — a system pause, a failing streak, an empty
+            balance — with the error and the one action that fixes it. */}
+        <WorkflowAttentionBanner
+          automation={a()}
+          onResume={
+            props.writable
+              ? () => setEnabled.mutate({ id: a().id, enabled: true })
+              : undefined
+          }
+        />
+
         {/* Goal / script body */}
         <Show when={a().executionMode === "agentic" ? a().goal : a().script}>
           <pre class="max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 text-sm">
@@ -247,13 +288,11 @@ export const AutomationDetail: Component<{
           </pre>
         </Show>
 
-        {/* Full configuration */}
+        {/* Schedule, model and last/next run up front; limits and budgets are
+            for the few who tune them. */}
         <section>
-          <h4 class="mb-1 text-sm font-medium">
-            <T>Configuration</T>
-          </h4>
           <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-            <For each={rows()}>
+            <For each={rows().slice(0, 4)}>
               {([k, v]) => (
                 <>
                   <dt class="text-muted-foreground">{k}</dt>
@@ -262,6 +301,21 @@ export const AutomationDetail: Component<{
               )}
             </For>
           </dl>
+          <details class="mt-2 text-sm">
+            <summary class="cursor-pointer text-muted-foreground">
+              <T>More settings</T>
+            </summary>
+            <dl class="mt-1 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
+              <For each={rows().slice(4)}>
+                {([k, v]) => (
+                  <>
+                    <dt class="text-muted-foreground">{k}</dt>
+                    <dd class="min-w-0 break-words">{v}</dd>
+                  </>
+                )}
+              </For>
+            </dl>
+          </details>
         </section>
 
         {/* Run history */}
@@ -309,7 +363,13 @@ export const AutomationDetail: Component<{
                     <div class="flex min-w-0 items-center gap-2">
                       <StatusBadge status={r.status} />
                       <span class="truncate text-xs text-muted-foreground">
-                        {r.trigger} · {fmtDateTime(r.createdAt)}
+                        {t(triggerLabel(r.trigger))} ·{" "}
+                        <time
+                          dateTime={r.createdAt}
+                          title={fmtDateTime(r.createdAt)}
+                        >
+                          {fmtShortDateTime(r.createdAt)}
+                        </time>
                         <Show when={r.pendingActionsCount > 0}>
                           {" · "}
                           <span class="text-amber-600 dark:text-amber-400">

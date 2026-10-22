@@ -7,6 +7,22 @@ import ConnectionAccountIdentity from "./ConnectionAccountIdentity"
 afterEach(cleanup)
 
 describe("shared connection identity", () => {
+  it.each([
+    ["EXPIRED", "Access expired"],
+    ["REVOKED", "Access revoked"],
+    ["FAILED", "Connection failed"],
+    ["INACTIVE", "Account unavailable"],
+    ["INITIATED", "Waiting for authorization"],
+  ] as const)("explains %s status in plain language", (status, label) => {
+    render(() => (
+      <ConnectionAccountIdentity
+        connection={{ id: "ca_a", alias: "Work", status }}
+        fallbackLabel="Account"
+      />
+    ))
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.queryByText(status)).not.toBeInTheDocument()
+  })
   it("never presents a provider ID and keeps alias emails private", () => {
     render(() => (
       <ConnectionAccountIdentity

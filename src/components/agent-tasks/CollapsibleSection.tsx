@@ -21,7 +21,8 @@ export function CollapsibleSection(props: CollapsibleSectionProps) {
       <button
         type="button"
         onClick={() => setExpanded(!expanded())}
-        class="flex w-full items-center gap-2 px-4 py-3 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-muted/50"
+        aria-expanded={expanded()}
+        class="flex min-h-11 w-full items-center gap-2 px-4 py-3 text-left text-[13px] font-medium text-foreground transition-colors hover:bg-muted/50"
       >
         <Show when={props.icon}>
           <span class="shrink-0 text-primary/80">{props.icon}</span>

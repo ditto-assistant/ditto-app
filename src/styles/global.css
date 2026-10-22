@@ -1,10 +1,12 @@
-@import url("https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Playfair+Display:ital,wght@0,400..900;1,400..900&display=swap");
+@import "./document-fonts.css";
 @import "tailwindcss";
 @import "./variables.css";
+@import "./brand-kit-themes.css";
 @import "./buttons.css";
 @import "./platform/ios.css";
 @import "./platform/android.css";
 @import "tw-animate-css";
+@import "./brand-kit-fonts.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -12,6 +14,18 @@
   box-sizing: border-box;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb-color) var(--scrollbar-track-color);
+}
+
+/* Generative cards are operational surfaces, not entrance animations. Keep
+   every state and control immediately available, including future card kinds
+   registered through GenerativeCardRuntime. */
+.generative-card-runtime,
+.generative-card-runtime *,
+.generative-card-runtime *::before,
+.generative-card-runtime *::after {
+  animation: none !important;
+  scroll-behavior: auto !important;
+  transition: none !important;
 }
 
 *::-webkit-scrollbar {
@@ -190,13 +204,28 @@ body.platform-android.platform-pwa .app {
   height: calc(var(--vh, 1vh) * 100);
 }
 
-/* Native apps render edge-to-edge under the OS status/cutout area. Keep that
- * strip owned by app chrome so scrollable content cannot bleed above TopBar. */
-body.platform-native .app {
+/* The UA scheme must follow the app theme (not the OS preference): Android
+ * PWAs derive system-bar styling and default control colors from it. Mirrors
+ * the inline style set by applyAppearance / the index.html bootstrap. */
+html.light {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+/* Native apps (and Android PWAs on edge-to-edge Chrome) render under the OS
+ * status/cutout area. Keep that strip owned by app chrome so scrollable content
+ * cannot bleed above TopBar and the status bar always sits on the theme
+ * background. */
+body.platform-native .app,
+body.platform-android.platform-pwa .app {
   background: var(--background);
 }
 
-body.platform-native .app::before {
+body.platform-native .app::before,
+body.platform-android.platform-pwa .app::before {
   content: "";
   position: fixed;
   top: 0;

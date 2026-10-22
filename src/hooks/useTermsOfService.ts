@@ -3,6 +3,7 @@ import { z } from "zod"
 import { useAuth } from "@/hooks/useAuth"
 import { friendRequestsQueryKey } from "@/hooks/useFriends"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { createQueryProjection } from "@/lib/createQueryProjection"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { Result } from "@/types/common"
 
@@ -17,6 +18,8 @@ const TermsOfServiceSchema = z.object({
 // Define the TOS acceptance status schema
 const TOSAcceptanceStatusSchema = z.object({
   has_accepted: z.boolean(),
+  /** False only for an account that has never accepted any version. */
+  ever_accepted: z.boolean().optional(),
   tos_version: z.string().optional(),
   accepted_at: z.string().optional(),
 })
@@ -29,6 +32,13 @@ const AcceptTOSResponseSchema = z.object({
 // Types from the schemas
 type TermsOfService = z.infer<typeof TermsOfServiceSchema>
 type TOSAcceptanceStatus = z.infer<typeof TOSAcceptanceStatusSchema>
+
+export interface SignupEmailChoices {
+  noticeVersion: string
+  onboarding: boolean
+  newsletter: boolean
+  productUpdates: boolean
+}
 
 const TOS_ACCEPTANCE_STORAGE_PREFIX = "ditto:tos-accepted"
 
@@ -84,14 +94,20 @@ export function hasAcceptedCurrentTOS(
 function acceptTermsOfService(
   userId: string,
   tosId: number,
-  ageAcknowledged: boolean
+  ageAcknowledged: boolean,
+  emailChoices?: SignupEmailChoices
 ): Promise<Result<{ success: boolean }>> {
   return fetchDittoAPI(
     `/api/v2/terms-of-service/accept`,
     AcceptTOSResponseSchema,
     {
       method: "POST",
-      body: { userID: userId, tosID: tosId, ageAcknowledged },
+      body: {
+        userID: userId,
+        tosID: tosId,
+        ageAcknowledged,
+        ...(emailChoices ? { emailChoices } : {}),
+      },
     }
   )
 }
@@ -102,7 +118,11 @@ interface UseTermsOfServiceResult {
   tosLoading: boolean
   statusLoading: boolean
   error: string | null
-  acceptTOS: (tosId: number, ageAcknowledged: boolean) => Promise<boolean>
+  acceptTOS: (
+    tosId: number,
+    ageAcknowledged: boolean,
+    emailChoices?: SignupEmailChoices
+  ) => Promise<boolean>
 }
 
 /**
@@ -142,12 +162,19 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
       uid,
       tosId,
       ageAcknowledged,
+      emailChoices,
     }: {
       uid: string
       tosId: number
       ageAcknowledged: boolean
+      emailChoices?: SignupEmailChoices
     }) => {
-      const result = await acceptTermsOfService(uid, tosId, ageAcknowledged)
+      const result = await acceptTermsOfService(
+        uid,
+        tosId,
+        ageAcknowledged,
+        emailChoices
+      )
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to accept Terms of Service")
       }
@@ -180,7 +207,8 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
   // Helper function to accept TOS
   const handleAcceptTOS = async (
     tosId: number,
-    ageAcknowledged: boolean
+    ageAcknowledged: boolean,
+    emailChoices?: SignupEmailChoices
   ): Promise<boolean> => {
     const userId = user()?.uid
     if (!userId || !ageAcknowledged) return false
@@ -190,6 +218,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
         uid: userId,
         tosId,
         ageAcknowledged,
+        emailChoices,
       })
     } catch (error) {
       console.error(`Error accepting TOS: ${error}`)
@@ -197,21 +226,24 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     }
   }
 
-  // Return object with getters to maintain SolidJS reactivity.
-  // Guard with isPending, not just isLoading: a persist-rehydrated / re-keyed
-  // query is status:"pending" + fetchStatus:"idle" (isLoading false) with .data
-  // still undefined, so reading .data here would suspend. These getters are read
-  // in render scope on the always-mounted home path (HomeScreen's
-  // blockUsernamePrompt() and OnboardingConsentDialog's tosContent()), so an
-  // idle-pending read would suspend the app-wide AppSkeleton boundary and remount
-  // the whole shell (incl. the chat composer). Return the same null the empty
-  // case already yields. See #1845.
+  // HomeScreen's prompt gates read these getters during rendering. Even a
+  // successful cached resource read subscribes that shell to Suspense: when
+  // the startup refresh settles, it detaches the focused composer and closes
+  // the native keyboard. Project both resources outside render tracking while
+  // keeping pending (including an account change) distinct from acceptance.
+  const tos = createQueryProjection(() =>
+    tosQuery.isPending ? null : tosQuery.data || null
+  )
+  const status = createQueryProjection(() =>
+    statusQuery.isPending ? null : statusQuery.data || null
+  )
+
   return {
     get tos() {
-      return tosQuery.isPending ? null : tosQuery.data || null
+      return tos()
     },
     get status() {
-      return statusQuery.isPending ? null : statusQuery.data || null
+      return status()
     },
     get tosLoading() {
       return tosQuery.isPending

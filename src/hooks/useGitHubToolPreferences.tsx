@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { Accessor } from "solid-js"
 import type { User } from "@/api/getUser"
 import { updateUserPreferences } from "@/api/userPreferences"

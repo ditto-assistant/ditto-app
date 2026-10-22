@@ -24,17 +24,94 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal, type JSX, splitProps, Suspense } from "solid-js"
+import { Dynamic } from "solid-js/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ThreadCompactionEntry } from "@/api/threadCompaction"
+import type { LiveCompaction } from "@/hooks/useThreadCompaction"
 import type { GitHubRepo } from "@/api/github"
 import type { MentionOption } from "@/components/RepoMentionPopover"
 import type { EnterKeyBehavior } from "@/api/getUser"
+import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { DEFAULT_PREFERENCES } from "@/constants"
+import type { BillingResources } from "@/api/billingResources"
+import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
+
+const composerBilling = vi.hoisted(() => ({
+  read: undefined as undefined | (() => BillingResources | undefined),
+}))
+// Composer/cache tests exercise an explicitly grandfathered account. Pending
+// model entitlement is restricted and is covered by the model-picker tests.
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    snapshot: () =>
+      composerBilling.read
+        ? composerBilling.read()
+        : resourcesFixture({ status: "legacy" }),
+  }),
+}))
+import { registerCardProvider } from "@/a2ui/providers/live"
+import { settingsCard } from "@/a2ui/providers/settings"
+import {
+  clearPendingAgentThread,
+  pendingAgentThread,
+  setPersonalMainIsEmpty,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
+import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
+
+import { rememberCodeThread, setActiveCodeThreadId } from "@/lib/codeThreads"
+const codeJobs = vi.hoisted(() => ({ list: vi.fn(), cancel: vi.fn() }))
+vi.mock("@/api/agentJobs", () => ({
+  listAgentJobs: codeJobs.list,
+  cancelAgentJob: codeJobs.cancel,
+}))
+
+const agentThreads = vi.hoisted(() => ({
+  create: vi.fn(),
+  ensureSpaceMain: vi.fn(),
+  kgID: undefined as string | undefined,
+}))
+vi.mock("@/api/chatAgents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/chatAgents")>()),
+  createChatAgentThread: agentThreads.create,
+  ensureSpaceMain: agentThreads.ensureSpaceMain,
+}))
+
+const localCards = vi.hoisted(() => ({ enabled: false, codeFollowups: false }))
+const homePlacement = vi.hoisted(() => ({
+  enabled: false,
+  resolve: vi.fn(),
+}))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (key: string) => () =>
+    key === "code_task_followups"
+      ? localCards.codeFollowups
+      : (key === "gen_ui" && localCards.enabled) ||
+        (key === "chat_placement" && homePlacement.enabled),
+}))
+vi.mock("@/lib/homePlacement", () => ({
+  resolveHomePlacement: homePlacement.resolve,
+}))
+vi.mock("@/components/chat-message/useTaskCards", () => ({
+  useTaskCards: () => ({}),
+}))
 
 // ============================================================================
 // Mock State — shared mutable refs so tests can control hook return values
 // ============================================================================
+
+const mockCompactionEntries = createSignal<ThreadCompactionEntry[]>([])
+const mockCompactionLive = createSignal<LiveCompaction | null>(null)
+vi.mock("@/hooks/useThreadCompaction", () => ({
+  useThreadCompactions: () => ({
+    entries: mockCompactionEntries[0],
+    latest: () => mockCompactionEntries[0]()[0] ?? null,
+    live: mockCompactionLive[0],
+  }),
+}))
 
 const mockMessage = createSignal("")
 const mockImages = createSignal<Array<string | File>>([])
@@ -86,6 +163,7 @@ const mockFinishMessageEdit = vi.fn(() => mockEditingMessage[1](null))
 
 const mockSetRollbackData = vi.fn()
 const mockAddOptimisticMessage = vi.fn()
+const mockAddCommandMessage = vi.fn()
 const mockUpdateOptimisticResponse = vi.fn()
 const mockFinalizeOptimisticMessage = vi.fn()
 const mockRollbackOptimisticMessage = vi.fn(
@@ -107,6 +185,7 @@ const mockSetReasoningComplete = vi.fn()
 const mockAddSeedMemories = vi.fn()
 const mockStartRemoteStream = vi.fn()
 const mockClearRemoteStream = vi.fn()
+const mockFinishRemoteStream = vi.fn()
 const mockRefetchConversationHistory = vi.fn()
 const mockDeleteConversation = vi.fn()
 
@@ -114,16 +193,19 @@ const mockAuthUser = createSignal<{ uid: string } | null>({
   uid: "test-user-123",
 })
 const mockIsAuthLoading = createSignal(false)
+const mockAccountStateVersion = createSignal(0)
 const mockUserRefetch = vi.fn()
 const mockUserDataVersion = createSignal(0)
 const mockUserDataUpdatedAt = createSignal(1)
 const mockUserData = {
   balance: 1000,
   planTier: 1,
+  subscriptionStatus: "none",
   preferences: { enterKeyBehavior: "send" as EnterKeyBehavior },
 }
 const mockModelPreferences = {
   mainModel: "claude-sonnet-4-20250514",
+  reasoningEffort: "",
 }
 let mockModelPreferencesIsLoading = false
 let mockModelPreferencesIsError = false
@@ -141,8 +223,10 @@ let mockModelDetailsData:
         | "chutes"
         | "engy"
         | "google-ai"
+      catalogLabel?: string
       modelFamilyDisplayName?: string
       modelFlavor?: string
+      maxReasoningLevel?: number
       attachableImageCount?: number
       attachableFileCount?: number
       attachableAudioFiles?: number
@@ -156,6 +240,7 @@ let mockModelDetailsData:
 }
 let mockModelDetailsIsLoading = false
 let mockModelDetailsIsError = false
+const mockModelDetailsRefetch = vi.fn()
 let mockModelDetailsSuspendsOnDataAccess = false
 const mockPlatformInfo = {
   isMobile: false,
@@ -179,7 +264,27 @@ const mockModalCreateOpenHandler = vi.fn(() => vi.fn())
 const mockIsReadAloudSupported = createSignal(false)
 const mockCurrentPairId = createSignal<string | null>(null)
 const mockActiveThreadId = createSignal<string | null>(null)
+const mockSessions = createSignal<
+  Array<{
+    id: string
+    type: "chat"
+    title: string
+    status: string
+    pinned: boolean
+    metadata: { searchCard?: { version: 1; state: "active" } } | null
+    createdAt: string
+    updatedAt: string
+  }>
+>([])
 const mockStreamingSessionId = createSignal<string | null>(null)
+const mockConnectorConnections = createSignal<
+  Array<{
+    provider: string
+    status: "active" | "disconnected" | "error" | "pending"
+    name: string
+    logoKey: string
+  }>
+>([])
 const mockSetActiveThreadId = vi.fn((id: string | null) =>
   mockActiveThreadId[1](id)
 )
@@ -190,6 +295,7 @@ const mockDispatchMemoryUpdated = vi.fn()
 const mockStartLiveMode = vi.fn()
 const mockStartMeetingMode = vi.fn()
 const mockCreateHotkey = vi.hoisted(() => vi.fn())
+const mockRequestAgentTasksContextual = vi.hoisted(() => vi.fn())
 
 function matchesMockHotkey(
   call: unknown[],
@@ -210,7 +316,11 @@ const mockPrompt = vi.fn(async (_opts?: any) => "response")
 const mockCancelPrompt = vi.fn(async () => true)
 const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
 const mockEnsureAIDataConsent = vi.fn(async () => true)
+const mockAIDataConsentAccepted = vi.fn(() => true)
 const mockQueryClient = {
+  fetchQuery: vi.fn((options: { queryFn: () => unknown }) =>
+    Promise.resolve().then(options.queryFn)
+  ),
   invalidateQueries: vi.fn(),
   getQueryData: vi.fn(),
   setQueryData: vi.fn(),
@@ -386,6 +496,11 @@ type CapturedQueryOptions = () => {
   queryKey: unknown[]
   enabled?: boolean
 }
+const realComposerQueries = new Map<string, () => unknown>()
+const realComposerHooks = new Map<string, () => unknown>()
+let realComposerQueryClient:
+  | import("@tanstack/solid-query").QueryClient
+  | undefined
 const capturedUseQueryOptions: CapturedQueryOptions[] = []
 function findStreamStatusQueryOptions() {
   for (const optionsFn of capturedUseQueryOptions) {
@@ -445,6 +560,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     transcripts: () => [],
     activeToolCall: () => null,
     amplitude: () => 0,
+    speechAmplitude: () => 0,
     startLiveMode: mockStartLiveMode,
     startMeetingMode: mockStartMeetingMode,
     stopLiveMode: vi.fn(),
@@ -489,6 +605,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
   useConversationHistory: () => ({
     setRollbackData: mockSetRollbackData,
     addOptimisticMessage: mockAddOptimisticMessage,
+    addCommandMessage: mockAddCommandMessage,
     updateOptimisticResponse: mockUpdateOptimisticResponse,
     finalizeOptimisticMessage: mockFinalizeOptimisticMessage,
     rollbackOptimisticMessage: mockRollbackOptimisticMessage,
@@ -506,6 +623,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     isAnySessionStreaming: () => mockStreamingSessionId[0]() !== null,
     startRemoteStream: mockStartRemoteStream,
     clearRemoteStream: mockClearRemoteStream,
+    finishRemoteStream: mockFinishRemoteStream,
     refetch: mockRefetchConversationHistory,
   }),
 }))
@@ -514,60 +632,84 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: mockAuthUser[0],
     isLoading: mockIsAuthLoading[0],
+    // The composer's durable Temporary Chats draft is account-scoped, so this
+    // mock has to answer the same shape the real hook does.
+    accountScopedStateVersion: mockAccountStateVersion[0],
   }),
+}))
+
+vi.mock("@/hooks/useConnectorMessages", () => ({
+  useConnectorConnections: () =>
+    realComposerQueries.get("connections")?.() ?? {
+      get data() {
+        return mockConnectorConnections[0]()
+      },
+      get isSuccess() {
+        return true
+      },
+    },
 }))
 
 vi.mock("@/hooks/useAIDataConsent", () => ({
   useAIDataConsent: () => ({
     ensureAIDataConsent: mockEnsureAIDataConsent,
+    hasAccepted: mockAIDataConsentAccepted,
   }),
 }))
 
 vi.mock("@/hooks/useUser", () => ({
-  useUser: () => ({
-    get data() {
-      mockUserDataVersion[0]()
-      return mockUserData
+  useUser: () =>
+    realComposerHooks.get("user")?.() ?? {
+      get data() {
+        mockUserDataVersion[0]()
+        return mockUserData
+      },
+      get dataUpdatedAt() {
+        return mockUserDataUpdatedAt[0]()
+      },
+      isLoading: false,
+      isPending: false,
+      refetch: mockUserRefetch,
     },
-    get dataUpdatedAt() {
-      return mockUserDataUpdatedAt[0]()
-    },
-    isLoading: false,
-    isPending: false,
-    refetch: mockUserRefetch,
-  }),
+  useUserPreferences: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 
 vi.mock("@/hooks/useModelPreferences", () => ({
-  useModelPreferences: () => ({
-    preferences: mockModelPreferences,
-    updatePreferences: mockUpdateModelPreferences,
-    isLoading: mockModelPreferencesIsLoading,
-    isError: mockModelPreferencesIsError,
-    isPending: false,
-  }),
+  useModelPreferences: () =>
+    realComposerHooks.get("preferences")?.() ?? {
+      preferences: mockModelPreferences,
+      updatePreferences: mockUpdateModelPreferences,
+      isLoading: mockModelPreferencesIsLoading,
+      isError: mockModelPreferencesIsError,
+      isPending: false,
+    },
 }))
 
 vi.mock("@/hooks/useModelDetails", () => ({
-  useLLMModelDetails: () => ({
-    get data() {
-      if (mockModelDetailsSuspendsOnDataAccess) {
-        throw new Promise(() => {})
-      }
-      return mockModelDetailsData
+  useLLMModelDetails: () =>
+    realComposerQueries.get("model")?.() ?? {
+      get data() {
+        if (mockModelDetailsSuspendsOnDataAccess) {
+          throw new Promise(() => {})
+        }
+        return mockModelDetailsData
+      },
+      isLoading: mockModelDetailsIsLoading,
+      isError: mockModelDetailsIsError,
+      isPending: mockModelDetailsIsLoading,
+      isFetching: false,
+      errorUpdatedAt: 0,
+      refetch: mockModelDetailsRefetch,
     },
-    isLoading: mockModelDetailsIsLoading,
-    isError: mockModelDetailsIsError,
-    isPending: mockModelDetailsIsLoading,
-  }),
 }))
 
 vi.mock("@/hooks/useEnterKeyBehavior", () => ({
-  useEnterKeyBehavior: () => ({
-    enterKeyBehavior: () => mockUserData.preferences.enterKeyBehavior,
-    setEnterKeyBehavior: vi.fn(),
-    isPending: false,
-  }),
+  useEnterKeyBehavior: () =>
+    realComposerHooks.get("enterKeyBehavior")?.() ?? {
+      enterKeyBehavior: () => mockUserData.preferences.enterKeyBehavior,
+      setEnterKeyBehavior: vi.fn(),
+      isPending: false,
+    },
 }))
 
 vi.mock("@/hooks/useModal", () => ({
@@ -621,6 +763,10 @@ vi.mock("@/hooks/useReadAloud", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAgentTaskNavigation", () => ({
+  requestAgentTasksContextual: mockRequestAgentTasksContextual,
+}))
+
 vi.mock("@/hooks/useAutoResizeTextarea", () => ({
   useAutoResizeTextarea: vi.fn(),
 }))
@@ -629,6 +775,36 @@ vi.mock("@/components/theme-provider", () => ({
   useTheme: () => ({
     effectiveTheme: () => "dark" as const,
   }),
+}))
+
+const mockMemoryShares = vi.hoisted(() => ({
+  ensure: vi.fn(),
+  get: vi.fn(),
+  // What a reference chip's query reports (solid-query is mocked wholesale).
+  query: {
+    isSuccess: true,
+    isError: false,
+    dataUpdatedAt: 1,
+    data: { shareId: "Ab3xYz9K2m", title: "Garden plan" } as {
+      shareId: string
+      title: string
+    } | null,
+  },
+}))
+
+vi.mock("@/hooks/useMemoryShare", () => ({
+  memoryShareQueryKey: (uid: string | undefined, shareId: string) => [
+    "memory-share",
+    uid ?? "",
+    shareId,
+  ],
+  useMemoryShare: () => mockMemoryShares.query,
+}))
+
+vi.mock("@/api/memoryShares", () => ({
+  ensureConversationMemoryShare: (pairID: string) =>
+    mockMemoryShares.ensure(pairID),
+  getMemoryShare: (shareId: string) => mockMemoryShares.get(shareId),
 }))
 
 vi.mock("@/api/LLM", () => ({
@@ -747,12 +923,15 @@ vi.mock(import("@/types/errors"), async (importOriginal) => {
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: mockActiveThreadId[0],
+    sessions: mockSessions[0],
+    sidebarAgents: () => [],
     setActiveThreadId: mockSetActiveThreadId,
+    registerThreadMetadata: vi.fn(),
   }),
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useActiveGraphKgID: () => () => agentThreads.kgID ?? "",
   useActiveGraphState: () => () => mockActiveGraph.state,
   writableActiveGraphTarget: (graph: typeof mockActiveGraph.state) =>
     graph.ready && graph.canWrite
@@ -781,6 +960,8 @@ type MockUseGitHubReposResult = {
 type MockRepoMentionPopoverProps = {
   items: MentionOption[]
   isLoading: boolean
+  filesError?: boolean
+  onRetryFiles?: () => void
   visible: boolean
   selectedIndex: number
   onSelect: (item: MentionOption) => void
@@ -923,11 +1104,16 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
 }))
 
 let mockMentionFileItems: Array<Record<string, unknown>> = []
+// When set, the mention query reports success with NO data — the #2713 shape,
+// where `status` and `data` are separate store properties and the guard
+// admits a successful status whose `.data` read would throw.
+let mockMentionDataAbsent = false
 
 // Mock @tanstack/solid-query — useQuery is called for stream status polling,
 // useMutation by useFusionModels (via the composer's Fusion indicator).
 // Option thunks are captured so tests can evaluate reactive options (enabled).
 vi.mock("@tanstack/solid-query", () => ({
+  keepPreviousData: (previousData: unknown) => previousData,
   useInfiniteQuery: () => ({
     status: "success",
     isPending: false,
@@ -935,10 +1121,12 @@ vi.mock("@tanstack/solid-query", () => ({
     data: { pages: [{ items: mockMentionFileItems }] },
     hasNextPage: false,
   }),
-  useQueryClient: () => mockQueryClient,
+  useQueryClient: () => realComposerQueryClient ?? mockQueryClient,
   useQuery: (options: CapturedQueryOptions) => {
     capturedUseQueryOptions.push(options)
     const key = options().queryKey
+    const realQuery = realComposerQueries.get(String(key[0]))
+    if (realQuery) return realQuery()
     if (Array.isArray(key) && key[0] === "chatQueue") {
       return {
         data: mockChatQueueState,
@@ -946,6 +1134,26 @@ vi.mock("@tanstack/solid-query", () => ({
         isPending: false,
         status: "success",
         refetch: mockChatQueueRefetch,
+      }
+    }
+    // The @mention catalog is a plain useQuery returning an ARRAY now (it used
+    // to be an infinite query drained page by page), so it needs its own
+    // branch — the generic fallback below returns an object.
+    if (
+      Array.isArray(key) &&
+      key[0] === "agent-artifacts" &&
+      key[1] === "mentions"
+    ) {
+      return {
+        data: mockMentionDataAbsent ? undefined : mockMentionFileItems,
+        isLoading: false,
+        isPending: false,
+        isFetching: false,
+        isError: false,
+        status: "success",
+        dataUpdatedAt: 0,
+        fetchStatus: "idle",
+        refetch: vi.fn(),
       }
     }
     return {
@@ -1019,6 +1227,9 @@ vi.mock("@/components/ui/card", () => ({
   Card: (props: { children: JSX.Element; class?: string }) => (
     <div data-testid="card">{props.children}</div>
   ),
+  CardAction: (props: { children: JSX.Element; class?: string }) => (
+    <div>{props.children}</div>
+  ),
   CardContent: (props: { children: JSX.Element; class?: string }) => (
     <div>{props.children}</div>
   ),
@@ -1040,9 +1251,40 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenuContent: (props: { children: JSX.Element }) => (
     <div data-testid="dropdown-content">{props.children}</div>
   ),
+  DropdownMenuGroup: (props: { children: JSX.Element }) => (
+    <div role="group">{props.children}</div>
+  ),
+  DropdownMenuLabel: (props: { children: JSX.Element }) => (
+    <div>{props.children}</div>
+  ),
+  DropdownMenuSeparator: () => <hr />,
+  DropdownMenuCheckboxItem: (props: {
+    children: JSX.Element
+    checked?: boolean
+    onChange?: (checked: boolean) => void
+  }) => (
+    <button
+      role="menuitemcheckbox"
+      aria-checked={props.checked}
+      onClick={() => props.onChange?.(!props.checked)}
+    >
+      {props.children}
+    </button>
+  ),
+  DropdownMenuSub: (props: { children: JSX.Element }) => (
+    <div>{props.children}</div>
+  ),
+  DropdownMenuSubContent: (props: { children: JSX.Element }) => (
+    <div data-testid="dropdown-subcontent">{props.children}</div>
+  ),
+  DropdownMenuSubTrigger: (props: {
+    children: JSX.Element
+    class?: string
+  }) => <button class={props.class}>{props.children}</button>,
   DropdownMenuItem: (props: {
     children: JSX.Element
     onClick?: () => void
+    onSelect?: () => void
     onPointerDown?: () => void
     disabled?: boolean
     class?: string
@@ -1050,7 +1292,10 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     <button
       data-testid="dropdown-item"
       disabled={props.disabled}
-      onClick={props.onClick}
+      onClick={() => {
+        props.onClick?.()
+        props.onSelect?.()
+      }}
     >
       {props.children}
     </button>
@@ -1058,23 +1303,55 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenuTrigger: (props: {
     children: JSX.Element
     asChild?: boolean
+    ref?: HTMLButtonElement | ((element: HTMLButtonElement) => void)
     disabled?: boolean
     "aria-label"?: string
+    "aria-pressed"?: boolean
     class?: string
+    onClick?: () => void
     onPointerDown?: () => void
-  }) =>
-    props.asChild ? (
-      <>{props.children}</>
-    ) : (
+    "oncapture:pointerdown"?: (event: PointerEvent) => void
+    "oncapture:pointerup"?: (event: PointerEvent) => void
+    "oncapture:pointercancel"?: (event: PointerEvent) => void
+    "oncapture:click"?: (event: MouseEvent) => void
+  }) => {
+    const setRef = (element: HTMLButtonElement) => {
+      if (typeof props.ref === "function") props.ref(element)
+      element.addEventListener(
+        "pointerdown",
+        (event) => props["oncapture:pointerdown"]?.(event),
+        { capture: true }
+      )
+      element.addEventListener(
+        "pointerup",
+        (event) => props["oncapture:pointerup"]?.(event),
+        { capture: true }
+      )
+      element.addEventListener(
+        "pointercancel",
+        (event) => props["oncapture:pointercancel"]?.(event),
+        { capture: true }
+      )
+      element.addEventListener(
+        "click",
+        (event) => props["oncapture:click"]?.(event),
+        { capture: true }
+      )
+    }
+    return (
       <button
+        ref={setRef}
         disabled={props.disabled}
         aria-label={props["aria-label"]}
+        aria-pressed={props["aria-pressed"]}
         class={props.class}
+        onClick={props.onClick}
         onPointerDown={props.onPointerDown}
       >
         {props.children}
       </button>
-    ),
+    )
+  },
 }))
 
 vi.mock("@/components/ui/textarea", () => ({
@@ -1085,10 +1362,15 @@ vi.mock("@/components/ui/textarea", () => ({
     onInput?: (e: Event) => void
     onFocus?: (e: FocusEvent) => void
     onBlur?: (e: FocusEvent) => void
+    "on:pointerdown"?: JSX.EventHandlerWithOptionsUnion<
+      HTMLTextAreaElement,
+      PointerEvent
+    >
     placeholder?: string
     disabled?: boolean
     autofocus?: boolean
     "aria-keyshortcuts"?: string
+    "data-has-composer-mentions"?: boolean
     class?: string
     style?: Record<string, string | number | undefined>
   }) => {
@@ -1101,16 +1383,19 @@ vi.mock("@/components/ui/textarea", () => ({
     return (
       <textarea
         ref={setRef}
-        data-testid="message-textarea"
+        data-testid="chat-composer-textarea"
         onKeyDown={props.onKeyDown}
         value={props.value}
         onInput={props.onInput}
         onFocus={props.onFocus}
         onBlur={props.onBlur}
+        on:pointerdown={props["on:pointerdown"]}
         placeholder={props.placeholder}
         disabled={props.disabled}
         autofocus={props.autofocus}
         aria-keyshortcuts={props["aria-keyshortcuts"]}
+        data-has-composer-mentions={props["data-has-composer-mentions"]}
+        class={props.class}
       />
     )
   },
@@ -1123,9 +1408,35 @@ vi.mock("@/components/ui/tooltip", () => ({
       {props.children}
     </span>
   ),
-  TooltipTrigger: (props: { children: JSX.Element; asChild?: boolean }) => (
-    <>{props.children}</>
-  ),
+  // Polymorphic triggers (`as={Button}`) keep their props, like Kobalte.
+  TooltipTrigger: (props: {
+    children: JSX.Element
+    asChild?: boolean
+    as?: string | ((props: Record<string, unknown>) => JSX.Element)
+    disabled?: boolean
+    "aria-label"?: string
+    class?: string
+    onClick?: () => void
+    onPointerDown?: () => void
+  }) => {
+    const [local, rest] = splitProps(props, ["as", "asChild"])
+    if (local.asChild) return <>{props.children}</>
+    if (typeof local.as === "function")
+      return <Dynamic component={local.as} {...rest} />
+    if (local.as === "div")
+      return <div class={props.class}>{props.children}</div>
+    return (
+      <button
+        disabled={props.disabled}
+        aria-label={props["aria-label"]}
+        class={props.class}
+        onClick={props.onClick}
+        onPointerDown={props.onPointerDown}
+      >
+        {props.children}
+      </button>
+    )
+  },
 }))
 
 // Mock lucide-solid icons as simple spans
@@ -1136,6 +1447,11 @@ vi.mock("lucide-solid", () => ({
   Brain: () => <span data-testid="icon-brain" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
+  Check: () => <span data-testid="icon-check" />,
+  ChevronLeft: () => <span data-testid="icon-chevron-left" />,
+  ChevronRight: () => <span data-testid="icon-chevron-right" />,
+  Layers: () => <span data-testid="icon-layers" />,
+  XIcon: () => <span data-testid="icon-close" />,
   Coins: () => <span data-testid="icon-coins" />,
   CornerDownRight: () => <span data-testid="icon-steer" />,
   Expand: () => <span data-testid="icon-expand" />,
@@ -1144,11 +1460,15 @@ vi.mock("lucide-solid", () => ({
   Image: () => <span data-testid="icon-image" />,
   KeyRound: () => <span data-testid="icon-key" />,
   Loader2: () => <span data-testid="icon-loader" />,
+  MessageSquarePlus: () => <span data-testid="icon-message-square-plus" />,
   Mic: () => <span data-testid="icon-mic" />,
+  MoreHorizontal: () => <span data-testid="icon-more" />,
+  Navigation: () => <span data-testid="icon-navigation" />,
   Network: () => <span data-testid="icon-network" />,
   Paperclip: () => <span data-testid="icon-paperclip" />,
   Pencil: () => <span data-testid="icon-pencil" />,
   PhoneCall: () => <span data-testid="icon-phone-call" />,
+  Plus: () => <span data-testid="icon-plus" />,
   SendHorizonal: () => <span data-testid="icon-send" />,
   Sparkles: () => <span data-testid="icon-sparkles" />,
   Square: () => <span data-testid="icon-square" />,
@@ -1160,14 +1480,40 @@ vi.mock("lucide-solid", () => ({
 // Import the component AFTER all mocks are set up
 // ============================================================================
 
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
+import {
+  getV2Notification,
+  getV2NotificationIds,
+  resetV2NotificationsForTest,
+} from "@/components/v2/v2Notifications"
+import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
+import {
+  cancelQueuedConversationMove,
+  queueConversationMove,
+  queuedConversationMove,
+} from "@/lib/queuedConversationMove"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
-import { ErrorPaymentRequired, ModerationBlockedError } from "@/types/errors"
+import { STOPPED_REPLY_MESSAGE } from "@/lib/chatSocketBridge"
+import {
+  DittoBackendError,
+  DittoHTTPError,
+  ErrorPaymentRequired,
+  ModerationBlockedError,
+} from "@/types/errors"
 import SendMessage, {
   documentContentTypeFor,
   queuedPromptMetadata,
   routeAttachmentFiles,
 } from "./SendMessage"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { v2TemporaryChatSendRequest } from "@/components/v2/v2TemporaryChatComposer"
+import {
+  codeTaskDraft,
+  registerCodeTaskStarter,
+  setCodeTaskDraft,
+} from "@/components/code/codeComposer"
+import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
+import { requestCode } from "@/hooks/useHomeScreen"
 
 // ============================================================================
 // Test Utilities
@@ -1223,30 +1569,66 @@ function createDeferred<T>() {
   return { promise, resolve, reject }
 }
 
-function renderSendMessage() {
+function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
   const onCameraOpen = vi.fn()
   const onImageCapture = vi.fn()
+  const onTemporaryChatOpen = vi.fn()
 
   const result = render(() => (
-    <SendMessage onCameraOpen={onCameraOpen} onImageCapture={onImageCapture} />
+    <SendMessage
+      onCameraOpen={onCameraOpen}
+      onImageCapture={onImageCapture}
+      onTemporaryChatOpen={onTemporaryChatOpen}
+      scrollToBottomControl={scrollToBottomControl}
+    />
   ))
 
-  return { ...result, onCameraOpen, onImageCapture }
+  return { ...result, onCameraOpen, onImageCapture, onTemporaryChatOpen }
 }
 
 // ============================================================================
 // Reset state between tests
 // ============================================================================
 
+// notifyError files errors into the V2 notification drawer, not a toast.
+function filedErrors() {
+  return getV2NotificationIds()
+    .map((id) => getV2Notification(id))
+    .filter((entry) => entry?.kind === "error")
+}
+
 beforeEach(() => {
+  resetV2NotificationsForTest()
+  resetErrorInboxForTest()
+  composerBilling.read = undefined
+  clearPendingAgentThread()
+  cancelQueuedConversationMove()
+  setPersonalMainIsEmpty(false)
+  agentThreads.kgID = undefined
+  agentThreads.ensureSpaceMain.mockReset()
+  homePlacement.enabled = false
+  homePlacement.resolve.mockReset().mockResolvedValue({ kind: "main" })
+  agentThreads.create.mockReset().mockResolvedValue({
+    ok: { id: "owned-chat", agentId: "main", title: "New chat" },
+  })
+  localCards.enabled = false
+  localCards.codeFollowups = false
   vi.clearAllMocks()
+  vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "false")
   delete window.__dittoDesktopInitialComposerAutofocusDone
+  delete window.__dittoInitialComposerFocusRequest
   delete window.__dittoComposerFocusLeaseUntil
   localStorage.removeItem("ditto-memory-recall")
+  localStorage.removeItem("ditto-memory-chat-apps")
 
+  // Each test is a fresh account lifecycle, including the tab recovery buffer.
+  mockAccountStateVersion[1]((version) => version + 1)
+  mockCancelPrompt.mockReset().mockResolvedValue(true)
   // Reset signals to defaults
   mockMessage[1]("")
   mockImages[1]([])
+  mockCompactionEntries[1]([])
+  mockCompactionLive[1](null)
   mockDocuments[1]([])
   mockAudios[1]([])
   mockIsWaitingForResponse[1](false)
@@ -1269,13 +1651,18 @@ beforeEach(() => {
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
+  mockSessions[1]([])
   mockStreamingSessionId[1](null)
+  mockConnectorConnections[1]([])
   mockSocketStatus[1]("degraded")
   mockCommandProtocolEnabled[1](false)
   mockSocketClientEnabled = true
   mockAppStateChangeListener = undefined
   socketEventListeners.clear()
   capturedUseQueryOptions.length = 0
+  realComposerQueries.clear()
+  realComposerHooks.clear()
+  realComposerQueryClient = undefined
   mockChatQueueState = undefined
   mockQueryClient.setQueryData.mockImplementation(
     (key: unknown, updater: unknown) => {
@@ -1301,6 +1688,7 @@ beforeEach(() => {
     Object.values(mockThreadWaiting[0]()).some((waiting) => waiting === true)
   )
   mockModelPreferences.mainModel = "claude-sonnet-4-20250514"
+  mockModelPreferences.reasoningEffort = ""
   mockModelPreferencesIsLoading = false
   mockModelPreferencesIsError = false
   mockModelDetailsData = {
@@ -1312,6 +1700,7 @@ beforeEach(() => {
   }
   mockModelDetailsIsLoading = false
   mockModelDetailsIsError = false
+  mockModelDetailsRefetch.mockReset()
   mockModelDetailsSuspendsOnDataAccess = false
   Object.assign(mockPlatformInfo, {
     isMobile: false,
@@ -1327,6 +1716,7 @@ beforeEach(() => {
 
   // Reset mock implementations
   mockMentionFileItems = []
+  mockMentionDataAbsent = false
   mockUseGitHubRepos.mockReturnValue({
     data: [],
     isLoading: false,
@@ -1369,6 +1759,7 @@ beforeEach(() => {
   mockRegisterReturnFocusCallback.mockImplementation(() => vi.fn())
   mockBeforeSubmit.mockReturnValue(undefined)
   mockEnsureAIDataConsent.mockResolvedValue(true)
+  mockAIDataConsentAccepted.mockReset().mockReturnValue(true)
   mockPrompt.mockResolvedValue("response")
   mockEnqueueChatMessageREST.mockImplementation(
     async (
@@ -1431,6 +1822,7 @@ beforeEach(() => {
   Object.assign(mockUserData, {
     balance: 1000,
     planTier: 1,
+    subscriptionStatus: "none",
     openRouterKey: undefined,
     gmKey: undefined,
     openAIKey: undefined,
@@ -1446,6 +1838,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   vi.useRealTimers()
   cleanup()
 })
@@ -1455,18 +1848,459 @@ afterEach(() => {
 // ============================================================================
 
 describe("SendMessage", () => {
+  it("hides skills and retries a failed policy in an existing chat", async () => {
+    const [failed, setFailed] = createSignal(true)
+    const retry = vi.fn(async () => {
+      setFailed(false)
+    })
+    mockActiveThreadId[1]("existing-thread")
+    realComposerQueries.set("thread-tool-policy", () => ({
+      get status() {
+        return failed() ? "error" : "success"
+      },
+      get dataUpdatedAt() {
+        return failed() ? 1 : 2
+      },
+      data: ["get_skill"],
+      refetch: retry,
+    }))
+    realComposerQueries.set("threadSkills", () => ({
+      status: "success",
+      isPending: false,
+      dataUpdatedAt: 1,
+      data: {
+        scope: { kgId: "" },
+        skills: [{ name: "review", description: "Review", enabled: true }],
+      },
+      refetch: vi.fn(async () => {}),
+    }))
+    renderSendMessage()
+    fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+      target: { value: "/" },
+    })
+    const picker = () => mockRepoMentionPopover.mock.calls.at(-1)![0]
+    await waitFor(() => {
+      expect(picker().filesError).toBe(true)
+      expect(picker().isLoading).toBe(false)
+      expect(picker().items).toHaveLength(0)
+    })
+    picker().onRetryFiles?.()
+    await waitFor(() =>
+      expect(picker().items.some((item) => item.label === "/review")).toBe(true)
+    )
+    expect(retry).toHaveBeenCalled()
+  })
+  it.each(["owner", "policy"])(
+    "reports and retries pending-agent %s failures without offering skills",
+    async (source) => {
+      const [failed, setFailed] = createSignal(true)
+      const ownerRetry = vi.fn(async () => {
+        setFailed(false)
+      })
+      const policyRetry = vi.fn(async () => {
+        setFailed(false)
+      })
+      realComposerQueries.set("artifact-owner-agents", () => ({
+        get status() {
+          return source === "owner" && failed() ? "error" : "success"
+        },
+        get isError() {
+          return source === "owner" && failed()
+        },
+        get dataUpdatedAt() {
+          return failed() ? 1 : 2
+        },
+        get data() {
+          return source === "owner" && failed()
+            ? []
+            : [{ id: "pending-agent", mainThreadId: "pending-main" }]
+        },
+        refetch: ownerRetry,
+      }))
+      realComposerQueries.set("thread-tool-policy", () => ({
+        get status() {
+          return source === "policy" && failed() ? "error" : "success"
+        },
+        get dataUpdatedAt() {
+          return failed() ? 1 : 2
+        },
+        data: ["get_skill"],
+        refetch: policyRetry,
+      }))
+      realComposerQueries.set("agentSkills", () => ({
+        status: "success",
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          scope: { kgId: "" },
+          skills: [{ name: "review", description: "Review", enabled: true }],
+        },
+        refetch: vi.fn(async () => {}),
+      }))
+      startNewAgentThread({ agentId: "pending-agent", agentName: "Pending" })
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "/" },
+      })
+      const picker = () => mockRepoMentionPopover.mock.calls.at(-1)![0]
+      await waitFor(() => {
+        expect(picker().filesError).toBe(true)
+        expect(picker().isLoading).toBe(false)
+        expect(picker().items).toHaveLength(0)
+      })
+      picker().onRetryFiles?.()
+      await waitFor(() =>
+        expect(picker().items.some((item) => item.label === "/review")).toBe(
+          true
+        )
+      )
+      expect(ownerRetry).toHaveBeenCalled()
+      if (source === "policy") expect(policyRetry).toHaveBeenCalled()
+      expect(picker().filesError).toBe(false)
+    }
+  )
+  it("Escape dismisses an empty skill picker before cancelling message editing", () => {
+    realComposerQueries.set("threadSkills", () => ({
+      status: "success",
+      isPending: false,
+      data: { scope: { kgId: "" }, skills: [] },
+    }))
+    mockEditingMessage[1]({
+      pairID: "pair",
+      originalText: "Original",
+      agentID: "main",
+    })
+    renderSendMessage()
+    const textarea = screen.getByTestId("chat-composer-textarea")
+    fireEvent.input(textarea, { target: { value: "/missing" } })
+    fireEvent.keyDown(textarea, { key: "Escape" })
+    expect(mockCancelMessageEdit).not.toHaveBeenCalled()
+    expect(textarea).toHaveValue("/missing")
+    expect(mockRepoMentionPopover.mock.calls.at(-1)?.[0].visible).toBe(false)
+    fireEvent.keyDown(textarea, { key: "Escape" })
+    expect(mockCancelMessageEdit).toHaveBeenCalled()
+  })
+  it.each([true, false])(
+    "uses the pending agent's skill policy (allowed=%s)",
+    async (allowed) => {
+      realComposerQueries.set("artifact-owner-agents", () => ({
+        status: "success",
+        dataUpdatedAt: 1,
+        data: [{ id: "pending-agent", mainThreadId: "pending-main" }],
+      }))
+      realComposerQueries.set("thread-tool-policy", () => ({
+        status: "success",
+        dataUpdatedAt: 1,
+        data: allowed ? ["get_skill"] : ["search_memory"],
+      }))
+      realComposerQueries.set("agentSkills", () => ({
+        status: "success",
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          scope: {
+            userId: "test-user-123",
+            agentId: "pending-agent",
+            kgId: "",
+          },
+          revision: 0,
+          skills: [{ name: "review", description: "Review", enabled: true }],
+        },
+      }))
+      startNewAgentThread({
+        agentId: "pending-agent",
+        agentName: "Pending agent",
+      })
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "/" },
+      })
+      await waitFor(() => {
+        const options = capturedUseQueryOptions.find(
+          (options) => options().queryKey[0] === "thread-tool-policy"
+        )!()
+        expect(options.queryKey.at(-1)).toBe("pending-main")
+        const picker = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+        expect(picker?.items.some((item) => item.label === "/review")).toBe(
+          allowed
+        )
+      })
+    }
+  )
   // --------------------------------------------------------------------------
   // Rendering & Initial State
   // --------------------------------------------------------------------------
   describe("rendering", () => {
+    it.each([
+      "chatQueue",
+      "connections",
+      "model",
+      "user",
+      "subscriptionTiers",
+      "fusion-models",
+      "stream-status",
+    ])(
+      "keeps the focused composer attached through a cached %s refetch",
+      async (source) => {
+        const { QueryClient, useQuery } = await vi.importActual<
+          typeof import("@tanstack/solid-query")
+        >("@tanstack/solid-query")
+        const client = new QueryClient({
+          defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+        })
+        realComposerQueryClient = client
+        const key = [source, "test-user-123"]
+        const values: Record<string, unknown> = {
+          chatQueue: { agentID: "main", items: [] },
+          connections: [],
+          model: mockModelDetailsData,
+          user: mockUserData,
+          subscriptionTiers: { tiers: [] },
+          "fusion-models": { models: [], enabled: false },
+          "stream-status": { isStreaming: false },
+        }
+        client.setQueryData(key, values[source])
+        realComposerQueries.set(source, () =>
+          useQuery(
+            () => ({
+              queryKey: key,
+              queryFn: async () => values[source],
+            }),
+            () => client
+          )
+        )
+        if (source === "user") {
+          // useUser intentionally exposes cache data, not the Solid resource.
+          // Exercise that real protection, including both eager derived hooks.
+          const { useUser } =
+            await vi.importActual<typeof import("@/hooks/useUser")>(
+              "@/hooks/useUser"
+            )
+          const { useModelPreferences } = await vi.importActual<
+            typeof import("@/hooks/useModelPreferences")
+          >("@/hooks/useModelPreferences")
+          const { useEnterKeyBehavior } = await vi.importActual<
+            typeof import("@/hooks/useEnterKeyBehavior")
+          >("@/hooks/useEnterKeyBehavior")
+          realComposerHooks.set("user", useUser)
+          realComposerHooks.set("preferences", useModelPreferences)
+          realComposerHooks.set("enterKeyBehavior", useEnterKeyBehavior)
+        }
+        // This is the actual ChatFeed/HomeScreen ownership seam: the component's
+        // eager query memos belong to the outer composer Suspense, not the inner
+        // chrome boundaries. Keep the real Solid Query resource in this test.
+        const view = render(() => (
+          <main>
+            <Suspense fallback={<div data-testid="composer-fallback" />}>
+              <div>
+                <SendMessage
+                  onCameraOpen={vi.fn()}
+                  onImageCapture={vi.fn()}
+                  onTemporaryChatOpen={vi.fn()}
+                />
+              </div>
+            </Suspense>
+          </main>
+        ))
+        try {
+          await waitFor(() =>
+            expect(screen.getByTestId("chat-composer-textarea")).toBeVisible()
+          )
+          const textarea = screen.getByTestId("chat-composer-textarea")
+          textarea.focus()
+          const removals: Node[] = []
+          const observer = new MutationObserver((records) => {
+            for (const record of records) {
+              for (const node of record.removedNodes) {
+                if (node === textarea || node.contains(textarea)) {
+                  removals.push(node)
+                }
+              }
+            }
+          })
+          observer.observe(view.container, { childList: true, subtree: true })
+          try {
+            await client.refetchQueries({ queryKey: key, exact: true })
+            await client.resetQueries({ queryKey: key, exact: true })
+            await Promise.resolve()
+            expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
+            expect(removals).toHaveLength(0)
+            expect(document.activeElement).toBe(textarea)
+          } finally {
+            observer.disconnect()
+          }
+        } finally {
+          view.unmount()
+          client.clear()
+        }
+      }
+    )
+
+    it("preserves the stored Fusion indicator while billing is unresolved", async () => {
+      const { QueryClient, useQuery } = await vi.importActual<
+        typeof import("@tanstack/solid-query")
+      >("@tanstack/solid-query")
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+      })
+      const key = ["fusion-models", "test-user-123"]
+      const selection = { enabled: true, models: ["one", "two"] }
+      client.setQueryData(key, selection)
+      realComposerQueries.set("fusion-models", () =>
+        useQuery(
+          () => ({ queryKey: key, queryFn: async () => selection }),
+          () => client
+        )
+      )
+      const [billing, setBilling] = createSignal<BillingResources | undefined>(
+        resourcesFixture({ status: "legacy" })
+      )
+      composerBilling.read = billing
+      render(() => (
+        <SendMessage
+          onCameraOpen={vi.fn()}
+          onImageCapture={vi.fn()}
+          onTemporaryChatOpen={vi.fn()}
+        />
+      ))
+      const label = "Fusion mode: 2 models. Switch model"
+      await waitFor(() => expect(screen.getByLabelText(label)).toBeVisible())
+      setBilling(undefined)
+      expect(screen.getByLabelText(label)).toBeVisible()
+      setBilling(
+        resourcesFixture({
+          billingModel: "flexible_credits",
+          planKey: "free",
+          features: {
+            manualModels: false,
+            review: false,
+            customDomains: false,
+            remoteControl: false,
+            paidChatConnections: false,
+          },
+        })
+      )
+      expect(screen.queryByLabelText(label)).toBeNull()
+      expect(client.getQueryData(key)).toEqual(selection)
+      setBilling(resourcesFixture({ status: "legacy" }))
+      expect(screen.getByLabelText(label)).toBeVisible()
+    })
+
+    it.each(["model", "fusion-models"])(
+      "adopts same-timestamp %s writes and key changes without detaching the composer",
+      async (source) => {
+        const { QueryClient, useQuery } = await vi.importActual<
+          typeof import("@tanstack/solid-query")
+        >("@tanstack/solid-query")
+        const client = new QueryClient({
+          defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+        })
+        const [scope, setScope] = createSignal("first")
+        const key = () => [source, scope()]
+        const snapshot = (number: number) =>
+          source === "model"
+            ? { ...mockModelDetailsData, displayName: `Model ${number}` }
+            : {
+                enabled: true,
+                models: Array.from({ length: number }, (_, i) => `model-${i}`),
+              }
+        const label = (number: number) =>
+          source === "model"
+            ? `Switch model: Model ${number}`
+            : `Fusion mode: ${number} models. Switch model`
+        client.setQueryData(key(), snapshot(1), { updatedAt: 42 })
+        client.setQueryData([source, "second"], snapshot(4), { updatedAt: 42 })
+        realComposerQueries.set(source, () =>
+          useQuery(
+            () => ({
+              queryKey: key(),
+              queryFn: async () => snapshot(1),
+            }),
+            () => client
+          )
+        )
+        const view = render(() => (
+          <Suspense fallback={<div data-testid="composer-fallback" />}>
+            <div>
+              <SendMessage
+                onCameraOpen={vi.fn()}
+                onImageCapture={vi.fn()}
+                onTemporaryChatOpen={vi.fn()}
+              />
+            </div>
+          </Suspense>
+        ))
+        let observer: MutationObserver | undefined
+        try {
+          await waitFor(() =>
+            expect(screen.getByLabelText(label(1))).toBeVisible()
+          )
+          const textarea = screen.getByTestId("chat-composer-textarea")
+          textarea.focus()
+          const removals: Node[] = []
+          observer = new MutationObserver((records) => {
+            for (const record of records) {
+              for (const node of record.removedNodes) {
+                if (node === textarea || node.contains(textarea))
+                  removals.push(node)
+              }
+            }
+          })
+          observer.observe(view.container, { childList: true, subtree: true })
+          // Both successful writes keep the exact same updatedAt. A timestamp-
+          // only dependency would miss the second payload entirely.
+          for (const number of [2, 3]) {
+            client.setQueryData(key(), snapshot(number), { updatedAt: 42 })
+            await waitFor(() =>
+              expect(screen.getByLabelText(label(number))).toBeVisible()
+            )
+          }
+          setScope("second")
+          await waitFor(() =>
+            expect(screen.getByLabelText(label(4))).toBeVisible()
+          )
+          client.setQueryData([source, "first"], snapshot(1), { updatedAt: 42 })
+          await Promise.resolve()
+          expect(screen.getByLabelText(label(4))).toBeVisible()
+          expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
+          expect(removals).toHaveLength(0)
+          expect(document.activeElement).toBe(textarea)
+        } finally {
+          observer?.disconnect()
+          view.unmount()
+          client.clear()
+        }
+      }
+    )
+
     it("renders the textarea with correct placeholder", () => {
       renderSendMessage()
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toBeInTheDocument()
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
-    it("wraps and truncates workspace context safely at phone width", () => {
+    it("places Temporary chat immediately before Send and opens the surface", async () => {
+      const { onTemporaryChatOpen } = renderSendMessage()
+      const trailingActions = screen.getByTestId("composer-trailing-actions")
+      const temporary = within(trailingActions).getByRole("button", {
+        name: "Temporary chat",
+      })
+      const send = within(trailingActions).getByRole("button", {
+        name: "Send message",
+      })
+
+      expect(
+        temporary.closest(".v2-composer-temporary-slot")?.nextElementSibling
+      ).toBe(send.closest(".v2-composer-send-slot"))
+
+      await fireEvent.click(temporary)
+      expect(onTemporaryChatOpen).toHaveBeenCalledOnce()
+    })
+
+    // The sidebar strip already names the active workspace, so the composer
+    // status row stays empty until there is something actionable to say.
+    it("keeps the composer status row out of a healthy workspace", () => {
       Object.assign(mockActiveGraph.state, {
         alias: "long-space",
         kgID: "app_long_test-user-123",
@@ -1483,11 +2317,47 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
+      expect(
+        screen.queryByTestId("composer-workspace-context")
+      ).not.toBeInTheDocument()
+    })
+
+    it("truncates an actionable workspace reason safely at phone width", () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "long-space",
+        kgID: "app_long_test-user-123",
+        status: "resolved",
+        label:
+          "A very long company workspace name that must not overflow the composer",
+        canWrite: false,
+        ready: true,
+      })
+      Object.assign(mockPlatformInfo, { isMobile: true })
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: 390,
+      })
+      renderSendMessage()
+
       const context = screen.getByTestId("composer-workspace-context")
-      expect(context).toHaveClass("flex-wrap", "max-w-full", "overflow-hidden")
-      expect(screen.getByText(/A very long company workspace/)).toHaveClass(
-        "truncate"
+      expect(context).toHaveClass("v2-composer-status")
+      expect(screen.getByText("Read-only workspace")).toHaveClass(
+        "truncate",
+        "max-w-full"
       )
+    })
+
+    it("exposes the composer state for the V2 send-button transition", () => {
+      renderSendMessage()
+
+      const sendSlot = document.querySelector(".v2-composer-send-slot")
+      expect(sendSlot).toHaveAttribute("data-composer-mode", "idle")
+
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "Plan my week" },
+      })
+
+      expect(sendSlot).toHaveAttribute("data-composer-mode", "ready")
     })
 
     it("shows an accessible edit state and lets Cancel leave edit mode", () => {
@@ -1524,7 +2394,7 @@ describe("SendMessage", () => {
       expect(mcpEnabled!()).toBe(false)
       expect((composioOptions!() as { enabled: boolean }).enabled).toBe(false)
 
-      fireEvent.input(screen.getByTestId("message-textarea"), {
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
         target: { value: "please check @ditto" },
       })
 
@@ -1562,7 +2432,7 @@ describe("SendMessage", () => {
       renderSendMessage()
       expect(readResourceData).not.toHaveBeenCalled()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.input(textarea, { target: { value: "Use @lin" } })
       expect(
         mockRepoMentionPopover.mock.calls
@@ -1626,7 +2496,7 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
       const textarea = screen.getByTestId(
-        "message-textarea"
+        "chat-composer-textarea"
       ) as HTMLTextAreaElement
       textarea.focus()
       fireEvent.input(textarea, { target: { value: "Draft survives @lin" } })
@@ -1699,7 +2569,7 @@ describe("SendMessage", () => {
         isPending: false,
       })
       renderSendMessage()
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.input(textarea, { target: { value: "Use @not" } })
       expect(
         mockRepoMentionPopover.mock.calls
@@ -1716,6 +2586,48 @@ describe("SendMessage", () => {
       expect(dataReads).toBe(readsAfterOpen)
     })
 
+    it("does not subscribe the mention catalog to connection-status data resources", () => {
+      const [githubRevision, setGitHubRevision] = createSignal(0)
+      const [googleRevision, setGoogleRevision] = createSignal(0)
+      let githubDataReads = 0
+      let googleDataReads = 0
+      mockUseGitHubStatus.mockReturnValue({
+        get data() {
+          githubRevision()
+          githubDataReads += 1
+          return { connected: true }
+        },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+      mockUseGoogleStatus.mockReturnValue({
+        get data() {
+          googleRevision()
+          googleDataReads += 1
+          return { isConnected: true }
+        },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "Use @git" },
+      })
+
+      const githubReadsAfterOpen = githubDataReads
+      const googleReadsAfterOpen = googleDataReads
+      expect(githubReadsAfterOpen).toBeGreaterThan(0)
+      expect(googleReadsAfterOpen).toBeGreaterThan(0)
+
+      setGitHubRevision(1)
+      setGoogleRevision(1)
+      expect(githubDataReads).toBe(githubReadsAfterOpen)
+      expect(googleDataReads).toBe(googleReadsAfterOpen)
+    })
+
     it("clears the retained mention catalog after closing and changing threads", async () => {
       mockQueryClient.getQueryData.mockReturnValue({
         servers: [
@@ -1728,7 +2640,7 @@ describe("SendMessage", () => {
         ],
       })
       renderSendMessage()
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.input(textarea, { target: { value: "Use @lin" } })
       fireEvent.input(textarea, { target: { value: "Use Linear " } })
       mockActiveThreadId[1]("another-thread")
@@ -1759,7 +2671,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const textarea = screen.getByTestId(
-        "message-textarea"
+        "chat-composer-textarea"
       ) as HTMLTextAreaElement
       fireEvent.input(textarea, { target: { value: "Check " } })
       textarea.setSelectionRange(6, 6)
@@ -1785,6 +2697,7 @@ describe("SendMessage", () => {
 
       await waitFor(() => expect(textarea.value).toBe("Check @GitHub "))
       expect(textarea.selectionStart).toBe("Check @GitHub ".length)
+      expect(document.activeElement).toBe(textarea)
     })
 
     it("isolates GitHub repo loading to the mention popover", () => {
@@ -1807,7 +2720,7 @@ describe("SendMessage", () => {
     it("restores textarea focus when the repo picker blurs after opening", async () => {
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       textarea.focus()
       expect(document.activeElement).toBe(textarea)
 
@@ -1827,7 +2740,7 @@ describe("SendMessage", () => {
 
     it("restores focus after an active desktop composer remount", async () => {
       const firstRender = renderSendMessage()
-      const firstTextarea = screen.getByTestId("message-textarea")
+      const firstTextarea = screen.getByTestId("chat-composer-textarea")
       firstTextarea.focus()
       fireEvent.input(firstTextarea, {
         target: { value: "still typing" },
@@ -1835,7 +2748,7 @@ describe("SendMessage", () => {
 
       firstRender.unmount()
       renderSendMessage()
-      const remountedTextarea = screen.getByTestId("message-textarea")
+      const remountedTextarea = screen.getByTestId("chat-composer-textarea")
 
       await waitFor(() => {
         expect(document.activeElement).toBe(remountedTextarea)
@@ -1844,7 +2757,7 @@ describe("SendMessage", () => {
 
     it("does not restore focus after an intentional pointer interaction", async () => {
       renderSendMessage()
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       const otherButton = document.createElement("button")
       document.body.appendChild(otherButton)
 
@@ -1885,7 +2798,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const textarea = screen.getByTestId(
-        "message-textarea"
+        "chat-composer-textarea"
       ) as HTMLTextAreaElement
       textarea.focus()
       fireEvent.input(textarea, {
@@ -1916,6 +2829,121 @@ describe("SendMessage", () => {
       await waitFor(() => expect(textarea.value).toBe(""))
     })
 
+    it.each(["", "git"])(
+      "prioritizes connected apps over matching workflows and files for @%s",
+      async (query) => {
+        mockUseGitHubStatus.mockReturnValue({
+          data: { connected: true },
+          isLoading: false,
+          isPending: false,
+          status: "success",
+        })
+        realComposerQueries.set("recipes", () => ({
+          status: "success",
+          dataUpdatedAt: 1,
+          data: {
+            recipes: [
+              {
+                id: "workflow-github",
+                name: "GitHub digest",
+                description: "Summarize repository updates",
+                status: "active",
+              },
+            ],
+          },
+        }))
+        mockMentionFileItems = [
+          {
+            id: "11111111-1111-1111-1111-111111111111",
+            path: "reports/GitHub.md",
+            title: "GitHub notes",
+            fileType: "markdown",
+            artifactType: "markdown",
+          },
+        ]
+        mockUseComposioApps.mockReturnValue({
+          data: {
+            pages: [
+              {
+                apps: [
+                  {
+                    slug: "notion",
+                    name: "Notion",
+                    description: "Team notes",
+                    connectionStatus: "connected",
+                  },
+                  {
+                    slug: "gitlab",
+                    name: "GitLab",
+                    description: "Repository tools",
+                    connectionStatus: "disconnected",
+                  },
+                ],
+              },
+            ],
+          },
+          isPending: false,
+          status: "success",
+        })
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        fireEvent.input(textarea, { target: { value: `Use @${query}` } })
+
+        const picker = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+        expect(picker?.visible).toBe(true)
+        expect(picker?.items.map((item) => item.key)).toEqual([
+          "app:github",
+          ...(query ? [] : ["app:notion"]),
+          "workflow:workflow-github",
+          "artifact:11111111-1111-1111-1111-111111111111",
+        ])
+        expect(picker?.selectedIndex).toBe(0)
+
+        fireEvent.keyDown(textarea, { key: "Enter" })
+        await waitFor(() => expect(textarea).toHaveValue("Use @GitHub "))
+        expect(mockPrompt).not.toHaveBeenCalled()
+      }
+    )
+
+    it("prefers native app ownership over a connected legacy app mention", () => {
+      mockUseGitHubStatus.mockReturnValue({
+        data: { connected: true },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+      realComposerQueries.set("native-apps", () => ({
+        status: "success",
+        dataUpdatedAt: 1,
+        data: {
+          apps: [
+            {
+              id: "github",
+              name: "Ditto GitHub",
+              description: "Native app fixture",
+              enabled: true,
+              connectionStatus: "connected",
+              capabilities: [{ enabled: true }],
+              iconUrl: "",
+            },
+          ],
+        },
+      }))
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Use @git" } })
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      const github = props?.items.filter((item) => item.key === "app:github")
+      expect(github).toHaveLength(1)
+      expect(github?.[0]).toMatchObject({
+        label: "Ditto GitHub",
+        detail: "Native app fixture",
+        contextMention: { type: "app", id: "github", token: "@app:github" },
+      })
+    })
+
     it("offers connected first-party GitHub as an atomic app mention", async () => {
       mockUseGitHubStatus.mockReturnValue({
         data: { connected: true },
@@ -1926,7 +2954,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const textarea = screen.getByTestId(
-        "message-textarea"
+        "chat-composer-textarea"
       ) as HTMLTextAreaElement
       fireEvent.input(textarea, { target: { value: "Use @git" } })
       const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
@@ -1959,7 +2987,7 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      fireEvent.input(screen.getByTestId("message-textarea"), {
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
         target: { value: "Use @google" },
       })
       const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
@@ -1988,7 +3016,7 @@ describe("SendMessage", () => {
       ]
       renderSendMessage()
       const textarea = screen.getByTestId(
-        "message-textarea"
+        "chat-composer-textarea"
       ) as HTMLTextAreaElement
       fireEvent.input(textarea, { target: { value: "Read @OMNRPT" } })
       const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
@@ -2015,6 +3043,34 @@ describe("SendMessage", () => {
           },
         ],
       })
+    })
+
+    it("keeps the mention menu empty instead of throwing when the query reports success with no data", () => {
+      // #2713 shape: `status` and `data` are separate store properties, so the
+      // `status !== "success"` guard admits a success whose `.data` is still
+      // undefined. The read must not throw out of the mention memo into the
+      // app-root boundary, and the file group is simply absent.
+      mockMentionDataAbsent = true
+      mockMentionFileItems = [
+        {
+          id: "22222222-2222-2222-2222-222222222222",
+          path: "reports/Absent.md",
+          title: "Absent Data Report",
+          fileType: "markdown",
+          artifactType: "markdown",
+        },
+      ]
+      renderSendMessage()
+
+      expect(() =>
+        fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+          target: { value: "Read @" },
+        })
+      ).not.toThrow()
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props?.items.find((item) => item.kind === "artifact")).toBe(
+        undefined
+      )
     })
 
     it("sends a selected app mention as trusted per-turn context", async () => {
@@ -2050,7 +3106,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const textarea = screen.getByTestId(
-        "message-textarea"
+        "chat-composer-textarea"
       ) as HTMLTextAreaElement
       fireEvent.input(textarea, { target: { value: "Use @not" } })
       const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
@@ -2063,6 +3119,7 @@ describe("SendMessage", () => {
       const prettyMention = document.querySelector("[data-composer-mention]")
       expect(prettyMention).toHaveTextContent("Notion")
       expect(prettyMention?.querySelector("img")).toBeInTheDocument()
+      expect(textarea).toHaveAttribute("data-has-composer-mentions", "true")
 
       textarea.setSelectionRange(textarea.value.length, textarea.value.length)
       fireEvent.keyDown(textarea, { key: "Backspace" })
@@ -2070,6 +3127,7 @@ describe("SendMessage", () => {
       expect(
         document.querySelector("[data-composer-mention]")
       ).not.toBeInTheDocument()
+      expect(textarea).toHaveAttribute("data-has-composer-mentions", "false")
 
       fireEvent.input(textarea, { target: { value: "Use @not" } })
       const refreshedProps = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
@@ -2087,6 +3145,99 @@ describe("SendMessage", () => {
       })
     })
 
+    describe("native iOS composer taps", () => {
+      const pointerDown = () =>
+        Object.assign(
+          new MouseEvent("pointerdown", {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+          }),
+          { isPrimary: true, pointerType: "touch" }
+        )
+
+      beforeEach(() => {
+        vi.useFakeTimers()
+        Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+        mockIsNativePlatform = true
+      })
+
+      afterEach(() => {
+        document.body.classList.remove("ios-keyboard-open")
+        vi.useRealTimers()
+      })
+
+      it("focuses during capture without canceling default selection, then leaves visible-keyboard taps alone", () => {
+        const { container } = renderSendMessage()
+        container.classList.add("v2-mobile-command-region")
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        const focus = vi.spyOn(textarea, "focus")
+        const bubbled = vi.fn(() => document.activeElement)
+        container.addEventListener("pointerdown", bubbled)
+        const event = pointerDown()
+        textarea.dispatchEvent(event)
+        expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true })
+        expect(event.defaultPrevented).toBe(false)
+        expect(bubbled).toHaveBeenCalledOnce()
+        expect(bubbled).toHaveLastReturnedWith(textarea)
+        document.body.classList.add("ios-keyboard-open")
+        textarea.dispatchEvent(pointerDown())
+        expect(focus).toHaveBeenCalledOnce()
+        focus.mockRestore()
+      })
+
+      it("refocuses an active composer explicitly tapped after interactive keyboard dismissal", () => {
+        const { container } = renderSendMessage()
+        container.classList.add("v2-mobile-command-region")
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        textarea.focus()
+        document.body.classList.remove("ios-keyboard-open")
+        const focus = vi.spyOn(textarea, "focus")
+        try {
+          const event = pointerDown()
+          textarea.dispatchEvent(event)
+          expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true })
+          expect(document.activeElement).toBe(textarea)
+          expect(event.defaultPrevented).toBe(false)
+        } finally {
+          focus.mockRestore()
+        }
+      })
+
+      it.each(["browser", "outside-footer", "disabled", "modal"] as const)(
+        "leaves %s focus behavior unchanged",
+        (blockedBy) => {
+          if (blockedBy === "browser") mockIsNativePlatform = false
+          const { container } = renderSendMessage()
+          if (blockedBy !== "outside-footer")
+            container.classList.add("v2-mobile-command-region")
+          const textarea = screen.getByTestId(
+            "chat-composer-textarea"
+          ) as HTMLTextAreaElement
+          if (blockedBy === "disabled") textarea.disabled = true
+          const modal = document.createElement("div")
+          if (blockedBy === "modal") {
+            modal.setAttribute("data-modal-root", "true")
+            document.body.append(modal)
+          }
+          const focus = vi.spyOn(textarea, "focus")
+          try {
+            const event = pointerDown()
+            textarea.dispatchEvent(event)
+            expect(focus).not.toHaveBeenCalled()
+            expect(event.defaultPrevented).toBe(false)
+          } finally {
+            focus.mockRestore()
+            modal.remove()
+          }
+        }
+      )
+    })
+
     it("does not autofocus installed iOS PWA composers on app launch", () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
@@ -2097,7 +3248,7 @@ describe("SendMessage", () => {
 
       renderSendMessage()
 
-      expect(screen.getByTestId("message-textarea")).not.toHaveAttribute(
+      expect(screen.getByTestId("chat-composer-textarea")).not.toHaveAttribute(
         "autofocus"
       )
     })
@@ -2113,7 +3264,7 @@ describe("SendMessage", () => {
 
       renderSendMessage()
 
-      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+      expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
         "autofocus"
       )
     })
@@ -2128,7 +3279,7 @@ describe("SendMessage", () => {
 
       renderSendMessage()
 
-      expect(screen.getByTestId("message-textarea")).not.toHaveAttribute(
+      expect(screen.getByTestId("chat-composer-textarea")).not.toHaveAttribute(
         "autofocus"
       )
     })
@@ -2144,7 +3295,7 @@ describe("SendMessage", () => {
 
       renderSendMessage()
 
-      expect(screen.getByTestId("message-textarea")).not.toHaveAttribute(
+      expect(screen.getByTestId("chat-composer-textarea")).not.toHaveAttribute(
         "autofocus"
       )
     })
@@ -2170,7 +3321,7 @@ describe("SendMessage", () => {
       try {
         renderSendMessage()
 
-        fireEvent.focus(screen.getByTestId("message-textarea"))
+        fireEvent.focus(screen.getByTestId("chat-composer-textarea"))
         await new Promise((resolve) => requestAnimationFrame(resolve))
 
         expect(scrollSpy).not.toHaveBeenCalled()
@@ -2239,6 +3390,464 @@ describe("SendMessage", () => {
         expect(focusSpy).not.toHaveBeenCalled()
       } finally {
         focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it("focuses the launch draft when bootstrap chooses Main after the composer mounts", () => {
+      vi.useFakeTimers()
+      try {
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const focusSpy = vi.spyOn(textarea, "focus")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        vi.advanceTimersByTime(1000)
+        expect(document.activeElement).toBe(textarea)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        focusSpy.mockRestore()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("waits for launch auth and a temporarily detached composer to settle", () => {
+      vi.useFakeTimers()
+      try {
+        mockIsAuthLoading[1](true)
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const parent = textarea.parentElement!
+        const focusSpy = vi.spyOn(textarea, "focus")
+        textarea.remove()
+        vi.advanceTimersByTime(100)
+        expect(focusSpy).not.toHaveBeenCalled()
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        parent.appendChild(textarea)
+        mockIsAuthLoading[1](false)
+        vi.advanceTimersByTime(1000)
+        expect(document.activeElement).toBe(textarea)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        focusSpy.mockRestore()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("keeps the unconsumed launch focus request across an initial remount", () => {
+      vi.useFakeTimers()
+      try {
+        const first = renderSendMessage()
+        first.unmount()
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const focusSpy = vi.spyOn(textarea, "focus")
+        vi.advanceTimersByTime(1000)
+        expect(document.activeElement === textarea).toBe(true)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        focusSpy.mockRestore()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("opens native iOS launch focus once after the cold composer settles", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+      try {
+        Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+        mockIsNativePlatform = true
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(100)
+        expect(focusSpy).not.toHaveBeenCalled()
+        first.unmount()
+        renderSendMessage()
+        const replacement = screen.getByTestId("chat-composer-textarea")
+        vi.advanceTimersByTime(1000)
+        expect(document.activeElement).toBe(replacement)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        replacement.blur()
+        window.dispatchEvent(new Event("pageshow"))
+        vi.advanceTimersByTime(1000)
+        expect(focusSpy).toHaveBeenCalledOnce()
+      } finally {
+        focusSpy.mockRestore()
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it("waits through a native iOS composer move before opening the keyboard", async () => {
+      vi.useFakeTimers()
+      const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+      try {
+        Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+        mockIsNativePlatform = true
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        await vi.advanceTimersByTimeAsync(200)
+        const parent = textarea.parentElement!
+        textarea.remove()
+        parent.appendChild(textarea)
+        await vi.advanceTimersByTimeAsync(200)
+        expect(focusSpy).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(100)
+        expect(document.activeElement).toBe(textarea)
+        expect(focusSpy).toHaveBeenCalledOnce()
+      } finally {
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it("waits for native iOS composer geometry to settle after auth", () => {
+      vi.useFakeTimers()
+      const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+      try {
+        Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+        mockIsNativePlatform = true
+        mockIsAuthLoading[1](true)
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        let top = 700
+        vi.spyOn(textarea, "getBoundingClientRect").mockImplementation(
+          () => new DOMRect(70, top, 240, 48)
+        )
+        vi.advanceTimersByTime(2000)
+        expect(focusSpy).not.toHaveBeenCalled()
+        mockIsAuthLoading[1](false)
+        vi.advanceTimersByTime(200)
+        top = 680
+        vi.advanceTimersByTime(200)
+        expect(focusSpy).not.toHaveBeenCalled()
+        vi.advanceTimersByTime(100)
+        expect(document.activeElement).toBe(textarea)
+        expect(focusSpy).toHaveBeenCalledOnce()
+      } finally {
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it.each(["hidden", "detached", "moving"])(
+      "keeps native iOS launch focus pending through a slow %s composer",
+      (state) => {
+        vi.useFakeTimers()
+        const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+        try {
+          Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+          mockIsNativePlatform = true
+          renderSendMessage()
+          const textarea = screen.getByTestId("chat-composer-textarea")
+          const parent = textarea.parentElement!
+          let top = 700
+          vi.spyOn(textarea, "getBoundingClientRect").mockImplementation(
+            () => new DOMRect(70, top, 240, 48)
+          )
+          if (state === "hidden") parent.setAttribute("aria-hidden", "true")
+          if (state === "detached") textarea.remove()
+          for (let i = 0; i < 20; i++) {
+            if (state === "moving") top -= 2
+            vi.advanceTimersByTime(100)
+          }
+          expect(focusSpy).not.toHaveBeenCalled()
+          parent.removeAttribute("aria-hidden")
+          if (state === "detached") parent.appendChild(textarea)
+          vi.advanceTimersByTime(350)
+          expect(document.activeElement).toBe(textarea)
+          expect(focusSpy).toHaveBeenCalledOnce()
+        } finally {
+          focusSpy.mockRestore()
+          vi.useRealTimers()
+        }
+      }
+    )
+
+    it.each(["pointerdown", "keydown", "blur"])(
+      "cancels native iOS launch focus after %s during settling",
+      (event) => {
+        vi.useFakeTimers()
+        const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+        try {
+          Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+          mockIsNativePlatform = true
+          renderSendMessage()
+          vi.advanceTimersByTime(100)
+          const target = event === "blur" ? window : document
+          target.dispatchEvent(new Event(event))
+          vi.advanceTimersByTime(2000)
+          expect(focusSpy).not.toHaveBeenCalled()
+        } finally {
+          focusSpy.mockRestore()
+          vi.useRealTimers()
+        }
+      }
+    )
+
+    it("restarts native launch settling after a previously visible composer is hidden", () => {
+      vi.useFakeTimers()
+      const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+      try {
+        Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+        mockIsNativePlatform = true
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const parent = textarea.parentElement!
+        vi.advanceTimersByTime(200)
+        parent.setAttribute("aria-hidden", "true")
+        vi.advanceTimersByTime(500)
+        parent.removeAttribute("aria-hidden")
+        vi.advanceTimersByTime(200)
+        expect(focusSpy).not.toHaveBeenCalled()
+        vi.advanceTimersByTime(100)
+        expect(document.activeElement).toBe(textarea)
+        expect(focusSpy).toHaveBeenCalledOnce()
+      } finally {
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it("consumes native launch focus before a later composer remount", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      const focusSpy = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+      try {
+        Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
+        mockIsNativePlatform = true
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(350)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        first.unmount()
+        renderSendMessage()
+        vi.advanceTimersByTime(1000)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        expect(document.activeElement).not.toBe(
+          screen.getByTestId("chat-composer-textarea")
+        )
+      } finally {
+        focusSpy.mockRestore()
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it.each([1024, 1366])(
+      "keeps native iPad safe-area padding at %ipx",
+      (width) => {
+        Object.assign(mockPlatformInfo, {
+          isIOS: true,
+          isTablet: true,
+          safeAreaBottom: 34,
+        })
+        mockIsNativePlatform = true
+        const originalMatchMedia = window.matchMedia
+        window.matchMedia = vi.fn((query: string) => ({
+          ...originalMatchMedia(query),
+          matches: query === "(min-width: 1024px)" && width >= 1024,
+        }))
+        try {
+          const { container } = renderSendMessage()
+          const form = container.querySelector(".composer-form-body")!
+          expect((form.parentElement as HTMLElement).style.paddingBottom).toBe(
+            "34px"
+          )
+        } finally {
+          window.matchMedia = originalMatchMedia
+        }
+      }
+    )
+
+    it("does not duplicate the native iOS footer safe area inside the composer", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isIOS: true,
+        safeAreaBottom: 34,
+      })
+      mockIsNativePlatform = true
+      const { container } = renderSendMessage()
+      const form = container.querySelector(".composer-form-body")!
+      expect((form.parentElement as HTMLElement).style.paddingBottom).toBe(
+        "0px"
+      )
+    })
+
+    it("recovers a focused launch draft replaced during cold startup", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(100)
+        expect(document.activeElement).toBe(
+          screen.getByTestId("chat-composer-textarea")
+        )
+        first.unmount()
+        renderSendMessage()
+        const replacement = screen.getByTestId("chat-composer-textarea")
+        vi.advanceTimersByTime(200)
+        expect(document.activeElement).toBe(replacement)
+      } finally {
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it("does not recover launch focus after the user interacts before a remount", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(100)
+        fireEvent.keyDown(screen.getByTestId("chat-composer-textarea"), {
+          key: "a",
+        })
+        first.unmount()
+        renderSendMessage()
+        const replacement = screen.getByTestId("chat-composer-textarea")
+        vi.advanceTimersByTime(200)
+        expect(document.activeElement).not.toBe(replacement)
+      } finally {
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it("recovers a launch textarea moved by the cold shell layout", async () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        renderSendMessage()
+        vi.advanceTimersByTime(100)
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        expect(document.activeElement).toBe(textarea)
+        const parent = textarea.parentElement!
+        textarea.blur()
+        textarea.remove()
+        parent.appendChild(textarea)
+        await vi.advanceTimersByTimeAsync(200)
+        expect(document.activeElement).toBe(textarea)
+      } finally {
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it("cancels startup recovery when the browser loses focus", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(100)
+        window.dispatchEvent(new Event("blur"))
+        first.unmount()
+        renderSendMessage()
+        const replacement = screen.getByTestId("chat-composer-textarea")
+        vi.advanceTimersByTime(200)
+        expect(document.activeElement).not.toBe(replacement)
+      } finally {
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it("expires launch focus recovery before a later remount", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(2000)
+        first.unmount()
+        renderSendMessage()
+        const replacement = screen.getByTestId("chat-composer-textarea")
+        vi.advanceTimersByTime(200)
+        expect(document.activeElement).not.toBe(replacement)
+      } finally {
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it.each(["ios", "android"])(
+      "selects the fresh launch draft once in an ordinary %s mobile browser",
+      (platform) => {
+        vi.useFakeTimers()
+        const previousSurface = mainSurface()
+        try {
+          Object.assign(mockPlatformInfo, {
+            isMobile: true,
+            isTablet: false,
+            isPWA: false,
+            isIOS: platform === "ios",
+            isAndroid: platform === "android",
+          })
+          setMainSurface("new-chat")
+          renderSendMessage()
+          const textarea = screen.getByTestId("chat-composer-textarea")
+          const focusSpy = vi.spyOn(textarea, "focus")
+          startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+          vi.advanceTimersByTime(1000)
+          expect(document.activeElement === textarea).toBe(true)
+          expect(focusSpy).toHaveBeenCalledOnce()
+          expect(textarea).not.toHaveAttribute("autofocus")
+          textarea.blur()
+          window.dispatchEvent(new Event("focus"))
+          window.dispatchEvent(new Event("pageshow"))
+          document.dispatchEvent(new Event("visibilitychange"))
+          vi.advanceTimersByTime(1000)
+          expect(focusSpy).toHaveBeenCalledOnce()
+          focusSpy.mockRestore()
+        } finally {
+          setMainSurface(previousSurface)
+          vi.useRealTimers()
+        }
+      }
+    )
+
+    it("cancels launch focus when a drawer/filter pointer action happens first", () => {
+      vi.useFakeTimers()
+      const button = document.createElement("button")
+      document.body.appendChild(button)
+      try {
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const focusSpy = vi.spyOn(textarea, "focus")
+        fireEvent.pointerDown(button)
+        button.remove()
+        vi.advanceTimersByTime(1000)
+        expect(focusSpy).not.toHaveBeenCalled()
+        focusSpy.mockRestore()
+      } finally {
+        button.remove()
+        vi.useRealTimers()
+      }
+    })
+
+    it("cancels launch focus after thread navigation", () => {
+      vi.useFakeTimers()
+      try {
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const focusSpy = vi.spyOn(textarea, "focus")
+        mockActiveThreadId[1]("elsewhere")
+        vi.advanceTimersByTime(1000)
+        expect(focusSpy).not.toHaveBeenCalled()
+        focusSpy.mockRestore()
+      } finally {
         vi.useRealTimers()
       }
     })
@@ -2394,7 +4003,7 @@ describe("SendMessage", () => {
       mockHasAudioInput[1](false)
 
       renderSendMessage()
-      fireEvent.click(screen.getByLabelText("Add media"))
+      fireEvent.click(screen.getByLabelText("Add context or action"))
 
       expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
       expect(screen.getByLabelText("Voice options")).toBeEnabled()
@@ -2402,8 +4011,515 @@ describe("SendMessage", () => {
 
     it("renders the add media button", () => {
       renderSendMessage()
-      const mediaBtn = screen.getByLabelText("Add media")
+      const mediaBtn = screen.getByLabelText("Add context or action")
       expect(mediaBtn).toBeInTheDocument()
+    })
+
+    it("opens Tasks contextually from the composer action menu", async () => {
+      renderSendMessage()
+
+      await fireEvent.click(screen.getByRole("button", { name: "Create task" }))
+
+      expect(mockRequestAgentTasksContextual).toHaveBeenCalledOnce()
+    })
+
+    it("uses the selected icon sources for the add and send controls", () => {
+      renderSendMessage()
+
+      const addControl = screen.getByLabelText("Add context or action")
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      const mediaIcon = addControl.querySelector("svg")
+      const sendIcon = screen
+        .getByLabelText("Send message")
+        .querySelector("svg")
+
+      expect(addControl).toHaveTextContent("Add")
+      expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+      expect(mediaIcon).toHaveClass("v2-icon")
+      expect(mediaIcon).toHaveAttribute("data-v2-utility-icon", "chat-plus")
+      expect(mediaIcon).toHaveAttribute("data-v2-icon-source", "provided")
+      expect(mediaIcon).toHaveAttribute(
+        "data-v2-provided-icon",
+        "chat-plus-bubble"
+      )
+      expect(mediaIcon).not.toHaveAttribute("data-hugeicon-icon")
+      expect(mediaIcon?.querySelector("g")).toHaveAttribute(
+        "stroke-width",
+        "1.5"
+      )
+      expect(sendIcon).toHaveClass("v2-icon")
+      expect(sendIcon).toHaveAttribute("data-v2-utility-icon", "send")
+      expect(sendIcon).toHaveAttribute("data-v2-icon-source", "provided")
+      expect(sendIcon).toHaveAttribute(
+        "data-v2-provided-icon",
+        "send-message-bubble"
+      )
+      expect(sendIcon).not.toHaveAttribute("data-hugeicon-icon")
+      expect(sendIcon?.querySelector("g")).toHaveAttribute(
+        "stroke-width",
+        "1.5"
+      )
+    })
+
+    it("opens the V2 composer directly into live context", () => {
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      const deck = document.querySelector(".v2-composer-context-deck")
+      expect(deck).toHaveAttribute("data-layout", "idle")
+
+      fireEvent.focus(textarea)
+
+      expect(deck).toHaveAttribute("data-layout", "context")
+      const contextDeck = within(deck as HTMLElement)
+      expect(
+        contextDeck.queryByRole("button", { name: "Plan" })
+      ).not.toBeInTheDocument()
+      expect(
+        contextDeck.getByRole("button", { name: "Memory recall on" })
+      ).toBeEnabled()
+      expect(
+        contextDeck.getByRole("button", {
+          name: "Claude Sonnet 4, reasoning Auto",
+        })
+      ).toBeEnabled()
+    })
+
+    it("keeps model controls reachable when keyboard focus leaves an empty prompt", () => {
+      renderSendMessage()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      const deck = document.querySelector(
+        ".v2-composer-context-deck"
+      ) as HTMLElement
+      fireEvent.focus(textarea)
+      const model = within(deck).getByRole("button", {
+        name: "Claude Sonnet 4, reasoning Auto",
+      })
+      fireEvent.focusIn(model)
+      fireEvent.blur(textarea)
+      expect(deck).toHaveAttribute("data-layout", "context")
+      expect(model).toBeEnabled()
+    })
+
+    it("keeps the V2 context shelf open while its model menu owns focus", () => {
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      const deck = document.querySelector(".v2-composer-context-deck")
+
+      fireEvent.focus(textarea)
+      fireEvent.click(
+        within(deck as HTMLElement).getByRole("button", {
+          name: "Claude Sonnet 4, reasoning Auto",
+        })
+      )
+      fireEvent.click(
+        within(deck as HTMLElement).getByRole("menuitem", {
+          name: /Choose model/,
+        })
+      )
+      fireEvent.blur(textarea)
+
+      expect(deck).toHaveAttribute("data-layout", "picker")
+      expect(
+        within(deck as HTMLElement).getByRole("button", {
+          name: "Memory recall on",
+        })
+      ).toBeEnabled()
+    })
+
+    it("keeps the V2 context shelf open while its Recall menu owns focus", () => {
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      const deck = document.querySelector(
+        ".v2-composer-context-deck"
+      ) as HTMLElement
+
+      fireEvent.focus(textarea)
+      const recall = within(deck).getByRole("button", {
+        name: "Memory recall on",
+      })
+      fireEvent.pointerDown(recall, {
+        button: 0,
+        pointerId: 1,
+        clientX: 10,
+        clientY: 10,
+      })
+      fireEvent.pointerUp(recall, {
+        button: 0,
+        pointerId: 1,
+        clientX: 10,
+        clientY: 10,
+      })
+      fireEvent.blur(textarea)
+
+      expect(deck).toHaveAttribute("data-layout", "context")
+      expect(recall).toBeEnabled()
+    })
+
+    describe.each(["mobile", "desktop"] as const)(
+      "%s attached model drawer",
+      (viewport) => {
+        const originalMatchMedia = window.matchMedia
+
+        beforeEach(() => {
+          window.matchMedia = vi.fn((query: string) => ({
+            matches: viewport === "desktop" && query === "(min-width: 1024px)",
+            media: query,
+            onchange: null,
+            addListener: vi.fn(),
+            removeListener: vi.fn(),
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+            dispatchEvent: vi.fn(),
+          }))
+          Object.assign(mockPlatformInfo, { isMobile: viewport === "mobile" })
+          mockModelPreferences.reasoningEffort = "medium"
+          mockModelDetailsData = {
+            displayName: "GPT 5.2",
+            name: "gpt-5.2",
+            provider: "openai",
+            catalogProvider: "openai",
+            maxReasoningLevel: 5,
+            attachableImageCount: 1,
+            attachableFileCount: 1,
+            attachableAudioFiles: 1,
+          }
+        })
+
+        afterEach(() => {
+          window.matchMedia = originalMatchMedia
+        })
+
+        const renderModelDrawer = () => {
+          renderSendMessage()
+          const textarea = screen.getByTestId("chat-composer-textarea")
+          const deck = document.querySelector(
+            ".v2-composer-context-deck"
+          ) as HTMLElement
+          textarea.focus()
+          const trigger = within(deck).getByRole("button", {
+            name: "GPT 5.2, reasoning Med",
+          })
+          return { textarea, deck, trigger }
+        }
+
+        it("opens inline options and returns focus after changing reasoning", async () => {
+          const { textarea, deck, trigger } = renderModelDrawer()
+          expect(within(trigger).getByText("Reasoning: Med")).toBeVisible()
+          fireEvent.pointerDown(trigger, {
+            button: 0,
+            pointerId: 7,
+            pointerType: viewport === "mobile" ? "touch" : "mouse",
+            clientX: 100,
+            clientY: 100,
+          })
+          expect(deck).toHaveAttribute(
+            "data-layout",
+            viewport === "mobile" ? "context" : "model"
+          )
+          fireEvent.pointerUp(trigger, {
+            button: 0,
+            pointerId: 7,
+            pointerType: viewport === "mobile" ? "touch" : "mouse",
+            clientX: 103,
+            clientY: 103,
+          })
+          fireEvent.click(trigger, { detail: 1 })
+
+          expect(deck).toHaveAttribute("data-layout", "model")
+          expect(trigger).toHaveAttribute("aria-expanded", "true")
+          expect(textarea).toHaveFocus()
+          const drawer = within(deck).getByRole("menu", {
+            name: "Model context options",
+          })
+          expect(drawer).toHaveAttribute("data-active", "true")
+          const chooseModel = within(drawer).getByRole("menuitem", {
+            name: /Choose model/,
+          })
+          expect(chooseModel).toBeVisible()
+          expect(Array.from(drawer.querySelectorAll("button"))).toEqual([
+            ...within(drawer).getAllByRole("menuitemradio"),
+            chooseModel,
+          ])
+          expect(
+            within(drawer).getByRole("menuitemradio", { name: "Automatic" })
+          ).toHaveAttribute("aria-checked", "false")
+          expect(screen.queryByText("Model settings")).not.toBeInTheDocument()
+          expect(document.querySelector(".v2-composer-context-menu")).toBeNull()
+          expect(
+            document.querySelector(".v2-composer-context-submenu")
+          ).toBeNull()
+
+          const high = within(drawer).getByRole("menuitemradio", {
+            name: "High",
+          })
+          high.focus()
+          fireEvent.click(high)
+
+          expect(mockUpdateModelPreferences).toHaveBeenCalledWith({
+            reasoningEffort: "high",
+          })
+          expect(deck).toHaveAttribute("data-layout", "context")
+          expect(drawer).toHaveAttribute("aria-hidden", "true")
+          expect(high).toHaveAttribute("tabindex", "-1")
+          await waitFor(() => expect(trigger).toHaveFocus())
+          expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
+        })
+
+        it.each(["", "Keep this draft"])(
+          "hands Choose model to the existing picker and restores its trigger with draft %j",
+          async (draft) => {
+            mockMessage[1](draft)
+            const { textarea, deck, trigger } = renderModelDrawer()
+            fireEvent.click(trigger)
+            const drawer = within(deck).getByRole("menu", {
+              name: "Model context options",
+            })
+            fireEvent.click(
+              within(drawer).getByRole("menuitem", { name: /Choose model/ })
+            )
+
+            expect(deck).toHaveAttribute(
+              "data-layout",
+              viewport === "mobile" ? "picker" : "context"
+            )
+            expect(mockTrack).toHaveBeenCalledWith("settings", {
+              action: "view",
+              context: "model",
+              entry: "v2-context",
+            })
+            const picker = screen.getByTestId("model-switch-modal")
+            expect(picker).toHaveAttribute("data-open", "true")
+            textarea.blur()
+            fireEvent.click(picker)
+            expect(trigger).not.toBeDisabled()
+            await waitFor(() => expect(trigger).toHaveFocus())
+            expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
+            expect(textarea).toHaveValue(draft)
+          }
+        )
+
+        it("dismisses with Escape or an outside pointer without losing the draft", async () => {
+          mockMessage[1]("Keep this draft")
+          const { textarea, deck, trigger } = renderModelDrawer()
+          trigger.focus()
+          fireEvent.click(trigger)
+          const choice = within(deck).getByRole("menuitem", {
+            name: /Choose model/,
+          })
+          choice.focus()
+          fireEvent.keyDown(choice, { key: "Escape" })
+
+          expect(deck).toHaveAttribute("data-layout", "context")
+          expect(trigger).toHaveAttribute("aria-expanded", "false")
+          await waitFor(() => expect(trigger).toHaveFocus())
+          fireEvent.click(trigger)
+          expect(deck).toHaveAttribute("data-layout", "model")
+          fireEvent.pointerDown(document.body, { button: 0, pointerId: 8 })
+          expect(deck).toHaveAttribute("data-layout", "context")
+          expect(trigger).toHaveAttribute("aria-expanded", "false")
+          expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
+          expect(textarea).toHaveValue("Keep this draft")
+        })
+      }
+    )
+
+    it("opens the mobile conversation summary inside the bottom drawer and preserves a focused draft", async () => {
+      const originalMatchMedia = window.matchMedia
+      const originalVisualViewport = Object.getOwnPropertyDescriptor(
+        window,
+        "visualViewport"
+      )
+      const viewport = Object.assign(new EventTarget(), { height: 444 })
+      Object.defineProperty(window, "visualViewport", {
+        configurable: true,
+        value: viewport,
+      })
+      const desktopMedia = Object.assign(new EventTarget(), {
+        matches: false,
+        media: "(min-width: 768px)",
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+      })
+      window.matchMedia = vi.fn(() => desktopMedia)
+      Object.assign(mockPlatformInfo, { isMobile: true })
+      mockCompactionEntries[1]([
+        {
+          id: 2,
+          createdAt: new Date().toISOString(),
+          foldedPairs: 12,
+          anchorPairID: "pair-12",
+          anchorTimestamp: null,
+          compactedState: {
+            currentObjective: "Book the hotel",
+            knowledgeDiff: "Alfama chosen",
+            activeConstraints: "Budget under 2k",
+            summary: "Hotel shortlist narrowed to two.",
+          },
+        },
+      ])
+      try {
+        renderSendMessage()
+        const deck = document.querySelector(
+          ".v2-composer-context-deck"
+        ) as HTMLElement
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        expect(deck).toHaveAttribute("data-layout", "summary-preview")
+        expect(
+          within(deck).getByRole("button", { name: "Conversation summary" })
+        ).toBeEnabled()
+        mockMessage[1]("Keep this draft")
+        textarea.focus()
+        expect(deck).toHaveAttribute("data-layout", "context")
+        const trigger = within(deck).getByRole("button", {
+          name: "Conversation summary",
+        })
+        fireEvent.pointerDown(trigger, {
+          button: 0,
+          pointerId: 9,
+          pointerType: "touch",
+          clientX: 100,
+          clientY: 100,
+        })
+        fireEvent.pointerUp(trigger, {
+          button: 0,
+          pointerId: 9,
+          pointerType: "touch",
+          clientX: 100,
+          clientY: 100,
+        })
+        fireEvent.click(trigger, { detail: 1 })
+        expect(deck).toHaveAttribute("data-layout", "summary")
+        const frame = deck.closest<HTMLElement>(".composer-form-body")!
+        expect(
+          frame.style.getPropertyValue("--v2-picker-viewport-height")
+        ).toBe("444px")
+        viewport.height = 380
+        viewport.dispatchEvent(new Event("resize"))
+        expect(
+          frame.style.getPropertyValue("--v2-picker-viewport-height")
+        ).toBe("380px")
+        const summary = within(deck).getByRole("region", {
+          name: "Conversation summary",
+        })
+        expect(summary).toHaveTextContent("Book the hotel")
+        expect(screen.queryByRole("dialog")).toBeNull()
+        expect(textarea).toHaveFocus()
+        expect(textarea).toHaveValue("Keep this draft")
+        desktopMedia.matches = true
+        desktopMedia.dispatchEvent(new Event("change"))
+        expect(deck).not.toHaveAttribute("data-layout", "summary")
+        desktopMedia.matches = false
+        desktopMedia.dispatchEvent(new Event("change"))
+        expect(
+          within(deck).getByRole("button", { name: "Conversation summary" })
+        ).toHaveAttribute("aria-expanded", "false")
+        fireEvent.click(
+          within(deck).getByRole("button", { name: "Conversation summary" })
+        )
+        fireEvent.click(within(deck).getByRole("button", { name: "Close" }))
+        expect(deck).toHaveAttribute("data-layout", "context")
+        expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
+        expect(textarea).toHaveFocus()
+        viewport.height = 600
+        fireEvent.click(
+          within(deck).getByRole("button", { name: "Conversation summary" })
+        )
+        expect(
+          frame.style.getPropertyValue("--v2-picker-viewport-height")
+        ).toBe("600px")
+        const close = within(deck).getByRole("button", { name: "Close" })
+        close.focus()
+        expect(close).toHaveFocus()
+        fireEvent.keyDown(close, { key: "Escape" })
+        await waitFor(() =>
+          expect(
+            within(deck).getByRole("button", { name: "Conversation summary" })
+          ).toHaveFocus()
+        )
+        expect(textarea).toHaveValue("Keep this draft")
+      } finally {
+        window.matchMedia = originalMatchMedia
+        if (originalVisualViewport)
+          Object.defineProperty(
+            window,
+            "visualViewport",
+            originalVisualViewport
+          )
+        else Reflect.deleteProperty(window, "visualViewport")
+      }
+    })
+
+    it("replaces the model context shelf with jump to latest while scrolled up", () => {
+      const activate = vi.fn()
+      renderSendMessage({
+        visible: true,
+        isStreaming: false,
+        label: "Jump to latest",
+        description: "Move to the newest message.",
+        activate,
+      })
+
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      const deck = document.querySelector(".v2-composer-context-deck")
+      expect(deck).toHaveAttribute("data-layout", "scroll")
+
+      fireEvent.focus(textarea)
+
+      expect(deck).toHaveAttribute("data-layout", "scroll")
+      expect(
+        within(deck as HTMLElement).queryByRole("button", {
+          name: "Memory recall on",
+        })
+      ).not.toBeInTheDocument()
+      expect(
+        within(deck as HTMLElement).queryByRole("button", {
+          name: "Claude Sonnet 4, reasoning Auto",
+        })
+      ).not.toBeInTheDocument()
+
+      fireEvent.click(
+        within(deck as HTMLElement).getByRole("button", {
+          name: "Jump to latest",
+        })
+      )
+      expect(activate).toHaveBeenCalledTimes(1)
+    })
+
+    it("ignores dragged or cancelled mobile model touches", () => {
+      Object.assign(mockPlatformInfo, { isMobile: true })
+      renderSendMessage()
+      screen.getByTestId("chat-composer-textarea").focus()
+      const deck = document.querySelector(
+        ".v2-composer-context-deck"
+      ) as HTMLElement
+      const trigger = within(deck).getByRole("button", {
+        name: "Claude Sonnet 4, reasoning Auto",
+      })
+      const touch = {
+        button: 0,
+        pointerId: 9,
+        pointerType: "touch",
+        clientX: 100,
+        clientY: 100,
+      }
+
+      fireEvent.pointerDown(trigger, touch)
+      fireEvent.pointerUp(trigger, { ...touch, clientX: 140 })
+      fireEvent.click(trigger, { detail: 1 })
+      expect(deck).toHaveAttribute("data-layout", "context")
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+
+      fireEvent.pointerDown(trigger, touch)
+      fireEvent.pointerCancel(trigger, touch)
+      fireEvent.pointerUp(trigger, touch)
+      fireEvent.click(trigger, { detail: 1 })
+      expect(deck).toHaveAttribute("data-layout", "context")
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+      expect(mockUpdateModelPreferences).not.toHaveBeenCalled()
     })
 
     it("renders the switch model button", () => {
@@ -2411,6 +4527,25 @@ describe("SendMessage", () => {
       const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
       expect(modelBtn).toBeInTheDocument()
       expect(modelBtn).toHaveTextContent("Claude Sonnet 4")
+    })
+
+    it("identifies the actual route when a provider catalog model is selected", () => {
+      mockModelDetailsData = {
+        displayName: "Gemini 3.1 Flash Lite",
+        provider: "google",
+        catalogProvider: "openrouter",
+        catalogLabel: "OpenRouter",
+        attachableImageCount: 1,
+        attachableFileCount: 1,
+        attachableAudioFiles: 1,
+      }
+
+      renderSendMessage()
+
+      const modelBtn = screen.getByLabelText(
+        "Switch model: OpenRouter · Gemini 3.1 Flash Lite"
+      )
+      expect(modelBtn).toHaveTextContent("OpenRouter · Gemini 3.1 Flash Lite")
     })
 
     it("groups composer actions so send aligns to the right edge", () => {
@@ -2432,7 +4567,7 @@ describe("SendMessage", () => {
       expect(trailingActions).toHaveClass("shrink-0", "justify-end")
       expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
       expect(leadingActions).toContainElement(
-        screen.getByLabelText("Add media")
+        screen.getByLabelText("Add context or action")
       )
       expect(leadingActions).toContainElement(
         screen.getByLabelText("Switch model: Claude Sonnet 4")
@@ -2528,6 +4663,86 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Send message")).toBeEnabled()
     })
 
+    it("recovers a missing manual model to Auto with Auto reasoning", () => {
+      mockModelPreferences.mainModel = "missing/provider-model"
+      mockModelPreferences.reasoningEffort = "high"
+      mockModelDetailsData = undefined
+      mockModelDetailsIsError = true
+      renderSendMessage()
+      expect(mockUpdateModelPreferences).toHaveBeenCalledWith({
+        mainModel: DEFAULT_PREFERENCES.mainModel,
+        reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
+      })
+    })
+    it("keeps showing Auto, not a failed model, when its details fail to load", () => {
+      // Auto's details are the base model's. Their failing to load does not
+      // make Auto unusable, and must not read as a broken selection.
+      mockModelPreferences.mainModel = "ditto/auto-balanced"
+      mockModelDetailsData = undefined
+      mockModelDetailsIsError = true
+
+      renderSendMessage()
+
+      expect(
+        screen.queryByLabelText("Selected model failed to load")
+      ).toBeNull()
+      expect(screen.getByLabelText("Switch model: Auto")).toHaveTextContent(
+        "Auto"
+      )
+      // And the user is not taken off Auto.
+      expect(mockUpdateModelPreferences).not.toHaveBeenCalled()
+    })
+
+    it("does not claim Auto rejects an image when its details failed to load", async () => {
+      // What Auto accepts comes from its details. Without them it is unknown,
+      // not unsupported: say so, ask again, and keep text sending as before.
+      mockModelPreferences.mainModel = "ditto/auto-balanced"
+      mockModelDetailsData = undefined
+      mockModelDetailsIsError = true
+      mockMessage[1]("hello")
+
+      renderSendMessage()
+      const container = screen
+        .getByTestId("chat-composer-textarea")
+        .closest(".px-3")!
+      const image = new File(["image-data"], "pasted-image.png", {
+        type: "image/png",
+      })
+      const pasteEvent = new Event("paste", { bubbles: true })
+      Object.defineProperty(pasteEvent, "clipboardData", {
+        value: { items: [{ type: "image/png", getAsFile: () => image }] },
+      })
+      fireEvent(container, pasteEvent)
+
+      expect(toast.error).toHaveBeenCalledWith(
+        "Couldn't check what Auto accepts right now. Try again."
+      )
+      expect(toast.error).not.toHaveBeenCalledWith(
+        "Auto does not support image input"
+      )
+      expect(mockModelDetailsRefetch).toHaveBeenCalledOnce()
+      expect(mockImages[0]()).toEqual([])
+
+      // Dropped files take the same routing and get the same answer.
+      vi.mocked(toast.error).mockClear()
+      window.dispatchEvent(
+        createMockDragEvent("drop", [
+          createTestFile("photo.png", "image/png"),
+          createTestFile("notes.pdf", "application/pdf"),
+        ])
+      )
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+          "Couldn't check what Auto accepts right now. Try again."
+        )
+      )
+      expect(mockModelDetailsRefetch).toHaveBeenCalledTimes(2)
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(mockUpdateModelPreferences).not.toHaveBeenCalled()
+    })
+
     it("falls back to the default model when the selected model disappears", () => {
       mockModelPreferences.mainModel = "gm/gemini-2.5-flash-lite"
       mockModelDetailsData = undefined
@@ -2537,6 +4752,7 @@ describe("SendMessage", () => {
 
       expect(mockUpdateModelPreferences).toHaveBeenCalledWith({
         mainModel: DEFAULT_PREFERENCES.mainModel,
+        reasoningEffort: DEFAULT_PREFERENCES.reasoningEffort,
       })
     })
 
@@ -2561,10 +4777,9 @@ describe("SendMessage", () => {
       }
 
       const { container } = renderSendMessage()
-      fireEvent.click(screen.getByLabelText("Add media"))
+      fireEvent.click(screen.getByLabelText("Add context or action"))
 
-      expect(screen.getByRole("button", { name: "Document" })).toBeEnabled()
-      expect(screen.getByRole("button", { name: "Audio" })).toBeDisabled()
+      expect(screen.getByRole("button", { name: "Files" })).toBeEnabled()
       expect(
         container.querySelector('input[aria-label="Upload document"]')
       ).toBeEnabled()
@@ -2589,7 +4804,7 @@ describe("SendMessage", () => {
 
       const { container } = renderSendMessage()
 
-      expect(screen.getByLabelText("Add media")).toBeDisabled()
+      expect(screen.getByLabelText("Add context or action")).toBeDisabled()
       expect(
         container.querySelector('input[aria-label="Upload image"]')
       ).toBeDisabled()
@@ -2612,10 +4827,9 @@ describe("SendMessage", () => {
 
       const { container } = renderSendMessage()
 
-      expect(screen.getByLabelText("Add media")).toBeEnabled()
-      fireEvent.click(screen.getByLabelText("Add media"))
-      expect(screen.getByRole("button", { name: "Document" })).toBeDisabled()
-      expect(screen.getByRole("button", { name: "Audio" })).toBeDisabled()
+      expect(screen.getByLabelText("Add context or action")).toBeEnabled()
+      fireEvent.click(screen.getByLabelText("Add context or action"))
+      expect(screen.getByRole("button", { name: "Files" })).toBeDisabled()
       expect(
         container.querySelector('input[aria-label="Upload document"]')
       ).toBeDisabled()
@@ -2635,9 +4849,8 @@ describe("SendMessage", () => {
 
       const { container } = renderSendMessage()
 
-      expect(screen.getByLabelText("Add media")).toBeEnabled()
-      fireEvent.click(screen.getByLabelText("Add media"))
-      expect(screen.getByRole("button", { name: "Audio" })).toBeEnabled()
+      expect(screen.getByLabelText("Add context or action")).toBeEnabled()
+      fireEvent.click(screen.getByLabelText("Add context or action"))
       expect(
         container.querySelector('input[aria-label="Upload audio"]')
       ).toBeEnabled()
@@ -2651,20 +4864,20 @@ describe("SendMessage", () => {
     it("shows 'Ditto is typing...' when waiting for response", () => {
       mockIsWaitingForResponse[1](true)
       renderSendMessage()
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toHaveAttribute("placeholder", "Ditto is typing...")
     })
 
     it("keeps the composer prompt visible when auth is loading", () => {
       mockIsAuthLoading[1](true)
       renderSendMessage()
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
     it("shows 'Message Ditto' in normal state", () => {
       renderSendMessage()
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
   })
@@ -2676,7 +4889,7 @@ describe("SendMessage", () => {
     it("does not show camera option in dropdown when no camera available", () => {
       mockCameraHasCamera[1](false)
       renderSendMessage()
-      const mediaBtn = screen.getByLabelText("Add media")
+      const mediaBtn = screen.getByLabelText("Add context or action")
       fireEvent.click(mediaBtn)
       expect(screen.queryByText("Camera")).not.toBeInTheDocument()
     })
@@ -2685,10 +4898,10 @@ describe("SendMessage", () => {
       mockCameraHasCamera[1](true)
       renderSendMessage()
 
+      // Desktop keeps the one-tap camera button in the leading actions; the
+      // Add menu still lists Camera for parity with the compact layouts.
       expect(screen.getByLabelText("Open camera")).toBeInTheDocument()
-      expect(
-        screen.queryByRole("button", { name: "Camera" })
-      ).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Camera" })).toBeInTheDocument()
     })
 
     it("shows camera under attachments in native mobile apps", () => {
@@ -2701,7 +4914,7 @@ describe("SendMessage", () => {
       mockCameraHasCamera[1](true)
 
       renderSendMessage()
-      fireEvent.click(screen.getByLabelText("Add media"))
+      fireEvent.click(screen.getByLabelText("Add context or action"))
 
       expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
       expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
@@ -2716,10 +4929,44 @@ describe("SendMessage", () => {
       mockCameraHasCamera[1](true)
 
       renderSendMessage()
-      fireEvent.click(screen.getByLabelText("Add media"))
+      fireEvent.click(screen.getByLabelText("Add context or action"))
 
       expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
       expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
+    })
+
+    // The point of the shared attach control: a phone is exactly where
+    // picking an EXISTING photo matters most, and it was the one device that
+    // never offered it (the photo item only appeared when no camera existed).
+    it("offers the photo library alongside the camera on a phone", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Add context or action"))
+
+      expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Photo library" })
+      ).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Files" })).toBeEnabled()
+    })
+
+    // A laptop file dialog already browses the photo library, so a second
+    // door into the same room is noise.
+    it("offers only camera and files on a laptop", () => {
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Add context or action"))
+
+      expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Files" })).toBeEnabled()
+      expect(screen.queryByText("Photo library")).not.toBeInTheDocument()
     })
 
     it("calls onCameraOpen and tracks the desktop camera button", () => {
@@ -2754,7 +5001,7 @@ describe("SendMessage", () => {
 
     it("opens model switch with Alt+M while the composer is focused", () => {
       renderSendMessage()
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       textarea.focus()
 
       const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
@@ -2786,16 +5033,16 @@ describe("SendMessage", () => {
       const audioMessage = screen.getByLabelText("Audio message")
 
       expect(liveMode.firstElementChild).toHaveAttribute(
-        "data-testid",
-        "icon-phone-call"
+        "data-v2-icon",
+        "phone"
       )
       expect(audioMessage.firstElementChild).toHaveAttribute(
-        "data-testid",
-        "icon-mic"
+        "data-hugeicon-icon",
+        "Mic01Icon"
       )
       expect(meetingMode.firstElementChild).toHaveAttribute(
-        "data-testid",
-        "icon-filetext"
+        "data-v2-icon",
+        "doc"
       )
       expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
     })
@@ -2815,7 +5062,10 @@ describe("SendMessage", () => {
       expect(screen.getByRole("button", { name: "Live Mode" })).toBeEnabled()
       expect(screen.getByRole("button", { name: "Meeting Mode" })).toBeEnabled()
       expect(
-        screen.getByRole("button", { name: "Audio message" })
+        within(screen.getByTestId("composer-trailing-actions")).getByRole(
+          "button",
+          { name: "Audio message" }
+        )
       ).toBeEnabled()
     })
 
@@ -2844,7 +5094,12 @@ describe("SendMessage", () => {
     it("can transcribe after choosing the desktop audio-message button", () => {
       renderSendMessage()
 
-      fireEvent.click(screen.getByRole("button", { name: "Audio message" }))
+      fireEvent.click(
+        within(screen.getByTestId("composer-trailing-actions")).getByRole(
+          "button",
+          { name: "Audio message" }
+        )
+      )
 
       const voiceRecorder = screen.getByTestId("inline-voice-recorder")
       expect(voiceRecorder).toBeInTheDocument()
@@ -2870,7 +5125,12 @@ describe("SendMessage", () => {
     it("adds audio from the desktop audio-message button", () => {
       renderSendMessage()
 
-      fireEvent.click(screen.getByRole("button", { name: "Audio message" }))
+      fireEvent.click(
+        within(screen.getByTestId("composer-trailing-actions")).getByRole(
+          "button",
+          { name: "Audio message" }
+        )
+      )
 
       fireEvent.click(
         screen.getByRole("button", { name: "Mock attach voice recording" })
@@ -2898,9 +5158,9 @@ describe("SendMessage", () => {
 
       renderSendMessage()
 
-      const audioMessage = screen.getByRole("button", {
-        name: "Audio message",
-      })
+      const audioMessage = within(
+        screen.getByTestId("composer-trailing-actions")
+      ).getByRole("button", { name: "Audio message" })
       expect(audioMessage).toBeEnabled()
       fireEvent.click(audioMessage)
 
@@ -3296,7 +5556,7 @@ describe("SendMessage", () => {
       try {
         renderSendMessage()
 
-        const textarea = screen.getByTestId("message-textarea")
+        const textarea = screen.getByTestId("chat-composer-textarea")
         textarea.focus()
         const sendBtn = screen.getByLabelText("Send message")
         fireEvent.click(sendBtn)
@@ -3371,7 +5631,7 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalled()
+        expect(filedErrors()).not.toHaveLength(0)
       })
 
       expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
@@ -3398,7 +5658,7 @@ describe("SendMessage", () => {
 
       // Just verify the component renders correctly with empty message
       const textarea = screen.getByTestId(
-        "message-textarea"
+        "chat-composer-textarea"
       ) as HTMLTextAreaElement
       expect(textarea.value).toBe("")
     })
@@ -3594,13 +5854,16 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Buy credits or add an API key to continue",
-          expect.objectContaining({
-            action: expect.objectContaining({ label: "Usage" }),
-          })
-        )
+        expect(
+          screen.getByRole("dialog", { name: "You’re out of usage" })
+        ).toBeInTheDocument()
       })
+      expect(toast.error).not.toHaveBeenCalled()
+      expect(screen.getByText(/draft is still in the composer/i)).toBeVisible()
+      expect(screen.getByRole("button", { name: /Buy credits/i })).toBeVisible()
+      expect(
+        screen.getByRole("button", { name: /Add your own API key/i })
+      ).toBeVisible()
       expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
       expect(mockUserRefetch).toHaveBeenCalled()
     })
@@ -3629,13 +5892,60 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Buy credits or add an API key to continue",
-          expect.objectContaining({
-            action: expect.objectContaining({ label: "Usage" }),
-          })
-        )
+        expect(
+          screen.getByRole("dialog", { name: "You’re out of usage" })
+        ).toBeInTheDocument()
       })
+      expect(toast.error).not.toHaveBeenCalled()
+    })
+
+    it("offers provider-key recovery when this environment cannot decrypt the saved key", async () => {
+      mockMessage[1]("hello")
+      mockModelDetailsData = {
+        displayName: "Gemini 2.5 Pro",
+        provider: "google-ai",
+        catalogProvider: "google-ai",
+      }
+      mockPrompt.mockRejectedValue(
+        new DittoBackendError({
+          status: 422,
+          message:
+            "saved provider key could not be decrypted — please re-enter it in Settings → Usage",
+        })
+      )
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => {
+        expect(
+          screen.getByRole("dialog", {
+            name: "Reconnect Google AI Studio",
+          })
+        ).toBeInTheDocument()
+      })
+      expect(screen.getByTestId("chat-composer-textarea")).toHaveValue("hello")
+      expect(toast.error).not.toHaveBeenCalled()
+    })
+
+    it("treats a missing OpenRouter billing user as a usage error", async () => {
+      mockMessage[1]("hello")
+      mockPrompt.mockRejectedValue(
+        new Error(
+          'stream error: POST "https://openrouter.ai/api/v1/chat/completions": 401 Unauthorized {"message":"User not found.","code":401}'
+        )
+      )
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => {
+        expect(
+          screen.getByRole("dialog", { name: "You’re out of usage" })
+        ).toBeInTheDocument()
+      })
+      expect(toast.error).not.toHaveBeenCalled()
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
     })
 
     it("restores the composer after a payment error when refreshed balance is positive", async () => {
@@ -3647,8 +5957,12 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
-        expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
+        expect(
+          screen.getByRole("dialog", { name: "You’re out of usage" })
+        ).toBeInTheDocument()
+        expect(
+          screen.queryByTestId("chat-composer-textarea")
+        ).not.toBeInTheDocument()
       })
 
       Object.assign(mockUserData, { balance: 5_000_000_000 })
@@ -3657,9 +5971,9 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(
-          screen.queryByText("You're out of tokens")
+          screen.queryByText("You’re out of usage")
         ).not.toBeInTheDocument()
-        expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+        expect(screen.getByTestId("chat-composer-textarea")).toBeInTheDocument()
       })
     })
 
@@ -3672,8 +5986,11 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Too many requests. Please try again later."
+        expect(filedErrors()).toContainEqual(
+          expect.objectContaining({
+            title: "Your message wasn't sent",
+            body: "Wait a few seconds, then try again.",
+          })
         )
       })
     })
@@ -3702,8 +6019,11 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Network connection lost. Please check your internet."
+        expect(filedErrors()).toContainEqual(
+          expect.objectContaining({
+            title: "Your message wasn't sent",
+            body: "Check your connection and try again.",
+          })
         )
       })
     })
@@ -3718,8 +6038,11 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Network connection lost. Please check your internet."
+        expect(filedErrors()).toContainEqual(
+          expect.objectContaining({
+            title: "Your message wasn't sent",
+            body: "Check your connection and try again.",
+          })
         )
       })
 
@@ -3770,8 +6093,11 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Network error: HTTP 500 Internal Server Error"
+        expect(filedErrors()).toContainEqual(
+          expect.objectContaining({
+            title: "Your message wasn't sent",
+            body: "It's been logged. Try again, or send feedback so the team can look into it.",
+          })
         )
       })
     })
@@ -3785,8 +6111,11 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Error: Something bizarre happened"
+        expect(filedErrors()).toContainEqual(
+          expect.objectContaining({
+            title: "Your message wasn't sent",
+            body: "It's been logged. Try again, or send feedback so the team can look into it.",
+          })
         )
       })
     })
@@ -3809,6 +6138,141 @@ describe("SendMessage", () => {
   // --------------------------------------------------------------------------
   // Stop Generation
   // --------------------------------------------------------------------------
+  describe("submission draft ownership", () => {
+    it("keeps newer text and all attachment types after a late failure, with explicit safe recovery", async () => {
+      const response = createDeferred<string>()
+      mockPrompt.mockImplementation(() => response.promise)
+      const originalFile = createTestFile("original.pdf", "application/pdf")
+      mockMessage[1]("Original request")
+      mockDocuments[1]([originalFile])
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      const newerDocument = createTestFile("new.pdf", "application/pdf")
+      const newerAudio = createTestFile("new.mp3", "audio/mpeg")
+      mockMessage[1]("Newer draft")
+      mockImages[1](["new-image"])
+      mockDocuments[1]([newerDocument])
+      mockAudios[1]([newerAudio])
+      response.reject(new Error("Failed to fetch"))
+      await waitFor(() =>
+        expect(
+          screen.getByText("Message kept for recovery")
+        ).toBeInTheDocument()
+      )
+      expect(mockMessage[0]()).toBe("Newer draft")
+      expect(mockImages[0]()).toEqual(["new-image"])
+      expect(mockDocuments[0]()).toEqual([newerDocument])
+      expect(mockAudios[0]()).toEqual([newerAudio])
+      fireEvent.click(screen.getByText("Message kept for recovery"))
+      expect(
+        screen.getByRole("button", { name: "Restore message" })
+      ).toBeDisabled()
+      mockMessage[1]("")
+      mockImages[1]([])
+      mockDocuments[1]([])
+      mockAudios[1]([])
+      fireEvent.click(screen.getByRole("button", { name: "Restore message" }))
+      expect(mockMessage[0]()).toBe("Original request")
+      expect(mockDocuments[0]()).toEqual([originalFile])
+      expect(
+        screen.queryByText("Message kept for recovery")
+      ).not.toBeInTheDocument()
+    })
+
+    it("does not auto-restore after a newer draft is typed then deleted", async () => {
+      const response = createDeferred<string>()
+      mockPrompt.mockImplementation(() => response.promise)
+      mockMessage[1]("Original request")
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      mockMessage[1]("Later edit")
+      mockMessage[1]("")
+      response.reject(new Error("Failed to fetch"))
+      await waitFor(() =>
+        expect(
+          screen.getByText("Message kept for recovery")
+        ).toBeInTheDocument()
+      )
+      expect(mockMessage[0]()).toBe("")
+    })
+
+    it.each(["thread", "graph", "account", "account lifecycle"])(
+      "never restores a failed prompt into a changed %s",
+      async (change) => {
+        const response = createDeferred<string>()
+        mockPrompt.mockImplementation(() => response.promise)
+        mockMessage[1]("Original private draft")
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        if (change === "thread") mockActiveThreadId[1]("different-thread")
+        if (change === "graph")
+          Object.assign(mockActiveGraph.state, {
+            alias: "other",
+            kgID: "other-kg",
+            status: "resolved",
+          })
+        if (change === "account") mockAuthUser[1]({ uid: "different-user" })
+        if (change === "account lifecycle")
+          mockAccountStateVersion[1]((version) => version + 1)
+        mockMessage[1]("Current scope draft")
+        const currentFile = createTestFile("current.pdf", "application/pdf")
+        mockDocuments[1]([currentFile])
+        response.reject(new Error("Failed to fetch"))
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        expect(mockMessage[0]()).toBe("Current scope draft")
+        expect(mockDocuments[0]()).toEqual([currentFile])
+        expect(
+          screen.queryByText("Original private draft")
+        ).not.toBeInTheDocument()
+        expect(
+          screen.queryByText("Message kept for recovery")
+        ).not.toBeInTheDocument()
+        if (change === "thread") {
+          mockActiveThreadId[1](null)
+          await waitFor(() =>
+            expect(
+              screen.getByText("Message kept for recovery")
+            ).toBeInTheDocument()
+          )
+        }
+      }
+    )
+
+    it("uploads the captured files and retains attachments added during the upload", async () => {
+      const upload = createDeferred<{
+        downloadURL: string
+        filename: string
+        contentType: string
+      }>()
+      mockUploadFile.mockImplementation(() => upload.promise)
+      const original = createTestFile("sent.pdf", "application/pdf")
+      const newer = createTestFile("keep.pdf", "application/pdf")
+      mockMessage[1]("Send this")
+      mockDocuments[1]([original])
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
+      mockMessage[1]("Next message")
+      mockDocuments[1]([newer])
+      mockImages[1](["new-image"])
+      upload.resolve({
+        downloadURL: "https://example.com/sent.pdf",
+        filename: "sent.pdf",
+        contentType: "application/pdf",
+      })
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        input: expect.arrayContaining([{ type: "text", content: "Send this" }]),
+      })
+      expect(mockMessage[0]()).toBe("Next message")
+      expect(mockDocuments[0]()).toEqual([newer])
+      expect(mockImages[0]()).toEqual(["new-image"])
+    })
+  })
+
   describe("cross-device stream status (socket-first, poll fallback)", () => {
     const SELF_UID = "test-user-123"
     const promptStatus = (data: Record<string, unknown>) => ({
@@ -3915,6 +6379,147 @@ describe("SendMessage", () => {
   })
 
   describe("stop generation", () => {
+    it.each(["canceled", "completed"])(
+      "settles Code waiting when its %s event precedes the queue snapshot",
+      async (status) => {
+        const thread = `code-terminal-snapshot-${status}`
+        rememberCodeThread(thread, "code-job")
+        setActiveCodeThreadId(thread)
+        mockActiveThreadId[1](thread)
+        mockSocketStatus[1]("open")
+        mockCommandProtocolEnabled[1](true)
+        mockThreadWaiting[1]({ [thread]: true })
+        mockIsWaitingForResponse[1](true)
+        const row = mockQueueRestEvent(thread, {
+          id: "last-row",
+          messageID: "last-row",
+          threadID: thread,
+        })
+        mockChatQueueState = { items: [row] }
+        try {
+          renderSendMessage()
+          await waitFor(() =>
+            expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+          )
+          emitSocketEvent({ ...row, status })
+          expect(mockThreadWaiting[0]()[thread]).toBe(false)
+          await waitFor(() =>
+            expect(screen.queryByLabelText("Stop generation")).toBeNull()
+          )
+        } finally {
+          setActiveCodeThreadId(null)
+        }
+      }
+    )
+    it("finds the newest active Code run beyond the first jobs page", async () => {
+      const thread = "code-paginated-stop-thread"
+      rememberCodeThread(thread, "old-completed-job")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockIsWaitingForResponse[1](true)
+      codeJobs.list.mockImplementation(async (_uid, options) => {
+        if (!options.offset)
+          return {
+            jobs: Array.from({ length: 50 }, (_, i) => ({
+              id: `finished-${i}`,
+              threadId: `other-${i}`,
+              status: "completed",
+              createdAt: "2026-10-02T15:00:00Z",
+            })),
+            total: 999,
+          }
+        return {
+          jobs: [
+            {
+              id: "older-active",
+              threadId: thread,
+              status: "running",
+              createdAt: "2026-10-02T10:00:00Z",
+            },
+            {
+              id: "newest-active",
+              threadId: thread,
+              status: "running",
+              createdAt: "2026-10-02T11:00:00Z",
+            },
+          ],
+          total: 999,
+        }
+      })
+      codeJobs.cancel.mockResolvedValue(undefined)
+      try {
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+        await waitFor(() =>
+          expect(codeJobs.cancel).toHaveBeenCalledWith(
+            "test-user-123",
+            "newest-active"
+          )
+        )
+        const scopeCall = mockQueryClient.invalidateQueries.mock.calls.find(
+          ([options]) => typeof options.predicate === "function"
+        )
+        expect(scopeCall).toBeDefined()
+        const matches = scopeCall![0].predicate
+        expect(
+          matches({ queryKey: ["agent-jobs", "code", "", "test-user-123"] })
+        ).toBe(true)
+        expect(
+          matches({
+            queryKey: ["agent-jobs", "code", "another-graph", "test-user-123"],
+          })
+        ).toBe(false)
+        expect(
+          matches({ queryKey: ["agent-jobs", "code", "", "another-user"] })
+        ).toBe(false)
+        expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
+          queryKey: ["agent-job", "newest-active", "", "test-user-123"],
+          exact: true,
+        })
+        expect(codeJobs.list).toHaveBeenCalledTimes(2)
+        expect(codeJobs.list.mock.calls[1]?.[1]).toEqual(
+          expect.objectContaining({ offset: 50, limit: 50 })
+        )
+      } finally {
+        setActiveCodeThreadId(null)
+      }
+    })
+    it("keeps Code Stop available when a terminal row leaves a queued follow-up", async () => {
+      const thread = "code-followups-waiting"
+      rememberCodeThread(thread, "code-job")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
+      mockSocketStatus[1]("open")
+      mockCommandProtocolEnabled[1](true)
+      mockThreadWaiting[1]({ [thread]: true })
+      mockIsWaitingForResponse[1](true)
+      mockChatQueueState = {
+        items: [
+          mockQueueRestEvent(thread, {
+            id: "still-queued",
+            messageID: "still-queued",
+          }),
+        ],
+      }
+      try {
+        renderSendMessage()
+        await waitFor(() =>
+          expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+        )
+        emitSocketEvent(
+          mockQueueRestEvent(thread, {
+            id: "finished-row",
+            messageID: "finished-row",
+            status: "completed",
+            threadID: thread,
+          })
+        )
+        expect(mockThreadWaiting[0]()[thread]).toBe(true)
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      } finally {
+        setActiveCodeThreadId(null)
+      }
+    })
     it("shows stop button when waiting for response", () => {
       mockIsWaitingForResponse[1](true)
       renderSendMessage()
@@ -3927,56 +6532,182 @@ describe("SendMessage", () => {
       expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
     })
 
-    it("cancels prompt and resets state when stop is clicked", () => {
+    it("reports a failed Code run lookup without canceling the remembered finished job", async () => {
+      const thread = "code-stop-thread"
+      rememberCodeThread(thread, "old-completed-job")
+      setActiveCodeThreadId(thread)
+      mockActiveThreadId[1](thread)
       mockIsWaitingForResponse[1](true)
-      renderSendMessage()
-
-      const stopBtn = screen.getByLabelText("Stop generation")
-      fireEvent.click(stopBtn)
-
-      expect(mockCancelPrompt).toHaveBeenCalled()
-      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
-      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+      codeJobs.list.mockRejectedValue(new Error("network unavailable"))
+      codeJobs.cancel.mockResolvedValue(undefined)
+      try {
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+        await waitFor(() => expect(codeJobs.list).toHaveBeenCalled())
+        await waitFor(() => expect(filedErrors()).not.toHaveLength(0))
+        expect(codeJobs.cancel).not.toHaveBeenCalled()
+        expect(mockIsWaitingForResponse[0]()).toBe(true)
+      } finally {
+        setActiveCodeThreadId(null)
+      }
     })
 
-    it("restores message and attachments when rollback data exists", () => {
+    it.each(["lookup", "cancel"])(
+      "reports a Code Stop %s failure even when a queue row is present",
+      async (mode) => {
+        const thread = `code-stop-failure-${mode}`
+        rememberCodeThread(thread, "old-job")
+        setActiveCodeThreadId(thread)
+        mockActiveThreadId[1](thread)
+        mockSocketStatus[1]("open")
+        mockCommandProtocolEnabled[1](true)
+        mockThreadWaiting[1]({ [thread]: true })
+        mockIsWaitingForResponse[1](true)
+        mockChatQueueState = {
+          items: [
+            mockQueueRestEvent(thread, {
+              id: "queued-stop-row",
+              messageID: "queued-stop-row",
+              threadID: thread,
+              status: "running",
+            }),
+          ],
+        }
+        if (mode === "lookup")
+          codeJobs.list.mockRejectedValue(new Error("lookup failed"))
+        else {
+          codeJobs.list.mockResolvedValue({
+            jobs: [
+              {
+                id: "active-stop-job",
+                threadId: thread,
+                status: "running",
+                createdAt: "2026-10-02T12:00:00Z",
+              },
+            ],
+            total: 1,
+          })
+          codeJobs.cancel.mockRejectedValue(new Error("cancel failed"))
+        }
+        try {
+          renderSendMessage()
+          await Promise.resolve()
+          fireEvent.click(screen.getByLabelText("Stop generation"))
+          await waitFor(() => expect(filedErrors()).not.toHaveLength(0))
+          expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+          expect(mockCancelPrompt).not.toHaveBeenCalled()
+          expect(mockIsWaitingForResponse[0]()).toBe(true)
+        } finally {
+          setActiveCodeThreadId(null)
+        }
+      }
+    )
+
+    it("keeps the response intact until a legacy stop request is acknowledged", async () => {
+      const stop = createDeferred<boolean>()
+      mockCancelPrompt.mockImplementation(() => stop.promise)
       mockIsWaitingForResponse[1](true)
-      mockRollbackOptimisticMessage.mockReturnValue({
-        messageText: "my restored message",
-        images: ["data:image/png;base64,abc"],
-        documents: [],
-        audios: [],
-      })
       renderSendMessage()
-
-      const stopBtn = screen.getByLabelText("Stop generation")
-      fireEvent.click(stopBtn)
-
-      expect(mockSetMessage).toHaveBeenCalledWith("my restored message")
-      expect(toast.info).toHaveBeenCalledWith(
-        "Response stopped. Your message has been restored."
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+      expect(screen.getByLabelText("Stopping response")).toBeDisabled()
+      expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalledWith(false)
+      expect(toast.info).not.toHaveBeenCalled()
+      stop.resolve(true)
+      await waitFor(() =>
+        expect(toast.info).toHaveBeenCalledWith(
+          "Stop request accepted. Waiting for the response to end."
+        )
       )
+      expect(mockIsWaitingForResponse[0]()).toBe(true)
+      expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
     })
 
-    it("shows generic stop toast when no rollback data", () => {
+    it("does not repeat an untargeted legacy stop after its acknowledgement times out", async () => {
+      vi.useFakeTimers()
       mockIsWaitingForResponse[1](true)
-      mockRollbackOptimisticMessage.mockReturnValue(null)
       renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(screen.getByLabelText("Stopping response")).toBeDisabled()
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(screen.getByLabelText("Cancellation unconfirmed")).toBeDisabled()
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Cancellation is not confirmed"
+      )
+      expect(mockIsWaitingForResponse[0]()).toBe(true)
+      expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
+      expect(mockFinalizeOptimisticMessage).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByLabelText("Cancellation unconfirmed"))
+      expect(mockCancelPrompt).toHaveBeenCalledOnce()
+      mockIsWaitingForResponse[1](false)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    })
 
-      const stopBtn = screen.getByLabelText("Stop generation")
-      fireEvent.click(stopBtn)
+    it("preserves a follow-up and its attachments when cancellation is rejected", async () => {
+      mockCancelPrompt.mockResolvedValue(false)
+      mockIsWaitingForResponse[1](true)
+      mockIsThreadWaiting.mockReturnValue(true)
+      const file = createTestFile("follow-up.pdf", "application/pdf")
+      mockMessage[1]("Keep this follow-up")
+      mockDocuments[1]([file])
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          expect.stringContaining("Couldn't confirm cancellation")
+        )
+      )
+      expect(mockMessage[0]()).toBe("Keep this follow-up")
+      expect(mockDocuments[0]()).toEqual([file])
+      expect(mockIsWaitingForResponse[0]()).toBe(true)
+      expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
+      expect(screen.getByLabelText("Cancellation unconfirmed")).toBeDisabled()
+    })
 
+    it("finalizes partial output on a terminal SSE cancellation instead of deleting it", async () => {
+      const response = createDeferred<string>()
+      mockPrompt.mockImplementation(() => response.promise)
+      mockAddOptimisticMessage.mockReturnValueOnce("partial-pair")
+      mockMessage[1]("Original prompt")
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+      await waitFor(() =>
+        expect(toast.info).toHaveBeenCalledWith(
+          "Stop request accepted. Waiting for the response to end."
+        )
+      )
+      response.reject(new Error("context canceled by user"))
+      await waitFor(() =>
+        expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith(
+          "partial-pair"
+        )
+      )
+      expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
+      expect(mockIsWaitingForResponse[0]()).toBe(false)
+      // Stop keeps the sent prompt in the transcript; it is not put back into
+      // the composer (editing a sent prompt is the Edit action's job).
+      expect(mockMessage[0]()).toBe("")
       expect(toast.info).toHaveBeenCalledWith("Response generation stopped")
     })
 
-    it("refetches user balance after stop", () => {
+    it("does not let an old stop acknowledgement change a different chat's waiting state", async () => {
+      const stop = createDeferred<boolean>()
+      mockCancelPrompt.mockImplementation(() => stop.promise)
       mockIsWaitingForResponse[1](true)
       renderSendMessage()
-
-      const stopBtn = screen.getByLabelText("Stop generation")
-      fireEvent.click(stopBtn)
-
-      expect(mockUserRefetch).toHaveBeenCalled()
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+      mockActiveThreadId[1]("another-chat")
+      mockMessage[1]("New chat draft")
+      stop.resolve(true)
+      await waitFor(() => expect(mockCancelPrompt).toHaveBeenCalledOnce())
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mockMessage[0]()).toBe("New chat draft")
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalledWith(false)
+      expect(toast.info).not.toHaveBeenCalled()
     })
   })
 
@@ -3984,6 +6715,74 @@ describe("SendMessage", () => {
   // Auto-queue follow-ups (FE-3)
   // --------------------------------------------------------------------------
   describe("auto-queue follow-ups", () => {
+    it.each(["account", "lifecycle", "thread", "graph"])(
+      "does not upload queued attachments after %s changes during consent",
+      async (change) => {
+        const consent = createDeferred<boolean>()
+        mockEnsureAIDataConsent.mockImplementationOnce(() => consent.promise)
+        mockIsThreadWaiting.mockReturnValue(true)
+        mockMessage[1]("Original queued prompt")
+        mockImages[1]([createTestFile("original.png", "image/png")])
+        mockDocuments[1]([createTestFile("original.pdf", "application/pdf")])
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Queue message"))
+        await waitFor(() =>
+          expect(mockEnsureAIDataConsent).toHaveBeenCalledOnce()
+        )
+        if (change === "account")
+          mockAuthUser[1]({ ...mockAuthUser[0]()!, uid: "another-user" })
+        if (change === "lifecycle")
+          mockAccountStateVersion[1]((current) => current + 1)
+        if (change === "thread") mockActiveThreadId[1]("another-thread")
+        if (change === "graph")
+          Object.assign(mockActiveGraph.state, {
+            alias: "other",
+            kgID: "app_other_owner",
+          })
+        const currentFile = createTestFile("current.pdf", "application/pdf")
+        mockMessage[1]("Current scope draft")
+        mockDocuments[1]([currentFile])
+        consent.resolve(true)
+        await consent.promise
+        await new Promise((done) => setTimeout(done, 0))
+        expect(mockUploadImage).not.toHaveBeenCalled()
+        expect(mockUploadFile).not.toHaveBeenCalled()
+        expect(mockSocketEnqueue).not.toHaveBeenCalled()
+        expect(mockMessage[0]()).toBe("Current scope draft")
+        expect(mockDocuments[0]()).toEqual([currentFile])
+      }
+    )
+
+    it.each([false, true])(
+      "pins every upload lane to the captured user (queued=%s)",
+      async (queued) => {
+        const image = createTestFile("photo.png", "image/png")
+        const document = createTestFile("brief.pdf", "application/pdf")
+        const audio = createTestFile("voice.mp3", "audio/mpeg")
+        const capturedUser = mockAuthUser[0]()
+        mockIsThreadWaiting.mockReturnValue(queued)
+        mockMessage[1]("Inspect these files")
+        mockImages[1]([image])
+        mockDocuments[1]([document])
+        mockAudios[1]([audio])
+        renderSendMessage()
+        fireEvent.click(
+          screen.getByLabelText(queued ? "Queue message" : "Send message")
+        )
+        await waitFor(() => expect(mockUploadFile).toHaveBeenCalledTimes(2))
+        expect(mockUploadImage).toHaveBeenCalledWith(image, {
+          sessionId: "main",
+          user: capturedUser,
+        })
+        expect(mockUploadFile).toHaveBeenCalledWith(document, "gallery", {
+          user: capturedUser,
+        })
+        expect(mockUploadFile).toHaveBeenCalledWith(audio, "audio", {
+          user: capturedUser,
+        })
+      }
+    )
+
     const queueRow = (over: Record<string, unknown> = {}) => ({
       type: "message",
       eventID: "",
@@ -4003,14 +6802,18 @@ describe("SendMessage", () => {
       ...over,
     })
 
-    it("turns Send into Queue with a follow-up placeholder while streaming", () => {
+    it("keeps Stop beside a visibly labelled Queue action while streaming with a follow-up", () => {
       mockIsThreadWaiting.mockReturnValue(true)
       mockMessage[1]("follow up")
       renderSendMessage()
 
-      expect(screen.getByLabelText("Queue message")).toBeInTheDocument()
-      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
-      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+      const queue = screen.getByLabelText("Queue message")
+      const stop = screen.getByLabelText("Stop generation")
+      expect(queue).toBeEnabled()
+      expect(within(queue).getByText("Queue")).toBeVisible()
+      expect(stop).toBeEnabled()
+      expect(stop).not.toBe(queue)
+      expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
         "placeholder",
         "Queue a follow-up..."
       )
@@ -4073,6 +6876,76 @@ describe("SendMessage", () => {
       ).toMatchObject({ kgID })
     })
 
+    it("preserves an A2UI action in queued turn metadata", () => {
+      const a2uiAction = {
+        version: "v0.9" as const,
+        action: {
+          name: "respond" as const,
+          surfaceId: "call_123",
+          sourceComponentId: "action-0",
+          timestamp: "2026-08-09T18:30:00.000Z",
+          context: {
+            actionId: "approve",
+            response: "Approve the brief.",
+          },
+        },
+      }
+      expect(
+        queuedPromptMetadata(
+          [{ type: "text", content: "Approve the brief." }],
+          "",
+          false,
+          a2uiAction
+        )
+      ).toMatchObject({ a2uiAction })
+    })
+
+    it("preserves the temporary-chat surface context in queued turn metadata", () => {
+      expect(
+        queuedPromptMetadata(
+          [{ type: "text", content: "Find the latest plan." }],
+          "",
+          false,
+          undefined,
+          { kind: "temporary_chat", version: 1 }
+        )
+      ).toMatchObject({
+        surfaceContext: { kind: "temporary_chat", version: 1 },
+      })
+    })
+
+    it("preserves selected chat-app recall sources in queued metadata", () => {
+      expect(
+        queuedPromptMetadata(
+          [{ type: "text", content: "Use my Telegram context." }],
+          "app_company_owner",
+          false,
+          undefined,
+          undefined,
+          ["telegram"]
+        )
+      ).toMatchObject({ memorySourceProviders: ["telegram"] })
+    })
+
+    it("marks a turn sent from Home in queued metadata, and no other turn", () => {
+      const input = [{ type: "text" as const, content: "Continue the trip." }]
+      expect(
+        queuedPromptMetadata(
+          input,
+          "",
+          false,
+          undefined,
+          undefined,
+          [],
+          [],
+          "home"
+        )
+      ).toMatchObject({ conversationStart: "home" })
+      expect(queuedPromptMetadata(input, "")).not.toHaveProperty(
+        "conversationStart"
+      )
+    })
+
     it("does not enqueue when the thread changes during a same-workspace upload", async () => {
       Object.assign(mockActiveGraph.state, {
         alias: "owned-space",
@@ -4128,8 +7001,52 @@ describe("SendMessage", () => {
       mockIsThreadWaiting.mockReturnValue(true)
       renderSendMessage()
 
-      expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      expect(screen.getAllByLabelText("Stop generation")).toHaveLength(1)
       expect(screen.queryByLabelText("Queue message")).not.toBeInTheDocument()
+    })
+
+    it.each([
+      ["image", () => mockImages[1](["data:image/png;base64,abc"])],
+      [
+        "document",
+        () =>
+          mockDocuments[1]([
+            createTestFile("follow-up.pdf", "application/pdf"),
+          ]),
+      ],
+      [
+        "audio",
+        () => mockAudios[1]([createTestFile("follow-up.mp3", "audio/mpeg")]),
+      ],
+    ] as const)(
+      "shows separate Stop and Queue for an attachment-only %s draft",
+      (_kind, attach) => {
+        mockIsThreadWaiting.mockReturnValue(true)
+        attach()
+        renderSendMessage()
+
+        expect(screen.getAllByLabelText("Stop generation")).toHaveLength(1)
+        const queue = screen.getByLabelText("Queue message")
+        expect(queue).toBeEnabled()
+        expect(within(queue).getByText("Queue")).toBeVisible()
+        expect(queue.closest(".v2-composer-send-slot")).toHaveAttribute(
+          "data-composer-mode",
+          "queue"
+        )
+      }
+    )
+
+    it("queues an attachment-only follow-up instead of stopping the active response", async () => {
+      mockIsThreadWaiting.mockReturnValue(true)
+      mockDocuments[1]([createTestFile("follow-up.pdf", "application/pdf")])
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Queue message"))
+
+      await waitFor(() => expect(mockSocketEnqueue).toHaveBeenCalledOnce())
+      expect(mockUploadFile).toHaveBeenCalledOnce()
+      expect(mockCancelPrompt).not.toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
     })
 
     it("enqueues over the socket instead of prompting while streaming", async () => {
@@ -4198,7 +7115,7 @@ describe("SendMessage", () => {
       mockMessage[1]("visible agent message")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
 
@@ -4241,6 +7158,36 @@ describe("SendMessage", () => {
           input: [{ type: "text", content: "agent direct send" }],
         })
       )
+    })
+
+    it("keeps a queued message's memory reference when the row is run", async () => {
+      const token = "@memory:Ab3xYz9K2m"
+      const content = `what did ${token} say?`
+      mockChatQueueState = {
+        agentID: "main",
+        items: [
+          queueRow({
+            content,
+            metadata: {
+              input: [{ type: "text", content }],
+              contextMentions: [
+                { type: "memory", id: "Ab3xYz9K2m", token },
+                { type: "unknown_kind", id: "x", token: "@x" },
+              ],
+            },
+          }),
+        ],
+      }
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Run this message now"))
+
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        contextMentions: [{ type: "memory", id: "Ab3xYz9K2m", token }],
+      })
     })
 
     it("does not let a local main queued run force an idle visible agent into queue mode", async () => {
@@ -4495,7 +7442,7 @@ describe("SendMessage", () => {
       mockMessage[1]("enter follow-up")
       renderSendMessage()
 
-      fireEvent.keyDown(screen.getByTestId("message-textarea"), {
+      fireEvent.keyDown(screen.getByTestId("chat-composer-textarea"), {
         key: "Enter",
       })
 
@@ -4510,7 +7457,7 @@ describe("SendMessage", () => {
       mockMessage[1]("append after response")
       renderSendMessage()
 
-      fireEvent.keyDown(screen.getByTestId("message-textarea"), {
+      fireEvent.keyDown(screen.getByTestId("chat-composer-textarea"), {
         key: "Enter",
       })
 
@@ -4535,6 +7482,16 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Refresh queue"))
       expect(mockSocketSubscribe).toHaveBeenCalled()
       expect(mockChatQueueRefetch).toHaveBeenCalled()
+    })
+
+    it("spans the composer grid for a single queued message", () => {
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      expect(screen.getByTestId("chat-queue-panel")).toHaveClass(
+        "col-span-full",
+        "w-full"
+      )
     })
 
     it("renders queued app mentions with the shared pretty-link treatment", () => {
@@ -4733,7 +7690,7 @@ describe("SendMessage", () => {
       )
       renderSendMessage()
 
-      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+      expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
         "placeholder",
         "1 queued"
       )
@@ -4749,7 +7706,7 @@ describe("SendMessage", () => {
         )
       })
       expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
-      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+      expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
         "placeholder",
         "Ditto is typing..."
       )
@@ -5085,129 +8042,328 @@ describe("SendMessage", () => {
       expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
     })
 
-    it("submits an idle turn through the command protocol instead of /prompt", async () => {
+    it("steers a queued row into the running turn with the Steer button", async () => {
       mockCommandProtocolEnabled[1](true)
-      mockActiveThreadId[1]("agent-b")
       mockStreamingSessionId[1]("main")
-      mockMessage[1]("parallel agent turn")
-      mockSocketExecuteCommand.mockImplementationOnce(
-        async (command: { payload: Record<string, unknown> }) => ({
-          type: "command.ack",
-          data: {
-            turnID: "turn-command-1",
-            messageID: "turn-command-1",
-            disposition: "starting",
-            revision: 1,
-            message: queueRow({
-              id: "turn-command-1",
-              messageID: "turn-command-1",
-              clientMessageID: command.payload.clientMessageID,
-              agentID: "agent-b",
-              content: "parallel agent turn",
-            }),
-          },
-        })
-      )
+      mockChatQueueState = { items: [queueRow()] }
+      mockSocketExecuteCommand.mockResolvedValueOnce({
+        type: "command.ack",
+        data: {
+          turnID: "row-1",
+          messageID: "row-1",
+          message: queueRow({ metadata: { steer: true } }),
+        },
+      })
       renderSendMessage()
 
-      expect(screen.getByLabelText("Send message")).toBeInTheDocument()
-      fireEvent.click(screen.getByLabelText("Send message"))
+      fireEvent.click(
+        screen.getByLabelText(
+          "Steer: send this message after the agent's next tool call"
+        )
+      )
 
       await waitFor(() => {
-        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: "turn.steer",
+            target: expect.objectContaining({ threadID: "main" }),
+            payload: { turnID: "row-1" },
+          })
+        )
       })
-      expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: "turn.submit",
-          target: expect.objectContaining({ threadID: "agent-b" }),
-          payload: expect.objectContaining({
-            content: "parallel agent turn",
-            metadata: expect.objectContaining({
-              input: [{ type: "text", content: "parallel agent turn" }],
-              requestContext: expect.objectContaining({
-                deviceID: "test-device",
-                platform: "web",
-                timezoneOffset: 0,
-              }),
-            }),
-          }),
-        })
-      )
-      expect(mockPrompt).not.toHaveBeenCalled()
-      expect(mockStartRemoteStream).toHaveBeenCalledWith(
-        "agent-b",
-        "parallel agent turn",
-        "",
-        { turnID: "turn-command-1" },
-        [{ type: "text", content: "parallel agent turn" }]
-      )
+      expect(mockSocketSteer).not.toHaveBeenCalled()
     })
 
-    it("restores a command-backed prompt and attachments when stopped", async () => {
+    it("hides Steer when no turn is running on the visible agent", () => {
       mockCommandProtocolEnabled[1](true)
-      const image = "data:image/png;base64,abc"
-      const document = createTestFile("notes.pdf", "application/pdf")
-      const audio = createTestFile("memo.mp3", "audio/mpeg")
-      mockMessage[1]("restore this command prompt")
-      mockImages[1]([image])
-      mockDocuments[1]([document])
-      mockAudios[1]([audio])
-      mockSocketExecuteCommand.mockImplementation(
-        async (command: {
-          name: string
-          payload: Record<string, unknown>
-        }) => ({
-          type: "command.ack",
-          data: {
-            turnID: "turn-command-stop",
-            messageID: "turn-command-stop",
-            disposition:
-              command.name === "turn.submit" ? "starting" : "canceled",
-            revision: 1,
-            message: queueRow({
-              id: "turn-command-stop",
-              messageID: "turn-command-stop",
-              clientMessageID: String(command.payload.clientMessageID ?? ""),
-              content: "restore this command prompt",
-              status: command.name === "turn.submit" ? "running" : "canceled",
-            }),
-          },
-        })
-      )
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      expect(
+        screen.queryByLabelText(
+          "Steer: send this message after the agent's next tool call"
+        )
+      ).not.toBeInTheDocument()
+    })
+
+    it("marks a steered row as waiting for the next tool call", () => {
+      mockCommandProtocolEnabled[1](true)
+      mockStreamingSessionId[1]("main")
+      mockChatQueueState = {
+        items: [queueRow({ metadata: { steer: true } })],
+      }
+      renderSendMessage()
+
+      expect(
+        screen.getByText("steering · after the next tool call")
+      ).toBeInTheDocument()
+      expect(
+        screen.getByLabelText(
+          "Steer: send this message after the agent's next tool call"
+        )
+      ).toBeDisabled()
+    })
+
+    it.each([false, true])(
+      "submits an idle command with submission-time Code ownership %s",
+      async (codeTask) => {
+        setActiveCodeThreadId(codeTask ? "agent-b" : null)
+        localCards.codeFollowups = codeTask
+        try {
+          mockCommandProtocolEnabled[1](true)
+          mockActiveThreadId[1]("agent-b")
+          mockStreamingSessionId[1]("main")
+          mockMessage[1]("parallel agent turn")
+          mockSocketExecuteCommand.mockImplementationOnce(
+            async (command: { payload: Record<string, unknown> }) => ({
+              type: "command.ack",
+              data: {
+                turnID: "turn-command-1",
+                messageID: "turn-command-1",
+                disposition: "starting",
+                revision: 1,
+                message: queueRow({
+                  id: "turn-command-1",
+                  messageID: "turn-command-1",
+                  clientMessageID: command.payload.clientMessageID,
+                  agentID: "agent-b",
+                  content: "parallel agent turn",
+                }),
+              },
+            })
+          )
+          renderSendMessage()
+
+          expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+          fireEvent.click(screen.getByLabelText("Send message"))
+
+          await waitFor(() => {
+            expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+          })
+          expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+            expect.objectContaining({
+              name: "turn.submit",
+              target: expect.objectContaining({ threadID: "agent-b" }),
+              payload: expect.objectContaining({
+                content: "parallel agent turn",
+                metadata: expect.objectContaining({
+                  input: [{ type: "text", content: "parallel agent turn" }],
+                  requestContext: expect.objectContaining({
+                    deviceID: "test-device",
+                    platform: "web",
+                    timezoneOffset: 0,
+                  }),
+                }),
+              }),
+            })
+          )
+          expect(mockPrompt).not.toHaveBeenCalled()
+          await waitFor(() => {
+            expect(mockAddCommandMessage).toHaveBeenCalledWith(
+              [{ type: "text", content: "parallel agent turn" }],
+              "agent-b",
+              "turn-command-1",
+              { codeTask }
+            )
+            expect(mockStartRemoteStream).toHaveBeenCalledWith(
+              "agent-b",
+              "parallel agent turn",
+              "",
+              { turnID: "turn-command-1" },
+              [{ type: "text", content: "parallel agent turn" }],
+              true
+            )
+          })
+        } finally {
+          setActiveCodeThreadId(null)
+          localCards.codeFollowups = false
+        }
+      }
+    )
+
+    it("uses the prompt transport when chat commands are disabled locally", async () => {
+      vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "true")
+      mockCommandProtocolEnabled[1](true)
+      mockMessage[1]("local compatibility turn")
       renderSendMessage()
 
       fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() => {
-        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
       })
-      fireEvent.click(screen.getByLabelText("Stop generation"))
-
-      await waitFor(() => {
-        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
-      })
-      expect(mockSocketExecuteCommand).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          name: "turn.cancel",
-          target: expect.objectContaining({ graphID: "", threadID: "main" }),
-          payload: { turnID: "turn-command-stop" },
-        })
-      )
-      expect(mockCancelPrompt).not.toHaveBeenCalled()
-      expect(mockClearRemoteStream).toHaveBeenCalledWith("main", "", {
-        turnID: "turn-command-stop",
-      })
-      expect(mockMessage[0]()).toBe("restore this command prompt")
-      expect(mockImages[0]()).toEqual([image])
-      expect(mockDocuments[0]()).toEqual([document])
-      expect(mockAudios[0]()).toEqual([audio])
-      expect(mockSetIsWaitingForResponse).toHaveBeenLastCalledWith(false)
-      expect(toast.info).toHaveBeenCalledWith(
-        "Response stopped. Your message has been restored."
-      )
+      expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
     })
 
-    it("does not restore content for a command stream without a local snapshot", async () => {
+    it.each([false, true])(
+      "stops a queued command turn in place without touching the composer (%s)",
+      async (hasFollowUp) => {
+        mockCommandProtocolEnabled[1](true)
+        const image = "data:image/png;base64,abc"
+        const document = createTestFile("notes.pdf", "application/pdf")
+        const audio = createTestFile("memo.mp3", "audio/mpeg")
+        mockMessage[1]("restore this command prompt")
+        mockImages[1]([image])
+        mockDocuments[1]([document])
+        mockAudios[1]([audio])
+        mockSocketExecuteCommand.mockImplementation(
+          async (command: {
+            name: string
+            payload: Record<string, unknown>
+          }) => ({
+            type: "command.ack",
+            data: {
+              turnID: "turn-command-stop",
+              messageID: "turn-command-stop",
+              disposition:
+                command.name === "turn.submit" ? "starting" : "canceled",
+              revision: 1,
+              message: queueRow({
+                id: "turn-command-stop",
+                messageID: "turn-command-stop",
+                clientMessageID: String(command.payload.clientMessageID ?? ""),
+                content: "restore this command prompt",
+                status: command.name === "turn.submit" ? "running" : "canceled",
+              }),
+            },
+          })
+        )
+        renderSendMessage()
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        await waitFor(() => {
+          expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+        })
+        const followUpDocument = createTestFile(
+          "new-follow-up.pdf",
+          "application/pdf"
+        )
+        if (hasFollowUp) {
+          mockMessage[1]("Keep this command follow-up")
+          mockImages[1]([])
+          mockDocuments[1]([followUpDocument])
+          mockAudios[1]([])
+        }
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+
+        await waitFor(() => {
+          expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
+        })
+        expect(mockSocketExecuteCommand).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            name: "turn.cancel",
+            target: expect.objectContaining({ graphID: "", threadID: "main" }),
+            payload: { turnID: "turn-command-stop" },
+          })
+        )
+        expect(mockCancelPrompt).not.toHaveBeenCalled()
+        await waitFor(() =>
+          expect(mockFinishRemoteStream).toHaveBeenCalledWith(
+            "main",
+            "",
+            "",
+            { turnID: "turn-command-stop" },
+            STOPPED_REPLY_MESSAGE
+          )
+        )
+        expect(mockClearRemoteStream).not.toHaveBeenCalled()
+        // Stop keeps the sent prompt in the transcript. The composer holds
+        // whatever the user has typed since (or stays empty); the sent prompt
+        // and its attachments are never put back into it.
+        expect(mockMessage[0]()).toBe(
+          hasFollowUp ? "Keep this command follow-up" : ""
+        )
+        expect(mockImages[0]()).toEqual([])
+        expect(mockDocuments[0]()).toEqual(
+          hasFollowUp ? [followUpDocument] : []
+        )
+        expect(mockAudios[0]()).toEqual([])
+        expect(mockSetIsWaitingForResponse).toHaveBeenLastCalledWith(false)
+        expect(toast.info).not.toHaveBeenCalled()
+      }
+    )
+
+    it.each(["canceled", "accepted", "rejected"])(
+      "keeps command output until the stop receipt is %s",
+      async (outcome) => {
+        const ack = createDeferred<unknown>()
+        mockCommandProtocolEnabled[1](true)
+        mockStreamingSessionId[1]("main")
+        mockIsWaitingForResponse[1](true)
+        mockChatQueueState = {
+          agentID: "main",
+          items: [
+            queueRow({
+              id: "owned-turn",
+              messageID: "owned-turn",
+              status: "running",
+            }),
+          ],
+        }
+        mockSocketExecuteCommand.mockImplementation(() => ack.promise)
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+        expect(screen.getByLabelText("Stopping response")).toBeDisabled()
+        expect(mockFinishRemoteStream).not.toHaveBeenCalled()
+        expect(mockIsWaitingForResponse[0]()).toBe(true)
+        if (outcome === "canceled")
+          mockFinishRemoteStream.mockImplementationOnce(() =>
+            mockStreamingSessionId[1](null)
+          )
+        if (outcome === "rejected") ack.reject(new Error("Stop not accepted"))
+        else
+          ack.resolve({
+            type: "command.ack",
+            data: {
+              turnID: "owned-turn",
+              messageID: "owned-turn",
+              disposition: outcome,
+              revision: 2,
+              message: queueRow({
+                id: "owned-turn",
+                messageID: "owned-turn",
+                status: outcome === "canceled" ? "canceled" : "running",
+              }),
+            },
+          })
+        if (outcome === "canceled") {
+          await waitFor(() =>
+            expect(mockFinishRemoteStream).toHaveBeenCalledWith(
+              "main",
+              "",
+              "",
+              { turnID: "owned-turn" },
+              STOPPED_REPLY_MESSAGE
+            )
+          )
+          expect(mockIsWaitingForResponse[0]()).toBe(false)
+        } else if (outcome === "accepted") {
+          // A running turn acks as still running: the stop is accepted and
+          // the stream's own terminal frame ends it. No toast in between.
+          await waitFor(() =>
+            expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
+          )
+          await new Promise((resolve) => setTimeout(resolve, 0))
+          expect(screen.getByLabelText("Stopping response")).toBeDisabled()
+          expect(mockFinishRemoteStream).not.toHaveBeenCalled()
+          expect(mockIsWaitingForResponse[0]()).toBe(true)
+          expect(toast.info).not.toHaveBeenCalled()
+        } else {
+          await waitFor(() =>
+            expect(screen.getByLabelText("Stop generation")).not.toBeDisabled()
+          )
+          expect(mockFinishRemoteStream).not.toHaveBeenCalled()
+          expect(mockIsWaitingForResponse[0]()).toBe(true)
+          expect(toast.info).not.toHaveBeenCalledWith(
+            "Response generation stopped"
+          )
+        }
+        expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
+      }
+    )
+
+    it("leaves the composer untouched when stopping a command stream", async () => {
       mockCommandProtocolEnabled[1](true)
       mockStreamingSessionId[1]("main")
       mockIsWaitingForResponse[1](true)
@@ -5247,11 +8403,20 @@ describe("SendMessage", () => {
           })
         )
       })
+      await waitFor(() =>
+        expect(mockFinishRemoteStream).toHaveBeenCalledWith(
+          "main",
+          "",
+          "",
+          { turnID: "remote-turn" },
+          STOPPED_REPLY_MESSAGE
+        )
+      )
       expect(mockSetMessage).not.toHaveBeenCalled()
-      expect(toast.info).toHaveBeenCalledWith("Response generation stopped")
+      expect(toast.info).not.toHaveBeenCalled()
     })
 
-    it("discards command rollback data when the stream finishes", async () => {
+    it("does not touch the composer when stopping a replayed turn", async () => {
       mockCommandProtocolEnabled[1](true)
       mockMessage[1]("already completed prompt")
       mockSocketExecuteCommand.mockImplementation(
@@ -5291,8 +8456,8 @@ describe("SendMessage", () => {
       mockSetMessage.mockClear()
       vi.mocked(toast.info).mockClear()
 
-      // A replayed start for the same backend turn must not resurrect the
-      // completed turn's local composer snapshot.
+      // A replayed start for the same backend turn, then Stop: the composer
+      // is never written by a stop.
       emitSocketEvent({
         type: "stream.start",
         threadID: "main",
@@ -5304,7 +8469,7 @@ describe("SendMessage", () => {
         expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
       })
       expect(mockSetMessage).not.toHaveBeenCalled()
-      expect(toast.info).toHaveBeenCalledWith("Response generation stopped")
+      expect(toast.info).not.toHaveBeenCalled()
     })
 
     it("includes uploaded images in the websocket optimistic user message", async () => {
@@ -5344,7 +8509,9 @@ describe("SendMessage", () => {
               type: "image",
               content: "https://example.com/uploaded-image.png",
             },
-          ]
+          ],
+          // Marks the slot as this composer's send so the feed slides to it.
+          true
         )
       })
       expect(mockPrompt).not.toHaveBeenCalled()
@@ -5764,9 +8931,9 @@ describe("SendMessage", () => {
         shortcutCall?.[1]()
 
         expect(document.activeElement).toBe(
-          screen.getByTestId("message-textarea")
+          screen.getByTestId("chat-composer-textarea")
         )
-        expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+        expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
           "aria-keyshortcuts",
           "Alt+C"
         )
@@ -5818,7 +8985,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello!")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter" })
 
       await vi.waitFor(() => {
@@ -5830,7 +8997,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true })
 
       expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
@@ -5841,7 +9008,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
 
       expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
@@ -5852,7 +9019,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true })
 
       // Should not submit or append — browser handles Shift+Enter natively
@@ -5864,7 +9031,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "ArrowUp", shiftKey: true })
 
       expect(mockOpenComposeModal).toHaveBeenCalled()
@@ -5876,7 +9043,7 @@ describe("SendMessage", () => {
       mockUserData.preferences.enterKeyBehavior = "newline"
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter" })
 
       expect(mockPrompt).not.toHaveBeenCalled()
@@ -5888,7 +9055,7 @@ describe("SendMessage", () => {
       mockUserData.preferences.enterKeyBehavior = "newline"
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true })
 
       await vi.waitFor(() => {
@@ -5902,7 +9069,7 @@ describe("SendMessage", () => {
       mockUserData.preferences.enterKeyBehavior = "newline"
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
 
       await vi.waitFor(() => {
@@ -5917,7 +9084,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const textarea = screen.getByTestId(
-        "message-textarea"
+        "chat-composer-textarea"
       ) as HTMLTextAreaElement
       textarea.setSelectionRange(10, 10)
 
@@ -5941,7 +9108,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const textarea = screen.getByTestId(
-        "message-textarea"
+        "chat-composer-textarea"
       ) as HTMLTextAreaElement
       textarea.setSelectionRange(10, 10)
 
@@ -5965,7 +9132,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello from phone")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter" })
 
       expect(mockPrompt).not.toHaveBeenCalled()
@@ -5976,7 +9143,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello from phone")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
 
       await vi.waitFor(() => {
@@ -5990,7 +9157,7 @@ describe("SendMessage", () => {
       mockUserData.preferences.enterKeyBehavior = "newline"
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter" })
 
       expect(mockPrompt).not.toHaveBeenCalled()
@@ -6002,7 +9169,7 @@ describe("SendMessage", () => {
       mockUserData.preferences.enterKeyBehavior = "newline"
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
 
       await vi.waitFor(() => {
@@ -6027,7 +9194,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello from iPad")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter" })
 
       await vi.waitFor(() => {
@@ -6040,7 +9207,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello from iPad")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
 
       expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
@@ -6052,7 +9219,7 @@ describe("SendMessage", () => {
       mockUserData.preferences.enterKeyBehavior = "newline"
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
 
       await vi.waitFor(() => {
@@ -6076,7 +9243,7 @@ describe("SendMessage", () => {
       // and we set isWaitingForResponse to true, drops should be blocked.
       // The actual drop handling would show a toast.
       // This test verifies the rendering state prevents interaction.
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toBeInTheDocument()
     })
 
@@ -6112,10 +9279,313 @@ describe("SendMessage", () => {
   // Clipboard Paste
   // --------------------------------------------------------------------------
   describe("clipboard paste", () => {
+    describe("memory links", () => {
+      const SHARE_ID = "Ab3xYz9K2m"
+      const TOKEN = `@memory:${SHARE_ID}`
+
+      const pasteText = (textarea: HTMLTextAreaElement, text: string) => {
+        const pasteEvent = new Event("paste", {
+          bubbles: true,
+          cancelable: true,
+        })
+        Object.defineProperty(pasteEvent, "clipboardData", {
+          value: {
+            items: [],
+            getData: (type: string) => (type === "text/plain" ? text : ""),
+          },
+        })
+        fireEvent(textarea, pasteEvent)
+        return pasteEvent
+      }
+
+      const typeAndPlaceCaret = (
+        textarea: HTMLTextAreaElement,
+        text: string
+      ) => {
+        fireEvent.input(textarea, { target: { value: text } })
+        textarea.setSelectionRange(text.length, text.length)
+      }
+
+      const memoryChip = () =>
+        document.querySelector(
+          `[data-composer-mention] [data-memory-share-id="${SHARE_ID}"]`
+        )
+
+      beforeEach(() => {
+        mockMemoryShares.ensure.mockReset()
+        mockMemoryShares.get.mockReset()
+        mockMemoryShares.get.mockResolvedValue({
+          shareId: SHARE_ID,
+          title: "Garden plan",
+        })
+        mockMemoryShares.query = {
+          isSuccess: true,
+          isError: false,
+          dataUpdatedAt: 1,
+          data: { shareId: SHARE_ID, title: "Garden plan" },
+        }
+      })
+
+      it("turns a pasted share link into a chip and sends it as a memory reference", async () => {
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        typeAndPlaceCaret(textarea, "What did we decide in ")
+
+        const event = pasteText(
+          textarea,
+          `https://share.heyditto.ai/s/${SHARE_ID}`
+        )
+
+        expect(event.defaultPrevented).toBe(true)
+        await waitFor(() =>
+          expect(textarea.value).toBe(`What did we decide in ${TOKEN} `)
+        )
+        await waitFor(() =>
+          expect(memoryChip()).toHaveTextContent("Garden plan")
+        )
+        expect(textarea).toHaveAttribute("data-has-composer-mentions", "true")
+        expect(mockMemoryShares.ensure).not.toHaveBeenCalled()
+        await waitFor(() =>
+          expect(mockMemoryShares.get).toHaveBeenCalledWith(SHARE_ID)
+        )
+        expect(toast.warning).not.toHaveBeenCalled()
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+        expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+          input: [{ type: "text", content: `What did we decide in ${TOKEN} ` }],
+          contextMentions: [{ type: "memory", id: SHARE_ID, token: TOKEN }],
+        })
+      })
+
+      it("removes the whole reference with one Backspace", async () => {
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        typeAndPlaceCaret(textarea, "See ")
+        pasteText(textarea, `https://share.heyditto.ai/s/${SHARE_ID}`)
+        await waitFor(() => expect(textarea.value).toBe(`See ${TOKEN} `))
+
+        textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+        fireEvent.keyDown(textarea, { key: "Backspace" })
+
+        await waitFor(() => expect(textarea.value).toBe("See "))
+        expect(memoryChip()).not.toBeInTheDocument()
+      })
+
+      it("links a pasted ditto://memory link through its share first", async () => {
+        mockMemoryShares.ensure.mockResolvedValue({ shareId: SHARE_ID })
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(textarea, "ditto://memory/pair-123")
+
+        await waitFor(() => expect(textarea.value).toBe(`${TOKEN} `))
+        expect(mockMemoryShares.ensure).toHaveBeenCalledWith("pair-123")
+      })
+
+      it("puts back a non-memory share link exactly as pasted, punctuation and all", async () => {
+        mockMemoryShares.get.mockResolvedValue(null)
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        typeAndPlaceCaret(textarea, "see ")
+
+        pasteText(textarea, `(https://share.heyditto.ai/s/${SHARE_ID}) ok`)
+
+        await waitFor(() =>
+          expect(textarea.value).toBe(
+            `see (https://share.heyditto.ai/s/${SHARE_ID}) ok`
+          )
+        )
+      })
+
+      it("puts back the pasted link, not an identical reference typed earlier", async () => {
+        mockMemoryShares.get.mockResolvedValue(null)
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        typeAndPlaceCaret(textarea, `${TOKEN} and `)
+
+        pasteText(textarea, `https://share.heyditto.ai/s/${SHARE_ID}`)
+
+        await waitFor(() =>
+          expect(textarea.value).toBe(
+            `${TOKEN} and https://share.heyditto.ai/s/${SHARE_ID}`
+          )
+        )
+      })
+
+      it("puts back a pasted ditto://memory link whose share is not a memory", async () => {
+        mockMemoryShares.ensure.mockResolvedValue({ shareId: SHARE_ID })
+        mockMemoryShares.get.mockResolvedValue(null)
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(textarea, "ditto://memory/pair-123")
+
+        await waitFor(() =>
+          expect(textarea.value).toBe("ditto://memory/pair-123")
+        )
+        expect(toast.warning).toHaveBeenCalledWith(
+          "Couldn't link that memory, so it was pasted as text."
+        )
+      })
+
+      // The chip is derived from the text, so a draft restored after a reload
+      // (which persists only text) shows it and still sends the reference.
+      it("renders and sends a reference present in restored text", async () => {
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        fireEvent.input(textarea, { target: { value: `Recall ${TOKEN}` } })
+
+        await waitFor(() =>
+          expect(memoryChip()).toHaveTextContent("Garden plan")
+        )
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+        expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+          contextMentions: [{ type: "memory", id: SHARE_ID, token: TOKEN }],
+        })
+      })
+
+      it("warns about a link the user cannot open and marks the chip unavailable", async () => {
+        mockMemoryShares.get.mockRejectedValue(
+          new DittoHTTPError(404, "HTTP 404: share not found")
+        )
+        mockMemoryShares.query = {
+          isSuccess: false,
+          isError: true,
+          dataUpdatedAt: 0,
+          data: null,
+        }
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(textarea, `https://share.heyditto.ai/s/${SHARE_ID}`)
+
+        await waitFor(() =>
+          expect(toast.warning).toHaveBeenCalledWith(
+            "You can't open that memory link, so Ditto won't be able to read it."
+          )
+        )
+        await waitFor(() =>
+          expect(memoryChip()).toHaveAttribute("data-memory-unavailable")
+        )
+        expect(memoryChip()).toHaveTextContent("Unavailable memory")
+      })
+
+      it("reports a failed lookup as a failed check, not an unreachable link", async () => {
+        mockMemoryShares.get.mockRejectedValue(
+          new DittoHTTPError(503, "HTTP 503: unavailable")
+        )
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(textarea, `https://share.heyditto.ai/s/${SHARE_ID}`)
+
+        await waitFor(() =>
+          expect(mockMemoryShares.get).toHaveBeenCalledWith(SHARE_ID)
+        )
+        // Says the check failed, not that the link is out of reach.
+        await waitFor(() =>
+          expect(filedErrors()).toContainEqual(
+            expect.objectContaining({
+              title: "Couldn't check that memory link",
+            })
+          )
+        )
+        expect(toast.warning).not.toHaveBeenCalled()
+        expect(textarea.value).toContain(TOKEN)
+      })
+
+      it("reports one failed check for a paste with several links", async () => {
+        mockMemoryShares.get.mockRejectedValue(
+          new DittoHTTPError(503, "HTTP 503: unavailable")
+        )
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(
+          textarea,
+          `https://share.heyditto.ai/s/${SHARE_ID} and https://share.heyditto.ai/s/Zz9yXw8V7u`
+        )
+
+        await waitFor(() =>
+          expect(mockMemoryShares.get).toHaveBeenCalledWith("Zz9yXw8V7u")
+        )
+        await waitFor(() => expect(filedErrors()).not.toHaveLength(0))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(filedErrors()).toHaveLength(1)
+      })
+
+      it("warns once about a paste of several links the user cannot open", async () => {
+        mockMemoryShares.get.mockRejectedValue(
+          new DittoHTTPError(404, "HTTP 404: share not found")
+        )
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+
+        pasteText(
+          textarea,
+          `https://share.heyditto.ai/s/${SHARE_ID} and https://share.heyditto.ai/s/Zz9yXw8V7u`
+        )
+
+        await waitFor(() =>
+          expect(mockMemoryShares.get).toHaveBeenCalledWith("Zz9yXw8V7u")
+        )
+        await waitFor(() => expect(toast.warning).toHaveBeenCalled())
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(toast.warning).toHaveBeenCalledTimes(1)
+      })
+
+      it("hides the raw token under a memory chip", async () => {
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        fireEvent.input(textarea, { target: { value: `Recall ${TOKEN}` } })
+
+        await waitFor(() => expect(memoryChip()).toBeTruthy())
+        expect(textarea).toHaveClass("bg-transparent", "text-transparent")
+      })
+
+      it("leaves ordinary links to the browser", () => {
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        const event = pasteText(textarea, "https://example.com/s/Ab3xYz9K2m")
+        expect(event.defaultPrevented).toBe(false)
+      })
+    })
+
     it("handles pasted image from clipboard", () => {
       renderSendMessage()
 
-      const container = screen.getByTestId("message-textarea").closest(".px-3")
+      const container = screen
+        .getByTestId("chat-composer-textarea")
+        .closest(".px-3")
       if (!container) throw new Error("Could not find paste zone")
 
       // Create clipboard event with image item
@@ -6146,7 +9616,7 @@ describe("SendMessage", () => {
     it("turns long pasted text into a Markdown attachment", async () => {
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       const pastedText = `# Long Notes\n\n${"Detailed note. ".repeat(700)}`
       const pasteEvent = new Event("paste", {
         bubbles: true,
@@ -6484,6 +9954,7 @@ describe("SendMessage", () => {
 
       expect(mockUploadImage).toHaveBeenCalledWith(file, {
         sessionId: "agent-thread-123",
+        user: mockAuthUser[0](),
       })
     })
 
@@ -6705,8 +10176,11 @@ describe("SendMessage", () => {
 
       fireEvent.click(screen.getByLabelText("Stop generation"))
 
-      expect(mockCancelPrompt).toHaveBeenCalled()
-      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+      expect(mockCancelPrompt).not.toHaveBeenCalled()
+      expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
+      expect(toast.info).toHaveBeenCalledWith(
+        "Send canceled. Your draft has been kept."
+      )
 
       deferred.resolve({
         downloadURL: "https://example.com/cancel-me.pdf",
@@ -6824,12 +10298,28 @@ describe("SendMessage", () => {
   // --------------------------------------------------------------------------
   // BYOK Required
   // --------------------------------------------------------------------------
-  describe("out-of-tokens card", () => {
+  describe("out-of-usage card", () => {
     it("shows the out-of-tokens card when balance is zero", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
+      expect(screen.getByText("You’re out of usage")).toBeInTheDocument()
+    })
+
+    it("dismisses the usage card without clearing the blocked usage state", () => {
+      Object.assign(mockUserData, { balance: 0, planTier: 0 })
+      renderSendMessage()
+
+      const dismissButton = screen.getByRole("button", {
+        name: "Dismiss usage options",
+      })
+      expect(dismissButton).toHaveClass("h-11", "w-11")
+
+      fireEvent.click(dismissButton)
+
+      expect(screen.queryByText("You’re out of usage")).not.toBeInTheDocument()
+      expect(screen.getByTestId("chat-composer-textarea")).toBeInTheDocument()
+      expect(screen.getByLabelText("Send message")).toBeDisabled()
     })
 
     it("still blocks composer when only TestFlight balance is available", () => {
@@ -6842,8 +10332,10 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
-      expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
+      expect(screen.getByText("You’re out of usage")).toBeInTheDocument()
+      expect(
+        screen.queryByTestId("chat-composer-textarea")
+      ).not.toBeInTheDocument()
     })
 
     it("offers buy credits, BYOK, and plan-management CTAs for users without BYOK", () => {
@@ -6852,10 +10344,45 @@ describe("SendMessage", () => {
 
       expect(screen.getByText("Buy credits")).toBeInTheDocument()
       expect(screen.getByText("Add your own API key")).toBeInTheDocument()
-      expect(screen.getByText("Change subscription")).toBeInTheDocument()
+      expect(
+        screen.getByText("Subscribe to keep using Ditto")
+      ).toBeInTheDocument()
+      expect(screen.queryByText("Change subscription")).not.toBeInTheDocument()
       expect(screen.queryByText("Upgrade subscription")).not.toBeInTheDocument()
     })
 
+    it.each(["incomplete", "incomplete_expired"])(
+      "offers subscription entry for an unfinished %s checkout",
+      (subscriptionStatus) => {
+        Object.assign(mockUserData, {
+          balance: 0,
+          planTier: 1,
+          subscriptionStatus,
+        })
+        renderSendMessage()
+        expect(
+          screen.getByText("Subscribe to keep using Ditto")
+        ).toBeInTheDocument()
+        expect(
+          screen.queryByText("Change subscription")
+        ).not.toBeInTheDocument()
+      }
+    )
+    it.each(["active", "trialing", "past_due", "unpaid"])(
+      "offers subscription management for a %s contract",
+      (subscriptionStatus) => {
+        Object.assign(mockUserData, {
+          balance: 0,
+          planTier: 1,
+          subscriptionStatus,
+        })
+        renderSendMessage()
+        expect(screen.getByText("Change subscription")).toBeInTheDocument()
+        expect(
+          screen.queryByText("Subscribe to keep using Ditto")
+        ).not.toBeInTheDocument()
+      }
+    )
     it("does not block composer when selected model provider BYOK is enabled", () => {
       mockModelDetailsData = {
         displayName: "GLM 5.2",
@@ -6878,8 +10405,8 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      expect(screen.queryByText("You're out of tokens")).not.toBeInTheDocument()
-      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+      expect(screen.queryByText("You’re out of usage")).not.toBeInTheDocument()
+      expect(screen.getByTestId("chat-composer-textarea")).toBeInTheDocument()
     })
 
     it("does not block composer when Google AI Studio BYOK is enabled", () => {
@@ -6899,8 +10426,8 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      expect(screen.queryByText("You're out of tokens")).not.toBeInTheDocument()
-      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+      expect(screen.queryByText("You’re out of usage")).not.toBeInTheDocument()
+      expect(screen.getByTestId("chat-composer-textarea")).toBeInTheDocument()
     })
 
     it("does not let another provider key bypass billing for the selected model", () => {
@@ -6920,8 +10447,10 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
-      expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
+      expect(screen.getByText("You’re out of usage")).toBeInTheDocument()
+      expect(
+        screen.queryByTestId("chat-composer-textarea")
+      ).not.toBeInTheDocument()
     })
 
     it("hides the message input when the out-of-tokens card is shown", () => {
@@ -6929,7 +10458,9 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       // The textarea should not be rendered when showSalesPitch is true
-      expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
+      expect(
+        screen.queryByTestId("chat-composer-textarea")
+      ).not.toBeInTheDocument()
     })
   })
 
@@ -6956,7 +10487,7 @@ describe("SendMessage", () => {
   describe("textarea input", () => {
     it("calls setMessage when textarea value changes", () => {
       renderSendMessage()
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
 
       fireEvent.input(textarea, {
         target: { value: "new message text" },
@@ -7247,7 +10778,7 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         // The error message should contain the duplicate filename info
-        expect(toast.error).toHaveBeenCalled()
+        expect(filedErrors()).not.toHaveLength(0)
       })
     })
   })
@@ -7256,6 +10787,55 @@ describe("SendMessage", () => {
   // Memory Update Dispatch
   // --------------------------------------------------------------------------
   describe("memory update dispatch", () => {
+    it("prunes an explicitly disconnected app but preserves transient errors", async () => {
+      localStorage.setItem(
+        "ditto-memory-chat-apps",
+        JSON.stringify({ mode: "custom", providers: ["telegram"] })
+      )
+      mockConnectorConnections[1]([
+        {
+          provider: "telegram",
+          status: "active",
+          name: "Telegram",
+          logoKey: "telegram",
+        },
+      ])
+      renderSendMessage()
+
+      expect(
+        JSON.parse(localStorage.getItem("ditto-memory-chat-apps") ?? "")
+      ).toEqual({ mode: "custom", providers: ["telegram"] })
+
+      mockConnectorConnections[1]([
+        {
+          provider: "telegram",
+          status: "error",
+          name: "Telegram",
+          logoKey: "telegram",
+        },
+      ])
+
+      await Promise.resolve()
+      expect(
+        JSON.parse(localStorage.getItem("ditto-memory-chat-apps") ?? "")
+      ).toEqual({ mode: "custom", providers: ["telegram"] })
+
+      mockConnectorConnections[1]([
+        {
+          provider: "telegram",
+          status: "disconnected",
+          name: "Telegram",
+          logoKey: "telegram",
+        },
+      ])
+
+      await waitFor(() => {
+        expect(
+          JSON.parse(localStorage.getItem("ditto-memory-chat-apps") ?? "")
+        ).toEqual({ mode: "none", providers: [] })
+      })
+    })
+
     it("dispatches memory updated event on successful submit", async () => {
       mockMessage[1]("hello")
       renderSendMessage()
@@ -7280,8 +10860,14 @@ describe("SendMessage", () => {
       })
       expect(mockPrompt.mock.calls[0][0].skipMemories).toBeUndefined()
 
-      // Toggle recall off — persisted, and the next send skips retrieval.
-      fireEvent.click(screen.getByLabelText("Memory recall on"))
+      // Toggle recall off — persisted, and the next send skips retrieval. The
+      // context deck mirrors this control, so target the trailing-row toggle.
+      fireEvent.click(
+        within(screen.getByTestId("composer-trailing-actions")).getByRole(
+          "menuitemcheckbox",
+          { name: "Automatic recall" }
+        )
+      )
       expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
       mockMessage[1]("hello again")
       fireEvent.click(screen.getByLabelText("Send message"))
@@ -7298,7 +10884,9 @@ describe("SendMessage", () => {
       expect(toggle).toHaveAttribute("aria-pressed", "true")
       expect(toggle).toHaveClass("h-11", "w-11", "sm:h-10", "sm:w-10")
       expect(screen.getByText("Automatic memory recall is on")).toBeVisible()
-      fireEvent.click(toggle)
+      fireEvent.click(
+        screen.getByRole("menuitemcheckbox", { name: "Automatic recall" })
+      )
       expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
       expect(toggle).toHaveAttribute("aria-pressed", "false")
       const recallOffTooltip = screen.getByText(
@@ -7316,18 +10904,32 @@ describe("SendMessage", () => {
       expect(
         screen.getByRole("button", { name: "Memory recall off" })
       ).toHaveAttribute("aria-pressed", "false")
-      expect(screen.getAllByTestId("icon-brain")).toHaveLength(1)
+      expect(
+        screen.getAllByRole("button", { name: "Memory recall off" })[0]
+          .firstElementChild
+      ).toHaveAttribute("data-v2-icon", "bookmark")
     })
 
     it("explains automatic recall changes with the desktop hint copy", () => {
       renderSendMessage()
 
-      fireEvent.click(screen.getByLabelText("Memory recall on"))
+      const trailingActions = () =>
+        within(screen.getByTestId("composer-trailing-actions"))
+
+      fireEvent.click(
+        trailingActions().getByRole("menuitemcheckbox", {
+          name: "Automatic recall",
+        })
+      )
       expect(toast.info).toHaveBeenCalledWith(
         "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"
       )
 
-      fireEvent.click(screen.getByLabelText("Memory recall off"))
+      fireEvent.click(
+        trailingActions().getByRole("menuitemcheckbox", {
+          name: "Automatic recall",
+        })
+      )
       expect(toast.info).toHaveBeenCalledWith("Automatic memory recall is on")
     })
 
@@ -7340,10 +10942,957 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalled()
+        expect(filedErrors()).not.toHaveLength(0)
       })
 
       expect(mockDispatchMemoryUpdated).not.toHaveBeenCalled()
     })
+  })
+})
+
+// ============================================================================
+// Temporary Chats composer: the temporary draft and the chat draft have
+// independent lifecycles
+// ============================================================================
+
+describe("Temporary Chats composer text lifecycle", () => {
+  const openTemporarySurface = () => {
+    const surfaces = useSurfaceCoordinator()
+    surfaces.openTemporaryChats()
+    return surfaces
+  }
+
+  afterEach(() => {
+    const surfaces = useSurfaceCoordinator()
+    surfaces.setTemporaryChatDraft("")
+    surfaces.openNewChat()
+  })
+
+  it("keeps an existing chat draft separate from the temporary draft", () => {
+    const surfaces = useSurfaceCoordinator()
+    surfaces.openNewChat()
+    mockMessage[1]("private chat draft")
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+
+    expect(textarea.value).toBe("private chat draft")
+
+    surfaces.openTemporaryChats()
+    expect(textarea.value).toBe("")
+    fireEvent.input(textarea, { target: { value: "ux-leak-test" } })
+
+    expect(textarea.value).toBe("ux-leak-test")
+    expect(mockMessage[0]()).toBe("private chat draft")
+
+    surfaces.openNewChat()
+    expect(textarea.value).toBe("private chat draft")
+
+    surfaces.openTemporaryChats()
+    expect(textarea.value).toBe("ux-leak-test")
+  })
+
+  it("hands a submitted message to the surface and clears the box", () => {
+    openTemporarySurface()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    expect(textarea).toHaveAttribute("placeholder", "Temporary message")
+
+    const before = v2TemporaryChatSendRequest().seq
+    fireEvent.input(textarea, { target: { value: "world news" } })
+    fireEvent.keyDown(textarea, { key: "Enter" })
+
+    // The text travels WITH the request rather than the surface re-reading the
+    // shared draft, so the clear below cannot race the send.
+    expect(v2TemporaryChatSendRequest().seq).toBe(before + 1)
+    expect(v2TemporaryChatSendRequest().text).toBe("world news")
+    expect(textarea.value).toBe("")
+    // And the saved-chat machinery never saw it.
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
+
+  it("focuses the box when Temporary Chats is opened focused", async () => {
+    const surfaces = openTemporarySurface()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+
+    // Let the mount-time autofocus burst (0/120/320ms) finish first, or it
+    // focuses the box on its own and the assertion below passes whether or not
+    // the request is wired to anything.
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    textarea.blur()
+    const focusSpy = vi.spyOn(textarea, "focus")
+
+    surfaces.openTemporaryChats({ focus: true })
+    await new Promise((resolve) => setTimeout(resolve, 250))
+
+    expect(focusSpy).toHaveBeenCalled()
+    focusSpy.mockRestore()
+  })
+})
+
+describe("Code mode new-task composer", () => {
+  afterEach(() => {
+    setCodeTaskDraft("")
+    clearCodeTask("test-user-123", "")
+    useSurfaceCoordinator().openNewChat()
+  })
+
+  it("writes a code task with the chat composer, keeping the chat draft apart", async () => {
+    const surfaces = useSurfaceCoordinator()
+    surfaces.openNewChat()
+    mockMessage[1]("private chat draft")
+    const starter = vi.fn(async () => ({
+      status: "started" as const,
+      jobId: "job-1",
+    }))
+    const unregister = registerCodeTaskStarter(starter)
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    expect(textarea.value).toBe("private chat draft")
+
+    requestCode()
+    expect(textarea.value).toBe("")
+    expect(textarea).toHaveAttribute(
+      "placeholder",
+      "What should Ditto Code do?"
+    )
+    // The workspace chip takes the model picker's slot; chat-only controls
+    // step aside.
+    expect(screen.getByTestId("code-workspace-picker")).toBeInTheDocument()
+    expect(screen.queryByTestId("model-button-slot")).toBeNull()
+    expect(screen.queryByTestId("composer-temporary-chat")).toBeNull()
+
+    fireEvent.input(textarea, { target: { value: "Fix the flaky test" } })
+    fireEvent.keyDown(textarea, { key: "Enter" })
+
+    await waitFor(() => expect(starter).toHaveBeenCalledTimes(1))
+    expect(starter).toHaveBeenCalledWith({
+      prompt: "Fix the flaky test",
+      displayPrompt: "Fix the flaky test",
+      contextMentions: [],
+    })
+    await waitFor(() => expect(textarea.value).toBe(""))
+    // The chat machinery never saw it, and the chat draft is untouched.
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockMessage[0]()).toBe("private chat draft")
+
+    surfaces.openNewChat()
+    expect(textarea.value).toBe("private chat draft")
+    unregister()
+  })
+
+  it("clears the new-task draft once the started task has opened", async () => {
+    // The real starter opens the task before resolving, so the composer is no
+    // longer on the start view when the draft is cleared.
+    const starter = vi.fn(async () => {
+      selectCodeTask({ uid: "test-user-123", kgID: "", jobId: "job-9" })
+      return { status: "started" as const, jobId: "job-9" }
+    })
+    const unregister = registerCodeTaskStarter(starter)
+    requestCode()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "Write the changelog" } })
+    fireEvent.keyDown(textarea, { key: "Enter" })
+    await waitFor(() => expect(starter).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(codeTaskDraft()).toBe(""))
+
+    // Back on the start view, the box is empty — not the sent prompt.
+    clearCodeTask("test-user-123", "")
+    await waitFor(() => expect(textarea.value).toBe(""))
+    unregister()
+  })
+
+  it.each(["substring", "retyped"])(
+    "keeps a %s draft edited while a code task starts",
+    async (kind) => {
+      let resolve!: (result: { status: "started"; jobId: string }) => void
+      const starter = vi.fn(
+        () =>
+          new Promise<{ status: "started"; jobId: string }>((done) => {
+            resolve = done
+          })
+      )
+      const unregister = registerCodeTaskStarter(starter)
+      requestCode()
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Write the changelog" } })
+      fireEvent.keyDown(textarea, { key: "Enter" })
+      await waitFor(() => expect(starter).toHaveBeenCalledTimes(1))
+      fireEvent.input(textarea, { target: { value: "" } })
+      const next = kind === "substring" ? "changelog" : "Write the changelog"
+      fireEvent.input(textarea, { target: { value: next } })
+      resolve({ status: "started", jobId: "new-run" })
+      await waitFor(() =>
+        expect(screen.getByLabelText("Send message")).not.toBeDisabled()
+      )
+      expect(codeTaskDraft()).toBe(next)
+      expect(textarea.value).toBe(next)
+      unregister()
+    }
+  )
+
+  it("keeps the draft when the task does not start", async () => {
+    const starter = vi.fn(async () => ({
+      status: "failed" as const,
+      reason: "The task could not start.",
+    }))
+    const unregister = registerCodeTaskStarter(starter)
+    requestCode()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "Upgrade the SDK" } })
+    fireEvent.keyDown(textarea, { key: "Enter" })
+
+    await waitFor(() => expect(starter).toHaveBeenCalledTimes(1))
+    expect(textarea.value).toBe("Upgrade the SDK")
+    unregister()
+  })
+})
+
+describe("local card submission", () => {
+  it("keeps a saved launch draft local until the first send creates its Main child", async () => {
+    startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+    mockMessage[1]("saved Main draft")
+    renderSendMessage()
+    expect(screen.getByTestId("chat-composer-textarea")).toHaveValue(
+      "saved Main draft"
+    )
+    expect(agentThreads.create).not.toHaveBeenCalled()
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() =>
+      expect(agentThreads.create).toHaveBeenCalledExactlyOnceWith(
+        "main",
+        {},
+        ""
+      )
+    )
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+  })
+
+  it("creates a chat under the deliberately selected agent before sending", async () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "hello research" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() =>
+      expect(agentThreads.create).toHaveBeenCalledWith("research", {}, "")
+    )
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+  })
+
+  it("sends an unused personal Main's draft into Main itself, not a child", async () => {
+    const previousSurface = mainSurface()
+    try {
+      setMainSurface("new-chat")
+      setPersonalMainIsEmpty(true)
+      startNewAgentThread({
+        agentId: "main",
+        agentName: "Main Ditto",
+        main: true,
+      })
+      renderSendMessage()
+      fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+        target: { value: "first words" },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(agentThreads.create).not.toHaveBeenCalled()
+      expect(agentThreads.ensureSpaceMain).not.toHaveBeenCalled()
+      expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+      expect(pendingAgentThread()).toBeNull()
+      // The draft surface becomes Main's conversation, which now holds the turn.
+      expect(mainSurface()).toBe("chat")
+    } finally {
+      setMainSurface(previousSurface)
+    }
+  })
+
+  it("materializes an unused Space Main and sends into it, not a child", async () => {
+    const kgID = "app_design_test-user-123"
+    const mainID = `main:${kgID}`
+    agentThreads.kgID = kgID
+    Object.assign(mockActiveGraph.state, {
+      alias: "design",
+      kgID,
+      status: "resolved",
+      ready: true,
+    })
+    agentThreads.ensureSpaceMain.mockResolvedValue({
+      ok: { id: mainID, agentId: mainID, kgID, threadKind: "main" },
+    })
+    startNewAgentThread({
+      agentId: "main",
+      agentName: "Main Ditto",
+      main: true,
+    })
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "first Space words" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(agentThreads.ensureSpaceMain).toHaveBeenCalledExactlyOnceWith(
+      "test-user-123",
+      kgID
+    )
+    expect(agentThreads.create).not.toHaveBeenCalled()
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith(mainID, {
+      invalidateConversations: false,
+    })
+    expect(pendingAgentThread()).toBeNull()
+  })
+
+  describe("chat placement from Home", () => {
+    const typeOnHome = (text: string) => {
+      startNewAgentThread({
+        agentId: "main",
+        agentName: "Main Ditto",
+        main: true,
+      })
+      renderSendMessage()
+      fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+        target: { value: text },
+      })
+    }
+    const sendFromHome = (text: string) => {
+      typeOnHome(text)
+      fireEvent.click(screen.getByLabelText("Send message"))
+    }
+    beforeEach(() => vi.mocked(toast.info).mockReturnValue("placement-notice"))
+    /** Read the shared receipt's explicit action; AppToaster tests own rendering. */
+    const openPlacementNotice = async () => {
+      await waitFor(() =>
+        expect(toast.info).toHaveBeenCalledWith(
+          expect.stringMatching(/^Added to /),
+          expect.objectContaining({
+            duration: 10_000,
+            retention: "transient",
+            action: expect.objectContaining({ label: "Move to new chat" }),
+            cancel: expect.objectContaining({ label: "Keep it here" }),
+          })
+        )
+      )
+      return vi
+        .mocked(toast.info)
+        .mock.calls.find(
+          ([message]) =>
+            typeof message === "string" && message.startsWith("Added to ")
+        )!
+    }
+    /** Longer than the pause after typing that asks for a draft's placement. */
+    const PAST_PREFETCH_DEBOUNCE_MS = 1_000
+
+    it("sends a message that continues an existing chat into that chat and creates nothing", async () => {
+      homePlacement.enabled = true
+      homePlacement.resolve.mockResolvedValue({
+        kind: "thread",
+        threadId: "thread-lisbon",
+        title: "Lisbon trip in May",
+      })
+
+      sendFromHome("how do I get from the airport to Alfama")
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(homePlacement.resolve).toHaveBeenCalledExactlyOnceWith({
+        agentId: "main",
+        message: "how do I get from the airport to Alfama",
+        kgID: "",
+      })
+      expect(agentThreads.create).not.toHaveBeenCalled()
+      expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-lisbon", {
+        invalidateConversations: false,
+      })
+      expect(pendingAgentThread()).toBeNull()
+      // The turn is marked as the start of a new conversation in that chat,
+      // on the bubble shown now and on the request the backend saves from.
+      expect(mockPrompt.mock.calls[0]![0]).toMatchObject({
+        sessionId: "thread-lisbon",
+        conversationStart: "home",
+      })
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+        expect.anything(),
+        "thread-lisbon",
+        expect.any(String),
+        { conversationStart: "home" }
+      )
+    })
+
+    it("says where the message went and offers a new chat in one press, with no dialog", async () => {
+      homePlacement.enabled = true
+      homePlacement.resolve.mockResolvedValue({
+        kind: "thread",
+        threadId: "thread-lisbon",
+        title: "Lisbon trip in May",
+      })
+
+      sendFromHome("how do I get from the airport to Alfama")
+
+      const notice = await openPlacementNotice()
+      expect(notice[0]).toBe("Added to Lisbon trip in May")
+
+      notice[1]!.action!.onClick!(new MouseEvent("click"))
+      expect(toast.dismiss).toHaveBeenCalledWith("placement-notice")
+
+      // The request is held for the chat the message went to; the feed carries
+      // it out when the reply finishes. Nothing is created or opened here.
+      expect(queuedConversationMove()).toEqual({
+        scope: "test-user-123::thread-lisbon",
+        threadId: "thread-lisbon",
+        pairId: null,
+        at: expect.any(Number),
+      })
+      expect(agentThreads.create).not.toHaveBeenCalled()
+      // Still held a moment later, so the reply is still being written: the
+      // press is acknowledged.
+      await waitFor(() =>
+        expect(toast.info).toHaveBeenCalledWith(
+          "It will move when the reply finishes"
+        )
+      )
+    })
+
+    it("keeps the placed chat when the receipt's secondary action is chosen", async () => {
+      homePlacement.enabled = true
+      homePlacement.resolve.mockResolvedValue({
+        kind: "thread",
+        threadId: "thread-lisbon",
+        title: "Lisbon trip in May",
+      })
+      sendFromHome("how do I get from the airport to Alfama")
+      const notice = await openPlacementNotice()
+      expect(queuedConversationMove()).toBeNull()
+      notice[1]!.cancel!.onClick!(new MouseEvent("click"))
+      expect(toast.dismiss).toHaveBeenCalledWith("placement-notice")
+      expect(queuedConversationMove()).toBeNull()
+      expect(agentThreads.create).not.toHaveBeenCalled()
+    })
+
+    describe("when the placed message fails", () => {
+      const placeIntoLisbon = async () => {
+        homePlacement.enabled = true
+        homePlacement.resolve.mockResolvedValue({
+          kind: "thread",
+          threadId: "thread-lisbon",
+          title: "Lisbon trip in May",
+        })
+        let fail!: (error: unknown) => void
+        mockPrompt.mockReturnValue(
+          new Promise((_resolve, reject) => {
+            fail = reject
+          })
+        )
+        sendFromHome("how do I get from the airport to Alfama")
+        const notice = await openPlacementNotice()
+        const moveFromNotice = () =>
+          notice[1]!.action!.onClick!(new MouseEvent("click"))
+        return { fail, moveFromNotice }
+      }
+
+      it("takes back the move asked for from it when moderation blocks it", async () => {
+        const { fail, moveFromNotice } = await placeIntoLisbon()
+        moveFromNotice()
+        expect(queuedConversationMove()?.scope).toBe(
+          "test-user-123::thread-lisbon"
+        )
+
+        // Blocked after the pair was saved: the message is taken off the
+        // screen, not restored. A held move would otherwise fall back to
+        // whichever conversation in the chat began nearest in time.
+        fail(
+          new ModerationBlockedError({
+            pairID: "pair-blocked-output",
+            blockedCategories: ["sexual"],
+          })
+        )
+
+        await waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith(
+            ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+          )
+        )
+        expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+        expect(queuedConversationMove()).toBeNull()
+        // The card that said it was added is taken back too.
+        expect(toast.dismiss).toHaveBeenCalledWith("placement-notice")
+      })
+
+      it("keeps a move asked for since for another conversation in that chat", async () => {
+        const { fail } = await placeIntoLisbon()
+        // From the divider above an older conversation in the same chat.
+        queueConversationMove(
+          "test-user-123::thread-lisbon",
+          "thread-lisbon",
+          "weather-1",
+          Date.UTC(2026, 8, 30, 12, 10)
+        )
+
+        fail(new Error("network down"))
+
+        await waitFor(() =>
+          expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+        )
+        expect(queuedConversationMove()).toMatchObject({
+          scope: "test-user-123::thread-lisbon",
+          pairId: "weather-1",
+        })
+      })
+    })
+
+    it("announces nothing for a message that was not placed", async () => {
+      homePlacement.enabled = false
+
+      sendFromHome("start something new")
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(toast.info).not.toHaveBeenCalledWith(
+        expect.stringMatching(/^Added to /),
+        expect.anything()
+      )
+      expect(queuedConversationMove()).toBeNull()
+    })
+
+    it("sends a message that continues nothing into Main, not a new child thread", async () => {
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        homePlacement.enabled = true
+        homePlacement.resolve.mockResolvedValue({ kind: "main" })
+
+        sendFromHome("what is the weather tomorrow")
+
+        await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        expect(agentThreads.create).not.toHaveBeenCalled()
+        expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+        expect(pendingAgentThread()).toBeNull()
+        expect(mockPrompt.mock.calls[0]![0]).toMatchObject({
+          sessionId: null,
+          conversationStart: "home",
+        })
+        // Home becomes Main's conversation, which now holds the turn.
+        expect(mainSurface()).toBe("chat")
+      } finally {
+        setMainSurface(previousSurface)
+      }
+    })
+
+    it("leaves an unused Main's first message unmarked when nothing matches", async () => {
+      setPersonalMainIsEmpty(true)
+      homePlacement.enabled = true
+      homePlacement.resolve.mockResolvedValue({ kind: "main" })
+
+      sendFromHome("first words")
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(agentThreads.create).not.toHaveBeenCalled()
+      expect(mockPrompt.mock.calls[0]![0].conversationStart).toBeUndefined()
+    })
+
+    it("does not place an explicit New Thread", async () => {
+      homePlacement.enabled = true
+      startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+      renderSendMessage()
+      fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+        target: { value: "a deliberate new thread" },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(homePlacement.resolve).not.toHaveBeenCalled()
+      expect(agentThreads.create).toHaveBeenCalledExactlyOnceWith(
+        "main",
+        {},
+        ""
+      )
+      expect(mockPrompt.mock.calls[0]![0].conversationStart).toBeUndefined()
+    })
+
+    it("asks where a Home draft belongs once typing pauses", () => {
+      vi.useFakeTimers()
+      homePlacement.enabled = true
+
+      typeOnHome("how do I get from the airport to Alfama")
+      vi.advanceTimersByTime(PAST_PREFETCH_DEBOUNCE_MS)
+
+      expect(homePlacement.resolve).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          agentId: "main",
+          message: "how do I get from the airport to Alfama",
+          kgID: "",
+        })
+      )
+    })
+
+    it("does not send an unsent draft for placement before AI processing is allowed", () => {
+      vi.useFakeTimers()
+      homePlacement.enabled = true
+      mockAIDataConsentAccepted.mockReturnValue(false)
+
+      typeOnHome("how do I get from the airport to Alfama")
+      vi.advanceTimersByTime(PAST_PREFETCH_DEBOUNCE_MS)
+
+      expect(homePlacement.resolve).not.toHaveBeenCalled()
+      // Typing never opens the consent prompt; that belongs to the send.
+      expect(mockEnsureAIDataConsent).not.toHaveBeenCalled()
+    })
+
+    it("keeps the message and says so when the chat changes while placement is asked", async () => {
+      homePlacement.enabled = true
+      let answer!: (placement: { kind: "main" }) => void
+      homePlacement.resolve.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        })
+      )
+
+      sendFromHome("how do I get from the airport to Alfama")
+      await waitFor(() => expect(homePlacement.resolve).toHaveBeenCalled())
+      // The user starts over in another draft while the send waits.
+      fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+        target: { value: "something else entirely" },
+      })
+      startNewAgentThread({
+        agentId: "main",
+        agentName: "Main Ditto",
+        main: true,
+      })
+      answer({ kind: "main" })
+
+      await waitFor(() =>
+        expect(toast.info).toHaveBeenCalledWith(
+          "The chat changed before your message was sent. Your message was kept."
+        )
+      )
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(agentThreads.create).not.toHaveBeenCalled()
+      // The newer draft is untouched and the unsent one is kept for recovery.
+      expect(
+        (screen.getByPlaceholderText("Message Ditto") as HTMLTextAreaElement)
+          .value
+      ).toBe("something else entirely")
+      const kept = document.querySelector("[data-failed-submission]")
+      expect(kept?.textContent).toContain(
+        "how do I get from the airport to Alfama"
+      )
+    })
+
+    it("keeps today's child thread while the feature is off", async () => {
+      vi.useFakeTimers()
+      typeOnHome("how do I get from the airport to Alfama")
+      // Past the typing pause, so a prefetch would have been asked by now.
+      vi.advanceTimersByTime(PAST_PREFETCH_DEBOUNCE_MS)
+      expect(homePlacement.resolve).not.toHaveBeenCalled()
+      vi.useRealTimers()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(homePlacement.resolve).not.toHaveBeenCalled()
+      expect(agentThreads.create).toHaveBeenCalledExactlyOnceWith(
+        "main",
+        {},
+        ""
+      )
+      expect(mockPrompt.mock.calls[0]![0].conversationStart).toBeUndefined()
+    })
+  })
+
+  it("keeps an explicit New Thread on an unused Main a child thread", async () => {
+    setPersonalMainIsEmpty(true)
+    startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "a separate thread" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() =>
+      expect(agentThreads.create).toHaveBeenCalledExactlyOnceWith(
+        "main",
+        {},
+        ""
+      )
+    )
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    expect(agentThreads.ensureSpaceMain).not.toHaveBeenCalled()
+  })
+
+  it("does not send across a Space change while creating the owned chat", async () => {
+    const deferred = createDeferred<{ ok: { id: string } }>()
+    agentThreads.create.mockReturnValueOnce(deferred.promise)
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "stay private" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(agentThreads.create).toHaveBeenCalledOnce())
+    Object.assign(mockActiveGraph.state, { alias: "other", kgID: "other-kg" })
+    deferred.resolve({ ok: { id: "owned-chat" } })
+    await waitFor(() => expect(mockIsWaitingForResponse[0]()).toBe(false))
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
+  it("reuses a single optimistic user turn for a settings answer", async () => {
+    localCards.enabled = true
+    mockAddOptimisticMessage.mockReturnValue("local-pair")
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "set it to light mode" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() =>
+      expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith("local-pair")
+    )
+    expect(mockAddOptimisticMessage).toHaveBeenCalledTimes(1)
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
+})
+
+describe("local provider context races", () => {
+  it.each([false, true])(
+    "recovers a consumed prompt and removes its pending row when stopped during lookup (newer draft=%s)",
+    async (newerDraft) => {
+      localCards.enabled = true
+      const lookupResult = createDeferred<null>()
+      const lookup = vi.fn(() => lookupResult.promise)
+      const unregister = registerCardProvider(lookup)
+      mockAddOptimisticMessage.mockReturnValueOnce("local-lookup-pair")
+      mockMessage[1]("show my tasks")
+      const version = mockAccountStateVersion[0]()
+      const file = createTestFile("next-draft.pdf", "application/pdf")
+      try {
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await waitFor(() => expect(lookup).toHaveBeenCalledOnce())
+        expect(mockMessage[0]()).toBe("")
+        if (newerDraft) {
+          mockMessage[1]("A newer follow-up")
+          mockDocuments[1]([file])
+        }
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+        expect(mockRollbackOptimisticMessage).toHaveBeenCalledWith({
+          uid: "test-user-123",
+          accountVersion: version,
+          sessionId: "main",
+          graphID: "",
+          pendingMessageID: "local-lookup-pair",
+        })
+        expect(mockMessage[0]()).toBe(
+          newerDraft ? "A newer follow-up" : "show my tasks"
+        )
+        expect(mockDocuments[0]()).toEqual(newerDraft ? [file] : [])
+        if (newerDraft)
+          expect(
+            screen.getByText("Message kept for recovery")
+          ).toBeInTheDocument()
+        lookupResult.resolve(null)
+        await lookupResult.promise
+        await Promise.resolve()
+        expect(mockIsWaitingForResponse[0]()).toBe(false)
+        expect(mockPrompt).not.toHaveBeenCalled()
+        expect(mockCancelPrompt).not.toHaveBeenCalled()
+        expect(mockSocketEnqueue).not.toHaveBeenCalled()
+        expect(mockFinalizeOptimisticMessage).not.toHaveBeenCalled()
+      } finally {
+        unregister()
+      }
+    }
+  )
+
+  it.each(["stop", "workspace"])(
+    "does not publish a local answer after %s during lookup",
+    async (change) => {
+      localCards.enabled = true
+      const deferred = createDeferred<{
+        card: NonNullable<ReturnType<typeof settingsCard>>
+        text: string
+      }>()
+      const lookup = vi.fn(() => deferred.promise)
+      const dispose = registerCardProvider(lookup)
+      try {
+        mockMessage[1]("show my tasks")
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await waitFor(() => expect(lookup).toHaveBeenCalledOnce())
+        if (change === "stop")
+          fireEvent.click(screen.getByLabelText("Stop generation"))
+        else
+          Object.assign(mockActiveGraph.state, {
+            alias: "other",
+            kgID: "app_other_owner",
+            status: "resolved",
+            label: "Other",
+          })
+        deferred.resolve({ card: settingsCard("theme")!, text: "Local answer" })
+        await waitFor(() => expect(mockIsWaitingForResponse[0]()).toBe(false))
+        expect(mockFinalizeOptimisticMessage).not.toHaveBeenCalled()
+        expect(mockUpdateOptimisticResponse).not.toHaveBeenCalledWith(
+          "Local answer"
+        )
+        expect(mockPrompt).not.toHaveBeenCalled()
+      } finally {
+        dispose()
+      }
+    }
+  )
+})
+
+/**
+ * Typing while an earlier send is still in flight.
+ *
+ * Reported live on 2026-09-12: text vanished from a Telegram reply composer
+ * with NO reload and no navigation. Consent, uploads and the workspace
+ * re-check are all awaited between capturing the submitted text and clearing
+ * the composer, so anything typed in that window was blanked.
+ */
+describe("SendMessage type-during-send", () => {
+  const mockConnectedMentionApps = () => {
+    mockUseComposioApps.mockReturnValue({
+      data: {
+        pages: [
+          {
+            apps: ["Notion", "Slack"].map((name) => ({
+              slug: name.toLowerCase(),
+              name,
+              description: `${name} context`,
+              categories: ["productivity"],
+              toolCount: 18,
+              triggerCount: 0,
+              authSchemes: ["oauth2"],
+              noAuth: false,
+              iconUrl: `https://example.com/${name.toLowerCase()}.png`,
+              source: "composio",
+              connections: [],
+              connectionStatus: "connected",
+              maxConnections: 10,
+            })),
+            total: 2,
+            categories: ["productivity"],
+          },
+        ],
+      },
+      isPending: false,
+      status: "success",
+    })
+  }
+
+  const selectMention = (textarea: HTMLTextAreaElement, name: string) => {
+    fireEvent.input(textarea, { target: { value: `Use @${name}` } })
+    const picker = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+    const item = picker?.items.find((item) => item.label === name)
+    expect(item).toBeDefined()
+    picker?.onSelect(item!)
+  }
+
+  it("keeps the submitted mention context when a newer draft changes its selected source during consent", async () => {
+    const consent = createDeferred<boolean>()
+    mockEnsureAIDataConsent.mockReturnValueOnce(consent.promise)
+    mockConnectedMentionApps()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    selectMention(textarea, "Notion")
+    await waitFor(() => expect(textarea.value).toBe("Use @Notion "))
+    fireEvent.click(screen.getByLabelText("Send message"))
+    expect(mockEnsureAIDataConsent).toHaveBeenCalledTimes(1)
+    expect(mockPrompt).not.toHaveBeenCalled()
+
+    // This edit removes the original selected mention before adding another.
+    selectMention(textarea, "Slack")
+    await waitFor(() => expect(textarea.value).toBe("Use @Slack "))
+    consent.resolve(true)
+
+    await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+    expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+      input: [{ type: "text", content: "Use @app:notion " }],
+      contextMentions: [{ type: "app", id: "notion", token: "@app:notion" }],
+    })
+    expect(textarea.value).toBe("Use @Slack ")
+    expect(document.querySelector("[data-composer-mention]")).toHaveTextContent(
+      "Slack"
+    )
+  })
+
+  it("does not trust a raw token from a catalog opened by a newer draft during consent", async () => {
+    const consent = createDeferred<boolean>()
+    mockEnsureAIDataConsent.mockReturnValueOnce(consent.promise)
+    mockConnectedMentionApps()
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    // The picker has not opened, so this token is plain text, not trusted
+    // context. Opening it for a later draft must not authorize the older turn.
+    fireEvent.input(textarea, {
+      target: { value: "Use @app:notion later" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    expect(mockEnsureAIDataConsent).toHaveBeenCalledTimes(1)
+    expect(mockPrompt).not.toHaveBeenCalled()
+
+    selectMention(textarea, "Notion")
+    await waitFor(() => expect(textarea.value).toBe("Use @Notion "))
+    consent.resolve(true)
+
+    await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+    expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+      input: [{ type: "text", content: "Use @app:notion later" }],
+      contextMentions: [],
+    })
+    expect(textarea.value).toBe("Use @Notion ")
+    expect(document.querySelector("[data-composer-mention]")).toHaveTextContent(
+      "Notion"
+    )
+  })
+
+  it("keeps a message typed while an earlier send was still in flight", async () => {
+    let releaseConsent: (granted: boolean) => void = () => {}
+    mockEnsureAIDataConsent.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          releaseConsent = resolve
+        })
+    )
+    renderSendMessage()
+    const textarea = screen.getByTestId("chat-composer-textarea")
+    fireEvent.input(textarea, { target: { value: "the first message" } })
+    fireEvent.click(screen.getByLabelText("Send message"))
+
+    // The send is parked on consent. The user keeps typing.
+    fireEvent.input(textarea, {
+      target: { value: "a second message typed while the first was sending" },
+    })
+    releaseConsent(true)
+
+    // Load-bearing: the case is only meaningful if a send ACTUALLY happened
+    // and therefore reached the post-await clear. Without this the composer
+    // keeps its text because nothing ran, and the test passes even with the
+    // guard removed — which is what it did on first write.
+    await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(
+        (screen.getByTestId("chat-composer-textarea") as HTMLTextAreaElement)
+          .value
+      ).toBe("a second message typed while the first was sending")
+    )
   })
 })

@@ -61,14 +61,29 @@ export function parseCron(cron: string): BuilderState {
   if (dom === "*" && dow === "*" && isNum(h) && isNum(m))
     return { ...base, freq: "daily", hour: +h, minute: +m }
   if (dom === "*" && dow !== "*" && isNum(h) && isNum(m)) {
-    const days = dow.split(",").filter(isNum).map(Number)
-    if (days.length && dow.split(",").every(isNum))
-      return { ...base, freq: "weekly", hour: +h, minute: +m, days }
+    const days = weekdayList(dow)
+    if (days) return { ...base, freq: "weekly", hour: +h, minute: +m, days }
   }
   if (dow === "*" && isNum(dom) && isNum(h) && isNum(m))
     return { ...base, freq: "monthly", hour: +h, minute: +m, dom: +dom }
 
   return { ...base, freq: "custom" }
+}
+
+// weekdayList reads a day-of-week field of numbers and ranges ("1,3",
+// "1-5", "0,6") as sorted days 0–6 (7 is Sunday too), or null for anything
+// else. Chat schedules arrive as "0 8 * * 1-5", which must read as weekdays,
+// not as a custom expression.
+function weekdayList(dow: string): number[] | null {
+  const days = new Set<number>()
+  for (const part of dow.split(",")) {
+    const [a, b = a, extra] = part.split("-")
+    if (extra !== undefined || !isNum(a) || !isNum(b)) return null
+    const [from, to] = [+a, +b]
+    if (from > to || to > 7) return null
+    for (let d = from; d <= to; d++) days.add(d % 7)
+  }
+  return days.size ? [...days].sort((x, y) => x - y) : null
 }
 
 function buildCron(b: BuilderState): string {

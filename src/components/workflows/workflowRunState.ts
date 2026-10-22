@@ -12,6 +12,8 @@ export interface WorkflowRunState {
   status: string
   lastRunAt: string | null
   pendingActions: number
+  // "empty" when the last completed run found nothing; null when unknown.
+  outcome: "ok" | "empty" | null
 }
 
 /**
@@ -37,6 +39,7 @@ export function runStateForAutomation(
     status: automation.lastRunStatus,
     lastRunAt: automation.lastRunAt ?? null,
     pendingActions: 0,
+    outcome: null,
   }
   if (automation.executionMode !== "recipe" || !recipe) return own
   // An older backend omits these; treat that as "no better information" and
@@ -48,6 +51,7 @@ export function runStateForAutomation(
     status: recipe.lastRunStatus,
     lastRunAt: recipe.lastRunAt ?? null,
     pendingActions: recipe.pendingActionsCount,
+    outcome: recipe.lastRunOutcome ?? null,
   }
 }
 
@@ -57,10 +61,20 @@ export function runStateForRecipe(recipe: Recipe): WorkflowRunState {
     status: recipe.lastRunStatus ?? "",
     lastRunAt: recipe.lastRunAt ?? null,
     pendingActions: recipe.pendingActionsCount,
+    outcome: recipe.lastRunOutcome ?? null,
   }
 }
 
 /** needsApproval reports whether a row is blocked waiting on the user. */
 export function needsApproval(s: WorkflowRunState): boolean {
-  return s.pendingActions > 0 || s.status === "awaiting_approval"
+  return (
+    s.pendingActions > 0 ||
+    s.status === "awaiting_approval" ||
+    s.status === "awaiting_input"
+  )
+}
+
+/** The last run completed but found nothing: the row says so, not "Completed". */
+export function lastRunFoundNothing(s: WorkflowRunState): boolean {
+  return s.status === "completed" && s.outcome === "empty"
 }

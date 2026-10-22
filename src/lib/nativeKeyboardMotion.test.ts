@@ -1,0 +1,144 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const mocks = vi.hoisted(() => ({
+  android: false,
+  setEnabled: vi.fn().mockResolvedValue(undefined),
+}))
+vi.mock("./platform", () => ({
+  getPlatformInfo: () => ({ isAndroid: mocks.android }),
+}))
+vi.mock("./systemBars", () => ({
+  setAndroidKeyboardMotionEnabled: mocks.setEnabled,
+}))
+import {
+  installNativeKeyboardMotion,
+  NATIVE_KEYBOARD_MOTION_EVENT,
+} from "./nativeKeyboardMotion"
+
+let dispose: (() => void) | undefined
+const animations: {
+  startTime: number | null
+  cancel: ReturnType<typeof vi.fn>
+  finished: Promise<void>
+}[] = []
+function send(duration = 240, delay = 0) {
+  window.__dittoKeyboardMotion = {
+    width: 390,
+    height: 844,
+    heights: [844, 508],
+    duration,
+    startedAt: Date.now() - delay,
+  }
+  window.dispatchEvent(new Event(NATIVE_KEYBOARD_MOTION_EVENT))
+}
+function expectReleased() {
+  expect(document.body.classList.contains("native-keyboard-motion")).toBe(false)
+  expect(document.body.classList.contains("kb-open")).toBe(false)
+  expect(document.body.classList.contains("ios-keyboard-open")).toBe(false)
+  for (const property of [
+    "--native-keyboard-height",
+    "--keyboard-height",
+    "--ios-keyboard-height",
+  ])
+    expect(document.documentElement.style.getPropertyValue(property)).toBe("")
+}
+
+beforeEach(() => {
+  mocks.android = false
+  mocks.setEnabled.mockClear()
+  animations.length = 0
+  document.body.className = "platform-native platform-ios"
+  document.body.innerHTML =
+    '<main class="v2-product-shell"></main><div class="v2-mobile-command-region"><input id="composer"></div><input id="other">'
+  Object.defineProperty(window, "innerWidth", {
+    configurable: true,
+    value: 390,
+  })
+  vi.stubGlobal("matchMedia", () => ({ matches: true }))
+  Object.defineProperty(HTMLElement.prototype, "animate", {
+    configurable: true,
+    value: vi.fn(() => {
+      const animation = {
+        startTime: null,
+        cancel: vi.fn(),
+        finished: new Promise<void>(() => {}),
+      }
+      animations.push(animation)
+      return animation as unknown as Animation
+    }),
+  })
+})
+afterEach(() => {
+  dispose?.()
+  dispose = undefined
+  delete window.__dittoKeyboardMotion
+  document.body.innerHTML = ""
+  document.body.className = ""
+  document.documentElement.removeAttribute("style")
+  delete (HTMLElement.prototype as Partial<HTMLElement>).animate
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe("native keyboard timeline ownership", () => {
+  it("maps the native clock after device sleep and accounts for bridge delay", () => {
+    // Sleep advances wall time without advancing this browser's monotonic timer.
+    vi.spyOn(performance, "now").mockReturnValue(1000)
+    vi.spyOn(Date, "now").mockReturnValue(
+      performance.timeOrigin + 1000 + 3_600_000
+    )
+    dispose = installNativeKeyboardMotion()
+    send(240, 80)
+    expect(animations[0].startTime).toBe(920)
+  })
+  it("uses the final geometry for a timeline already completed during delivery", () => {
+    vi.spyOn(performance, "now").mockReturnValue(1000)
+    vi.spyOn(Date, "now").mockReturnValue(
+      performance.timeOrigin + 1000 + 3_600_000
+    )
+    dispose = installNativeKeyboardMotion()
+    send(240, 300)
+    expect(animations).toHaveLength(0)
+    expect(
+      document.documentElement.style.getPropertyValue(
+        "--native-keyboard-height"
+      )
+    ).toBe("508px")
+  })
+  it("releases every owned keyboard flag and height on disposal", () => {
+    dispose = installNativeKeyboardMotion()
+    send(0)
+    expect(document.body.classList.contains("ios-keyboard-open")).toBe(true)
+    dispose()
+    dispose = undefined
+    expectReleased()
+  })
+  it("hands Android back to viewport resizing and can reopen the composer", () => {
+    mocks.android = true
+    document.body.className = "platform-native platform-android"
+    document.querySelector<HTMLElement>("#composer")!.focus()
+    dispose = installNativeKeyboardMotion()
+    send(0)
+    expect(document.body.classList.contains("kb-open")).toBe(true)
+    document.querySelector<HTMLElement>("#other")!.focus()
+    expectReleased()
+    expect(mocks.setEnabled).toHaveBeenLastCalledWith(false)
+    expect(window.__dittoKeyboardMotion).toBeUndefined()
+    document.querySelector<HTMLElement>("#composer")!.focus()
+    send(0)
+    expect(mocks.setEnabled).toHaveBeenLastCalledWith(true)
+    expect(document.body.classList.contains("kb-open")).toBe(true)
+  })
+  it("does not clear viewport-owned state when native geometry was never acquired", () => {
+    mocks.android = true
+    document.body.className = "platform-native platform-android kb-open"
+    document.documentElement.style.setProperty("--keyboard-height", "300px")
+    dispose = installNativeKeyboardMotion()
+    dispose()
+    dispose = undefined
+    expect(document.body.classList.contains("kb-open")).toBe(true)
+    expect(
+      document.documentElement.style.getPropertyValue("--keyboard-height")
+    ).toBe("300px")
+  })
+})

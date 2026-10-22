@@ -1,17 +1,22 @@
-import { Check, ChevronLeft, ChevronRight, Layers, Loader2 } from "lucide-solid"
 import {
-  type Accessor,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  Loader2,
+  XIcon,
+} from "lucide-solid"
+import {
   type Component,
   createEffect,
   createMemo,
   createSignal,
   Match,
   onCleanup,
-  onMount,
   Show,
   Switch,
 } from "solid-js"
-import { Portal } from "solid-js/web"
+import { Dynamic } from "solid-js/web"
 import {
   compactionEntryKey,
   hasCompactedContent,
@@ -20,12 +25,14 @@ import {
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
 import type { LiveCompaction } from "@/hooks/useThreadCompaction"
+import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
@@ -34,19 +41,16 @@ import { cn } from "@/lib/utils"
  *
  * - `CompactionMarker` is a dashed "ghost" pill that lives IN the timeline at
  *   the point where a pass folded the older conversation (one per pass).
- * - `CompactionScrollPill` floats at the top edge of the feed while the user
- *   scrolls, naming the most recent marker that is above the viewport, and
- *   fades out once scrolling stops — a transient aid, not a fixture.
  * - `CompactionLiveIndicator` sits at the bottom of the feed while a pass is
  *   pending/running, then lingers briefly on completion.
  * - `CompactionSummaryDialog` shows one summary and lets the user step through
- *   the thread's compactions as an index.
+ *   the thread's compactions as an index. Its drawer presentation shares that
+ *   pager inside the mobile composer, without a portal or focus trap.
+ * - `CompactionDrawerEntry` moves mobile history/progress off the timeline.
  *
  * None of these carry the `message-pair` class: the scroll machinery and the
  * simulator probe treat that class as an anchor row.
  */
-
-export const COMPACTION_SCROLL_PILL_HIDE_MS = 1_800
 
 export function formatCompactedAt(
   iso: string | null | undefined,
@@ -85,8 +89,43 @@ const SummarySection: Component<SummarySectionProps> = (props) => (
   </Show>
 )
 
+const SummaryContent: Component<{
+  state: ThreadCompactionEntry["compactedState"]
+}> = (props) => {
+  const t = useT()
+  return (
+    <Show
+      when={hasCompactedContent(props.state) ? props.state : null}
+      fallback={
+        <p class="text-sm text-muted-foreground">
+          <T>Nothing has been compacted in this conversation yet.</T>
+        </p>
+      }
+    >
+      {(current) => (
+        <>
+          <SummarySection
+            title={t(msg("Current objective"))}
+            body={current().currentObjective}
+          />
+          <SummarySection
+            title={t(msg("What we've established"))}
+            body={current().knowledgeDiff}
+          />
+          <SummarySection
+            title={t(msg("Constraints to respect"))}
+            body={current().activeConstraints}
+          />
+          <SummarySection title={t(msg("Summary"))} body={current().summary} />
+        </>
+      )}
+    </Show>
+  )
+}
+
 interface CompactionSummaryDialogProps {
   open: boolean
+  presentation?: "dialog" | "drawer"
   onOpenChange: (open: boolean) => void
   /** Newest first, as returned by the history endpoint. */
   entries: ThreadCompactionEntry[]
@@ -103,6 +142,33 @@ export const CompactionSummaryDialog: Component<
   CompactionSummaryDialogProps
 > = (props) => {
   const t = useT()
+  const isDrawer = () => props.presentation === "drawer"
+  // Density and text scale change rem/Tailwind spacing, not touch targets.
+  const drawerTargetStyle = {
+    width: "44px",
+    height: "44px",
+    "min-width": "44px",
+    "min-height": "44px",
+  } as const
+  const drawerPointerTargets = new WeakSet<EventTarget>()
+  const beginDrawerButton = (event: PointerEvent) => {
+    if (!isDrawer()) return
+    if (event.currentTarget) drawerPointerTargets.add(event.currentTarget)
+    if (document.activeElement instanceof HTMLTextAreaElement)
+      event.preventDefault()
+  }
+  const activateDrawerButton = (event: MouseEvent, action: () => void) => {
+    // Opening this attached drawer during pointerup can put a new control
+    // under that finger before the browser's compatibility click. A pointer
+    // click belongs only to the button that received its own pointerdown.
+    const pointerStartedHere =
+      !!event.currentTarget && drawerPointerTargets.delete(event.currentTarget)
+    if (!isDrawer() || event.detail === 0 || pointerStartedHere) action()
+    else {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+  }
   const index = createMemo(() => {
     if (!props.activeKey) return 0
     const i = props.entries.findIndex(
@@ -112,19 +178,215 @@ export const CompactionSummaryDialog: Component<
   })
   const entry = () => props.entries[index()] ?? null
   const state = () => entry()?.compactedState ?? null
+  const reducedMotion = useReducedMotion()
+  let summaryBody: HTMLDivElement | undefined
+  let viewport: HTMLDivElement | undefined
+  let track: HTMLDivElement | undefined
+  const [offset, setOffset] = createSignal(0)
+  const [neighborDelta, setNeighborDelta] = createSignal(0)
+  const [settling, setSettling] = createSignal(false)
+  let settleTimer: ReturnType<typeof setTimeout> | undefined
+  let finishSettle: (() => void) | undefined
+  const neighbor = () =>
+    neighborDelta() ? props.entries[index() + neighborDelta()] : undefined
+  const resetMotion = () => {
+    clearTimeout(settleTimer)
+    settleTimer = undefined
+    finishSettle = undefined
+    setSettling(false)
+    setOffset(0)
+    setNeighborDelta(0)
+  }
+  onCleanup(resetMotion)
+  let swipe: {
+    pointerId: number
+    x: number
+    y: number
+    horizontal: boolean
+  } | null = null
+  const cancelSwipe = () => {
+    swipe = null
+    resetMotion()
+  }
+  const selectedKey = createMemo(() => {
+    const current = entry()
+    return current ? compactionEntryKey(current) : null
+  })
+  createEffect(() => {
+    // A reopened dialog or externally selected pass cannot finish an old drag.
+    void props.open
+    void selectedKey()
+    void reducedMotion()
+    cancelSwipe()
+    if (summaryBody) summaryBody.scrollTop = 0
+  })
   const step = (delta: number) => {
+    cancelSwipe()
     const next = props.entries[index() + delta]
     if (next) props.onActiveKeyChange?.(compactionEntryKey(next))
   }
+  const settle = (delta: number) => {
+    const next = delta ? props.entries[index() + delta] : undefined
+    const width = viewport?.clientWidth ?? 0
+    if (reducedMotion() || !width || offset() === 0) {
+      resetMotion()
+      if (next) props.onActiveKeyChange?.(compactionEntryKey(next))
+      return
+    }
+    // Start from the finger's last painted position, not from a queued style.
+    void track?.getBoundingClientRect()
+    setSettling(true)
+    setOffset(next ? Math.sign(delta) * width : 0)
+    finishSettle = () => {
+      resetMotion()
+      if (next) props.onActiveKeyChange?.(compactionEntryKey(next))
+    }
+    // transitionend is primary; this also covers interrupted/backgrounded CSS.
+    settleTimer = setTimeout(() => finishSettle?.(), 260)
+  }
+  const startSwipe = (event: PointerEvent) => {
+    // A fresh gesture completes the prior release, never rewinds a committed page.
+    finishSettle?.()
+    cancelSwipe()
+    if (
+      !props.open ||
+      props.entries.length < 2 ||
+      event.pointerType !== "touch" ||
+      !event.isPrimary ||
+      (event.target instanceof Element &&
+        event.target.closest(
+          "button, a, input, textarea, select, [contenteditable]"
+        ))
+    )
+      return
+    swipe = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      horizontal: false,
+    }
+    // Native vertical scrolling/pinching still wins via touch-action and
+    // pointercancel. Capture only keeps a horizontal drag inside this dialog.
+    ;(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
+  }
+  const moveSwipe = (event: PointerEvent) => {
+    if (!swipe || swipe.pointerId !== event.pointerId) return
+    const dx = Math.abs(event.clientX - swipe.x)
+    const dy = Math.abs(event.clientY - swipe.y)
+    if (!swipe.horizontal && Math.max(dx, dy) >= 12) {
+      // Lock direction once: a vertical scroll must never turn into paging.
+      if (dx < dy * 1.5) cancelSwipe()
+      else swipe.horizontal = true
+    }
+    if (swipe?.horizontal && !reducedMotion()) {
+      const distance = event.clientX - swipe.x
+      const delta = distance > 0 ? 1 : -1
+      const hasNeighbor = !!props.entries[index() + delta]
+      const width = viewport?.clientWidth ?? 0
+      setNeighborDelta(hasNeighbor ? delta : 0)
+      // At the ends, use bounded rubber-band resistance rather than blank paging.
+      setOffset(
+        hasNeighbor
+          ? Math.sign(distance) * Math.min(Math.abs(distance), width)
+          : Math.sign(distance) * 32 * (1 - Math.exp(-Math.abs(distance) / 100))
+      )
+    }
+  }
+  const endSwipe = (event: PointerEvent) => {
+    if (!swipe || swipe.pointerId !== event.pointerId) return
+    const gesture = swipe
+    swipe = null
+    const dx = event.clientX - gesture.x
+    const dy = event.clientY - gesture.y
+    if (
+      !gesture.horizontal ||
+      Math.abs(dx) < 56 ||
+      Math.abs(dx) < Math.abs(dy) * 1.5 ||
+      window.getSelection()?.isCollapsed === false
+    ) {
+      settle(0)
+      return
+    }
+    // History is newest-first, opposite to the visual chronological stepper.
+    settle(dx > 0 ? 1 : -1)
+  }
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent class="max-w-lg" data-testid="compaction-summary-dialog">
-        <DialogHeader>
-          <DialogTitle class="flex items-center gap-2">
+      <Dynamic
+        component={isDrawer() ? "section" : DialogContent}
+        class={isDrawer() ? "v2-composer-summary-content" : "max-w-lg"}
+        hideCloseButton={isDrawer() ? undefined : true}
+        role={isDrawer() ? "region" : undefined}
+        aria-label={isDrawer() ? t(msg("Conversation summary")) : undefined}
+        data-testid={
+          isDrawer() ? "compaction-summary-drawer" : "compaction-summary-dialog"
+        }
+        onKeyDown={(event: KeyboardEvent) => {
+          if (isDrawer() && event.key === "Escape" && !event.isComposing) {
+            event.preventDefault()
+            event.stopPropagation()
+            props.onOpenChange(false)
+          }
+        }}
+        style={{ "touch-action": "pan-y pinch-zoom" }}
+        onPointerDown={startSwipe}
+        onPointerMove={moveSwipe}
+        onPointerUp={endSwipe}
+        onPointerCancel={() => {
+          if (swipe) {
+            swipe = null
+            settle(0)
+          }
+        }}
+        onLostPointerCapture={(event: PointerEvent) => {
+          // Touch starts with implicit capture on the child under the finger.
+          // Moving capture to the dialog releases that child; its bubbled loss
+          // must not cancel the gesture we just started.
+          if (event.target === event.currentTarget && swipe) {
+            swipe = null
+            settle(0)
+          }
+        }}
+      >
+        <Dynamic
+          component={isDrawer() ? "button" : DialogClose}
+          type="button"
+          onClick={
+            isDrawer()
+              ? (event: MouseEvent) =>
+                  activateDrawerButton(event, () => props.onOpenChange(false))
+              : undefined
+          }
+          onPointerDown={beginDrawerButton}
+          style={
+            isDrawer()
+              ? { ...drawerTargetStyle, top: "12px", right: "12px" }
+              : undefined
+          }
+          class="absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={t(msg("Close"))}
+        >
+          <XIcon class="h-5 w-5" aria-hidden="true" />
+        </Dynamic>
+        <DialogHeader
+          class={isDrawer() ? "pr-14" : "pr-12"}
+          style={isDrawer() ? { "padding-right": "68px" } : undefined}
+        >
+          <Dynamic
+            component={isDrawer() ? "h2" : DialogTitle}
+            class={
+              isDrawer()
+                ? "flex items-center gap-2 text-base font-semibold"
+                : "flex items-center gap-2"
+            }
+          >
             <Layers class="h-4 w-4 text-muted-foreground" />
             <T>Conversation summary</T>
-          </DialogTitle>
-          <DialogDescription>
+          </Dynamic>
+          <Dynamic
+            component={isDrawer() ? "p" : DialogDescription}
+            class="text-sm text-muted-foreground"
+          >
             <T>
               Ditto folded the earlier part of this conversation into this
               working summary so it can keep the recent turns in full.
@@ -147,7 +409,7 @@ export const CompactionSummaryDialog: Component<
                 </>
               )}
             </Show>
-          </DialogDescription>
+          </Dynamic>
         </DialogHeader>
         <Show when={props.entries.length > 1}>
           <div
@@ -157,14 +419,16 @@ export const CompactionSummaryDialog: Component<
             <Button
               variant="ghost"
               size="sm"
-              class="h-7 px-2"
+              class={isDrawer() ? "h-11 min-w-11 px-2" : "h-7 px-2"}
+              style={isDrawer() ? drawerTargetStyle : undefined}
               disabled={index() >= props.entries.length - 1}
-              onClick={() => step(1)}
+              onPointerDown={beginDrawerButton}
+              onClick={(event) => activateDrawerButton(event, () => step(1))}
               aria-label={t(msg("Older compaction"))}
             >
               <ChevronLeft class="h-4 w-4" />
             </Button>
-            <span>
+            <span aria-live="polite" aria-atomic="true">
               {t(msg("Compaction {{n}} of {{total}}"), {
                 n: props.entries.length - index(),
                 total: props.entries.length,
@@ -173,46 +437,178 @@ export const CompactionSummaryDialog: Component<
             <Button
               variant="ghost"
               size="sm"
-              class="h-7 px-2"
+              class={isDrawer() ? "h-11 min-w-11 px-2" : "h-7 px-2"}
+              style={isDrawer() ? drawerTargetStyle : undefined}
               disabled={index() <= 0}
-              onClick={() => step(-1)}
+              onPointerDown={beginDrawerButton}
+              onClick={(event) => activateDrawerButton(event, () => step(-1))}
               aria-label={t(msg("Newer compaction"))}
             >
               <ChevronRight class="h-4 w-4" />
             </Button>
           </div>
         </Show>
-        <Show
-          when={hasCompactedContent(state()) ? state() : null}
-          fallback={
-            <p class="text-sm text-muted-foreground">
-              <T>Nothing has been compacted in this conversation yet.</T>
-            </p>
-          }
+        <div
+          ref={(element) => {
+            viewport = element
+          }}
+          class="min-w-0 overflow-hidden"
+          data-testid="compaction-summary-viewport"
         >
-          {(current) => (
-            <div class="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
-              <SummarySection
-                title={t(msg("Current objective"))}
-                body={current().currentObjective}
-              />
-              <SummarySection
-                title={t(msg("What we've established"))}
-                body={current().knowledgeDiff}
-              />
-              <SummarySection
-                title={t(msg("Constraints to respect"))}
-                body={current().activeConstraints}
-              />
-              <SummarySection
-                title={t(msg("Summary"))}
-                body={current().summary}
-              />
+          <div
+            ref={(element) => {
+              track = element
+            }}
+            class="relative"
+            data-testid="compaction-summary-track"
+            style={{
+              transform: `translate3d(${offset()}px, 0, 0)`,
+              transition: settling()
+                ? "transform 220ms cubic-bezier(0.16, 1, 0.3, 1)"
+                : "none",
+              "will-change":
+                offset() !== 0 || settling() ? "transform" : "auto",
+            }}
+            onTransitionEnd={(event) => {
+              if (
+                event.target === event.currentTarget &&
+                event.propertyName === "transform"
+              )
+                finishSettle?.()
+            }}
+          >
+            <div
+              ref={(element) => {
+                summaryBody = element
+              }}
+              data-testid="compaction-summary-body"
+              class="max-h-[60vh] space-y-4 overflow-y-auto pr-1"
+              style={{ "touch-action": "pan-y pinch-zoom" }}
+            >
+              <SummaryContent state={state()} />
             </div>
-          )}
-        </Show>
-      </DialogContent>
+            <Show when={neighbor()}>
+              {(next) => (
+                <div
+                  aria-hidden="true"
+                  inert
+                  data-testid="compaction-summary-neighbor"
+                  class="absolute top-0 h-full w-full space-y-4 overflow-hidden pr-1"
+                  style={{ left: neighborDelta() > 0 ? "-100%" : "100%" }}
+                >
+                  <SummaryContent state={next().compactedState} />
+                </div>
+              )}
+            </Show>
+          </div>
+        </div>
+      </Dynamic>
     </Dialog>
+  )
+}
+
+interface CompactionDrawerEntryProps {
+  latest: ThreadCompactionEntry | null
+  live: LiveCompaction | null
+  onOpen: (key: string) => void
+  compact?: boolean
+  enabled?: boolean
+  active?: boolean
+  onPointerDown?: (
+    event: PointerEvent & { currentTarget: HTMLButtonElement }
+  ) => void
+  onPointerUp?: (event: PointerEvent) => void
+  onPointerCancel?: (event: PointerEvent) => void
+  onClick?: (event: MouseEvent) => void
+}
+
+/** Compact entry on the composer's attached drawer, never a message row. */
+export const CompactionDrawerEntry: Component<CompactionDrawerEntryProps> = (
+  props
+) => {
+  const t = useT()
+  const pending = () =>
+    props.live?.status === "pending" || props.live?.status === "running"
+  const liveVisible = () =>
+    props.live !== null && props.live.status !== "skipped"
+  const label = () => {
+    if (!liveVisible()) return t(msg("Conversation summary"))
+    if (pending())
+      return props.live?.scope === "turn"
+        ? t(msg("Compacting working context…"))
+        : t(msg("Compacting conversation…"))
+    if (props.live?.status === "completed") {
+      return props.live.scope === "turn"
+        ? t(msg("Working context compacted. Continuing."))
+        : t(msg("Compacted {{count}} turns into a summary."), {
+            count: props.live.pairs,
+          })
+    }
+    if (props.live?.status === "failed")
+      return t(msg("Compaction didn't finish. Ditto will try again later."))
+    return t(msg("Conversation summary"))
+  }
+  return (
+    <Show when={props.latest || liveVisible()}>
+      <Show
+        when={props.latest}
+        fallback={
+          <div
+            class="v2-composer-context-chip min-w-0"
+            role="status"
+            aria-live="polite"
+          >
+            <Show when={pending()}>
+              <Loader2
+                class="size-4 shrink-0 animate-spin"
+                aria-hidden="true"
+              />
+            </Show>
+            <span class="truncate">{label()}</span>
+          </div>
+        }
+      >
+        <button
+          type="button"
+          class={cn(
+            "v2-composer-context-chip v2-composer-summary-chip",
+            props.compact && "is-compact"
+          )}
+          data-testid="compaction-drawer-trigger"
+          aria-label={t(msg("Conversation summary"))}
+          aria-expanded={props.active ?? false}
+          aria-controls="v2-composer-summary-drawer"
+          tabIndex={props.enabled === false ? -1 : 0}
+          disabled={props.enabled === false}
+          title={label()}
+          onClick={(event) => {
+            if (props.onClick) props.onClick(event)
+            else if (props.latest)
+              props.onOpen(compactionEntryKey(props.latest))
+          }}
+          onPointerDown={props.onPointerDown}
+          onPointerUp={props.onPointerUp}
+          onPointerCancel={props.onPointerCancel}
+        >
+          <Show
+            when={pending()}
+            fallback={<Layers class="size-4 shrink-0" aria-hidden="true" />}
+          >
+            <Loader2 class="size-4 shrink-0 animate-spin" aria-hidden="true" />
+          </Show>
+          <Show when={props.compact && props.enabled !== false}>
+            <span class="sr-only" role="status" aria-live="polite">
+              {label()}
+            </span>
+          </Show>
+          <Show when={!props.compact}>
+            <span class="truncate" role="status" aria-live="polite">
+              {label()}
+            </span>
+          </Show>
+        </button>
+      </Show>
+    </Show>
   )
 }
 
@@ -258,141 +654,6 @@ export const CompactionMarker: Component<CompactionMarkerProps> = (props) => {
         </Show>
       </button>
     </div>
-  )
-}
-
-interface CompactionScrollPillProps {
-  entries: ThreadCompactionEntry[]
-  /** The `.messages-list` element; the scroll view is found from it. */
-  list: Accessor<HTMLElement | undefined>
-  onOpen: (key: string) => void
-}
-
-/**
- * Transient floating pill: while the user scrolls, names the most recent
- * compaction marker that has scrolled above the viewport ("the conversation
- * above here is summarized"), then fades out after a short pause. Hidden when
- * no marker is above the viewport, and never a permanent fixture.
- */
-export const CompactionScrollPill: Component<CompactionScrollPillProps> = (
-  props
-) => {
-  const t = useT()
-  const [mountNode, setMountNode] = createSignal<HTMLElement | null>(null)
-  const [currentKey, setCurrentKey] = createSignal<string | null>(null)
-  const [visible, setVisible] = createSignal(false)
-  const [hovered, setHovered] = createSignal(false)
-  let hideTimer: ReturnType<typeof setTimeout> | undefined
-
-  const entryByKey = createMemo(
-    () => new Map(props.entries.map((e) => [compactionEntryKey(e), e]))
-  )
-  const current = () => {
-    const key = currentKey()
-    return key ? (entryByKey().get(key) ?? null) : null
-  }
-  const shown = () => visible() && current() !== null
-
-  const scheduleHide = () => {
-    if (hideTimer) clearTimeout(hideTimer)
-    hideTimer = setTimeout(() => {
-      if (!hovered()) setVisible(false)
-    }, COMPACTION_SCROLL_PILL_HIDE_MS)
-  }
-
-  onMount(() => {
-    const list = props.list()
-    const scrollView = list?.closest<HTMLElement>(".messages-scroll-view")
-    if (!list || !scrollView) return
-    setMountNode(scrollView.parentElement)
-    let frame = 0
-    const update = () => {
-      frame = 0
-      const viewTop = scrollView.getBoundingClientRect().top
-      let found: string | null = null
-      for (const marker of list.querySelectorAll<HTMLElement>(
-        "[data-compaction-key]"
-      )) {
-        // "Scrolled past" means the whole marker is above the viewport; a
-        // marker touching the top edge is still the user's own view of it.
-        if (marker.getBoundingClientRect().bottom <= viewTop + 1) {
-          found = marker.dataset.compactionKey ?? null
-        }
-      }
-      setCurrentKey(found)
-      if (found) {
-        setVisible(true)
-        scheduleHide()
-      } else {
-        setVisible(false)
-      }
-    }
-    const onScroll = () => {
-      if (frame) return
-      frame = requestAnimationFrame(update)
-    }
-    scrollView.addEventListener("scroll", onScroll, { passive: true })
-    onCleanup(() => {
-      scrollView.removeEventListener("scroll", onScroll)
-      if (frame) cancelAnimationFrame(frame)
-      if (hideTimer) clearTimeout(hideTimer)
-    })
-  })
-
-  // A marker that disappears (thread switch) must not leave a stale pill.
-  createEffect(() => {
-    const key = currentKey()
-    if (key && !entryByKey().has(key)) {
-      setCurrentKey(null)
-      setVisible(false)
-    }
-  })
-
-  return (
-    <Show when={mountNode()}>
-      {(node) => (
-        <Portal mount={node()}>
-          <div
-            class={cn(
-              "pointer-events-none absolute left-1/2 top-2 z-20 -translate-x-1/2 transition-opacity duration-300",
-              shown() ? "opacity-100" : "opacity-0"
-            )}
-            data-testid="compaction-scroll-pill"
-            data-visible={shown() ? "true" : "false"}
-            aria-hidden={!shown()}
-          >
-            <Show when={current()}>
-              {(entry) => (
-                <button
-                  type="button"
-                  tabIndex={shown() ? 0 : -1}
-                  class={cn(
-                    ghostPillClass,
-                    shown() ? "pointer-events-auto" : "pointer-events-none"
-                  )}
-                  onMouseEnter={() => setHovered(true)}
-                  onMouseLeave={() => {
-                    setHovered(false)
-                    scheduleHide()
-                  }}
-                  onClick={() => props.onOpen(compactionEntryKey(entry()))}
-                  title={t(msg("View the summary Ditto produced"))}
-                >
-                  <Layers class="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>
-                    <T>Conversation above is summarized</T>
-                  </span>
-                  <Show when={entry().createdAt}>
-                    <span aria-hidden="true">·</span>
-                    <span>{formatCompactedAt(entry().createdAt)}</span>
-                  </Show>
-                </button>
-              )}
-            </Show>
-          </div>
-        </Portal>
-      )}
-    </Show>
   )
 }
 

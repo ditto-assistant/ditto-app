@@ -48,8 +48,8 @@ async function openEmptyAtlas(): Promise<Page> {
 
   const url = new URL(baseURL)
   url.searchParams.set("skipTos", "1")
+  url.searchParams.set("snapshot", "memories:map")
   await page.goto(url.toString(), { waitUntil: "networkidle" })
-  await page.getByRole("button", { name: "Memories" }).click()
   await page.getByText("Your memories are saved.").waitFor({ timeout: 20_000 })
   if (await page.getByRole("button", { name: "Start a chat" }).isVisible()) {
     throw new Error("saved memories were presented as an empty account")
@@ -66,10 +66,13 @@ try {
     window.__dittoSimulator?.clearEndpointOverride("/kg/graph")
   )
   try {
+    // The graph polls every 30 seconds. Under the preceding three viewport
+    // browser shards, the first scheduled poll can miss a cycle, so allow two
+    // intervals while still requiring recovery without navigation or retry.
     await page
       .getByText("Daily Life & Planning")
       .first()
-      .waitFor({ timeout: 45_000 })
+      .waitFor({ timeout: 75_000 })
   } catch (error) {
     await page.screenshot({
       path: ".tmp/atlas-refresh-failure.png",

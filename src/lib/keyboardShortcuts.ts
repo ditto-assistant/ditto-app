@@ -4,6 +4,7 @@ import { getPlatformInfo } from "@/lib/platform"
 export type KeyboardShortcutAction =
   | "show-shortcuts"
   | "quick-search"
+  | "search-chats"
   | "switch-workspace"
   | "open-settings"
   | "new-chat"
@@ -36,6 +37,13 @@ export const KEYBOARD_SHORTCUT_DEFINITIONS: KeyboardShortcutDefinition[] = [
     description: "Find conversations, settings, and actions.",
     group: "Navigation",
     defaultBinding: "Mod+K",
+  },
+  {
+    id: "search-chats",
+    label: "Search chats",
+    description: "Jump to the chat directory and search conversations.",
+    group: "Navigation",
+    defaultBinding: "Mod+Shift+F",
   },
   {
     id: "switch-workspace",

@@ -69,11 +69,17 @@ function warn(action: string, error: unknown) {
   console.warn(`[sharedSession] ${action} failed`, error)
 }
 
-/** Reads the shared session; null when nothing is signed in or unreachable. */
+/**
+ * Reads the shared session. An empty roster when nothing is signed in (the
+ * backend's 401); null when it could not be read at all, which is not the
+ * same thing and must not be treated as an empty roster.
+ */
 export async function readSharedSession(): Promise<SharedSession | null> {
   if (!sharedSessionSupported()) return null
   try {
     const response = await sessionFetch("/api/v5/auth/session")
+    if (response.status === 401)
+      return { userID: "", email: "", emailVerified: false, accounts: [] }
     if (!response.ok) return null
     const body = (await response.json()) as Partial<SharedSession>
     return {
@@ -152,22 +158,52 @@ export async function remintActiveSession(
 }
 
 /**
+ * What an enroll attempt told the caller. Only `failed` is usually about this
+ * account alone: its token could not be refreshed, or the backend answered
+ * 401, as it does for an expired or revoked token. The backend also answers
+ * 401 when it cannot verify the token or mint the session cookie on
+ * Firebase's side; that repeats for every account, but the caller cannot
+ * tell it apart, so it costs one request per held account. The rest would be
+ * the same for every account.
+ * `rosterFull` is the backend's 409: this browser's roster already holds as
+ * many accounts as it allows. `refused` is any other answer, such as an
+ * untrusted origin (403), a rate limit (429), a cookie jar refused with a
+ * readable 431, or the session service being down (5xx). `unreachable` is a
+ * request that never got an answer (offline, or an edge 431 the browser
+ * reports as a CORS failure).
+ */
+export type EnrollOutcome =
+  | "enrolled"
+  | "rosterFull"
+  | "refused"
+  | "unreachable"
+  | "failed"
+
+/**
  * Files an account the app already holds into the shared roster, however old
  * its sign-in. The backend keeps the current active session unless none is
  * active. Used on load to bring pre-existing accounts along to the consoles.
  */
-export async function enrollAccount(user: User): Promise<boolean> {
-  if (!sharedSessionSupported()) return false
+export async function enrollAccount(user: User): Promise<EnrollOutcome> {
+  if (!sharedSessionSupported()) return "failed"
+  let token: string
   try {
-    const token = await user.getIdToken()
+    token = await user.getIdToken()
+  } catch (error) {
+    warn("enroll", error)
+    return "failed"
+  }
+  try {
     const response = await sessionFetch("/api/v5/auth/session/enroll", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },
     })
-    return response.ok
+    if (response.ok) return "enrolled"
+    if (response.status === 409) return "rosterFull"
+    return response.status === 401 ? "failed" : "refused"
   } catch (error) {
     warn("enroll", error)
-    return false
+    return "unreachable"
   }
 }
 

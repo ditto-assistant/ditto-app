@@ -8,10 +8,14 @@
  * - Client verbs: subscribe / enqueue / claim / update / status
  * - Server events: ready / keepalive / subscribed / queue.summary.snapshot /
  *   queue.messages.snapshot / message / stream.start / chat.content /
- *   chat.usage /
+ *   chat.usage / workflow.suggestion /
  *   reasoning.content / reasoning.complete / stream.done / stream.error /
- *   prompt.status / compaction.status / sync.required / error
- * - Topics: "user:<uid>" and "thread:<ownerUid>\x00<threadID>"
+ *   prompt.status / compaction.status / connector.messages.updated /
+ *   connector.threads.updated / sync.required / error
+ * - Topics: "user:<uid>" and "thread:<ownerUid>\x00<threadID>"; the server
+ *   also always keeps "userstream:<uid>" (every turn stream the user may see,
+ *   plus after-turn frames such as workflow.suggestion, which carry no
+ *   streamID/seq and are delivered as they arrive)
  * - Per-topic monotonic eventID; resume via sinceEventID; on sync.required
  *   the client drops resume state and callers rehydrate via REST.
  *
@@ -79,6 +83,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "stream.start",
   "chat.content",
   "chat.usage",
+  "workflow.suggestion",
   "chat.compaction",
   "seed.memories",
   "reasoning.content",
@@ -90,13 +95,17 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "image.completed",
   "artifact.present",
   "prompt.moderation",
+  "model.routing",
   "pair.created",
   "stream.done",
   "stream.chat.done",
   "stream.error",
   "prompt.status",
   "compaction.status",
+  "connector.messages.updated",
   "connector.threads.updated",
+  "connector.connection.updated",
+  "connector.typing",
   "command.ack",
   "command.nack",
   "resume.miss",
@@ -141,6 +150,8 @@ export const ChatSocketEventSchema = z.object({
   data: z.unknown().optional(),
   error: z.string().optional().default(""),
   code: z.string().optional(),
+  // Error reference (backend request id / error_events.ref) for failures.
+  ref: z.string().optional(),
   retryable: z.boolean().optional(),
   createdAt: DateStringSchema,
   updatedAt: DateStringSchema,
@@ -189,12 +200,16 @@ export const CHAT_COMMAND_CAPABILITY = "chat_commands_v2"
 export const CHAT_EDIT_LEASE_CAPABILITY = "queue_edit_leases_v1"
 export const CHAT_FAILED_TURN_RETRY_CAPABILITY = "failed_turn_retry_v1"
 export const CHAT_QUEUE_REORDER_CAPABILITY = "queue_reorder_v1"
+export const CONNECTOR_MESSAGE_EVENTS_CAPABILITY = "connector_message_events_v1"
+/** `turn.steer`: end the running turn at its next tool call, then run this queued message next. */
+export const CHAT_QUEUE_STEER_CAPABILITY = "queue_steer_inline_v1"
 
 export const CHAT_COMMAND_NAMES = [
   "turn.submit",
   "turn.retry",
   "turn.cancel",
   "turn.promote",
+  "turn.steer",
   "turn.reorder",
   "queue.pause",
   "turn.edit.begin",
@@ -292,6 +307,9 @@ const [chatSocketRoutesAvailable, setChatSocketRoutesAvailable] =
 export { chatSocketRoutesAvailable }
 
 const [chatSocketConnected, setChatSocketConnectedSignal] = createSignal(false)
+const [chatSocketCapabilities, setChatSocketCapabilitiesSignal] = createSignal<
+  readonly string[]
+>([])
 const [connectorProjectionRevision, setConnectorProjectionRevision] =
   createSignal(0)
 
@@ -303,11 +321,22 @@ const [connectorProjectionRevision, setConnectorProjectionRevision] =
  * the safe fallback, so nothing regresses before the provider mounts or in
  * tests that render a hook in isolation.
  */
-export { chatSocketConnected, connectorProjectionRevision }
+export {
+  chatSocketCapabilities,
+  chatSocketConnected,
+  connectorProjectionRevision,
+}
 
 /** Publish the app-session socket's open/closed health (ChatSocketProvider only). */
 export function publishChatSocketConnected(connected: boolean) {
   setChatSocketConnectedSignal(connected)
+}
+
+/** Publish negotiated socket capabilities for hooks outside the provider. */
+export function publishChatSocketCapabilities(capabilities: readonly string[]) {
+  setChatSocketCapabilitiesSignal(
+    [...new Set(capabilities.filter(Boolean))].sort()
+  )
 }
 
 /** Notify non-query connector settings resources that durable rows changed. */
@@ -550,6 +579,17 @@ const MINT_TICKET_TIMEOUT_MS = 30_000
 
 class ChatSocketUnavailableError extends Error {}
 
+function simulatorRealSocketRequested(): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    if (new URLSearchParams(window.location.search).get("simWs") === "1")
+      return true
+    return window.localStorage?.getItem("ditto-simulator-real-ws") === "1"
+  } catch {
+    return false
+  }
+}
+
 interface PendingChatCommand {
   resolve: (event: ChatSocketEvent) => void
   reject: (error: Error) => void
@@ -568,7 +608,11 @@ interface ChatStreamSequenceState {
 export function createChatSocketClient(
   options: ChatSocketClientOptions
 ): ChatSocketClient {
-  if (import.meta.env.VITE_SIMULATOR) {
+  // Simulator builds use a local stub client unless the real transport is
+  // requested (`?simWs=1` or localStorage "ditto-simulator-real-ws"), in which
+  // case the real client below dials the in-page scenario simulator's
+  // ditto-agent-chat server (src/devtools/scenarios/agentChat.ts).
+  if (import.meta.env.VITE_SIMULATOR && !simulatorRealSocketRequested()) {
     return createSimulatorChatSocketClient(options)
   }
 
@@ -989,9 +1033,10 @@ export function createChatSocketClient(
       ])
       // Any successful mint proves the chat routes exist on this backend.
       setChatSocketRoutesAvailable(true)
-      if (ticket.capabilities && ticket.capabilities.length > 0) {
-        setCapabilities(ticket.capabilities)
-      }
+      // Capabilities are negotiated per dial. Clear stale capabilities when
+      // reconnecting through an older backend that omits this field; the
+      // server's ready frame can still add capabilities after the socket opens.
+      setCapabilities(ticket.capabilities ?? [])
     } catch (error) {
       dialing = false
       if (!started || session !== mySession) return

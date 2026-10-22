@@ -118,10 +118,9 @@ describe("FriendsTabContent", () => {
     render(() => <FriendsTabContent />)
 
     expect(screen.getByRole("combobox")).toBeInTheDocument()
+    expect(screen.getByText("No friends yet")).toBeInTheDocument()
     expect(
-      screen.getByText(
-        "No friends yet. Search for someone above to send a request."
-      )
+      screen.getByText("Search for someone above to send a request.")
     ).toBeInTheDocument()
     expect(screen.queryByText("Requests")).toBeNull()
   })

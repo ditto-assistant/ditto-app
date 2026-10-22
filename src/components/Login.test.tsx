@@ -1,6 +1,23 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { readFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Login from "@/components/Login"
+import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
+const authStyles = readFileSync(
+  resolve(repoRoot, "src/components/v2/v2-auth.css"),
+  "utf8"
+)
 
 const mocks = vi.hoisted(() => ({
   pathname: "/login",
@@ -11,13 +28,37 @@ const mocks = vi.hoisted(() => ({
     emailVerified: boolean
     providerData: unknown[]
   } | null,
+  beginGoogleRedirectSignIn: vi.fn(),
+  completeGoogleRedirectSignIn: vi.fn(),
   navigate: vi.fn(),
   setSearchParams: vi.fn(),
   signOut: vi.fn(),
   createUserWithEmailAndPassword: vi.fn(),
+  getUser: vi.fn(),
+  googleCustomParameters: vi.fn(),
+  hasPendingGoogleRedirect: false,
+  platform: {
+    isIOS: false,
+    isMac: false,
+    isMobile: false,
+    isTablet: false,
+  },
   signInWithEmailAndPassword: vi.fn(),
+  signInWithPopup: vi.fn(),
   sendEmailVerification: vi.fn(),
+  shouldFallbackGooglePopupToRedirect: false,
+  supportsGoogleRedirectHostname: true,
   createUser: vi.fn(),
+  accountSessions: [] as Array<{
+    id: string
+    uid: string
+    email: string | null
+    displayName: string | null
+    photoURL: string | null
+    lastActiveAt: number
+  }>,
+  activeAccountID: "default",
+  switchAccount: vi.fn(),
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -60,6 +101,9 @@ vi.mock("firebase/auth", () => ({
     static credentialFromError() {
       return null
     }
+    setCustomParameters(params: Record<string, string>) {
+      mocks.googleCustomParameters(params)
+    }
   },
   OAuthProvider: class {
     static credentialFromError() {
@@ -87,13 +131,16 @@ vi.mock("firebase/auth", () => ({
   signInWithCredential: vi.fn(),
   signInWithEmailAndPassword: (...args: unknown[]) =>
     mocks.signInWithEmailAndPassword(...args),
-  signInWithPopup: vi.fn(),
+  signInWithPopup: (...args: unknown[]) => mocks.signInWithPopup(...args),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => mocks.authUser,
     signOut: mocks.signOut,
+    accountSessions: () => mocks.accountSessions,
+    activeAccountID: () => mocks.activeAccountID,
+    switchAccount: mocks.switchAccount,
   }),
 }))
 
@@ -103,6 +150,7 @@ vi.mock("@/lib/firebase", () => ({
       return mocks.authUser
     },
   },
+  listAccountSessions: () => [],
 }))
 
 vi.mock("@/api/createUser", () => ({
@@ -110,7 +158,22 @@ vi.mock("@/api/createUser", () => ({
 }))
 
 vi.mock("@/api/getUser", () => ({
-  getUser: vi.fn(),
+  getUser: (...args: unknown[]) => mocks.getUser(...args),
+}))
+
+vi.mock("@/lib/googleAuthRedirect", () => ({
+  beginGoogleRedirectSignIn: (...args: unknown[]) =>
+    mocks.beginGoogleRedirectSignIn(...args),
+  completeGoogleRedirectSignIn: (...args: unknown[]) =>
+    mocks.completeGoogleRedirectSignIn(...args),
+  hasPendingGoogleRedirect: () => mocks.hasPendingGoogleRedirect,
+  shouldFallbackGooglePopupToRedirect: () =>
+    mocks.shouldFallbackGooglePopupToRedirect,
+  supportsGoogleRedirectHostname: () => mocks.supportsGoogleRedirectHostname,
+}))
+
+vi.mock("@/lib/platform", () => ({
+  getPlatformInfo: () => mocks.platform,
 }))
 
 vi.mock("@/components/ui/TermsOfServiceDialog", () => ({
@@ -136,11 +199,25 @@ describe("Login", () => {
   beforeEach(() => {
     mocks.pathname = "/login"
     mocks.authUser = null
+    mocks.beginGoogleRedirectSignIn.mockReset().mockResolvedValue(undefined)
+    mocks.completeGoogleRedirectSignIn.mockReset().mockResolvedValue(null)
     mocks.navigate.mockReset()
     mocks.signOut.mockReset()
     mocks.createUserWithEmailAndPassword.mockReset()
+    mocks.getUser.mockReset().mockResolvedValue({ ok: {} })
+    mocks.googleCustomParameters.mockReset()
+    mocks.hasPendingGoogleRedirect = false
+    Object.assign(mocks.platform, {
+      isIOS: false,
+      isMac: false,
+      isMobile: false,
+      isTablet: false,
+    })
     mocks.signInWithEmailAndPassword.mockReset()
+    mocks.signInWithPopup.mockReset()
     mocks.sendEmailVerification.mockReset()
+    mocks.shouldFallbackGooglePopupToRedirect = false
+    mocks.supportsGoogleRedirectHostname = true
     mocks.createUser.mockReset()
     mocks.signOut.mockImplementation(() => {
       mocks.authUser = null
@@ -168,6 +245,10 @@ describe("Login", () => {
     })
     mocks.sendEmailVerification.mockResolvedValue(undefined)
     mocks.createUser.mockResolvedValue({ ok: { userID: "new-user-1" } })
+    mocks.accountSessions = []
+    mocks.activeAccountID = "default"
+    mocks.switchAccount.mockReset()
+    mocks.switchAccount.mockResolvedValue(undefined)
   })
 
   afterEach(() => {
@@ -208,6 +289,64 @@ describe("Login", () => {
     ).toBeInTheDocument()
   })
 
+  it("offers the accounts already signed in on this device", async () => {
+    // Mid "Add account": the active slot is a fresh, empty session.
+    mocks.activeAccountID = "adding"
+    mocks.searchParams = { redirect: "/oauth/consent?client_id=abc" }
+    mocks.accountSessions = [
+      {
+        id: "work",
+        uid: "work-uid",
+        email: "work@example.com",
+        displayName: "Work User",
+        photoURL: null,
+        lastActiveAt: 1,
+      },
+    ]
+    render(() => <Login />)
+
+    expect(
+      screen.getByText("Continue with a signed-in account")
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+    await Promise.resolve()
+    expect(mocks.switchAccount).toHaveBeenCalledWith("work")
+  })
+
+  it("hands an account whose session ended back to the sign-in form", async () => {
+    const work = {
+      id: "work",
+      uid: "work-uid",
+      email: "work@example.com",
+      displayName: "Work User",
+      photoURL: null,
+      lastActiveAt: 1,
+    }
+    mocks.activeAccountID = "adding"
+    mocks.accountSessions = [work]
+    mocks.switchAccount.mockRejectedValueOnce(
+      new AccountSessionEndedError(work)
+    )
+    vi.spyOn(console, "error").mockImplementationOnce(() => {})
+    render(() => <Login />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "work@example.com was signed out on this device. Sign in again."
+    )
+    expect(screen.getByLabelText(/^Email$/i)).toHaveValue("work@example.com")
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
+
+  it("hides the signed-in account list when none are saved", () => {
+    render(() => <Login />)
+
+    expect(
+      screen.queryByText("Continue with a signed-in account")
+    ).not.toBeInTheDocument()
+  })
+
   it("submits input event values with the sign-in button without requiring blur", () => {
     render(() => <Login />)
 
@@ -238,6 +377,77 @@ describe("Login", () => {
       "keyboard@example.com",
       "keyboard-secret"
     )
+  })
+
+  it("uses same-origin Google redirect on mobile web", async () => {
+    mocks.platform.isMobile = true
+
+    render(() => <Login />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue with Google" })
+    )
+
+    await waitFor(() =>
+      expect(mocks.beginGoogleRedirectSignIn).toHaveBeenCalledWith(
+        expect.anything(),
+        "/"
+      )
+    )
+    expect(mocks.signInWithPopup).not.toHaveBeenCalled()
+  })
+
+  it("sends a brand-new Google account straight to onboarding, with no Terms pop-up", async () => {
+    mocks.getUser.mockResolvedValue({ err: new Error("user not found") })
+    mocks.signInWithPopup.mockImplementation(() => {
+      mocks.authUser = {
+        uid: "social-new-1",
+        email: "social@example.com",
+        emailVerified: true,
+        providerData: [],
+      }
+      return Promise.resolve({ user: mocks.authUser })
+    })
+
+    render(() => <Login />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue with Google" })
+    )
+
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith("/onboarding")
+    )
+    expect(mocks.createUser).toHaveBeenCalled()
+    expect(
+      screen.queryByRole("dialog", { name: "Terms of Service" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("keeps a new Google account's deep link instead of forcing onboarding", async () => {
+    mocks.searchParams = {
+      redirect: "/onboarding?template=google-docs-notion",
+    }
+    mocks.getUser.mockResolvedValue({ err: new Error("user not found") })
+    mocks.signInWithPopup.mockImplementation(() => {
+      mocks.authUser = {
+        uid: "social-new-2",
+        email: "social2@example.com",
+        emailVerified: true,
+        providerData: [],
+      }
+      return Promise.resolve({ user: mocks.authUser })
+    })
+
+    render(() => <Login />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue with Google" })
+    )
+
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        "/onboarding?template=google-docs-notion"
+      )
+    )
+    expect(mocks.navigate).not.toHaveBeenCalledWith("/onboarding")
   })
 
   it("preserves password value and exposes visibility state accessibly", () => {
@@ -358,6 +568,23 @@ describe("Login", () => {
     expect(
       screen.getByRole("button", { name: "Try again in a minute" })
     ).toBeDisabled()
+    const inboxNav = screen.getByRole("navigation", { name: "Open your inbox" })
+    expect(
+      within(inboxNav)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("aria-label"))
+    ).toEqual([
+      "Open Gmail",
+      "Open Outlook",
+      "Open Yahoo Mail",
+      "Open iCloud Mail",
+    ])
+    expect(
+      within(inboxNav).getByRole("link", { name: "Open Gmail" })
+    ).toHaveAttribute(
+      "href",
+      "https://mail.google.com/mail/u/?authuser=new%40example.com"
+    )
     expect(
       screen.queryByRole("dialog", { name: "Terms of Service" })
     ).not.toBeInTheDocument()
@@ -388,6 +615,37 @@ describe("Login", () => {
     expect(scrollRoot).toHaveClass("overflow-y-auto")
     expect(scrollRoot).toHaveClass("[-webkit-overflow-scrolling:touch]")
     expect(scrollRoot).toHaveClass("[touch-action:pan-y]")
+  })
+
+  it("loads the portal semantic colors without the full application shell", () => {
+    const loadCSS = (filename: string): string => {
+      const absolute = resolve(repoRoot, filename)
+      return readFileSync(absolute, "utf8").replace(
+        /@import "([^"]+)";/g,
+        (_, imported: string) => loadCSS(resolve(dirname(absolute), imported))
+      )
+    }
+    const standalone = loadCSS("src/components/v2/v2-auth.css")
+    const application = loadCSS("src/components/v2/v2.css")
+    const portalColors = (css: string) =>
+      /\.v2-product-shell,\s*\.v2-portal-scope\s*\{([^}]+)\}/.exec(css)?.[1]
+    expect(portalColors(standalone)).toBeDefined()
+    expect(portalColors(standalone)).toBe(portalColors(application))
+    expect(portalColors(standalone)).toContain("--input: var(--v2-line)")
+    expect(standalone).toContain("--v2-line:")
+    render(() => <Login />)
+    expect(document.querySelector("[data-login-scroll-root]")).toHaveClass(
+      "v2-portal-scope"
+    )
+  })
+
+  it("keeps login content below native safe areas", () => {
+    expect(authStyles).toMatch(
+      /\.v2-auth-shell \{[\s\S]*?padding-top:\s*calc\(\s*env\(safe-area-inset-top, 0px\)\s*\+\s*clamp\(0\.75rem, 2dvh, 1\.5rem\)\s*\);/
+    )
+    expect(authStyles).toMatch(
+      /\.v2-auth-shell \{[\s\S]*?padding-bottom:\s*calc\(\s*env\(safe-area-inset-bottom, 0px\)\s*\+\s*clamp\(0\.75rem, 2dvh, 1\.5rem\)\s*\);/
+    )
   })
 
   it("signs out the unverified signup session when returning to login", async () => {

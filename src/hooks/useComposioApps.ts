@@ -18,6 +18,7 @@ import {
   connectComposioApp,
   disconnectComposioApp,
   listComposioApps,
+  setComposioDefaultConnection,
   updateComposioConnectionAlias,
 } from "@/api/composio"
 import { useAuth } from "@/hooks/useAuth"
@@ -49,6 +50,7 @@ export function useComposioApps(
     const query = current.query?.trim() ?? ""
     const category = current.category?.trim() ?? ""
     const limit = current.limit ?? DEFAULT_PAGE_SIZE
+    const slugs = current.slugs?.filter(Boolean) ?? []
 
     return {
       queryKey: [
@@ -60,11 +62,13 @@ export function useComposioApps(
         current.featured ?? false,
         current.sort ?? "popular",
         limit,
+        slugs.join(","),
       ],
       queryFn: async ({ pageParam = "" }) =>
         unwrap(
           await listComposioApps(userId as string, {
             query,
+            ...(slugs.length ? { slugs } : {}),
             status: current.status,
             category,
             featured: current.featured,
@@ -182,6 +186,28 @@ export function useUpdateComposioConnectionAlias() {
           connectionId,
           alias
         )
+      ),
+    onSuccess: invalidateCaches,
+  }))
+}
+
+export interface SetComposioDefaultConnectionVariables {
+  slug: string
+  connectionId: string
+}
+
+export function useSetComposioDefaultConnection() {
+  const { user } = useAuth()
+  const invalidateCaches = useInvalidateComposioCaches()
+
+  return useMutation<
+    ComposioUpdateConnectionResponse,
+    Error,
+    SetComposioDefaultConnectionVariables
+  >(() => ({
+    mutationFn: async ({ slug, connectionId }) =>
+      unwrap(
+        await setComposioDefaultConnection(user()!.uid, slug, connectionId)
       ),
     onSuccess: invalidateCaches,
   }))

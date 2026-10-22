@@ -1,4 +1,6 @@
 import { createHmac } from "node:crypto"
+import { AI_DATA_CONSENT_VERSION } from "../src/api/aiDataConsentPolicy"
+import { parseServiceSelection } from "./preview-services"
 
 /** Reserved non-deliverable domain; the backend refuses it on production. */
 export const PREVIEW_TEST_EMAIL_DOMAIN = "preview-test.heyditto.ai"
@@ -6,6 +8,148 @@ export const PREVIEW_ACCOUNTS_MAX = 12
 export const PREVIEW_MEMORIES_MAX = 200
 export const PLAN_TIERS = ["free", "spark", "strong", "hero", "legend"] as const
 export type PlanTier = (typeof PLAN_TIERS)[number]
+
+/**
+ * Return the feature flags a minted app-preview account still lacks.
+ *
+ * The provisioning response proves plan and seed data, but it does not prove
+ * that the account can enter the app under test. Keep this parser fail-closed:
+ * an absent or malformed feature response is not equivalent to access.
+ */
+export function missingRequiredFeatures(
+  input: unknown,
+  required: readonly string[] = ["v2"]
+): string[] {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return [...required]
+  }
+  const features = (input as Record<string, unknown>).features
+  if (
+    typeof features !== "object" ||
+    features === null ||
+    Array.isArray(features)
+  ) {
+    return [...required]
+  }
+  const flags = features as Record<string, unknown>
+  return required.filter((flag) => flags[flag] !== true)
+}
+
+/** Backroom previews test their own role gate; app previews must enter V2. */
+export function requiredPreviewFeatures(scope: string): readonly string[] {
+  return isBackroomPreviewScope(scope) ? [] : ["v2"]
+}
+
+/** Most feature flags one roster account may request; the backend enforces the same cap. */
+export const PREVIEW_FEATURES_MAX = 20
+/** A feature flag key as the backend stores it (`workflow_from_chat`). */
+export const FEATURE_KEY_PATTERN = /^[a-z0-9][a-z0-9_.-]{0,63}$/
+
+/**
+ * Validate a roster account's `features`: flag keys the preview backend turns
+ * on for that account. Whether a key exists is the backend's call (it answers
+ * 400 for an unknown one); this only bounds the shape, so the keys are safe to
+ * print in the sticky comment.
+ */
+function parseFeatures(value: unknown, handle: string): string[] | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value)) {
+    fail(handle + ".features must be an array of feature flag keys")
+  }
+  if (value.length > PREVIEW_FEATURES_MAX) {
+    fail(
+      handle +
+        ".features may list at most " +
+        PREVIEW_FEATURES_MAX +
+        " feature flags"
+    )
+  }
+  const keys: string[] = []
+  for (const raw of value) {
+    const key = typeof raw === "string" ? raw.trim() : ""
+    if (!FEATURE_KEY_PATTERN.test(key)) {
+      fail(
+        handle +
+          ".features entries must match " +
+          FEATURE_KEY_PATTERN.source +
+          " (a flag key such as workflow_from_chat)"
+      )
+    }
+    if (!keys.includes(key)) keys.push(key)
+  }
+  return keys.length ? keys : undefined
+}
+
+const FEATURES_NOT_GRANTED = "feature flags not granted by the backend: "
+const FEATURES_UNKNOWN = "unknown feature flag key(s): "
+
+/**
+ * The requested flags the provisioning response did not echo back. A backend
+ * branch that predates `features` ignores the field and echoes nothing, so a
+ * non-empty result means the account was minted without the flags.
+ */
+export function missingGrantedFeatures(
+  requested: readonly string[] | undefined,
+  echoed: unknown
+): string[] {
+  const granted = Array.isArray(echoed)
+    ? echoed.filter((key): key is string => typeof key === "string")
+    : []
+  return (requested ?? []).filter((key) => !granted.includes(key))
+}
+
+/** Error text for flags the backend did not grant; rendered by publicProvisionFailure. */
+export function featuresNotGrantedMessage(keys: readonly string[]): string {
+  return FEATURES_NOT_GRANTED + keys.join(", ")
+}
+
+/** Error text for flags the backend does not know; rendered by publicProvisionFailure. */
+export function unknownFeaturesMessage(keys: readonly string[]): string {
+  return FEATURES_UNKNOWN + keys.join(", ")
+}
+
+/**
+ * The roster's own keys that a `preview_unknown_feature` rejection names, or
+ * null when the response is some other failure. Only keys the roster sent are
+ * returned, so nothing from a backend response body can reach the PR comment.
+ */
+export function unknownFeaturesFromRejection(
+  status: number,
+  body: string,
+  requested: readonly string[] | undefined
+): string[] | null {
+  if (status !== 400 || !requested?.length) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(body)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== "object" || parsed === null) return null
+  const rec = parsed as Record<string, unknown>
+  if (rec.code !== "preview_unknown_feature") return null
+  const params = rec.params
+  const named =
+    typeof params === "object" && params !== null
+      ? (params as Record<string, unknown>).unknown
+      : undefined
+  const unknown = Array.isArray(named)
+    ? requested.filter((key) => named.includes(key))
+    : []
+  // The code alone is authoritative; without a usable list, name them all.
+  return unknown.length ? unknown : [...requested]
+}
+
+function sameFeatures(
+  a: readonly string[] | undefined,
+  b: readonly string[] | undefined
+): boolean {
+  const left = [...(a ?? [])].sort()
+  const right = [...(b ?? [])].sort()
+  return (
+    left.length === right.length && left.every((key, i) => key === right[i])
+  )
+}
 
 export interface MemoriesSpec {
   seed: number
@@ -31,6 +175,7 @@ export function defaultOrgSlug(scope: string): string {
 }
 
 export interface AccountSpec {
+  fixtureState?: "ready" | "fresh"
   handle: string
   planTier: PlanTier
   balanceTokens?: number
@@ -51,6 +196,12 @@ export interface AccountSpec {
   orgRole?: OrgRole
   /** Org handle to create or join; defaults to `defaultOrgSlug(scope)` when minted. */
   orgSlug?: string
+  /**
+   * Feature flag keys the preview backend turns on for the account (a user
+   * override), so a flagged feature can be tested on the preview. A flag with
+   * a prerequisite only takes effect when the prerequisite is listed too.
+   */
+  features?: string[]
 }
 
 export interface Roster {
@@ -141,6 +292,15 @@ export function parseRoster(input: unknown): Roster {
       fail(handle + ".planTier must be one of " + PLAN_TIERS.join(", "))
     }
     const spec: AccountSpec = { handle, planTier: planTier as PlanTier }
+    if (
+      rec.fixtureState !== undefined &&
+      rec.fixtureState !== "ready" &&
+      rec.fixtureState !== "fresh"
+    ) {
+      fail(handle + ".fixtureState must be ready or fresh")
+    }
+    if (rec.fixtureState !== undefined)
+      spec.fixtureState = rec.fixtureState as "ready" | "fresh"
     if (rec.balanceTokens !== undefined) {
       if (
         !Number.isSafeInteger(rec.balanceTokens) ||
@@ -186,6 +346,8 @@ export function parseRoster(input: unknown): Roster {
       }
       spec.orgSlug = slug
     }
+    const features = parseFeatures(rec.features, handle)
+    if (features) spec.features = features
     return spec
   })
   return { accounts }
@@ -319,6 +481,13 @@ export interface RosterLookup {
   prBody?: string | null
   /** The checked-in roster for the scope, read only if it is needed. */
   defaultRoster: () => unknown
+  /**
+   * The Backroom staff roster (`preview-test-accounts.backroom.json`), given
+   * only when an app (`pr<N>`) lane links a Backroom build: its staff entries
+   * are added to whichever roster the lane resolved. See
+   * `withBackroomStaffAccounts`.
+   */
+  backroomStaffRoster?: () => unknown
   fetchImpl?: RosterFetch
 }
 
@@ -329,19 +498,132 @@ export interface RosterLookup {
  * personas, while a Backroom lane exists to sign staff in, so it takes the
  * checked-in staff roster unless the PR body overrides it.
  *
+ * An app (`pr<N>`) lane that also links a Backroom build
+ * (`[backroom:<branch>]`) gets the staff accounts on top of whichever roster
+ * won, so someone can pass Backroom's staff gate at `pr-N-backroom`.
+ *
  * Both minting and cleanup resolve the roster through here, so teardown looks
  * for the accounts minting actually created.
  */
 export async function loadRoster(
   lookup: RosterLookup
 ): Promise<{ roster: Roster; source: RosterSource }> {
+  const resolved = await loadBaseRoster(lookup)
+  if (!lookup.backroomStaffRoster || !isAppPreviewScope(lookup.scope))
+    return resolved
+  return {
+    roster: withBackroomStaffAccounts(
+      resolved.roster,
+      parseRoster(lookup.backroomStaffRoster())
+    ),
+    source: resolved.source,
+  }
+}
+
+async function loadBaseRoster(
+  lookup: RosterLookup
+): Promise<{ roster: Roster; source: RosterSource }> {
   const override = rosterFromPRBody(lookup.prBody)
   if (override) return { roster: override, source: "pr-body" }
   if (lookup.apiURL && !isBackroomPreviewScope(lookup.scope)) {
     const served = await fetchServerRoster(lookup.apiURL, lookup.fetchImpl)
-    if (served) return { roster: served, source: "backroom" }
+    if (served) {
+      // Staff's routine personas remain intact; reserve an explicit fresh
+      // onboarding fixture when the maintained roster has room for one. Staff
+      // accounts for a linked Backroom take precedence over that fixture.
+      const reserved = lookup.backroomStaffRoster
+        ? BACKROOM_STAFF_HANDLES.length
+        : 0
+      if (
+        served.accounts.length &&
+        served.accounts.length < PREVIEW_ACCOUNTS_MAX - reserved &&
+        !served.accounts.some((account) => account.fixtureState === "fresh") &&
+        !served.accounts.some(
+          (account) => account.handle === "onboarding-fresh"
+        )
+      ) {
+        served.accounts.push({
+          handle: "onboarding-fresh",
+          planTier: "free",
+          fixtureState: "fresh",
+        })
+      }
+      return { roster: served, source: "backroom" }
+    }
   }
   return { roster: parseRoster(lookup.defaultRoster()), source: "repo" }
+}
+
+/** Handles an app lane borrows from the Backroom staff roster. */
+const BACKROOM_STAFF_HANDLES = ["staff-admin", "staff-viewer"] as const
+
+/**
+ * Add the Backroom staff accounts (`staff-admin`, `staff-viewer`) to an app
+ * lane's roster. A handle the roster already defines keeps its own entry, an
+ * empty roster (`<!-- preview-accounts none -->`, or a served roster with no
+ * accounts) stays empty because it means "mint nothing", and the
+ * `PREVIEW_ACCOUNTS_MAX` cap still holds: a staff account that does not fit is
+ * left out rather than failing the mint.
+ */
+export function withBackroomStaffAccounts(
+  roster: Roster,
+  staffRoster: Roster
+): Roster {
+  if (roster.accounts.length === 0) return roster
+  const accounts = [...roster.accounts]
+  const handles = new Set(accounts.map((account) => account.handle))
+  for (const handle of BACKROOM_STAFF_HANDLES) {
+    if (handles.has(handle) || accounts.length >= PREVIEW_ACCOUNTS_MAX) continue
+    const staff = staffRoster.accounts.find(
+      (account) => account.handle === handle
+    )
+    if (!staff) continue
+    accounts.push({ ...staff })
+    handles.add(handle)
+  }
+  return { accounts }
+}
+
+/** What the mint step knows about the services linked into an app lane. */
+export interface BackroomLinkEvidence {
+  /**
+   * The parsed `PREVIEW_SERVICES_FILE` that `resolve-preview-services.ts`
+   * wrote (`{"<service>": {"url", "sha"}}`), or null when a path was given but
+   * nothing was written there: the resolve step only runs for branch lanes,
+   * and nothing else links Backroom. Leave it undefined when no path was given.
+   */
+  services?: unknown
+  /** PR title, consulted only when no services file path was given at all. */
+  prTitle?: string
+}
+
+/**
+ * Whether an app (`pr<N>`) lane links a Backroom build. The resolved services
+ * file is authoritative; the `[backroom:<ref>]` title marker is a fallback for
+ * runs that have no services file path (a manual seed). Any other scope —
+ * including `br<N>`, which always takes the staff roster — answers false.
+ */
+export function appLaneLinksBackroom(
+  scope: string,
+  evidence: BackroomLinkEvidence
+): boolean {
+  if (!isAppPreviewScope(scope)) return false
+  if (evidence.services !== undefined) {
+    const services = evidence.services
+    if (typeof services !== "object" || services === null) return false
+    const backroom = (services as Record<string, unknown>).backroom
+    return (
+      typeof backroom === "object" &&
+      backroom !== null &&
+      typeof (backroom as { url?: unknown }).url === "string"
+    )
+  }
+  if (!evidence.prTitle) return false
+  try {
+    return parseServiceSelection(evidence.prTitle).backroom !== undefined
+  } catch {
+    return false
+  }
 }
 
 export interface RosterCleanup {
@@ -364,8 +646,25 @@ export async function rosterCleanupUIDs(
 ): Promise<RosterCleanup> {
   try {
     const { roster, source } = await loadRoster(lookup)
-    const accounts = deriveAccounts(roster, lookup.scope, secret)
-    return { uids: accounts.map((account) => account.uid), source }
+    const uids = new Set(
+      deriveAccounts(roster, lookup.scope, secret).map((account) => account.uid)
+    )
+    // Teardown cannot tell whether minting linked Backroom, and that changes
+    // the roster (staff accounts, and the onboarding fixture they displace),
+    // so sweep the roster resolved both ways.
+    if (lookup.backroomStaffRoster) {
+      const unlinked = await loadRoster({
+        ...lookup,
+        backroomStaffRoster: undefined,
+      })
+      for (const account of deriveAccounts(
+        unlinked.roster,
+        lookup.scope,
+        secret
+      ))
+        uids.add(account.uid)
+    }
+    return { uids: [...uids], source }
   } catch (error) {
     return {
       uids: [],
@@ -391,6 +690,11 @@ export function accountScope(raw: string): string {
 export function prScope(pr: number): string {
   if (!Number.isSafeInteger(pr) || pr <= 0) fail("invalid PR number")
   return "pr" + pr
+}
+
+/** An app PR preview's scope, `pr<N>`. */
+export function isAppPreviewScope(scope: string): boolean {
+  return /^pr\d+$/.test(scope)
 }
 
 /**
@@ -482,6 +786,9 @@ export function deriveAccounts(
 }
 
 export interface ProvisionOutcome {
+  fixtureState?: "ready" | "fresh"
+  termsVersion?: string
+  aiConsentVersion?: string
   handle: string
   email: string
   uid: string
@@ -495,7 +802,24 @@ export interface ProvisionOutcome {
   /** Organization role and handle the preview backend confirmed, if any. */
   orgRole?: string
   orgSlug?: string
+  /** Feature flags the preview backend confirmed it turned on, if any were requested. */
+  features?: string[]
   error?: string
+}
+
+/** A prior backend that ignores the fixture must never be advertised as ready. */
+export function confirmedPreviewFixture(
+  input: unknown,
+  expected: "ready" | "fresh"
+): boolean {
+  if (typeof input !== "object" || input === null) return false
+  const result = input as Record<string, unknown>
+  return (
+    result.fixtureState === expected &&
+    result.aiConsentVersion === AI_DATA_CONSENT_VERSION &&
+    typeof result.termsVersion === "string" &&
+    /^[a-zA-Z0-9_.-]{1,80}$/.test(result.termsVersion)
+  )
 }
 
 export const COMMENT_MARKER = "<!-- preview-test-accounts -->"
@@ -505,10 +829,44 @@ export interface CommentState {
   pr: number
   uids: string[]
   scope?: string
+  backendBranch?: string
+  backendSHA?: string
+  apiURL?: string
+  outcomes?: ProvisionOutcome[]
 }
 
 export function encodeCommentState(state: CommentState): string {
   return STATE_PREFIX + JSON.stringify(state) + " -->"
+}
+
+function validProvisionOutcome(value: unknown): value is ProvisionOutcome {
+  if (typeof value !== "object" || value === null) return false
+  const outcome = value as ProvisionOutcome
+  const nonnegativeInteger = (n: unknown) =>
+    typeof n === "number" && Number.isSafeInteger(n) && n >= 0
+  return (
+    typeof outcome.handle === "string" &&
+    typeof outcome.email === "string" &&
+    typeof outcome.uid === "string" &&
+    ["free", "spark", "strong", "hero", "legend"].includes(outcome.planTier) &&
+    ["ready", "failed", "unsupported"].includes(outcome.status) &&
+    (outcome.fixtureState === undefined ||
+      ((outcome.fixtureState === "ready" || outcome.fixtureState === "fresh") &&
+        confirmedPreviewFixture(outcome, outcome.fixtureState))) &&
+    (outcome.balance === undefined || nonnegativeInteger(outcome.balance)) &&
+    (outcome.memoriesInserted === undefined ||
+      nonnegativeInteger(outcome.memoriesInserted)) &&
+    (outcome.memoriesSkipped === undefined ||
+      nonnegativeInteger(outcome.memoriesSkipped)) &&
+    (outcome.backroomRole === undefined ||
+      typeof outcome.backroomRole === "string") &&
+    (outcome.orgRole === undefined || typeof outcome.orgRole === "string") &&
+    (outcome.orgSlug === undefined || typeof outcome.orgSlug === "string") &&
+    (outcome.features === undefined ||
+      (Array.isArray(outcome.features) &&
+        outcome.features.every((key) => FEATURE_KEY_PATTERN.test(key)))) &&
+    (outcome.error === undefined || typeof outcome.error === "string")
+  )
 }
 
 export function decodeCommentState(comment: string): CommentState | null {
@@ -526,10 +884,69 @@ export function decodeCommentState(comment: string): CommentState | null {
       pr: rec.pr as number,
       uids: rec.uids.filter((uid): uid is string => typeof uid === "string"),
       ...(typeof rec.scope === "string" ? { scope: rec.scope } : {}),
+      ...(typeof rec.backendBranch === "string"
+        ? { backendBranch: rec.backendBranch }
+        : {}),
+      ...(typeof rec.backendSHA === "string"
+        ? { backendSHA: rec.backendSHA }
+        : {}),
+      ...(typeof rec.apiURL === "string" ? { apiURL: rec.apiURL } : {}),
+      ...(Array.isArray(rec.outcomes)
+        ? {
+            outcomes: rec.outcomes.filter(validProvisionOutcome),
+          }
+        : {}),
     }
   } catch {
     return null
   }
+}
+
+/** Reuse only a ready result for this exact backend build and roster persona. */
+export function reusablePreviewOutcomes(
+  state: CommentState | null,
+  expected: {
+    pr: number
+    scope: string
+    backendSHA: string
+    apiURL: string
+    accounts: readonly DerivedAccount[]
+  }
+): Map<string, ProvisionOutcome> {
+  if (
+    !state ||
+    !expected.backendSHA ||
+    state.pr !== expected.pr ||
+    state.scope !== expected.scope ||
+    state.backendSHA !== expected.backendSHA ||
+    state.apiURL !== expected.apiURL
+  ) {
+    return new Map()
+  }
+  const accounts = new Map(
+    expected.accounts.map((account) => [account.handle, account])
+  )
+  return new Map(
+    (state.outcomes ?? [])
+      .filter((outcome) => {
+        const account = accounts.get(outcome.handle)
+        return (
+          outcome.status === "ready" &&
+          account !== undefined &&
+          outcome.email === account.email &&
+          outcome.uid === account.uid &&
+          outcome.planTier === account.planTier &&
+          outcome.fixtureState === (account.fixtureState ?? "ready") &&
+          outcome.aiConsentVersion === AI_DATA_CONSENT_VERSION &&
+          typeof outcome.termsVersion === "string" &&
+          outcome.termsVersion.length > 0 &&
+          // A roster that gained or lost a flag must be provisioned again even
+          // on the same backend build.
+          sameFeatures(outcome.features, account.features)
+        )
+      })
+      .map((outcome) => [outcome.handle, outcome])
+  )
 }
 
 function formatTokens(value: number | undefined): string {
@@ -543,12 +960,85 @@ function formatTokens(value: number | undefined): string {
   return String(value)
 }
 
+/** Never put an API response body, email, or token into a public PR comment. */
+export function publicProvisionFailure(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error ?? "")
+  if (message.startsWith("backend did not confirm the consent fixture"))
+    return "Backend provisioning: consent fixture was not confirmed — rebase the backend branch onto main"
+  if (message.startsWith("preview consent state"))
+    return "Backend provisioning: preview consent state changed or is unavailable — retry provisioning"
+  // The keys are the roster's own (shape-checked) input, so naming them tells
+  // the PR author what to fix without exposing anything from the backend.
+  for (const [prefix, text, hint] of [
+    [
+      FEATURES_UNKNOWN,
+      "unknown key(s) ",
+      " — check the key in Backroom → Feature access",
+    ],
+    [
+      FEATURES_NOT_GRANTED,
+      "backend did not grant ",
+      " — rebase the backend branch onto main",
+    ],
+  ] as const) {
+    if (!message.startsWith(prefix)) continue
+    const keys = message
+      .slice(prefix.length)
+      .split(", ")
+      .filter((key) => FEATURE_KEY_PATTERN.test(key))
+    return (
+      "Feature flags: " +
+      text +
+      (keys.length ? keys.map((key) => "`" + key + "`").join(", ") : "?") +
+      hint
+    )
+  }
+  const operation = message.includes("/accounts:lookup")
+    ? "Firebase lookup"
+    : message.includes("/accounts:update")
+      ? "Firebase user update"
+      : message.startsWith("Firebase user setup")
+        ? "Firebase user setup"
+        : message.includes("/accounts")
+          ? "Firebase user creation"
+          : message.startsWith("sign-in") ||
+              message.startsWith("Firebase sign-in")
+            ? "Firebase sign-in"
+            : message.startsWith("provision failed") ||
+                message.startsWith("Backend provisioning")
+              ? "Backend provisioning"
+              : message.startsWith("feature access check") ||
+                  message.startsWith("V2 access check") ||
+                  message.includes("missing required feature")
+                ? "V2 access check"
+                : "Persona provisioning"
+  const status = /(?:failed(?::| for [^:]+:))\s*(\d{3})\b/.exec(message)?.[1]
+  const code = status ? Number(status) : 0
+  const category = /timed out|abort/i.test(message)
+    ? "timeout"
+    : code === 429
+      ? "rate limited (HTTP 429)"
+      : code === 401 || code === 403
+        ? "authentication rejected (HTTP " + code + ")"
+        : code >= 500 && code <= 599
+          ? "server error (HTTP " + code + ")"
+          : code >= 400 && code <= 499
+            ? "request rejected (HTTP " + code + ")"
+            : message.includes("missing required feature")
+              ? "required grant missing"
+              : /fetch|network|socket/i.test(message)
+                ? "network error"
+                : "unexpected error"
+  return operation + ": " + category
+}
+
 export interface CommentInput {
   pr: number
   scope: string
   apiURL: string
   previewURL: string
   backendBranch: string
+  backendSHA?: string
   password: string
   outcomes: ProvisionOutcome[]
   /**
@@ -617,6 +1107,7 @@ function sharedLaneNote(apiURL: string): string | null {
 export function renderComment(input: CommentInput): string {
   const backroom = input.outcomes.some((o) => o.backroomRole !== undefined)
   const org = input.outcomes.some((o) => o.orgRole !== undefined)
+  const flags = input.outcomes.some((o) => o.features?.length)
   const rows = input.outcomes.map((o) => {
     const memories =
       o.memoriesInserted === undefined && o.memoriesSkipped === undefined
@@ -630,7 +1121,7 @@ export function renderComment(input: CommentInput): string {
         ? "ready"
         : o.status === "unsupported"
           ? "backend lacks endpoint"
-          : "failed: " + (o.error ?? "unknown")
+          : "failed: " + publicProvisionFailure(o.error)
     return (
       "| `" +
       o.handle +
@@ -642,10 +1133,26 @@ export function renderComment(input: CommentInput): string {
       formatTokens(o.balance) +
       " | " +
       memories +
+      " | " +
+      (o.fixtureState === "ready"
+        ? "synthetic consent; onboarding complete (Terms " +
+          (o.termsVersion ?? "?") +
+          "; AI " +
+          (o.aiConsentVersion ?? "?") +
+          ")"
+        : o.fixtureState === "fresh"
+          ? "fresh; consent and onboarding required"
+          : "unverified") +
       (backroom ? " | " + (o.backroomRole ?? "—") : "") +
       (org
         ? " | " +
           (o.orgRole ? "@" + (o.orgSlug ?? "?") + " · " + o.orgRole : "—")
+        : "") +
+      (flags
+        ? " | " +
+          (o.features?.length
+            ? o.features.map((key) => "`" + key + "`").join(", ")
+            : "—")
         : "") +
       " | " +
       status +
@@ -664,6 +1171,13 @@ export function renderComment(input: CommentInput): string {
       pr: input.pr,
       scope: input.scope,
       uids: input.outcomes.map((o) => o.uid),
+      backendBranch: input.backendBranch,
+      backendSHA: input.backendSHA,
+      apiURL: input.apiURL,
+      // Persist only reusable success state. Failure diagnostics stay in the
+      // visible table and are retried on the next run; omitting them also keeps
+      // arbitrary backend error text out of the hidden HTML comment.
+      outcomes: input.outcomes.filter((outcome) => outcome.status === "ready"),
     }),
     "## Preview test accounts",
     "",
@@ -693,13 +1207,15 @@ export function renderComment(input: CommentInput): string {
     input.password,
     "```",
     "",
-    "| Handle | Email | Plan | Balance | Memories |" +
+    "| Handle | Email | Plan | Balance | Memories | Consent / onboarding |" +
       (backroom ? " Backroom |" : "") +
       (org ? " Org |" : "") +
+      (flags ? " Flags |" : "") +
       " Status |",
-    "| --- | --- | --- | --- | --- |" +
+    "| --- | --- | --- | --- | --- | --- |" +
       (backroom ? " --- |" : "") +
       (org ? " --- |" : "") +
+      (flags ? " --- |" : "") +
       " --- |",
     ...rows,
     "",

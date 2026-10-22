@@ -1,0 +1,397 @@
+import { beforeEach, describe, expect, it } from "vitest"
+import type { AgentJob } from "@/api/agentJobs"
+import type { GitHubStatus } from "@/api/github"
+import { codeGateAllowsStart, codeGateState } from "./codeGate"
+import {
+  groupCodeTasksByRepo,
+  latestRunPerTask,
+  loadCodeTaskPrefs,
+  moveRepoInOrder,
+  NO_REPO_KEY,
+  parseCodeTaskPrefs,
+  persistCodeTaskPrefs,
+  repoRefFromUrl,
+  sortCodeTasks,
+  togglePinnedRepo,
+} from "./codeTasks"
+
+let seq = 0
+function job(partial: Partial<AgentJob>): AgentJob {
+  seq += 1
+  return {
+    id: partial.id ?? `job-${seq}`,
+    userId: "u1",
+    kgId: "",
+    workspaceId: "ws",
+    status: "completed",
+    prompt: "do a thing",
+    model: "m",
+    billingMode: "ditto_tokens",
+    timeoutSeconds: 900,
+    tools: [],
+    modelCalls: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    totalTokens: 0,
+    estimatedCostMillicents: 0,
+    runtimeSeconds: 0,
+    attempt: 1,
+    maxAttempts: 1,
+    createdAt: "2026-09-01T00:00:00.000Z",
+    updatedAt: "2026-09-01T00:00:00.000Z",
+    ...partial,
+  }
+}
+
+describe("repoRefFromUrl", () => {
+  it.each([
+    ["https://github.com/Omniaura/Ditto-App", "omniaura/ditto-app"],
+    ["https://github.com/omniaura/ditto-app.git", "omniaura/ditto-app"],
+    ["https://github.com/omniaura/ditto-app/", "omniaura/ditto-app"],
+    ["git@github.com:omniaura/ditto-app.git", "omniaura/ditto-app"],
+    ["omniaura/ditto-app", "omniaura/ditto-app"],
+    ["github.com/omniaura/ditto-app", "omniaura/ditto-app"],
+  ])("normalises %s to %s", (input, key) => {
+    expect(repoRefFromUrl(input).key).toBe(key)
+  })
+
+  it("keeps the display casing and derives name/owner", () => {
+    const ref = repoRefFromUrl("https://github.com/Omniaura/Ditto-App")
+    expect(ref).toMatchObject({
+      fullName: "Omniaura/Ditto-App",
+      name: "Ditto-App",
+      owner: "Omniaura",
+    })
+  })
+
+  it("expands a bare owner/repo into a GitHub URL", () => {
+    expect(repoRefFromUrl("omniaura/backend").url).toBe(
+      "https://github.com/omniaura/backend"
+    )
+  })
+
+  it("maps empty and missing repos to the no-repo bucket", () => {
+    expect(repoRefFromUrl("").key).toBe(NO_REPO_KEY)
+    expect(repoRefFromUrl(null).key).toBe(NO_REPO_KEY)
+    expect(repoRefFromUrl("   ").key).toBe(NO_REPO_KEY)
+  })
+
+  it("groups a non-GitHub remote with itself", () => {
+    const a = repoRefFromUrl("https://gitlab.com/team/proj.git")
+    const b = repoRefFromUrl("https://gitlab.com/team/proj")
+    expect(a.key).toBe(b.key)
+    expect(a.fullName).toBe("team/proj")
+  })
+})
+
+describe("sortCodeTasks", () => {
+  it("orders newest activity first with a stable id tiebreak", () => {
+    const rows = sortCodeTasks([
+      job({ id: "b", updatedAt: "2026-09-01T00:00:00Z" }),
+      job({ id: "c", updatedAt: "2026-09-03T00:00:00Z" }),
+      job({ id: "a", updatedAt: "2026-09-01T00:00:00Z" }),
+    ])
+    expect(rows.map((row) => row.id)).toEqual(["c", "a", "b"])
+  })
+})
+
+describe("groupCodeTasksByRepo", () => {
+  const jobs = [
+    job({
+      id: "app-old",
+      repoUrl: "https://github.com/omniaura/ditto-app",
+      updatedAt: "2026-09-01T00:00:00Z",
+    }),
+    job({
+      id: "app-new",
+      repoUrl: "https://github.com/omniaura/ditto-app.git",
+      updatedAt: "2026-09-05T00:00:00Z",
+      status: "running",
+    }),
+    job({
+      id: "backend",
+      repoUrl: "https://github.com/omniaura/backend",
+      updatedAt: "2026-09-04T00:00:00Z",
+      status: "awaiting_approval",
+    }),
+    job({
+      id: "infra",
+      repoUrl: "omniaura/infra",
+      updatedAt: "2026-09-02T00:00:00Z",
+    }),
+    job({ id: "scratch", repoUrl: null, updatedAt: "2026-09-09T00:00:00Z" }),
+    job({
+      id: "docx",
+      executionKind: "docx",
+      repoUrl: "https://github.com/omniaura/ditto-app",
+      updatedAt: "2026-09-10T00:00:00Z",
+    }),
+  ]
+
+  it("groups spellings of one repo together and drops non-code jobs", () => {
+    const groups = groupCodeTasksByRepo(jobs, { sort: "recent" })
+    const app = groups.find((group) => group.repo.key === "omniaura/ditto-app")
+    expect(app?.tasks.map((task) => task.id)).toEqual(["app-new", "app-old"])
+    expect(app?.activeCount).toBe(1)
+    expect(
+      groups.flatMap((group) => group.tasks).some((task) => task.id === "docx")
+    ).toBe(false)
+  })
+
+  it("sorts by recent activity and sinks the no-repo bucket", () => {
+    const groups = groupCodeTasksByRepo(jobs, { sort: "recent" })
+    expect(groups.map((group) => group.repo.key)).toEqual([
+      "omniaura/ditto-app",
+      "omniaura/backend",
+      "omniaura/infra",
+      NO_REPO_KEY,
+    ])
+  })
+
+  it("honours the manual order and appends unordered repos by recency", () => {
+    const groups = groupCodeTasksByRepo(jobs, {
+      sort: "manual",
+      order: ["omniaura/infra", "omniaura/backend"],
+    })
+    expect(groups.map((group) => group.repo.key)).toEqual([
+      "omniaura/infra",
+      "omniaura/backend",
+      "omniaura/ditto-app",
+      NO_REPO_KEY,
+    ])
+  })
+
+  it("floats pinned repos to the top in pin order, in either sort", () => {
+    for (const sort of ["recent", "manual"] as const) {
+      const groups = groupCodeTasksByRepo(jobs, {
+        sort,
+        pinned: ["omniaura/infra", "omniaura/backend"],
+      })
+      expect(groups.slice(0, 2).map((group) => group.repo.key)).toEqual([
+        "omniaura/infra",
+        "omniaura/backend",
+      ])
+      expect(groups[0].pinned).toBe(true)
+    }
+  })
+
+  it("shows extra (pinned) repos that have no tasks yet", () => {
+    const groups = groupCodeTasksByRepo([], {
+      sort: "recent",
+      pinned: ["omniaura/empty"],
+      extraRepos: [repoRefFromUrl("https://github.com/omniaura/empty")],
+    })
+    expect(groups).toHaveLength(1)
+    expect(groups[0]).toMatchObject({ pinned: true, tasks: [] })
+  })
+})
+
+describe("manual order + pins", () => {
+  it("moves a repo within the visible order and ignores the no-repo bucket", () => {
+    const visible = ["a", "b", "c", NO_REPO_KEY]
+    expect(moveRepoInOrder(visible, "b", -1)).toEqual(["b", "a", "c"])
+    expect(moveRepoInOrder(visible, "c", 1)).toEqual(["a", "b", "c"])
+    expect(moveRepoInOrder(visible, "a", -1)).toEqual(["a", "b", "c"])
+  })
+
+  it("toggles pins but never pins the no-repo bucket", () => {
+    expect(togglePinnedRepo([], "a")).toEqual(["a"])
+    expect(togglePinnedRepo(["a", "b"], "a")).toEqual(["b"])
+    expect(togglePinnedRepo([], NO_REPO_KEY)).toEqual([])
+  })
+})
+
+describe("code task prefs", () => {
+  beforeEach(() => localStorage.clear())
+
+  it("parses garbage to defaults", () => {
+    expect(parseCodeTaskPrefs(null)).toEqual({
+      view: "repo",
+      sort: "recent",
+      collapsed: [],
+      pinned: [],
+      order: [],
+    })
+    expect(
+      parseCodeTaskPrefs({ view: "x", sort: 3, pinned: ["a", 2] })
+    ).toMatchObject({ view: "repo", sort: "recent", pinned: ["a"] })
+  })
+
+  it("round-trips per account", () => {
+    persistCodeTaskPrefs("u1", {
+      view: "list",
+      sort: "manual",
+      collapsed: ["x"],
+      pinned: ["a"],
+      order: ["a", "b"],
+    })
+    expect(loadCodeTaskPrefs("u1").view).toBe("list")
+    expect(loadCodeTaskPrefs("u2").view).toBe("repo")
+  })
+})
+
+describe("codeGateState", () => {
+  const connected = (installationId: number | null): GitHubStatus => ({
+    connected: true,
+    reauthorizationRequired: false,
+    connection: {
+      id: "c",
+      githubLogin: "maya",
+      githubUserId: 1,
+      avatarUrl: "",
+      installationId,
+      createdAt: "2026-01-01T00:00:00Z",
+    },
+    dittoAccounts: [],
+  })
+  const disconnected: GitHubStatus = {
+    ...connected(null),
+    connected: false,
+    connection: null,
+  }
+  const base = {
+    isPending: false,
+    isPlaceholderData: false,
+    isError: false,
+    installed: undefined,
+    installationPending: false,
+  }
+
+  it.each([
+    [
+      "placeholder disconnected answer is still loading",
+      { ...base, isPlaceholderData: true, status: disconnected },
+      "loading",
+    ],
+    ["pending", { ...base, isPending: true, status: undefined }, "loading"],
+    [
+      "error with no answer",
+      { ...base, isError: true, status: undefined },
+      "error",
+    ],
+    ["not connected", { ...base, status: disconnected }, "connect"],
+    [
+      "grant revoked",
+      { ...base, status: { ...connected(1), reauthorizationRequired: true } },
+      "reconnect",
+    ],
+    ["stored installation id", { ...base, status: connected(42) }, "ready"],
+    [
+      "backend confirms the installation",
+      { ...base, status: connected(null), installed: true },
+      "ready",
+    ],
+    [
+      "backend says not installed",
+      { ...base, status: connected(null), installed: false },
+      "install",
+    ],
+    [
+      "installation check in flight",
+      { ...base, status: connected(null), installationPending: true },
+      "loading",
+    ],
+    [
+      "backend cannot say (older backend)",
+      { ...base, status: connected(null) },
+      "unverified",
+    ],
+    [
+      "background error keeps the last real answer",
+      { ...base, isError: true, status: connected(42) },
+      "ready",
+    ],
+  ] as const)("%s", (_name, input, expected) => {
+    expect(codeGateState(input)).toBe(expected)
+  })
+
+  it("lets ready and unverified gates start tasks, nothing else", () => {
+    expect(codeGateAllowsStart("ready")).toBe(true)
+    expect(codeGateAllowsStart("unverified")).toBe(true)
+    for (const state of [
+      "loading",
+      "error",
+      "connect",
+      "reconnect",
+      "install",
+    ] as const) {
+      expect(codeGateAllowsStart(state)).toBe(false)
+    }
+  })
+})
+
+describe("groupCodeTasksByRepo with projects", () => {
+  const projects = new Map([
+    [
+      "p1",
+      {
+        id: "p1",
+        name: "backend + ditto-app",
+        repos: [
+          { url: "https://github.com/omniaura/backend" },
+          { url: "https://github.com/omniaura/ditto-app" },
+        ],
+      },
+    ],
+    [
+      "p2",
+      {
+        id: "p2",
+        name: "infra",
+        repos: [],
+        lastActivityAt: "2026-09-01T12:00:00.000Z",
+      },
+    ],
+  ])
+
+  it("groups a task under its project, others under their repository", () => {
+    const groups = groupCodeTasksByRepo(
+      [
+        job({
+          id: "a",
+          projectId: "p1",
+          repoUrl: "https://github.com/omniaura/backend",
+          updatedAt: "2026-09-03T00:00:00.000Z",
+        }),
+        job({
+          id: "b",
+          projectId: "unknown",
+          repoUrl: "https://github.com/omniaura/landing",
+          updatedAt: "2026-09-02T00:00:00.000Z",
+        }),
+        job({ id: "c", updatedAt: "2026-09-01T00:00:00.000Z" }),
+      ],
+      { sort: "recent", projects }
+    )
+    expect(groups.map((group) => group.repo.key)).toEqual([
+      "project:p1",
+      "omniaura/landing",
+      "project:p2",
+      NO_REPO_KEY,
+    ])
+    expect(groups[0].repo).toMatchObject({
+      fullName: "backend + ditto-app",
+      projectId: "p1",
+      repoUrls: [
+        "https://github.com/omniaura/backend",
+        "https://github.com/omniaura/ditto-app",
+      ],
+    })
+    expect(groups[0].tasks.map((task) => task.id)).toEqual(["a"])
+    // A listed project with no tasks still shows, as a one-click start.
+    expect(groups[2].tasks).toEqual([])
+  })
+})
+
+describe("latestRunPerTask", () => {
+  it("shows a Router task's thread once, as its newest run", () => {
+    const rows = latestRunPerTask([
+      job({ id: "a1", threadId: "t-a", createdAt: "2026-09-01T00:00:00.000Z" }),
+      job({ id: "a2", threadId: "t-a", createdAt: "2026-09-02T00:00:00.000Z" }),
+      job({ id: "legacy" }),
+      job({ id: "a0", threadId: "t-a", createdAt: "2026-08-30T00:00:00.000Z" }),
+      job({ id: "b1", threadId: "t-b", createdAt: "2026-09-01T00:00:00.000Z" }),
+    ])
+    expect(rows.map((row) => row.id).sort()).toEqual(["a2", "b1", "legacy"])
+  })
+})

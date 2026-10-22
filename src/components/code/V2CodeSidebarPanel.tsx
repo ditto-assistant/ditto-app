@@ -1,0 +1,595 @@
+import "./V2Code.css"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  type JSX,
+  Match,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js"
+import type { AgentJob, AgentJobStatus } from "@/api/agentJobs"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { V2Icon } from "@/components/v2/V2Brand"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import { ModalId, useModal } from "@/hooks/useModal"
+import { useProjects } from "@/hooks/useProjects"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  activeCodeThreadId,
+  codeThreadJobId,
+  rememberCodeThread,
+} from "@/lib/codeThreads"
+import { msg, T, useT } from "@/i18n"
+import {
+  type CodeWorkspace,
+  codeTaskPrefs,
+  openCodeTask,
+  selectedCodeTask,
+  startCodeTask,
+  updateCodeTaskPrefs,
+} from "./codeModeState"
+import {
+  type CodeTaskGroup,
+  type CodeTaskPrefs,
+  type CodeTaskSort,
+  type CodeTaskView,
+  groupCodeTasksByRepo,
+  isActiveCodeTask,
+  latestRunPerTask,
+  moveRepoInOrder,
+  NO_REPO_KEY,
+  repoRefFromUrl,
+  sortCodeTasks,
+  togglePinnedRepo,
+} from "./codeTasks"
+import { useCodeTaskList } from "./useCodeTasks"
+import { V2CodeProjectEditor } from "./V2CodeProjectEditor"
+
+// Short enough for the rail's right-hand column; the dot's accessible name
+// carries the full status.
+const STATUS_SHORT: Partial<Record<AgentJobStatus, string>> = {
+  awaiting_approval: msg("Approval"),
+}
+
+const STATUS_LABEL: Record<AgentJobStatus, string> = {
+  awaiting_approval: msg("Awaiting approval"),
+  pending: msg("Starting"),
+  running: msg("Running"),
+  completed: msg("Completed"),
+  failed: msg("Failed"),
+  cancelled: msg("Cancelled"),
+}
+
+/** Title for a task row: generated title, else the prompt's first line. */
+function codeTaskTitle(job: AgentJob): string {
+  return (
+    job.title?.trim() ||
+    job.prompt.split("\n")[0]?.trim().slice(0, 80) ||
+    "Untitled task"
+  )
+}
+
+function shortAge(iso: string, now: number): string {
+  const ms = now - (Date.parse(iso) || now)
+  const minutes = Math.floor(ms / 60_000)
+  if (minutes < 1) return "now"
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h`
+  const days = Math.floor(hours / 24)
+  if (days < 7) return `${days}d`
+  return `${Math.floor(days / 7)}w`
+}
+
+/**
+ * Code mode's context panel: code tasks grouped by repository, with the same
+ * section / organize-menu grammar as the Chats panel. Designed to sit in the
+ * icon rail's context pane; the Code page also renders it inline until the
+ * rail hosts it.
+ */
+export function V2CodeSidebarPanel(props: {
+  /** Called after a navigation, e.g. to close a mobile drawer. */
+  onNavigate?: () => void
+  /** Heading; the page's own list under the composer says "Your tasks". */
+  title?: string
+  /** In the rail the context pane already names the mode: show only actions. */
+  hideHeading?: boolean
+}): JSX.Element {
+  const t = useT()
+  const modal = useModal()
+  const openWorkflow = modal.createOpenHandler(ModalId.newAgent, "workflow")
+  const { user } = useAuth()
+  const graph = useActiveGraphState()
+  const list = useCodeTaskList()
+  const projects = useProjects()
+  const surfaces = useSurfaceCoordinator()
+  const [editingProject, setEditingProject] = createSignal<string | null>(null)
+  const uid = () => user()?.uid ?? ""
+  const prefs = () => codeTaskPrefs(uid())
+  const setPrefs = (patch: Partial<CodeTaskPrefs>) =>
+    updateCodeTaskPrefs(uid(), patch)
+  const [now, setNow] = createSignal(Date.now())
+  const tick = setInterval(() => setNow(Date.now()), 60_000)
+  onCleanup(() => clearInterval(tick))
+
+  // One row per task: a Router task's follow-up runs share its thread.
+  const tasks = createMemo(() => latestRunPerTask(list.jobs()))
+  // Pinned repositories show even with no tasks; prefer a task's spelling of
+  // the repo so the label keeps its casing.
+  const pinnedRefs = createMemo(() =>
+    prefs().pinned.map((key) => {
+      const job = list
+        .jobs()
+        .find((row) => repoRefFromUrl(row.repoUrl).key === key)
+      return repoRefFromUrl(job?.repoUrl ?? key)
+    })
+  )
+  const groups = createMemo(() =>
+    groupCodeTasksByRepo(tasks(), {
+      sort: prefs().sort,
+      pinned: prefs().pinned,
+      order: prefs().order,
+      extraRepos: pinnedRefs(),
+      projects: projects.byId(),
+    })
+  )
+  // With projects on the backend, a group is a project (one or more
+  // repositories); the organize menu says so.
+  const groupNoun = () =>
+    projects.available() ? t(msg("By project")) : t(msg("By repository"))
+  const flat = createMemo(() => sortCodeTasks(tasks()))
+  // A Router task is open as its chat thread; highlight it from there.
+  const selectedId = () =>
+    codeThreadJobId(activeCodeThreadId()) ??
+    selectedCodeTask(uid(), graph().kgID)
+  // Teach the shell which threads are code tasks, so a thread opened from
+  // anywhere (a link, a reload) is framed as Code.
+  createEffect(() => {
+    for (const job of list.jobs()) {
+      if (job.threadId) rememberCodeThread(job.threadId, job.id, job.createdAt)
+    }
+  })
+  const scope = () => ({ uid: uid(), kgID: graph().kgID })
+
+  const open = (job: AgentJob) => {
+    openCodeTask(job, { uid: uid(), kgID: graph().kgID }, surfaces)
+    props.onNavigate?.()
+  }
+  const newTask = (target: string | CodeWorkspace | null = null) => {
+    startCodeTask(scope(), target)
+    props.onNavigate?.()
+  }
+  /** "New task here" for a group: its project, its repository, or none. */
+  const groupWorkspace = (group: CodeTaskGroup): string | CodeWorkspace =>
+    group.repo.projectId
+      ? { repos: group.repo.repoUrls ?? [], projectId: group.repo.projectId }
+      : group.repo.key === NO_REPO_KEY
+        ? ""
+        : group.repo.url
+  const toggleCollapsed = (key: string) => {
+    const collapsed = new Set(prefs().collapsed)
+    if (collapsed.has(key)) collapsed.delete(key)
+    else collapsed.add(key)
+    setPrefs({ collapsed: [...collapsed] })
+  }
+  const move = (key: string, direction: -1 | 1) => {
+    const visible = groups()
+      .filter((group) => !group.pinned)
+      .map((group) => group.repo.key)
+    setPrefs({
+      sort: "manual",
+      order: moveRepoInOrder(visible, key, direction),
+    })
+  }
+
+  const OrganizeMenu = () => (
+    <DropdownMenu modal={false} placement="bottom-end">
+      <DropdownMenuTrigger
+        class="v2-studio-icon-button v2-studio-section-action"
+        aria-label={t(msg("Organize code tasks"))}
+        title={t(msg("Organize code tasks"))}
+      >
+        <V2Icon name="more" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent class="v2-floating-menu v2-portal-scope v2-studio-organize-menu">
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
+            <span>
+              <T>Group tasks</T>
+            </span>
+            <span class="v2-composer-menu-value">
+              {prefs().view === "list" ? t(msg("One list")) : groupNoun()}
+            </span>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent class="v2-floating-menu v2-portal-scope">
+            <DropdownMenuRadioGroup
+              value={prefs().view}
+              onChange={(value) => setPrefs({ view: value as CodeTaskView })}
+            >
+              <DropdownMenuRadioItem value="repo" closeOnSelect>
+                {groupNoun()}
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="list" closeOnSelect>
+                <T>One list</T>
+              </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
+            <span>
+              <Show
+                when={projects.available()}
+                fallback={<T>Sort repositories by</T>}
+              >
+                <T>Sort projects by</T>
+              </Show>
+            </span>
+            <span class="v2-composer-menu-value">
+              {prefs().sort === "manual"
+                ? t(msg("Manual"))
+                : t(msg("Recent activity"))}
+            </span>
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent class="v2-floating-menu v2-portal-scope">
+            <DropdownMenuRadioGroup
+              value={prefs().sort}
+              onChange={(value) => setPrefs({ sort: value as CodeTaskSort })}
+            >
+              <DropdownMenuRadioItem value="recent" closeOnSelect>
+                <T>Recent activity</T>
+              </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="manual" closeOnSelect>
+                <T>Manual</T>
+              </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => newTask()}>
+          <V2Icon name="plus" size={16} />
+          <T>New task</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => openWorkflow()}>
+          <V2Icon name="workflow" size={16} />
+          <T>New workflow…</T>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
+  const RepoMenu = (menu: {
+    group: CodeTaskGroup
+    index: number
+    count: number
+  }) => {
+    const repo = () => menu.group.repo
+    const isBucket = () => repo().key === NO_REPO_KEY
+    const isProject = () => !!repo().projectId
+    return (
+      <DropdownMenu modal={false} placement="bottom-end">
+        <DropdownMenuTrigger
+          class="v2-studio-icon-button v2-studio-section-action"
+          aria-label={t(msg("Options for {{name}}"), {
+            name: isBucket() ? t(msg("No repository")) : repo().fullName,
+          })}
+        >
+          <V2Icon name="more" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent class="v2-floating-menu v2-portal-scope">
+          <DropdownMenuItem
+            onSelect={() => newTask(groupWorkspace(menu.group))}
+          >
+            <T>New task here</T>
+          </DropdownMenuItem>
+          <Show when={isProject()}>
+            <DropdownMenuItem
+              onSelect={() => setEditingProject(repo().projectId ?? null)}
+              data-testid="code-project-edit"
+            >
+              <T>Edit project…</T>
+            </DropdownMenuItem>
+          </Show>
+          <Show when={!isBucket()}>
+            <DropdownMenuItem
+              onSelect={() =>
+                setPrefs({
+                  pinned: togglePinnedRepo(prefs().pinned, repo().key),
+                })
+              }
+            >
+              <Show
+                when={menu.group.pinned}
+                fallback={
+                  isProject() ? <T>Pin project</T> : <T>Pin repository</T>
+                }
+              >
+                {isProject() ? <T>Unpin project</T> : <T>Unpin repository</T>}
+              </Show>
+            </DropdownMenuItem>
+            <Show when={!menu.group.pinned}>
+              <DropdownMenuItem
+                disabled={menu.index === 0}
+                onSelect={() => move(repo().key, -1)}
+              >
+                <T>Move up</T>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={menu.index >= menu.count - 1}
+                onSelect={() => move(repo().key, 1)}
+              >
+                <T>Move down</T>
+              </DropdownMenuItem>
+            </Show>
+            <Show
+              when={
+                /^https?:/i.test(repo().url) &&
+                (repo().repoUrls?.length ?? 1) === 1
+              }
+            >
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onSelect={() =>
+                  window.open(repo().url, "_blank", "noopener,noreferrer")
+                }
+              >
+                <T>Open on GitHub</T>
+              </DropdownMenuItem>
+            </Show>
+          </Show>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )
+  }
+
+  const TaskRow = (row: { job: AgentJob; showRepo?: boolean }) => {
+    const selected = () => selectedId() === row.job.id
+    const active = () => isActiveCodeTask(row.job)
+    return (
+      <div
+        class="v2-studio-recent-row v2-code-task-row"
+        classList={{ "is-selected": selected() }}
+      >
+        <button
+          type="button"
+          class="v2-studio-recent"
+          aria-current={selected() ? "page" : undefined}
+          onClick={() => open(row.job)}
+          data-code-task-id={row.job.id}
+        >
+          <span
+            class="v2-code-status-dot"
+            data-status={row.job.status}
+            role="img"
+            aria-label={t(STATUS_LABEL[row.job.status])}
+          />
+          <span class="v2-code-task-title">{codeTaskTitle(row.job)}</span>
+          <Show when={row.showRepo && row.job.repoUrl}>
+            <span class="v2-code-task-repo">
+              {repoRefFromUrl(row.job.repoUrl).name}
+            </span>
+          </Show>
+          <span class="v2-code-task-age" classList={{ "is-active": active() }}>
+            {active()
+              ? t(STATUS_SHORT[row.job.status] ?? STATUS_LABEL[row.job.status])
+              : shortAge(row.job.updatedAt || row.job.createdAt, now())}
+          </span>
+        </button>
+      </div>
+    )
+  }
+
+  const RepoSection = (section: {
+    group: CodeTaskGroup
+    index: number
+    count: number
+  }) => {
+    const key = () => section.group.repo.key
+    const collapsed = () => prefs().collapsed.includes(key())
+    const label = () =>
+      key() === NO_REPO_KEY
+        ? projects.available()
+          ? t(msg("No project"))
+          : t(msg("No repository"))
+        : section.group.repo.fullName
+    // The rail is narrow: show the repository name, and the owner too only
+    // when another group shares the name. Accessible names keep owner/repo.
+    const shortLabel = () =>
+      key() === NO_REPO_KEY ||
+      !!section.group.repo.projectId ||
+      ambiguousNames().has(section.group.repo.name.toLowerCase())
+        ? label()
+        : section.group.repo.name
+    const bodyId = () => `v2-code-repo-${key().replace(/[^a-zA-Z0-9_-]/g, "-")}`
+    return (
+      <section
+        class="v2-studio-section v2-code-repo-section"
+        aria-label={label()}
+        data-repo-key={key()}
+      >
+        <div class="v2-studio-section-head">
+          <button
+            type="button"
+            class="v2-studio-section-toggle"
+            aria-expanded={!collapsed()}
+            aria-controls={bodyId()}
+            aria-label={`${collapsed() ? t(msg("Expand")) : t(msg("Collapse"))} ${label()}`}
+            onClick={() => toggleCollapsed(key())}
+          >
+            <Show when={section.group.pinned}>
+              <V2Icon name="pin" size={12} />
+            </Show>
+            <span title={label()}>{shortLabel()}</span>
+            <Show when={section.group.activeCount > 0}>
+              <span
+                class="v2-code-active-count"
+                aria-label={t(msg("{{count}} active"), {
+                  count: section.group.activeCount,
+                })}
+              >
+                {section.group.activeCount}
+              </span>
+            </Show>
+            <V2Icon name="down" size={12} />
+          </button>
+          <span class="v2-studio-section-actions">
+            <button
+              type="button"
+              class="v2-studio-icon-button v2-studio-section-action"
+              aria-label={t(msg("New task in {{name}}"), { name: label() })}
+              title={t(msg("New task in {{name}}"), { name: label() })}
+              onClick={() => newTask(groupWorkspace(section.group))}
+            >
+              <V2Icon name="plus" />
+            </button>
+            <RepoMenu
+              group={section.group}
+              index={section.index}
+              count={section.count}
+            />
+          </span>
+        </div>
+        <div id={bodyId()} class="v2-studio-section-body" hidden={collapsed()}>
+          <Show
+            when={section.group.tasks.length > 0}
+            fallback={
+              <p class="v2-studio-section-empty">
+                <T>No tasks yet.</T>
+              </p>
+            }
+          >
+            <For each={section.group.tasks}>
+              {(job) => <TaskRow job={job} />}
+            </For>
+          </Show>
+        </div>
+      </section>
+    )
+  }
+
+  const ambiguousNames = createMemo(() => {
+    const seen = new Map<string, number>()
+    for (const group of groups()) {
+      const name = group.repo.name.toLowerCase()
+      if (name) seen.set(name, (seen.get(name) ?? 0) + 1)
+    }
+    return new Set(
+      [...seen].filter(([, count]) => count > 1).map(([name]) => name)
+    )
+  })
+  const unpinnedCount = () => groups().filter((group) => !group.pinned).length
+  const unpinnedIndex = (group: CodeTaskGroup) =>
+    groups()
+      .filter((entry) => !entry.pinned)
+      .indexOf(group)
+
+  return (
+    <nav class="v2-code-panel" aria-label={t(msg("Code tasks"))}>
+      <Show
+        when={!props.hideHeading}
+        fallback={
+          <div class="v2-code-panel-toolbar">
+            <button
+              type="button"
+              class="v2-studio-create"
+              onClick={() => newTask()}
+              data-testid="code-panel-new-task"
+            >
+              <V2Icon name="plus" />
+              <span>
+                <T>New task</T>
+              </span>
+            </button>
+            <OrganizeMenu />
+          </div>
+        }
+      >
+        <div class="v2-studio-section-head v2-code-panel-head">
+          <h2 class="v2-code-panel-title">{props.title ?? t(msg("Code"))}</h2>
+          <span class="v2-studio-section-actions v2-code-panel-actions">
+            <button
+              type="button"
+              class="v2-studio-icon-button v2-studio-section-action"
+              aria-label={t(msg("New code task"))}
+              title={t(msg("New code task"))}
+              onClick={() => newTask()}
+              data-testid="code-panel-new-task"
+            >
+              <V2Icon name="plus" />
+            </button>
+            <OrganizeMenu />
+          </span>
+        </div>
+      </Show>
+      <Switch>
+        <Match when={list.isError()}>
+          <p class="v2-studio-sidebar-status" role="status">
+            <T>Couldn't load your code tasks.</T>{" "}
+            <button
+              type="button"
+              class="v2-code-link"
+              onClick={() => list.refetch()}
+            >
+              <T>Retry</T>
+            </button>
+          </p>
+        </Match>
+        <Match when={list.isLoading()}>
+          <p class="v2-studio-sidebar-status" role="status">
+            <T>Loading tasks…</T>
+          </p>
+        </Match>
+        <Match when={groups().length === 0}>
+          <p class="v2-studio-sidebar-status">
+            <T>
+              No code tasks yet. Start one to see it here, grouped by project.
+            </T>
+          </p>
+        </Match>
+        <Match when={prefs().view === "list"}>
+          <section
+            class="v2-studio-section"
+            aria-label={t(msg("All code tasks"))}
+          >
+            <For each={flat()}>{(job) => <TaskRow job={job} showRepo />}</For>
+          </section>
+        </Match>
+        <Match when={true}>
+          <For each={groups()}>
+            {(group) => (
+              <RepoSection
+                group={group}
+                index={unpinnedIndex(group)}
+                count={unpinnedCount()}
+              />
+            )}
+          </For>
+        </Match>
+      </Switch>
+      <Show when={editingProject()}>
+        {(projectId) => (
+          <V2CodeProjectEditor
+            projectId={projectId()}
+            projects={projects}
+            onClose={() => setEditingProject(null)}
+          />
+        )}
+      </Show>
+    </nav>
+  )
+}

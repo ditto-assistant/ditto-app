@@ -60,10 +60,25 @@ jobs:
           token: ${{ secrets.BACKEND_CAPABILITIES_SYNC_PAT }}
           persist-credentials: false
 
-      - name: Copy complete manifest
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+      - name: Install canonical generator dependencies
+        working-directory: frontend
+        run: bun install --frozen-lockfile
+
+      - name: Validate canonical generation
+        working-directory: frontend
+        run: bun run capabilities:check
+
+      - name: Import canonical manifest and provenance
         run: |
-          cp frontend/src/capabilities/manifest.generated.json backend/pkg/capabilities/manifest.json
-          cmp frontend/src/capabilities/manifest.generated.json backend/pkg/capabilities/manifest.json
+          # Keep an existing valid source pin when catalog bytes are unchanged.
+          # Unrelated frontend commits should not create provenance-only PRs.
+          if ! cmp -s frontend/src/capabilities/manifest.generated.json backend/pkg/capabilities/manifest.json || [[ ! -f backend/pkg/capabilities/provenance.json ]]; then
+            python3 backend/scripts/sync-app-capabilities.py --source frontend
+            python3 backend/scripts/sync-app-capabilities.py --source frontend --check
+          fi
 
       - name: Setup Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
@@ -90,14 +105,16 @@ jobs:
           path: backend
           base: main
           branch: codex/automated-capabilities-sync
-          add-paths: pkg/capabilities/manifest.json
+          add-paths: |
+            pkg/capabilities/manifest.json
+            pkg/capabilities/provenance.json
           commit-message: "chore(capabilities): sync manifest from ditto-app main"
           title: "chore(capabilities): sync manifest from ditto-app main"
           body: |
-            Copy the complete frontend capability manifest into the backend catalog.
+            Import the complete frontend capability manifest and its source provenance into the backend catalog.
 
             Source: https://github.com/ditto-assistant/ditto-app/blob/${{ steps.source.outputs.sha }}/src/capabilities/manifest.generated.json
-            Validation: byte-for-byte copy and backend capability package tests passed.
+            Validation: canonical generator drift guard and regression, byte-for-byte import/provenance check, and backend capability package tests passed.
             Workflow: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
             This branch is maintained automatically. Review and merge through normal backend checks.

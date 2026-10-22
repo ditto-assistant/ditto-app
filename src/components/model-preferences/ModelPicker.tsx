@@ -127,7 +127,7 @@ export const ModelPicker: Component<{
           <Show when={props.value}>
             <button
               type="button"
-              class="flex w-fit items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+              class="flex w-fit items-center gap-1.5 text-xs font-medium text-primary underline hover:decoration-2"
               onClick={() => props.onSelect("")}
             >
               <RotateCcw class="h-3.5 w-3.5" /> <T>Reset to default</T>
@@ -169,6 +169,7 @@ export const ModelPicker: Component<{
           value={search()}
           onInput={(e) => setSearch(e.currentTarget.value)}
           placeholder={t(msg("Search models…"))}
+          aria-label={t(msg("Search models"))}
           class="pl-9"
         />
       </div>

@@ -1,0 +1,221 @@
+{
+  "endpoints": [
+    {
+      "method": "POST",
+      "path": "/api/v2/identity-links/consume",
+      "reason": "Slack identity-link landing route (/link/slack); reached only from a Slack DM link"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v2/mcp/device-code/:userCode",
+      "reason": "CLI device-code sign-in screen (/mcp/device); reached only from a terminal login link, never from inside the demo"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/mcp/device-verify",
+      "reason": "CLI device-code sign-in screen (/mcp/device); reached only from a terminal login link, never from inside the demo"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/oauth/authorize",
+      "reason": "OAuth consent screen (/oauth/consent) for third-party apps; reached only via an external authorize redirect"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/oauth/deny",
+      "reason": "Deny on the OAuth consent screen (/oauth/consent); reached only via an external authorize redirect"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/prompt",
+      "reason": "LLM.ts returns the scripted simulator stream before fetchEventSource when VITE_SIMULATOR is set"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/users",
+      "reason": "Account creation during sign-up; the simulator is always signed in as Maya"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/users/:userId/billing/revenuecat/credit-purchase/refresh",
+      "reason": "RevenueCat purchase refresh runs only in native iOS/Android builds"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v2/users/:userId/billing/revenuecat/refresh",
+      "reason": "RevenueCat purchase refresh runs only in native iOS/Android builds"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v5/agents/chat/turns/:turnID/events",
+      "reason": "Turn-event SSE fallback only runs for the real chat socket; simulator builds use the stub socket (chatSocket.ts)"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v5/agents/claim",
+      "reason": "Agent claim deep link (/agents/claim); reached only from a CLI claim URL"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v5/app-invites/:token/accept",
+      "reason": "App invite deep link (/apps/invite/:token); not reachable by clicking inside the demo"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v5/company-invite-links/:enc",
+      "reason": "Company invite deep link (/companies/join/:token); not reachable by clicking inside the demo"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v5/company-invite-links/:enc/redeem",
+      "reason": "Company invite deep link (/companies/join/:token); not reachable by clicking inside the demo"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v5/consent-profile/:clientId",
+      "reason": "App consent screens (/consent/:id, /oauth/consent); reached only via an external consent redirect"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v5/consent-requests/:id",
+      "reason": "App consent screens (/consent/:id, /oauth/consent); reached only via an external consent redirect"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v5/consent-requests/:id/approve",
+      "reason": "App consent screens (/consent/:id, /oauth/consent); reached only via an external consent redirect"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v5/consent-requests/:id/decline",
+      "reason": "App consent screens (/consent/:id, /oauth/consent); reached only via an external consent redirect"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v5/kg/claims/:token",
+      "reason": "Graph key claim deep link (/kg/claim/:token); not reachable by clicking inside the demo"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v5/kg/claims/:token/claim",
+      "reason": "Graph key claim deep link (/kg/claim/:token); not reachable by clicking inside the demo"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v5/notifications/devices/:deviceID",
+      "reason": "Native push registration; runs only in Capacitor builds"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v5/notifications/devices/:deviceID",
+      "reason": "Native push registration; runs only in Capacitor builds"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v5/notifications/devices/:deviceID/live-activity-tokens",
+      "reason": "Native push registration; runs only in Capacitor builds"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v5/tryout/:token/accept",
+      "reason": "Tryout deep link (/tryout/:token); not reachable by clicking inside the demo"
+    }
+  ],
+  "naked": [
+    {
+      "file": "src/api/chatSocket.ts",
+      "kind": "WebSocket",
+      "target": "url",
+      "reason": "Real agent-chat socket. Simulator builds use createSimulatorChatSocketClient; with ?simWs=1 the in-page scenario simulator intercepts this socket instead."
+    },
+    {
+      "file": "src/api/userContent.ts",
+      "kind": "fetch",
+      "target": "imageData",
+      "reason": "Decodes a data: URL the composer already holds into a Blob; no network request."
+    },
+    {
+      "file": "src/components/TextAttachmentPreview.tsx",
+      "kind": "fetch",
+      "target": "url",
+      "reason": "Only for attachment URLs outside the API origin (signed storage links); API-origin URLs go through fetchWithDittoHeaders."
+    },
+    {
+      "file": "src/contexts/LiveModeContext.tsx",
+      "kind": "WebSocket",
+      "target": "wsUrl",
+      "reason": "Realtime voice socket. Simulator builds return from startSession with the scripted showSimulatorLiveSession before any socket opens."
+    },
+    {
+      "file": "src/hooks/usePersistentAvatarSrc.tsx",
+      "kind": "fetch",
+      "target": "normalizedSrc",
+      "reason": "Caches avatar image bytes from image URLs (bundled assets, data: or storage links), not the Ditto API."
+    },
+    {
+      "file": "src/hooks/useUserAvatar.tsx",
+      "kind": "fetch",
+      "target": "url",
+      "reason": "Stores an already-loaded avatar image in the service worker image cache; the simulator disables the service worker."
+    },
+    {
+      "file": "src/lib/artifactDownloads.ts",
+      "kind": "fetch",
+      "target": "src",
+      "reason": "Loads image bytes for PDF export from artifact image URLs (bundled /assets/simulator files in the demo), not the Ditto API."
+    },
+    {
+      "file": "src/lib/artifactFileDownload.ts",
+      "kind": "fetch",
+      "target": "url",
+      "reason": "Only for non-API file URLs (isDittoAPIURL is false); API URLs go through fetchWithDittoHeaders."
+    },
+    {
+      "file": "src/lib/pdfPreview.ts",
+      "kind": "fetch",
+      "target": "url",
+      "reason": "Only for non-API PDF URLs (isDittoAPIURL is false); API URLs go through fetchWithDittoHeaders."
+    },
+    {
+      "file": "src/lib/projectZip.ts",
+      "kind": "fetch",
+      "target": "url",
+      "reason": "Downloads artifact file URLs for a project zip; simulator fixtures point at bundled /assets/simulator files, not the Ditto API."
+    },
+    {
+      "file": "src/lib/sharedSession.ts",
+      "kind": "fetch",
+      "target": "`${getAPIBaseURL()}${path}`",
+      "reason": "Cross-subdomain session cookie sync; sharedSessionSupported() returns false when VITE_SIMULATOR is set."
+    },
+    {
+      "file": "src/screens/CLIAuth.tsx",
+      "kind": "fetch",
+      "target": "`http://127.0.0.1:${p}/callback`",
+      "reason": "Hands a login token to the CLI on the visitor's own machine from the /cli-auth route, which a terminal login opens; not reachable in the demo."
+    },
+    {
+      "file": "src/components/v2/WorkbookEditor.tsx",
+      "kind": "fetch",
+      "target": "url",
+      "reason": "Downloads workbook bytes from a presigned storage URL or imported file URL, not the Ditto API. Ditto authentication headers must not be sent to third-party file origins."
+    }
+  ],
+  "unresolved": [
+    {
+      "file": "src/hooks/useConnectorAvatar.ts",
+      "text": "scheduleRefresh(url, entry)",
+      "reason": "Refreshes a connector avatar URL taken from message data; the Telegram and WhatsApp avatar routes it resolves to are answered in mockFetch.ts."
+    },
+    {
+      "file": "src/components/v2/V2ConnectorChatSurface.tsx",
+      "text": "fetchGalleryImage(props.images[position], position)",
+      "reason": "Loads connector media gallery images from attachment URLs carried in message data, via fetchConnectorAttachment."
+    },
+    {
+      "file": "src/components/v2/V2ChatContactsSidebar.tsx",
+      "text": "fetchConnectorAttachment(url, request.signal)",
+      "reason": "Loads Chat info gallery images from authenticated attachment URLs in connector message data, using the same media routes as V2ConnectorChatSurface; mockFetch.ts answers those connector attachment routes."
+    }
+  ]
+}

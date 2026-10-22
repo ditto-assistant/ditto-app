@@ -10,6 +10,10 @@ import {
   Suspense,
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
+import NativeNotificationsController from "@/components/NativeNotificationsController"
+import WebPushNotificationsController, {
+  WebPushLaunchTap,
+} from "@/components/WebPushNotificationsController"
 import { GraphParamProvider } from "@/hooks/activeGraphParam"
 import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
@@ -18,8 +22,7 @@ import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
-import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
-import WhatsNew from "@/components/WhatsNew/WhatsNew"
+import PageLoader from "@/components/ui/loading/PageLoader"
 import LiveMode from "@/components/LiveMode"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
@@ -27,7 +30,10 @@ import { ComposeProvider } from "@/contexts/ComposeContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
-import { ImageViewerProvider } from "@/hooks/useImageViewer"
+import {
+  ImageViewerProvider,
+  MediaViewerModalScope,
+} from "@/hooks/useImageViewer"
 import {
   MemoryLinkHandler,
   MemoryNodeViewerProvider,
@@ -47,9 +53,12 @@ import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
 import ViewUrlSync from "@/components/ViewUrlSync"
+import { ErrorActionHost } from "@/lib/errors/ErrorActionHost"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
+import { ReferralClaimSync } from "@/hooks/useReferralClaim"
 import { markAppRenderHealthy, queryClient } from "@/lib/queryClient"
+import { markAppBooted } from "@/lib/updateService"
 import { installSimulatorControls } from "@/simulator/simulatorControls"
 import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
 import { installSimulatorSnapshotController } from "@/simulator/snapshotController"
@@ -76,12 +85,16 @@ const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
+const CampaignReward = lazy(() => import("@/screens/CampaignReward"))
 const CompanyInviteAccept = lazy(() => import("@/screens/CompanyInviteAccept"))
 const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
-const TemplateOnboarding = lazy(() => import("@/screens/TemplateOnboarding"))
+const ReferralLanding = lazy(() => import("@/screens/ReferralLanding"))
+const OnboardingScreen = lazy(
+  () => import("@/components/onboarding/OnboardingScreen")
+)
 
 const PersonalitySkeletonModal = () => {
   const t = useT()
@@ -120,15 +133,41 @@ const ImageViewerSkeletonModal = () => {
   )
 }
 
+const ArtifactsSkeletonModal = () => {
+  const t = useT()
+  return (
+    <Modal
+      id={ModalId.artifacts}
+      title={t(msg("Files"))}
+      icon={<Briefcase class="h-5 w-5 text-primary" />}
+      initialSize={{ width: 1120, height: 760 }}
+      fullScreen={true}
+    >
+      <div
+        class="flex h-full min-h-[400px] flex-col gap-4 p-4"
+        aria-hidden="true"
+      >
+        <div class="h-10 w-full animate-skeleton-pulse rounded bg-muted/60" />
+        <div class="grid min-h-0 flex-1 gap-4 md:grid-cols-[240px_minmax(0,1fr)]">
+          <div class="animate-skeleton-pulse rounded bg-muted/45" />
+          <div class="animate-skeleton-pulse rounded bg-muted/60" />
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 const modalRegistry: ModalRegistry = {
   [ModalId.imageViewer]: {
     component: () => (
-      <LazyShow
-        load={() => import("@/components/modals/ImageViewer")}
-        fallback={<ImageViewerSkeletonModal />}
-      >
-        {(ImageViewer) => <ImageViewer />}
-      </LazyShow>
+      <MediaViewerModalScope>
+        <LazyShow
+          load={() => import("@/components/modals/ImageViewer")}
+          fallback={<ImageViewerSkeletonModal />}
+        >
+          {(ImageViewer) => <ImageViewer />}
+        </LazyShow>
+      </MediaViewerModalScope>
     ),
   },
   [ModalId.memoryNodeViewer]: {
@@ -149,52 +188,16 @@ const modalRegistry: ModalRegistry = {
       </LazyShow>
     ),
   },
-  [ModalId.whatsNew]: {
-    component: () => <WhatsNew />,
-  },
   [ModalId.artifacts]: {
-    component: () => {
-      const t = useT()
-      return (
-        <LazyShow
-          load={() => import("@/components/ArtifactsModal")}
-          cacheKey="artifacts-modal"
-          fallback={
-            <Modal
-              id={ModalId.artifacts}
-              title={t(msg("Files"))}
-              icon={<Briefcase class="h-5 w-5 text-primary" />}
-              initialSize={{ width: 1120, height: 760 }}
-              fullScreen={true}
-              mobileDock="top"
-              mobileDockSize="50dvh"
-              mobileDockBreakpoint="(max-width: 900px)"
-              dockBackgroundInteractive={true}
-              useGradientTitle={false}
-            >
-              <div class="flex flex-col gap-4 p-4 min-h-[400px]">
-                <div class="h-10 w-48 bg-muted/60 rounded animate-skeleton-pulse" />
-                <div class="flex gap-4 flex-1">
-                  <div class="w-48 space-y-2">
-                    <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
-                    <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
-                    <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
-                  </div>
-                  <div class="flex-1 grid grid-cols-2 gap-3">
-                    <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-                    <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-                    <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-                    <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-                  </div>
-                </div>
-              </div>
-            </Modal>
-          }
-        >
-          {(ArtifactsModalComponent) => <ArtifactsModalComponent />}
-        </LazyShow>
-      )
-    },
+    component: () => (
+      <LazyShow
+        load={() => import("@/components/ArtifactsModal")}
+        fallback={<ArtifactsSkeletonModal />}
+        cacheKey="artifacts-modal"
+      >
+        {(ArtifactsModal) => <ArtifactsModal />}
+      </LazyShow>
+    ),
   },
   [ModalId.newThread]: {
     component: () => <NewThreadModal />,
@@ -228,7 +231,7 @@ const RegionGate: Component<{ children: JSX.Element }> = (props) => {
     <Show
       when={!region.isBlocked}
       fallback={
-        <Suspense fallback={<FullScreenSpinner />}>
+        <Suspense fallback={<PageLoader />}>
           <RegionBlocked />
         </Suspense>
       }
@@ -244,6 +247,11 @@ const FullApp = () => {
   // recovery guard so a future unrelated crash can also self-heal once.
   onMount(() => {
     markAppRenderHealthy()
+    // Tells the update service the cached build actually renders, which is
+    // what keeps a waiting update a PROMPT rather than an unconsented rescue
+    // reload. Without this signal the boot watchdog assumes the build is
+    // broken and activates the update by itself.
+    markAppBooted()
     // Dev/simulator-only #main-content remount reporter (the AGENTS.md
     // MutationObserver check, shipped instead of pasted). FullApp mounts once,
     // above the app-wide Suspense boundary, and #root already exists here —
@@ -269,7 +277,10 @@ const FullApp = () => {
                         <ModalProvider registry={modalRegistry}>
                           <BookmarkProvider>
                             <SimulatorSnapshotController />
+                            <NativeNotificationsController />
+                            <WebPushNotificationsController />
                             <TimezoneSync />
+                            <ReferralClaimSync />
                             <MemoryLinkHandler />
                             <ComposeModal />
                             <Router>
@@ -290,9 +301,7 @@ const FullApp = () => {
                                   path={["/login", "/signup"]}
                                   component={() => (
                                     <Layout class="login-layout">
-                                      <Suspense
-                                        fallback={<FullScreenSpinner />}
-                                      >
+                                      <Suspense fallback={<PageLoader />}>
                                         <Login />
                                       </Suspense>
                                     </Layout>
@@ -301,18 +310,40 @@ const FullApp = () => {
                                 <Route
                                   path="/onboarding"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute signedOutPath="/signup">
-                                        <TemplateOnboarding />
+                                        <OnboardingScreen />
                                       </AuthenticatedRoute>
+                                    </Suspense>
+                                  )}
+                                />
+                                <Route
+                                  path="/rewards"
+                                  component={() => (
+                                    <Suspense fallback={<PageLoader />}>
+                                      <CampaignReward />
+                                    </Suspense>
+                                  )}
+                                />
+                                {/* Shared referral links. Stores the code
+                                    and forwards to signup or home; public on
+                                    purpose, so it sits outside the V2 door. */}
+                                <Route
+                                  path="/r/:code"
+                                  component={() => (
+                                    <Suspense fallback={<PageLoader />}>
+                                      <ReferralLanding />
                                     </Suspense>
                                   )}
                                 />
                                 <Route
                                   path="/device"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
-                                      <AuthenticatedRoute signedOutPath="/signup">
+                                    <Suspense fallback={<PageLoader />}>
+                                      {/* v2's door already qualified this visitor, so a signed-out
+                                        session means an existing user: send them to Sign in,
+                                        not Create account (main's default). */}
+                                      <AuthenticatedRoute signedOutPath="/login">
                                         <Layout class="device-auth-layout">
                                           <DeviceAuth />
                                         </Layout>
@@ -323,7 +354,7 @@ const FullApp = () => {
                                 <Route
                                   path="/cli-auth"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <Layout class="device-auth-layout">
                                           <CLIAuth />
@@ -335,7 +366,7 @@ const FullApp = () => {
                                 <Route
                                   path="/google/callback"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <GoogleOAuthCallback />
                                     </Suspense>
                                   )}
@@ -343,7 +374,7 @@ const FullApp = () => {
                                 <Route
                                   path="/github/callback"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <GitHubOAuthCallback />
                                     </Suspense>
                                   )}
@@ -351,7 +382,7 @@ const FullApp = () => {
                                 <Route
                                   path="/slack/callback"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <SlackOAuthCallback />
                                     </Suspense>
                                   )}
@@ -359,7 +390,7 @@ const FullApp = () => {
                                 <Route
                                   path="/discord/callback"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <DiscordOAuthCallback />
                                     </Suspense>
                                   )}
@@ -367,7 +398,7 @@ const FullApp = () => {
                                 <Route
                                   path="/connect/slack-link"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <SlackLinkScreen />
                                       </AuthenticatedRoute>
@@ -377,7 +408,7 @@ const FullApp = () => {
                                 <Route
                                   path="/connect/oauth/:provider"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <ConnectorOAuthCallback />
                                       </AuthenticatedRoute>
@@ -387,7 +418,7 @@ const FullApp = () => {
                                 <Route
                                   path="/connect/discord-link"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <DiscordLinkScreen />
                                       </AuthenticatedRoute>
@@ -397,7 +428,7 @@ const FullApp = () => {
                                 <Route
                                   path="/oauth/consent"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <Layout class="oauth-consent-layout">
                                         <OAuthConsent />
                                       </Layout>
@@ -407,7 +438,7 @@ const FullApp = () => {
                                 <Route
                                   path="/mcp"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <MCPSettings />
                                     </Suspense>
                                   )}
@@ -415,7 +446,7 @@ const FullApp = () => {
                                 <Route
                                   path="/mcp/newkey"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <MCPSettings autoOpenCreate />
                                     </Suspense>
                                   )}
@@ -423,7 +454,7 @@ const FullApp = () => {
                                 <Route
                                   path="/agent/claim"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <Layout class="device-auth-layout">
                                           <AgentClaim />
@@ -435,7 +466,7 @@ const FullApp = () => {
                                 <Route
                                   path="/apps/invite/:token"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <Layout class="device-auth-layout">
                                           <AppInviteAccept />
@@ -447,7 +478,7 @@ const FullApp = () => {
                                 <Route
                                   path="/companies/join/:token"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <Layout class="device-auth-layout">
                                           <CompanyInviteAccept />
@@ -459,7 +490,7 @@ const FullApp = () => {
                                 <Route
                                   path="/apps/tryout/:token"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <Layout class="device-auth-layout">
                                           <TryoutAccept />
@@ -471,7 +502,7 @@ const FullApp = () => {
                                 <Route
                                   path="/graphs/transfers"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <Layout class="device-auth-layout">
                                           <GraphTransfers />
@@ -483,7 +514,7 @@ const FullApp = () => {
                                 <Route
                                   path="/kg/claim/:token"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <Layout class="device-auth-layout">
                                           <KgKeyClaim />
@@ -495,7 +526,7 @@ const FullApp = () => {
                                 <Route
                                   path="/apps/consent/:id"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <Layout class="oauth-consent-layout">
                                         <AppConsent />
                                       </Layout>
@@ -505,7 +536,7 @@ const FullApp = () => {
                                 <Route
                                   path="/connect/openclaw"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <OpenClawConnect />
                                     </Suspense>
                                   )}
@@ -513,7 +544,7 @@ const FullApp = () => {
                                 <Route
                                   path="/connect/hermes"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <HermesConnect />
                                     </Suspense>
                                   )}
@@ -521,7 +552,7 @@ const FullApp = () => {
                                 <Route
                                   path="/connect/claude"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <ClaudeConnect />
                                     </Suspense>
                                   )}
@@ -540,16 +571,18 @@ const FullApp = () => {
                                   path="*"
                                   component={() => (
                                     <Suspense fallback={<AppSkeleton />}>
-                                      <AuthenticatedRoute
-                                        preserveRedirect={false}
-                                      >
-                                        <RegionGate>
+                                      <RegionGate>
+                                        <AuthenticatedRoute
+                                          preserveRedirect={false}
+                                        >
                                           <Layout class="main-layout">
                                             <ViewUrlSync />
+                                            <WebPushLaunchTap />
+                                            <ErrorActionHost />
                                             <HomeScreen />
                                           </Layout>
-                                        </RegionGate>
-                                      </AuthenticatedRoute>
+                                        </AuthenticatedRoute>
+                                      </RegionGate>
                                     </Suspense>
                                   )}
                                 />

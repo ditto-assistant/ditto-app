@@ -5,17 +5,26 @@ import {
   accountScope,
   backendPreviewScope,
   backroomPreviewScope,
+  confirmedPreviewFixture,
   decodeCommentState,
   defaultOrgSlug,
   deriveAccounts,
   derivePassword,
+  featuresNotGrantedMessage,
   isBackendPreviewScope,
   isBackroomPreviewScope,
+  missingGrantedFeatures,
+  missingRequiredFeatures,
   parseRoster,
   prScope,
+  publicProvisionFailure,
   renderComment,
+  requiredPreviewFeatures,
   resolveRoster,
+  reusablePreviewOutcomes,
   rosterFromPRBody,
+  unknownFeaturesFromRejection,
+  unknownFeaturesMessage,
 } from "../../scripts/preview-test-accounts"
 
 const secret = "unit-test-secret-that-is-long-enough"
@@ -82,6 +91,32 @@ describe("preview test account roster", () => {
   })
 })
 
+describe("preview account feature access", () => {
+  it("accepts only explicitly enabled required features", () => {
+    expect(missingRequiredFeatures({ features: { v2: true } })).toEqual([])
+    expect(
+      missingRequiredFeatures({ features: { v2: true, telegram: false } }, [
+        "v2",
+        "telegram",
+      ])
+    ).toEqual(["telegram"])
+  })
+
+  it("fails closed for disabled or malformed feature responses", () => {
+    expect(missingRequiredFeatures({ features: { v2: false } })).toEqual(["v2"])
+    expect(missingRequiredFeatures({ features: {} })).toEqual(["v2"])
+    expect(missingRequiredFeatures({ features: [] })).toEqual(["v2"])
+    expect(missingRequiredFeatures(null)).toEqual(["v2"])
+  })
+
+  it("requires V2 for app surfaces but not Backroom-only previews", () => {
+    expect(requiredPreviewFeatures("pr2699")).toEqual(["v2"])
+    expect(requiredPreviewFeatures("be2699")).toEqual(["v2"])
+    expect(requiredPreviewFeatures("local-peyton")).toEqual(["v2"])
+    expect(requiredPreviewFeatures("br2699")).toEqual([])
+  })
+})
+
 describe("derived credentials", () => {
   it("are deterministic per PR and differ across PRs", () => {
     const a = deriveAccounts(parseRoster(defaultRoster), "pr42", secret)
@@ -122,6 +157,7 @@ describe("sticky comment", () => {
       apiURL: "https://pr-7-api.heyditto.ai",
       previewURL: "https://ditto-app-dev--pr-7-abc.web.app",
       backendBranch: "feat/thing",
+      backendSHA: "abcdef1234567890",
       password: "Pv-secret",
       outcomes: [
         {
@@ -144,16 +180,25 @@ describe("sticky comment", () => {
       ],
     })
     expect(body.startsWith("<!-- preview-test-accounts -->")).toBe(true)
-    expect(decodeCommentState(body)).toEqual({
+    expect(decodeCommentState(body)).toMatchObject({
       pr: 7,
       scope: "pr7",
+      backendBranch: "feat/thing",
+      backendSHA: "abcdef1234567890",
+      apiURL: "https://pr-7-api.heyditto.ai",
       uids: ["preview-pr7-hero", "preview-pr7-free"],
+      outcomes: [{ handle: "hero", status: "ready" }],
     })
     expect(body).toContain("Pv-secret")
     expect(body).toContain("50B")
     expect(body).toContain("48 new / 0 existing")
     expect(body).toContain("backend lacks endpoint")
     expect(decodeCommentState("unrelated")).toBeNull()
+    expect(
+      decodeCommentState(
+        body.replace('"balance":50000000000', '"balance":"corrupt"')
+      )?.outcomes
+    ).toEqual([])
     // A per-PR backend is nobody else's; only shared lanes get the caveat.
     expect(body).not.toContain("shared compatibility lane")
   })
@@ -179,6 +224,119 @@ describe("sticky comment", () => {
     expect(body).toContain("shared compatibility lane")
     expect(body).toContain("retrigger the preview")
     expect(body).toContain("staging-1 @ 11e52eb")
+  })
+
+  it("reuses only matching ready personas on the exact backend SHA", () => {
+    const accounts = deriveAccounts(parseRoster(defaultRoster), "pr42", secret)
+    const hero = accounts.find((account) => account.handle === "hero")!
+    const free = accounts.find((account) => account.handle === "free")!
+    const state = {
+      pr: 42,
+      scope: "pr42",
+      backendBranch: "qa",
+      backendSHA: "abcdef1234567890",
+      apiURL: "https://staging-api.heyditto.ai",
+      uids: [hero.uid, free.uid],
+      outcomes: [
+        {
+          handle: hero.handle,
+          email: hero.email,
+          uid: hero.uid,
+          planTier: hero.planTier,
+          status: "ready" as const,
+          fixtureState: "ready" as const,
+          termsVersion: "1.0",
+          aiConsentVersion: "2026-05-apple-ai-data-sharing",
+        },
+        {
+          handle: free.handle,
+          email: free.email,
+          uid: free.uid,
+          planTier: free.planTier,
+          status: "unsupported" as const,
+        },
+      ],
+    }
+    const expected = {
+      pr: 42,
+      scope: "pr42",
+      backendSHA: "abcdef1234567890",
+      apiURL: "https://staging-api.heyditto.ai",
+      accounts,
+    }
+    expect([...reusablePreviewOutcomes(state, expected).keys()]).toEqual([
+      "hero",
+    ])
+    expect(
+      reusablePreviewOutcomes(state, { ...expected, backendSHA: "another-sha" })
+        .size
+    ).toBe(0)
+    expect(
+      reusablePreviewOutcomes(state, { ...expected, backendSHA: "" }).size
+    ).toBe(0)
+    expect(
+      reusablePreviewOutcomes(
+        {
+          ...state,
+          outcomes: [{ ...state.outcomes[0], uid: "forged-uid" }],
+        },
+        expected
+      ).size
+    ).toBe(0)
+  })
+
+  it("keeps actionable consent fixture guidance without exposing backend details", () => {
+    expect(
+      publicProvisionFailure(
+        "backend did not confirm the consent fixture: private-token"
+      )
+    ).toBe(
+      "Backend provisioning: consent fixture was not confirmed — rebase the backend branch onto main"
+    )
+    expect(
+      publicProvisionFailure("preview consent state unavailable: private-token")
+    ).toBe(
+      "Backend provisioning: preview consent state changed or is unavailable — retry provisioning"
+    )
+  })
+
+  it("redacts response bodies while naming the failed operation and category", () => {
+    const raw = "provision failed: 503 secret-token and private backend body"
+    const summary = publicProvisionFailure(raw)
+    expect(summary).toBe("Backend provisioning: server error (HTTP 503)")
+    expect(publicProvisionFailure("Firebase user setup timed out")).toBe(
+      "Firebase user setup: timeout"
+    )
+    expect(
+      publicProvisionFailure(
+        "sign-in failed for private@example.com: 429 access-token"
+      )
+    ).toBe("Firebase sign-in: rate limited (HTTP 429)")
+    const body = renderComment({
+      pr: 42,
+      scope: "pr42",
+      apiURL: "https://staging-api.heyditto.ai",
+      previewURL: "https://ditto-v2--pr42.web.app",
+      backendBranch: "qa",
+      backendSHA: "abcdef1234567890",
+      password: "Pv-test",
+      outcomes: [
+        {
+          handle: "hero",
+          email: "pr42-hero@preview-test.heyditto.ai",
+          uid: "preview-pr42-hero",
+          planTier: "hero",
+          status: "failed",
+          error: raw,
+        },
+      ],
+    })
+    expect(body).toContain(
+      "failed: Backend provisioning: server error (HTTP 503)"
+    )
+    expect(body).not.toContain("secret-token")
+    expect(body).not.toContain("private backend body")
+    expect(decodeCommentState(body)?.outcomes).toEqual([])
   })
 })
 
@@ -228,10 +386,13 @@ describe("backend-only preview scope", () => {
     )
     expect(body).toContain("must be present on the first load")
     expect(body).not.toContain("shared compatibility lane")
-    expect(decodeCommentState(body)).toEqual({
+    expect(decodeCommentState(body)).toMatchObject({
       pr: 2443,
       scope: "be2443",
+      backendBranch: "feat/backend-only-previews",
+      apiURL: "https://be-2443-api.heyditto.ai",
       uids: ["preview-be2443-free"],
+      outcomes: [{ handle: "free", status: "ready" }],
     })
   })
 })
@@ -308,10 +469,10 @@ describe("backroom-only previews", () => {
       ],
     })
     expect(withRoles).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Backroom | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Backroom | Status |"
     )
-    expect(withRoles).toContain("| none | admin | ready |")
-    expect(withRoles).toContain("| none | — | ready |")
+    expect(withRoles).toContain("| none | unverified | admin | ready |")
+    expect(withRoles).toContain("| none | unverified | — | ready |")
     expect(withRoles).toContain(
       "Sign in at https://br-146-backroom.heyditto.ai/login"
     )
@@ -328,7 +489,7 @@ describe("backroom-only previews", () => {
       ],
     })
     expect(without).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Status |"
     )
     expect(without).not.toContain("Backroom |")
   })
@@ -405,11 +566,15 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(withOrg).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Org | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Org | Status |"
     )
-    expect(withOrg).toContain("| --- | --- | --- | --- | --- | --- | --- |")
-    expect(withOrg).toContain("| none | @pr2660-org · owner | ready |")
-    expect(withOrg).toContain("| none | — | ready |")
+    expect(withOrg).toContain(
+      "| --- | --- | --- | --- | --- | --- | --- | --- |"
+    )
+    expect(withOrg).toContain(
+      "| none | unverified | @pr2660-org · owner | ready |"
+    )
+    expect(withOrg).toContain("| none | unverified | — | ready |")
     const both = renderComment({
       ...base,
       outcomes: [
@@ -426,9 +591,11 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(both).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Backroom | Org | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Backroom | Org | Status |"
     )
-    expect(both).toContain("| none | admin | @pr2660-org · admin | ready |")
+    expect(both).toContain(
+      "| none | unverified | admin | @pr2660-org · admin | ready |"
+    )
     const without = renderComment({
       ...base,
       outcomes: [
@@ -442,8 +609,289 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(without).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Status |"
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Status |"
     )
     expect(without).not.toContain(" Org |")
+  })
+})
+
+describe("feature flag grants (features)", () => {
+  const base = {
+    pr: 2700,
+    scope: "pr2700",
+    apiURL: "https://pr-2700-api.heyditto.ai",
+    previewURL: "https://ditto-app-dev--pr2700-x.web.app",
+    backendBranch: "c2w/preview-flags",
+    backendSHA: "abcdef1234567890",
+    password: "Pv-secret",
+  }
+  const ready = (handle: string, features?: string[]) => ({
+    handle,
+    email: "pr2700-" + handle + "@preview-test.heyditto.ai",
+    uid: "preview-pr2700-" + handle,
+    planTier: "hero" as const,
+    status: "ready" as const,
+    fixtureState: "ready" as const,
+    termsVersion: "1.0",
+    aiConsentVersion: "2026-05-apple-ai-data-sharing",
+    ...(features ? { features } : {}),
+  })
+
+  it("validates, trims and de-duplicates the keys", () => {
+    const parsed = parseRoster({
+      accounts: [
+        {
+          handle: "qa",
+          features: [
+            "workflow_from_chat",
+            " workflow_inline_suggestions ",
+            "workflow_from_chat",
+          ],
+        },
+        { handle: "plain" },
+        { handle: "empty", features: [] },
+      ],
+    }).accounts
+    expect(parsed[0].features).toEqual([
+      "workflow_from_chat",
+      "workflow_inline_suggestions",
+    ])
+    expect(parsed[1].features).toBeUndefined()
+    expect(parsed[2].features).toBeUndefined()
+    for (const features of [
+      "workflow_from_chat",
+      [42],
+      [""],
+      ["Workflow From Chat"],
+      ["x".repeat(65)],
+      Array.from({ length: 21 }, (_, i) => "flag_" + i),
+    ]) {
+      expect(() =>
+        parseRoster({ accounts: [{ handle: "qa", features }] })
+      ).toThrow(/features/)
+    }
+    expect(
+      parseRoster({
+        accounts: [
+          {
+            handle: "qa",
+            features: Array.from({ length: 20 }, (_, i) => "flag_" + i),
+          },
+        ],
+      }).accounts[0].features
+    ).toHaveLength(20)
+  })
+
+  it("reads features from the PR-body override block", () => {
+    const roster = rosterFromPRBody(
+      'Testing workflows.\n\n<!-- preview-accounts {"accounts":[{"handle":"qa","planTier":"hero","features":["workflow_from_chat"]}]} -->'
+    )
+    expect(roster?.accounts).toEqual([
+      { handle: "qa", planTier: "hero", features: ["workflow_from_chat"] },
+    ])
+    expect(deriveAccounts(roster!, "pr2700", secret)[0].features).toEqual([
+      "workflow_from_chat",
+    ])
+    expect(() =>
+      rosterFromPRBody(
+        '<!-- preview-accounts {"accounts":[{"handle":"qa","features":"workflow_from_chat"}]} -->'
+      )
+    ).toThrow(/features/)
+  })
+
+  it("reports the requested flags the backend did not echo", () => {
+    const requested = ["workflow_from_chat", "gen_ui"]
+    expect(missingGrantedFeatures(requested, requested)).toEqual([])
+    expect(
+      missingGrantedFeatures(requested, ["gen_ui", "workflow_from_chat", "x"])
+    ).toEqual([])
+    expect(missingGrantedFeatures(requested, ["gen_ui"])).toEqual([
+      "workflow_from_chat",
+    ])
+    // An older backend ignores the field and echoes nothing at all.
+    expect(missingGrantedFeatures(requested, undefined)).toEqual(requested)
+    expect(missingGrantedFeatures(requested, { gen_ui: true })).toEqual(
+      requested
+    )
+    expect(missingGrantedFeatures(undefined, undefined)).toEqual([])
+  })
+
+  it("names only the roster's own keys from an unknown-key rejection", () => {
+    const requested = ["workflow_from_chat", "not_a_flag"]
+    const body = JSON.stringify({
+      code: "preview_unknown_feature",
+      message: "features names a feature flag that does not exist",
+      params: { unknown: ["not_a_flag", "<script>injected</script>"] },
+    })
+    expect(unknownFeaturesFromRejection(400, body, requested)).toEqual([
+      "not_a_flag",
+    ])
+    expect(
+      unknownFeaturesFromRejection(
+        400,
+        JSON.stringify({ code: "preview_unknown_feature" }),
+        requested
+      )
+    ).toEqual(requested)
+    expect(
+      unknownFeaturesFromRejection(
+        400,
+        JSON.stringify({ code: "bad_request" }),
+        requested
+      )
+    ).toBeNull()
+    expect(unknownFeaturesFromRejection(500, body, requested)).toBeNull()
+    expect(unknownFeaturesFromRejection(400, "<html>", requested)).toBeNull()
+    expect(unknownFeaturesFromRejection(400, body, undefined)).toBeNull()
+  })
+
+  it("explains a feature failure in the comment without leaking the response", () => {
+    expect(publicProvisionFailure(unknownFeaturesMessage(["not_a_flag"]))).toBe(
+      "Feature flags: unknown key(s) `not_a_flag` — check the key in Backroom → Feature access"
+    )
+    expect(
+      publicProvisionFailure(
+        featuresNotGrantedMessage(["workflow_from_chat", "gen_ui"])
+      )
+    ).toBe(
+      "Feature flags: backend did not grant `workflow_from_chat`, `gen_ui` — rebase the backend branch onto main"
+    )
+    // Anything that is not a flag key is dropped rather than printed.
+    expect(
+      publicProvisionFailure(
+        "unknown feature flag key(s): ok_key, <b>secret body</b>"
+      )
+    ).toBe(
+      "Feature flags: unknown key(s) `ok_key` — check the key in Backroom → Feature access"
+    )
+    const body = renderComment({
+      ...base,
+      outcomes: [
+        {
+          ...ready("qa"),
+          status: "failed",
+          error: unknownFeaturesMessage(["not_a_flag"]),
+        },
+      ],
+    })
+    expect(body).toContain(
+      "| failed: Feature flags: unknown key(s) `not_a_flag`"
+    )
+  })
+
+  it("adds a Flags column to the comment only when a flag was granted", () => {
+    const withFlags = renderComment({
+      ...base,
+      outcomes: [
+        ready("qa", ["workflow_from_chat", "workflow_inline_suggestions"]),
+        ready("plain"),
+      ],
+    })
+    expect(withFlags).toContain(
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Flags | Status |"
+    )
+    expect(withFlags).toContain(
+      "| --- | --- | --- | --- | --- | --- | --- | --- |"
+    )
+    expect(withFlags).toContain(
+      "| none | synthetic consent; onboarding complete (Terms 1.0; AI 2026-05-apple-ai-data-sharing) | `workflow_from_chat`, `workflow_inline_suggestions` | ready |"
+    )
+    expect(withFlags).toContain(
+      "| none | synthetic consent; onboarding complete (Terms 1.0; AI 2026-05-apple-ai-data-sharing) | — | ready |"
+    )
+    expect(decodeCommentState(withFlags)?.outcomes?.[0].features).toEqual([
+      "workflow_from_chat",
+      "workflow_inline_suggestions",
+    ])
+    const after = renderComment({
+      ...base,
+      outcomes: [
+        {
+          ...ready("staff", ["gen_ui"]),
+          backroomRole: "admin",
+          orgRole: "owner",
+          orgSlug: "pr2700-org",
+        },
+      ],
+    })
+    expect(after).toContain(
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Backroom | Org | Flags | Status |"
+    )
+    expect(after).toContain(
+      "| admin | @pr2700-org · owner | `gen_ui` | ready |"
+    )
+    const without = renderComment({ ...base, outcomes: [ready("plain")] })
+    expect(without).toContain(
+      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Status |"
+    )
+    expect(without).not.toContain("Flags")
+  })
+
+  it("re-provisions an account whose requested flags changed", () => {
+    const accountsFor = (features?: string[]) =>
+      deriveAccounts(
+        parseRoster({
+          accounts: [{ handle: "qa", planTier: "hero", features }],
+        }),
+        "pr2700",
+        secret
+      )
+    const stateWith = (features?: string[]) => ({
+      pr: 2700,
+      scope: "pr2700",
+      backendSHA: base.backendSHA,
+      apiURL: base.apiURL,
+      uids: ["preview-pr2700-qa"],
+      outcomes: [ready("qa", features)],
+    })
+    const reused = (stored?: string[], wanted?: string[]) =>
+      reusablePreviewOutcomes(stateWith(stored), {
+        pr: 2700,
+        scope: "pr2700",
+        backendSHA: base.backendSHA,
+        apiURL: base.apiURL,
+        accounts: accountsFor(wanted),
+      }).size
+    expect(reused(undefined, undefined)).toBe(1)
+    expect(reused(["a_flag", "b_flag"], ["b_flag", "a_flag"])).toBe(1)
+    // Added, removed or swapped: the stored result no longer describes the roster.
+    expect(reused(undefined, ["a_flag"])).toBe(0)
+    expect(reused(["a_flag"], undefined)).toBe(0)
+    expect(reused(["a_flag"], ["b_flag"])).toBe(0)
+  })
+})
+
+describe("preview consent fixtures", () => {
+  it("preserves explicit fresh onboarding and defaults routine personas to ready", () => {
+    const roster = parseRoster({
+      accounts: [
+        { handle: "routine" },
+        { handle: "new", fixtureState: "fresh" },
+      ],
+    })
+    expect(roster.accounts[0].fixtureState ?? "ready").toBe("ready")
+    expect(roster.accounts[1].fixtureState).toBe("fresh")
+    expect(() =>
+      parseRoster({ accounts: [{ handle: "bad", fixtureState: "accepted" }] })
+    ).toThrow(/fixtureState/)
+  })
+  it("rejects ignored fixture fields, outdated AI policy, and unsafe version text", () => {
+    const current = {
+      fixtureState: "ready",
+      termsVersion: "1.2",
+      aiConsentVersion: "2026-05-apple-ai-data-sharing",
+    }
+    expect(confirmedPreviewFixture(current, "ready")).toBe(true)
+    expect(confirmedPreviewFixture(current, "fresh")).toBe(false)
+    expect(confirmedPreviewFixture({}, "ready")).toBe(false)
+    expect(
+      confirmedPreviewFixture({ ...current, aiConsentVersion: "old" }, "ready")
+    ).toBe(false)
+    expect(
+      confirmedPreviewFixture(
+        { ...current, termsVersion: "x|\nsecret" },
+        "ready"
+      )
+    ).toBe(false)
   })
 })

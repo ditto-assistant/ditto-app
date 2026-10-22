@@ -10,6 +10,7 @@ export const DOCX_MAX_ENTRY_BYTES = 20 * 1024 * 1024
 export const DOCX_MAX_XML_ENTRY_BYTES = 5 * 1024 * 1024
 export const DOCX_MAX_ENTRIES = 2_048
 export const DOCX_MAX_PARAGRAPHS = 10_000
+export const DOCX_MAX_XML_NESTING = 512
 export const DOCX_WORKER_TIMEOUT_MS = 10_000
 
 export type DocxRun = {
@@ -82,6 +83,23 @@ const elements = (root: ParentNode, name: string) =>
 const children = (root: ParentNode, name: string) =>
   Array.from(root.children).filter((node) => localName(node) === name)
 const child = (root: ParentNode, name: string) => children(root, name)[0]
+const selectedInlineChildren = (node: Element): Element[] => {
+  if (localName(node) !== "AlternateContent") return Array.from(node.children)
+  // Ditto does not interpret extension namespaces in mc:Choice. Only the
+  // compatibility fallback can be rendered without misrepresenting the file.
+  const fallback = child(node, "Fallback")
+  return fallback ? Array.from(fallback.children) : []
+}
+const selectedInlineElements = (root: Element, name: string) => {
+  const found: Element[] = []
+  const pending = selectedInlineChildren(root).reverse()
+  while (pending.length) {
+    const node = pending.pop()!
+    if (localName(node) === name) found.push(node)
+    pending.push(...selectedInlineChildren(node).reverse())
+  }
+  return found
+}
 const attr = (node: Element | undefined, name: string) =>
   node
     ? Array.from(node.attributes).find(
@@ -109,7 +127,26 @@ const decodeXmlText = (bytes: Uint8Array, path: string) => {
 
 const decodeXml = (bytes: Uint8Array, path: string) => {
   const value = decodeXmlText(bytes, path)
-  const parsed = new DOMParser().parseFromString(value, XML_MIME)
+  let parsed: XMLDocument
+  try {
+    parsed = new DOMParser().parseFromString(value, XML_MIME)
+  } catch {
+    throw new DocxValidationError(
+      `${path} contains XML that could not be parsed safely.`
+    )
+  }
+  const pending: Array<{ element: Element; depth: number }> = [
+    { element: parsed.documentElement, depth: 1 },
+  ]
+  while (pending.length) {
+    const { element, depth } = pending.pop()!
+    if (depth > DOCX_MAX_XML_NESTING)
+      throw new DocxValidationError(
+        `${path} has excessively nested XML elements.`
+      )
+    for (const nested of Array.from(element.children))
+      pending.push({ element: nested, depth: depth + 1 })
+  }
   if (parsed.querySelector("parsererror")) {
     throw new DocxValidationError(`${path} contains malformed XML.`)
   }
@@ -304,7 +341,7 @@ const parseNumbering = (entries: Record<string, Uint8Array>) => {
 }
 
 const paragraphText = (paragraph: Element) =>
-  elements(paragraph, "t")
+  selectedInlineElements(paragraph, "t")
     .map((node) => node.textContent ?? "")
     .join("")
 
@@ -331,46 +368,63 @@ const parseParagraph = (
     : undefined
   const runs: DocxRun[] = []
   const appendRuns = (root: Element, href?: string) => {
-    const candidates = localName(root) === "r" ? [root] : elements(root, "r")
-    for (const run of candidates) {
-      const runProperties = child(run, "rPr")
-      const text = elements(run, "t")
-        .map((node) => node.textContent ?? "")
-        .join("")
-      if (!text) continue
-      runs.push({
-        text,
-        bold: !!(runProperties && child(runProperties, "b")),
-        italic: !!(runProperties && child(runProperties, "i")),
-        underline: !!(runProperties && child(runProperties, "u")),
-        ...(href ? { href } : {}),
-      })
-    }
+    const runProperties = child(root, "rPr")
+    const text = selectedInlineElements(root, "t")
+      .map((node) => node.textContent ?? "")
+      .join("")
+    if (!text) return
+    runs.push({
+      text,
+      bold: !!(runProperties && child(runProperties, "b")),
+      italic: !!(runProperties && child(runProperties, "i")),
+      underline: !!(runProperties && child(runProperties, "u")),
+      ...(href ? { href } : {}),
+    })
   }
-  for (const element of Array.from(paragraph.children)) {
-    if (localName(element) === "hyperlink") {
+  const pending = Array.from(paragraph.children)
+    .reverse()
+    .map((element) => ({ element, href: undefined as string | undefined }))
+  while (pending.length) {
+    const { element, href } = pending.pop()!
+    const tag = localName(element)
+    if (tag === "pPr") continue
+    if (tag === "r") {
+      appendRuns(element, href)
+      continue
+    }
+    let nestedHref = href
+    if (tag === "hyperlink") {
       const rel = relationships.get(attr(element, "id") ?? "")
-      appendRuns(element, rel?.external ? safeHref(rel.target) : undefined)
-    } else if (localName(element) === "r") {
-      appendRuns(element)
+      nestedHref = rel?.external ? safeHref(rel.target) : undefined
+    }
+    for (const nested of selectedInlineChildren(element).reverse()) {
+      pending.push({ element: nested, href: nestedHref })
     }
   }
 
   let image: DocxParagraph["image"]
-  const blip = elements(paragraph, "blip")[0]
-  const relationship = blip
-    ? relationships.get(attr(blip, "embed") ?? attr(blip, "link") ?? "")
-    : undefined
+  const blip = selectedInlineElements(paragraph, "blip")[0]
+  const vmlImage = blip
+    ? undefined
+    : selectedInlineElements(paragraph, "imagedata")[0]
+  const relationshipId = blip
+    ? (attr(blip, "embed") ?? attr(blip, "link"))
+    : attr(vmlImage, "id")
+  const relationship = relationships.get(relationshipId ?? "")
   if (relationship && !relationship.external) {
     const imagePath = relationshipTargetPath(relationship.target)
     const imageBytes = entries[imagePath]
     if (imageBytes && imageBytes.length <= DOCX_MAX_ENTRY_BYTES) {
-      const description = elements(paragraph, "docPr")[0]
+      const description = blip
+        ? selectedInlineElements(paragraph, "docPr")[0]
+        : undefined
       image = {
         dataUrl: bytesToDataUrl(imageBytes, mimeForImagePath(imagePath)),
         alt:
           attr(description, "descr") ||
           attr(description, "title") ||
+          attr(vmlImage?.parentElement ?? undefined, "alt") ||
+          attr(vmlImage, "title") ||
           "Document image",
       }
     }
@@ -384,10 +438,12 @@ const parseParagraph = (
       !image &&
       runs.length <= 1 &&
       runs.every((run) => !run.href) &&
-      !elements(paragraph, "br").length &&
-      !elements(paragraph, "tab").length &&
-      !elements(paragraph, "fldSimple").length &&
-      !elements(paragraph, "instrText").length,
+      !elements(paragraph, "AlternateContent").length &&
+      !selectedInlineElements(paragraph, "br").length &&
+      !selectedInlineElements(paragraph, "tab").length &&
+      !selectedInlineElements(paragraph, "sdt").length &&
+      !selectedInlineElements(paragraph, "fldSimple").length &&
+      !selectedInlineElements(paragraph, "instrText").length,
     ...(headingMatch ? { headingLevel: Number(headingMatch[1]) } : {}),
     ...(numberingProperties
       ? {
@@ -396,7 +452,7 @@ const parseParagraph = (
             numberingFormats.get(`${numId}:${listLevelValue ?? 0}`) ?? true,
         }
       : {}),
-    ...(elements(paragraph, "br").some(
+    ...(selectedInlineElements(paragraph, "br").some(
       (breakNode) => attr(breakNode, "type") === "page"
     )
       ? { pageBreakBefore: true }
@@ -493,6 +549,34 @@ const parseModel = (
     )
   }
 
+  const settings = entries["word/settings.xml"]
+  let invalidSettings = false
+  let writeProtected = false
+  const protectedDocument = settings
+    ? (() => {
+        try {
+          const settingsXml = decodeXml(settings, "word/settings.xml")
+          const writeProtection = elements(settingsXml, "writeProtection")[0]
+          if (writeProtection) {
+            // A recommendation alone permits editing; every other form requires
+            // a password to leave write-protected mode, which we cannot prompt for.
+            const attributes = Array.from(writeProtection.attributes)
+            writeProtected =
+              attributes.length !== 1 ||
+              localName(attributes[0]) !== "recommended"
+          }
+          return (
+            elements(settingsXml, "documentProtection").some((protection) =>
+              /^(1|true|on)$/i.test(attr(protection, "enforcement") ?? "")
+            ) || writeProtected
+          )
+        } catch {
+          // Unreadable protection metadata must never grant edit permission.
+          invalidSettings = true
+          return true
+        }
+      })()
+    : false
   const documentXml = new XMLSerializer().serializeToString(document)
   const unsupported = [
     [/<w:(?:ins|del)\b/i, "tracked changes"],
@@ -501,6 +585,10 @@ const parseModel = (
     [/<w:sdt\b/i, "content controls"],
   ].find(([pattern]) => (pattern as RegExp).test(documentXml))
   const warnings: string[] = []
+  if (invalidSettings)
+    warnings.push(
+      "The Word settings could not be read. This document remains view-only."
+    )
   const externalNonHyperlink = [...relationships.values()].some(
     (relationship) =>
       relationship.external &&
@@ -541,12 +629,20 @@ const parseModel = (
     blocks,
     headers,
     footers,
-    editable: !unsupported,
-    ...(unsupported
+    editable: !unsupported && !protectedDocument,
+    ...(protectedDocument
       ? {
-          editLimitation: `This file contains ${unsupported[1]}. Ditto keeps it view-only so the original package is not damaged. You can still download it or ask Ditto for a document-aware edit.`,
+          editLimitation: invalidSettings
+            ? "This Word document has unreadable editing protection settings. It remains view-only; download the original file to inspect it."
+            : writeProtected
+              ? "This Word document has write protection. Ditto keeps it view-only and preserves its protection settings. You can still download the original file."
+              : "This Word document enforces editing protection. Ditto keeps it view-only and preserves its protection settings. You can still download the original file.",
         }
-      : {}),
+      : unsupported
+        ? {
+            editLimitation: `This file contains ${unsupported[1]}. Ditto keeps it view-only so the original package is not damaged. You can still download it or ask Ditto for a document-aware edit.`,
+          }
+        : {}),
     warnings,
     plainText,
     expandedBytes: 0,
@@ -646,7 +742,10 @@ const parseUnzippedDocx = (
 ): DocxPackage => {
   const { entries, expandedBytes } = validateDocxArchive(bytes, rawEntries)
   for (const [path, value] of Object.entries(entries)) {
-    if (/\.xml$|\.rels$/i.test(path)) decodeXml(value, path)
+    // Optional settings are parsed conservatively by parseModel: malformed
+    // protection metadata permits viewing, never editing. Other parts stay strict.
+    if (path !== "word/settings.xml" && /\.xml$|\.rels$/i.test(path))
+      decodeXml(value, path)
   }
   const documentBytes = entries["word/document.xml"]
   const document = decodeXml(documentBytes, "word/document.xml")

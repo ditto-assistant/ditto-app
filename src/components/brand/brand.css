@@ -1,0 +1,705 @@
+/*
+  Ditto brand system — Paper Ditto and the wordmark.
+
+  The standalone mark is Paper Ditto: a brain-fold chat bubble with eyes and
+  a smile. The separate wordmark retains its hand-drawn D + "itto" geometry.
+
+  Kept as a CSS file (not Tailwind) because the animations target SVG
+  sub-parts through keyframes. Rule order matters: the idle wink comes
+  first so stateful animations (thinking and loader) override it.
+
+*/
+
+/* The separate wordmark and legacy brand primitives remain monochrome. */
+.ditto-glyph {
+  --ditto-ink: var(--foreground);
+  display: block;
+  flex-shrink: 0;
+}
+
+/* The canonical Paper Ditto asset carries a warm paper fallback because it is
+   also used on the parchment brand surfaces. It is loaded as an external SVG,
+   so that internal fallback cannot inherit the app's explicit dark theme.
+   Remove only its chroma in dark mode: the body reads as porcelain white while
+   the black outline, eyes, and smile keep their authored contrast. */
+html.dark .ditto-paper-mark > image {
+  filter: saturate(0);
+}
+
+.ditto-glyph .ditto-dot,
+.ditto-glyph .ditto-foot {
+  fill: var(--ditto-ink);
+}
+
+/* Dots animate around their own centers everywhere. */
+.ditto-glyph .ditto-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Paper Ditto is already upright. Keep the face class as a semantic hook for
+   existing settings and avatar call sites without rotating the new mark. */
+
+.ditto-smiley {
+  transform: none;
+}
+
+/* The supplied face carries its own blink, glance, and entrance motion. The
+   host adds only a quiet thinking breath so loading still has a distinct
+   state without changing the authored SVG geometry. */
+.ditto-paper-mark.ditto-glyph-thinking {
+  transform-origin: center;
+  animation: ditto-paper-thinking 1.4s ease-in-out infinite;
+}
+
+@keyframes ditto-paper-thinking {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+
+  50% {
+    transform: scale(0.92);
+  }
+}
+
+/* Flat caps everywhere; stroke widths are per-element attributes matching
+   the production asset's per-letter weights. */
+.ditto-glyph .ditto-bowl,
+.ditto-glyph .ditto-stroke-part {
+  fill: none;
+  stroke: var(--ditto-ink);
+  stroke-linecap: butt;
+}
+
+/* --- Idle wink -------------------------------------------------------------
+   Every visible eye closes top-to-bottom. Keep all glyph orientations on this
+   one Y-axis animation so a sideways or rotated mount cannot silently restore
+   the old side-to-side pinch. Declared first so stateful animations further
+   down can still override it. */
+
+.ditto-wink .ditto-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ditto-wink-blink 6s ease-in-out infinite;
+}
+
+@keyframes ditto-wink-blink {
+  0%,
+  90%,
+  96%,
+  100% {
+    transform: scaleY(1);
+  }
+
+  93% {
+    transform: scaleY(0.12);
+  }
+}
+
+/* One quick wink, used on hover. */
+@keyframes ditto-wink-once {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+
+  45% {
+    transform: scaleY(0.12);
+  }
+}
+
+/* Hover: the wordmark winks back. Thinking/loader states declared later keep
+   ownership of their own motion. */
+.ditto-wordmark:hover .ditto-dot {
+  animation: ditto-wink-once 0.5s ease-in-out;
+}
+
+/* --- Entrance for the standalone glyph: types itself in ------------------ */
+
+.ditto-glyph-type-in .ditto-dot-1 {
+  animation: ditto-glyph-type 0.12s step-end both;
+}
+
+.ditto-glyph-type-in .ditto-dot-2 {
+  animation: ditto-glyph-type 0.12s step-end 0.11s both;
+}
+
+.ditto-glyph-type-in .ditto-bowl {
+  animation: ditto-glyph-type 0.12s step-end 0.22s both;
+}
+
+@keyframes ditto-glyph-type {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* --- Thinking: the orbit swap ---------------------------------------------
+   The colon dots trade places in a half orbit (one arcs right going down,
+   the other arcs left going up), pause, repeat. Because the dots are
+   identical, the loop reset is invisible — it reads as continuous rotation.
+   The dots sit 11 units apart. */
+
+.ditto-glyph-thinking .ditto-dot-1 {
+  animation: ditto-swap-down 1.4s ease-in-out infinite;
+}
+
+.ditto-glyph-thinking .ditto-dot-2 {
+  animation: ditto-swap-up 1.4s ease-in-out infinite;
+}
+
+@keyframes ditto-swap-down {
+  0%,
+  14% {
+    transform: translate(0, 0);
+  }
+
+  38% {
+    transform: translate(7px, 10.8px);
+  }
+
+  62%,
+  100% {
+    transform: translate(0, 21.5px);
+  }
+}
+
+@keyframes ditto-swap-up {
+  0%,
+  14% {
+    transform: translate(0, 0);
+  }
+
+  38% {
+    transform: translate(-7px, -10.8px);
+  }
+
+  62%,
+  100% {
+    transform: translate(0, -21.5px);
+  }
+}
+
+/* --- Loader: orbit sweep that finishes as the face -----------------------
+   While loading, an arc sweeps around an orbit — growing and shrinking as
+   it rotates. The orbit circle shares its center with the smile's arc, so
+   the finish is seamless: one last fast turn expands the arc to exactly the
+   bottom half of the orbit — the mouth. Then the smile's corners draw
+   upward, the eyes pop out of its ends, ride the corners up into position,
+   and the right eye winks. */
+
+.ditto-spinner {
+  --ditto-ink: var(--foreground);
+  display: block;
+  flex-shrink: 0;
+}
+
+.ditto-spinner .dl-orbit {
+  fill: none;
+  stroke: var(--ditto-ink);
+  stroke-width: 13;
+  /* base = the smile arc (bottom half), the reduced-motion resting state */
+  stroke-dasharray: 50 100;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation:
+    dl-orbit-sweep 0.8s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate,
+    dl-orbit-turn 1.6s linear infinite;
+}
+
+@keyframes dl-orbit-sweep {
+  from {
+    stroke-dasharray: 8 100;
+  }
+
+  to {
+    stroke-dasharray: 62 100;
+  }
+}
+
+@keyframes dl-orbit-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ditto-spinner .dl-bar {
+  fill: none;
+  stroke: var(--ditto-ink);
+  stroke-width: 13;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+.ditto-spinner .dl-eye {
+  fill: var(--ditto-ink);
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Finish: one decelerating turn lands the arc as the mouth. */
+.ditto-spinner-done .dl-orbit {
+  animation: dl-orbit-finish 0.55s cubic-bezier(0.3, 0.7, 0.2, 1) both;
+}
+
+@keyframes dl-orbit-finish {
+  from {
+    stroke-dasharray: 8 100;
+    transform: rotate(0deg);
+  }
+
+  to {
+    stroke-dasharray: 50 100;
+    transform: rotate(360deg);
+  }
+}
+
+/* The corners draw up out of the arc's endpoints. Their start point (see
+   the component) sits a few units inside the arc's stroke rather than
+   exactly on its edge, so the two shapes solidly overlap instead of
+   meeting at a seam — square linecaps and a dashoffset-shifted arc were
+   both tried first; both left visible artifacts (a flat notch, and an
+   asymmetric gap) because they fought the circle's own curvature instead
+   of just sitting inside it. */
+.ditto-spinner-done .dl-bar {
+  animation: dl-bar-draw 0.3s cubic-bezier(0.22, 1, 0.36, 1) 0.5s both;
+}
+
+@keyframes dl-bar-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Eyes pop out of the smile ends, ride the corners up, hop into place. */
+.ditto-spinner-done .dl-eye-1 {
+  animation: dl-eye-pop-l 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.5s both;
+}
+
+.ditto-spinner-done .dl-eye-2 {
+  animation:
+    dl-eye-pop-r 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.5s both,
+    dl-wink 0.45s ease-in-out 1.4s;
+}
+
+@keyframes dl-eye-pop-l {
+  0% {
+    opacity: 0;
+    transform: translate(-19.6px, 29.75px) scale(0.15);
+  }
+
+  25% {
+    opacity: 1;
+  }
+
+  55% {
+    transform: translate(-19.6px, 11.5px) scale(1);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+@keyframes dl-eye-pop-r {
+  0% {
+    opacity: 0;
+    transform: translate(19.3px, 29.75px) scale(0.15);
+  }
+
+  25% {
+    opacity: 1;
+  }
+
+  55% {
+    transform: translate(19.3px, 11.5px) scale(1);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+/* A single wink: the right eye squashes shut and reopens. */
+@keyframes dl-wink {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+
+  45% {
+    transform: scaleY(0.12);
+  }
+}
+
+/* Loading captions stay quiet until the wait is real (~2.6s per spec). */
+.ditto-loader-label-delayed {
+  animation: ditto-label-in 0.4s ease-out 2.6s both;
+}
+
+@keyframes ditto-label-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* --- Icons ----------------------------------------------------------------
+   Legacy brand-adjacent controls use the same lightweight monoline treatment
+   as the Hugeicons-backed V2 utility set. Monochrome via currentColor. */
+
+.ditto-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ditto-icon .di-dot {
+  fill: currentColor;
+  stroke: none;
+  rx: 50%;
+  ry: 50%;
+}
+
+/* Temporary compatibility for unmigrated legacy screens. New V2 code must use
+   V2AppIcons instead. */
+
+.ditto-iconize,
+.ditto-iconize svg {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.75;
+}
+
+/* --- Step dots ------------------------------------------------------------
+   Square-dot progress markers. Current step full ink, done half-lit,
+   upcoming faint. */
+
+.ditto-step-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--foreground);
+}
+
+.ditto-step-dot {
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  opacity: 0.22;
+  transition:
+    opacity 190ms cubic-bezier(0.25, 1, 0.5, 1),
+    transform 190ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.ditto-step-dot[data-state="done"] {
+  opacity: 0.5;
+}
+
+.ditto-step-dot[data-state="active"] {
+  opacity: 1;
+  transform: scale(1.2);
+}
+
+/* --- Initials avatar ------------------------------------------------------ */
+
+.ditto-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: color-mix(in oklch, var(--foreground) 10%, transparent);
+  color: var(--foreground);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+/* --- Switch -----------------------------------------------------------
+   Ported from the v2-onboarding prototype's .privacy-switch: a pill track
+   with a 240ms expo-eased thumb. Brand twist: the thumb is a square ditto
+   dot instead of a circle. */
+
+.ditto-switch-hit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  border: none;
+}
+
+.ditto-switch-track {
+  position: relative;
+  width: 30px;
+  height: 18px;
+  flex: none;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 18%, transparent);
+  transition: background-color 200ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.ditto-switch-track[data-on="true"] {
+  background: var(--foreground);
+}
+
+.ditto-switch-track[data-on="true"][data-danger="true"] {
+  background: var(--destructive);
+}
+
+.ditto-switch-thumb {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 14px;
+  height: 14px;
+  background: var(--background);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.2);
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ditto-switch-track[data-on="true"] .ditto-switch-thumb {
+  transform: translateX(12px);
+}
+
+/* --- Workspace pill -----------------------------------------------------
+   Ported from the v2-onboarding prototype's .workspace-pill: a bordered
+   segmented control with one solid indicator sliding under the options.
+   Generalized to N segments via --ditto-pill-count/--ditto-pill-index. */
+
+.ditto-workspace-pill {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--ditto-pill-count, 2), 1fr);
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  isolation: isolate;
+}
+
+.ditto-workspace-option {
+  position: relative;
+  z-index: 1;
+  min-height: 40px;
+  border: 0;
+  border-radius: 20px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: color 190ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.ditto-workspace-option[data-selected="true"] {
+  color: var(--background);
+}
+
+/* No inter-option gap, so the indicator's own width (one grid track) times
+   translateX(index * 100%) lands exactly on each column — animatable with
+   a plain transform, no layout math needed for an arbitrary option count. */
+.ditto-workspace-indicator {
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  z-index: 0;
+  width: calc((100% - 8px) / var(--ditto-pill-count, 2));
+  border-radius: 20px;
+  background: var(--foreground);
+  transform: translateX(calc(var(--ditto-pill-index, 0) * 100%));
+  transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+/* --- Swipe stamp ----------------------------------------------------------
+   Ported from the v2-onboarding prototype's .swipe-stamp: a rotated
+   bordered badge that stamps onto a card mid-gesture. Strictly monochrome
+   — left/right position and opposite tilt carry the meaning, not color. */
+
+.ditto-swipe-stamp {
+  position: absolute;
+  top: 22px;
+  z-index: 2;
+  border: 3px solid var(--foreground);
+  border-radius: 8px;
+  padding: 5px 9px 4px;
+  font-size: 1.375rem;
+  font-weight: 850;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-transform: uppercase;
+  color: var(--foreground);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ditto-stamp-left {
+  left: 18px;
+  transform: rotate(-9deg);
+}
+
+.ditto-stamp-right {
+  right: 18px;
+  transform: rotate(9deg);
+}
+
+.ditto-stamp-coach-left {
+  animation: ditto-coach-stamp-left 3.6s cubic-bezier(0.22, 1, 0.36, 1) 0.5s
+    infinite;
+}
+
+.ditto-stamp-coach-right {
+  animation: ditto-coach-stamp-right 3.6s cubic-bezier(0.22, 1, 0.36, 1) 0.5s
+    infinite;
+}
+
+@keyframes ditto-coach-stamp-left {
+  0%,
+  14%,
+  44%,
+  100% {
+    opacity: 0;
+  }
+
+  24%,
+  34% {
+    opacity: 1;
+  }
+}
+
+@keyframes ditto-coach-stamp-right {
+  0%,
+  58%,
+  88%,
+  100% {
+    opacity: 0;
+  }
+
+  68%,
+  78% {
+    opacity: 1;
+  }
+}
+
+/* --- Gesture coach ----------------------------------------------------
+   Ported from the v2-onboarding prototype's .gesture-coach: a touch dot
+   bouncing left/right along a trail to teach a swipe before the user
+   tries it. Dot travel matches the source (72px each side). */
+
+.ditto-gesture-coach {
+  position: relative;
+  height: 44px;
+  pointer-events: none;
+}
+
+.ditto-gesture-trail {
+  position: absolute;
+  left: 25%;
+  right: 25%;
+  bottom: 15px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.ditto-gesture-touch {
+  position: absolute;
+  left: calc(50% - 16px);
+  bottom: 0;
+  width: 32px;
+  height: 32px;
+  border: 2px solid var(--background);
+  border-radius: 50%;
+  background: var(--foreground);
+  box-shadow: 0 3px 12px rgb(0 0 0 / 0.24);
+  animation: ditto-coach-touch 3.6s cubic-bezier(0.22, 1, 0.36, 1) 0.5s infinite;
+}
+
+.ditto-gesture-touch::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--background);
+  transform: translate(-50%, -50%);
+}
+
+@keyframes ditto-coach-touch {
+  0%,
+  14%,
+  44%,
+  58%,
+  88%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+
+  18%,
+  40%,
+  62%,
+  84% {
+    transform: translate3d(0, -5px, 0) scale(0.88);
+  }
+
+  29% {
+    transform: translate3d(72px, -5px, 0) scale(0.88);
+  }
+
+  73% {
+    transform: translate3d(-72px, -5px, 0) scale(0.88);
+  }
+}
+
+.ditto-gesture-dismissed {
+  opacity: 0;
+  transition: opacity 120ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+/* --- Reduced motion -------------------------------------------------------
+   All brand motion is decorative; loading/thinking state is also conveyed
+   via role="status" labels, so animation can be dropped entirely. */
+
+@media (prefers-reduced-motion: reduce) {
+  .ditto-wink .ditto-dot,
+  .ditto-smiley.ditto-wink .ditto-dot,
+  .ditto-wordmark:hover .ditto-dot,
+  .ditto-glyph-type-in .ditto-dot,
+  .ditto-glyph-type-in .ditto-bowl,
+  .ditto-glyph-thinking .ditto-dot,
+  .ditto-paper-mark.ditto-glyph-thinking,
+  .ditto-spinner .dl-orbit,
+  .ditto-spinner .dl-bar,
+  .ditto-spinner .dl-eye,
+  .ditto-loader-label-delayed {
+    animation: none !important;
+  }
+
+  /* Static states: loading shows the resting smile arc; done shows the
+     complete face. */
+  .ditto-spinner-done .dl-bar {
+    stroke-dashoffset: 0;
+  }
+
+  .ditto-spinner-done .dl-eye {
+    opacity: 1;
+  }
+}

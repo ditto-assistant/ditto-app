@@ -9,12 +9,16 @@ import {
   Show,
 } from "solid-js"
 import "./ChatFeed.css"
-import { ChevronDown } from "lucide-solid"
+import { ChevronDown } from "@/components/v2/V2AppIcons"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
-import { msg, T, useT } from "@/i18n"
+import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { createIOSFeedResizePreserver } from "@/lib/iosFeedResize"
+import { isNativePlatform } from "@/lib/platform"
 import {
+  type ChatScrollSnapshot,
   clearChatStreamReaderSnapshot,
+  restoreChatScrollState,
   scrollChatFeedToBottom,
 } from "@/lib/chat-scroll"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -44,25 +48,68 @@ interface CustomScrollToBottomProps {
   "aria-label"?: JSX.AriaAttributes["aria-label"]
   /** When this changes from false to true, scroll to bottom once (initial load). */
   scrollOnReady?: boolean
+  /** Consume the next ready transition without moving the reader. */
+  skipReadyScroll?: boolean
   /** Unique identifier that resets the once-per-mount scroll guard when it changes. */
   resetKey?: string | null
+  /** A changing value requests a fresh, guarded scroll to the latest content. */
+  scrollRequestKey?: string | number | null
   /**
    * Whether the assistant is currently streaming a reply. When true and the
    * reader is scrolled away, the jump button signals that a response is in
-   * progress out of view (standard: "show what's happening out of view").
+   * progress out of view.
    */
   isStreaming?: boolean
+  /**
+   * Moves the jump affordance into an external owner such as the composer
+   * shelf. The scroll wrapper still owns the geometry and activation behavior.
+   */
+  externalScrollControl?: boolean
+  onScrollControlChange?: (control: ScrollToBottomControl | null) => void
+  /** Reports whether the reader is at the oldest visible edge of the feed. */
+  onAtTopChange?: (atTop: boolean) => void
+  /**
+   * Consulted once per fresh-load scroll. Returning a snapshot resumes that
+   * reading position instead of pinning to the bottom — the leave-and-return
+   * case, where the owner re-mounts a transcript the reader was already partway
+   * through. The owner decides *whether* there is a position worth resuming
+   * (see chat-scroll.ts); this component only executes it.
+   */
+  resumeReadingPosition?: () => ChatScrollSnapshot | null
+  /**
+   * Chrome that floats over the feed without scrolling with it. It is handed
+   * the scroller and the two ways to move it that the guards here know about,
+   * so a deliberate jump is never mistaken for a reset and reverted.
+   */
+  overlay?: (controls: ScrollOverlayControls) => JSX.Element
+}
+
+export interface ScrollOverlayControls {
+  container: () => HTMLElement | undefined
+  /** Bring this scroll offset to the top of the feed, as the reader's choice. */
+  scrollToOffset: (top: number) => void
+  /** The same action as the "Jump to latest" control. */
+  scrollToLatest: () => void
+}
+
+export interface ScrollToBottomControl {
+  visible: boolean
+  isStreaming: boolean
+  label: string
+  description: string
+  activate: () => void
 }
 
 /**
  * CustomScrollToBottom - Geometry-only scroll wrapper
  *
  * Scroll preservation for layout mutations (finalize, buffer collapse, pagination)
- * lives in chat-scroll.ts and call sites — not here.
+ * lives in chat-scroll.ts and call sites. Native viewport-height changes also
+ * preserve the previous reading intent as the keyboard/composer animates.
  *
  * Responsibilities:
  * 1. Initial scroll to bottom after content loads (scrollOnReady false→true)
- * 2. Scroll-to-bottom button when overflow exists and user is away from bottom
+ * 2. Scroll-to-bottom button when an away reader has more content below
  * 3. Mobile keyboard offset for button positioning
  * 4. Text-selection fix during touch scroll (#549)
  */
@@ -74,6 +121,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   let scrollButtonRef!: HTMLButtonElement
   const prefersReducedMotion = useReducedMotion()
   const [showScrollToBottom, setShowScrollToBottom] = createSignal(false)
+  const [isAtTop, setIsAtTop] = createSignal(true)
 
   // scrollOnReady can flicker false during surface/thread transitions before a
   // queued RAF runs; only spend the guard after the ready scroll actually runs.
@@ -195,15 +243,54 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     teardownReadyRepin()
   }
 
+  const hideScrollToBottom = () => {
+    setShowScrollToBottom(false)
+  }
+
   const scheduleReadyScrollToBottom = () => {
     const runId = ++readyScrollRun
     readyScrollPending = true
     userScrolledDuringReady = false
     teardownReadyRepin()
     let attempts = 0
+    // `undefined` = not asked yet. Asked once, on the first frame rather than at
+    // schedule time: a caller that both selects a thread and changes surface
+    // writes those signals in some order, and only by the frame boundary have
+    // both landed. Asked once, not once per frame, because consuming the
+    // position is a one-shot and the retry loop re-applies the same one.
+    let resumeTarget: ChatScrollSnapshot | null | undefined
+
+    const finishReadyScroll = () => {
+      hasScrolledOnReady = true
+      readyScrollPending = false
+      readyScrollFrame = undefined
+    }
 
     const run = () => {
       if (runId !== readyScrollRun || !scrollContainerRef) return
+
+      if (resumeTarget === undefined) {
+        resumeTarget = props.resumeReadingPosition?.() ?? null
+      }
+
+      if (resumeTarget) {
+        // Anchor-only: re-seat the same message row the reader left on. Repeated
+        // for a few frames because late-resolving rows (images, tall blocks)
+        // keep shifting it; each pass is idempotent as the delta converges.
+        const restored = restoreChatScrollState(resumeTarget, {
+          container: scrollContainerRef,
+          mode: "anchor-only",
+        })
+        scrollResetGuard?.remember()
+        attempts += 1
+        if (attempts < 8 && !(restored && attempts >= 4)) {
+          readyScrollFrame = requestAnimationFrame(run)
+          return
+        }
+        // No bottom re-pin latch here: the reader is deliberately mid-history.
+        finishReadyScroll()
+        return
+      }
 
       scrollChatFeedToBottom(scrollContainerRef)
       scrollResetGuard?.remember()
@@ -222,9 +309,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         return
       }
 
-      hasScrolledOnReady = true
-      readyScrollPending = false
-      readyScrollFrame = undefined
+      finishReadyScroll()
       // Hand off to the resize-driven re-pin so content that grows after this
       // initial settle (images, lazy blocks) still lands at the bottom.
       startReadyRepin(runId)
@@ -254,6 +339,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         const [, prevResetKey] = was ?? [false, undefined]
 
         if (resetKey !== prevResetKey && resetKey !== undefined) {
+          hideScrollToBottom()
           hasScrolledOnReady = false
           cancelReadyScroll()
           scrollResetGuard?.reset(0)
@@ -269,6 +355,12 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         }
 
         if (scrollContainerRef && !hasScrolledOnReady && !readyScrollPending) {
+          if (props.skipReadyScroll) {
+            hasScrolledOnReady = true
+            scrollResetGuard?.remember()
+            checkOverflow()
+            return
+          }
           // Pin synchronously first: effects run after the DOM swap and before
           // the browser paints, so a cached thread's first painted frame is
           // already at the bottom instead of one frame at the top followed by a
@@ -282,13 +374,44 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     )
   )
 
+  createEffect(
+    on(
+      () => props.scrollRequestKey ?? null,
+      (requestKey) => {
+        if (requestKey === null || !scrollContainerRef) return
+
+        hasScrolledOnReady = false
+        hideScrollToBottom()
+        cancelReadyScroll()
+        scrollResetGuard?.reset(0)
+        scheduleReadyScrollToBottom()
+      }
+    )
+  )
+
+  /** The empty space below the last message while a reply streams, in px. */
+  const gestureBufferPx = () => {
+    const list = scrollContainerRef?.firstElementChild as HTMLElement | null
+    return Math.max(
+      0,
+      parseFloat(list?.style.getPropertyValue("--gesture-buffer") ?? "") || 0
+    )
+  }
+
   const checkOverflow = () => {
     if (!scrollContainerRef) return
     const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef
-    const distanceFromBottom = scrollHeight - scrollTop - clientHeight
+    // The gesture buffer (and what is retained of it under a short exchange)
+    // is empty space below the last message. With the last message in view
+    // there is nothing later to jump to, however much of it is left below.
+    // Read from the inline custom property: no style recalc on scroll.
+    const bufferPx = gestureBufferPx()
+    const distanceFromBottom =
+      scrollHeight - scrollTop - clientHeight - bufferPx
     const isAtBottom =
       distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
-    const hasOverflow = scrollHeight > clientHeight
+    const hasOverflow = scrollHeight - bufferPx > clientHeight
+    setIsAtTop(scrollTop < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE)
     setShowScrollToBottom(hasOverflow && !isAtBottom)
   }
 
@@ -297,9 +420,48 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   createEffect(() => {
     const el = scrollContainerRef
     if (!el) return
-    const observer = new ResizeObserver(() => checkOverflow())
+    const nativeResize = isNativePlatform()
+      ? createIOSFeedResizePreserver(el, () => props.resetKey)
+      : undefined
+    let resizeFrame: number | undefined
+    const observer = new ResizeObserver(() => {
+      // Scroll-only writes settle native height changes before this frame is
+      // painted. Reactive overflow controls still update outside RO delivery.
+      nativeResize?.resize()
+      // Measure/update outside ResizeObserver delivery: hidden-to-visible
+      // startup layout can otherwise feed back into WebKit's resize loop.
+      if (resizeFrame !== undefined) return
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = undefined
+        checkOverflow()
+      })
+    })
+    // The streaming gesture buffer is the list's padding-bottom. A content-box
+    // observer never sees it change, and collapsing it leaves scrollTop where
+    // it was, so no scroll event fires either: the reader ends up at the
+    // bottom with "Jump to latest" still showing. Watch the list's border box
+    // for that, and only re-measure (the iOS resize preserver above stays on
+    // content-box changes, as before).
+    const bufferObserver = new ResizeObserver(() => {
+      if (resizeFrame !== undefined) return
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = undefined
+        checkOverflow()
+      })
+    })
     let mutationDebounceTimer: ReturnType<typeof setTimeout> | null = null
+    // The list can be swapped under the scroller (a skeleton, then the
+    // thread), so follow whichever element is its first child now.
+    let bufferTarget: Element | null = null
+    const followList = () => {
+      const list = el.firstElementChild
+      if (list === bufferTarget) return
+      if (bufferTarget) bufferObserver.unobserve(bufferTarget)
+      bufferTarget = list
+      if (list) bufferObserver.observe(list, { box: "border-box" })
+    }
     const mutationObserver = new MutationObserver(() => {
+      followList()
       if (mutationDebounceTimer) clearTimeout(mutationDebounceTimer)
       mutationDebounceTimer = setTimeout(() => {
         mutationDebounceTimer = null
@@ -310,6 +472,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     if (el.firstElementChild) {
       observer.observe(el.firstElementChild)
     }
+    followList()
     mutationObserver.observe(el, {
       childList: true,
       characterData: true,
@@ -317,16 +480,25 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     })
     onCleanup(() => {
       if (mutationDebounceTimer) clearTimeout(mutationDebounceTimer)
+      if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
       observer.disconnect()
+      bufferObserver.disconnect()
+      nativeResize?.dispose()
       mutationObserver.disconnect()
     })
   })
 
   const scrollToBottom = () => {
     if (!scrollContainerRef) return
+    hideScrollToBottom()
     const behavior = prefersReducedMotion() ? "auto" : "smooth"
+    // The latest message, not the end of the scroller: while a reply streams
+    // the list ends in a viewport of empty buffer, and landing at its end
+    // shows nothing at all until the reply has grown past it. This is the
+    // same bottom checkOverflow measures the control's visibility against.
+    const { scrollHeight, clientHeight } = scrollContainerRef
     scrollContainerRef.scrollTo({
-      top: scrollContainerRef.scrollHeight,
+      top: Math.max(0, scrollHeight - clientHeight - gestureBufferPx()),
       behavior,
     })
     if (behavior === "auto") {
@@ -340,6 +512,70 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     clearChatStreamReaderSnapshot()
     document.dispatchEvent(new CustomEvent("ditto:resume-follow"))
   }
+
+  // Beyond this many viewports a smooth scroll is a long blurred flight that
+  // lands wherever late-sizing rows leave it; jump there instead.
+  const SMOOTH_JUMP_MAX_VIEWPORTS = 3
+
+  const scrollToOffset = (top: number) => {
+    if (!scrollContainerRef) return
+    cancelReadyScroll()
+    const maxScroll = Math.max(
+      0,
+      scrollContainerRef.scrollHeight - scrollContainerRef.clientHeight
+    )
+    const target = Math.min(Math.max(0, top), maxScroll)
+    const distance = Math.abs(target - scrollContainerRef.scrollTop)
+    // An arrival at the very top is what the reset guard exists to revert, and
+    // its grace for intended ones is shorter than a smooth scroll can take.
+    const instant =
+      prefersReducedMotion() ||
+      target <= 2 ||
+      distance > scrollContainerRef.clientHeight * SMOOTH_JUMP_MAX_VIEWPORTS
+    scrollResetGuard?.reset(target)
+    scrollContainerRef.scrollTo({
+      top: target,
+      behavior: instant ? "auto" : "smooth",
+    })
+  }
+
+  const activateScrollToBottom = () => {
+    triggerHaptic(HapticPattern.Light)
+    scrollToBottom()
+  }
+
+  const scrollControlLabel = () =>
+    props.isStreaming
+      ? t(msg("Assistant is responding — jump to latest"))
+      : A11Y_CONSTANTS.SCROLL_TO_BOTTOM_LABEL
+
+  const scrollControlDescription = () =>
+    props.isStreaming
+      ? t(
+          msg(
+            "A response is still streaming below. Activates to jump to the latest message and resume following."
+          )
+        )
+      : A11Y_CONSTANTS.SCROLL_TO_BOTTOM_DESCRIPTION
+
+  createEffect(() => {
+    if (!props.onScrollControlChange) return
+
+    props.onScrollControlChange({
+      visible: showScrollToBottom(),
+      isStreaming: !!props.isStreaming,
+      label: scrollControlLabel(),
+      description: scrollControlDescription(),
+      activate: activateScrollToBottom,
+    })
+  })
+
+  createEffect(() => props.onAtTopChange?.(isAtTop()))
+
+  onCleanup(() => {
+    props.onScrollControlChange?.(null)
+    props.onAtTopChange?.(false)
+  })
 
   // Mobile scroll selection fix (#549)
   createEffect(() => {
@@ -446,7 +682,13 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         {props.children}
       </div>
 
-      <Show when={showScrollToBottom()}>
+      {props.overlay?.({
+        container: () => scrollContainerRef,
+        scrollToOffset,
+        scrollToLatest: activateScrollToBottom,
+      })}
+
+      <Show when={showScrollToBottom() && !props.externalScrollControl}>
         <button
           ref={scrollButtonRef}
           class={cn(
@@ -456,14 +698,9 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
           onClick={(e) => {
             e.stopPropagation()
             e.preventDefault()
-            triggerHaptic(HapticPattern.Light)
-            scrollToBottom()
+            activateScrollToBottom()
           }}
-          aria-label={
-            props.isStreaming
-              ? t(msg("Assistant is responding — jump to latest"))
-              : A11Y_CONSTANTS.SCROLL_TO_BOTTOM_LABEL
-          }
+          aria-label={scrollControlLabel()}
           aria-describedby="scroll-to-bottom-description"
           style={{
             visibility: "visible",
@@ -477,26 +714,12 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
             e.stopPropagation()
           }}
         >
-          {/* While streaming, the circle grows into a pill containing a
-              prominent three-dot typing indicator + the chevron. When idle it's
-              just the chevron in a circle. */}
-          <Show when={props.isStreaming}>
-            <span class="follow-button-dots" aria-hidden="true">
-              <span class="follow-dot" />
-              <span class="follow-dot" />
-              <span class="follow-dot" />
-            </span>
-          </Show>
+          {/* Always just the chevron in a circle. While streaming the button
+              stays fully opaque and its label/description change, but it shows
+              no typing indicator. */}
           <ChevronDown size={18} class="shrink-0" />
           <span id="scroll-to-bottom-description" class="sr-only">
-            {props.isStreaming ? (
-              <T>
-                A response is still streaming below. Activates to jump to the
-                latest message and resume following.
-              </T>
-            ) : (
-              A11Y_CONSTANTS.SCROLL_TO_BOTTOM_DESCRIPTION
-            )}
+            {scrollControlDescription()}
           </span>
         </button>
       </Show>

@@ -32,13 +32,22 @@ export function stepKey(step: RecipeStepSpec, index: number): string {
 export function isGraphSpec(spec: RecipeWriteSpec): boolean {
   const edges = spec.edges ?? []
   if (edges.length === 0) return false
+  // A plain chain — every edge "seq", each step at most one in and one out,
+  // one start — reads top to bottom however the model ordered the edges.
+  if (edges.some((e) => (e.kind ?? "seq") !== "seq")) return true
+  if (edges.length !== spec.steps.length - 1) return true
+  const outs = new Map<string, number>()
+  const ins = new Map<string, number>()
+  for (const e of edges) {
+    outs.set(e.from, (outs.get(e.from) ?? 0) + 1)
+    ins.set(e.to, (ins.get(e.to) ?? 0) + 1)
+  }
   const keys = spec.steps.map(stepKey)
-  // A pure spine is exactly one seq edge per adjacent pair, in order.
-  if (edges.length !== keys.length - 1) return true
-  return !edges.every((e, i) => {
-    const kind = e.kind ?? "seq"
-    return kind === "seq" && e.from === keys[i] && e.to === keys[i + 1]
-  })
+  const starts = keys.filter((k) => !ins.has(k))
+  return (
+    starts.length !== 1 ||
+    [...outs.values(), ...ins.values()].some((n) => n > 1)
+  )
 }
 
 // conditionLabel renders a condition/guard as a short chip label. Mirrors the

@@ -1,6 +1,8 @@
-import { type Accessor } from "solid-js"
+import { type Accessor, createMemo, createSignal, onCleanup } from "solid-js"
+import { useQueryClient } from "@tanstack/solid-query"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { FeaturesResponseSchema } from "@/api/features"
+import { type FeaturesResponse, FeaturesResponseSchema } from "@/api/features"
+import { useAuth } from "@/hooks/useAuth"
 
 // useFeatures fetches the caller's resolved feature-flag map. uid-scoped (via
 // useDittoQuery) so it re-keys cleanly on logout/login as a different account.
@@ -15,15 +17,109 @@ export function useFeatures() {
   })
 }
 
-// useFeature returns a reactive accessor for one flag. FAIL-CLOSED: while the
-// (cached) query is loading or unknown it returns false, so a gated surface is
-// never flashed to someone who may not have it — it appears once the flag
-// resolves on. Guards .data with isLoading||isPending (the documented suspense
-// hazard for always-mounted readers like the settings nav).
+/**
+ * Whether the flags have really answered. `useFeatures` resolves to an empty
+ * map when the request fails (its fallback), and that still reads as success,
+ * so "the flag is off" and "the flags never loaded" look the same to
+ * `useFeature`. The backend's answer always carries at least one flag that is
+ * on for everyone, so an empty map means the request did not get through.
+ * Read `data` only after `isSuccess`: before that it would suspend.
+ */
+export const featuresLoaded = (query: {
+  isSuccess: boolean
+  data?: FeaturesResponse
+}): boolean =>
+  query.isSuccess && Object.keys(query.data?.features ?? {}).length > 0
+
+/** Explicit access UI needs to distinguish a disabled flag from a fetch failure. */
+export function useFeatureAccess() {
+  return useDittoQuery({
+    queryKey: FEATURE_ACCESS_QUERY_KEY,
+    url: "/api/v5/features",
+    schema: FeaturesResponseSchema,
+    staleTime: 30 * 1000,
+    retry: false,
+  })
+}
+
+export const FEATURES_QUERY_KEY = "features"
+export const FEATURE_ACCESS_QUERY_KEY = "feature-access"
+
+/**
+ * The EXACT cache key for a uid's feature map, mirroring `useDittoQuery`'s own
+ * derivation (`useDittoQuery.ts`: `queryKey = requiresAuth ? [...baseKey, userId]
+ * : baseKey`). Exported so a cache reader cannot drift from the writer.
+ *
+ * A prefix lookup is NOT a substitute. `getQueryCache().findAll({ queryKey:
+ * ["features"] })` matches every uid's entry and returns them in cache
+ * insertion order, so after an account switch `[0]` can be the PREVIOUS user's
+ * map — reporting another account's flags as the current user's. That is a
+ * correctness bug, not a staleness nuance, and it is why this key is built from
+ * the live uid on every read.
+ */
+export function featuresQueryKey(uid: string | undefined): readonly unknown[] {
+  return [FEATURES_QUERY_KEY, uid]
+}
+
+/**
+ * Reactive single-flag accessor. FAIL-CLOSED: returns false while the query is
+ * pending or the user is unknown, so a gated surface is never flashed to
+ * someone who may not have it.
+ *
+ * Reads the flag from the query CACHE at the exact uid-scoped key, and takes
+ * its notification from the same place. Two properties follow:
+ *
+ *  - It cannot register a Suspense boundary. It never reads the query proxy's
+ *    `.data`, so `read()` is never called and Solid's registering computed is
+ *    never created. (A tracked `.data` read is what evicts the shell: a reset
+ *    clears `data` while `status` still says success, the proxy takes its
+ *    suspending branch, and registration IS the fallback.)
+ *  - Reactivity does not depend on timestamp uniqueness. The cache emits on
+ *    every write to the key, including two inside one millisecond and writes
+ *    carrying an explicit `updatedAt`.
+ *
+ * Value equality with `.data` holds because this query has no `select` and no
+ * `transform` — `useDittoQuery` applies transforms inside `queryFn` before
+ * storing — so the cache holds exactly what `.data` would return.
+ */
 export function useFeature(key: string): Accessor<boolean> {
   const q = useFeatures()
-  return () => {
+  const client = useQueryClient()
+  const { user: authUser } = useAuth()
+  const [revision, setRevision] = createSignal(0)
+
+  // Notification is bound to the same identity as the value: the current uid's
+  // entry only. A write to another account's entry is not this flag changing.
+  onCleanup(
+    client.getQueryCache().subscribe((event) => {
+      // Mounting a flag consumer changes observer bookkeeping, not flag data.
+      // Forwarding those events can rebuild a parent list that mounts another
+      // flag consumer, creating an unbounded mount/unmount feedback loop.
+      if (
+        event.type !== "updated" &&
+        event.type !== "added" &&
+        event.type !== "removed"
+      )
+        return
+      const eventKey = event.query?.queryKey
+      if (!Array.isArray(eventKey)) return
+      if (eventKey[0] !== FEATURES_QUERY_KEY) return
+      if (eventKey[1] !== authUser()?.uid) return
+      setRevision((n) => n + 1)
+    })
+  )
+
+  // Expose the resolved boolean, not the cache revision. Writes to unrelated
+  // flags and same-value refetches must not recreate consumer subtrees either.
+  return createMemo(() => {
+    void revision()
+    // Plain store reads: tracked, never suspending.
     if (q.isLoading || q.isPending) return false
-    return q.data?.features?.[key] === true
-  }
+    // Tracked read of the uid, so an account switch re-runs this accessor and
+    // re-reads at the new key rather than serving the old account's map.
+    const uid = authUser()?.uid
+    if (!uid) return false
+    const data = client.getQueryData<FeaturesResponse>(featuresQueryKey(uid))
+    return data?.features?.[key] === true
+  })
 }

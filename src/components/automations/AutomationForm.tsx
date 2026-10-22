@@ -18,7 +18,7 @@ import {
 } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { createStore } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   type Automation,
   type AutomationTool,
@@ -29,6 +29,14 @@ import {
   synthesizeCodeModeScript,
   updateAutomation,
 } from "@/api/automations"
+import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { flexiblePlanRestricts } from "@/api/billingResources"
+import {
+  automationModelForSpec,
+  automationModelScope,
+  type SavedAutomationModelScope,
+} from "./modelScope"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
@@ -46,7 +54,14 @@ import {
   ModelPicker,
   priceLabel,
 } from "@/components/model-preferences/ModelPicker"
+import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
+import { autoModelId, autoModelLabel, stepAutoLevelOf } from "@/lib/autoModel"
 import { useModelsSync } from "@/hooks/useModelsSync"
+import {
+  isSimpleTemplate,
+  type WorkflowTemplate,
+} from "@/components/workflows/workflowTemplates"
+import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
 import { msg, Plural, T, useT } from "@/i18n"
 import { preserveScrollAcross } from "@/lib/preserveScroll"
 import { CodeModeDocsPanel } from "./CodeModeDocsPanel"
@@ -200,98 +215,35 @@ function initialState(a?: Automation): FormState {
   }
 }
 
-// Quick-start templates shown in create mode.
+// Quick-start templates shown in create mode: the one-step templates from the
+// backend catalog (the same ones the workflow gallery offers), so every
+// template's tool-result shapes are maintained in one place.
 interface Template {
   label: string
   apply: Partial<FormState>
 }
-const TEMPLATES: Template[] = [
-  {
-    label: msg("Daily memory digest"),
-    apply: {
-      name: "Daily memory digest",
-      description: "Summarize yesterday's memories every morning",
-      cronExpr: "0 8 * * *",
-      goal: "Search my memories from the past day, write a concise digest of the key themes and takeaways, and save it as a markdown artifact under digests/ named with today's date.",
-    },
-  },
-  {
-    label: msg("Weekly review"),
-    apply: {
-      name: "Weekly review",
-      description: "A summary of the past week every Monday",
-      cronExpr: "0 9 * * 1",
-      goal: "Search my memories from the past week and produce a reflective weekly review: what I worked on, recurring themes, and open threads. Save it as a memory.",
-    },
-  },
-  {
-    // Script showcase: threshold + early return — the run is free and only
-    // produces output when the data clears the bar the code defines.
-    label: msg("Topic watch (script)"),
-    apply: {
-      name: "Topic watch",
-      description: "Save a briefing only when enough fresh coverage appears",
-      cronExpr: "0 9 * * *",
-      executionMode: "script",
-      script: `// Search, dedupe in code, and only save when coverage clears a threshold.
-const results = tools.search_web({ queries: ["<your topic> news today"] })
-const flat = []
-for (const r of (Array.isArray(results) ? results : [])) {
-  if (Array.isArray(r)) flat.push(...r)
-  else if (r) flat.push(r)
+function quickStartTemplates(offers: WorkflowTemplate[]): Template[] {
+  return offers
+    .filter((o) => o.ready && isSimpleTemplate(o))
+    .map((o) => {
+      const step = o.spec.steps[0]
+      return {
+        label: o.label,
+        apply: {
+          name: o.spec.name,
+          description: o.spec.description ?? "",
+          ...(o.schedule
+            ? { triggerType: "cron" as const, cronExpr: o.schedule.cronExpr }
+            : {}),
+          executionMode: step.kind === "script" ? "script" : "agentic",
+          goal: step.goal ?? "",
+          script: step.script ?? "",
+          allowedTools: (step.allowedTools ?? []).join(", "),
+          autoApproveTools: (step.autoApproveTools ?? []).join(", "),
+        },
+      }
+    })
 }
-const seen = {}
-const fresh = flat.filter((r) => r && r.url && !seen[r.url] && (seen[r.url] = true))
-if (fresh.length < 3) return "Only " + fresh.length + " items — below threshold, nothing saved."
-
-const pages = tools.read_links({ urls: fresh.slice(0, 5).map((r) => r.url) })
-let body = "# Topic watch (" + fresh.length + " items)\\n"
-for (const p of (Array.isArray(pages) ? pages : [])) {
-  body += "\\n- " + (p.title || p.url || "untitled")
-}
-tools.save_artifact({
-  path: "watch/topic-" + new Date().toISOString().slice(0, 10) + ".md",
-  content: body,
-})
-return "Saved " + fresh.length + " items"`,
-    },
-  },
-  {
-    // Script showcase: pure computation — counts per query bucket, a markdown
-    // table built in a loop, zero model cost.
-    label: msg("Memory activity report (script)"),
-    apply: {
-      name: "Memory activity report",
-      description: "A weekly scoreboard of what your memory is filling up with",
-      cronExpr: "0 8 * * 1",
-      executionMode: "script",
-      script: `// Count matches per area and render a scoreboard — all in code.
-const areas = {
-  work: ["work notes this week", "meetings this week"],
-  ideas: ["ideas I noted this week"],
-  personal: ["personal notes this week"],
-}
-const counts = {}
-let total = 0
-for (const name of Object.keys(areas)) {
-  const found = tools.search_memories({ queries: areas[name] })
-  counts[name] = Array.isArray(found) ? found.length : 0
-  total += counts[name]
-}
-if (total === 0) return "No memory activity this week."
-
-const ranked = Object.keys(counts).sort((a, b) => counts[b] - counts[a])
-let body = "# Memory activity (" + total + " matches)\\n\\n| Area | Matches |\\n| --- | --- |\\n"
-for (const name of ranked) body += "| " + name + " | " + counts[name] + " |\\n"
-body += "\\nBusiest area: **" + ranked[0] + "**\\n"
-tools.save_artifact({
-  path: "reports/memory-activity-" + new Date().toISOString().slice(0, 10) + ".md",
-  content: body,
-})
-return "Busiest area: " + ranked[0] + " (" + counts[ranked[0]] + " of " + total + ")"`,
-    },
-  },
-]
 
 function toSpec(f: FormState): AutomationWriteSpec {
   return {
@@ -415,6 +367,50 @@ export const AutomationForm: Component<{
   // creating (or autosaving the draft row) while a non-main alias is still
   // loading would silently bind to the MAIN workspace. (See the tri-state note
   // in useActiveGraph.ts; mirrors the SendMessage send gate.)
+  const accessibleGraphs = useAccessibleKnowledgeGraphs()
+  const [savedCompanyScope, setSavedCompanyScope] =
+    createSignal<SavedAutomationModelScope>()
+  createEffect(() => {
+    if (accessibleGraphs.isPending || accessibleGraphs.isError) return
+    const kgId = boundKgId()
+    const found = accessibleGraphs.data?.knowledgeGraphs.find(
+      (g) => g.kgID === kgId
+    )
+    const next = found
+      ? { kgId, companyID: found.companyID, mode: found.mode }
+      : undefined
+    setSavedCompanyScope((prev) =>
+      prev?.kgId === next?.kgId &&
+      prev?.companyID === next?.companyID &&
+      prev?.mode === next?.mode
+        ? prev
+        : next
+    )
+  })
+  const modelScope = createMemo(() =>
+    automationModelScope(boundKgId(), graph(), savedCompanyScope())
+  )
+  const modelCompanyID = () => modelScope().companyID
+  const modelScopeReady = () => modelScope().ready
+  const modelBilling = useResourceBilling(modelCompanyID)
+  const autoOnly = () =>
+    !modelScopeReady() ||
+    flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
+  // Preserve draft intent while billing is unresolved. Writes and execution
+  // independently enforce the current payer's entitlement on the server; an
+  // unresolved lookup must not erase a saved model choice during autosave.
+  const selectedModelName = () =>
+    automationModelForSpec(
+      f.model,
+      modelScopeReady() && !!modelBilling.snapshot(),
+      autoOnly()
+    )
+  const removesSavedModel = () =>
+    !!f.model.trim() && selectedModelName() !== f.model
+  const currentSpec = () => ({
+    ...toSpec(f),
+    model: selectedModelName().trim(),
+  })
   const bindingReady = () =>
     !!props.automation || props.initialSpec?.kgId !== undefined || graph().ready
   const recipeUnavailable = () =>
@@ -451,7 +447,7 @@ export const AutomationForm: Component<{
   if (!editingActive() && autosaveEnabled()) {
     createEffect(
       on(
-        () => [toSpec(f), bindingReady()] as const,
+        () => [currentSpec(), bindingReady()] as const,
         ([spec, ready]) => {
           if (!ready) return
           if (spec.executionMode === "recipe" && boundKgId() !== "") return
@@ -566,7 +562,11 @@ export const AutomationForm: Component<{
     if (!uid || !desc) return
     setSynthesizing(true)
     setSynthNote(null)
-    const res = await synthesizeCodeModeScript(uid, desc, f.model || undefined)
+    const res = await synthesizeCodeModeScript(
+      uid,
+      desc,
+      selectedModelName() || undefined
+    )
     setSynthesizing(false)
     const data = res.ok
     if (res.err || !data) {
@@ -602,11 +602,6 @@ export const AutomationForm: Component<{
   const toolCatalog = createMemo<AutomationTool[]>(() =>
     toolsQuery.isPending ? [] : (toolsQuery.data?.tools ?? [])
   )
-  // The exact model an agentic run uses when none is pinned — surfaced (with its
-  // price) so the cost is transparent instead of hidden behind "fast model".
-  const defaultModelId = createMemo(() =>
-    toolsQuery.isPending ? "" : (toolsQuery.data?.defaultModel ?? "")
-  )
   // System guardrails from the backend (min cron interval, per-user cap, per-run
   // ceilings) so the form can show the constraints before a 400.
   const limits = createMemo(() =>
@@ -626,14 +621,14 @@ export const AutomationForm: Component<{
     f.cronExpr.trim() ? formatCron(f.cronExpr, f.timezone) : ""
   )
   const models = useModelsSync()
-  // The model that will actually run: the pinned one, else the backend default.
+  // A run is on Auto unless a model is picked: with no model chosen, Ditto
+  // picks one each run at the default Auto level.
+  const autoLevel = createMemo(() => stepAutoLevelOf(selectedModelName()))
+  // The picked model, for its price. Auto has no single model to price.
   const effectiveModel = createMemo(() =>
-    models.allModels().find((m) => m.name === (f.model || defaultModelId()))
-  )
-  const defaultLabel = createMemo(() =>
-    defaultModelId()
-      ? t(msg("Default — {{model}}"), { model: defaultModelId() })
-      : t(msg("Default (fast model)"))
+    autoLevel()
+      ? undefined
+      : models.allModels().find((m) => m.name === selectedModelName())
   )
   // The model picker fetches the full model catalog, so keep it collapsed until
   // the user actually wants to change the model — the form renders instantly.
@@ -664,16 +659,24 @@ export const AutomationForm: Component<{
     if (f.triggerType === "once" && !f.runAt)
       return t(msg("A run time is required."))
     if (f.executionMode === "agentic" && !f.goal.trim())
-      return t(msg("A goal is required for agentic automations."))
+      return t(msg("An AI step needs a goal."))
     if (f.executionMode === "script" && !f.script.trim())
       return t(msg("A script is required for script automations."))
     if (f.executionMode === "recipe" && recipeUnavailable())
-      return t(msg("Recipes can only be scheduled from your Main workspace."))
+      return t(
+        msg(
+          "Multi-step workflows can only be scheduled from your Main workspace."
+        )
+      )
     if (f.executionMode === "recipe" && !f.recipeId)
-      return t(msg("Choose a recipe to schedule."))
+      return t(msg("Choose a workflow to schedule."))
     return null
   })
 
+  const templatesQ = useWorkflowTemplates()
+  const templates = createMemo(() =>
+    quickStartTemplates(templatesQ.isSuccess ? templatesQ.data.templates : [])
+  )
   const applyTemplate = (t: Template) => {
     for (const [k, v] of Object.entries(t.apply)) {
       set(k as keyof FormState, v as never)
@@ -702,7 +705,10 @@ export const AutomationForm: Component<{
     try {
       if (editingActive()) {
         // PATCH: no kgId — the binding is immutable after create.
-        await update.mutateAsync({ id: props.automation!.id, spec: toSpec(f) })
+        await update.mutateAsync({
+          id: props.automation!.id,
+          spec: currentSpec(),
+        })
       } else {
         let created: Automation
         // New or resuming a draft: freeze autosave and get the draft row's id,
@@ -713,11 +719,11 @@ export const AutomationForm: Component<{
           // Promotion PATCH: the row keeps the kgId it was created with.
           created = await update.mutateAsync({
             id,
-            spec: { ...toSpec(f), status: "active" },
+            spec: { ...currentSpec(), status: "active" },
           })
         } else {
           created = await create.mutateAsync({
-            ...toSpec(f),
+            ...currentSpec(),
             status: "active",
             kgId: boundKgId(),
             idempotencyKey: props.idempotencyKey,
@@ -831,12 +837,12 @@ export const AutomationForm: Component<{
         </div>
       </Show>
 
-      <Show when={!isEdit() && !props.initialSpec}>
+      <Show when={!isEdit() && !props.initialSpec && templates().length > 0}>
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-xs text-muted-foreground">
             <T>Start from a template:</T>
           </span>
-          <For each={TEMPLATES}>
+          <For each={templates()}>
             {(tpl) => (
               <Button
                 type="button"
@@ -966,10 +972,10 @@ export const AutomationForm: Component<{
               }
             >
               <option class={optionClass} value="agentic">
-                <T>Agentic (natural-language goal)</T>
+                <T>AI step (a goal in plain words)</T>
               </option>
               <option class={optionClass} value="script">
-                <T>Script (Code Mode)</T>
+                <T>Code step</T>
               </option>
               <option
                 class={optionClass}
@@ -977,9 +983,9 @@ export const AutomationForm: Component<{
                 disabled={recipeUnavailable()}
               >
                 {recipeUnavailable() ? (
-                  <T>Recipe (Main workspace only)</T>
+                  <T>Multi-step workflow (Main workspace only)</T>
                 ) : (
-                  <T>Recipe (saved multi-step flow)</T>
+                  <T>Multi-step workflow</T>
                 )}
               </option>
             </select>
@@ -988,7 +994,10 @@ export const AutomationForm: Component<{
 
         <Show when={recipeUnavailable()}>
           <p class="text-xs text-muted-foreground">
-            <T>Saved recipes can only be scheduled from your Main workspace.</T>
+            <T>
+              Multi-step workflows can only be scheduled from your Main
+              workspace.
+            </T>
           </p>
         </Show>
 
@@ -1007,11 +1016,7 @@ export const AutomationForm: Component<{
             </T>
           </Show>
           <Show when={f.executionMode === "recipe"}>
-            <T>
-              Runs one of your saved recipes on this schedule as an ordered
-              multi-step flow. The automation is just the trigger; the recipe
-              owns the steps.
-            </T>
+            <T>Runs one of your saved workflows on this schedule.</T>
           </Show>
         </p>
 
@@ -1022,7 +1027,7 @@ export const AutomationForm: Component<{
             label={t(msg("Workflow"))}
             hint={t(
               msg(
-                "Manage workflows in Settings → Workflows. Only enabled workflows run."
+                "Manage workflows in Customize → Workflows. Only enabled workflows run."
               )
             )}
           >
@@ -1038,14 +1043,14 @@ export const AutomationForm: Component<{
                     fallback={
                       <p class="text-sm text-muted-foreground">
                         <T>
-                          No recipes yet — create one in Settings → Recipes
-                          first.
+                          No multi-step workflows yet — create one in Customize
+                          → Workflows first.
                         </T>
                       </p>
                     }
                   >
                     <p class="text-sm text-muted-foreground">
-                      <T>Loading recipes…</T>
+                      <T>Loading workflows…</T>
                     </p>
                   </Show>
                 }
@@ -1057,7 +1062,7 @@ export const AutomationForm: Component<{
                   onChange={(e) => set("recipeId", e.currentTarget.value)}
                 >
                   <option class={optionClass} value="">
-                    <T>Choose a recipe…</T>
+                    <T>Choose a workflow…</T>
                   </option>
                   <For each={recipesList.data?.recipes ?? []}>
                     {(r) => (
@@ -1100,7 +1105,7 @@ export const AutomationForm: Component<{
         </Show>
         <Show when={f.executionMode === "script"}>
           <Field
-            label={t(msg("Script (Code Mode)"))}
+            label={t(msg("Code"))}
             hint={t(
               msg(
                 "JavaScript that calls your tools synchronously (no await) and ends with `return`. Call tools as tools.toolName(args), e.g. tools.search_web({ queries: [...] })."
@@ -1197,7 +1202,11 @@ export const AutomationForm: Component<{
         <Show when={f.executionMode !== "recipe"}>
           <Field
             label={t(msg("Model"))}
-            hint={t(msg("Leave as default to use the model shown."))}
+            hint={t(
+              msg(
+                "Runs on Auto unless you pick a model: Ditto chooses one each time this runs."
+              )
+            )}
           >
             {/* The picker mounting can shift the page's scroll; preserveScrollAcross
               pins the scroll container so toggling never jumps to the top. */}
@@ -1205,18 +1214,21 @@ export const AutomationForm: Component<{
               <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
                 <div class="min-w-0">
                   <div class="truncate font-mono text-sm text-foreground">
-                    {f.model || defaultLabel()}
+                    {autoModelLabel(selectedModelName(), t) ||
+                      selectedModelName() ||
+                      t(msg("Auto (default)"))}
                   </div>
-                  <Show
-                    when={effectiveModel()}
-                    fallback={
-                      <Show when={!f.model && defaultModelId()}>
-                        <div class="text-xs text-muted-foreground">
-                          <T>default model</T>
-                        </div>
-                      </Show>
-                    }
-                  >
+                  <Show when={removesSavedModel()}>
+                    <p role="status" class="text-xs text-muted-foreground">
+                      <T>Manual model will be removed on save</T>
+                    </p>
+                  </Show>
+                  <Show when={autoLevel()}>
+                    <div class="text-xs text-muted-foreground">
+                      <T>Ditto picks the model each time this runs</T>
+                    </div>
+                  </Show>
+                  <Show when={effectiveModel()}>
                     {(m) => (
                       <div class="text-xs text-muted-foreground">
                         {priceLabel(m())}
@@ -1238,16 +1250,82 @@ export const AutomationForm: Component<{
                 </Button>
               </div>
               <Show when={showModelPicker()}>
-                <ModelPicker
-                  value={f.model}
-                  onSelect={(m) => {
-                    set("model", m)
-                    setShowModelPicker(false)
+                <AutoModelControl
+                  level={autoLevel()}
+                  // No model chosen is Auto too, so the switch has no "off"
+                  // to write: a run leaves Auto when a model is picked below.
+                  offByPickingModel
+                  lockedToAuto={
+                    modelScopeReady() && !!modelBilling.snapshot() && autoOnly()
+                  }
+                  onChange={(level) => {
+                    if (level) set("model", autoModelId(level))
                   }}
-                  toolsOnly
-                  hideSelectedSummary
-                  defaultLabel={defaultLabel()}
+                  description={t(
+                    msg("Ditto picks the model each time this runs")
+                  )}
                 />
+                <Show
+                  when={!autoOnly() && !!modelBilling.snapshot()}
+                  fallback={
+                    <p class="text-xs text-muted-foreground">
+                      <Show
+                        when={modelScopeReady() && !!modelBilling.snapshot()}
+                        fallback={
+                          <Show
+                            when={
+                              !accessibleGraphs.isPending &&
+                              !accessibleGraphs.isError &&
+                              !modelScopeReady()
+                            }
+                            fallback={
+                              <Show
+                                when={
+                                  accessibleGraphs.isError ||
+                                  modelBilling.query.isError
+                                }
+                                fallback={<T>Checking workspace access…</T>}
+                              >
+                                <T>
+                                  Could not check model access. Please try
+                                  again.
+                                </T>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  onClick={() => {
+                                    void accessibleGraphs.refetch()
+                                    void modelBilling.query.refetch()
+                                  }}
+                                >
+                                  <T>Retry</T>
+                                </Button>
+                              </Show>
+                            }
+                          >
+                            <T>
+                              Workspace payer or access information is
+                              unavailable.
+                            </T>
+                          </Show>
+                        }
+                      >
+                        <T>Manual model selection requires Pro.</T>
+                      </Show>
+                    </p>
+                  }
+                >
+                  <ModelPicker
+                    value={autoLevel() ? "" : selectedModelName()}
+                    onSelect={(m) => {
+                      set("model", m)
+                      setShowModelPicker(false)
+                    }}
+                    toolsOnly
+                    hideSelectedSummary
+                    defaultLabel={t(msg("Auto: Ditto picks the model"))}
+                  />
+                </Show>
               </Show>
             </div>
           </Field>

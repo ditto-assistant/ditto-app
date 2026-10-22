@@ -1,8 +1,35 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { LLMModel } from "@/api/services"
 import { groupIntoFamilies } from "@/lib/model-families"
 import { getBestAccessibleFlavor, ModelFamilyRow } from "./ModelFamilyRow"
+
+vi.mock("@/lib/vendor-utils", () => ({ getModelIcon: () => null }))
+
+const rowProps = {
+  currentModelName: undefined,
+  recommendedModelName: undefined,
+  userTier: 0,
+  isModelAccessible: () => true,
+  isPending: false,
+  pendingModel: undefined,
+  justSelected: null,
+  fusionEnabled: false,
+  isInFusion: () => false,
+  reasoningEffort: "",
+  isStarred: () => false,
+  onToggleStar: () => undefined,
+  onReasoningChange: () => undefined,
+  onSelectPill: () => undefined,
+  onLongPress: () => undefined,
+}
 
 function model(
   displayName: string,
@@ -47,7 +74,201 @@ function model(
 describe("ModelFamilyRow", () => {
   afterEach(cleanup)
 
-  it("renders a full selection ring for keyboard-highlighted rows", () => {
+  it.each([false, true])(
+    "uses the displayed variant for the main action with Fusion %s",
+    (fusion) => {
+      const selected = model("GPT-5.6 Luna", 1, 6)
+      const family = groupIntoFamilies([
+        selected,
+        model("GPT-5.6 Sol", 3, 18),
+      ])[0]
+      const onSelectPill = vi.fn()
+      render(() => (
+        <ModelFamilyRow
+          {...rowProps}
+          family={family}
+          currentModelName={selected.name}
+          fusionEnabled={fusion}
+          isInFusion={(value) => value.name === selected.name}
+          onSelectPill={onSelectPill}
+        />
+      ))
+      const trigger = screen.getByRole(fusion ? "checkbox" : "button", {
+        name: fusion ? "Remove GPT-5.6 from fusion" : "Select GPT-5.6",
+      })
+      expect(trigger).toHaveTextContent("Luna")
+      fireEvent.click(trigger)
+      expect(onSelectPill).toHaveBeenCalledWith(selected.name)
+    }
+  )
+
+  it("moves focus and selection through variants using radio keyboard controls", () => {
+    const family = groupIntoFamilies([
+      model("GPT-5.6 Luna", 1, 6),
+      model("GPT-5.6 Terra", 2, 12),
+      model("GPT-5.6 Sol", 3, 18),
+    ])[0]
+    const [current, setCurrent] = createSignal(family.flavors[0].name)
+    render(() => (
+      <ModelFamilyRow
+        {...rowProps}
+        family={family}
+        currentModelName={current()}
+        onSelectPill={setCurrent}
+      />
+    ))
+    const radios = within(screen.getByRole("radiogroup")).getAllByRole("radio")
+    radios[0].focus()
+    for (const [key, index] of [
+      ["ArrowRight", 1],
+      ["End", 2],
+      ["ArrowDown", 0],
+      ["ArrowLeft", 2],
+      ["Home", 0],
+    ] as const) {
+      fireEvent.keyDown(document.activeElement!, { key })
+      expect(radios[index]).toHaveFocus()
+      expect(radios[index]).toHaveAttribute("aria-checked", "true")
+      expect(radios.filter((radio) => radio.tabIndex === 0)).toEqual([
+        radios[index],
+      ])
+    }
+  })
+
+  it("disables selection and reasoning without mislabeling tier access", () => {
+    const selected = model("GPT-5.6 Luna", 1, 6)
+    const select = vi.fn(),
+      reason = vi.fn()
+    render(() => (
+      <ModelFamilyRow
+        {...rowProps}
+        family={groupIntoFamilies([selected])[0]}
+        currentModelName={selected.name}
+        disabled
+        onSelectPill={select}
+        onReasoningChange={reason}
+      />
+    ))
+    const family = screen.getByRole("button", { name: "Select GPT-5.6 Luna" })
+    expect(family).toBeDisabled()
+    fireEvent.click(family)
+    const effort = within(
+      screen.getByRole("group", { name: "Reasoning effort" })
+    )
+    expect(effort.getByRole("button", { name: "Med" })).toBeDisabled()
+    fireEvent.click(effort.getByRole("button", { name: "Med" }))
+    expect(select).not.toHaveBeenCalled()
+    expect(reason).not.toHaveBeenCalled()
+  })
+
+  it("offers explicit Auto reasoning without clearing a repeated effort selection", () => {
+    const selected = model("GPT-5.6 Luna", 1, 6)
+    const [effort, setEffort] = createSignal("medium")
+    render(() => (
+      <ModelFamilyRow
+        {...rowProps}
+        family={groupIntoFamilies([selected])[0]}
+        currentModelName={selected.name}
+        reasoningEffort={effort()}
+        onReasoningChange={setEffort}
+      />
+    ))
+    const group = within(
+      screen.getByRole("group", { name: "Reasoning effort" })
+    )
+    fireEvent.click(group.getByRole("button", { name: "Med" }))
+    expect(effort()).toBe("medium")
+    fireEvent.click(group.getByRole("button", { name: "Auto" }))
+    expect(effort()).toBe("")
+    expect(group.getByRole("button", { name: "Auto" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(group.getByRole("button", { name: "Med" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    )
+  })
+
+  it("compares any variant without selecting it and permits removing it when comparison is full", async () => {
+    const selected = {
+      ...model("GPT-5.6 Luna", 1, 6),
+      contextLength: 128000,
+      attachableImageCount: 2,
+    }
+    const [compared, setCompared] = createSignal<string[]>([])
+    const [full, setFull] = createSignal(true)
+    const compare = vi.fn((value: LLMModel) =>
+      setCompared((items) =>
+        items.includes(value.name)
+          ? items.filter((name) => name !== value.name)
+          : [...items, value.name]
+      )
+    )
+    const onSelectPill = vi.fn()
+    const details = vi.fn()
+    const { container } = render(() => (
+      <ModelFamilyRow
+        {...rowProps}
+        family={groupIntoFamilies([selected, model("GPT-5.6 Sol", 3, 18)])[0]}
+        currentModelName={selected.name}
+        onToggleCompare={compare}
+        isCompared={(value) => compared().includes(value.name)}
+        comparisonFull={full()}
+        onShowDetails={details}
+        onSelectPill={onSelectPill}
+      />
+    ))
+    const button = screen.getByRole("button", {
+      name: "Compare variants of GPT-5.6",
+    })
+    const openMenu = () => {
+      if (button.getAttribute("aria-expanded") === "true") return
+      fireEvent.pointerDown(button, { button: 0, pointerType: "mouse" })
+      fireEvent.pointerUp(button, { button: 0, pointerType: "mouse" })
+      fireEvent.click(button)
+    }
+    const choose = (name: string) => {
+      const item = screen.getByRole("menuitem", { name })
+      fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
+      fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+      fireEvent.click(item)
+    }
+    openMenu()
+    expect(
+      screen.getByRole("menuitem", { name: "GPT-5.6 Sol" })
+    ).toHaveAttribute("data-disabled")
+    fireEvent.keyDown(button, { key: "Escape" })
+    setFull(false)
+    openMenu()
+    choose("GPT-5.6 Sol")
+    expect(compare).toHaveBeenCalledWith(
+      expect.objectContaining({ displayName: "GPT-5.6 Sol" })
+    )
+    expect(onSelectPill).not.toHaveBeenCalled()
+    setFull(true)
+    openMenu()
+    expect(
+      screen.getByRole("menuitem", { name: "GPT-5.6 Luna" })
+    ).toHaveAttribute("data-disabled")
+    choose("GPT-5.6 Sol")
+    expect(compared()).toEqual([])
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
+    const info = screen.getByRole("button", {
+      name: "View details for GPT-5.6 Luna",
+    })
+    fireEvent.click(info)
+    expect(details).toHaveBeenCalledWith(selected, info)
+    expect(
+      container.querySelector(".model-family-provider-icon svg")
+    ).not.toBeNull()
+    expect(screen.getByText("128K context")).toBeVisible()
+    expect(screen.getByText("Images")).toBeVisible()
+    expect(screen.getByText("Tools")).toBeVisible()
+    expect(screen.queryByText("OpenRouter")).not.toBeInTheDocument()
+  })
+
+  it("marks keyboard-highlighted rows independently of selected rows", () => {
     const family = groupIntoFamilies([model("GPT-5.6 Luna", 1, 6)])[0]
     const { container } = render(() => (
       <ModelFamilyRow
@@ -76,11 +297,10 @@ describe("ModelFamilyRow", () => {
       "data-keyboard-highlighted",
       "true"
     )
-    expect(container.firstElementChild).toHaveClass(
-      "border-primary/60",
-      "ring-2",
-      "ring-primary/50"
-    )
+    expect(container.firstElementChild).not.toHaveAttribute("data-selected")
+    expect(
+      screen.getByRole("button", { name: "Select GPT-5.6 Luna" })
+    ).toHaveAttribute("aria-pressed", "false")
   })
 
   it("renders price-sorted base variants and maps them through Pro mode", () => {
@@ -126,6 +346,10 @@ describe("ModelFamilyRow", () => {
     expect(
       screen.getByRole("switch", { name: "Use GPT-5.6 Pro variants" })
     ).toHaveAttribute("aria-checked", "true")
+    expect(
+      screen.getAllByRole("button", { name: "What is reasoning effort?" })
+    ).toHaveLength(1)
+    expect(document.querySelector("button button")).toBeNull()
 
     fireEvent.click(screen.getByRole("radio", { name: "GPT-5.6 Terra Pro" }))
     expect(onSelectPill).toHaveBeenLastCalledWith("gpt-5.6-terra-pro")

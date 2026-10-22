@@ -4,6 +4,7 @@
  */
 
 import type { TokenUsage } from "@/api/LLM"
+import type { PairMetadata } from "@/api/workflowSuggestions"
 import { StoredContentType } from "@/types/content"
 
 // ============================================================================
@@ -22,6 +23,8 @@ export interface ToolCallData {
 export interface ToolCallResponse {
   id: string
   output: string // JSON string or plain text
+  // Backend-authored tool identity for frontend-only Code Mode results.
+  originToolName?: string
 }
 
 export interface ContentSafety {
@@ -53,6 +56,21 @@ export interface ContentV2 {
   isStreaming?: boolean
   // safety metadata supplied by backend moderation for display decisions
   safety?: ContentSafety
+  // Present on the first text part of a user turn that answered a generated
+  // (gen_ui) card. Stamped by the backend at save time — see backend#2224 —
+  // so the sent bubble's link back to its card survives reloads.
+  a2ui?: A2UIPairProvenance
+}
+
+// Which generated card a user turn answered. cardTitle/actionLabel are
+// display copy captured at submit time; they are optional because older
+// clients (and the current one, until every backend accepts the extra
+// context keys) submit without them.
+export interface A2UIPairProvenance {
+  uiId: string
+  actionId?: string
+  cardTitle?: string
+  actionLabel?: string
 }
 
 // ============================================================================
@@ -121,6 +139,12 @@ export interface Memory {
   // SSE event) — populated by the conversations endpoint for pairs saved after
   // usage persistence shipped; older pairs omit it.
   tokenUsage?: TokenUsage
+  // Caller-owned structured data saved with the pair (v2 conversations
+  // history). Chat turns use it for `conversationStart` (see
+  // @/lib/conversationStart) and it carries the end-of-turn "save this as a
+  // workflow?" offer as `workflowSuggestion`; agent saves may carry anything,
+  // so read other keys through a helper that checks the shape.
+  metadata?: PairMetadata
   // Feedback data (populated by conversations endpoint)
   feedbackType?: "like" | "dislike"
   feedbackComment?: string

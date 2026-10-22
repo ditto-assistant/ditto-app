@@ -1,0 +1,187 @@
+import { createSignal, Show } from "solid-js"
+import { toast } from "@/lib/toast"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { ShieldCheck } from "@/components/v2/V2AppIcons"
+import { msg, T, useT } from "@/i18n"
+import { useSetupVault } from "@/hooks/useSecrets"
+
+/** Mirrors the backend's ValidatePassphrase floor. */
+const MIN_PASSPHRASE_LENGTH = 12
+
+interface VaultSetupCardProps {
+  onCreated: () => void
+}
+
+/**
+ * First-time vault setup, and the recovery-code handoff.
+ *
+ * The recovery code is the part that needs care. It is shown EXACTLY once —
+ * the server keeps only a wrapping made from it, never the code — so if the
+ * user navigates away without saving it, a forgotten passphrase means the
+ * vault is gone. The UI therefore refuses to move on until they have actively
+ * acknowledged it, rather than relying on them reading a paragraph.
+ */
+export default function VaultSetupCard(props: VaultSetupCardProps) {
+  const t = useT()
+  const setup = useSetupVault()
+  const [passphrase, setPassphrase] = createSignal("")
+  const [confirm, setConfirm] = createSignal("")
+  const [recoveryCode, setRecoveryCode] = createSignal<string | null>(null)
+  const [acknowledged, setAcknowledged] = createSignal(false)
+
+  const tooShort = () =>
+    passphrase().length > 0 && passphrase().length < MIN_PASSPHRASE_LENGTH
+  const mismatch = () => confirm().length > 0 && confirm() !== passphrase()
+  const canSubmit = () =>
+    passphrase().length >= MIN_PASSPHRASE_LENGTH &&
+    confirm() === passphrase() &&
+    !setup.isPending
+
+  const create = (e: Event) => {
+    e.preventDefault()
+    if (!canSubmit()) return
+    setup.mutate(passphrase(), {
+      onSuccess: (res) => {
+        // Clear the passphrase from memory the moment it is no longer needed.
+        setPassphrase("")
+        setConfirm("")
+        setRecoveryCode(res.recoveryCode)
+      },
+      onError: (err) => toast.error(err.message),
+    })
+  }
+
+  const copyRecovery = async () => {
+    const code = recoveryCode()
+    if (!code) return
+    try {
+      await navigator.clipboard.writeText(code)
+      toast.success(t(msg("Recovery code copied")))
+    } catch {
+      // Clipboard can be unavailable (insecure context, denied permission).
+      // The code is on screen and selectable, so this is not fatal — but say
+      // so rather than silently doing nothing.
+      toast.error(
+        t(msg("Couldn't copy. Select the code and copy it manually."))
+      )
+    }
+  }
+
+  return (
+    <Show
+      when={recoveryCode()}
+      fallback={
+        <div class="mx-auto max-w-lg rounded-lg border bg-card p-6">
+          <h3 class="flex items-center gap-2 text-base font-semibold">
+            <ShieldCheck class="h-5 w-5 text-primary" />
+            <T>Set up your secrets vault</T>
+          </h3>
+          <p class="mt-2 text-sm text-muted-foreground">
+            <T>
+              Your secrets are encrypted with a key only your passphrase can
+              open. Ditto stores the encrypted values and never sees your
+              passphrase.
+            </T>
+          </p>
+          <form onSubmit={create} class="mt-5 space-y-3">
+            <div>
+              <Input
+                type="password"
+                autocomplete="new-password"
+                placeholder={t(msg("Choose a passphrase"))}
+                aria-label={t(msg("Choose a passphrase"))}
+                value={passphrase()}
+                onInput={(e) => setPassphrase(e.currentTarget.value)}
+                disabled={setup.isPending}
+              />
+              <Show when={tooShort()}>
+                <p class="mt-1 text-xs text-destructive">
+                  <T>
+                    Use at least 12 characters. There's no attempt limit on this
+                    passphrase, so length is what protects it.
+                  </T>
+                </p>
+              </Show>
+            </div>
+            <div>
+              <Input
+                type="password"
+                autocomplete="new-password"
+                placeholder={t(msg("Confirm passphrase"))}
+                aria-label={t(msg("Confirm passphrase"))}
+                value={confirm()}
+                onInput={(e) => setConfirm(e.currentTarget.value)}
+                disabled={setup.isPending}
+              />
+              <Show when={mismatch()}>
+                <p class="mt-1 text-xs text-destructive">
+                  <T>Those don't match.</T>
+                </p>
+              </Show>
+            </div>
+            <Button type="submit" class="w-full" disabled={!canSubmit()}>
+              <Show when={setup.isPending} fallback={<T>Create vault</T>}>
+                <T>Creating…</T>
+              </Show>
+            </Button>
+          </form>
+          <p class="mt-3 text-xs text-muted-foreground">
+            <T>
+              If you forget this passphrase, only the recovery code shown next
+              can get your secrets back.
+            </T>
+          </p>
+        </div>
+      }
+    >
+      {(code) => (
+        <div class="mx-auto max-w-lg rounded-lg border border-[var(--status-warning,theme(colors.amber.500))] bg-card p-6">
+          <h3 class="text-base font-semibold">
+            <T>Save your recovery code</T>
+          </h3>
+          <p class="mt-2 text-sm text-muted-foreground">
+            <T>
+              This is shown once and never again. It's the only way back into
+              your vault if you forget your passphrase. Store it in your
+              password manager now.
+            </T>
+          </p>
+          <code
+            class="mt-4 block w-full select-all break-all rounded-md bg-muted p-3 font-mono text-sm"
+            data-testid="secrets-recovery-code"
+          >
+            {code()}
+          </code>
+          <div class="mt-4 flex gap-2">
+            <Button variant="outline" class="flex-1" onClick={copyRecovery}>
+              <T>Copy code</T>
+            </Button>
+          </div>
+          <label class="mt-4 flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              class="mt-0.5"
+              checked={acknowledged()}
+              onChange={(e) => setAcknowledged(e.currentTarget.checked)}
+              data-testid="secrets-recovery-ack"
+            />
+            <span>
+              <T>I've saved my recovery code somewhere safe.</T>
+            </span>
+          </label>
+          <Button
+            class="mt-4 w-full"
+            disabled={!acknowledged()}
+            onClick={() => {
+              setRecoveryCode(null)
+              props.onCreated()
+            }}
+          >
+            <T>Continue</T>
+          </Button>
+        </div>
+      )}
+    </Show>
+  )
+}

@@ -1,0 +1,157 @@
+import { createSignal, Show } from "solid-js"
+import { toast } from "@/lib/toast"
+import type { AgentArtifact } from "@/api/agentArtifacts"
+import { V2Icon } from "@/components/v2/V2Brand"
+import {
+  type ArtifactDetailsData,
+  ArtifactDetailsDialog,
+} from "@/components/artifacts/ArtifactDetailsDialog"
+import { getArtifactKindLabel } from "@/lib/artifactTypes"
+import { formatTimestamp } from "@/lib/time"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { track } from "@/lib/analytics"
+import { msg, useT } from "@/i18n"
+
+/**
+ * Per-file overflow menu, matching the affordance production carries on its
+ * file rows. Lives as a sibling of the row button rather than inside it, so
+ * the row stays a single tab stop and the menu gets its own.
+ *
+ * Every action here is read-only or local. Destructive operations stay in the
+ * file detail view, where they can confirm properly.
+ */
+/**
+ * Same descriptor prod builds, so the V2 dialog shows the identical fields
+ * rather than a second, divergent idea of what a file's details are.
+ *
+ * `agentId`/`artifactId` are what let the dialog load this file's
+ * knowledge-graph subjects; omitting them silently dropped the Subjects
+ * section from V2 while prod kept showing it.
+ */
+export function v2ArtifactDetails(
+  artifact: AgentArtifact
+): ArtifactDetailsData {
+  const fields: ArtifactDetailsData["fields"] = [
+    { label: "Type", value: getArtifactKindLabel(artifact) || "File" },
+    { label: "Path", value: artifact.path, mono: true },
+  ]
+  if (artifact.totalLines)
+    fields.push({ label: "Lines", value: String(artifact.totalLines) })
+  if (artifact.updatedAt)
+    fields.push({
+      label: "Updated",
+      value: formatTimestamp(artifact.updatedAt),
+    })
+  if (artifact.createdAt)
+    fields.push({
+      label: "Created",
+      value: formatTimestamp(artifact.createdAt),
+    })
+  return {
+    kind: "file",
+    title: artifact.title || artifact.path,
+    fields,
+    agentId: artifact.agentId,
+    artifactId: artifact.id,
+  }
+}
+
+export default function V2FileRowMenu(props: {
+  artifact: AgentArtifact
+  onOpen: () => void
+  /** When given, the menu also offers Favorites (the Library's star). */
+  favorite?: boolean
+  onToggleFavorite?: () => void
+}) {
+  const t = useT()
+  const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
+
+  const openDetails = (): void => {
+    setDetails(v2ArtifactDetails(props.artifact))
+    track("files", { action: "details" })
+  }
+
+  const downloadURL = (): string =>
+    props.artifact.downloadURL || props.artifact.fileURL || ""
+
+  const copyPath = async (): Promise<void> => {
+    const path = props.artifact.path || props.artifact.title || ""
+    if (!path) return
+    const copied = await copyTextToClipboard(path)
+    toast[copied ? "success" : "error"](
+      copied ? "Path copied" : "Could not copy the path"
+    )
+    if (copied) track("files", { action: "copy_path" })
+  }
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          class="v2-file-row-menu"
+          aria-label={t(msg("File actions for {{name}}"), {
+            name: props.artifact.title || props.artifact.path,
+          })}
+          onClick={(event: MouseEvent) => event.stopPropagation()}
+        >
+          <V2Icon name="more" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" class="v2-portal-scope">
+          <DropdownMenuItem onClick={props.onOpen}>
+            <V2Icon name="doc" />
+            <span>Open</span>
+          </DropdownMenuItem>
+          <Show when={props.onToggleFavorite}>
+            {(toggle) => (
+              <DropdownMenuItem onClick={() => toggle()()}>
+                <V2Icon name="bookmark" />
+                <span>
+                  {props.favorite
+                    ? t(msg("Remove from Favorites"))
+                    : t(msg("Add to Favorites"))}
+                </span>
+              </DropdownMenuItem>
+            )}
+          </Show>
+          <DropdownMenuItem onClick={openDetails}>
+            <V2Icon name="info" />
+            <span>Details</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => void copyPath()}>
+            <V2Icon name="copy" />
+            <span>Copy path</span>
+          </DropdownMenuItem>
+          <Show when={downloadURL()}>
+            {(url) => (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => {
+                    track("files", { action: "download" })
+                    window.open(url(), "_blank", "noopener,noreferrer")
+                  }}
+                >
+                  <V2Icon name="down" />
+                  <span>Download</span>
+                </DropdownMenuItem>
+              </>
+            )}
+          </Show>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {/* Sibling of the menu, not a child: selecting an item closes the
+          dropdown, and a dialog mounted inside it unmounts with it. */}
+      <ArtifactDetailsDialog
+        data={details()}
+        onClose={() => setDetails(null)}
+      />
+    </>
+  )
+}

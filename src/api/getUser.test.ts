@@ -15,6 +15,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 // ============================================================================
 
 import { getUser, UserSchema } from "./getUser"
+import { APPEARANCE_THEME_VALUES } from "@/lib/appearance"
 
 // ============================================================================
 // Test Fixtures
@@ -78,7 +79,19 @@ describe("UserSchema", () => {
       expect(result.cancelAtPeriodEnd).toBe(false)
       expect(result.planTier).toBe(2)
       expect(result.stripeCustomerID).toBe("cus_abc123")
-      expect(result.preferences.reasoningEffort).toBe("medium")
+      expect(result.preferences.reasoningEffort).toBe("")
+    })
+
+    it("preserves explicit Auto reasoning and defaults missing reasoning to Auto", () => {
+      for (const effort of [undefined, ""]) {
+        const data = validUserData()
+        expect(
+          UserSchema.parse({
+            ...data,
+            preferences: { ...data.preferences, reasoningEffort: effort },
+          }).preferences.reasoningEffort
+        ).toBe("")
+      }
     })
 
     it("should coerce currentPeriodEnd string to Date", () => {
@@ -304,20 +317,20 @@ describe("UserSchema", () => {
   })
 
   describe("appearance themes saved by v2", () => {
-    it.each([
-      ["carbon-dark", "dark"],
-      ["parchment-light", "light"],
-    ])("loads a GPT-6 Luna profile with %s", (theme, expectedTheme) => {
-      const data = validUserData()
-      data.preferences.preferredModels.mainModel = "openai/gpt-6-luna"
-      ;(data.preferences as Record<string, unknown>).appearance = { theme }
+    it.each(APPEARANCE_THEME_VALUES)(
+      "preserves a GPT-6 Luna profile palette %s",
+      (theme) => {
+        const data = validUserData()
+        data.preferences.preferredModels.mainModel = "openai/gpt-6-luna"
+        ;(data.preferences as Record<string, unknown>).appearance = { theme }
 
-      const result = UserSchema.parse(data)
-      expect(result.preferences.preferredModels.mainModel).toBe(
-        "openai/gpt-6-luna"
-      )
-      expect(result.preferences.appearance?.theme).toBe(expectedTheme)
-    })
+        const result = UserSchema.parse(data)
+        expect(result.preferences.preferredModels.mainModel).toBe(
+          "openai/gpt-6-luna"
+        )
+        expect(result.preferences.appearance?.theme).toBe(theme)
+      }
+    )
 
     it("uses the system theme for a future unknown preset", () => {
       const data = validUserData()

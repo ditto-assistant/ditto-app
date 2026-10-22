@@ -1,0 +1,540 @@
+/// <reference lib="dom" />
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import type { JSX } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const mocks = vi.hoisted(() => ({
+  run: undefined as Record<string, unknown> | undefined,
+  // The workflow's run history; undefined while it hasn't loaded.
+  history: undefined as Record<string, unknown>[] | undefined,
+  // The workflow's steps, as the editor lists them.
+  recipeSteps: [] as Record<string, unknown>[],
+  // "Run again": what it was asked to start, and the run it answers with.
+  rerun: vi.fn(),
+  rerunPending: false,
+  // What an answered question was sent with.
+  answer: vi.fn(),
+}))
+
+vi.mock("@/hooks/useRecipes", () => ({
+  useRecipeRunDetail: () => ({
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+    isLoading: false,
+    get data() {
+      return mocks.run
+    },
+  }),
+  useRecipe: () => ({
+    isSuccess: true,
+    isLoading: false,
+    get data() {
+      return {
+        id: "r1",
+        name: "Weekly AI news",
+        steps: mocks.recipeSteps,
+        edges: [],
+      }
+    },
+  }),
+  useRunRecipeNow: () => ({
+    get isPending() {
+      return mocks.rerunPending
+    },
+    mutate: mocks.rerun,
+  }),
+  useRecipeRuns: () => ({
+    get isSuccess() {
+      return !!mocks.history
+    },
+    get data() {
+      return mocks.history ? { runs: mocks.history } : undefined
+    },
+  }),
+  useResolveRecipeAction: () => ({ mutate: vi.fn() }),
+  useAnswerRecipeRun: () => ({ isPending: false, mutate: mocks.answer }),
+}))
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
+}))
+vi.mock("@/components/MarkdownRenderer", () => ({
+  default: (props: { children: string }) => (
+    <div data-testid="markdown">{props.children}</div>
+  ),
+}))
+vi.mock("./RecipeCanvas", () => ({
+  RecipeCanvas: () => null,
+  recipeToCanvasNodes: () => [],
+  recipeToCanvasEdges: () => [],
+}))
+vi.mock("@/components/automations/AgentTurnEvent", () => ({
+  AgentTurnEvent: () => null,
+}))
+vi.mock("@/i18n", () => ({
+  msg: (text: string) => text,
+  useT: () => (text: string, vars?: Record<string, unknown>) =>
+    text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(vars?.[k] ?? "")),
+  T: (props: { children: JSX.Element }) => props.children,
+  Var: (props: { children: JSX.Element }) => props.children,
+}))
+
+import { RecipeRunDetail } from "./RecipeRunDetail"
+
+const step = (over: Record<string, unknown>) => ({
+  id: "s1",
+  recipeRunId: "run-1",
+  stepId: "st1",
+  position: 0,
+  name: "Find this week's AI news",
+  kind: "agentic",
+  status: "completed",
+  inputTokens: 0,
+  outputTokens: 0,
+  costMillicents: 0,
+  toolCalls: 0,
+  iteration: 0,
+  edgeTaken: "",
+  errorMessage: "",
+  createdAt: "2026-09-30T00:00:00Z",
+  startedAt: "2026-09-30T00:00:00Z",
+  finishedAt: "2026-09-30T00:00:05Z",
+  ...over,
+})
+const FIRST = "2026-09-30T00:00:00Z"
+const run = (over: Record<string, unknown>) => ({
+  id: "run-1",
+  recipeId: "r1",
+  status: "completed",
+  outcome: "ok",
+  trigger: "manual",
+  costMillicents: 0,
+  inputTokens: 0,
+  outputTokens: 0,
+  errorMessage: "",
+  createdAt: "2026-09-30T00:00:00Z",
+  startedAt: "2026-09-30T00:00:00Z",
+  finishedAt: "2026-09-30T00:00:10Z",
+  stepRuns: [],
+  actions: [],
+  events: [],
+  ...over,
+})
+
+beforeEach(() => {
+  mocks.recipeSteps = []
+  mocks.rerun.mockReset()
+  mocks.rerunPending = false
+  mocks.run = undefined
+  // By default the run on screen is the workflow's only one: its first.
+  mocks.history = [{ id: "run-1", status: "completed", createdAt: FIRST }]
+})
+afterEach(cleanup)
+
+describe("RecipeRunDetail", () => {
+  it("says a run that found nothing finished but found nothing, with Fix it", () => {
+    const onFix = vi.fn()
+    mocks.run = run({
+      outcome: "empty",
+      stepRuns: [
+        step({
+          output: JSON.stringify({ reasoning: "", results: [], count: 0 }),
+        }),
+        step({
+          id: "s2",
+          name: "Write the briefing",
+          status: "skipped",
+          errorMessage: "Skipped: nothing to write about.",
+        }),
+      ],
+    })
+    render(() => (
+      <RecipeRunDetail runId="run-1" onBack={vi.fn()} onFix={onFix} />
+    ))
+    // Said once, as the run's status.
+    expect(screen.getAllByText("Finished, but found nothing")).toHaveLength(1)
+    // The skipped step says why in its own row; it has no data to open.
+    const skipped = screen.getByRole("button", { name: /Write the briefing/ })
+    expect(skipped.textContent).toContain("Skipped: nothing to write about.")
+    expect(skipped).not.toHaveAttribute("aria-expanded")
+    expect(screen.queryByText(/^Completed/)).toBeNull()
+    expect(screen.queryByText("Result")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Fix it" }))
+    expect(onFix).toHaveBeenCalledWith("r1")
+  })
+
+  it("doesn't assume a fault when a later run finds nothing", () => {
+    const onFix = vi.fn()
+    mocks.run = run({
+      id: "run-9",
+      outcome: "empty",
+      createdAt: "2026-10-07T00:00:00Z",
+      stepRuns: [step({ output: "" })],
+    })
+    // It has worked before: an earlier completed run.
+    mocks.history = [
+      { id: "run-9", status: "completed", createdAt: "2026-10-07T00:00:00Z" },
+      { id: "run-1", status: "completed", createdAt: FIRST },
+    ]
+    render(() => (
+      <RecipeRunDetail runId="run-9" onBack={vi.fn()} onFix={onFix} />
+    ))
+    expect(
+      screen.getAllByText("Finished. Nothing new this time.")
+    ).toHaveLength(1)
+    expect(screen.queryByText("Finished, but found nothing")).toBeNull()
+    expect(
+      document.querySelector('[data-run-empty-tone="quiet"]')
+    ).not.toBeNull()
+    // Fixing it is still one tap away, but it is not the filled action.
+    const fix = screen.getByRole("button", { name: "Fix it" })
+    expect(fix).not.toHaveClass("bg-primary")
+    fireEvent.click(fix)
+    expect(onFix).toHaveBeenCalledWith("r1")
+  })
+
+  it("reads an empty run as a fault when its first-run check failed", () => {
+    mocks.run = run({
+      outcome: "empty",
+      firstRunCheck: { verdict: "failed", summary: "It found no AI news." },
+      stepRuns: [step({ output: "I couldn't find anything this week." })],
+    })
+    // Even with no history to go by.
+    mocks.history = undefined
+    render(() => (
+      <RecipeRunDetail runId="run-1" onBack={vi.fn()} onFix={vi.fn()} />
+    ))
+    expect(screen.getByText("Finished, but found nothing")).toBeVisible()
+    expect(
+      screen.getByText("First run check: It found no AI news.")
+    ).toBeVisible()
+    expect(
+      document.querySelector('[data-first-run-check="failed"]')
+    ).not.toBeNull()
+    // One Fix it: the empty run's own.
+    expect(screen.getAllByRole("button", { name: "Fix it" })).toHaveLength(1)
+  })
+
+  it("shows what the first-run check found on the first run's page", () => {
+    const onFix = vi.fn()
+    mocks.run = run({
+      firstRunCheck: {
+        verdict: "partial",
+        summary: "Only found 1 of 4 providers.",
+      },
+      stepRuns: [step({ output: "Pinecone pricing: …" })],
+    })
+    const view = render(() => (
+      <RecipeRunDetail runId="run-1" onBack={vi.fn()} onFix={onFix} />
+    ))
+    expect(
+      screen.getByText("First run check: Only found 1 of 4 providers.")
+    ).toBeVisible()
+    // It has a result, so the way to fix it sits on the check's own line and
+    // asks for what was missing.
+    fireEvent.click(screen.getByRole("button", { name: "Fix it" }))
+    expect(onFix).toHaveBeenCalledWith(
+      "r1",
+      "The first run fell short: Only found 1 of 4 providers. Fix the workflow so it does all of it."
+    )
+    view.unmount()
+
+    // Passed: said, with nothing to fix. Absent: nothing at all.
+    mocks.run = run({
+      firstRunCheck: { verdict: "passed", summary: "" },
+      stepRuns: [step({ output: "Four providers compared." })],
+    })
+    const passed = render(() => (
+      <RecipeRunDetail runId="run-1" onBack={vi.fn()} onFix={onFix} />
+    ))
+    expect(
+      screen.getByText("First run check: It did what was asked.")
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Fix it" })).toBeNull()
+    passed.unmount()
+
+    mocks.run = run({ stepRuns: [step({ output: "Done." })] })
+    render(() => <RecipeRunDetail runId="run-1" onBack={vi.fn()} />)
+    expect(screen.queryByText(/First run check/)).toBeNull()
+  })
+
+  it("keeps step data behind Show data, with a short plain preview, and the result in full", () => {
+    const raw = JSON.stringify({
+      reasoning: "",
+      results: [
+        { name: "Pinecone", detail: "$70 a month" },
+        { name: "Qdrant", detail: "free tier" },
+      ],
+    })
+    mocks.run = run({
+      stepRuns: [
+        step({ name: "Find pricing pages", output: raw }),
+        step({
+          id: "s2",
+          name: "Compare plans",
+          output: "Qdrant is cheapest for small teams.",
+        }),
+      ],
+    })
+    const { container } = render(() => (
+      <RecipeRunDetail runId="run-1" onBack={vi.fn()} />
+    ))
+    // No raw JSON anywhere on the page.
+    expect(container.textContent).not.toContain('{"reasoning"')
+    const previews = [...container.querySelectorAll("[data-step-preview]")].map(
+      (el) => el.textContent
+    )
+    expect(previews[0]).toBe(
+      "Results Pinecone — $70 a month Qdrant — free tier"
+    )
+    // The result leads, in full.
+    expect(screen.getAllByTestId("markdown")[0].textContent).toBe(
+      "Qdrant is cheapest for small teams."
+    )
+    const stepButton = screen.getByRole("button", {
+      name: /Find pricing pages/,
+    })
+    expect(stepButton).toHaveAttribute("aria-expanded", "false")
+    expect(stepButton.textContent).toContain("Show data")
+    fireEvent.click(stepButton)
+    expect(stepButton).toHaveAttribute("aria-expanded", "true")
+    expect(stepButton.textContent).toContain("Hide data")
+    expect(
+      screen
+        .getAllByTestId("markdown")
+        .some((el) => el.textContent?.includes("### Results"))
+    ).toBe(true)
+  })
+
+  describe("a failed run", () => {
+    // What a real preview run stored: the runner counts steps from zero.
+    const RAW =
+      "step 0 (Research and compare pricing) failed: output_format: the step's answer did not match its declared output: the answer was not JSON"
+    const REASON =
+      "Ditto finished the work but couldn't format the result. Run it again."
+    const failedStep = (over: Record<string, unknown> = {}) =>
+      step({
+        name: "Research and compare pricing",
+        status: "failed",
+        errorMessage:
+          "output_format: the step's answer did not match its declared output: the answer was not JSON",
+        ...over,
+      })
+    const text = () => document.body.textContent ?? ""
+
+    it("explains itself in the backend's plain words, with Run again first", () => {
+      const onBack = vi.fn()
+      const onOpenRun = vi.fn()
+      mocks.run = run({
+        status: "failed",
+        outcome: null,
+        errorMessage: RAW,
+        failureCode: "output_format",
+        failureReason: REASON,
+        context: { inputs: { services: ["Notion", "Coda"] }, pricing: null },
+        stepRuns: [
+          failedStep({ failureCode: "output_format", failureReason: REASON }),
+        ],
+      })
+      render(() => (
+        <RecipeRunDetail runId="run-1" onBack={onBack} onOpenRun={onOpenRun} />
+      ))
+      expect(
+        screen.getByText(
+          "This run stopped at step 1: “Research and compare pricing”."
+        )
+      ).toBeVisible()
+      // The reason is the explanation: said in the card, and on the step.
+      expect(
+        document.querySelector("[data-run-failure-reason]")?.textContent
+      ).toBe(REASON)
+      expect(
+        document.querySelector('[data-run-failure="output_format"]')
+      ).not.toBeNull()
+      expect(
+        screen.getByRole("button", { name: /Research and compare pricing/ })
+          .textContent
+      ).toContain(REASON)
+      expect(screen.queryByText(/Check that step's instructions/)).toBeNull()
+      // Nothing technical is on the page until it is asked for.
+      expect(text()).not.toMatch(
+        /step 0|output_format|not JSON|declared output/
+      )
+
+      // One filled action: Run again. Open workflow is the quiet one.
+      const again = screen.getByRole("button", { name: "Run again" })
+      const openWorkflow = screen.getByRole("button", { name: "Open workflow" })
+      expect(again).toHaveClass("bg-primary")
+      expect(openWorkflow).not.toHaveClass("bg-primary")
+      expect(
+        again.compareDocumentPosition(openWorkflow) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+      fireEvent.click(openWorkflow)
+      expect(onBack).toHaveBeenCalledTimes(1)
+
+      // Run again starts it the way this run was started, and opens the new run.
+      fireEvent.click(again)
+      expect(mocks.rerun).toHaveBeenCalledTimes(1)
+      const [vars, opts] = mocks.rerun.mock.calls[0] as [
+        Record<string, unknown>,
+        { onSuccess: (next: { id: string }) => void },
+      ]
+      expect(vars).toEqual({
+        id: "r1",
+        kgId: "",
+        inputs: { services: ["Notion", "Coda"] },
+      })
+      opts.onSuccess({ id: "run-2" })
+      expect(onOpenRun).toHaveBeenCalledWith("run-2")
+    })
+
+    it("keeps the technical error under Show error details, without step 0", () => {
+      mocks.run = run({
+        status: "failed",
+        outcome: null,
+        errorMessage: RAW,
+        failureCode: "output_format",
+        failureReason: REASON,
+        stepRuns: [failedStep()],
+      })
+      render(() => <RecipeRunDetail runId="run-1" onBack={vi.fn()} />)
+      const show = screen.getByRole("button", { name: "Show error details" })
+      expect(show).toHaveAttribute("aria-expanded", "false")
+      fireEvent.click(show)
+      expect(
+        screen.getByText(
+          "output_format: the step's answer did not match its declared output: the answer was not JSON"
+        )
+      ).toBeVisible()
+      expect(text()).not.toContain("step 0")
+    })
+
+    it("keeps the usual copy without a reason, naming the step as the editor does", () => {
+      const onBack = vi.fn()
+      // The second step of the workflow failed; the runner calls it step 1.
+      mocks.recipeSteps = [
+        { id: "st1", position: 0, name: "Find pricing pages", kind: "agentic" },
+        { id: "st2", position: 1, name: "Compare plans", kind: "agentic" },
+      ]
+      mocks.run = run({
+        status: "failed",
+        outcome: null,
+        errorMessage:
+          "step 1 (Compare plans) failed: search_web: the request timed out",
+        stepRuns: [
+          step({ name: "Find pricing pages", output: "Four pages." }),
+          step({
+            id: "s2",
+            stepId: "st2",
+            position: 1,
+            name: "Compare plans",
+            status: "failed",
+            errorMessage: "search_web: the request timed out",
+          }),
+        ],
+      })
+      render(() => (
+        <RecipeRunDetail runId="run-1" onBack={onBack} onOpenRun={vi.fn()} />
+      ))
+      expect(
+        screen.getByText("This run stopped at step 2: “Compare plans”.")
+      ).toBeVisible()
+      expect(
+        document.querySelector("[data-run-failure-reason]")?.textContent
+      ).toBe(
+        "Check that step's instructions and tools in the workflow, then run it again. The error details say exactly what went wrong."
+      )
+      // The workflow is what needs looking at: Open workflow is the action.
+      const open = screen.getByRole("button", { name: "Open workflow" })
+      expect(open).toHaveClass("bg-primary")
+      expect(screen.queryByRole("button", { name: "Run again" })).toBeNull()
+      fireEvent.click(open)
+      expect(onBack).toHaveBeenCalledTimes(1)
+      // The failed step's row doesn't show its raw error.
+      expect(text()).not.toContain("timed out")
+      fireEvent.click(
+        screen.getByRole("button", { name: "Show error details" })
+      )
+      expect(
+        screen.getByText("search_web: the request timed out")
+      ).toBeVisible()
+      expect(text()).not.toMatch(/step 1 \(Compare plans\)/)
+    })
+
+    it("doesn't start a second run while one is starting", () => {
+      mocks.rerunPending = true
+      mocks.run = run({
+        status: "failed",
+        outcome: null,
+        errorMessage: RAW,
+        failureCode: "output_format",
+        failureReason: REASON,
+        stepRuns: [failedStep()],
+      })
+      render(() => <RecipeRunDetail runId="run-1" onBack={vi.fn()} />)
+      const again = screen.getByRole("button", { name: "Run again" })
+      expect(again).toBeDisabled()
+      fireEvent.click(again)
+      expect(mocks.rerun).not.toHaveBeenCalled()
+    })
+  })
+
+  it("goes back to the workflow", () => {
+    const onBack = vi.fn()
+    mocks.run = run({})
+    render(() => <RecipeRunDetail runId="run-1" onBack={onBack} />)
+    fireEvent.click(screen.getByRole("button", { name: /Back to workflow/ }))
+    expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks the question a run is stopped on and sends the answer", () => {
+    mocks.answer.mockReset()
+    mocks.run = run({
+      status: "awaiting_input",
+      finishedAt: undefined,
+      stepRuns: [
+        step({ output: ["Lunch $18"] }),
+        step({
+          id: "s2",
+          position: 1,
+          name: "Pick",
+          kind: "ask",
+          status: "awaiting_input",
+          finishedAt: undefined,
+          input: {
+            prompt: "Which tone?",
+            questions: [
+              {
+                name: "tone",
+                label: "Tone",
+                type: "string",
+                kind: "select",
+                options: [{ value: "warm", label: "Warm" }, { value: "brief" }],
+                required: true,
+              },
+            ],
+          },
+        }),
+      ],
+    })
+    render(() => <RecipeRunDetail runId="run-1" onBack={() => {}} />)
+    expect(
+      screen.getAllByText("Waiting for your answer").length
+    ).toBeGreaterThan(0)
+    expect(screen.getByText("Which tone?")).toBeTruthy()
+    // The step's row says so in words anyone can see, not only in its icon.
+    expect(
+      screen
+        .getAllByText("Needs your answer")
+        .some((el) => !el.classList.contains("sr-only"))
+    ).toBe(true)
+    fireEvent.click(screen.getByRole("radio", { name: "Warm" }))
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
+    expect(mocks.answer).toHaveBeenCalledWith({
+      runId: "run-1",
+      recipeId: "r1",
+      answers: { tone: "warm" },
+    })
+  })
+})

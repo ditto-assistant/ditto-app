@@ -72,7 +72,7 @@ vi.mock("@/hooks/useAllServices", () => ({
   },
 }))
 vi.mock("@/api/userPreferences", () => ({ updateUserPreferences: vi.fn() }))
-vi.mock("sonner-solid", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 const profile = {
   preferences: {
     dittoCode: {
@@ -116,6 +116,13 @@ function mount() {
   return input
 }
 describe("Ditto Code settings query resets", () => {
+  it("keeps model rows from shrinking inside the scrollable catalog", () => {
+    mount()
+    const model = screen.getByRole("button", { name: /Test model/ })
+    expect(model).toHaveClass("shrink-0")
+    expect(model.parentElement).toHaveClass("flex-col", "overflow-auto")
+  })
+
   it.each(["user", "keyStorage", "features"])(
     "preserves instructions and harness controls through %s reset",
     async (key) => {
@@ -192,6 +199,7 @@ describe("Ditto Code settings query resets", () => {
         "Other user"
       )
     )
+    expect(screen.getByText("openai/gpt-6-sol (default)")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
     client.setQueryData(
       ["keyStorage", "b"],

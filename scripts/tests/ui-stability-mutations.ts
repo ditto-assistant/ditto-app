@@ -38,14 +38,6 @@ const insightTest = "src/hooks/useInsightReport.query-reset.test.tsx"
 const passport = settings + "PassportWorkspaceSafety.test.tsx"
 const mutations: Mutation[] = [
   {
-    id: "keyed-owner-does-not-reset-draft",
-    file: settings + "InferenceEndpointsSection.tsx",
-    test: settings + "InferenceEndpointsSection.query-reset.test.tsx",
-    assertion:
-      "discards an endpoint draft when a different account has the same shared endpoint",
-    edits: [["{(_uid) => (", "{() => ("]],
-  },
-  {
     id: "metadata-refresh-restarts-request",
     file: settings + "PassportTabContent.tsx",
     test: passport,
@@ -56,19 +48,6 @@ const mutations: Mutation[] = [
     ],
   },
   {
-    id: "pending-authority-enables-writes",
-    file: settings + "AdminTabContent.tsx",
-    test: settings + "AdminTabContent.test.tsx",
-    assertion:
-      "disables the toggle and fires zero mutations while the link query is pending",
-    edits: [
-      [
-        "const settled = () => linkQuery.isSuccess",
-        "const settled = () => true",
-      ],
-    ],
-  },
-  {
     id: "ancestor-suspense-subscription",
     file: "src/hooks/useThreads.tsx",
     test: "src/hooks/useThreads.test.tsx",
@@ -76,8 +55,8 @@ const mutations: Mutation[] = [
       "does not suspend a parent when the successful sessions query resets",
     edits: [
       [
-        "function collectSessionsFromCache(kgID: string, uid: string): Session[] {",
-        "function collectSessionsFromCache(kgID: string, uid: string): Session[] {\n    if (!recentQuery.isPending) void recentQuery.data",
+        "return settledLane(kgID, uid, key, () =>\n      queryClient.getQueryData<InfiniteData<ChatSidebarList>>(key)\n    )",
+        "return settledLane(kgID, uid, key, () =>\n      recentQuery.isPending ? undefined : recentQuery.data\n    )",
       ],
     ],
   },

@@ -1,0 +1,153 @@
+/**
+ * In-page scenario simulator for simulator builds. Only the agent-chat
+ * WebSocket path is intercepted; every REST route keeps flowing through the
+ * existing mockFetch/mockFetchDittoAPI aliases, so nothing already covered
+ * changes behaviour. Opt the real socket client in with `?simWs=1` (or
+ * `localStorage["ditto-simulator-real-ws"] = "1"`); the stub client stays the
+ * default so existing harness scenarios are unaffected.
+ */
+
+import { installBrowserSimulator } from "@omniaura/scenario-sim/browser"
+import { defineScenario, type ScenarioDefinition } from "@omniaura/scenario-sim"
+import {
+  AGENT_CHAT_WS_PATH,
+  agentChatActions,
+  agentChatStreamsFor,
+  agentChatVariants,
+} from "./scenarios/agentChat"
+import {
+  notificationRoutes,
+  seedNotifications,
+} from "./scenarios/notifications"
+
+/**
+ * One scenario per WebSocket variant, each carrying every REST resource that
+ * has been ported to the engine. Add ported resources here.
+ */
+export const dittoScenarios: ScenarioDefinition[] = agentChatVariants.map((v) =>
+  defineScenario({
+    name: v.name,
+    label: v.label,
+    description: v.description,
+    tags: ["ditto", "agent-chat", "websocket", "rest"],
+    clock: v.clock,
+    setup: (ctx) => {
+      seedNotifications(ctx)
+    },
+    routes: [...notificationRoutes()],
+    streams: agentChatStreamsFor(v),
+    actions: agentChatActions,
+  })
+)
+
+export type DittoSim = ReturnType<typeof installBrowserSimulator>
+
+let installed: DittoSim | null = null
+
+export function simulatorRealSocketRequested(): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    if (new URLSearchParams(window.location.search).get("simWs") === "1")
+      return true
+    return window.localStorage?.getItem("ditto-simulator-real-ws") === "1"
+  } catch {
+    return false
+  }
+}
+
+/**
+ * `?scenario=` is shared with the ACCOUNT scenarios (`new-user`, `empty`; see
+ * simulatorScenario.ts). Only a name this engine defines selects a socket
+ * scenario; anything else would make the engine throw "unknown default
+ * scenario" and take the whole simulator down.
+ */
+function requestedSocketScenario(): string | null {
+  const requested = new URLSearchParams(window.location.search).get("scenario")
+  return requested && dittoScenarios.some((s) => s.name === requested)
+    ? requested
+    : null
+}
+
+export function installDittoScenarioSim(): DittoSim | null {
+  if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined")
+    return null
+  if (installed) return installed
+  installed = installBrowserSimulator({
+    scenarios: dittoScenarios,
+    defaultScenario: requestedSocketScenario() ?? "agent-chat-live",
+    origin: window.location.origin,
+    run: "default",
+    match: (url) => url.pathname === AGENT_CHAT_WS_PATH,
+    log: (line) => {
+      if (import.meta.env.DEV || import.meta.env.VITE_SIMULATOR)
+        console.debug(line)
+    },
+  })
+  return installed
+}
+
+export function getDittoScenarioSim(): DittoSim | null {
+  return installed
+}
+
+type RestResult = {
+  handled: true
+  status: number
+  body?: unknown
+  delayMs?: number
+}
+
+/**
+ * Offer a REST request to the scenario engine. Returns null when no scenario
+ * route matches, so the caller can fall through to the legacy mock or the
+ * network. Legacy overrides are checked by the caller before this runs.
+ */
+export async function handleRestViaScenarioSim(
+  path: string,
+  options: { method?: string; body?: unknown; headers?: HeadersInit }
+): Promise<RestResult | null> {
+  const installed = installDittoScenarioSim()
+  if (!installed) return null
+  const { sim, runId } = installed
+  const run = sim.getRun(runId) ?? sim.createRun(runId, sim.defaultScenario)
+  await run.ready
+  const method = (options.method ?? "GET").toUpperCase()
+  const url = new URL(path, window.location.origin)
+  const matches = run.routes.some(
+    (r) =>
+      (r.method === "*" || r.method === method) &&
+      r.match(url.pathname) !== null
+  )
+  if (!matches) return null
+  const isForm =
+    typeof FormData !== "undefined" && options.body instanceof FormData
+  const bodyless =
+    method === "GET" || method === "HEAD" || options.body === undefined
+  // Forward the caller's headers (X-Sim-Latency / X-Sim-Fail and any
+  // header-sensitive route see the same inputs as the real client would).
+  const headers = new Headers(options.headers ?? undefined)
+  headers.set("x-sim-run", runId)
+  if (!isForm && !headers.has("content-type"))
+    headers.set("content-type", "application/json")
+  const response = await sim.handle(
+    new Request(url, {
+      method,
+      headers,
+      body: bodyless
+        ? undefined
+        : isForm
+          ? (options.body as FormData)
+          : JSON.stringify(options.body),
+    })
+  )
+  const text = await response.text()
+  let body: unknown = undefined
+  if (text) {
+    try {
+      body = JSON.parse(text)
+    } catch {
+      body = text
+    }
+  }
+  return { handled: true, status: response.status, body }
+}

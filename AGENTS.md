@@ -1,5 +1,14 @@
 # Ditto App - Development Guide
 
+## Temporary CI cost pause (DITTO-843)
+
+Automatic validation is paused; retained workflows have `.yml.disabled`
+extensions. Run the affected lint/tests locally and record their scope/results
+in the PR. Keep Ditto Review and user-visible manual QA. Do not routinely
+substitute Depot preflights for the paused jobs. See
+[the canonical cost audit and pause policy](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md).
+Keep preview, release, migration-numbering and cleanup workflows active.
+
 ## Graphs & Companies — GLOSSARY (read this first)
 
 The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
@@ -28,14 +37,18 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
   `src/api/accessibleKnowledgeGraphs.ts`, `src/api/knowledgeGraphs.ts` (sharing
   settings + friend shares).
 - Hooks: `src/hooks/useCompanies.ts`, `src/hooks/useAppStore.ts`
-  (`useGraphs`/`useCompanyGraphs`/`useProvisionCompanyGraph`/`useMintGraphKey`/
+  (`useCreateSpace`/`useProvisionCompanyGraph`/`useMintGraphKey`/
   `useGraphShares`/`useShareGraph`), `src/hooks/useAccessibleKnowledgeGraphs.ts`,
   `src/hooks/useActiveGraph.ts` (`useActiveGraphKgID`).
-- UI: `src/components/modals/Settings/CompaniesTabContent.tsx` (members, invite
-  links, **Graphs** subsection, transfers), `DedicatedGraphsSection.tsx` (create/
-  keys/threads/transfer/promote), `KnowledgeGraphsTabContent.tsx`
-  (`GraphSharingPanel` + `CompanyAccessManager`), `GraphKeyThreadEditor.tsx`,
-  `CompanyInviteAccept.tsx` (`/companies/join/:token`).
+- UI: company/org administration (members, invite links, company graphs,
+  transfers, org billing) and developer tooling (dedicated graphs, graph keys,
+  apps, Ditto Router endpoints) live in the console repo
+  (`ditto-assistant/console`, served at admin.heyditto.ai and
+  developer.heyditto.ai). The app only links out to them from Settings →
+  Admin & developer (`ConsolesTabContent.tsx`, URLs via `serviceURL`).
+  In-app: `KnowledgeGraphsTabContent.tsx` (`GraphSharingPanel`),
+  `GraphKeyThreadEditor.tsx`, `CompanyInviteAccept.tsx`
+  (`/companies/join/:token`).
 
 ## Essential Commands
 
@@ -170,8 +183,38 @@ or `member` of a company the preview backend seeds (`orgSlug` names it, default 
 exercise org management with a test account — the default roster makes `hero`
 the owner and `friend` a member of that org, and the unified smoke asserts the
 consoles list it in the workspace switcher. A requested role the backend does
-not echo back fails the mint. Accounts are deleted from
-Firebase when the PR closes. The backend refuses this email domain on
+not echo back fails the mint.
+
+`features` is a list of feature flag keys (at most 20) the preview backend
+turns on for that account, so a feature behind a flag can be tested on the PR's
+preview without touching the flag's global setting:
+
+    <!-- preview-accounts {"accounts":[{"handle":"qa","planTier":"hero","features":["workflow_from_chat","workflow_inline_suggestions"]},{"handle":"control","planTier":"hero"}]} -->
+
+Each key becomes a per-user override on that preview's database only, and the
+granted keys appear in the comment's **Flags** column. Keys are the ones listed
+in Backroom → Feature access (`GET /api/v5/features` as a signed-in user shows
+what an account resolves to). A flag that depends on another (inline
+suggestions on `workflow_from_chat`, say) only takes effect when both are
+listed. An unknown key fails that account with `Feature flags: unknown key(s)`
+in the comment, and a backend branch that predates the field fails it with
+`backend did not grant` — rebase the backend branch onto main. `features` works
+in a PR-body block and in the checked-in roster files; the Backroom-served
+roster has no such field, so use the PR-body block. Removing a key from the
+block stops requesting it but does not turn the flag off for an account that
+already has it; the override lasts until the preview database is reset.
+
+Accounts are deleted from
+Firebase when the PR closes: `destroy` removes every login Firebase holds for
+the scope, not only the handles in today's roster, and the lane reapers
+(`preview-cleanup.yml`'s nightly reconcile, `scheduled-preview-cleanup.yml`)
+delete the scope's logins when they retire a closed lane. Anything that still
+slips through is caught by the nightly `preview-account-sweep.yml`, which
+deletes logins whose PR is CLOSED or MERGED (read live from GitHub; unknown is
+spared) and `local-*` logins older than 30 days. It is a dry run unless the
+repository variable `PREVIEW_ACCOUNT_SWEEP_APPLY` is `true` or a manual run
+checks `apply`; locally, `bun scripts/preview-account-sweep.ts` prints the same
+report and `--apply` deletes. The backend refuses this email domain on
 production, and the endpoint is a 404 outside preview-mode runtimes, so a
 backend branch without the endpoint still gets Firebase logins but reports
 "backend lacks endpoint" in the comment.
@@ -182,6 +225,16 @@ balance and seeded memories and leaves plain free users behind. Edit the PR
 title to retrigger the preview and they are provisioned again — minting is
 idempotent. The sticky comment names the lane and the backend commit it was
 serving, so you can tell what you actually tested against.
+
+An app PR whose title links Backroom (`[backroom:<branch>]`, branch previews
+only) also gets `staff-admin` and `staff-viewer` from
+`scripts/preview-test-accounts.backroom.json` (`backroomRole` admin / viewer)
+on top of whichever roster won, e.g. `pr<N>-staff-admin@preview-test.heyditto.ai`,
+so `https://pr-N-backroom.heyditto.ai` has accounts that pass the staff gate.
+The mint step reads the link from `PREVIEW_SERVICES_FILE`, the manifest
+`resolve-preview-services.ts` wrote earlier in the same job. A handle the
+roster already defines is kept as is, an empty roster (`none`) stays empty, and
+the 12-account cap still applies.
 
 `PLAYWRIGHT_BASE_URL=<preview url> VITE_TEST_EMAIL=... VITE_TEST_PASSWORD=...
 bun run test:login` drives a real browser login against a preview.
@@ -252,18 +305,27 @@ A `ditto-assistant/backroom` PR gets a `br-<Backroom PR>` lane on prod-2 and
 its own first-party hostname without any ditto-app PR: the coordinator builds
 the backend (`main` unless the Backroom PR title pins `[backend:<branch>]`),
 restores a trimmed snapshot, and `link` routes that PR's immutable Cloudflare
-Worker version at `https://br-N-backroom.heyditto.ai` (cookie `__session_br_N`,
-API `https://br-N-api.heyditto.ai`). No app is linked; `APP_BASE_URL` stays the
+Worker version at `https://br-N-backroom.heyditto.ai` (API
+`https://br-N-api.heyditto.ai`). No app is linked; `APP_BASE_URL` stays the
 staging app, exactly as for `be-N`.
 
-Sign-in happens on the Backroom login page itself with `br<N>-*` test accounts.
-The default roster is `scripts/preview-test-accounts.backroom.json`: accounts
+Backroom previews (`br-N`, and `pr-N` with `[backroom:<branch>]`) sign in with
+Sign in with Ditto through the lane's own public PKCE client
+`preview-backroom-<kind>-<N>` (DITTO-703): the lane backend mints it at boot
+and publishes it at `<lane api>/.well-known/ditto-preview-backroom`, its only
+redirect is `https://<kind>-<N>-backroom.heyditto.ai/auth/callback`, and
+Backroom calls the lane's admin API with the person's bearer and no app key.
+There is no email/password form on Backroom; the `br<N>-*` test accounts sign in
+on the Ditto sign-in and consent screens the lane sends them to. The default
+roster is `scripts/preview-test-accounts.backroom.json`: accounts
 may carry `backroomRole: "viewer" | "admin"`, which the preview backend turns
 into an active `@omniaura` company membership (read-only / write Backroom). A
 requested role the backend does not echo back fails the mint — a Backroom
 preview nobody can sign in to is worse than a red step. The `member` account
-proves the denial path. `scripts/tests/backroom-preview-smoke.ts` then signs
-in as `staff-admin` through the real form and expects the Feature access page.
+proves the denial path. `scripts/tests/backroom-preview-smoke.ts` then checks
+discovery, the redirect allowlist and the three accounts through Continue with
+Ditto and consent (shared helpers in `scripts/tests/backroomPreviewOAuth.ts`;
+a missing prerequisite is reported as skipped).
 
 The backroom repository's preview workflow dispatches
 `.github/workflows/backroom-preview.yml` here (needs its own
@@ -284,6 +346,50 @@ to the job summary (password redacted) and the `preview-test-accounts-br-N`
 artifact. `scripts/manage-preview-backend.ts --kind backroom` drives the
 coordinator with `{action, kind: "backroom", pr, branch, sha}` and
 `{action: "link", kind: "backroom", pr, services: {backroom: {url, sha}}}`.
+
+## Hosted-preview QA for drafts and app updates
+
+`scripts/tests/preview-draft-durability-smoke.ts` covers the two things nothing
+else in this repo can:
+
+- The simulator disables the PWA and jsdom has no `ServiceWorkerRegistration`,
+  so **no other check exercises a real service worker.** Only a hosted build
+  shows that a new deploy installs a worker that WAITS and prompts rather than
+  reloading the page out from under someone mid-sentence.
+- A **real page reload** against a real backend is the case composer drafts
+  exist for; a unit test's unmount/remount keeps the same JS context.
+
+```
+PREVIEW_URL=<preview> QA_EMAIL=prN-hero@preview-test.heyditto.ai \
+  QA_PASSWORD=<per-PR password> bun scripts/tests/preview-draft-durability-smoke.ts
+```
+
+Add `--await-deploy`, then push a commit, to exercise the update path across a
+real deploy boundary.
+
+Two preconditions, both of which produced a confidently wrong diagnosis before
+being understood:
+
+- **A page must be service-worker CONTROLLED before a waiting worker can be
+  observed.** A worker only enters `waiting` when an existing one controls
+  clients, so on a first-ever load a new deploy's worker activates immediately
+  and the update path is unobservable. The script reloads once to get there and
+  reports `INCONCLUSIVE` rather than passing vacuously; read its
+  `controlled=`/`active=` fields before concluding a build never landed. A
+  first attempt reported "no new build" while a newer `sw.js` had been served
+  for six minutes.
+- **The triggering commit must change the BUILT BUNDLE** — `src/`, `public/`,
+  `index.html`, `vite.config.ts`. Passing this workflow's `preview` path filter
+  is not sufficient: it matches `scripts/**.ts`, but a rebuild whose precache
+  manifest is unchanged makes workbox emit a **byte-identical** `sw.js`, so the
+  browser finds no update and nothing installs or waits. Two successful builds
+  of such a commit served the same `sw.js` etag.
+
+So **the served `sw.js` etag, compared ACROSS builds, is the identity check** —
+a green `build_and_preview` is not. A successful rebuild is not a new build.
+
+It never sends a message on any surface. A preview's connected accounts can
+reach real people.
 
 ## Project Structure
 
@@ -413,6 +519,200 @@ source anchors and detectors rather than skipping them.
 - **No destructuring**: Query results are proxies. Access properties directly on the query object (`query.data`, not `const { data } = query`).
 - See `.claude/skills/solidjs-patterns/solid-query.md` for full patterns.
 
+### A guard fixes reading undefined data — it does NOT fix ancestor suspension
+
+These are two different failure modes and the fix for one does not address the
+other. Conflating them is a documented trap: an afternoon was spent applying
+guards and `untrack` to memos that were never the problem.
+
+**Mode 1 — reading undefined data.** An unguarded `.data` read on a pending
+query. This is the #1845 cascade described above, and an `isPending` /
+`isSuccess` guard genuinely fixes it.
+
+**Mode 2 — ancestor suspension by subscription.** Two independent reasons the
+guarded read is not enough here, the first of which needs no argument because
+it is already documented in the code:
+
+1. **The flag can be stale.** `useThreads.tsx (settledLane)`: _"Query reset clears data
+   before Solid Query publishes its pending flag."_ On a reset the query's own
+   `isPending` is still `false` while `.data` is already gone, so the guard is
+   not merely insufficient — it is **wrong about availability** at exactly the
+   moment it matters. That is why the reference implementation reads the status
+   from the cache too, not from the query.
+2. **The derivation is subscribed to the resource.** A transition re-runs it and
+   registers the nearest `<Suspense>` **whichever branch the guard takes**. The
+   guard is not the problem; touching the resource at all is.
+
+Symptom: a query reset or an `invalidateQueries` detaches a whole subtree —
+Solid's `insertExpression` replaces the boundary's child with the fallback — so
+scroll position, focus and unsaved drafts are lost, with every captured node
+re-attached by the time a `MutationObserver` callback runs.
+
+For Mode 2, read the cache directly and never touch the query proxy:
+
+```ts
+// ✅ Cannot suspend: getQueryData/getQueryState never touch the resource.
+const cached = queryClient.getQueryData<InfiniteData<SessionList>>([
+  "sessions",
+  kgID,
+  uid,
+])
+if (!cached) {
+  // A reset clears data BEFORE Solid Query publishes its pending flag, so the
+  // query's own isPending is stale here — read the status from the cache too.
+  const state = queryClient.getQueryState(["sessions", kgID, uid])
+  if (state?.status === "pending") return settledSessions
+}
+```
+
+`useThreads.tsx (listLane / settledLane)` is the reference implementation, and the invariant is
+enforced: the `ancestor-suspense-subscription` mutation in
+`scripts/tests/ui-stability-mutations.ts` rewrites that `getQueryData` call
+into `recentQuery.isPending ? undefined : recentQuery.data` — the exact
+form this file prescribes above — and
+`useThreads.test.tsx` then fails with the parent rendering "Suspended". So the
+guarded read is _proven_ insufficient for Mode 2 by a test in this repo.
+
+**`untrack` DOES prevent the registration — read the source, not the symptom.**
+`createResource`'s `read()` (`solid-js/dist/dev.js:337`) registers with a
+boundary only under three conditions:
+
+```js
+const c = SuspenseContext && useContext(SuspenseContext),
+  v = value()
+if (Listener && !Listener.user && c) {
+  createComputed(() => {
+    track()
+    if (pr) {
+      c.increment()
+      contexts.add(c)
+    }
+  })
+}
+return v
+```
+
+`untrack` sets `Listener = null` for the duration of its callback, so
+`untrack(() => query.data)` returns the identical `v` **and** takes that branch
+false: no `increment()`, no entry in the resource's `contexts` set, no
+suspension — whether or not the resource is resolved. It is therefore a genuine
+remedy, not a partial one, and it is what a6d18d35 relied on.
+
+Two consequences worth knowing. `!Listener.user` means a registration can never
+originate in a `createEffect` (`createComputation` sets `user = true` for those,
+`:246`), which is the mechanism behind the effects-never-suspend rule above.
+And the registration lives in `contexts`, a closure `Set` on the _resource_ —
+nothing is written to the owner, so owner-walking (`getOwner`, `owner.suspense`)
+cannot attribute a registration to a boundary. `owner.suspense` is assigned only
+in `createEffect` (`:241`) and `createReaction` (`:249`), never in `createMemo`,
+so it is empty for exactly the scopes that register.
+
+Its one real cost is that `untrack` also drops the reactive dependency, so the
+scope stops re-running when that data changes — which is why `dataUpdatedAt` is
+read alongside it in the pattern above.
+
+An earlier revision of this section claimed `untrack` "does not prevent a
+suspend if the memo re-runs while the resource is unresolved". That was wrong.
+Two `untrack`-based fixes were measured as no-ops for an unrelated reason — the
+sites they changed were not the registrant, which later cache-read conversions
+confirmed independently — and the no-op result was mistakenly attributed to the
+mechanism rather than to the choice of site.
+
+**Do not let this distinction distract you from the unguarded form.** The two
+modes above are both about _guarded_ reads, and an investigation that internalises
+"guards are insufficient" can spend a long time auditing guards while the actual
+registrant has no guard at all. `(query.data ?? [])` and `query.data?.x` are the
+same hazard as an unguarded read — the coalesce or the optional chain runs
+_after_ the `.data` access has already suspended, exactly as the `fallback` note
+above says. A real instance: `SendMessage`'s `chatApps` memo read
+`(connections.data ?? [])` on the render path, and because `SendMessage` is
+created as JSX in a prop its owner is the **creating** scope, so the composer's
+own `<Suspense>` was not its nearest boundary and the suspension reached the
+shell. When hunting a suspension, grep for `.data` first and only then ask what
+guards it.
+
+**Prefer seeding the query over fixing each call site.** `initialData` with
+`initialDataUpdatedAt: 0` makes `state.data` never-undefined, so **no** consumer
+— present or future — can reach the suspending branch, and `updatedAt: 0` keeps
+a real fetch mandatory. `useCompanyMembers` and `useConnectorConnections` both do
+this. A call-site `getQueryData` fix also works, but it only protects that one
+reader and it couples the fix to whatever a test suite mocks.
+
+**`getQueryData` is equivalent to `.data` across this codebase**, which is what
+makes it safe to substitute: `useDittoQuery` applies `transform` _inside_
+`queryFn` (`useDittoQuery.ts:220`), so the cache stores the transformed value,
+and the file uses no `select`. If either ever changes, cache reads and `.data`
+diverge silently — the value shape differs while the key stays correct, so no
+key-mismatch check would catch it.
+
+**Never "check, then conditionally track". It cannot be made sound on this
+proxy.** The tempting shape — probe whether data is present, and take a tracked
+read only when it is — fails because the proxy's branch condition and its return
+value come from two different objects (`@tanstack/solid-query/build/dev.js`):
+
+```js
+get(target, prop) {
+  if (prop === "data") {
+    if (state.data !== void 0) {        // the reconciled STORE
+      return queryResource.latest?.data // the RESOURCE
+    }
+    return queryResource()?.data        // the RESOURCE — suspends
+  }
+  return Reflect.get(target, prop)
+}
+```
+
+The store is written by `setStateWithReconciliation(obs.getOptimisticResult(…))`
+and the resource by `refetch()` → `loadEnd` → `setValue`. Separate paths, no
+ordering guarantee. So when the store has been cleared while the resource still
+holds the old value, a probe reports "present" and the very next read takes
+`queryResource()` anyway. **No probe of `.data` can predict which branch a
+subsequent `.data` read will take** — including a probe on `data` itself, since
+the two reads are separate proxy gets with a window between them.
+
+Two revisions of a real fix were written this way (`state.data !== undefined`,
+then `fetchStatus === "idle"`) and both re-broke the scenario they were meant to
+fix. The remedies below work because none of them takes a tracked `.data` read
+at all, so the branch is irrelevant.
+
+**Why a status guard is exposed, mechanically.** The suspending branch is taken
+exactly when `state.data === undefined`, and `status` is _also_ a store
+property. So the hazard window is `state.status === "success"` while
+`state.data === undefined` — two properties of one store transiently
+disagreeing while `reconcile` propagates per property and dependent
+computations run between the writes. The guard and the branch condition are
+different store properties updated in sequence, not one atomic state. That
+gives the audit criterion a mechanical form: **a tracked `.data` read guarded by
+any store property other than the data it is guarding is exposed.** It covers
+`isSuccess`, `status === "success"`, `isLoading`, `isPending` and `isFetching`
+alike, and it explains why searching for an offending read _inside_ the observed
+window keeps coming up empty — the read that registers ran earlier, in the
+window where the two properties disagreed.
+
+**Rule of thumb:** inside a component whose nearest boundary wraps
+always-mounted chrome — the shell `<Suspense>` at `V2Shell.tsx:740`, or the
+app-wide one — a guarded `.data` read is not enough. Any of three remedies
+works, in rough order of blast radius:
+
+1. **Seed the query** (`initialData` + `initialDataUpdatedAt: 0`) — protects
+   every consumer, present and future, and cannot be undone by a later reader.
+2. **`untrack(() => query.data)`** — protects that one read, preserves the
+   exact value, and is the least invasive. Pair it with a subscription, and
+   pick the subscription deliberately: `void query.dataUpdatedAt` is enough for
+   absent→present transitions (an empty query reports `0`), but it is
+   `Date.now()` on success, so two writes inside one millisecond share a value
+   and `setQueryData` accepts an explicit `updatedAt` that can repeat. Where a
+   flag must reflect _every_ write, subscribe to the query cache and read the
+   value from the cache too — notification and value must come from the same
+   source, or the notification arrives before the store settles and the read
+   returns the previous value.
+3. **`getQueryData`/`getQueryState`** — also protects one read, but substitutes
+   the _value_, so it diverges wherever `placeholderData` is used (never
+   written to the cache) or where a reactive key changes before an observer
+   writes `initialData`. Prefer (2) unless you specifically want the cache.
+
+Reserve plain guards for reads whose blast radius is a single surface.
+
 ### Guard at the source: derived accessors are the worst landmine
 
 A hook that returns a **derived accessor reading `.data`** (e.g. `const status = () => q.data ?? EMPTY`, or `syncedAt: () => q.data?.syncedAt ?? 0`) suspends at the **consumer's** call site, inheriting whatever boundary the consumer sits under. The consumer can't see the hazard. **Fix it once, inside the hook**, so every consumer is safe:
@@ -427,6 +727,77 @@ const status = () =>
 ```
 
 Any hook exposing `data`, a derived accessor over `.data`, or a `get`-property over `.data` must guard internally with `isPending` or read only in an `isSuccess` branch. Hooks already hardened this way (use as reference): `useAIDataConsent`, `useUserAvatar`, `useModelsSync`, `useTermsOfService`, `useRunningJobCount` (in `useAgentJobs`), plus `useSubjectGraph`, `useTopSubjects`, `useMemorySearch`. When you guard a derived accessor, return the **same** value the accessor already yields for the empty case (`[]`, `0`, `""`, `null`, `EMPTY_*`) — that keeps behavior identical, swapping only "suspend" for "show the empty state briefly."
+
+### Gate hooks above the shell must UNTRACK their `.data` reads (persisted-cache flash)
+
+An `isSuccess`/`isPending` guard is **not sufficient** for a hook whose tracked
+`.data` read sits between the app-wide `<Suspense>` and the shell — today that
+is `useRegionStatus` (RegionGate). After a boot
+with a **persisted query cache**, `data` is hydrated before the solid-query
+resource behind the `.data` proxy resolves its first promise, so the guard
+passes and the first-render read goes `resource.latest` → `read()`, permanently
+registering that scope with the boundary that wraps the entire shell. Every
+later observer emission on that query (the 30s `staleTime` timer, an
+invalidate) re-runs the resource fetcher, whose promise is unresolved for one
+microtask — long enough to flip the boundary to its fallback and back,
+detaching and re-attaching `#main-content` (the "cold boot remounts the shell
+~20s after load" report). The fix is to keep reactivity on plain store props
+and read `.data` untracked:
+
+```typescript
+// ✅ Track isSuccess + dataUpdatedAt (plain store props); read data untracked
+if (!q.isSuccess) return "resolving"
+void q.dataUpdatedAt
+return untrack(() => q.data)?.features?.[FLAG] === true
+```
+
+Regression coverage: the stability-harness scenario
+`v2-persisted-reload-features-refetch-keeps-main-content` reproduces the flash
+deterministically (persisted reload + `__dittoSimulator.refetchFeatures()`);
+it was written against the since-removed V2 access gate, which read the
+features query, and now guards against any new gate doing the same.
+This applies only to reads whose nearest boundary contains `#main-content`;
+surface-level consumers under their own inner `<Suspense>` keep using the
+normal `isPending`/`isSuccess` guards above.
+
+### Gate hooks above the shell must also LATCH their answer (mid-session reset)
+
+Untracking fixes the Suspense half of the problem. It does nothing for the
+other half, which is not a Suspense flip at all: a gate renders the shell from
+a plain `<Show>`/`<Switch>`, so if its accessor ever returns its _loading_ value
+again after having resolved, the shell is swapped for the fallback and rebuilt
+— `#main-content` detached, scroll, focus and any open panel gone. The
+`isSuccess` guard that makes untracking safe is exactly what causes this:
+`isSuccess` goes false again on a `resetQueries`, a re-key, or a gc eviction,
+so a straightforward `if (!q.isSuccess) return "resolving"` re-enters the
+loading arm mid-session.
+
+So for a gate above the shell, "loading" must mean **never known**, not
+**temporarily unknown**. Latch the last authoritative answer, keyed by whatever
+identity makes it valid (uid), so a different account still resolves from
+scratch:
+
+```typescript
+let latched: { uid: string | undefined; state: State } | null = null
+return () => {
+  const uid = user()?.uid
+  if (!q.isSuccess) {
+    return latched && latched.uid === uid ? latched.state : "loading"
+  }
+  void q.dataUpdatedAt
+  latched = { uid, state: derive(untrack(() => q.data)) }
+  return latched.state
+}
+```
+
+The since-removed V2 access gate latched this way; any new gate above the
+shell must too. Regression coverage: the stability-harness scenario
+`settings-ditto-code-reset-preserves-draft-focus-scroll` (which resets `user`,
+`keyStorage` and `features` under an open settings panel with a dirty draft).
+When you see the
+`[REGRESSION] #main-content remounted` log, check the gates before hunting for
+an unguarded `.data` read: the pending query keys in that report name the query
+that reset, not necessarily anything that suspended.
 
 ### Every top-level surface MUST own its `<Suspense>` boundary (defense-in-depth)
 
@@ -505,15 +876,16 @@ export function useMemorySearch(searchTerm: Accessor<string>) {
 ```
 
 **Options Reference:**
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `queryKey` | `string \| unknown[]` | required | Cache key (userId auto-appended if auth required) |
-| `url` | `string \| (userId) => string` | required | API endpoint (relative paths prefixed with BASE_URL) |
-| `schema` | `ZodSchema` | required | Response validation schema |
-| `requiresAuth` | `boolean` | `true` | Whether to require authentication |
-| `enabled` | `boolean \| Accessor<boolean>` | auto | Additional enable condition |
-| `fallback` | `TData` | - | Value to return on validation failure |
-| `staleTime`, `gcTime`, etc. | - | - | Standard solid-query options |
+
+| Option                      | Type                           | Default  | Description                                          |
+| --------------------------- | ------------------------------ | -------- | ---------------------------------------------------- |
+| `queryKey`                  | `string \| unknown[]`          | required | Cache key (userId auto-appended if auth required)    |
+| `url`                       | `string \| (userId) => string` | required | API endpoint (relative paths prefixed with BASE_URL) |
+| `schema`                    | `ZodSchema`                    | required | Response validation schema                           |
+| `requiresAuth`              | `boolean`                      | `true`   | Whether to require authentication                    |
+| `enabled`                   | `boolean \| Accessor<boolean>` | auto     | Additional enable condition                          |
+| `fallback`                  | `TData`                        | -        | Value to return on validation failure                |
+| `staleTime`, `gcTime`, etc. | -                              | -        | Standard solid-query options                         |
 
 ### Query Hook Decision Tree
 
@@ -567,11 +939,41 @@ profile.data // Profile | undefined — check isLoading before use
 - **Naming**: PascalCase for components/types, camelCase for variables/functions
 - **UI Components**: Use shadcn/ui components (install with `bun shadcn add <component>`)
 - **CSS**: Utility classes with Tailwind, avoid component-specific CSS files
-- **Error Handling**: Use try/catch for async operations, provide meaningful error messages
+- **Error Handling**: Use try/catch for async operations, and show errors through `src/lib/errors` — see "User-facing errors" below
 - **Imports**: Group imports by external libs first, then internal modules
 - **Components**: Keep components focused on a single responsibility
 - **Icons**: Use Lucide React for icons (`import { Icon } from "lucide-react"`)
-- **Toasts**: Use Sonner for toast notifications (`import { toast } from "sonner"`)
+- **Notifications and prompts**: Import `toast` from `@/lib/toast` for action feedback. It routes into the V2 notification store and header drawer; do not add Sonner imports or a separate toast renderer. Use the shared `Dialog`/`DialogContent` or `useConfirmationDialog` for app prompts so they share drawer geometry, queuing, and focus behavior. Use plain category labels without decorative emoji in release notes. Run `bun run check:notification-surfaces` after adding feedback surfaces.
+
+## User-facing errors
+
+Errors are shown through one classifier, `toUserFacingError(error, t, { operation })`,
+and one toast, `notifyError(error, t, { operation, where, onRetry })`, both in
+`src/lib/errors`. The rules:
+
+- **Never render error text.** `error.message`, backend `message`/`error`
+  strings, provider bodies, zod issues and stacks stay in `technical` (console
+  only). Copy is chosen from the backend's machine fields (`code`, `action`,
+  `retryable`, status), never by matching message text. The old
+  `t(msg("Failed: {{error}}"), { error: e.message })` idiom is the bug.
+- **The fix comes first.** When the backend sends an `action` (`sign_in`,
+  `add_credits`, `update_settings`, `reconnect`, `retry`, ...), the toast's
+  button does it. `ErrorActionHost` (mounted in `FullApp`) maps actions to
+  app navigation; add new actions there.
+- **Otherwise, feedback.** When nothing the user can do fixes it
+  (`reportable`), the button is **Send feedback**. It sends the current agent
+  one message with the error reference (`requestErrorFeedback`, handled by the
+  composer like a card response), and the agent drafts a report with
+  `file_feedback_for_team` that the user reviews, edits and sends. The backend
+  resolves the reference against `error_events`, so the report carries the
+  real failure without the app ever holding it.
+- **Always a reference.** Every backend error has a `ref` (body) and a
+  `Request-Id` header; `DittoHTTPError.referenceId` carries it. "Copy details"
+  copies the reference, title, code, where and when, but never the raw error.
+- Pass `operation` in the user's words ("Couldn't rename the chat"). It
+  becomes the title; the classifier supplies why and what to do.
+- New strings go through `t(msg(...))`. Catalogs are filled by the translate
+  workflow on main.
 
 ## Accessibility
 
@@ -644,6 +1046,23 @@ profile.data // Profile | undefined — check isLoading before use
   - Replace MUI and other UI libraries with shadcn/ui equivalents
   - Follow the pattern in components like ChatMessage.tsx and SendMessage.tsx for proper shadcn integration
   - For complex components, use existing custom components (e.g., Modal.tsx) rather than shadcn primitives
+
+## Jira
+
+Work is prioritized in Jira (`https://omniaura-team.atlassian.net`, cloudId
+`492f4031-0349-4bcf-a05b-d0913759db8e`). This repo's project is `DITTO`. Use the
+`jira` skill for details.
+
+- Every PR title ends with the Jira key it delivers, for example
+  `feat(scope): outcome [DITTO-123]`. If you don't have a key, find or create
+  one with the `jira` skill before opening the PR. Never invent a key.
+- A Jira item is an outcome, not a PR: related backend + ditto-app PRs and whole
+  stacks share one key.
+- Keep status honest: In Progress when you start, In Review when the PR opens,
+  Verify after merge, Done only with prod evidence.
+- Use the Atlassian MCP server (`.mcp.json`,
+  `https://mcp.atlassian.com/v2/mcp`); pass the cloudId above directly and make
+  calls one at a time.
 
 ## Agent Rules
 

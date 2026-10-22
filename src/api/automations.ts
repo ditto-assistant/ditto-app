@@ -24,6 +24,14 @@ export const AutomationSchema = z.object({
   nextRunAt: z.string().nullable().optional(),
   lastRunAt: z.string().nullable().optional(),
   lastRunStatus: z.string().default(""),
+  // Health (backend automations.attention). `attention` says why the workflow
+  // needs its owner: the system paused it ("paused_failures", "paused_budget")
+  // or it is still scheduled but every fire is refused ("insufficient_balance").
+  // A plain string, not an enum: an older client must not reject a reason a
+  // newer backend adds.
+  attention: z.string().default(""),
+  attentionDetail: z.string().default(""),
+  failingSince: z.string().nullable().optional(),
   executionMode: z.enum(["agentic", "script", "recipe"]),
   goal: z.string().default(""),
   script: z.string().default(""),
@@ -120,7 +128,17 @@ export const ProposedActionSchema = z.object({
   toolName: z.string(),
   args: z.unknown().optional(),
   summary: z.string().default(""),
-  status: z.enum(["pending", "applied", "rejected", "expired"]),
+  // Mirrors automation_proposed_actions.status. 'applying' is an Apply in
+  // flight; 'failed' is an approved (or auto-applied) call the tool refused.
+  // Omitting them failed validation for a whole run that contained one.
+  status: z.enum([
+    "pending",
+    "applying",
+    "applied",
+    "rejected",
+    "expired",
+    "failed",
+  ]),
   result: z.unknown().optional(),
   createdAt: z.string(),
   resolvedAt: z.string().nullable().optional(),
@@ -199,8 +217,9 @@ export const AutomationToolsResponseSchema = z.object({
     .array(AutomationToolSchema)
     .nullable()
     .transform((v) => v ?? []),
-  // The model an agentic run uses when the automation pins none (shown in the
-  // UI with its price for cost transparency).
+  // The executor's fallback model. An agentic run with no model chosen runs on
+  // Auto ("ditto/auto"), not on this; this is only what a run falls back to
+  // when Auto cannot serve any of its models. The UI does not show it.
   defaultModel: z.string().default(""),
   limits: AutomationLimitsSchema.default(() =>
     AutomationLimitsSchema.parse({})

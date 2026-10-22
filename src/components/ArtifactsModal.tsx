@@ -66,7 +66,11 @@ import {
   Switch,
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
-import { toast } from "sonner-solid"
+import { toast, type ToastId } from "@/lib/toast"
+import {
+  getV2NotificationScopeRevision,
+  onV2NotificationScopeReset,
+} from "@/components/v2/v2Notifications"
 import {
   type AgentArtifact,
   type AgentArtifactAttachment,
@@ -135,6 +139,16 @@ import {
   type ArtifactDetailsData,
   ArtifactDetailsDialog,
 } from "@/components/artifacts/ArtifactDetailsDialog"
+import {
+  artifactImageLinksFromMarkdown,
+  type ArtifactImageURLLoader,
+  type ArtifactImageURLResolver,
+  isValidArtifactID,
+  MarkdownWysiwygEditor,
+  parseMarkdownImageLine,
+  rewriteArtifactImageMarkdown,
+  uniqueStrings,
+} from "@/components/artifacts/MarkdownWysiwygEditor"
 import { SmartNameArtifactButton } from "@/components/artifacts/SmartNameArtifactButton"
 import { RenameArtifactDialog } from "@/components/artifacts/RenameArtifactDialog"
 import { Input } from "@/components/ui/input"
@@ -175,7 +189,6 @@ import {
   selectedArtifactViewerId,
   selectedArtifactWorkspaceMode,
   setRequestedEditWithDitto,
-  useArtifactViewer,
 } from "@/hooks/useArtifactViewer"
 import {
   type ActiveGraphState,
@@ -261,7 +274,6 @@ import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
-import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { FolderMergeSuggestionsBanner } from "@/components/FolderMergeSuggestions"
 import { useThreads } from "@/hooks/useThreads"
@@ -293,6 +305,7 @@ import {
   isImageArtifact,
   isMarkdownArtifact,
   isPdfArtifact,
+  getArtifactKindLabel,
 } from "@/lib/artifactTypes"
 import {
   csvColumnCount,
@@ -342,12 +355,6 @@ import {
   fileToBase64,
 } from "@/lib/artifactDrop"
 import { encodeValidatedDocxFileInWorker } from "@/lib/docxImport"
-import {
-  decodeEscapedSafeMarkdownHtml,
-  renderDittoLinkButton,
-  renderLinkText,
-  renderSafeStyledHtml,
-} from "./MarkdownRenderer"
 import { getPlatformInfo } from "@/lib/platform"
 import { formatMediaTime } from "@/lib/time"
 import {
@@ -918,23 +925,6 @@ const getArtifactIcon = (artifact: AgentArtifact) => {
   return File
 }
 
-const getArtifactKindLabel = (artifact: AgentArtifact) => {
-  if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
-    return "Bookmark"
-  if (artifact.artifactType === "image_generation") return "Generated image"
-  if (isImageArtifact(artifact)) return "Image"
-  if (isPdfArtifact(artifact)) return "PDF"
-  if (isDocxArtifact(artifact)) return "Word document"
-  if (isAudioArtifact(artifact)) return "Audio"
-  if (isCsvArtifact(artifact)) return "CSV"
-  if (artifact.artifactType === "attachment") {
-    return artifact.fileType === "markdown"
-      ? "Markdown attachment"
-      : "Attachment"
-  }
-  return artifact.fileType === "markdown" ? "Markdown" : artifact.fileType
-}
-
 const truncateText = (value: string | undefined, maxLength = 180) => {
   if (!value) return ""
   if (value.length <= maxLength) return value
@@ -1187,1327 +1177,6 @@ const ArtifactHeaderAction: Component<{
       <TooltipContent side="bottom">{props.label}</TooltipContent>
     </Tooltip>
   )
-}
-
-const escapeEditableHtml = (value: string) =>
-  value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;")
-
-const underlineOpenTag = "<" + "u>"
-const underlineCloseTag = "<" + "/u>"
-const inlineCaretBoundaryText = "\u200b"
-type ArtifactImageURLResolver = (href: string) => string | undefined
-type ArtifactImageURLLoader = (href: string) => Promise<string | undefined>
-const transparentImageDataURL =
-  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
-
-const inlineMarkdownToEditableHtml = (value: string) => {
-  const protectedHtml: string[] = []
-  const protect = (html: string) => {
-    const token = `\uE000${protectedHtml.length}\uE001`
-    protectedHtml.push(html)
-    return token
-  }
-
-  // Extract markdown links before HTML-escaping so renderDittoLinkButton /
-  // renderLinkText can re-parse inline markdown inside the link label
-  // (e.g. **bold**). The rendered HTML is stashed in protectedHtml; the
-  // placeholder survives the escape and inline-markdown passes below, then
-  // we restore at the end. The original markdown source is preserved on
-  // the anchor/button via data-markdown-link so editableElementToMarkdown
-  // round-trips it exactly. contenteditable="false" makes the link atomic
-  // inside the editor so the user can't accidentally split it mid-text.
-  const preprocessed = value.replace(
-    /\[([^\]\n]+)\]\(([^)\s]+)\)/g,
-    (match, text: string, href: string) => {
-      const dataMarkdown = `data-markdown-link="${escapeEditableHtml(match)}"`
-      const dittoLink = parseDittoLink(href)
-      if (dittoLink) {
-        return protect(
-          renderDittoLinkButton({
-            kind: dittoLink.kind,
-            id: dittoLink.id,
-            agentId: dittoLink.agentId,
-            text,
-            extraAttributes: `contenteditable="false" ${dataMarkdown}`,
-          })
-        )
-      }
-      const renderedText = renderLinkText(text)
-      const escapedHref = escapeEditableHtml(href)
-      return protect(
-        `<a href="${escapedHref}" target="_blank" rel="noopener noreferrer" contenteditable="false" ${dataMarkdown}>${renderedText}</a>`
-      )
-    }
-  )
-
-  const html = escapeEditableHtml(preprocessed)
-    .replace(/`([^`\n]+)`/g, (_, text: string) =>
-      protect(`<code>${text}</code>`)
-    )
-    .replace(/&lt;u&gt;([^<\n]+)&lt;\/u&gt;/gi, (_, text: string) =>
-      protect(`${underlineOpenTag}${text}${underlineCloseTag}`)
-    )
-    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/__([^_\n]+)__/g, "<strong>$1</strong>")
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
-    .replace(/(^|[^_])_([^_\n]+)_/g, "$1<em>$2</em>")
-
-  return protectedHtml.reduce(
-    (nextHtml, replacement, index) =>
-      nextHtml.replace(`\uE000${index}\uE001`, replacement),
-    html
-  )
-}
-
-const trailingInlineMarkdownPattern = new RegExp(
-  "(?:\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__|\\*[^*\\n]+\\*|_[^_\\n]+_|`[^`\\n]+`|" +
-    `${underlineOpenTag}[^<\\n]+${underlineCloseTag})$`,
-  "i"
-)
-
-const markdownTaskToEditableHtml = (value: string) => {
-  const task = /^\[( |x|X)\](?:\s+|$)(.*)$/.exec(value)
-  if (!task) return inlineMarkdownToEditableHtml(value)
-
-  const checked = task[1].toLowerCase() === "x"
-  return `<input type="checkbox" data-markdown-task="true" contenteditable="false" aria-label="Toggle task" ${
-    checked ? "checked" : ""
-  }> ${inlineMarkdownToEditableHtml(task[2])}`
-}
-
-const markdownImageToEditableHtml = (
-  alt: string,
-  href: string,
-  title: string | undefined,
-  resolveArtifactImageURL?: ArtifactImageURLResolver
-) => {
-  const resolvedSrc = resolveArtifactImageURL?.(href)
-  const isArtifactImage = href.startsWith("ditto://artifact/")
-  const displaySrc =
-    resolvedSrc || (isArtifactImage ? transparentImageDataURL : href)
-  const titleAttr = title
-    ? ` title="${escapeEditableHtml(title)}" data-markdown-title="${escapeEditableHtml(title)}"`
-    : ""
-  const pendingAttr =
-    isArtifactImage && !resolvedSrc ? ' data-artifact-image-pending="true"' : ""
-  const fallback = isArtifactImage
-    ? `<figcaption data-artifact-image-fallback="true" class="${resolvedSrc ? "hidden" : "flex"} min-h-24 items-center justify-center px-4 py-6 text-center text-sm text-muted-foreground">Loading image artifact...</figcaption>`
-    : ""
-  return `<figure data-markdown-image="true"${pendingAttr} contenteditable="false" class="my-4 overflow-hidden rounded-md border border-border bg-muted/20"><img src="${escapeEditableHtml(displaySrc)}" data-markdown-src="${escapeEditableHtml(href)}" alt="${escapeEditableHtml(alt)}"${titleAttr} class="${resolvedSrc || !isArtifactImage ? "block" : "hidden"} max-h-96 w-full object-contain" loading="lazy">${fallback}</figure>`
-}
-
-const parseMarkdownImageLine = (line: string) => {
-  const trimmed = line.trim()
-  const image =
-    /^!\[([^\]]*)\]\((\S+?)(?:\s+"([^"]+)")?\)$/.exec(trimmed) ||
-    /^!\[([^\]]*)\]\((\S+?)(?:\s+"([^"]+)")?$/.exec(trimmed)
-  if (!image) return null
-  return {
-    alt: image[1],
-    href: image[2],
-    title: image[3],
-  }
-}
-
-const rewriteArtifactImageMarkdown = (
-  markdown: string,
-  resolveArtifactImageURL?: ArtifactImageURLResolver
-) => {
-  if (!resolveArtifactImageURL) return markdown
-  return markdown
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((line) => {
-      const image = parseMarkdownImageLine(line)
-      if (!image) return line
-      const displaySrc = resolveArtifactImageURL(image.href)
-      if (!displaySrc) return line
-      return `![${image.alt}](${displaySrc}${image.title ? ` "${image.title}"` : ""})`
-    })
-    .join("\n")
-}
-
-const normalizeMarkdownImageLine = (line: string) => {
-  const image = parseMarkdownImageLine(line)
-  if (!image) return line
-  return `![${image.alt}](${image.href}${image.title ? ` "${image.title}"` : ""})`
-}
-
-const _normalizeMarkdownImageLines = (markdown: string) =>
-  markdown
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((line) => {
-      if (!line.trimStart().startsWith("![")) return line
-      return normalizeMarkdownImageLine(line)
-    })
-    .join("\n")
-
-const artifactImageLinksFromMarkdown = (markdown: string) => {
-  const links = new Map<string, { id: string; agentId?: string }>()
-  for (const line of markdown.replace(/\r\n/g, "\n").split("\n")) {
-    const image = parseMarkdownImageLine(line)
-    if (!image) continue
-    const parsed = parseDittoLink(image.href)
-    if (!parsed || parsed.kind !== "artifact") continue
-    if (!isValidArtifactID(parsed.id)) continue
-    links.set(parsed.id, { id: parsed.id, agentId: parsed.agentId })
-  }
-  return Array.from(links.values())
-}
-
-const uniqueStrings = (values: Array<string | undefined | null>) =>
-  Array.from(
-    new Set(values.map((value) => value?.trim()).filter(Boolean) as string[])
-  )
-
-const validArtifactUUIDPattern =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-
-const isValidArtifactID = (id: string) => validArtifactUUIDPattern.test(id)
-
-const splitMarkdownTableRow = (line: string) => {
-  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "")
-  const cells: string[] = []
-  let cell = ""
-  let escaped = false
-
-  for (const character of trimmed) {
-    if (escaped) {
-      cell += character
-      escaped = false
-      continue
-    }
-
-    if (character === "\\") {
-      escaped = true
-      continue
-    }
-
-    if (character === "|") {
-      cells.push(cell.trim())
-      cell = ""
-      continue
-    }
-
-    cell += character
-  }
-
-  cells.push(cell.trim())
-  return cells
-}
-
-const isMarkdownTableSeparator = (line: string) => {
-  const cells = splitMarkdownTableRow(line)
-  return (
-    cells.length > 1 && cells.every((cell) => /^:?-{3,}:?$/.test(cell.trim()))
-  )
-}
-
-const isMarkdownTableStart = (lines: string[], index: number) =>
-  index + 1 < lines.length &&
-  lines[index].includes("|") &&
-  isMarkdownTableSeparator(lines[index + 1])
-
-const thematicBreakPattern = /^[ \t]{0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
-
-const isThematicBreak = (line: string) => thematicBreakPattern.test(line)
-
-const editableThematicBreakHtml =
-  '<hr data-markdown-thematic-break="true" contenteditable="false" class="my-4 border-0 border-t border-border">'
-
-const markdownTableToEditableHtml = (rows: string[]) => {
-  const headerCells = splitMarkdownTableRow(rows[0])
-  const bodyRows = rows.slice(2).map(splitMarkdownTableRow)
-  const header = headerCells
-    .map(
-      (cell) =>
-        `<th class="markdown-table-header">${inlineMarkdownToEditableHtml(cell)}</th>`
-    )
-    .join("")
-  const body = bodyRows
-    .map((row) => {
-      const cells = headerCells.map(
-        (_, index) =>
-          `<td class="markdown-table-cell">${inlineMarkdownToEditableHtml(row[index] ?? "")}</td>`
-      )
-      return `<tr class="markdown-table-row">${cells.join("")}</tr>`
-    })
-    .join("")
-
-  return `<div class="table-wrapper"><table class="markdown-table"><thead class="markdown-table-head"><tr class="markdown-table-row">${header}</tr></thead><tbody class="markdown-table-body">${body}</tbody></table></div>`
-}
-
-const emptyEditableParagraphHtml = "<p>" + "<br>" + "</p>"
-const blankLineParagraphHtml =
-  '<p data-markdown-blank="true">' + "<br>" + "</p>"
-
-const normalizeEditableCodeLanguage = (language?: string | null) => {
-  const trimmed = (language ?? "").trim().split(/\s+/)[0] ?? ""
-  return trimmed.replace(/[^a-zA-Z0-9_+.#-]/g, "").slice(0, 32)
-}
-
-const editableCodeBlockHtml = (code: string, language?: string | null) => {
-  const normalizedLanguage = normalizeEditableCodeLanguage(language)
-  const languageAttr = normalizedLanguage
-    ? ` data-markdown-code-language="${escapeEditableHtml(normalizedLanguage)}"`
-    : ""
-  const languageClass = normalizedLanguage
-    ? ` class="language-${escapeEditableHtml(normalizedLanguage)}"`
-    : ""
-  const languageLabel = normalizedLanguage || "code"
-  return `<pre class="editable-code-block"${languageAttr}><span class="code-block-header" contenteditable="false"><span class="code-language-label">${escapeEditableHtml(languageLabel)}</span></span><code${languageClass}>${escapeEditableHtml(code)}</code></pre>`
-}
-
-const safeStyledHtmlLineToEditableHtml = (line: string) => {
-  const trimmed = line.trim()
-  if (!/^(&lt;|<)(span|div|mark|b|strong|i|em|u|br)\b/i.test(trimmed)) {
-    return null
-  }
-
-  const decoded = decodeEscapedSafeMarkdownHtml(trimmed)
-  const rendered = renderSafeStyledHtml(decoded)
-  return rendered.trim() ? rendered : null
-}
-
-export const markdownToEditableHtml = (
-  markdown: string,
-  resolveArtifactImageURL?: ArtifactImageURLResolver
-) => {
-  if (markdown.trim() === "") return emptyEditableParagraphHtml
-
-  const lines = markdown.replace(/\r\n/g, "\n").split("\n")
-  const html: string[] = []
-
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index]
-    if (line.startsWith("```")) {
-      const language = normalizeEditableCodeLanguage(line.slice(3))
-      const codeLines: string[] = []
-      index += 1
-      while (index < lines.length && !lines[index].startsWith("```")) {
-        codeLines.push(lines[index])
-        index += 1
-      }
-      html.push(editableCodeBlockHtml(codeLines.join("\n"), language))
-      continue
-    }
-
-    const styledHtml = safeStyledHtmlLineToEditableHtml(line)
-    if (styledHtml) {
-      html.push(styledHtml)
-      continue
-    }
-
-    const image = parseMarkdownImageLine(line)
-    if (image) {
-      html.push(
-        markdownImageToEditableHtml(
-          image.alt,
-          image.href,
-          image.title,
-          resolveArtifactImageURL
-        )
-      )
-      continue
-    }
-
-    if (isMarkdownTableStart(lines, index)) {
-      const tableRows = [line, lines[index + 1]]
-      index += 2
-      while (index < lines.length && lines[index].includes("|")) {
-        tableRows.push(lines[index])
-        index += 1
-      }
-      index -= 1
-      html.push(markdownTableToEditableHtml(tableRows))
-      continue
-    }
-
-    const heading = /^(#{1,6})\s+(.+)$/.exec(line)
-    if (heading) {
-      const level = heading[1].length
-      html.push(
-        `<h${level}>${inlineMarkdownToEditableHtml(heading[2])}</h${level}>`
-      )
-      continue
-    }
-
-    if (isThematicBreak(line)) {
-      html.push(editableThematicBreakHtml)
-      continue
-    }
-
-    if (/^[-*]\s+/.test(line)) {
-      html.push("<ul>")
-      while (index < lines.length && /^[-*]\s+/.test(lines[index])) {
-        html.push(
-          `<li>${markdownTaskToEditableHtml(lines[index].replace(/^[-*]\s+/, ""))}</li>`
-        )
-        index += 1
-      }
-      index -= 1
-      html.push("</ul>")
-      continue
-    }
-
-    if (/^\d+\.\s+/.test(line)) {
-      html.push("<ol>")
-      while (index < lines.length && /^\d+\.\s+/.test(lines[index])) {
-        html.push(
-          `<li>${inlineMarkdownToEditableHtml(lines[index].replace(/^\d+\.\s+/, ""))}</li>`
-        )
-        index += 1
-      }
-      index -= 1
-      html.push("</ol>")
-      continue
-    }
-
-    if (/^>\s?/.test(line)) {
-      html.push(
-        `<blockquote>${inlineMarkdownToEditableHtml(line.replace(/^>\s?/, ""))}</blockquote>`
-      )
-      continue
-    }
-
-    if (line.trim() === "") {
-      html.push(blankLineParagraphHtml)
-      continue
-    }
-
-    html.push(`<p>${inlineMarkdownToEditableHtml(line)}</p>`)
-  }
-
-  return html.join("")
-}
-
-const textFromElement = (element: Element) =>
-  (element.textContent ?? "")
-    .replace(/\u00a0/g, " ")
-    .replaceAll(inlineCaretBoundaryText, "")
-    .trimEnd()
-
-const markdownTextFromNode = (node: Node): string => {
-  if (node.nodeType === Node.TEXT_NODE) {
-    return (node.textContent ?? "")
-      .replace(/\u00a0/g, " ")
-      .replaceAll(inlineCaretBoundaryText, "")
-  }
-  if (!(node instanceof Element)) return ""
-
-  if (node instanceof HTMLElement && node.dataset.markdownLink) {
-    return node.dataset.markdownLink
-  }
-
-  const childText = Array.from(node.childNodes)
-    .map(markdownTextFromNode)
-    .join("")
-  const tagName = node.tagName.toLowerCase()
-  if (tagName === "strong" || tagName === "b") return `**${childText}**`
-  if (tagName === "em" || tagName === "i") return `*${childText}*`
-  if (tagName === "u")
-    return `${underlineOpenTag}${childText}${underlineCloseTag}`
-  if (tagName === "code") return `\`${childText}\``
-  if (tagName === "input") return ""
-  if (tagName === "br") return "\n"
-  return childText
-}
-
-const markdownTextFromElement = (element: Element) =>
-  markdownTextFromNode(element).trimEnd()
-
-const markdownImageFromElement = (element: Element) => {
-  const image =
-    element instanceof HTMLImageElement && element.dataset.markdownSrc
-      ? element
-      : element.querySelector<HTMLImageElement>("img[data-markdown-src]")
-  if (!image) return null
-  const src = image.dataset.markdownSrc || image.getAttribute("src") || ""
-  if (!src) return null
-  const alt = image.getAttribute("alt") || ""
-  const title = image.dataset.markdownTitle || image.getAttribute("title") || ""
-  return `![${alt}](${src}${title ? ` "${title}"` : ""})`
-}
-
-const markdownCodeBlockFromElement = (element: Element) => {
-  const codeElement =
-    element.tagName.toLowerCase() === "code"
-      ? element
-      : element.querySelector("code")
-  const language =
-    element instanceof HTMLElement
-      ? normalizeEditableCodeLanguage(element.dataset.markdownCodeLanguage)
-      : ""
-  return `\`\`\`${language}\n${textFromElement(codeElement ?? element)}\n\`\`\``
-}
-
-const markdownStyledHtmlFromElement = (element: Element) => {
-  if (!(element instanceof HTMLElement)) return null
-  if (
-    !element.classList.contains("markdown-html-block") &&
-    !element.classList.contains("markdown-html-inline")
-  ) {
-    return null
-  }
-
-  const clone = element.cloneNode(true) as HTMLElement
-  const scrubEditorAttributes = (node: Element) => {
-    node.removeAttribute("contenteditable")
-    if (node instanceof HTMLElement) {
-      node.classList.remove("markdown-html-block", "markdown-html-inline")
-      if (node.classList.length === 0) node.removeAttribute("class")
-      for (const key of Object.keys(node.dataset)) {
-        delete node.dataset[key]
-      }
-    }
-
-    for (const child of Array.from(node.children)) {
-      scrubEditorAttributes(child)
-    }
-  }
-  scrubEditorAttributes(clone)
-
-  return clone.outerHTML
-}
-
-const isEditableMarkdownBlockElement = (element: HTMLElement) => {
-  const tagName = element.tagName.toLowerCase()
-  return (
-    tagName === "p" ||
-    tagName === "li" ||
-    tagName === "blockquote" ||
-    tagName === "pre" ||
-    tagName === "code" ||
-    /^h[1-6]$/.test(tagName)
-  )
-}
-
-const getEditableMarkdownBlock = (root: HTMLElement) => {
-  if (typeof window === "undefined") return null
-  const selection = window.getSelection()
-  if (!selection?.anchorNode || !root.contains(selection.anchorNode))
-    return null
-  let node: Node | null = selection.anchorNode
-  if (node.nodeType === Node.TEXT_NODE) node = node.parentElement
-
-  while (node && node !== root) {
-    if (node instanceof HTMLElement) {
-      if (isEditableMarkdownBlockElement(node)) {
-        return node
-      }
-    }
-    node = node.parentElement
-  }
-
-  return null
-}
-
-const textBeforeCaretIn = (element: HTMLElement) => {
-  if (typeof window === "undefined") return ""
-  const selection = window.getSelection()
-  if (!selection?.rangeCount) return ""
-  const range = selection.getRangeAt(0)
-  if (!range.collapsed || !element.contains(range.startContainer)) return ""
-  const before = range.cloneRange()
-  before.selectNodeContents(element)
-  before.setEnd(range.startContainer, range.startOffset)
-  return before
-    .toString()
-    .replace(/\u00a0/g, " ")
-    .replaceAll(inlineCaretBoundaryText, "")
-}
-
-const textAfterCaretIn = (element: HTMLElement) => {
-  if (typeof window === "undefined") return ""
-  const selection = window.getSelection()
-  if (!selection?.rangeCount) return ""
-  const range = selection.getRangeAt(0)
-  if (!range.collapsed || !element.contains(range.startContainer)) return ""
-  const after = range.cloneRange()
-  after.selectNodeContents(element)
-  after.setStart(range.startContainer, range.startOffset)
-  return after
-    .toString()
-    .replace(/\u00a0/g, " ")
-    .replaceAll(inlineCaretBoundaryText, "")
-}
-
-const setCaretAtEnd = (element: HTMLElement) => {
-  if (typeof window === "undefined") return
-  const target =
-    element.isContentEditable && !isEditableMarkdownBlockElement(element)
-      ? Array.from(element.children)
-          .reverse()
-          .find(
-            (child): child is HTMLElement =>
-              child instanceof HTMLElement &&
-              isEditableMarkdownBlockElement(child)
-          )
-      : element
-  element.focus()
-  const selection = window.getSelection()
-  const range = document.createRange()
-  range.selectNodeContents(target ?? element)
-  range.collapse(false)
-  selection?.removeAllRanges()
-  selection?.addRange(range)
-}
-
-const setCaretAfterInlineBoundary = (element: HTMLElement) => {
-  if (typeof window === "undefined") return
-  element.focus()
-  const boundary = document.createTextNode(inlineCaretBoundaryText)
-  element.append(boundary)
-
-  const selection = window.getSelection()
-  const range = document.createRange()
-  range.setStart(boundary, inlineCaretBoundaryText.length)
-  range.collapse(true)
-  selection?.removeAllRanges()
-  selection?.addRange(range)
-}
-
-const makeEmptyEditableElement = (tagName: string) => {
-  const element = document.createElement(tagName)
-  element.append(document.createElement("br"))
-  return element
-}
-
-// Chromium inherits the active contenteditable block when it pastes plain
-// multiline text. After Cmd+A in a heading, that turns every pasted line into
-// another heading. Parse the clipboard as Markdown and splice top-level blocks
-// explicitly so the editor DOM and saved Markdown keep the same structure.
-export const insertMarkdownPaste = (
-  root: HTMLElement,
-  markdown: string
-): boolean => {
-  if (typeof window === "undefined" || markdown === "") return false
-  const selection = window.getSelection()
-  if (!selection?.rangeCount) return false
-  const range = selection.getRangeAt(0)
-  if (
-    !root.contains(range.startContainer) ||
-    !root.contains(range.endContainer)
-  ) {
-    return false
-  }
-
-  const template = document.createElement("template")
-  template.innerHTML = markdownToEditableHtml(markdown)
-  const pastedNodes = Array.from(template.content.childNodes)
-  if (pastedNodes.length === 0) return false
-
-  const fragmentHasContent = (fragment: DocumentFragment) => {
-    const container = document.createElement("div")
-    container.append(fragment.cloneNode(true))
-    return (
-      (container.textContent ?? "")
-        .replaceAll(inlineCaretBoundaryText, "")
-        .trim() !== "" ||
-      !!container.querySelector(
-        "figure,img,hr,table,input,pre,code,[data-markdown-link]"
-      )
-    )
-  }
-
-  const wholeEditorRange = document.createRange()
-  wholeEditorRange.selectNodeContents(root)
-  const beforeSelection = wholeEditorRange.cloneRange()
-  beforeSelection.setEnd(range.startContainer, range.startOffset)
-  const afterSelection = wholeEditorRange.cloneRange()
-  afterSelection.setStart(range.endContainer, range.endOffset)
-  const replacesEverything =
-    !fragmentHasContent(beforeSelection.cloneContents()) &&
-    !fragmentHasContent(afterSelection.cloneContents())
-
-  const lastPastedNode = pastedNodes.at(-1) ?? null
-  if (replacesEverything) {
-    root.replaceChildren(...pastedNodes)
-  } else if (range.startContainer === root && range.endContainer === root) {
-    range.deleteContents()
-    range.insertNode(template.content)
-  } else {
-    const topLevelChild = (node: Node) => {
-      let current: Node | null = node
-      while (current?.parentNode && current.parentNode !== root) {
-        current = current.parentNode
-      }
-      return current?.parentNode === root ? current : null
-    }
-    const startBlock = topLevelChild(range.startContainer)
-    const endBlock = topLevelChild(range.endContainer)
-    if (!(startBlock instanceof Element) || !(endBlock instanceof Element)) {
-      return false
-    }
-
-    const beforeBlockRange = document.createRange()
-    beforeBlockRange.selectNodeContents(startBlock)
-    beforeBlockRange.setEnd(range.startContainer, range.startOffset)
-    const beforeBlock = startBlock.cloneNode(false)
-    beforeBlock.appendChild(beforeBlockRange.cloneContents())
-
-    const afterBlockRange = document.createRange()
-    afterBlockRange.selectNodeContents(endBlock)
-    afterBlockRange.setStart(range.endContainer, range.endOffset)
-    const afterBlock = endBlock.cloneNode(false)
-    afterBlock.appendChild(afterBlockRange.cloneContents())
-
-    const selectedTopLevelNodes: Node[] = []
-    let selectedNode: Node | null = startBlock
-    while (selectedNode) {
-      selectedTopLevelNodes.push(selectedNode)
-      if (selectedNode === endBlock) break
-      selectedNode = selectedNode.nextSibling
-    }
-    if (selectedTopLevelNodes.at(-1) !== endBlock) return false
-
-    const replacementNodes: Node[] = []
-    const beforeFragment = document.createDocumentFragment()
-    beforeFragment.append(beforeBlock)
-    if (fragmentHasContent(beforeFragment)) replacementNodes.push(beforeBlock)
-    replacementNodes.push(...pastedNodes)
-    const afterFragment = document.createDocumentFragment()
-    afterFragment.append(afterBlock)
-    if (fragmentHasContent(afterFragment)) replacementNodes.push(afterBlock)
-
-    for (const node of replacementNodes) root.insertBefore(node, startBlock)
-    for (const node of selectedTopLevelNodes) root.removeChild(node)
-  }
-
-  if (lastPastedNode?.isConnected) {
-    const caret = document.createRange()
-    caret.setStartAfter(lastPastedNode)
-    caret.collapse(true)
-    selection.removeAllRanges()
-    selection.addRange(caret)
-  } else {
-    setCaretAtEnd(root)
-  }
-  root.normalize()
-  return true
-}
-
-const markdownPasteBlockPattern =
-  /^(?: {0,3}#{1,6}\s+| {0,3}(?:[-*+] |\d+\. |> ?|```)| {0,3}(?:[-*_][ \t]*){3,}$)/m
-
-const shouldInsertMarkdownPaste = (root: HTMLElement, markdown: string) => {
-  // Keep ordinary one-line paste native inside a paragraph. Multiline/block
-  // Markdown and whole-document replacement need the structured path above.
-  if (/\r?\n/.test(markdown) || markdownPasteBlockPattern.test(markdown)) {
-    return true
-  }
-  if (typeof window === "undefined") return false
-  const selection = window.getSelection()
-  if (!selection?.rangeCount) return false
-  const range = selection.getRangeAt(0)
-  if (
-    !root.contains(range.startContainer) ||
-    !root.contains(range.endContainer)
-  ) {
-    return false
-  }
-  const editorText = (root.textContent ?? "").replaceAll(
-    inlineCaretBoundaryText,
-    ""
-  )
-  return range.toString() === editorText
-}
-
-export const editableElementToMarkdown = (root: HTMLElement) => {
-  const blocks: string[] = []
-
-  if (root.children.length === 0) {
-    return markdownTextFromElement(root)
-  }
-
-  for (const child of Array.from(root.children)) {
-    const tagName = child.tagName.toLowerCase()
-    const imageMarkdown = markdownImageFromElement(child)
-    if (imageMarkdown) {
-      blocks.push(imageMarkdown)
-      continue
-    }
-    const styledHtmlMarkdown = markdownStyledHtmlFromElement(child)
-    if (styledHtmlMarkdown) {
-      blocks.push(styledHtmlMarkdown)
-      continue
-    }
-    const tableElement =
-      tagName === "div" &&
-      child.classList.contains("table-wrapper") &&
-      child.querySelector("table")
-        ? child.querySelector("table")
-        : null
-    const markdownBlock = tableElement ?? child
-    const blockTagName = markdownBlock.tagName.toLowerCase()
-
-    if (blockTagName === "hr") {
-      blocks.push("---")
-      continue
-    }
-
-    if (/^h[1-6]$/.test(blockTagName)) {
-      const level = Math.min(Number(blockTagName.slice(1)), 6)
-      blocks.push(
-        `${"#".repeat(level)} ${markdownTextFromElement(markdownBlock)}`.trimEnd()
-      )
-      continue
-    }
-
-    if (blockTagName === "ul" || blockTagName === "ol") {
-      const items = Array.from(markdownBlock.children)
-        .filter((item) => item.tagName.toLowerCase() === "li")
-        .map((item, index) => {
-          if (blockTagName === "ol") {
-            return `${index + 1}. ${markdownTextFromElement(item)}`
-          }
-
-          const taskInput = item.querySelector<HTMLInputElement>(
-            "input[data-markdown-task]"
-          )
-          if (taskInput) {
-            const marker = taskInput.checked ? "[x]" : "[ ]"
-            return `- ${marker} ${markdownTextFromElement(item)}`.trimEnd()
-          }
-
-          return `- ${markdownTextFromElement(item)}`
-        })
-      blocks.push(items.join("\n"))
-      continue
-    }
-
-    if (blockTagName === "blockquote") {
-      blocks.push(`> ${markdownTextFromElement(markdownBlock)}`.trimEnd())
-      continue
-    }
-
-    if (blockTagName === "pre") {
-      blocks.push(markdownCodeBlockFromElement(markdownBlock))
-      continue
-    }
-
-    if (blockTagName === "table") {
-      const headerCells = Array.from(
-        markdownBlock.querySelectorAll<HTMLTableCellElement>("thead th")
-      ).map(markdownTextFromElement)
-      const bodyRows = Array.from(
-        markdownBlock.querySelectorAll<HTMLTableRowElement>("tbody tr")
-      ).map((row) =>
-        Array.from(row.querySelectorAll<HTMLTableCellElement>("td")).map(
-          (cell) => markdownTextFromElement(cell).replace(/\|/g, "\\|")
-        )
-      )
-      if (headerCells.length === 0) continue
-
-      const header = `| ${headerCells.map((cell) => cell.replace(/\|/g, "\\|")).join(" | ")} |`
-      const separator = `| ${headerCells.map(() => "---").join(" | ")} |`
-      const rows = bodyRows.map(
-        (row) =>
-          `| ${headerCells.map((_, index) => row[index] ?? "").join(" | ")} |`
-      )
-      blocks.push([header, separator, ...rows].join("\n"))
-      continue
-    }
-
-    const text = markdownTextFromElement(markdownBlock)
-    blocks.push(text)
-  }
-
-  return blocks.join("\n").replace(/\n{3,}/g, "\n\n")
-}
-
-const MarkdownWysiwygEditor: Component<{
-  content: string
-  setContent: (value: string) => void
-  onSave: () => void | Promise<void>
-  restoreToken: number
-  imageHydrationToken: number
-  focusToken?: number
-  canEdit: boolean
-  resolveArtifactImageURL?: ArtifactImageURLResolver
-  loadArtifactImageURL?: ArtifactImageURLLoader
-}> = (props) => {
-  const t = useT()
-  const [renderedMarkdown, setRenderedMarkdown] = createSignal("")
-  let appliedRestoreToken = props.restoreToken
-  let appliedImageHydrationToken = props.imageHydrationToken
-  let appliedFocusToken = 0
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let editorRef: HTMLDivElement | undefined
-
-  // Ditto-link buttons inside the editor are contenteditable=false. Reuse
-  // the same viewer hooks the read-only MarkdownRenderer uses so clicking
-  // a subject/memory/artifact link in the editor opens the corresponding
-  // panel.
-  const { viewArtifact } = useArtifactViewer()
-  const { viewMemory } = useMemoryViewer()
-  const { viewSubjectById } = useSubjectViewer()
-
-  const editorHasFocus = () => {
-    if (
-      !editorRef ||
-      typeof document === "undefined" ||
-      typeof window === "undefined"
-    ) {
-      return false
-    }
-    const selection = window.getSelection()
-    return (
-      document.activeElement === editorRef ||
-      !!(selection?.anchorNode && editorRef.contains(selection.anchorNode))
-    )
-  }
-
-  const replaceBlock = (block: HTMLElement, replacement: HTMLElement) => {
-    block.replaceWith(replacement)
-    setCaretAtEnd(replacement)
-    syncFromEditor()
-  }
-
-  const applyMarkdownShortcut = (event: KeyboardEvent) => {
-    if (!editorRef || event.key !== " ") return false
-    const block = getEditableMarkdownBlock(editorRef)
-    if (!block) return false
-    const tagName = block.tagName.toLowerCase()
-    if (tagName !== "p" && tagName !== "blockquote") return false
-    const before = textBeforeCaretIn(block)
-    const after = textAfterCaretIn(block)
-    if (after.trim() !== "") return false
-
-    const heading = /^(#{1,6})$/.exec(before)
-    if (heading) {
-      event.preventDefault()
-      replaceBlock(block, makeEmptyEditableElement(`h${heading[1].length}`))
-      return true
-    }
-
-    if (before === "-" || before === "*") {
-      event.preventDefault()
-      const list = document.createElement("ul")
-      const item = makeEmptyEditableElement("li")
-      list.append(item)
-      block.replaceWith(list)
-      setCaretAtEnd(item)
-      syncFromEditor()
-      return true
-    }
-
-    if (/^\d+\.$/.test(before)) {
-      event.preventDefault()
-      const list = document.createElement("ol")
-      const item = makeEmptyEditableElement("li")
-      list.append(item)
-      block.replaceWith(list)
-      setCaretAtEnd(item)
-      syncFromEditor()
-      return true
-    }
-
-    if (before === ">") {
-      event.preventDefault()
-      replaceBlock(block, makeEmptyEditableElement("blockquote"))
-      return true
-    }
-
-    if (before === "```") {
-      event.preventDefault()
-      const pre = document.createElement("pre")
-      const code = makeEmptyEditableElement("code")
-      pre.append(code)
-      block.replaceWith(pre)
-      setCaretAtEnd(code)
-      syncFromEditor()
-      return true
-    }
-
-    return false
-  }
-
-  const applyMarkdownInputShortcut = () => {
-    if (!editorRef) return false
-    const block = getEditableMarkdownBlock(editorRef)
-    if (!block) return false
-    const tagName = block.tagName.toLowerCase()
-    if (tagName !== "p" && tagName !== "blockquote") return false
-
-    const text = markdownTextFromElement(block)
-    const heading = /^(#{1,6})\s$/.exec(text)
-    if (heading) {
-      replaceBlock(block, makeEmptyEditableElement(`h${heading[1].length}`))
-      return true
-    }
-
-    if (text === "- " || text === "* ") {
-      const list = document.createElement("ul")
-      const item = makeEmptyEditableElement("li")
-      list.append(item)
-      block.replaceWith(list)
-      setCaretAtEnd(item)
-      syncFromEditor()
-      return true
-    }
-
-    if (/^\d+\.\s$/.test(text)) {
-      const list = document.createElement("ol")
-      const item = makeEmptyEditableElement("li")
-      list.append(item)
-      block.replaceWith(list)
-      setCaretAtEnd(item)
-      syncFromEditor()
-      return true
-    }
-
-    if (text === "> ") {
-      replaceBlock(block, makeEmptyEditableElement("blockquote"))
-      return true
-    }
-
-    if (text === "``` ") {
-      const pre = document.createElement("pre")
-      const code = makeEmptyEditableElement("code")
-      pre.append(code)
-      block.replaceWith(pre)
-      setCaretAtEnd(code)
-      syncFromEditor()
-      return true
-    }
-
-    return false
-  }
-
-  const applyInlineMarkdownShortcut = () => {
-    if (!editorRef) return false
-    const block = getEditableMarkdownBlock(editorRef)
-    if (!block || block.querySelector("input[data-markdown-task]")) return false
-
-    const tagName = block.tagName.toLowerCase()
-    if (tagName === "pre") return false
-
-    const before = textBeforeCaretIn(block)
-    const after = textAfterCaretIn(block)
-    if (after.trim() !== "" || !trailingInlineMarkdownPattern.test(before)) {
-      return false
-    }
-
-    const nextHtml = inlineMarkdownToEditableHtml(
-      markdownTextFromElement(block)
-    )
-    if (block.innerHTML === nextHtml) return false
-
-    block.innerHTML = nextHtml
-    setCaretAfterInlineBoundary(block)
-    syncFromEditor()
-    return true
-  }
-
-  const exitStructuredBlock = (event: KeyboardEvent) => {
-    if (!editorRef || event.key !== "Enter") return false
-    const block = getEditableMarkdownBlock(editorRef)
-    if (!block) return false
-    const tagName = block.tagName.toLowerCase()
-    const before = textBeforeCaretIn(block)
-    const after = textAfterCaretIn(block)
-    if (after.trim() !== "") return false
-
-    if (/^h[1-6]$/.test(tagName)) {
-      event.preventDefault()
-      const paragraph = makeEmptyEditableElement("p")
-      block.after(paragraph)
-      setCaretAtEnd(paragraph)
-      syncFromEditor()
-      return true
-    }
-
-    if (
-      (tagName === "li" || tagName === "blockquote") &&
-      before.trim() === ""
-    ) {
-      event.preventDefault()
-      const paragraph = makeEmptyEditableElement("p")
-      const parent = block.parentElement
-      if (tagName === "li" && parent) {
-        parent.after(paragraph)
-        if (parent.children.length <= 1) parent.remove()
-        else block.remove()
-      } else {
-        block.after(paragraph)
-        block.remove()
-      }
-      setCaretAtEnd(paragraph)
-      syncFromEditor()
-      return true
-    }
-
-    return false
-  }
-
-  const showHydratedArtifactImage = (image: HTMLImageElement, url: string) => {
-    const figure = image.closest<HTMLElement>("figure[data-markdown-image]")
-    const fallback = figure?.querySelector<HTMLElement>(
-      "[data-artifact-image-fallback]"
-    )
-    image.src = url
-    image.classList.remove("hidden")
-    image.classList.add("block")
-    fallback?.classList.add("hidden")
-    fallback?.classList.remove("flex")
-    if (figure) delete figure.dataset.artifactImagePending
-  }
-
-  const showArtifactImageFallback = (
-    image: HTMLImageElement,
-    message = t(msg("Image artifact preview is unavailable"))
-  ) => {
-    const figure = image.closest<HTMLElement>("figure[data-markdown-image]")
-    const fallback = figure?.querySelector<HTMLElement>(
-      "[data-artifact-image-fallback]"
-    )
-    if (!fallback) return
-    image.classList.add("hidden")
-    image.classList.remove("block")
-    fallback.textContent = message
-    fallback.classList.remove("hidden")
-    fallback.classList.add("flex")
-    if (figure) delete figure.dataset.artifactImagePending
-  }
-
-  const hydrateArtifactImages = () => {
-    if (!editorRef) return
-    const images = Array.from(
-      editorRef.querySelectorAll<HTMLImageElement>(
-        'img[data-markdown-src^="ditto://artifact/"]'
-      )
-    )
-    for (const image of images) {
-      const markdownSrc = image.dataset.markdownSrc
-      if (!markdownSrc) continue
-      const resolvedURL = props.resolveArtifactImageURL?.(markdownSrc)
-      if (resolvedURL) {
-        showHydratedArtifactImage(image, resolvedURL)
-        continue
-      }
-      const parsed = parseDittoLink(markdownSrc)
-      if (
-        !parsed ||
-        parsed.kind !== "artifact" ||
-        !isValidArtifactID(parsed.id)
-      ) {
-        showArtifactImageFallback(
-          image,
-          t(msg("Image artifact link is invalid"))
-        )
-        continue
-      }
-      void props
-        .loadArtifactImageURL?.(markdownSrc)
-        .then((loadedURL) => {
-          if (
-            !editorRef?.contains(image) ||
-            image.dataset.markdownSrc !== markdownSrc
-          ) {
-            return
-          }
-          if (!loadedURL) {
-            showArtifactImageFallback(
-              image,
-              t(msg("Image artifact preview is unavailable"))
-            )
-            return
-          }
-          showHydratedArtifactImage(image, loadedURL)
-        })
-        .catch(() => {
-          showArtifactImageFallback(
-            image,
-            t(msg("Image artifact preview is unavailable"))
-          )
-        })
-    }
-  }
-
-  createEffect(
-    on(
-      () =>
-        [
-          props.content,
-          props.restoreToken,
-          props.imageHydrationToken,
-          props.focusToken ?? 0,
-          props.canEdit,
-        ] as const,
-      ([content, restoreToken, _imageHydrationToken, focusToken, canEdit]) => {
-        const shouldRestore = restoreToken !== appliedRestoreToken
-        const shouldHydrateImages =
-          _imageHydrationToken !== appliedImageHydrationToken
-        const shouldFocus = canEdit && focusToken !== appliedFocusToken
-        const editorIsEmpty = editorRef?.childNodes.length === 0
-        if (
-          !editorRef ||
-          (!editorIsEmpty &&
-            content === renderedMarkdown() &&
-            !shouldRestore &&
-            !shouldHydrateImages)
-        ) {
-          return
-        }
-        if (typeof document === "undefined") return
-        if (shouldHydrateImages) {
-          appliedImageHydrationToken = _imageHydrationToken
-          hydrateArtifactImages()
-          if (!shouldRestore && content === renderedMarkdown()) return
-        }
-        if (editorHasFocus() && !shouldRestore) {
-          setRenderedMarkdown(editableElementToMarkdown(editorRef))
-          return
-        }
-        editorRef.innerHTML = markdownToEditableHtml(
-          content,
-          props.resolveArtifactImageURL
-        )
-        hydrateArtifactImages()
-        setRenderedMarkdown(content)
-        appliedRestoreToken = restoreToken
-        if (shouldRestore || shouldFocus) {
-          appliedFocusToken = focusToken
-          setCaretAtEnd(editorRef)
-        }
-      }
-    )
-  )
-
-  createEffect(() => {
-    const focusToken = props.focusToken ?? 0
-    if (!editorRef || !props.canEdit || focusToken === appliedFocusToken) return
-    appliedFocusToken = focusToken
-    if (typeof window === "undefined") return
-    const frame = window.requestAnimationFrame(() => setCaretAtEnd(editorRef))
-    onCleanup(() => window.cancelAnimationFrame(frame))
-  })
-
-  const syncFromEditor = () => {
-    if (!editorRef) return
-    const nextContent = editableElementToMarkdown(editorRef)
-    setRenderedMarkdown(nextContent)
-    props.setContent(nextContent)
-  }
-
-  const handleMarkdownPaste = (event: ClipboardEvent) => {
-    if (!editorRef || !props.canEdit) return
-    const markdown = event.clipboardData?.getData("text/plain") ?? ""
-    if (!markdown || !shouldInsertMarkdownPaste(editorRef, markdown)) return
-    if (!insertMarkdownPaste(editorRef, markdown)) return
-    event.preventDefault()
-    hydrateArtifactImages()
-    syncFromEditor()
-  }
-
-  return (
-    <div
-      class="flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 pb-40 pt-4 sm:px-8 sm:pb-44 sm:pt-6"
-      style={{
-        "touch-action": "pan-y",
-        "-webkit-overflow-scrolling": "touch",
-      }}
-    >
-      <div
-        ref={editorRef}
-        contentEditable={props.canEdit}
-        role="textbox"
-        aria-label={t(msg("Markdown artifact content"))}
-        aria-multiline="true"
-        spellcheck={true}
-        onPaste={handleMarkdownPaste}
-        onInput={() => {
-          if (applyMarkdownInputShortcut()) return
-          if (applyInlineMarkdownShortcut()) return
-          syncFromEditor()
-        }}
-        onClick={(event) => {
-          const target = event.target
-          if (target instanceof HTMLElement) {
-            const dittoButton =
-              target.closest<HTMLButtonElement>(".ditto-link-button")
-            if (dittoButton) {
-              event.preventDefault()
-              event.stopPropagation()
-              const kind = dittoButton.dataset.dittoKind
-              const id = dittoButton.dataset.dittoId
-              if (id) {
-                if (kind === "artifact") {
-                  const ownerAgentId = dittoButton.dataset.agentid
-                  if (ownerAgentId) viewArtifact(id, ownerAgentId)
-                  else viewArtifact(id)
-                } else if (kind === "subject") void viewSubjectById(id)
-                else if (kind === "memory") void viewMemory(id)
-              }
-              return
-            }
-            // Regular markdown links: contenteditable treats anchor clicks
-            // as selection rather than navigation, so open them explicitly.
-            // data-markdown-link marks anchors that came from a [text](href)
-            // source span — not arbitrary <a> the user might paste in.
-            const editorLink = target.closest<HTMLAnchorElement>(
-              "a[data-markdown-link]"
-            )
-            if (editorLink?.href) {
-              event.preventDefault()
-              event.stopPropagation()
-              window.open(editorLink.href, "_blank", "noopener,noreferrer")
-              return
-            }
-          }
-          if (
-            target instanceof HTMLInputElement &&
-            target.matches("input[data-markdown-task]")
-          ) {
-            syncFromEditor()
-          }
-        }}
-        onBlur={syncFromEditor}
-        onKeyDown={(event) => {
-          if (applyMarkdownShortcut(event)) return
-          if (exitStructuredBlock(event)) return
-          handleArtifactSaveShortcut(event, syncFromEditor, props.onSave)
-        }}
-        class={cn(
-          "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 cursor-text text-sm leading-6 outline-none after:block after:h-40 after:content-[''] lg:max-w-none sm:after:h-44",
-          "[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>blockquote]:border-l [&>blockquote]:border-border [&>blockquote]:pl-4 [&>blockquote]:text-muted-foreground",
-          "[&>h1]:mb-2 [&>h1]:mt-4 [&>h1]:text-2xl [&>h1]:font-bold [&>h2]:mb-1.5 [&>h2]:mt-3 [&>h2]:text-xl [&>h2]:font-semibold [&>h3]:mb-1 [&>h3]:mt-3 [&>h3]:text-base [&>h3]:font-semibold",
-          "[&>ol]:my-2 [&>ol]:list-decimal [&>ol]:pl-6 [&>p]:my-1.5 [&>ul]:my-2 [&>ul]:list-disc [&>ul]:pl-6",
-          "[&>h1+p]:mt-1 [&>h2+p]:mt-1 [&>h3+p]:mt-1 [&>h1+ul]:mt-1 [&>h2+ul]:mt-1 [&>h3+ul]:mt-1 [&>h1+ol]:mt-1 [&>h2+ol]:mt-1 [&>h3+ol]:mt-1",
-          "[&_li]:my-0.5 [&_li>p]:my-0",
-          "[&_input[data-markdown-task]]:mr-2 [&_input[data-markdown-task]]:cursor-pointer [&_input[data-markdown-task]]:align-middle [&_li:has(input[data-markdown-task])]:list-none"
-        )}
-      />
-    </div>
-  )
-}
-
-export const handleArtifactSaveShortcut = (
-  event: Pick<
-    KeyboardEvent,
-    "key" | "metaKey" | "ctrlKey" | "altKey" | "preventDefault"
-  >,
-  syncDraft: () => void,
-  save: () => void | Promise<void>
-): boolean => {
-  if (
-    event.altKey ||
-    event.key.toLowerCase() !== "s" ||
-    (!event.metaKey && !event.ctrlKey)
-  ) {
-    return false
-  }
-  event.preventDefault()
-  syncDraft()
-  void save()
-  return true
 }
 
 type ArtifactAssistantSubmissionContext = {
@@ -2866,7 +1535,7 @@ const ArtifactChatBox: Component<{
       </Show>
       <div
         class={cn(
-          "flex w-full items-center gap-1 rounded-lg border border-border bg-card px-2 py-1.5 shadow-paper backdrop-blur",
+          "flex w-full items-center gap-1 rounded-lg border border-border bg-card px-2 py-1.5 shadow-surface backdrop-blur",
           props.compact && "rounded-full px-2 py-1.5 shadow-xl"
         )}
       >
@@ -3161,7 +1830,7 @@ const ArtifactAssistantPendingEditCard: Component<{
     <div
       class={cn(
         "rounded-md border border-border/70 bg-background p-3",
-        props.compact && "shadow-paper"
+        props.compact && "shadow-surface"
       )}
     >
       <div class="mb-2 flex items-start justify-between gap-3">
@@ -3302,7 +1971,7 @@ const ArtifactAssistantPanel: Component<{
   </div>
 )
 
-const ArtifactFloatingAssistant: Component<{
+export const ArtifactFloatingAssistant: Component<{
   open: boolean
   disabled: boolean
   isBusy: boolean
@@ -3331,62 +2000,102 @@ const ArtifactFloatingAssistant: Component<{
   ) => Promise<void>
 }> = (props) => {
   const t = useT()
+  let receiptId: ToastId | undefined
+  let deliveredKey = ""
+  let disposed = false
+  const clearReceipt = () => {
+    if (receiptId !== undefined) toast.dismiss(receiptId)
+    receiptId = undefined
+  }
+  const stopScopeReset = onV2NotificationScopeReset(() => {
+    clearReceipt()
+    // A parent can rerender before its old account data is cleared. Keep the
+    // delivered key suppressed until a new reply or cleared unread state.
+  })
+  createEffect(
+    on(
+      [
+        () => props.writeScopeKey,
+        () => props.hasUnread,
+        () => props.lastAssistantMessage,
+        () => Boolean(props.pending),
+      ],
+      ([scope, unread, message, pending]) => {
+        if (!unread || !message || pending) {
+          clearReceipt()
+          if (!unread) deliveredKey = ""
+          return
+        }
+        const key = JSON.stringify([scope, message])
+        if (key === deliveredKey) return
+        clearReceipt()
+        deliveredKey = key
+        const accountRevision = getV2NotificationScopeRevision()
+        const stillCurrent = () =>
+          !disposed &&
+          accountRevision === getV2NotificationScopeRevision() &&
+          props.writeScopeKey === scope &&
+          props.lastAssistantMessage === message &&
+          props.hasUnread &&
+          !props.pending
+        receiptId = toast.info("Ditto", {
+          id: `artifact-assistant:${scope}`,
+          description: message,
+          retention: "transient",
+          action: {
+            label: t(msg("Show more")),
+            onClick: () => {
+              if (!stillCurrent()) return
+              props.onDismissUnread()
+              props.onOpenHistory()
+            },
+          },
+          cancel: {
+            label: t(msg("Dismiss")),
+            onClick: () => {
+              if (stillCurrent()) props.onDismissUnread()
+            },
+          },
+          // Expiry only retracts the drawer. The unread indicator remains
+          // until the person explicitly dismisses or opens the reply.
+        })
+      }
+    )
+  )
+  onCleanup(() => {
+    disposed = true
+    stopScopeReset()
+    clearReceipt()
+  })
   return (
     <div class="pointer-events-none absolute inset-x-0 bottom-4 z-[70] flex justify-center px-4">
       <Show
-        when={props.open || props.hasUnread}
+        when={props.open || props.pending || props.isBusy}
         fallback={
           <button
             type="button"
             class="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground shadow-xl backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => props.onOpenChange(true)}
-            aria-label={t(msg("Edit this file"))}
+            aria-label={
+              props.hasUnread
+                ? t(msg("Edit this file. Unread assistant reply."))
+                : t(msg("Edit this file"))
+            }
           >
             <PencilLine class="h-4 w-4 text-primary" />
             <span>
               <T>Edit</T>
             </span>
+            <Show when={props.hasUnread}>
+              <span
+                class="h-1.5 w-1.5 rounded-full bg-current"
+                aria-hidden="true"
+              />
+            </Show>
           </button>
         }
       >
         <div class="pointer-events-auto w-full max-w-2xl">
-          <Show
-            when={
-              props.hasUnread && props.lastAssistantMessage && !props.pending
-            }
-          >
-            <div class="mx-auto mb-2 w-full max-w-md rounded-xl border border-border bg-card shadow-xl">
-              <div class="flex items-start gap-3 px-4 pt-3 pb-2">
-                <img
-                  src={DITTO_AVATAR}
-                  alt="Ditto"
-                  class="h-6 w-6 shrink-0 rounded-full mt-0.5"
-                />
-                <p class="min-w-0 flex-1 text-sm leading-relaxed text-foreground line-clamp-3">
-                  {props.lastAssistantMessage}
-                </p>
-              </div>
-              <div class="flex items-center justify-end gap-2 border-t border-border/50 px-3 py-2">
-                <button
-                  type="button"
-                  class="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-                  onClick={() => props.onDismissUnread()}
-                >
-                  <T>Dismiss</T>
-                </button>
-                <button
-                  type="button"
-                  class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-                  onClick={() => {
-                    props.onDismissUnread()
-                    props.onOpenHistory()
-                  }}
-                >
-                  <T>Show more</T>
-                </button>
-              </div>
-            </div>
-          </Show>
           <Show when={props.pending}>
             {(pending) => (
               <div class="mb-2">
@@ -5258,7 +3967,7 @@ const HippiusBucketWorkspace: Component<{
                     "h-9 w-full rounded-lg pl-10 pr-3 text-sm font-medium text-foreground",
                     "border border-border bg-muted shadow-inner",
                     "placeholder:text-muted-foreground/70",
-                    "transition-all focus:border-construction-gold focus:outline-none focus:ring-0"
+                    "transition-all focus:border-construction-highlight focus:outline-none focus:ring-0"
                   )}
                 />
               </div>
@@ -5758,18 +4467,15 @@ export const ArtifactsWorkspace: Component<{
   const artifactListFilters = (): AgentArtifactListFilters => {
     switch (filter()) {
       case "markdown":
-        // The Docs tree needs every path to build the folder hierarchy but
-        // renders no previews, so fetch compact (no presigning) — that lets the
-        // whole corpus, including a 1000-file project, load in one request.
-        return { compact: true }
+        // Keep every Docs path for the folder tree while filtering out other
+        // categories before the server cuts each page.
+        return { surface: "documents", compact: true }
       case "image_generation":
-        // Server-side media filter so the Images grid loads only images (with
-        // presigned thumbnails) instead of scanning the whole corpus.
-        return { kind: "image" }
+        return { surface: "images" }
       case "audio":
-        return { kind: "audio" }
+        return { surface: "audio" }
       case "bookmark":
-        return { artifactType: "bookmark", compact: true }
+        return { surface: "bookmarks", compact: true }
       case "projects":
         return { project: true }
       case "compactions":
@@ -9448,7 +8154,7 @@ ${instruction}`
                 <button
                   type="button"
                   onClick={() => openNewDocumentPrompt()}
-                  class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-gold/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-highlight/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label={t(msg("New doc"))}
                   title={t(shortcuts.newDoc)}
                 >
@@ -9472,7 +8178,7 @@ ${instruction}`
                       "h-9 w-full pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
                       "bg-muted border border-border shadow-inner",
                       "placeholder:text-muted-foreground/70",
-                      "focus:outline-none focus:border-construction-gold focus:ring-0",
+                      "focus:outline-none focus:border-construction-highlight focus:ring-0",
                       "transition-all"
                     )}
                   />
@@ -9494,7 +8200,7 @@ ${instruction}`
                       class={cn(
                         "inline-flex h-8 min-w-0 items-center justify-center rounded-md border px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         filter() === option.id
-                          ? "border-construction-gold/50 bg-accent text-foreground shadow-sm"
+                          ? "border-construction-highlight/50 bg-accent text-foreground shadow-sm"
                           : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
                       )}
                     >
@@ -9544,7 +8250,7 @@ ${instruction}`
                   </span>
                   <button
                     type="button"
-                    class="inline-flex items-center gap-1 font-medium text-destructive hover:underline"
+                    class="inline-flex items-center gap-1 font-medium text-destructive underline hover:decoration-2"
                     onClick={() => {
                       artifactsQuery.refetch()
                     }}
@@ -9688,7 +8394,7 @@ ${instruction}`
       <Show when={newDocumentPromptOpen() && isGraphWritable()}>
         <div class="absolute inset-0 z-[80] flex items-start justify-center bg-background/85 px-3 pt-14">
           <form
-            class="w-full max-w-xl overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-paper"
+            class="w-full max-w-xl overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-surface"
             onSubmit={(event) => {
               event.preventDefault()
               void createDocumentFromPrompt()
@@ -11377,7 +10083,7 @@ ${instruction}`
                       <Show when={!isWideViewport() && artifactAssistantOpen()}>
                         <button
                           type="button"
-                          class="fixed right-3 top-3 z-[120] inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-paper backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          class="fixed right-3 top-3 z-[120] inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-surface backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           onClick={() => setArtifactAssistantOpen(false)}
                           aria-label={t(msg("Close Ditto chat"))}
                         >
@@ -11676,9 +10382,32 @@ ${instruction}`
     </Switch>
   )
 }
+/** Only loaded identities: this must never enumerate agents or fetch files. */
+export function artifactWorkspaceOptions(
+  sessions: readonly { id: string; title: string }[],
+  agents: readonly { id: string; mainThreadId: string; name: string }[]
+) {
+  const known = new Map(
+    sessions.map((session) => [
+      session.id,
+      { id: session.id, title: session.title },
+    ])
+  )
+  for (const agent of agents) {
+    if (agent.id === "main") continue
+    const id = agent.mainThreadId || agent.id
+    known.set(id, { id, title: agent.name })
+  }
+  return [...known.values()]
+}
+
 const ArtifactsModal: Component = () => {
   const t = useT()
-  const { activeThreadId, setActiveThreadId, sessions } = useThreads()
+  const { activeThreadId, setActiveThreadId, sessions, sidebarAgents } =
+    useThreads()
+  const workspaceThreads = createMemo(() =>
+    artifactWorkspaceOptions(sessions(), sidebarAgents())
+  )
   const hippiusStatusQuery = useHippiusStorage()
   const [sourceFilter, setSourceFilter] =
     createSignal<ArtifactSourceFilter>("all")
@@ -11706,7 +10435,7 @@ const ArtifactsModal: Component = () => {
     const activeId = activeThreadId()
     if (!activeId) return t(msg("All conversations"))
     return (
-      sessions().find((session) => session.id === activeId)?.title ||
+      workspaceThreads().find((session) => session.id === activeId)?.title ||
       t(msg("Agent"))
     )
   }
@@ -11784,7 +10513,7 @@ const ArtifactsModal: Component = () => {
               <T>All conversations</T>
             </span>
           </button>
-          <For each={sessions()}>
+          <For each={workspaceThreads()}>
             {(session) => (
               <button
                 type="button"
@@ -11930,14 +10659,21 @@ const ArtifactsModal: Component = () => {
 // are combined and provenance would otherwise be ambiguous.
 const AgentBadge: Component<{ agentId?: string; class?: string }> = (props) => {
   const t = useT()
-  const { sessions } = useThreads()
+  const { sessions, sidebarAgents } = useThreads()
   const label = () => {
     const normalized = normalizeArtifactAgentId(props.agentId)
     if (normalized === "main") return t(msg("Main Agent"))
     return (
+      sidebarAgents()
+        .find(
+          (agent) =>
+            agent.id === normalized || agent.mainThreadId === normalized
+        )
+        ?.name.trim() ||
       sessions()
         .find((session) => session.id === normalized)
-        ?.title?.trim() || t(msg("Agent"))
+        ?.title?.trim() ||
+      t(msg("Agent"))
     )
   }
   return (
@@ -11960,14 +10696,21 @@ const AgentBadge: Component<{ agentId?: string; class?: string }> = (props) => {
 // it reveals each file's own AgentBadge).
 const FolderAgentBadge: Component<{ agentIds: string[] }> = (props) => {
   const t = useT()
-  const { sessions } = useThreads()
+  const { sessions, sidebarAgents } = useThreads()
   const agentLabel = (agentId: string) => {
     const normalized = normalizeArtifactAgentId(agentId)
     if (normalized === "main") return t(msg("Main Agent"))
     return (
+      sidebarAgents()
+        .find(
+          (agent) =>
+            agent.id === normalized || agent.mainThreadId === normalized
+        )
+        ?.name.trim() ||
       sessions()
         .find((session) => session.id === normalized)
-        ?.title?.trim() || t(msg("Agent"))
+        ?.title?.trim() ||
+      t(msg("Agent"))
     )
   }
   return (

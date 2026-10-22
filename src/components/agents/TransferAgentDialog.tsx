@@ -47,7 +47,7 @@ const SEARCH_DEBOUNCE_MS = 250
 /**
  * "Transfer to another account…": offers an agent to another user, picked by
  * handle search or from the accounts signed in to this app's account
- * switcher. Nothing changes until they accept in their own Ditto; while the
+ * switcher. Nothing changes until they accept in their Ditto account; while the
  * offer is pending the dialog shows it with a Cancel button.
  */
 export const TransferAgentDialog: Component<{
@@ -163,9 +163,9 @@ export const TransferAgentDialog: Component<{
           </DialogTitle>
           <DialogDescription>
             <T>
-              The recipient approves the transfer in their own Ditto; nothing
-              changes until they do. On approval the agent, its threads,
-              memories, sessions and connections move into their Main memory and
+              The recipient approves the transfer in their Ditto account;
+              nothing changes until they do. On approval the agent, its threads,
+              memories, sessions and connections move into their Main Memory and
               you lose access to it.
             </T>
           </DialogDescription>
@@ -282,7 +282,7 @@ export const TransferAgentDialog: Component<{
           }
         >
           {(transfer) => (
-            <div class="space-y-1 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+            <div role="status" class="v2-feedback-callout space-y-1">
               <p class="font-medium">
                 <T>
                   Waiting for @
@@ -324,7 +324,6 @@ export const TransferAgentDialog: Component<{
           >
             <Button
               variant="outline"
-              class="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
               disabled={cancel.isPending}
               onClick={cancelPending}
             >

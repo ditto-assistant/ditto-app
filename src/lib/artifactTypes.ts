@@ -148,6 +148,74 @@ export const isAudioArtifact = (artifact: AgentArtifact) => {
 export const isMarkdownArtifact = (artifact: AgentArtifact) =>
   artifact.artifactType === "markdown" || artifact.fileType === "markdown"
 
+/** Text artifact types the backend's create endpoint stores as text. */
+export type CreatableTextArtifactType = "markdown" | "html" | "csv"
+
+/**
+ * The `artifactType` to send when creating a text artifact from a file name.
+ * The backend creates text artifacts only as markdown (`.md`), HTML or CSV and
+ * rejects any other type, including "document" (DITTO-847). Returns undefined
+ * for text it cannot store; callers must not send those (see
+ * `uploadArtifactPlan`).
+ */
+export function creatableTextArtifactType(
+  extension: string | undefined
+): CreatableTextArtifactType | undefined {
+  switch (extension?.trim().toLowerCase()) {
+    case "md":
+    case "markdown":
+      return "markdown"
+    case "html":
+    case "htm":
+      return "html"
+    case "csv":
+      return "csv"
+    default:
+      return undefined
+  }
+}
+
+const textUploadExtensions = new Set([
+  "css",
+  "csv",
+  "html",
+  "js",
+  "json",
+  "md",
+  "ts",
+  "txt",
+])
+
+export type UploadArtifactPlan =
+  | { encoding: "text"; artifactType: CreatableTextArtifactType }
+  | { encoding: "binary"; artifactType: "image" | "attachment" }
+  | { encoding: "unsupported" }
+
+/**
+ * How to send a Library upload. Text the backend cannot store (anything but
+ * markdown, HTML or CSV) is "unsupported": sending it without a type makes the
+ * backend default to markdown and fail the non-`.md` path with a 500.
+ */
+export function uploadArtifactPlan(
+  fileName: string,
+  mimeType: string
+): UploadArtifactPlan {
+  const extension = fileName.includes(".")
+    ? (fileName.split(".").pop() ?? "").trim().toLowerCase()
+    : ""
+  const isText =
+    mimeType.startsWith("text/") || textUploadExtensions.has(extension)
+  if (!isText)
+    return {
+      encoding: "binary",
+      artifactType: mimeType.startsWith("image/") ? "image" : "attachment",
+    }
+  const artifactType = creatableTextArtifactType(extension)
+  return artifactType
+    ? { encoding: "text", artifactType }
+    : { encoding: "unsupported" }
+}
+
 // Filename endings are included so `.csv` files stored under the markdown
 // file type still get the spreadsheet display route: Ditto Code outputs keep
 // the bare `.csv` name, and the artifacts tool wraps documents as `.csv.md`.
@@ -187,6 +255,52 @@ export const isHtmlArtifact = (artifact: AgentArtifact) => {
     fileType === "html" ||
     extension === "html" ||
     extension === "htm"
+  )
+}
+
+/**
+ * Only hand the browser a URL it can actually navigate to. Artifact metadata
+ * is server-supplied, so a `javascript:` or `data:` value must never reach an
+ * `href`, `src` or `window.open`.
+ */
+export const safeBrowserURL = (value: string | undefined): string => {
+  if (!value) return ""
+  try {
+    const base =
+      typeof window === "undefined"
+        ? "https://localhost/"
+        : window.location.href
+    const url = new URL(value, base)
+    return ["http:", "https:", "blob:"].includes(url.protocol) ? url.href : ""
+  } catch {
+    return ""
+  }
+}
+
+/**
+ * The best URL for showing or downloading a file, preferring a render-ready
+ * preview over the raw original.
+ */
+export const artifactOpenURL = (
+  artifact?: {
+    previewURL?: string
+    fileURL?: string
+    downloadURL?: string
+  } | null,
+  attachment?: {
+    previewURL?: string
+    fileURL?: string
+    url?: string
+  } | null
+): string => {
+  if (!artifact) return ""
+  return safeBrowserURL(
+    artifact.previewURL ||
+      attachment?.previewURL ||
+      artifact.fileURL ||
+      attachment?.fileURL ||
+      artifact.downloadURL ||
+      attachment?.url
   )
 }
 
@@ -342,4 +456,26 @@ export const artifactCapabilities = (
     ...artifactViewerCapabilities(artifact, options),
     ...artifactActionCapabilities(artifact, options),
   }
+}
+
+/**
+ * Human label for an artifact's kind, shared by the production artifacts modal
+ * and the V2 file details dialog so both name a file the same way.
+ */
+export const getArtifactKindLabel = (artifact: AgentArtifact): string => {
+  if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
+    return "Bookmark"
+  if (artifact.artifactType === "image_generation") return "Generated image"
+  if (isImageArtifact(artifact)) return "Image"
+  if (isPdfArtifact(artifact)) return "PDF"
+  if (isDocxArtifact(artifact)) return "Word document"
+  if (isAudioArtifact(artifact)) return "Audio"
+  if (isCsvArtifact(artifact)) return "CSV"
+  if (artifact.artifactType === "attachment") {
+    return artifact.fileType === "markdown"
+      ? "Markdown attachment"
+      : "Attachment"
+  }
+  if (artifact.fileType === "markdown") return "Markdown"
+  return artifact.fileType || "File"
 }

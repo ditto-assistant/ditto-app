@@ -1,59 +1,111 @@
 import { z } from "zod"
-import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
-import type { Result } from "@/types/common"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
- * One call held in the backend's tool_approvals queue (see backend
- * pkg/services/toolgate). Chat parks outbound Google Workspace actions such as
- * gmail_send here and renders them as an approval card; approving runs that
- * single call, it does not resume the reply that asked for it.
+ * Tool approvals: gated tool calls held for a human.
+ *
+ * A destructive, outbound or configuration-changing tool called through one of
+ * your inference endpoints does not run. It parks, and the caller — usually a
+ * coding agent on your laptop — is told the call was queued and continues
+ * without it.
+ *
+ * The important thing for any UI built on this: **approving does not resume
+ * anything.** The request that parked the call is over, and on a Code Mode
+ * endpoint the sandboxed script that made it has finished and its workspace has
+ * been discarded. Approving executes that one tool, on its own, and stores the
+ * result on the approval. Copy that implies the agent picks up where it left off
+ * is wrong.
  */
-const ToolApprovalStatusSchema = z.enum([
-  "pending",
-  "applying",
-  "applied",
-  "rejected",
-  "expired",
-  "failed",
-])
-
-/**
- * The server's row. `toolName` and `arguments` are what approving executes, so
- * the card renders them rather than the chat envelope: a tool result can carry
- * any JSON, including a lookalike envelope that reuses a real approval id.
- */
-export const ToolApprovalSchema = z.object({
+const ToolApprovalSchema = z.object({
   id: z.string(),
-  status: ToolApprovalStatusSchema,
+  status: z.string(),
+  surface: z.string().optional().default(""),
+  endpointId: z.string().optional().default(""),
+  companyId: z.string().optional().default(""),
+  sessionId: z.string().optional().default(""),
+  /**
+   * Every call one inbound request parked shares a requestId. A single
+   * `run_code` script can hold a dozen tools, and those are one decision to the
+   * person looking at them, not a dozen.
+   */
+  requestId: z.string().optional().default(""),
+  seq: z.number().optional().default(0),
   toolName: z.string(),
-  toolTitle: z.string().nullish(),
-  summary: z.string().nullish(),
-  arguments: z.record(z.string(), z.unknown()).nullish(),
-  error: z.string().nullish(),
-  expiresAt: z.string().nullish(),
+  toolTitle: z.string().optional().default(""),
+  mcpServerId: z.string().optional().default(""),
+  summary: z.string().optional().default(""),
+  /**
+   * Why it was held, and who decided. `tierSource: "annotations"` means the MCP
+   * server itself declared the tool destructive; `"heuristic"` means Ditto
+   * inferred it from the tool's name. Worth surfacing — they are different
+   * levels of confidence and a person deciding deserves to know which.
+   */
+  tier: z.string().optional().default(""),
+  tierSource: z.string().optional().default(""),
+  arguments: z.unknown().optional(),
+  result: z.unknown().optional(),
+  error: z.string().optional().default(""),
+  createdAt: z.string().optional().default(""),
+  expiresAt: z.string().optional().default(""),
+  executedAt: z.string().optional(),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>
 
-export const toolApprovalPath = (approvalId: string) =>
-  `/api/v5/tool-approvals/${encodeURIComponent(approvalId)}`
+const DecidableSchema = z.object({
+  approvals: z.array(ToolApprovalSchema).optional().default([]),
+  canDecide: z.boolean().optional().default(false),
+})
 
-export function approveToolApproval(
-  approvalId: string
-): Promise<Result<ToolApproval>> {
-  return fetchDittoAPI(
-    `${toolApprovalPath(approvalId)}/approve`,
+/**
+ * GET /api/v5/tool-approvals — the calls this person can actually answer.
+ *
+ * The inbox row is NOT enough on its own, which is what this exists to fix. A
+ * notification is written once, when the call parks, and nothing rewrites it
+ * when the approval is answered — so a row whose approval has been approved, or
+ * rejected, or decided by a colleague in the console, still looks answerable.
+ * Before this, the pane offered Allow and "Don't run" on settled approvals
+ * indefinitely, including across a reload, and clicking them produced a 409.
+ *
+ * The server's default queue is exactly the right source: it returns the
+ * pending, unexpired rows the CALLER is entitled to decide — their own plus the
+ * organizations they manage — so intersecting the inbox with it resolves all
+ * three cases at once (answered here, answered elsewhere, never answerable by
+ * this person) in a single request.
+ */
+export async function listDecidableToolApprovals(): Promise<ToolApproval[]> {
+  // The server's maximum, not its default of 50. This list is used to decide
+  // whether an inbox row is still answerable, so a row omitted by paging would
+  // silently lose its buttons rather than merely being absent from a listing —
+  // the failure would look like the bug this function exists to fix. 200 also
+  // comfortably exceeds the inbox's own 50-row window.
+  const res = await fetchDittoAPIOrThrow(
+    () => "/api/v5/tool-approvals?limit=200",
+    DecidableSchema
+  )
+  return res.approvals
+}
+
+/**
+ * POST /api/v5/tool-approvals/{id}/approve — run this one tool now.
+ *
+ * The server claims the row before executing, so a double click cannot send the
+ * side effect twice: the second call answers 409 rather than deleting anything
+ * a second time.
+ */
+export async function approveToolApproval(id: string): Promise<ToolApproval> {
+  return fetchDittoAPIOrThrow(
+    () => `/api/v5/tool-approvals/${encodeURIComponent(id)}/approve`,
     ToolApprovalSchema,
-    { method: "POST", body: {} }
+    { method: "POST" }
   )
 }
 
-export function rejectToolApproval(
-  approvalId: string
-): Promise<Result<ToolApproval>> {
-  return fetchDittoAPI(
-    `${toolApprovalPath(approvalId)}/reject`,
+/** POST /api/v5/tool-approvals/{id}/reject — the tool never runs. */
+export async function rejectToolApproval(id: string): Promise<ToolApproval> {
+  return fetchDittoAPIOrThrow(
+    () => `/api/v5/tool-approvals/${encodeURIComponent(id)}/reject`,
     ToolApprovalSchema,
-    { method: "POST", body: {} }
+    { method: "POST" }
   )
 }

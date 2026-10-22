@@ -1,0 +1,283 @@
+/// <reference lib="dom" />
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import type { JSX } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const mocks = vi.hoisted(() => ({
+  run: undefined as Record<string, unknown> | undefined,
+  history: [] as Record<string, unknown>[],
+  historyFor: [] as (string | undefined)[],
+  open: vi.fn(),
+  answer: vi.fn(),
+}))
+
+vi.mock("@/hooks/useRecipes", () => ({
+  useAnswerRecipeRun: () => ({ isPending: false, mutate: mocks.answer }),
+  useRecipeRuns: (recipeId: () => string | undefined) => ({
+    get isSuccess() {
+      mocks.historyFor.push(recipeId())
+      return recipeId() !== undefined
+    },
+    get data() {
+      return { runs: mocks.history }
+    },
+  }),
+  useRecipeRunDetail: () => ({
+    get isSuccess() {
+      return !!mocks.run
+    },
+    get data() {
+      return mocks.run
+    },
+  }),
+}))
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
+}))
+vi.mock("./workflowNavigation", () => ({ openWorkflowTarget: mocks.open }))
+vi.mock("@/components/MarkdownRenderer", () => ({
+  default: (props: { children: string }) => <div>{props.children}</div>,
+}))
+vi.mock("@/i18n", () => ({
+  msg: (text: string) => text,
+  useT: () => (text: string, vars?: Record<string, unknown>) =>
+    text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(vars?.[k] ?? "")),
+  T: (props: { children: JSX.Element }) => props.children,
+  Var: (props: { children: JSX.Element }) => props.children,
+}))
+
+import { InlineRunStatus } from "./InlineRunStatus"
+
+const step = (output: unknown, status = "completed") => ({
+  id: "s1",
+  recipeRunId: "run-1",
+  stepId: "st1",
+  position: 0,
+  name: "Find news",
+  kind: "agentic",
+  status,
+  output,
+  inputTokens: 0,
+  outputTokens: 0,
+  costMillicents: 0,
+  toolCalls: 0,
+  iteration: 0,
+  edgeTaken: "",
+  errorMessage: "",
+  createdAt: "",
+})
+
+beforeEach(() => {
+  mocks.open.mockReset()
+  mocks.run = undefined
+  mocks.history = []
+  mocks.historyFor = []
+})
+afterEach(cleanup)
+
+describe("InlineRunStatus", () => {
+  it("says Done for a run that found something", () => {
+    mocks.run = {
+      status: "completed",
+      outcome: "ok",
+      stepRuns: [step("Three stories this week.")],
+      actions: [],
+      events: [],
+    }
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+    expect(screen.getByText("Done")).toBeVisible()
+    expect(screen.queryByText("Finished, but found nothing")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Fix it" })).toBeNull()
+    // The history is only asked for when a run comes back empty.
+    expect(mocks.historyFor.every((id) => id === undefined)).toBe(true)
+  })
+
+  it("never says Done when the run found nothing, and offers to fix it", () => {
+    mocks.run = {
+      id: "run-1",
+      createdAt: "2026-09-30T00:00:00Z",
+      status: "completed",
+      outcome: "empty",
+      stepRuns: [
+        step(JSON.stringify({ reasoning: "", results: [], count: 0 })),
+        step(null, "skipped"),
+      ],
+      actions: [],
+      events: [],
+    }
+    // The workflow's first run.
+    mocks.history = [
+      { id: "run-1", status: "completed", createdAt: "2026-09-30T00:00:00Z" },
+    ]
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+    expect(screen.getByText("Finished, but found nothing")).toBeVisible()
+    expect(screen.queryByText("Done")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Fix it" }))
+    expect(mocks.open).toHaveBeenCalledWith({ fixRecipeId: "r1" })
+    // The run is still one click away.
+    fireEvent.click(screen.getByRole("button", { name: /Open run/ }))
+    expect(mocks.open).toHaveBeenLastCalledWith({
+      recipeId: "r1",
+      runId: "run-1",
+    })
+  })
+
+  it("says nothing new, with no Fix it, when a later run finds nothing", () => {
+    mocks.run = {
+      id: "run-2",
+      createdAt: "2026-10-07T00:00:00Z",
+      status: "completed",
+      outcome: "empty",
+      stepRuns: [step("")],
+      actions: [],
+      events: [],
+    }
+    mocks.history = [
+      { id: "run-2", status: "completed", createdAt: "2026-10-07T00:00:00Z" },
+      { id: "run-1", status: "completed", createdAt: "2026-09-30T00:00:00Z" },
+    ]
+    render(() => <InlineRunStatus recipeId="r1" runId="run-2" />)
+    expect(screen.getByText("Finished. Nothing new this time.")).toBeVisible()
+    expect(screen.queryByText("Finished, but found nothing")).toBeNull()
+    expect(screen.queryByText("Done")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Fix it" })).toBeNull()
+    expect(screen.getByRole("button", { name: /Open run/ })).toBeVisible()
+  })
+
+  describe("a run that failed", () => {
+    const RAW =
+      "step 0 (Find news) failed: output_format: the step's answer did not match its declared output: the answer was not JSON"
+    const REASON =
+      "Ditto finished the work but couldn't format the result. Run it again."
+    const failed = (over: Record<string, unknown>) => ({
+      id: "run-1",
+      createdAt: "2026-09-30T00:00:00Z",
+      status: "failed",
+      outcome: null,
+      errorMessage: RAW,
+      stepRuns: [
+        { ...step(null, "failed"), errorMessage: "the answer was not JSON" },
+      ],
+      actions: [],
+      events: [],
+      ...over,
+    })
+    const line = () =>
+      document.querySelector('[data-run-outcome="failed"]')?.textContent
+
+    it("says why in the backend's plain words, never the raw error", () => {
+      mocks.run = failed({
+        failureCode: "output_format",
+        failureReason: REASON,
+      })
+      const { container } = render(() => (
+        <InlineRunStatus recipeId="r1" runId="run-1" />
+      ))
+      expect(line()).toBe(REASON)
+      expect(container.textContent).not.toMatch(
+        /step 0|output_format|not JSON|declared output/
+      )
+      // The run page is still one click away.
+      fireEvent.click(screen.getByRole("button", { name: /Open run/ }))
+      expect(mocks.open).toHaveBeenLastCalledWith({
+        recipeId: "r1",
+        runId: "run-1",
+      })
+    })
+
+    it("reads the reason off the failed step when the run has none", () => {
+      mocks.run = failed({
+        stepRuns: [{ ...step(null, "failed"), failureReason: REASON }],
+      })
+      render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+      expect(line()).toBe(REASON)
+    })
+
+    it("says where it stopped when there is no plain reason", () => {
+      mocks.run = failed({
+        errorMessage: "step 1 (Write the briefing) failed: boom",
+        stepRuns: [
+          step("Three stories this week."),
+          {
+            ...step(null, "failed"),
+            id: "s2",
+            stepId: "st2",
+            position: 1,
+            name: "Write the briefing",
+            errorMessage: "boom",
+          },
+        ],
+      })
+      const { container } = render(() => (
+        <InlineRunStatus recipeId="r1" runId="run-1" />
+      ))
+      // Numbered from one, as the editor numbers its steps.
+      expect(line()).toBe("Stopped at step 2: Write the briefing.")
+      expect(container.textContent).not.toMatch(/step 1 \(|boom/)
+      // A failed run shows no result preview from the steps before it.
+      expect(container.textContent).not.toContain("Three stories this week.")
+      expect(screen.getByRole("button", { name: /Open run/ })).toBeVisible()
+    })
+
+    it("names the step from the error when no step run is there to read", () => {
+      mocks.run = failed({ stepRuns: [] })
+      const { container } = render(() => (
+        <InlineRunStatus recipeId="r1" runId="run-1" />
+      ))
+      expect(line()).toBe("Stopped at step 1: Find news.")
+      expect(container.textContent).not.toContain("not JSON")
+    })
+
+    it("says only that it didn't finish when nothing else is known", () => {
+      mocks.run = failed({
+        errorMessage: "context deadline exceeded",
+        stepRuns: [],
+      })
+      const { container } = render(() => (
+        <InlineRunStatus recipeId="r1" runId="run-1" />
+      ))
+      expect(line()).toBe("The run didn't finish")
+      expect(container.textContent).not.toContain("deadline")
+    })
+  })
+
+  it("asks the run's question in place and sends the answer without leaving", () => {
+    mocks.answer.mockReset()
+    mocks.run = {
+      id: "run-1",
+      recipeId: "r1",
+      status: "awaiting_input",
+      stepRuns: [
+        {
+          ...step(undefined, "awaiting_input"),
+          id: "s2",
+          kind: "ask",
+          name: "Check the plan with you",
+          input: {
+            prompt: "Here is a plan for today.",
+            show: "1. Ship the report",
+            questions: [
+              { name: "keep", label: "Keep this plan?", type: "boolean" },
+            ],
+          },
+        },
+      ],
+      actions: [],
+      events: [],
+    }
+    render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+    expect(screen.getByText("Waiting for your answer")).toBeTruthy()
+    expect(screen.getByText("Here is a plan for today.")).toBeTruthy()
+    expect(screen.getByText("1. Ship the report")).toBeTruthy()
+    // The form is the way to answer; the button still opens the run.
+    expect(screen.queryByRole("button", { name: "Answer" })).toBeNull()
+    fireEvent.click(screen.getByRole("radio", { name: "Yes" }))
+    fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
+    expect(mocks.answer).toHaveBeenCalledWith({
+      runId: "run-1",
+      recipeId: "r1",
+      answers: { keep: true },
+    })
+    expect(mocks.open).not.toHaveBeenCalled()
+  })
+})

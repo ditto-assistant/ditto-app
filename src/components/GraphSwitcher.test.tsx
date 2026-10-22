@@ -87,7 +87,7 @@ vi.mock("@/hooks/useCompanies", () => ({
 
 vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
 vi.mock("@/hooks/useAppStore", () => ({
-  useCreateDedicatedGraph: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useCreateSpace: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }))
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({ isLoading: false, isPending: false, data: {} }),
@@ -103,7 +103,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   setSettingsSurfaceTab: vi.fn(),
 }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
@@ -113,9 +113,18 @@ import GraphSwitcher, {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   accessibleQueryOverride = undefined
   authUserAccessor = () => ({ uid: "me" })
 })
+
+// restoreFocusAfterModalClose only focuses a target with layout, and jsdom
+// lays nothing out.
+function giveElementsLayout() {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 120, 32)
+  )
+}
 
 describe("GraphSwitcher backdrop dismissal", () => {
   it("consumes pointer-down before closing so taps cannot activate the page below", () => {
@@ -136,14 +145,15 @@ describe("GraphSwitcher backdrop dismissal", () => {
   })
 
   it("mounts as a modal dialog, closes on Escape, and restores trigger focus", async () => {
+    giveElementsLayout()
     render(() => <GraphSwitcher />)
     const trigger = screen.getByRole("button", {
-      name: /Ditto: Main memory/i,
+      name: /Space: Main Memory/i,
     })
     trigger.focus()
     fireEvent.click(trigger)
 
-    const dialog = screen.getByRole("dialog", { name: "Switch Ditto" })
+    const dialog = screen.getByRole("dialog", { name: "Switch Space" })
     expect(dialog).toHaveAttribute("aria-modal", "true")
     fireEvent.keyDown(dialog, { key: "Escape" })
 
@@ -152,13 +162,14 @@ describe("GraphSwitcher backdrop dismissal", () => {
   })
 
   it("offers a discoverable Close button and restores trigger focus", async () => {
+    giveElementsLayout()
     render(() => <GraphSwitcher />)
     const trigger = screen.getByRole("button", {
-      name: /Ditto: Main memory/i,
+      name: /Space: Main Memory/i,
     })
     fireEvent.click(trigger)
     const close = screen.getByRole("button", {
-      name: "Close Ditto switcher",
+      name: "Close Space switcher",
     })
     expect(close).toBeVisible()
     fireEvent.click(close)
@@ -167,9 +178,9 @@ describe("GraphSwitcher backdrop dismissal", () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger))
   })
 
-  it("renders nested company Dittos with parent-first indentation and context", () => {
+  it("renders nested company Spaces with parent-first indentation and context", () => {
     render(() => <GraphSwitcher />)
-    fireEvent.click(screen.getByRole("button", { name: /Ditto: Main memory/i }))
+    fireEvent.click(screen.getByRole("button", { name: /Space: Main Memory/i }))
 
     const companyHeading = screen.getByText("Omni Aura")
     const ditto = screen.getByRole("button", { name: "ditto" })
@@ -188,34 +199,111 @@ describe("GraphSwitcher backdrop dismissal", () => {
     expect(within(subnet).getByText("Inside ditto")).toBeVisible()
   })
 
-  it("closes a transient parent modal before opening and restores safe focus", async () => {
-    // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-    let parent: HTMLDivElement | undefined
-    const onBeforeOpen = vi.fn(() => parent?.setAttribute("inert", ""))
+  it.each([false, true])(
+    "keeps a custom Main Space name distinct from Main Memory (company main=%s)",
+    (isCompanyMain) => {
+      const main = {
+        alias: "main",
+        kgID: "",
+        isMain: true,
+        appID: "",
+        canRead: true,
+        canWrite: true,
+        name: "",
+        owned: true,
+      }
+      accessibleQueryOverride = () => ({
+        isLoading: false,
+        isPending: false,
+        data: {
+          knowledgeGraphs: [
+            main,
+            {
+              ...main,
+              alias: "custom-space",
+              kgID: "app_custom_owner",
+              appID: "custom-space",
+              isMain: false,
+              isCompanyMain,
+              mode: isCompanyMain ? "company" : "personal",
+              companyID: isCompanyMain ? "company-1" : undefined,
+              companyName: isCompanyMain ? "Acme" : undefined,
+              name: "Main Space",
+            },
+          ],
+        },
+      })
+      render(() => <GraphSwitcher />)
+      fireEvent.click(
+        screen.getByRole("button", { name: /Space: Main Memory/i })
+      )
 
-    render(() => (
-      <>
-        <button type="button" data-modal-return-focus-default="true">
-          Open menu
-        </button>
-        <div ref={parent}>
-          <GraphSwitcher onBeforeOpen={onBeforeOpen} />
-        </div>
-      </>
-    ))
+      const dialog = within(
+        screen.getByRole("dialog", { name: "Switch Space" })
+      )
+      expect(dialog.getByRole("button", { name: /^Main Memory/ })).toBeVisible()
+      expect(dialog.getByRole("button", { name: "Main Space" })).toBeVisible()
+    }
+  )
 
-    const trigger = screen.getByRole("button", {
-      name: /Ditto: Main memory/i,
-    })
-    fireEvent.click(trigger)
+  it.each([
+    ["inert", ""],
+    ["aria-hidden", "true"],
+  ])(
+    "closes a transient parent modal before opening and restores safe focus (%s)",
+    async (attr, value) => {
+      // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+      let parent: HTMLDivElement | undefined
+      const onBeforeOpen = vi.fn(() => parent?.setAttribute(attr, value))
+      giveElementsLayout()
 
-    expect(onBeforeOpen).toHaveBeenCalledOnce()
-    const dialog = screen.getByRole("dialog", { name: "Switch Ditto" })
-    fireEvent.keyDown(dialog, { key: "Escape" })
+      render(() => (
+        <>
+          <button type="button" data-modal-return-focus-default="true">
+            Open menu
+          </button>
+          <div ref={parent}>
+            <GraphSwitcher onBeforeOpen={onBeforeOpen} />
+          </div>
+        </>
+      ))
 
-    const fallback = screen.getByRole("button", { name: "Open menu" })
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    await waitFor(() => expect(document.activeElement).toBe(fallback))
+      const trigger = screen.getByRole("button", {
+        name: /Space: Main Memory/i,
+      })
+      fireEvent.click(trigger)
+
+      expect(onBeforeOpen).toHaveBeenCalledOnce()
+      const dialog = screen.getByRole("dialog", { name: "Switch Space" })
+      fireEvent.keyDown(dialog, { key: "Escape" })
+
+      const fallback = screen.getByRole("button", { name: "Open menu" })
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      await waitFor(() => expect(document.activeElement).toBe(fallback))
+    }
+  )
+
+  it("returns focus to the trigger when the document root was focused", async () => {
+    giveElementsLayout()
+    const root = document.documentElement
+    root.tabIndex = -1
+    try {
+      render(() => <GraphSwitcher />)
+      root.focus()
+      expect(document.activeElement).toBe(root)
+
+      const trigger = screen.getByRole("button", {
+        name: /Space: Main Memory/i,
+      })
+      fireEvent.click(trigger)
+      const dialog = screen.getByRole("dialog", { name: "Switch Space" })
+      fireEvent.keyDown(dialog, { key: "Escape" })
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      await waitFor(() => expect(document.activeElement).toBe(trigger))
+    } finally {
+      root.removeAttribute("tabindex")
+    }
   })
 
   it("dismisses a mounted backdrop without activating underlying UI", async () => {
@@ -228,9 +316,15 @@ describe("GraphSwitcher backdrop dismissal", () => {
         <GraphSwitcher />
       </>
     ))
-    fireEvent.click(screen.getByRole("button", { name: /Ditto: Main memory/i }))
-    const backdrop = screen.getByTestId("graph-switcher-backdrop")
-    fireEvent.pointerDown(backdrop)
+    fireEvent.click(screen.getByRole("button", { name: /Space: Main Memory/i }))
+    // The shared Dialog owns the backdrop.
+    const backdrop = document.querySelector<HTMLElement>(
+      "[data-slot='dialog-overlay']"
+    )
+    expect(backdrop).not.toBeNull()
+    // Kobalte attaches its outside-pointer listener after the open settles.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    fireEvent.pointerDown(backdrop!)
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(underlying).not.toHaveBeenCalled()
@@ -283,12 +377,12 @@ describe("GraphSwitcher backdrop dismissal", () => {
     authUserAccessor = authUser
 
     render(() => <GraphSwitcher />)
-    fireEvent.click(screen.getByRole("button", { name: /Ditto: Main memory/i }))
+    fireEvent.click(screen.getByRole("button", { name: /Space: Main Memory/i }))
 
-    const dialog = screen.getByRole("dialog", { name: "Switch Ditto" })
+    const dialog = screen.getByRole("dialog", { name: "Switch Space" })
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        screen.getByPlaceholderText("Search Dittos…")
+        screen.getByPlaceholderText("Search Spaces…")
       )
     )
     const results = dialog.querySelector(".overflow-y-auto") as HTMLDivElement
@@ -338,7 +432,44 @@ describe("GraphSwitcher backdrop dismissal", () => {
     // A signed-in identity change must fail closed before the next list arrives.
     setAuthUser({ uid: "user-b" })
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Main memory" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Main Memory" })).toBeNull()
     )
   })
 })
+
+it.each([false, true])(
+  "changes graph and reports success only after leaving is allowed (%s)",
+  async (allowed) => {
+    const { registerSurfaceLeaveGuard } =
+      await import("@/lib/surfaceLeaveGuard")
+    const { setActiveGraphAlias } = await import("@/hooks/activeGraphParam")
+    const { toast } = await import("@/lib/toast")
+    vi.mocked(setActiveGraphAlias).mockClear()
+    vi.mocked(toast.success).mockClear()
+    render(() => <GraphSwitcher />)
+    fireEvent.click(screen.getByRole("button", { name: /Space: Main Memory/i }))
+    let resolve!: (value: boolean) => void
+    const pending = new Promise<boolean>((done) => {
+      resolve = done
+    })
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () => pending,
+    })
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "ditto" }))
+      expect(setActiveGraphAlias).not.toHaveBeenCalled()
+      expect(toast.success).not.toHaveBeenCalled()
+      expect(screen.getByRole("dialog", { name: "Switch Space" })).toBeVisible()
+      resolve(allowed)
+      await pending
+      expect(setActiveGraphAlias).toHaveBeenCalledTimes(allowed ? 1 : 0)
+      expect(toast.success).toHaveBeenCalledTimes(allowed ? 1 : 0)
+      expect(
+        screen.queryByRole("dialog", { name: "Switch Space" }) !== null
+      ).toBe(!allowed)
+    } finally {
+      unregister()
+    }
+  }
+)

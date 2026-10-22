@@ -1,0 +1,93 @@
+.ditto-wave-banner {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  min-height: clamp(270px, 32vw, 440px);
+  overflow: hidden;
+  border-bottom: 1px solid var(--ditto-rule);
+  background: var(--ditto-canvas);
+  color: var(--ditto-ink);
+}
+
+.ditto-wave-banner.is-mark-only {
+  background: transparent;
+}
+
+.ditto-wave-banner__field {
+  position: absolute;
+  inset: 0;
+  background-image: var(--ditto-wavegrid-poster);
+  background-position: center;
+  background-size: cover;
+  pointer-events: none;
+}
+
+.ditto-wave-banner__mark {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+}
+
+.ditto-wave-banner__logo {
+  width: clamp(190px, 29vw, 410px);
+  height: auto;
+  color: var(--ditto-ink);
+}
+
+.ditto-wave-banner.is-square {
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: 1;
+  border: 1px solid var(--ditto-rule);
+  border-radius: clamp(22px, 4vw, 44px);
+}
+
+.ditto-wave-banner__app-icon {
+  width: 38%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.ditto-wave-banner__replay {
+  position: absolute;
+  right: clamp(16px, 2.4vw, 32px);
+  bottom: clamp(16px, 2.4vw, 28px);
+  z-index: 3;
+  min-width: 72px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--ditto-rule);
+  border-radius: 999px;
+  background: var(--ditto-surface);
+  color: var(--ditto-ink);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ditto-wave-banner__replay:hover {
+  background: var(--ditto-raised);
+}
+
+.ditto-wave-banner__replay:focus-visible {
+  outline: 2px solid var(--ditto-ink);
+  outline-offset: 3px;
+}
+
+@media (max-width: 640px) {
+  .ditto-wave-banner {
+    min-height: 260px;
+  }
+
+  .ditto-wave-banner__logo {
+    width: min(58vw, 250px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ditto-wave-banner__replay {
+    transition: none;
+  }
+}

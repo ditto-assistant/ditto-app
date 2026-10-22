@@ -29,6 +29,7 @@ import {
 } from "@/hooks/useMCPKeys"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { isPartnerGuideScope } from "@/lib/partnerOAuth"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
 
@@ -62,22 +63,41 @@ interface ConnectionRow {
   kind: "mcp_api_key" | "mcp_oauth"
   name: string
   agentId: string | null
-  createdAt: Date
-  lastUsedAt: Date | null
-  expiresAt: Date | null
+  // Query-cache hydration can restore Zod-coerced Dates as ISO strings.
+  createdAt: Date | string
+  lastUsedAt: Date | string | null
+  expiresAt: Date | string | null
   /** Rename / re-attach is only wired for OAuth grants today. */
   editable: boolean
   key?: MCPAPIKeyListItem
   grant?: OAuthGrant
 }
 
-function formatDate(d: Date | null | undefined, never: string): string {
-  if (!d) return never
-  return d.toLocaleDateString(undefined, {
+function validDate(value: Date | string | null | undefined): Date | null {
+  if (!value) return null
+  const date = value instanceof Date ? value : new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function formatDate(
+  d: Date | string | null | undefined,
+  never: string
+): string {
+  const date = validDate(d)
+  if (!date) return never
+  return date.toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
     year: "numeric",
   })
+}
+
+function lastActivityTime(row: ConnectionRow): number {
+  return (
+    validDate(row.lastUsedAt)?.getTime() ??
+    validDate(row.createdAt)?.getTime() ??
+    0
+  )
 }
 
 export function agentLabelFor(
@@ -134,7 +154,7 @@ const AgentConnectionsCard: Component = () => {
           createdAt: grant.createdAt,
           lastUsedAt: grant.lastUsedAt,
           expiresAt: grant.authorizationExpiresAt,
-          editable: true,
+          editable: !isPartnerGuideScope(grant.scope),
           grant,
         })
       }
@@ -157,18 +177,32 @@ const AgentConnectionsCard: Component = () => {
     }
     setRows(
       reconcile(
-        out.sort(
-          (a, b) =>
-            (b.lastUsedAt?.getTime() ?? b.createdAt.getTime()) -
-            (a.lastUsedAt?.getTime() ?? a.createdAt.getTime())
-        ),
+        out.sort((a, b) => lastActivityTime(b) - lastActivityTime(a)),
         { key: "id" }
       )
     )
   })
 
+  const hasLoadError = () => keysQuery.isError || grantsQuery.isError
   const loading = () =>
-    (keysQuery.isPending || grantsQuery.isPending) && rows.length === 0
+    (keysQuery.isPending || grantsQuery.isPending) &&
+    rows.length === 0 &&
+    !hasLoadError()
+  const empty = () =>
+    keysQuery.isSuccess && grantsQuery.isSuccess && rows.length === 0
+  const [retrying, setRetrying] = createSignal(false)
+  const retryFailedConnections = async () => {
+    if (retrying()) return
+    setRetrying(true)
+    try {
+      await Promise.allSettled([
+        ...(keysQuery.isError ? [keysQuery.refetch()] : []),
+        ...(grantsQuery.isError ? [grantsQuery.refetch()] : []),
+      ])
+    } finally {
+      setRetrying(false)
+    }
+  }
 
   // Inline editor for one OAuth grant: name + agent.
   const [editing, setEditing] = createSignal<string | null>(null)
@@ -252,7 +286,37 @@ const AgentConnectionsCard: Component = () => {
             <Skeleton class="h-10 w-full" />
           </div>
         </Show>
-        <Show when={!loading() && rows.length === 0}>
+        <Show when={hasLoadError()}>
+          <div
+            role="alert"
+            class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3 text-sm"
+          >
+            <p class="w-full min-w-0 text-muted-foreground sm:w-auto sm:flex-1">
+              <Show
+                when={rows.length > 0}
+                fallback={<T>Connections could not be loaded.</T>}
+              >
+                <T>
+                  Some connection information is unavailable. Available
+                  connections are shown below.
+                </T>
+              </Show>
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              class="min-h-11 max-sm:w-full"
+              disabled={retrying()}
+              aria-busy={retrying()}
+              onClick={() => void retryFailedConnections()}
+            >
+              <Show when={!retrying()} fallback={<T>Retrying…</T>}>
+                <T>Retry connections</T>
+              </Show>
+            </Button>
+          </div>
+        </Show>
+        <Show when={empty()}>
           <p class="text-sm text-muted-foreground">
             <T>
               No connections yet. Create an MCP API key or authorize an MCP
@@ -291,10 +355,23 @@ const AgentConnectionsCard: Component = () => {
                           </Badge>
                         </div>
                         <p class="text-xs text-muted-foreground">
-                          <T>Writes into</T>{" "}
-                          <span class="font-medium text-foreground/90">
-                            {agentLabelFor(row.agentId, agents(), labels())}
-                          </span>
+                          <Show
+                            when={isPartnerGuideScope(row.grant?.scope)}
+                            fallback={
+                              <>
+                                <T>Writes into</T>{" "}
+                                <span class="font-medium text-foreground/90">
+                                  {agentLabelFor(
+                                    row.agentId,
+                                    agents(),
+                                    labels()
+                                  )}
+                                </span>
+                              </>
+                            }
+                          >
+                            <T>Partner guides and workflows</T>
+                          </Show>
                           {" · "}
                           <T>Expires</T>{" "}
                           {formatDate(row.expiresAt, t(msg("never")))}

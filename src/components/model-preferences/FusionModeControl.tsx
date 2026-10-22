@@ -14,6 +14,9 @@ interface FusionModeControlProps {
   enabled: boolean
   count: number
   onToggle: () => void
+  disabled?: boolean
+  disabledReason?: string
+  compact?: boolean
   class?: string
 }
 
@@ -21,19 +24,22 @@ interface FusionModeControlProps {
 export const FusionModeControl: Component<FusionModeControlProps> = (props) => {
   const t = useT()
   return (
-    <div class={cn("flex items-center gap-1.5", props.class)}>
+    <div class={cn("flex flex-wrap items-center gap-1.5", props.class)}>
       <button
         type="button"
         role="switch"
+        aria-disabled={props.disabled ? "true" : undefined}
         aria-checked={props.enabled}
         aria-label={t(msg("Toggle Fusion mode"))}
         onClick={() => {
+          if (props.disabled) return
           triggerHaptic(VibrationPatterns.Success)
           props.onToggle()
         }}
         class={cn(
           "flex min-w-0 flex-1 items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition-colors",
           "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+          props.compact && "min-h-11",
           props.enabled
             ? "border-primary/40 bg-linear-to-r from-primary/10 to-primary/5"
             : "border-border bg-muted/30 hover:bg-muted/50"
@@ -42,10 +48,15 @@ export const FusionModeControl: Component<FusionModeControlProps> = (props) => {
         <div class="flex min-w-0 items-center gap-2.5">
           <div
             class={cn(
-              "flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors",
+              "flex shrink-0 items-center justify-center rounded-md transition-colors",
+              props.compact ? "size-4" : "size-8",
               props.enabled
-                ? "bg-primary text-primary-foreground"
-                : "bg-muted text-muted-foreground"
+                ? props.compact
+                  ? "text-primary"
+                  : "bg-primary text-primary-foreground"
+                : props.compact
+                  ? "text-muted-foreground"
+                  : "bg-muted text-muted-foreground"
             )}
           >
             <Layers class="h-4 w-4" />
@@ -64,7 +75,13 @@ export const FusionModeControl: Component<FusionModeControlProps> = (props) => {
                 </span>
               </Show>
             </div>
-            <div class="truncate text-[11px] text-muted-foreground">
+            <div
+              class={
+                props.compact
+                  ? "sr-only"
+                  : "truncate text-[11px] text-muted-foreground"
+              }
+            >
               <T>
                 Blend up to <Var>{MAX_FUSION_MODELS}</Var> models into one
                 answer
@@ -88,14 +105,15 @@ export const FusionModeControl: Component<FusionModeControlProps> = (props) => {
         </span>
       </button>
       <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            aria-label={t(msg("What is Fusion?"))}
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <Info class="h-4 w-4" />
-          </button>
+        <TooltipTrigger
+          type="button"
+          aria-label={t(msg("What is Fusion?"))}
+          class={cn(
+            "flex shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+            props.compact ? "size-11" : "size-8"
+          )}
+        >
+          <Info class="h-4 w-4" />
         </TooltipTrigger>
         <TooltipContent class="max-w-[260px]">
           <T>
@@ -105,6 +123,11 @@ export const FusionModeControl: Component<FusionModeControlProps> = (props) => {
           </T>
         </TooltipContent>
       </Tooltip>
+      <Show when={props.disabledReason}>
+        <p class="basis-full text-xs text-muted-foreground" role="status">
+          {props.disabledReason}
+        </p>
+      </Show>
     </div>
   )
 }

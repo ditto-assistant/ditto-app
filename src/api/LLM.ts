@@ -1,7 +1,14 @@
 import { z } from "zod"
+import type { User } from "firebase/auth"
+import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
 import { getToken } from "@/api/auth"
+import type { ConversationSurfaceContext } from "@/api/sessions"
 import { routes } from "@/firebaseConfig"
 import { artifactEditPromptMarker } from "@/lib/artifactStructuredEdit"
+import {
+  type ConversationStart,
+  conversationStartMetadata,
+} from "@/lib/conversationStart"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -10,6 +17,10 @@ import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
 import { addSimulatorConversation } from "@/simulator/mockChatState"
+import {
+  isWorkflowFromChatPrompt,
+  runWorkflowFromChatTurn,
+} from "@/simulator/scenarios/workflowFromChat"
 import type { PromptContentType } from "@/types/content"
 import {
   DittoBackendError,
@@ -22,7 +33,7 @@ import {
   ModerationBlockedError,
   ProblemDetailError,
 } from "@/types/errors"
-import type { ContentSafety } from "@/types/memory"
+import type { ContentSafety, ToolCallResponse } from "@/types/memory"
 
 type TextCallback = (text: string) => void
 
@@ -75,7 +86,15 @@ export interface PromptV2Content {
 }
 
 export interface PromptContextMention {
-  type: "app" | "mcp_server" | "github_repo" | "artifact"
+  // "workflow" is one of the user's saved workflows, picked to run now: the
+  // pick is the go-ahead, so the turn starts it (backend chatv2-workflow-run).
+  type:
+    | "app"
+    | "mcp_server"
+    | "github_repo"
+    | "artifact"
+    | "memory"
+    | "workflow"
   id: string
   token: string
 }
@@ -106,6 +125,8 @@ export interface TokenUsage {
   costAvailable: boolean
   coveredByDitto?: boolean
   byok?: boolean
+  /** The user stopped this turn; its saved output is the partial answer. */
+  stopped?: boolean
   execution?: ExecutionProvenance
   estimatedInputBreakdown?: {
     systemPromptTokens: number
@@ -114,7 +135,24 @@ export interface TokenUsage {
   }
 }
 
+/**
+ * How a turn's model was chosen when the user is on Auto. `level` is their
+ * setting, `tier` the rung the turn got, `reason` why. Absent when the user
+ * picked the model.
+ */
+export interface ModelRouting {
+  /** The model the turn went to. Only on the notice sent before the reply. */
+  model?: string
+  mode: string
+  level: string
+  tier: string
+  reason: string
+  decisionMs: number
+}
+
 export interface ExecutionProvenance {
+  /** Set when the model was chosen for the user (Auto). */
+  routing?: ModelRouting
   requestID?: string
   requestedModel: string
   finalModel?: string
@@ -362,6 +400,281 @@ const parsePromptErrorResponse = async (response: Response): Promise<Error> => {
   })
 }
 
+/**
+ * Gen UI fixtures for the simulator.
+ *
+ * The simulator could not emit a gen_ui card at all, so every Gen UI surface —
+ * the chat cards, the drawer, the Search panel — was unreachable in the one
+ * environment that runs without a backend. That is why schema and routing
+ * regressions kept reaching production before anyone could see them.
+ *
+ * Keyed off the prompt text so a person (or a harness) can ask for a specific
+ * shape on demand rather than hoping the model produces one.
+ */
+const simulatorGenUICard = (
+  uiId: string,
+  overrides: Record<string, unknown> = {}
+): Record<string, unknown> => ({
+  kind: "gen_ui",
+  version: "1",
+  uiId,
+  placement: "attention",
+  presentation: "review",
+  state: "approval",
+  eyebrow: "SIMULATOR",
+  title: "Review the launch checklist",
+  summary: "Two items still need a decision before Thursday.",
+  sections: [
+    {
+      type: "checklist",
+      title: "Blocking",
+      body: "",
+      items: [
+        {
+          id: "copy",
+          label: "Final copy review",
+          value: "2 pages",
+          description: "Marketing signed off on the hero, not the FAQ.",
+          status: "ready",
+        },
+        {
+          id: "perf",
+          label: "Perf budget",
+          value: "1.4s",
+          description: "Above the 1s target on the 5k-line document.",
+          status: "working",
+        },
+      ],
+    },
+  ],
+  actions: [
+    {
+      id: "approve",
+      label: "Approve",
+      kind: "respond",
+      response: "Approve the launch checklist.",
+      style: "primary",
+    },
+    {
+      id: "hold",
+      label: "Hold",
+      kind: "respond",
+      response: "Hold the launch until perf is under budget.",
+      style: "secondary",
+    },
+  ],
+  inputs: [],
+  ...overrides,
+})
+
+const simulatorGenUIForPrompt = (
+  inputText: string
+): Record<string, unknown> | null => {
+  const text = inputText.toLowerCase()
+  // Mirrors what the real model emits for "ask me about X": the choices are
+  // an `options` SECTION, with no inputs and one action. This shape used to
+  // render as dead rows with nothing to click.
+  if (text.includes("hobbies") || text.includes("gen ui options")) {
+    return simulatorGenUICard("sim-gen-ui-options", {
+      presentation: "choice",
+      eyebrow: "Getting to know Omar",
+      title: "What hobbies do you enjoy in your free time?",
+      summary: "",
+      sections: [
+        {
+          type: "options",
+          title: "Pick any that apply",
+          body: "",
+          items: [
+            "Reading",
+            "Music",
+            "Sports or fitness",
+            "Cooking",
+            "Travel",
+            "Gaming",
+            "Arts and crafts",
+            "Outdoors or nature",
+          ].map((label) => ({
+            id: label.toLowerCase().replace(/[^a-z]+/g, "-"),
+            label,
+            // The real card repeated the label here; the renderer must not
+            // print the row twice because of it.
+            value: label,
+            description: "",
+            status: "ready",
+          })),
+        },
+      ],
+      actions: [
+        {
+          id: "share-hobbies",
+          label: "Share hobbies",
+          kind: "respond",
+          response: "Here are the hobbies I enjoy.",
+          style: "primary",
+        },
+      ],
+    })
+  }
+  if (text.includes("gen ui form") || text.includes("ask me")) {
+    // Every control the card vocabulary has, in groups, because the failure
+    // this fixture exists to catch is a form that renders as six textareas:
+    // the structured kinds are only worth having if they are visible in the
+    // one environment that runs without a backend.
+    return simulatorGenUICard("sim-gen-ui-form", {
+      presentation: "choice",
+      title: "Tell me about the release",
+      summary: "A few details and I will draft the notes.",
+      inputs: [
+        {
+          id: "name",
+          label: "Release name",
+          kind: "text",
+          placeholder: "Q3 launch",
+          help: "Shown at the top of the notes",
+          required: true,
+          value: "",
+          options: [],
+          group: "Release",
+          allowOther: false,
+        },
+        {
+          id: "scope",
+          label: "Scope",
+          kind: "radio",
+          placeholder: "",
+          help: "",
+          required: true,
+          value: "",
+          options: [
+            { value: "patch", label: "Patch", description: "Fixes only" },
+            { value: "minor", label: "Minor", description: "New features" },
+            { value: "major", label: "Major", description: "Breaking changes" },
+          ],
+          group: "Release",
+          allowOther: false,
+        },
+        {
+          id: "owner",
+          label: "Release owner",
+          kind: "combobox",
+          placeholder: "Search the team",
+          help: "",
+          required: false,
+          value: "",
+          options: [
+            "Alex Chen",
+            "Bailey Ruiz",
+            "Casey Okafor",
+            "Devin Park",
+            "Emery Nakamura",
+            "Frankie Osei",
+            "Gray Lindqvist",
+            "Harper Diallo",
+            "Indra Whitfield",
+          ].map((label) => ({
+            value: label.toLowerCase().replace(/[^a-z]+/g, "-"),
+            label,
+            description: "",
+          })),
+          group: "Release",
+          allowOther: true,
+        },
+        {
+          id: "ship_date",
+          label: "Target date",
+          kind: "date",
+          placeholder: "",
+          help: "",
+          required: false,
+          value: "",
+          options: [],
+          group: "Timing",
+          allowOther: false,
+        },
+        {
+          id: "rollout_days",
+          label: "Rollout window (days)",
+          kind: "number",
+          placeholder: "3",
+          help: "",
+          required: false,
+          value: "",
+          options: [],
+          group: "Timing",
+          allowOther: false,
+          min: 1,
+          max: 30,
+        },
+        {
+          id: "surfaces",
+          label: "Surfaces affected",
+          kind: "multiselect",
+          placeholder: "",
+          help: "Pick every one that changes",
+          required: false,
+          value: "",
+          options: [
+            { value: "web", label: "Web", description: "" },
+            { value: "ios", label: "iOS", description: "" },
+            { value: "android", label: "Android", description: "" },
+            { value: "api", label: "API", description: "" },
+          ],
+          group: "Scope of change",
+          allowOther: true,
+        },
+        {
+          id: "needs_migration",
+          label: "Needs a migration",
+          kind: "boolean",
+          placeholder: "",
+          help: "",
+          required: false,
+          value: "",
+          options: [],
+          group: "Scope of change",
+          allowOther: false,
+        },
+        {
+          id: "notes",
+          label: "Anything else to call out",
+          kind: "textarea",
+          placeholder: "Optional",
+          help: "",
+          required: false,
+          value: "",
+          options: [],
+          group: "",
+          allowOther: false,
+        },
+      ],
+    })
+  }
+  if (text.includes("gen ui done") || text.includes("resolved card")) {
+    return simulatorGenUICard("sim-gen-ui-done", {
+      state: "complete",
+      title: "Launch checklist approved",
+      summary: "Nothing left to decide here.",
+      actions: [],
+      inputs: [],
+    })
+  }
+  if (text.includes("gen ui info")) {
+    return simulatorGenUICard("sim-gen-ui-info", {
+      presentation: "status",
+      state: "working",
+      title: "Indexing your workspace",
+      summary: "No decision needed; this is progress only.",
+      actions: [],
+      inputs: [],
+    })
+  }
+  if (text.includes("gen ui") || text.includes("card")) {
+    return simulatorGenUICard("sim-gen-ui-card")
+  }
+  return null
+}
+
 const simulatorArtifactEditPlan = (inputText: string) => {
   if (!inputText.includes(artifactEditPromptMarker)) return null
   const artifactId = firstString(
@@ -419,19 +732,26 @@ export async function getStreamStatus(userID: string) {
 
 // New simplified V2 caller that builds and sends `input` array (types.Content shape)
 export async function prompt(opts: {
+  /** Immutable principal for an account-scoped async prompt. */
+  user?: User
   input: PromptV2Content[]
   textCallback?: TextCallback | null
   pendingTextCallback?: TextCallback | null
   approvedTextCallback?: TextCallback | null
   revealTextCallback?: TextCallback | null
   inputModerationCallback?: (payload: Record<string, unknown>) => void
+  /**
+   * The raw `model.routing` notice: sent before the reply starts when Auto
+   * gave this turn to the strongest model.
+   */
+  onModelRouting?: (routing: unknown) => void
   onPairID?: (pairID: string) => void
   onImagePartial?: (toolCallId: string, index: number, b64: string) => void
   onImageCompleted?: (toolCallId: string, url: string, title: string) => void
   onToolCalls?: (toolCalls: ToolCallInfo[]) => void
   onToolCallProgress?: (toolCallData: any) => void
   onToolCallCompleted?: (id: string, name: string) => void
-  onToolResult?: (toolResult: { id: string; output: string }) => void
+  onToolResult?: (toolResult: ToolCallResponse) => void
   onArtifactPresented?: (data: ArtifactPresentedEventData) => void
   onReasoningContent?: (content: string) => void
   onReasoningComplete?: () => void
@@ -491,6 +811,9 @@ export async function prompt(opts: {
   // When true the backend skips automatic long-term memory retrieval for this
   // message. Explicit memory tools remain available to the model.
   skipMemories?: boolean
+  // Connected chat apps whose user-owned memory graphs may supplement the
+  // active workspace. "*" means every active app; omitted/empty means none.
+  memorySourceProviders?: string[]
   // Connected integrations explicitly selected from the composer's @ picker.
   // The backend resolves these IDs against live, policy-filtered connections
   // before adding per-turn routing context.
@@ -499,12 +822,85 @@ export async function prompt(opts: {
   inputSummary?: PromptV2Content[]
   // When provided, the backend persists this instead of the raw LLM output.
   outputSummary?: PromptV2Content[]
+  // Exact A2UI v0.9 event emitted by a fixed Ditto catalog component. The
+  // backend validates it and supplies it to the agent as structured context.
+  a2uiAction?: A2UIClientAction
+  // Declares that this turn belongs to an adaptive Search card. The backend
+  // must use this typed context to expose Gen UI tools/instructions; it is not
+  // a hidden user prompt and must not be inferred from the session title.
+  surfaceContext?: ConversationSurfaceContext
+  // Where the user began this turn when that was not inside its thread (a
+  // message typed on Home). The backend records it on the saved pair.
+  conversationStart?: ConversationStart
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
+    // The simulator's stand-in for the backend recording where a turn started,
+    // so a divider drawn at send time is still there after the feed refetches.
+    const recordSimulatorTurn: typeof addSimulatorConversation = (...args) => {
+      const memory = addSimulatorConversation(...args)
+      if (opts.conversationStart) {
+        memory.metadata = conversationStartMetadata(opts.conversationStart)
+      }
+      return memory
+    }
     opts.onOpen?.()
     const inputText = opts.input
       .map((part) => (typeof part.content === "string" ? part.content : ""))
       .join("\n")
+    // A card response (an a2ui submit) answers fast, like the other
+    // fixtures. The default stream below is ~150 setTimeout ticks for
+    // scroll QA; in a hidden or automated tab Chrome throttles timers to as
+    // little as one per minute, which turns that stream into a submit that
+    // appears hung for minutes. Card QA needs the receipt, not the scroll.
+    if (opts.a2uiAction) {
+      await new Promise((resolve) => setTimeout(resolve, 120))
+      const text = `Got it, noted: ${inputText.slice(0, 120)}`
+      opts.textCallback?.(text)
+      const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+      opts.onPairID?.(memory.id)
+      return text
+    }
+
+    // Private "silent Ditto" turns inside connector threads: a short grounded
+    // reply streamed in a few chunks, instead of the 14-paragraph scroll-QA
+    // stream, so the private rail reads like a real answer about the chat.
+    if (opts.sessionId?.startsWith("external:")) {
+      const text =
+        "Here's my private read on this chat: launch prep is on track. The " +
+        "status page shipped, the signup-email DKIM issue is fixed and " +
+        "verified, and the launch review moved to 3pm today. Nothing is on " +
+        "the blocker list, and none of this is posted to the chat."
+      const chunks = text.match(/.{1,28}(?:\s|$)/g) ?? [text]
+      for (const chunk of chunks) {
+        await new Promise((resolve) => setTimeout(resolve, 45))
+        opts.textCallback?.(chunk)
+      }
+      const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+      opts.onPairID?.(memory.id)
+      return text
+    }
+
+    // "Save as workflow" QA (?scenario=workflow-from-chat): a long multi-step
+    // turn; its workflow suggestion follows a few seconds after it, on the
+    // user stream, as the backend's judge job sends it.
+    if (isWorkflowFromChatPrompt(opts.sessionId, inputText)) {
+      return runWorkflowFromChatTurn(opts, inputText, addSimulatorConversation)
+    }
+
+    const genUICard = simulatorGenUIForPrompt(inputText)
+    if (genUICard) {
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      opts.onToolResult?.({
+        id: `sim-gen-ui-${Date.now()}`,
+        output: JSON.stringify(genUICard),
+      })
+      const text = "Here is the card."
+      opts.textCallback?.(text)
+      const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+      opts.onPairID?.(memory.id)
+      return text
+    }
+
     const editPlan = simulatorArtifactEditPlan(inputText)
     if (editPlan) {
       opts.onToolResult?.({
@@ -516,10 +912,17 @@ export async function prompt(opts: {
       return text
     }
 
+    // Out-of-usage is otherwise unreachable in the simulator: this branch never
+    // touches the network, so there is no 402 to intercept and no way to see
+    // the dialog the real backend triggers.
+    if (inputText.toLowerCase().includes("usage limit dialog")) {
+      throw new DittoHTTPError(402, "payment required")
+    }
+
     if (inputText.toLowerCase().includes("usage footer race")) {
       const pairId = `sim-usage-footer-${Date.now()}`
       const text =
-        "Hey Nick — good to hear from you again. Want another story tonight?"
+        "Hey Nick, good to hear from you again. Want another story tonight?"
       const usage: TokenUsage = {
         pairID: pairId,
         model: "simulator/usage-footer-race",
@@ -539,7 +942,7 @@ export async function prompt(opts: {
       await new Promise((resolve) => setTimeout(resolve, 90))
       opts.textCallback?.(text.slice(14))
 
-      const memory = addSimulatorConversation(
+      const memory = recordSimulatorTurn(
         opts.sessionId,
         opts.input,
         text,
@@ -579,7 +982,7 @@ export async function prompt(opts: {
       const text = "Simulator verified tool argument streaming."
       opts.textCallback?.(text)
 
-      const memory = addSimulatorConversation(
+      const memory = recordSimulatorTurn(
         opts.sessionId,
         opts.input,
         text,
@@ -620,7 +1023,7 @@ export async function prompt(opts: {
     const text = Array.from(
       { length: SIMULATOR_STREAM_PARAGRAPHS },
       (_, index) =>
-        `Simulator streamed response paragraph ${index + 1}: this text is intentionally long so the assistant message grows over several seconds. Use DevTools — __dittoSampleScroll(200) — while opening and closing the right Files sidebar to confirm scroll position is not reset to the top. Reflow from sidebar width changes should preserve relative position when you are not pinned to the bottom.`
+        `Simulator streamed response paragraph ${index + 1}: this text is intentionally long so the assistant message grows over several seconds. Use DevTools (__dittoSampleScroll(200)) while opening and closing the right Files sidebar to confirm scroll position is not reset to the top. Reflow from sidebar width changes should preserve relative position when you are not pinned to the bottom.`
     ).join("\n\n")
     const chunks = text.match(/.{1,32}(?:\s|$)/g) ?? [text]
     for (const chunk of chunks) {
@@ -629,14 +1032,14 @@ export async function prompt(opts: {
       )
       opts.textCallback?.(chunk)
     }
-    const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
+    const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
     opts.onPairID?.(memory.id)
     return text
   }
 
   // Use array for efficient string building instead of concatenation
   const responseChunks: string[] = []
-  const tok = await getToken()
+  const tok = await getToken(opts.user)
   if (tok.err) throw tok.err
   if (!tok.ok) throw new Error("Unable to get token")
 
@@ -680,6 +1083,9 @@ export async function prompt(opts: {
     if (opts.skipMemories) {
       body.skipMemories = true
     }
+    if (opts.memorySourceProviders?.length) {
+      body.memorySourceProviders = opts.memorySourceProviders
+    }
     if (opts.contextMentions?.length) {
       body.contextMentions = opts.contextMentions
     }
@@ -688,6 +1094,15 @@ export async function prompt(opts: {
     }
     if (opts.outputSummary) {
       body.outputSummary = opts.outputSummary
+    }
+    if (opts.a2uiAction) {
+      body.a2uiAction = opts.a2uiAction
+    }
+    if (opts.surfaceContext) {
+      body.surfaceContext = opts.surfaceContext
+    }
+    if (opts.conversationStart) {
+      body.conversationStart = opts.conversationStart
     }
 
     const headers: Record<string, string> = {
@@ -710,6 +1125,16 @@ export async function prompt(opts: {
       body: JSON.stringify(body),
       onopen: async (response) => {
         if (response.status === 402) throw ErrorPaymentRequired
+        // The backend refuses a concurrent prompt with 208 Already Reported —
+        // a SUCCESS-class status, so `response.ok` is true and the refusal
+        // used to read as an opened stream with zero events: the send
+        // resolved as an empty answer (Search rendered "Ditto did not return
+        // an answer" while the FIRST request streamed the real one).
+        if (response.status === 208) {
+          throw new Error(
+            "Ditto is already answering. Stop the current response or wait for it to finish."
+          )
+        }
         if (!response.ok) throw await parsePromptErrorResponse(response)
         opts.onOpen?.()
       },
@@ -764,6 +1189,12 @@ export async function prompt(opts: {
               break
             }
 
+            case "model.routing": {
+              // Backend sends: EventContent{Data: ModelRouting} -> {"data": {...}}
+              opts.onModelRouting?.(eventData?.data)
+              break
+            }
+
             case "reasoning.content": {
               // Backend sends: EventContent{Data: reasoningContent} -> {"data": "reasoning text"}
               const reasoningContent = String(eventData?.data || "")
@@ -813,7 +1244,15 @@ export async function prompt(opts: {
                 // the tool call spinning forever in the UI.
                 if (id) {
                   devLog("✅ [LLM] Tool result received", { id })
-                  opts.onToolResult({ id, output })
+                  const originToolName = firstString(
+                    toolResultData.originToolName,
+                    toolResultData.OriginToolName
+                  )
+                  opts.onToolResult({
+                    id,
+                    output,
+                    ...(originToolName ? { originToolName } : {}),
+                  })
                 }
               }
               break
@@ -907,7 +1346,10 @@ export async function prompt(opts: {
               break
 
             case "error": {
-              // Backend sends: EventContent{Message: msg} -> {"message": "error message"}
+              // Backend sends EventContent{Message, Code, Ref, Action, Retryable}.
+              // A classified failure (code present) carries its code and ref on
+              // the error so toUserFacingError can pick copy and actions without
+              // reading the message.
               const moderationPayload = moderationBlockedPayloadFrom(eventData)
               if (moderationPayload) {
                 approvedTextDisplay.cancel()
@@ -915,6 +1357,20 @@ export async function prompt(opts: {
               }
               const msg: string = String(eventData?.message || message.data)
               approvedTextDisplay.cancel()
+              if (typeof eventData?.code === "string" && eventData.code) {
+                throw new DittoHTTPError(0, msg, {
+                  payload: {
+                    code: eventData.code,
+                    ref: eventData.ref,
+                    action: eventData.action,
+                    retryable: eventData.retryable,
+                  },
+                  referenceId:
+                    typeof eventData.ref === "string"
+                      ? eventData.ref
+                      : undefined,
+                })
+              }
               throw new Error(msg)
             }
 

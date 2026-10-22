@@ -24,7 +24,8 @@ import {
   Show,
   untrack,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { Dynamic } from "solid-js/web"
+import { toast } from "@/lib/toast"
 import { OnboardingTemplateSchema } from "@/api/onboarding"
 import { Button } from "@/components/ui/button"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
@@ -44,7 +45,75 @@ import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
 
 const templatePath = "/api/v5/templates/google-docs-notion"
 
-export default function TemplateOnboarding() {
+export type TemplateOnboardingProps = {
+  /**
+   * Rendered inside the unified onboarding shell rather than as its own page:
+   * no full-height page chrome, and leaving is the shell's decision.
+   */
+  embedded?: boolean
+  /** Called after the backend confirms activation, instead of opening chat. */
+  onActivated?: () => void
+  /** Called once "finish later" is saved, instead of navigating home. */
+  onFinishLater?: () => void
+}
+
+/**
+ * Open a template agent's real main thread with its first prompt queued in the
+ * composer. Never substitutes the agent id for a missing thread: if the chat is
+ * not known yet the agent list is refetched, and a still-missing thread is an
+ * error rather than a guess.
+ */
+export function useTemplateAgentOpener(options: {
+  agentId: () => string
+  firstPrompt: () => string
+  /** Identity the navigation belongs to; a change mid-flight cancels it. */
+  scope: () => string
+}) {
+  const navigate = useNavigate()
+  const { user } = useAuth()
+  const [opening, setOpening] = createSignal(false)
+  const agents = useChatAgents({ enabled: () => !!options.agentId() })
+  const cachedThreadId = (agentId: string) => {
+    const updatedAt = agents.dataUpdatedAt
+    void updatedAt
+    const rows = agents.isSuccess
+      ? (untrack(() => agents.data)?.agents ?? [])
+      : []
+    return rows.find((agent) => agent.id === agentId)?.mainThreadId || ""
+  }
+  const open = async (agentId = options.agentId()) => {
+    if (!agentId || opening()) return
+    const uid = user()?.uid
+    const scope = options.scope()
+    setOpening(true)
+    try {
+      let threadId = cachedThreadId(agentId)
+      if (!threadId) {
+        const fresh = await agents.refetch()
+        if (fresh.error) throw fresh.error
+        threadId =
+          fresh.data?.agents.find((agent) => agent.id === agentId)
+            ?.mainThreadId ?? ""
+      }
+      if (!threadId)
+        throw new Error(
+          "Your agent is saved, but its chat could not be opened. Please try again."
+        )
+      if (user()?.uid !== uid || options.scope() !== scope) return
+      queueComposerPrefill(uid ?? "", threadId, options.firstPrompt())
+      navigate(`/chat/${encodeURIComponent(threadId)}`)
+    } catch (error) {
+      toast.error(getErrorMessage(error))
+    } finally {
+      setOpening(false)
+    }
+  }
+  return { open, opening }
+}
+
+export default function TemplateOnboarding(
+  props: TemplateOnboardingProps = {}
+) {
   const [params, setParams] = useSearchParams<{
     journey?: string
     template?: string
@@ -82,8 +151,12 @@ export default function TemplateOnboarding() {
   }
   const editor = useOnboardingEditor(serverJourney)
   const currentJourney = editor.view
-  const [opening, setOpening] = createSignal(false)
-  const agents = useChatAgents({ enabled: () => !!currentJourney()?.agentId })
+  const opener = useTemplateAgentOpener({
+    agentId: () => currentJourney()?.agentId ?? "",
+    firstPrompt: () => templateData()?.firstPrompt ?? "",
+    scope: journeyId,
+  })
+  const opening = opener.opening
   const refreshJourney = () => {
     if (journeyId()) void journey.refetch()
   }
@@ -100,15 +173,6 @@ export default function TemplateOnboarding() {
       requirements().length > 0 &&
       requirements().every((requirement) => requirement.status === "connected")
   )
-  const agentThreadId = () => {
-    const updatedAt = agents.dataUpdatedAt
-    void updatedAt
-    const rows = agents.isSuccess
-      ? (untrack(() => agents.data)?.agents ?? [])
-      : []
-    const agentId = currentJourney()?.agentId ?? ""
-    return rows.find((agent) => agent.id === agentId)?.mainThreadId || ""
-  }
   const busy = () =>
     mutations.create.isPending || !!editor.terminal() || opening()
 
@@ -137,7 +201,8 @@ export default function TemplateOnboarding() {
   const finishLater = () => {
     const current = currentJourney()
     if (!current) {
-      navigate("/")
+      if (props.onFinishLater) props.onFinishLater()
+      else navigate("/")
       return
     }
     const uid = user()?.uid
@@ -148,7 +213,8 @@ export default function TemplateOnboarding() {
           toast.success(
             "Setup saved. Find your unfinished agent under Finish setting up."
           )
-          navigate("/")
+          if (props.onFinishLater) props.onFinishLater()
+          else navigate("/")
         }
       })
       .catch(() => {})
@@ -203,47 +269,26 @@ export default function TemplateOnboarding() {
     void editor
       .enqueue({ kind: "activate" })
       .then((saved) => {
-        if (user()?.uid === uid && journeyId() === current.id)
-          return openAgent(saved.agentId)
+        if (user()?.uid !== uid || journeyId() !== current.id) return
+        if (props.onActivated) props.onActivated()
+        else return openAgent(saved.agentId)
       })
       .catch(() => {})
   }
 
-  const openAgent = async (agentId = currentJourney()?.agentId) => {
-    if (!agentId || opening()) return
-    const uid = user()?.uid
-    const id = journeyId()
-    setOpening(true)
-    try {
-      let threadId = agentThreadId()
-      if (!threadId) {
-        const fresh = await agents.refetch()
-        if (fresh.error) throw fresh.error
-        threadId =
-          fresh.data?.agents.find((agent) => agent.id === agentId)
-            ?.mainThreadId ?? ""
-      }
-      if (!threadId)
-        throw new Error(
-          "Your agent is saved, but its chat could not be opened. Please try again."
-        )
-      if (user()?.uid !== uid || journeyId() !== id) return
-      queueComposerPrefill(
-        uid ?? "",
-        threadId,
-        templateData()?.firstPrompt ?? ""
-      )
-      navigate(`/chat/${encodeURIComponent(threadId)}`)
-    } catch (error) {
-      toast.error(getErrorMessage(error))
-    } finally {
-      setOpening(false)
-    }
-  }
+  const openAgent = (agentId = currentJourney()?.agentId) =>
+    opener.open(agentId ?? "")
 
   return (
-    <main class="min-h-dvh bg-background px-4 py-6 text-foreground sm:px-6 sm:py-10">
-      <div class="mx-auto max-w-3xl">
+    <Dynamic
+      component={props.embedded ? "div" : "main"}
+      class={
+        props.embedded
+          ? "text-foreground"
+          : "min-h-dvh bg-background px-4 py-6 text-foreground sm:px-6 sm:py-10"
+      }
+    >
+      <div class={props.embedded ? "w-full" : "mx-auto max-w-3xl"}>
         <Show
           when={params.view === "saved"}
           fallback={
@@ -580,7 +625,14 @@ export default function TemplateOnboarding() {
                     </li>
                   </ul>
                   <div class="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
-                    <Button variant="ghost" onClick={() => navigate("/")}>
+                    <Button
+                      variant="ghost"
+                      onClick={() =>
+                        props.onFinishLater
+                          ? props.onFinishLater()
+                          : navigate("/")
+                      }
+                    >
                       Not now
                     </Button>
                     <Button
@@ -611,6 +663,6 @@ export default function TemplateOnboarding() {
           </Button>
         </Show>
       </div>
-    </main>
+    </Dynamic>
   )
 }

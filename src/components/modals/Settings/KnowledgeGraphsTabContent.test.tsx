@@ -85,7 +85,7 @@ vi.mock("lucide-solid", () => {
   }
 })
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
@@ -123,8 +123,6 @@ vi.mock("@/hooks/useKnowledgeGraphs", () => ({
 }))
 
 vi.mock("@/hooks/useAppStore", () => ({
-  useGraphs: () => pendingQuery(),
-  useCompanyGraphs: () => pendingQuery(),
   useGraphShares: () => pendingQuery(),
   useRenameGraphSlug: mutationStub,
   useRevokeGraphShare: mutationStub,
@@ -169,10 +167,6 @@ vi.mock("@/components/UsernameAutocomplete", () => ({
   ),
 }))
 
-vi.mock("@/components/modals/Settings/DedicatedGraphsSection", () => ({
-  default: () => null,
-}))
-
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   canEditVisibility,
@@ -185,7 +179,7 @@ const renderPanel = (kg = "") => {
   })
   return render(() => (
     <QueryClientProvider client={queryClient}>
-      <GraphSharingPanel kg={() => kg} ownerCompanyId={() => ""} />
+      <GraphSharingPanel kg={() => kg} />
     </QueryClientProvider>
   ))
 }

@@ -4,24 +4,67 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const mocks = vi.hoisted(() => ({ mutateAsync: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  mutateAsync: vi.fn(),
+  runNow: vi.fn(),
+  runNowAsync: vi.fn(),
+  openWorkflowTarget: vi.fn(),
+}))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
+  useAnswerRecipeRun: () => ({ isPending: false, mutate: vi.fn() }),
+  useRecipeRuns: () => ({ isSuccess: true, data: { runs: [] } }),
+  useRecipesList: () => ({ data: undefined }),
   useCreateRecipe: () => ({ isPending: false, mutateAsync: mocks.mutateAsync }),
   useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useDeleteRecipe: () => ({ mutateAsync: vi.fn() }),
+  useRunRecipeNow: () => ({
+    isPending: false,
+    mutate: mocks.runNow,
+    mutateAsync: mocks.runNowAsync,
+  }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
+  useRecordChatCardDecision: () => vi.fn(),
+  useRecipeRunDetail: () => ({
+    isSuccess: true,
+    data: {
+      status: "completed",
+      errorMessage: "",
+      stepRuns: [
+        {
+          id: "sr1",
+          name: "Write the brief",
+          kind: "agentic",
+          status: "completed",
+          output: "Your brief is ready.",
+        },
+      ],
+    },
+  }),
 }))
 vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationsList: () => ({ data: undefined }),
+  useSetAutomationEnabled: () => ({ isPending: false, mutate: vi.fn() }),
+  useAutomationByKey: () => ({ data: undefined, isPending: false }),
   useCreateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useUpdateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useDeleteAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
+vi.mock("@/components/MarkdownRenderer", () => ({
+  default: (p: { children: string }) => <div>{p.children}</div>,
+}))
+vi.mock("@/components/workflows/workflowNavigation", () => ({
+  openWorkflowTarget: mocks.openWorkflowTarget,
+}))
 
-import { RecipeApprovalCard } from "./RecipeApprovalCard"
+import {
+  __resetSupersededProposals,
+  RecipeApprovalCard,
+} from "./RecipeApprovalCard"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -71,7 +114,12 @@ const gatedProposal = (schedule?: Sched) => ({
 })
 
 describe("RecipeApprovalCard pre-authorization consent", () => {
-  beforeEach(() => mocks.mutateAsync.mockReset())
+  beforeEach(() => {
+    mocks.mutateAsync.mockReset()
+    // Every test here reuses one tool-call id; an Apply in one must not read
+    // as already-applied in the next.
+    __resetSupersededProposals()
+  })
 
   // "Runs destructive actions automatically" tells a user nothing actionable.
   // The tool names let them judge it.
@@ -81,7 +129,7 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
         <RecipeApprovalCard proposal={gatedProposal()} idempotencyKey="c1" />
       ))
     )
-    expect(screen.getByText(/read_links/)).toBeInTheDocument()
+    expect(screen.getByText(/reads web pages/)).toBeInTheDocument()
     expect(
       screen.getByRole("checkbox", { name: /without asking/i })
     ).toBeChecked()
@@ -94,7 +142,7 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
         <RecipeApprovalCard proposal={gatedProposal()} idempotencyKey="c1" />
       ))
     )
-    fireEvent.click(screen.getByRole("button", { name: /create workflow/i }))
+    fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
     await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalled())
 
     const sent = mocks.mutateAsync.mock.calls[0][0] as {
@@ -112,7 +160,7 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
       ))
     )
     fireEvent.click(screen.getByRole("checkbox", { name: /without asking/i }))
-    fireEvent.click(screen.getByRole("button", { name: /create workflow/i }))
+    fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
     await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalled())
 
     const sent = mocks.mutateAsync.mock.calls[0][0] as {
@@ -161,6 +209,81 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
     expect(screen.getByText(/each run will pause/i)).toBeInTheDocument()
   })
 
+  // The follow-up demo card warned that each run would pause, over tools
+  // (search_memories, save_artifact) that never need approval; its Run now
+  // finished without one. The backend now names the tools that do pause.
+  it("does not warn when the backend reports no tool that pauses", () => {
+    const plain = {
+      ...gatedProposal(cronSchedule),
+      approvalTools: [] as string[],
+    }
+    plain.spec.steps[0].allowedTools = ["search_memories", "save_artifact"]
+    plain.spec.steps[0].autoApproveTools = []
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={plain} idempotencyKey="c1" />
+      ))
+    )
+    expect(screen.queryByText(/each run will pause/i)).toBeNull()
+  })
+
+  // Seen on production: the box "Let it run these without asking" was ticked
+  // (for sending the email) and the note below still said "its steps need
+  // your approval", because another tool pauses too. The note names it.
+  it("names what still pauses when the ticked box does not cover it", () => {
+    const partly = gatedProposal(cronSchedule)
+    const covered = partly.spec.steps[0].autoApproveTools ?? []
+    expect(covered.length).toBeGreaterThan(0)
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...partly,
+            approvalTools: [...covered, "github__list_pull_requests"],
+          }}
+          idempotencyKey="c1"
+        />
+      ))
+    )
+    expect(
+      screen.getByRole("checkbox", { name: /without asking/i })
+    ).toBeChecked()
+    const note = screen.getByTestId("still-pauses")
+    expect(note).toHaveTextContent(/each run will pause for your OK before it/i)
+    expect(note).toHaveTextContent(/github/i)
+    expect(screen.queryByText(/its steps need your approval/i)).toBeNull()
+  })
+
+  it("warns only for a reported tool that is not pre-authorized", () => {
+    const unapproved = {
+      ...gatedProposal(cronSchedule),
+      approvalTools: ["read_links"],
+    }
+    unapproved.spec.steps[0].autoApproveTools = []
+    const view = render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={unapproved} idempotencyKey="c1" />
+      ))
+    )
+    expect(screen.getByText(/each run will pause/i)).toBeInTheDocument()
+    view.unmount()
+
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...gatedProposal(cronSchedule),
+            approvalTools: ["read_links"],
+          }}
+          idempotencyKey="c2"
+        />
+      ))
+    )
+    expect(screen.queryByText(/each run will pause/i)).toBeNull()
+    fireEvent.click(screen.getByRole("checkbox", { name: /without asking/i }))
+    expect(screen.getByText(/each run will pause/i)).toBeInTheDocument()
+  })
+
   it("does not warn about pausing for a manual workflow, where the user is present", () => {
     const plain = gatedProposal()
     plain.spec.steps[0].autoApproveTools = []
@@ -170,5 +293,208 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
       ))
     )
     expect(screen.queryByText(/each run will pause/i)).toBeNull()
+  })
+})
+
+// A script step cannot pause for approval, so declining the permission can
+// leave it failing every run. The client cannot tell a gated tool from one that
+// never needs approval (save_artifact), so it warns without blocking; the
+// backend refuses the save when a gated tool truly needs consent.
+describe("RecipeApprovalCard consent for script steps", () => {
+  beforeEach(() => mocks.mutateAsync.mockReset())
+
+  const scriptProposal = (...names: string[]) => {
+    const p = gatedProposal(cronSchedule)
+    const base = p.spec.steps[0]
+    p.spec.steps = names.map((name) => ({
+      ...base,
+      name,
+      kind: "script" as unknown as "agentic",
+    }))
+    return p
+  }
+
+  it("warns, without blocking Create, when the permission a script may need is declined", async () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={scriptProposal("Fetch daily pick")}
+          idempotencyKey="c1"
+        />
+      ))
+    )
+    const apply = () => screen.getByRole("button", { name: /save workflow/i })
+    expect(screen.queryByRole("status")).toBeNull()
+
+    fireEvent.click(screen.getByRole("checkbox"))
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toContain(
+        "Fetch daily pick is a script step."
+      )
+    )
+    expect((apply() as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it("names several script steps with plural grammar", async () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={scriptProposal("Fetch", "Post")}
+          idempotencyKey="c1"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("checkbox"))
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toContain(
+        "Fetch, Post are script steps."
+      )
+    )
+  })
+
+  it("does not warn for an agentic step, which can wait for approval", async () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={gatedProposal(cronSchedule)}
+          idempotencyKey="c1"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("checkbox"))
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByRole("button", {
+            name: /save workflow/i,
+          }) as HTMLButtonElement
+        ).disabled
+      ).toBe(false)
+    )
+    expect(screen.queryByRole("status")).toBeNull()
+  })
+})
+
+describe("RecipeApprovalCard after Apply", () => {
+  beforeEach(() => {
+    mocks.mutateAsync.mockReset()
+    mocks.runNow.mockReset()
+    mocks.openWorkflowTarget.mockReset()
+    __resetSupersededProposals()
+  })
+
+  // "Workflow saved" used to be a dead end, then a snapshot of the proposal.
+  // Once created the card IS the saved workflow: it leads with Open, and runs
+  // in place with the run page one click away.
+  it("becomes the saved workflow, leading with Open, and runs in place", async () => {
+    mocks.mutateAsync.mockResolvedValue({ id: "recipe-new" })
+    mocks.runNowAsync.mockResolvedValue({ id: "run-9" })
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={gatedProposal()}
+          idempotencyKey="tc-next"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /Save workflow/ }))
+    await screen.findByText("Workflow saved")
+    const actions = screen.getAllByRole("button").map((b) => b.textContent)
+    expect(actions[0]).toMatch(/^Open/)
+    expect(screen.queryByRole("button", { name: /Save workflow/ })).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: /Run now/ }))
+    await vi.waitFor(() =>
+      expect(mocks.runNowAsync).toHaveBeenCalledWith({
+        id: "recipe-new",
+        kgId: "",
+      })
+    )
+    // No navigation: the result shows on the card.
+    expect(mocks.openWorkflowTarget).not.toHaveBeenCalled()
+    await screen.findByText("Your brief is ready.")
+    fireEvent.click(screen.getByRole("button", { name: /Open run/ }))
+    expect(mocks.openWorkflowTarget).toHaveBeenLastCalledWith({
+      recipeId: "recipe-new",
+      runId: "run-9",
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: /^Open$/ }))
+    expect(mocks.openWorkflowTarget).toHaveBeenLastCalledWith({
+      recipeId: "recipe-new",
+      runId: "run-9",
+    })
+  })
+})
+
+// A choice asked in a plain box hides its choices, and text that is not one
+// of them was dropped without a word. The card asks with the form field.
+describe("RecipeApprovalCard typed inputs", () => {
+  beforeEach(() => {
+    mocks.mutateAsync.mockReset()
+    __resetSupersededProposals()
+  })
+
+  const withChoice = (def?: string) => {
+    const base = gatedProposal()
+    return {
+      ...base,
+      spec: {
+        ...base.spec,
+        inputSchema: [
+          {
+            name: "tone",
+            label: "Tone",
+            type: "string" as const,
+            kind: "radio" as const,
+            options: [{ value: "warm", label: "Warm" }, { value: "brief" }],
+            required: true,
+            description: "",
+            ...(def ? { default: def } : {}),
+          },
+        ],
+      },
+    }
+  }
+
+  it("shows a required choice's options and saves the one picked", async () => {
+    mocks.mutateAsync.mockResolvedValue({ id: "r1" })
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={withChoice()} idempotencyKey="c1" />
+      ))
+    )
+    const save = screen.getByRole("button", { name: /save workflow/i })
+    expect(save).toBeDisabled()
+    // The star is hidden from a screen reader: the group's name says it.
+    expect(
+      screen.getByRole("radiogroup", { name: /^Tone\s*\(required\)$/ })
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole("radio", { name: "Warm" }))
+    expect(save).not.toBeDisabled()
+    fireEvent.click(save)
+    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalled())
+    const sent = mocks.mutateAsync.mock.calls[0][0] as {
+      inputSchema: { name: string; default?: unknown }[]
+    }
+    expect(sent.inputSchema[0].default).toBe("warm")
+  })
+
+  it("starts a choice at the proposal's value", () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={withChoice("brief")}
+          idempotencyKey="c1"
+        />
+      ))
+    )
+    expect(screen.getByRole("radio", { name: "brief" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    expect(
+      screen.getByRole("button", { name: /save workflow/i })
+    ).not.toBeDisabled()
   })
 })

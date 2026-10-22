@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -35,7 +35,7 @@ vi.mock("lucide-solid", () => {
   }
 })
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),
@@ -168,6 +168,28 @@ describe("NewAgentModal", () => {
       canWrite: true,
       ready: true,
     })
+  })
+
+  it("keeps unique persistent labels associated with task and workflow fields", () => {
+    render(() => (
+      <>
+        <SingleAgentTab close={vi.fn()} userId="user-123" />
+        <SingleAgentTab close={vi.fn()} userId="user-123" />
+        <WorkflowTab close={vi.fn()} userId="user-123" />
+      </>
+    ))
+    const tasks = screen.getAllByRole("textbox", { name: "Task" })
+    const goal = screen.getByRole("textbox", {
+      name: "Goal",
+    }) as HTMLTextAreaElement
+    expect(tasks).toHaveLength(2)
+    expect(new Set([...tasks, goal].map((field) => field.id)).size).toBe(3)
+    for (const field of [...tasks, goal] as HTMLTextAreaElement[]) {
+      expect(field.labels).toHaveLength(1)
+      expect(field.labels?.[0]).toBeVisible()
+      fireEvent.input(field, { target: { value: "A detailed task" } })
+      expect(field).toHaveAccessibleName(field === goal ? "Goal" : "Task")
+    }
   })
 
   it("preserves chat scroll when Cancel dismisses the modal", () => {
@@ -318,6 +340,59 @@ describe("NewAgentModal", () => {
       userId: "user-123",
       kgID: "app_acme_company-owner",
     })
+  })
+
+  it("exposes and updates the Single task billing source", () => {
+    render(() => <SingleAgentTab close={vi.fn()} userId="user-123" />)
+
+    const billing = within(screen.getByRole("group", { name: "Billing" }))
+    const dittoTokens = billing.getByRole("button", {
+      name: "Ditto credits",
+    })
+    const byok = billing.getByRole("button", { name: "BYOK OpenRouter" })
+    expect(dittoTokens).toHaveAttribute("aria-pressed", "true")
+    expect(byok).toHaveAttribute("aria-pressed", "false")
+
+    fireEvent.click(byok)
+
+    expect(dittoTokens).toHaveAttribute("aria-pressed", "false")
+    expect(byok).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("exposes and updates the Workflow billing source", () => {
+    render(() => <WorkflowTab close={vi.fn()} userId="user-123" />)
+
+    const billing = within(screen.getByRole("group", { name: "Billing" }))
+    const dittoTokens = billing.getByRole("button", {
+      name: "Ditto credits",
+    })
+    const byok = billing.getByRole("button", { name: "BYOK OpenRouter" })
+    expect(dittoTokens).toHaveAttribute("aria-pressed", "true")
+    expect(byok).toHaveAttribute("aria-pressed", "false")
+
+    fireEvent.click(byok)
+
+    expect(dittoTokens).toHaveAttribute("aria-pressed", "false")
+    expect(byok).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("associates the workflow slider with its live visible label", () => {
+    render(() => <WorkflowTab close={vi.fn()} userId="user-123" />)
+
+    const slider = screen.getByRole("slider", {
+      name: "Max parallel sub-agents: 4",
+    })
+    expect(slider).toHaveAttribute("type", "range")
+    expect(slider).toHaveValue("4")
+
+    fireEvent.input(slider, { target: { value: "6" } })
+
+    expect(
+      screen.getByRole("slider", {
+        name: "Max parallel sub-agents: 6",
+      })
+    ).toBe(slider)
+    expect(slider).toHaveValue("6")
   })
 
   it("blocks workflow planning in a read-only workspace", () => {

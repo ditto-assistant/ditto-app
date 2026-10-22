@@ -1,7 +1,7 @@
 import { cleanup, render } from "@solidjs/testing-library"
 import { createComponent } from "solid-js/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { useLiveModeAudio } from "./useLiveModeAudio"
 
 const mocks = vi.hoisted(() => ({
@@ -15,12 +15,43 @@ vi.mock("@ricky0123/vad-web", () => ({
 }))
 
 class MockAnalyserNode {
+  static instances: MockAnalyserNode[] = []
+
   fftSize = 0
   frequencyBinCount = 2
   getByteTimeDomainData = vi.fn((array: Uint8Array) => {
     array.fill(128)
   })
+  connect = vi.fn()
   disconnect = vi.fn()
+
+  constructor() {
+    MockAnalyserNode.instances.push(this)
+  }
+}
+
+class MockAudioBuffer {
+  copyToChannel = vi.fn()
+
+  constructor(public readonly duration: number) {}
+}
+
+class MockAudioBufferSourceNode {
+  static instances: MockAudioBufferSourceNode[] = []
+
+  buffer: AudioBuffer | null = null
+  onended: (() => void) | null = null
+  connect = vi.fn()
+  start = vi.fn()
+  stop = vi.fn()
+
+  constructor() {
+    MockAudioBufferSourceNode.instances.push(this)
+  }
+
+  finish(): void {
+    this.onended?.()
+  }
 }
 
 class MockScriptProcessorNode {
@@ -30,6 +61,7 @@ class MockScriptProcessorNode {
 }
 
 class MockMediaStreamAudioSourceNode {
+  disconnect = vi.fn()
   connect = vi.fn()
 }
 
@@ -38,6 +70,7 @@ class MockAudioContext {
 
   destination = {}
   state: AudioContextState = "running"
+  currentTime = 10
   close = vi.fn(async () => {
     this.state = "closed"
   })
@@ -56,10 +89,22 @@ class MockAudioContext {
   createScriptProcessor = vi.fn(
     () => new MockScriptProcessorNode() as unknown as ScriptProcessorNode
   )
+  createBuffer = vi.fn(
+    (_channels: number, length: number, sampleRate: number) =>
+      new MockAudioBuffer(length / sampleRate) as unknown as AudioBuffer
+  )
+  createBufferSource = vi.fn(
+    () => new MockAudioBufferSourceNode() as unknown as AudioBufferSourceNode
+  )
 }
 
 type MockVadOptions = {
+  maxSpeechPauseMs: number
   submitUserSpeechOnPause: boolean
+  onnxWASMBasePath: string
+  ortConfig?: (ort: {
+    env: { wasm: { wasmPaths?: string | { mjs?: string; wasm?: string } } }
+  }) => void
   getStream: () => Promise<MediaStream>
   onFrameProcessed: (
     probabilities: unknown,
@@ -71,6 +116,7 @@ type MockVadOptions = {
 }
 
 type MockVad = {
+  resetSpeech: ReturnType<typeof vi.fn>
   start: ReturnType<typeof vi.fn>
   pause: ReturnType<typeof vi.fn>
   destroy: ReturnType<typeof vi.fn>
@@ -97,11 +143,13 @@ function createMockMediaStream(): MediaStream {
   } as unknown as MediaStream
 }
 
-function renderLiveModeAudio(): () => ReturnType<typeof useLiveModeAudio> {
+function renderLiveModeAudio(
+  handlers?: Parameters<typeof useLiveModeAudio>[0]
+): () => ReturnType<typeof useLiveModeAudio> {
   let audio!: ReturnType<typeof useLiveModeAudio>
 
   const Harness = () => {
-    audio = useLiveModeAudio()
+    audio = useLiveModeAudio(handlers)
     return null
   }
 
@@ -113,12 +161,18 @@ function frame(value: number): Float32Array {
   return new Float32Array([value, value])
 }
 
+function pcmBase64(values: number[]): string {
+  const pcm = new Int16Array(values)
+  return btoa(String.fromCharCode(...new Uint8Array(pcm.buffer)))
+}
+
 function mockSuccessfulVad(): () => MockVadOptions {
   let options!: MockVadOptions
 
   mocks.micVadNew.mockImplementation(async (newOptions: MockVadOptions) => {
     options = newOptions
     lastMockVad = {
+      resetSpeech: vi.fn(),
       start: vi.fn(async () => {
         await options.getStream()
       }),
@@ -143,6 +197,16 @@ function createCaptureHandlers() {
   }
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes
+    reject = no
+  })
+  return { promise, resolve, reject }
+}
+
 describe("useLiveModeAudio", () => {
   let getUserMedia: ReturnType<typeof vi.fn>
   let rafCallbacks: Map<number, FrameRequestCallback>
@@ -153,6 +217,8 @@ describe("useLiveModeAudio", () => {
     rafCallbacks = new Map()
     nextFrameId = 1
     MockAudioContext.instances = []
+    MockAnalyserNode.instances = []
+    MockAudioBufferSourceNode.instances = []
     lastAudioTracks = []
     lastMockVad = null
 
@@ -213,6 +279,187 @@ describe("useLiveModeAudio", () => {
     )
   })
 
+  it.each(["stop", "unmount"])(
+    "stops a late permission stream after %s without fallback",
+    async (action) => {
+      const pending = deferred<MediaStream>()
+      getUserMedia.mockReturnValueOnce(pending.promise)
+      const getOptions = mockSuccessfulVad()
+      const audio = renderLiveModeAudio()
+      const { handlers } = createCaptureHandlers()
+      const start = audio().startCapture(handlers)
+      const rejected = expect(start).rejects.toMatchObject({
+        name: "AbortError",
+      })
+      await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce())
+      if (action === "stop") audio().stopCapture()
+      else cleanup()
+      const stream = createMockMediaStream()
+      const tracks = stream.getTracks()
+      pending.resolve(stream)
+      await rejected
+      await vi.waitFor(() =>
+        expect(lastMockVad?.destroy).toHaveBeenCalledOnce()
+      )
+      tracks.forEach((track) => expect(track.stop).toHaveBeenCalled())
+      getOptions().onSpeechRealStart()
+      getOptions().onFrameProcessed({}, frame(0.9))
+      expect(handlers.onAudioChunk).not.toHaveBeenCalled()
+      expect(audio().amplitude()).toBe(0)
+      expect(getUserMedia).toHaveBeenCalledOnce()
+      expect(toast.info).not.toHaveBeenCalled()
+    }
+  )
+
+  it("destroys a late loaded VAD model without opening the microphone", async () => {
+    const pending = deferred<MockVad>()
+    mocks.micVadNew.mockReturnValueOnce(pending.promise)
+    const audio = renderLiveModeAudio()
+    const start = audio().startCapture({ onAudioChunk: vi.fn() })
+    const rejected = expect(start).rejects.toMatchObject({ name: "AbortError" })
+    await vi.waitFor(() => expect(mocks.micVadNew).toHaveBeenCalledOnce())
+    audio().stopCapture()
+    const vad = {
+      resetSpeech: vi.fn(),
+      start: vi.fn(),
+      pause: vi.fn(),
+      destroy: vi.fn(async () => {}),
+    }
+    pending.resolve(vad)
+    await rejected
+    await vi.waitFor(() => expect(vad.destroy).toHaveBeenCalledOnce())
+    expect(vad.start).not.toHaveBeenCalled()
+    expect(getUserMedia).not.toHaveBeenCalled()
+    expect(toast.info).not.toHaveBeenCalled()
+  })
+
+  it("keeps a newer capture alive when the canceled permission resolves last", async () => {
+    const pending = deferred<MediaStream>()
+    getUserMedia.mockReturnValueOnce(pending.promise)
+    const firstOptions = mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+    const first = createCaptureHandlers()
+    const oldStart = audio().startCapture(first.handlers)
+    const rejected = expect(oldStart).rejects.toMatchObject({
+      name: "AbortError",
+    })
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce())
+    const oldOptions = firstOptions()
+    const newOptions = mockSuccessfulVad()
+    const next = createCaptureHandlers()
+    await audio().startCapture(next.handlers)
+    const activeTracks = lastAudioTracks
+    const lateStream = createMockMediaStream()
+    pending.resolve(lateStream)
+    await rejected
+    expect(activeTracks[0].stop).not.toHaveBeenCalled()
+    expect(lateStream.getTracks()[0].stop).toHaveBeenCalled()
+    oldOptions.onSpeechRealStart()
+    oldOptions.onFrameProcessed({}, frame(0.9))
+    expect(first.events).toEqual([])
+    newOptions().onSpeechRealStart()
+    newOptions().onFrameProcessed({}, frame(0.9))
+    expect(next.events).toEqual(["start", "audio"])
+    audio().stopCapture()
+    expect(activeTracks[0].stop).toHaveBeenCalled()
+  })
+
+  it("waits for in-flight VAD node setup before destroying it, stopping tracks immediately", async () => {
+    const setup = deferred<void>()
+    const vad = {
+      resetSpeech: vi.fn(),
+      start: vi.fn(),
+      pause: vi.fn(),
+      destroy: vi.fn(async () => {}),
+    }
+    mocks.micVadNew.mockImplementation(async (options: MockVadOptions) => {
+      vad.start.mockImplementation(async () => {
+        await options.getStream()
+        await setup.promise
+      })
+      return vad
+    })
+    const audio = renderLiveModeAudio()
+    const start = audio().startCapture({ onAudioChunk: vi.fn() })
+    const rejected = expect(start).rejects.toMatchObject({ name: "AbortError" })
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce())
+    audio().stopCapture()
+    expect(lastAudioTracks[0].stop).toHaveBeenCalled()
+    expect(vad.destroy).not.toHaveBeenCalled()
+    setup.resolve()
+    await rejected
+    await vi.waitFor(() => expect(vad.destroy).toHaveBeenCalledOnce())
+  })
+
+  it("treats a canceled permission failure as stale capture without fallback", async () => {
+    const pending = deferred<MediaStream>()
+    getUserMedia.mockReturnValueOnce(pending.promise)
+    mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+    const start = audio().startCapture({ onAudioChunk: vi.fn() })
+    const rejected = expect(start).rejects.toMatchObject({ name: "AbortError" })
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce())
+    audio().stopCapture()
+    pending.reject(new DOMException("Permission denied", "NotAllowedError"))
+    await rejected
+    expect(getUserMedia).toHaveBeenCalledOnce()
+    expect(toast.info).not.toHaveBeenCalled()
+  })
+
+  it("does not retry permission/device failures as VAD fallback", async () => {
+    mockSuccessfulVad()
+    const denied = new DOMException(
+      "private technical detail",
+      "NotAllowedError"
+    )
+    getUserMedia.mockRejectedValue(denied)
+    const audio = renderLiveModeAudio()
+    await expect(audio().startCapture({ onAudioChunk: vi.fn() })).rejects.toBe(
+      denied
+    )
+    expect(getUserMedia).toHaveBeenCalledOnce()
+    expect(toast.info).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(lastMockVad?.destroy).toHaveBeenCalledOnce())
+  })
+
+  it("stops a late continuous stream without installing audio nodes", async () => {
+    mocks.micVadNew.mockRejectedValue(new Error("missing wasm"))
+    const pending = deferred<MediaStream>()
+    getUserMedia.mockReturnValueOnce(pending.promise)
+    const audio = renderLiveModeAudio()
+    const start = audio().startCapture({ onAudioChunk: vi.fn() })
+    const rejected = expect(start).rejects.toMatchObject({ name: "AbortError" })
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce())
+    audio().stopCapture()
+    pending.resolve(createMockMediaStream())
+    await rejected
+    expect(lastAudioTracks[0].stop).toHaveBeenCalled()
+    expect(MockAudioContext.instances).toHaveLength(0)
+    expect(requestAnimationFrame).not.toHaveBeenCalled()
+  })
+
+  it("loads the ONNX runtime through Vite-managed asset URLs", async () => {
+    const getVadOptions = mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+
+    await audio().startCapture({ onAudioChunk: vi.fn() })
+
+    const ort: Parameters<NonNullable<MockVadOptions["ortConfig"]>>[0] = {
+      env: { wasm: {} },
+    }
+    getVadOptions().ortConfig?.(ort)
+
+    expect(getVadOptions().ortConfig).toBeTypeOf("function")
+    expect(ort.env.wasm.wasmPaths).toEqual({
+      mjs: expect.stringContaining("ort-wasm-simd-threaded.mjs"),
+      wasm: expect.stringContaining("ort-wasm-simd-threaded.wasm"),
+    })
+    expect(ort.env.wasm.wasmPaths).not.toEqual({
+      mjs: "/vad/ort-wasm-simd-threaded.mjs",
+      wasm: "/vad/ort-wasm-simd-threaded.wasm",
+    })
+  })
+
   it("commits pending VAD speech when muted after speech start", async () => {
     const getVadOptions = mockSuccessfulVad()
     const audio = renderLiveModeAudio()
@@ -226,6 +473,8 @@ describe("useLiveModeAudio", () => {
 
     expect(captureMode).toBe("client_vad")
     expect(getVadOptions().submitUserSpeechOnPause).toBe(true)
+    expect(getVadOptions().maxSpeechPauseMs).toBe(1800)
+    expect(lastMockVad?.resetSpeech).toHaveBeenCalledOnce()
     expect(events).toEqual(["start", "audio", "end"])
     expect(lastMockVad?.pause).not.toHaveBeenCalled()
     expect(lastAudioTracks[0].enabled).toBe(false)
@@ -276,6 +525,7 @@ describe("useLiveModeAudio", () => {
 
     expect(lastMockVad?.pause).not.toHaveBeenCalled()
     expect(lastMockVad?.start).toHaveBeenCalledTimes(1)
+    expect(lastMockVad?.resetSpeech).toHaveBeenCalledOnce()
     expect(lastAudioTracks[0].enabled).toBe(true)
   })
 
@@ -294,5 +544,101 @@ describe("useLiveModeAudio", () => {
     expect(cancelAnimationFrame).toHaveBeenCalledWith(frameId)
     expect(requestAnimationFrame).toHaveBeenCalledTimes(1)
     expect(MockAudioContext.instances[0].close).toHaveBeenCalledOnce()
+  })
+
+  it("keeps playback active until the final scheduled PCM source ends", () => {
+    const onPlaybackStart = vi.fn()
+    const onPlaybackEnd = vi.fn()
+    const audio = renderLiveModeAudio({ onPlaybackStart, onPlaybackEnd })
+
+    audio().playPCM(pcmBase64([0, 1000, -1000, 0]))
+    audio().playPCM(pcmBase64([0, 2000, -2000, 0]))
+
+    expect(audio().isPlaying()).toBe(true)
+    expect(onPlaybackStart).toHaveBeenCalledOnce()
+
+    MockAudioBufferSourceNode.instances[0].finish()
+    expect(audio().isPlaying()).toBe(true)
+    expect(onPlaybackEnd).not.toHaveBeenCalled()
+
+    MockAudioBufferSourceNode.instances[1].finish()
+    expect(audio().isPlaying()).toBe(false)
+    expect(onPlaybackEnd).toHaveBeenCalledOnce()
+  })
+
+  it("flushes all queued output, closes the mouth, and fences late old-source endings from a new reply", () => {
+    const onPlaybackEnd = vi.fn()
+    const audio = renderLiveModeAudio({ onPlaybackEnd })
+    audio().playPCM(pcmBase64([0, 1000, -1000]))
+    audio().playPCM(pcmBase64([0, 2000, -2000]))
+    const oldSources = [...MockAudioBufferSourceNode.instances]
+    MockAnalyserNode.instances[0].getByteTimeDomainData.mockImplementation(
+      (array) => array.fill(255)
+    )
+    Array.from(rafCallbacks.values())[0](0)
+    expect(audio().playbackAmplitude()).toBeGreaterThan(0)
+    audio().flushPlayback()
+    expect(
+      oldSources.every((source) => source.stop.mock.calls.length === 1)
+    ).toBe(true)
+    expect(audio().isPlaying()).toBe(false)
+    expect(audio().playbackAmplitude()).toBe(0)
+    expect(onPlaybackEnd).toHaveBeenCalledOnce()
+    audio().playPCM(pcmBase64([0, 3000, -3000]))
+    const newSource = MockAudioBufferSourceNode.instances[2]
+    expect(newSource.start).toHaveBeenCalledWith(10)
+    oldSources.forEach((source) => source.finish())
+    expect(audio().isPlaying()).toBe(true)
+    expect(onPlaybackEnd).toHaveBeenCalledOnce()
+    newSource.finish()
+    expect(audio().isPlaying()).toBe(false)
+  })
+
+  it("mutes and resumes continuous capture on the same owned track without requesting permissions again", async () => {
+    mocks.micVadNew.mockRejectedValue(new Error("Synthetic VAD unavailable"))
+    const audio = renderLiveModeAudio()
+    const chunks = vi.fn()
+    expect(await audio().startCapture({ onAudioChunk: chunks })).toBe(
+      "continuous"
+    )
+    const processor = MockAudioContext.instances[0].createScriptProcessor.mock
+      .results[0].value as unknown as MockScriptProcessorNode
+    const event = {
+      inputBuffer: { getChannelData: () => frame(0.04) },
+    } as unknown as AudioProcessingEvent
+    processor.onaudioprocess?.(event)
+    expect(chunks).toHaveBeenCalledOnce()
+    audio().toggleMute()
+    processor.onaudioprocess?.(event)
+    expect(chunks).toHaveBeenCalledOnce()
+    expect(lastAudioTracks[0].enabled).toBe(false)
+    expect(lastAudioTracks[0].stop).not.toHaveBeenCalled()
+    audio().toggleMute()
+    processor.onaudioprocess?.(event)
+    expect(chunks).toHaveBeenCalledTimes(2)
+    expect(lastAudioTracks[0].enabled).toBe(true)
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledOnce()
+    audio().stopCapture()
+    expect(lastAudioTracks[0].stop).toHaveBeenCalledOnce()
+  })
+
+  it("samples the audible output and clears its amplitude when playback ends", () => {
+    const audio = renderLiveModeAudio()
+
+    audio().playPCM(pcmBase64([0, 4000, -4000, 0]))
+    MockAnalyserNode.instances[0].getByteTimeDomainData.mockImplementation(
+      (array: Uint8Array) => {
+        array[0] = 255
+        array[1] = 0
+      }
+    )
+
+    const playbackFrame = Array.from(rafCallbacks.values())[0]
+    playbackFrame(0)
+
+    expect(audio().playbackAmplitude()).toBeGreaterThan(0.5)
+
+    MockAudioBufferSourceNode.instances[0].finish()
+    expect(audio().playbackAmplitude()).toBe(0)
   })
 })

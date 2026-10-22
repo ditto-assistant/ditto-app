@@ -21,7 +21,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { triggerPersonalityAssessment } from "@/api/personalitySync"
 import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
 import BigFiveResults from "@/components/modals/PersonalityAssessments/components/BigFiveResults"
@@ -350,7 +350,7 @@ export default function PersonalitySidebarContent() {
             {/* Syncing indicator */}
             <Show when={isSyncing()}>
               <div class="mb-6">
-                <Card class="border-0 shadow-paper bg-card ring-1 ring-border overflow-hidden">
+                <Card class="border-0 shadow-surface bg-card ring-1 ring-border overflow-hidden">
                   <div class="h-1 w-full bg-[var(--construction-purple)] animate-pulse" />
                   <CardContent class="p-4">
                     <div class="flex items-center gap-4">
@@ -463,7 +463,7 @@ export default function PersonalitySidebarContent() {
                       return (
                         <Card
                           class={cn(
-                            "border-0 shadow-paper pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-lg",
+                            "border-0 shadow-surface pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-lg",
                             config?.bgColor
                           )}
                           onClick={() => setSelectedAssessment(assessment)}
@@ -622,7 +622,7 @@ export default function PersonalitySidebarContent() {
                       onClick={handleStartAssessment}
                       disabled={!lastSyncStatus()?.canSync}
                       class={cn(
-                        "w-full mt-6 py-5 rounded-xl border-none shadow-paper bg-card",
+                        "w-full mt-6 py-5 rounded-xl border-none shadow-surface bg-card",
                         "text-[var(--construction-purple-text)] font-bold tracking-tight",
                         "hover:-translate-y-0.5 hover:shadow-lg hover:bg-transparent transition-all"
                       )}

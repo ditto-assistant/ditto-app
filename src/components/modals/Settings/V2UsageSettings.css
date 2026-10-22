@@ -1,0 +1,187 @@
+/* These controls also appear outside the Studio shell. Size them to their
+   available settings column rather than the window or their longest label. */
+.v2-usage-balance {
+  color: var(--v2-ink);
+  font-size: 1.5rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.v2-api-keys-settings {
+  container: usage-providers / inline-size;
+}
+.v2-usage-provider-layout {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.v2-api-keys-settings.is-harness-setup .v2-usage-provider-detail {
+  order: -1;
+}
+.v2-usage-provider-list {
+  max-height: min(288px, 40dvh);
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  padding: 2px;
+}
+.v2-usage-provider-list:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+.v2-usage-provider-categories {
+  width: 100%;
+}
+.v2-usage-provider-categories > button {
+  min-width: 0;
+  min-height: 44px;
+  white-space: normal;
+}
+.v2-usage-provider-option {
+  min-height: 54px;
+}
+.v2-usage-provider-option > div {
+  flex: 1;
+}
+.v2-usage-provider-option > span {
+  max-width: 42%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.v2-usage-provider-heading h3 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.v2-usage-provider-detail :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+}
+.v2-usage-provider-detail :is(p, label) {
+  overflow-wrap: anywhere;
+}
+.v2-billing-settings,
+.v2-billing-settings > *,
+.v2-credit-top-up-settings,
+.v2-credit-top-up-body,
+.v2-org-usage-card {
+  min-width: 0;
+  max-width: 100%;
+}
+.v2-billing-settings button:not(.v2-settings-row-open),
+.v2-credit-top-up-settings button,
+.v2-org-usage-card button,
+.v2-receipt-filters button {
+  min-width: 0;
+  min-height: 44px;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.v2-billing-plan-row .v2-settings-row-action {
+  max-width: 100%;
+}
+.v2-receipt-app-filter select {
+  flex: 1;
+}
+.v2-receipts-table td {
+  overflow-wrap: anywhere;
+}
+@container usage-providers (min-width: 660px) {
+  .v2-api-keys-settings.is-harness-setup .v2-usage-provider-detail {
+    order: 0;
+  }
+  .v2-usage-provider-list {
+    max-height: min(440px, 55dvh);
+  }
+  .v2-usage-provider-layout {
+    grid-template-columns: minmax(210px, 0.8fr) minmax(0, 1.3fr);
+  }
+}
+@media (max-width: 600px) {
+  .v2-usage-provider-layout {
+    padding-inline: 0;
+  }
+  .v2-usage-provider-detail :is(input, select),
+  .v2-credit-top-up-settings input,
+  .v2-org-usage-card input,
+  .v2-receipt-app-filter select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .v2-billing-plan-row {
+    flex-wrap: wrap;
+  }
+  .v2-billing-plan-row .v2-settings-row-copy {
+    flex-basis: 100%;
+  }
+  .v2-billing-plan-row .v2-settings-row-action {
+    margin-left: auto;
+  }
+  .v2-receipt-app-filter {
+    width: 100%;
+    margin-left: 0;
+  }
+  .v2-receipts-table,
+  .v2-org-usage-table {
+    display: block;
+  }
+  .v2-receipts-table thead,
+  .v2-org-usage-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .v2-receipts-table tbody,
+  .v2-org-usage-table tbody {
+    display: grid;
+    min-width: 0;
+  }
+  .v2-receipts-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 12px;
+    padding-block: 12px;
+  }
+  .v2-receipts-table td {
+    min-width: 0;
+    padding: 0;
+    white-space: normal;
+  }
+  .v2-receipts-table td:nth-child(-n + 2) {
+    grid-column: 1 / -1;
+  }
+  .v2-receipts-table td:first-child {
+    font-size: 12px;
+  }
+  .v2-receipts-table td:last-child {
+    font-variant-numeric: tabular-nums;
+  }
+  .v2-org-usage-table tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    padding-block: 12px;
+  }
+  .v2-org-usage-table td {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+  .v2-org-usage-table td:first-child {
+    grid-column: 1 / -1;
+  }
+  .v2-org-usage-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 5px;
+    color: var(--v2-muted, var(--muted-foreground));
+    font-size: 11px;
+  }
+}

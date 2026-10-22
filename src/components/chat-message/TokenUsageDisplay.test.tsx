@@ -189,4 +189,195 @@ describe("TokenUsageDisplay", () => {
       screen.getByRole("region", { name: "Model execution attempts" })
     ).toBeTruthy()
   })
+
+  const autoExecution = (reason: string, level = "quick") => ({
+    routing: { mode: "auto", level, tier: "strong", reason, decisionMs: 180 },
+    requestedModel: "openai/gpt-6.1-sol",
+    finalModel: "openai/gpt-6.1-sol",
+    finalProvider: "openrouter",
+    totalAttempts: 1,
+    attempts: [
+      {
+        ordinal: 1,
+        routeKind: "primary",
+        requestedModel: "openai/gpt-6.1-sol",
+        canonicalModel: "openai/gpt-6.1-sol",
+        provider: "openrouter",
+        outcome: "succeeded",
+        durationMs: 4200,
+        finalBilled: true,
+      },
+    ],
+  })
+
+  it("says on the reply that Auto picked the model, and in the details why and how long", () => {
+    render(() => (
+      <TokenUsageDisplay
+        usage={{ ...baseUsage, execution: autoExecution("hard") }}
+      />
+    ))
+
+    // Collapsed, the reply shows its cost and that Auto picked the model,
+    // named without its vendor prefix.
+    expect(screen.getByRole("button")).toHaveTextContent("$0.0083")
+    expect(screen.getByTestId("token-usage-auto-summary")).toHaveTextContent(
+      "Auto picked gpt-6.1-sol"
+    )
+    expect(screen.queryByTestId("token-usage-auto")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button"))
+
+    const auto = screen.getByTestId("token-usage-auto")
+    expect(auto).toHaveTextContent("Auto · Quick")
+    expect(auto).toHaveTextContent("A hard question, so a stronger model.")
+    // The model that answered and the time it took stay in plain view.
+    expect(screen.getAllByText(/openai\/gpt-6\.1-sol/).length).toBeGreaterThan(
+      0
+    )
+    expect(screen.getByTestId("token-usage-time")).toHaveTextContent("4.2 s")
+    // The model was chosen, not fallen back to: no fallback notice.
+    expect(screen.queryByText(/after provider fallback/)).toBeNull()
+  })
+
+  it.each([
+    ["simple", "A simple message, so the fastest model."],
+    ["standard", "Everyday work at this Auto level."],
+    ["continuing", "Stayed on this conversation's model."],
+    [
+      "unavailable",
+      "The usual model isn't available to you, so another answered.",
+    ],
+    ["undecided", "Used this Auto level's usual model."],
+    ["a-reason-from-a-newer-backend", "Used this Auto level's usual model."],
+  ])("explains the %s reason in plain words", (reason, sentence) => {
+    render(() => (
+      <TokenUsageDisplay
+        usage={{ ...baseUsage, execution: autoExecution(reason, "balanced") }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+
+    const auto = screen.getByTestId("token-usage-auto")
+    expect(auto).toHaveTextContent("Auto · Balanced")
+    expect(auto).toHaveTextContent(sentence)
+  })
+
+  it("shows no Auto line for a model the user picked", () => {
+    const { routing: _routing, ...picked } = autoExecution("hard")
+    render(() => (
+      <TokenUsageDisplay usage={{ ...baseUsage, execution: picked }} />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+
+    expect(screen.queryByTestId("token-usage-auto")).toBeNull()
+    expect(screen.queryByTestId("token-usage-auto-summary")).toBeNull()
+    expect(screen.getByTestId("token-usage-time")).toHaveTextContent("4.2 s")
+  })
+
+  it("names no model when the one that answered is not known", () => {
+    const { finalModel: _finalModel, ...execution } = autoExecution("hard")
+    render(() => <TokenUsageDisplay usage={{ ...baseUsage, execution }} />)
+
+    expect(screen.getByTestId("token-usage-auto-summary")).toHaveTextContent(
+      "Auto picked the model"
+    )
+  })
+
+  it("shows no total time when some attempts are not listed", () => {
+    const execution = autoExecution("hard")
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          execution: {
+            ...execution,
+            totalAttempts: execution.attempts.length + 1,
+          },
+        }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+
+    expect(screen.queryByTestId("token-usage-time")).toBeNull()
+  })
+
+  it("does not call a reply Auto's when its routing is in another mode", () => {
+    const execution = autoExecution("hard")
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          execution: {
+            ...execution,
+            routing: { ...execution.routing!, mode: "" },
+          },
+        }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+
+    expect(screen.queryByTestId("token-usage-auto-summary")).toBeNull()
+    expect(screen.queryByTestId("token-usage-auto")).toBeNull()
+  })
+
+  it("shows a measured time of zero, and no time when none was measured", () => {
+    const execution = autoExecution("hard")
+    const timed = (durationMs: number | undefined) => ({
+      ...execution,
+      attempts: [{ ...execution.attempts[0]!, durationMs }],
+    })
+    const { unmount } = render(() => (
+      <TokenUsageDisplay usage={{ ...baseUsage, execution: timed(0) }} />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    expect(screen.getByTestId("token-usage-time")).toHaveTextContent("0.0 s")
+    unmount()
+
+    render(() => (
+      <TokenUsageDisplay
+        usage={{ ...baseUsage, execution: timed(undefined) }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    expect(screen.queryByTestId("token-usage-time")).toBeNull()
+  })
+
+  it("shows the total time only when every attempt was timed", () => {
+    const execution = autoExecution("hard")
+    const first = execution.attempts[0]!
+    const attempts = (second: number | undefined) => ({
+      ...execution,
+      totalAttempts: 2,
+      attempts: [
+        { ...first, outcome: "failed", durationMs: 1200 },
+        { ...first, ordinal: 2, durationMs: second },
+      ],
+    })
+    const { unmount } = render(() => (
+      <TokenUsageDisplay usage={{ ...baseUsage, execution: attempts(3000) }} />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    expect(screen.getByTestId("token-usage-time")).toHaveTextContent("4.2 s")
+    unmount()
+
+    // One attempt has no time: 1.2 s would be shown as the total, and it is
+    // not. Each attempt's own time is still listed with it.
+    render(() => (
+      <TokenUsageDisplay
+        usage={{ ...baseUsage, execution: attempts(undefined) }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    expect(screen.queryByTestId("token-usage-time")).toBeNull()
+    expect(screen.getByText(/1200 ms/)).toBeInTheDocument()
+  })
+})
+
+it("keeps the billing summary shrinkable for narrow chat rails", () => {
+  const { container } = render(() => (
+    <TokenUsageDisplay usage={{ ...baseUsage, byok: true, billed: false }} />
+  ))
+  const summary = container.querySelector(".chat-token-usage-summary")!
+  expect(summary).not.toHaveClass("min-w-max")
+  expect(summary).not.toHaveClass("shrink-0")
 })

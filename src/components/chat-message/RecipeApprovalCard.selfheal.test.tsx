@@ -15,11 +15,14 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipesList: () => ({ data: undefined }),
   useCreateRecipe: () => ({
     isPending: false,
     mutateAsync: mocks.mutateAsync,
   }),
   useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useDeleteRecipe: () => ({ mutateAsync: vi.fn() }),
+  useRunRecipeNow: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeByKey: () => ({
     get data() {
       return mocks.byKeyData
@@ -28,13 +31,17 @@ vi.mock("@/hooks/useRecipes", () => ({
       return mocks.byKeyPending
     },
   }),
+  useRecordChatCardDecision: () => vi.fn(),
 }))
 
 vi.mock("@/components/recipes/RecipeForm", () => ({
   RecipeForm: () => null,
 }))
 
-import { RecipeApprovalCard } from "./RecipeApprovalCard"
+import {
+  __resetSupersededProposals,
+  RecipeApprovalCard,
+} from "./RecipeApprovalCard"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -73,12 +80,13 @@ const proposal = {
 
 describe("RecipeApprovalCard self-heal", () => {
   beforeEach(() => {
+    __resetSupersededProposals()
     mocks.mutateAsync.mockReset()
     mocks.byKeyData = undefined
     mocks.byKeyPending = false
   })
 
-  it("renders the Create workflow button before the proposal is applied", () => {
+  it("renders the Save workflow button before the proposal is applied", () => {
     render(
       withQuery(() => (
         <RecipeApprovalCard proposal={proposal} idempotencyKey="call-1" />
@@ -86,7 +94,7 @@ describe("RecipeApprovalCard self-heal", () => {
     )
 
     expect(
-      screen.getByRole("button", { name: /create workflow/i })
+      screen.getByRole("button", { name: /save workflow/i })
     ).toBeInTheDocument()
   })
 
@@ -98,7 +106,7 @@ describe("RecipeApprovalCard self-heal", () => {
       ))
     )
 
-    fireEvent.click(screen.getByRole("button", { name: /create workflow/i }))
+    fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
 
     await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(1))
     expect(mocks.mutateAsync.mock.calls[0][0]).toEqual({
@@ -115,9 +123,9 @@ describe("RecipeApprovalCard self-heal", () => {
       ))
     )
 
-    expect(screen.getByText(/workflow created/i)).toBeInTheDocument()
+    expect(screen.getByText(/workflow saved/i)).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: /create workflow/i })
+      screen.queryByRole("button", { name: /save workflow/i })
     ).not.toBeInTheDocument()
   })
 })

@@ -1,94 +1,31 @@
-# App Update System
+# Release notes and app updates
 
-This directory contains components related to the app update notification system and the "What's New" feature that shows users what has changed in each version.
+Update available, update required, and update completed events use the V2 notification store and shared top drawer. `UpdateNotification.tsx` publishes the events; the notification drawer performs `applyUpdate()` so composer drafts still flush before activation. Required updates stay actionable until applied.
 
-## Features
+After a successful installation, `updateService.ts` emits `UPDATE_COMPLETED` with the installed version. The resulting notification opens that exact version. Publishing a notification does not mark its release notes read. Opening the notes acknowledges the version locally and through the existing preferences API.
 
-1. **Update Notifications**: Users are notified when a new version is available
-2. **Forced Updates**: For outdated versions causing lazy loading errors
-3. **What's New Dialog**: Shows version change details after updating
-4. **Version-specific Content**: Each version can have its own component
+`WhatsNew.tsx` is a single `DialogContent` host mounted beside the notification host. It has its own loading and error boundaries. Settings → About uses the same `VersionSection` renderer for historical notes.
 
-## How to Add a New Version
+## Add a release
 
-When you release a new version of the app, follow these steps to create a "What's New" entry:
+1. Follow the release notes skill to select an authorized version and update `package.json`.
+2. Run `bun run generate:whats-new`. The generator refuses to overwrite an existing version.
+3. Edit `src/components/WhatsNew/versions/Vx_xx_x.tsx`. Use the shared `Section` and `VersionSection` types and components, with Solid's `<For>` control flow.
+4. Write short user-facing headings and descriptions. Use `new`, `improved`, and `fixed` for the plain category labels. Do not add decorative emoji or independent per-release styling.
+5. `versionsList.ts` discovers files automatically with `import.meta.glob`. No manual registration is needed.
 
-1. Create a new file in the `versions` directory. Name it using the format `V{version}.tsx` where `{version}` is the version number with dots replaced by underscores.
+The shared `VersionTemplate.tsx` and `WhatsNew.css` render every historic and future version consistently with V2.
 
-   Example: For version 1.2.3, create `V1_2_3.tsx`
-
-2. Use the template structure from `VersionTemplate.tsx` to create your version component:
-
-```tsx
-import React from "react"
-import { VersionSection, Section } from "./VersionTemplate"
-
-// Define sections for your version
-const sections: Section[] = [
-  {
-    title: "Section Title",
-    features: [
-      {
-        type: "new", // Options: "new", "improved", "fixed"
-        title: "Feature Title",
-        description: "Feature description",
-      },
-      // Add more features...
-    ],
-  },
-  // Add more sections...
-]
-
-// Create and export your component
-const V1_2_3 = () => (
-  <div>
-    {sections.map((section, index) => (
-      <VersionSection key={index} {...section} />
-    ))}
-  </div>
-)
-
-export default V1_2_3
-```
-
-3. Update the `WhatsNew.tsx` file to include your new component:
+## Open a version
 
 ```tsx
-// Import all version components
-import V1_2_3 from "./versions/V1_2_3"
-// Other imports...
+import { openWhatsNewVersion } from "@/components/WhatsNew/whatsNewState"
 
-// Map versions to their components
-const versionComponents: Record<string, React.ComponentType> = {
-  "1.2.3": V1_2_3,
-  // Other versions...
-}
+openWhatsNewVersion("0.42.0")
 ```
 
-## Testing the What's New Dialog
+This user-initiated action opens the selected release in the top drawer. Do not trigger the drawer automatically on app startup; publish an update notification instead.
 
-To test the What's New dialog for a specific version:
+## Check the flow
 
-1. Import the `useWhatsNew` hook:
-
-```tsx
-import useWhatsNew from "@/hooks/useWhatsNew"
-```
-
-2. Use the hook and call the `openWhatsNew` function with the version you want to display:
-
-```tsx
-const { openWhatsNew } = useWhatsNew()
-
-// Later in your code:
-openWhatsNew("1.2.3") // Shows the What's New dialog for version 1.2.3
-```
-
-## Architecture
-
-- `updateService.ts`: Core service that handles service worker registration, update detection, and notification
-- `UpdateNotification.tsx`: Visual component that shows update notifications
-- `WhatsNew.tsx`: Main component that manages the What's New dialog
-- `useWhatsNew.tsx`: Hook to control the What's New dialog
-- `useLazyLoadErrorHandler.tsx`: Hook that provides error boundaries for lazy loading errors
-- `VersionTemplate.tsx`: Template and shared components for version screens
+Verify ready → Later → reopen → Update now, required updates, and update completion after reload. Confirm one installed-version notification, preserved drafts, correct historical version content, keyboard close and focus return, and readable narrow-screen scrolling. The shared renderer must not contain decorative emoji, and release-note loading must never replace the app shell.

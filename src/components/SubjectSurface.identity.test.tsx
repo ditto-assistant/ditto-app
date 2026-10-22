@@ -1,8 +1,48 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, Show } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Subject } from "@/types/common"
-import { SubjectRows } from "./SubjectSurface"
+import {
+  SubjectBrowser,
+  SubjectRows,
+  V2SubjectDirectory,
+} from "./SubjectSurface"
+import {
+  activeSubjectData,
+  mainSurface,
+  requestFiles,
+  setActiveSubject,
+  setSubjectsFilter,
+} from "@/hooks/useHomeScreen"
+
+vi.mock("@/hooks/useTopSubjects", () => ({
+  useTopSubjects: () => ({
+    subjects: () => [subject("Library subject", 2)],
+    error: () => null,
+    isPending: () => false,
+    hasNextPage: () => false,
+    isFetchingNextPage: () => false,
+  }),
+}))
+const ingestion = vi.hoisted(() => ({
+  pending: false,
+  pendingId: "pending-subject",
+}))
+vi.mock("@/hooks/useAtlasStatus", () => ({
+  useAtlasStatus: () => ({
+    status: () =>
+      ingestion.pending
+        ? {
+            pendingSubjects: [
+              { id: ingestion.pendingId, title: "Pending subject" },
+            ],
+          }
+        : null,
+    pendingCount: () => (ingestion.pending ? 1 : 0),
+    isLoading: () => false,
+  }),
+}))
 
 afterEach(cleanup)
 
@@ -38,3 +78,103 @@ describe("SubjectRows identity", () => {
     expect(screen.queryByRole("button", { name: /View subject:/ })).toBeNull()
   })
 })
+
+describe("Library subject navigation", () => {
+  it("opens the full subject from the file tray", async () => {
+    requestFiles()
+    setActiveSubject(null)
+    render(() => <V2SubjectDirectory fileTray />)
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: "View memory subject: Library subject",
+      })
+    )
+    expect(mainSurface()).toBe("memories")
+    expect(activeSubjectData()?.id).toBe("subject-1")
+  })
+
+  it.each(["pending-subject", "subject-1"])(
+    "keeps ingesting subject %s on the Library surface",
+    async (pendingId) => {
+      requestFiles()
+      setActiveSubject(null)
+      ingestion.pending = true
+      ingestion.pendingId = pendingId
+      setSubjectsFilter("ingesting")
+      render(() => <V2SubjectDirectory fileTray />)
+      await fireEvent.click(
+        screen.getByRole("button", {
+          name:
+            pendingId === "subject-1"
+              ? "View memory subject: Library subject"
+              : "View memory subject: Pending subject",
+        })
+      )
+      expect(mainSurface()).toBe("files")
+      expect(activeSubjectData()?.id).toBe(pendingId)
+      ingestion.pending = false
+      setSubjectsFilter("all")
+    }
+  )
+
+  it("keeps embedded sidebar selection on its current surface", async () => {
+    requestFiles()
+    setActiveSubject(null)
+    render(() => <V2SubjectDirectory />)
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: "View memory subject: Library subject",
+      })
+    )
+    expect(mainSurface()).toBe("files")
+    expect(activeSubjectData()?.id).toBe("subject-1")
+  })
+})
+
+const browserHost = vi.hoisted(() => ({ desktop: true }))
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => () => browserHost.desktop,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => undefined }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
+  useSelectedKgWritable: () => () => false,
+}))
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({ viewMemory: vi.fn(), isLoading: () => false }),
+}))
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
+}))
+it.each([true, false])(
+  "returns the selected full subject to the graph directory on V2 desktop=%s",
+  async (desktop) => {
+    browserHost.desktop = desktop
+    setActiveSubject({ id: "selected", name: "Selected subject" })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const view = render(() => (
+      <QueryClientProvider client={client}>
+        <Show when={activeSubjectData()} fallback={<h1>Knowledge graphs</h1>}>
+          <SubjectBrowser v2 onBack={() => setActiveSubject(null)} />
+        </Show>
+      </QueryClientProvider>
+    ))
+    const back = screen.getByRole("button", { name: "All memories" })
+    back.focus()
+    expect(back).toHaveFocus()
+    await fireEvent.click(back)
+    expect(activeSubjectData()).toBeNull()
+    expect(
+      screen.getByRole("heading", { name: "Knowledge graphs" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Selected subject")).toBeNull()
+    view.unmount()
+    client.clear()
+  }
+)
