@@ -141,7 +141,7 @@ jobs:
             if [ "$publish" = true ] && [ "$shipped" = true ]; then
               # Play rejects a second upload of the same versionCode.
               publish=false
-              echo "::warning::v$version already shipped to Play; building artifact only."
+              echo "::warning::v$version is already shipped or older than the newest shipped version (v${newest_shipped:-none}); building artifact only."
             elif [ "$publish" = true ] && { [ -z "$tag" ] || [ "$(git rev-parse HEAD)" != "$(git rev-parse "$tag^{commit}")" ]; }; then
               # Publishing ships under the release's version, so the build
               # must be exactly that release's commit.
