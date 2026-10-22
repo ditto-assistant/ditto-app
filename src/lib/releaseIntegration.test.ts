@@ -47,7 +47,8 @@ describe("semantic-release integration", () => {
     expect(baselineIndex).toBeGreaterThan(-1)
     expect(releaseIndex).toBeGreaterThan(baselineIndex)
     expect(versionIndex).toBeGreaterThan(releaseIndex)
-    expect(deployWorkflow).toContain("continue-on-error: true")
+    expect(deployWorkflow.match(/continue-on-error: true/g)).toHaveLength(2)
+    expect(deployWorkflow).toContain("Report release failures")
     expect(deployWorkflow).toContain('git push origin "v$package_version"')
     expect(deployWorkflow).not.toMatch(/git push origin (main|HEAD)/)
     expect(deployWorkflow).toContain(
@@ -69,9 +70,7 @@ describe("semantic-release integration", () => {
   })
 
   it("syncs package.json to the tag in the release-notes PR, not by the agent", () => {
-    expect(notesWorkflow).toContain(
-      "TAG=$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
-    )
+    expect(notesWorkflow).toContain("grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$'")
     expect(notesWorkflow).toContain(
       'NOTES_FILE="src/components/WhatsNew/versions/${VERSION}.json"'
     )
@@ -79,6 +78,16 @@ describe("semantic-release integration", () => {
     expect(notesWorkflow).not.toContain("bump the version")
 
     expect(notesPrompt).toContain("the workflow owns the version")
-    expect(notesPrompt).toContain("chore(release): v<version> release notes")
+    expect(notesWorkflow).toContain(
+      'commit -m "chore(release): v${VERSION} release notes"'
+    )
+    // The agent edits files only; the credentialed step publishes.
+    expect(notesWorkflow).toContain("check-release-notes-diff.ts")
+    const agentStep = notesWorkflow.slice(
+      notesWorkflow.indexOf("- name: Run release-notes agent"),
+      notesWorkflow.indexOf("- name: Check the agent's changes")
+    )
+    expect(agentStep).not.toContain("GH_TOKEN")
+    expect(agentStep).not.toContain("GITHUB_TOKEN")
   })
 })
