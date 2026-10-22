@@ -346,6 +346,10 @@ export function readComposioConnectParam(target: Window = window): string {
   const raw = new URL(target.location.href).searchParams.get(
     COMPOSIO_CONNECT_PARAM
   )
+  return normalizeConnectSlug(raw)
+}
+
+export function normalizeConnectSlug(raw: string | null | undefined): string {
   const slug = (raw ?? "").trim().toLowerCase()
   return slug.length <= 64 && CONNECT_SLUG.test(slug) ? slug : ""
 }
