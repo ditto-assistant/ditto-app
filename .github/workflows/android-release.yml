@@ -84,25 +84,36 @@ jobs:
         id: gate
         env:
           EVENT_NAME: ${{ github.event_name }}
+          # The merge commit the deploy (and its release job) ran for.
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
           # Passed through env, never interpolated into the script: a dispatch
           # input is caller-controlled text.
           INPUT_REF: ${{ inputs.ref }}
           INPUT_PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
-          # Only strict vX.Y.Z tags count, so a stray tag cannot shadow a release.
+          strict='^v[0-9]+\.[0-9]+\.[0-9]+$'
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             # Manual builds take the newest release tag reachable from the ref.
-            tag="$(git tag --merged HEAD --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+            tag="$(git tag --merged HEAD --list 'v*' | grep -E "$strict" | sort -V | tail -n 1 || true)"
           else
-            tag="$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+            # The release job tags the merge commit it ran on, so this run
+            # ships exactly that release even if later ones exist already
+            # (each later release's own run ships it).
+            tag="$(git tag --points-at "$RELEASE_SHA" --list 'v*' | grep -E "$strict" | sort -V | tail -n 1 || true)"
           fi
           version="${tag#v}"
           if [ -z "$version" ]; then
             version="$(jq -r '.version' package.json)"
             echo "No release tag found; using package.json version $version"
           fi
+          # Every later step reads this value, so refuse anything but x.y.z.
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version '$version' is not a plain x.y.z semver"
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "artifact_suffix=" >> "$GITHUB_OUTPUT"
 
           shipped=false
           if git rev-parse -q --verify "refs/tags/android/v$version" >/dev/null; then
@@ -111,25 +122,30 @@ jobs:
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             echo "build=true" >> "$GITHUB_OUTPUT"
-            if [ "$shipped" = true ]; then
+            # Manual artifacts carry the commit so they can never be mistaken
+            # for a release build of the same version.
+            echo "artifact_suffix=-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+            publish="$INPUT_PUBLISH"
+            if [ "$publish" = true ] && [ "$shipped" = true ]; then
               # Play rejects a second upload of the same versionCode.
-              echo "publish=false" >> "$GITHUB_OUTPUT"
-              echo "v$version already shipped to Play; building artifact only."
-            else
-              echo "publish=$INPUT_PUBLISH" >> "$GITHUB_OUTPUT"
-              echo "Manual run of ${INPUT_REF:-main} as $version; publish=$INPUT_PUBLISH"
+              publish=false
+              echo "::warning::v$version already shipped to Play; building artifact only."
+            elif [ "$publish" = true ] && { [ -z "$tag" ] || [ "$(git rev-parse HEAD)" != "$(git rev-parse "$tag^{commit}")" ]; }; then
+              # Publishing ships under the release's version, so the build
+              # must be exactly that release's commit.
+              publish=false
+              echo "::warning::${INPUT_REF:-main} is not exactly a release tag; building artifact only."
             fi
+            echo "publish=$publish" >> "$GITHUB_OUTPUT"
+            echo "Manual run of ${INPUT_REF:-main} as $version; publish=$publish"
             exit 0
           fi
 
-          # Publish only when this merge produced a release semantic-release
-          # tagged, and only once per version. The android/v<version> marker tag
-          # makes that idempotent and race-free: a second merge landing before
-          # this workflow runs cannot cause a double upload, and a re-run after a
-          # successful upload cannot hit a duplicate-versionCode rejection.
+          # Publish only when this merge produced a release, and only once per
+          # version: the android/v<version> marker tag makes that idempotent.
           if [ -z "$tag" ]; then
             echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "No release tag yet; nothing to ship."
+            echo "This merge cut no release; nothing to ship."
           elif [ "$shipped" = true ]; then
             echo "build=false" >> "$GITHUB_OUTPUT"
             echo "v$version already shipped to Play; nothing to do."
@@ -142,7 +158,9 @@ jobs:
       # Ship exactly the released commit, even if main has moved on since.
       - name: Check out the release
         if: steps.gate.outputs.build == 'true' && github.event_name != 'workflow_dispatch'
-        run: git checkout --quiet "v${{ steps.gate.outputs.version }}"
+        env:
+          VERSION: ${{ steps.gate.outputs.version }}
+        run: git checkout --quiet "v$VERSION"
 
       - name: Verify signing secrets are configured
         if: steps.gate.outputs.build == 'true'
@@ -221,7 +239,7 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew -q --console=plain :app:printVersion | grep -E '^version(Name|Code)=' >> "$GITHUB_OUTPUT"
-          echo "Building versionName=${{ steps.gate.outputs.version }}"
+          echo "Building versionName=$DITTO_APP_VERSION"
 
       - name: Build signed release bundle
         if: steps.gate.outputs.build == 'true'
@@ -238,7 +256,7 @@ jobs:
         if: steps.gate.outputs.build == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ditto-${{ steps.gate.outputs.version }}-${{ steps.android-version.outputs.versionCode }}.aab
+          name: ditto-${{ steps.gate.outputs.version }}-${{ steps.android-version.outputs.versionCode }}${{ steps.gate.outputs.artifact_suffix }}.aab
           path: android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 30
@@ -256,8 +274,27 @@ jobs:
             echo "::warning::GOOGLE_PLAY_SERVICE_ACCOUNT_JSON is not set; skipping the Play upload. Download the AAB artifact and upload it manually."
           fi
 
-      - name: Upload to Play internal testing track
+      # Claim the version before uploading. If the upload then fails, the
+      # claim is released below so a re-run retries it; if the upload
+      # succeeds, the claim already records that it shipped. Claiming first
+      # means a lost marker push can never strand an uploaded version that
+      # Play would refuse to accept again. (If the runner itself dies between
+      # claim and upload, delete the android/v<version> tag and re-run; see
+      # docs/android-release.md.)
+      - name: Claim the version
+        id: claim
         if: steps.gate.outputs.publish == 'true' && steps.play-check.outputs.has_creds == 'true'
+        env:
+          VERSION: ${{ steps.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          git tag "android/v$VERSION"
+          # Fails if another run already claimed this version.
+          git push origin "refs/tags/android/v$VERSION"
+
+      - name: Upload to Play internal testing track
+        id: play-upload
+        if: steps.claim.outcome == 'success'
         # Pinned to a SHA: this third-party action receives the Play service
         # account key, so a moved tag must not be able to change what runs.
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
@@ -269,18 +306,11 @@ jobs:
           status: completed
           releaseName: ${{ steps.gate.outputs.version }} (${{ steps.android-version.outputs.versionCode }})
 
-      # Records that this version reached Play, so re-runs and later merges
-      # build artifacts instead of retrying an upload Play would reject.
-      - name: Mark version as shipped
-        if: steps.gate.outputs.publish == 'true' && steps.play-check.outputs.has_creds == 'true'
+      - name: Release the claim after a failed upload
+        if: failure() && steps.claim.outcome == 'success' && steps.play-upload.outcome != 'success'
         env:
           VERSION: ${{ steps.gate.outputs.version }}
-        run: |
-          set -euo pipefail
-          git config user.name "ditto-bot"
-          git config user.email "bot@heyditto.ai"
-          git tag "android/v$VERSION"
-          git push origin "android/v$VERSION"
+        run: git push origin --delete "refs/tags/android/v$VERSION"
 
       - name: Cleanup keystore
         if: always()

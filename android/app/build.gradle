@@ -71,9 +71,13 @@ derivedVersionCode = derivedVersionCode as int
 def appVersionName = findProperty('DITTO_ANDROID_VERSION_NAME') ?:
     System.getenv('DITTO_ANDROID_VERSION_NAME') ?:
     packageVersion
-def appVersionCode = (findProperty('DITTO_ANDROID_VERSION_CODE') ?:
+def appVersionCodeSource = (findProperty('DITTO_ANDROID_VERSION_CODE') ?:
     System.getenv('DITTO_ANDROID_VERSION_CODE') ?:
-    derivedVersionCode) as int
+    derivedVersionCode).toString()
+if (!(appVersionCodeSource ==~ /^[1-9]\d{0,9}$/) || (appVersionCodeSource as long) > 2100000000L) {
+    throw new GradleException("versionCode '${appVersionCodeSource}' must be a positive integer no higher than Play's 2100000000 ceiling")
+}
+def appVersionCode = appVersionCodeSource as int
 
 android {
     namespace = "ai.omniaura.ditto"

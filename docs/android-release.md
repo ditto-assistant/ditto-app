@@ -109,23 +109,32 @@ Override for a one-off build with `DITTO_ANDROID_VERSION_NAME` /
 runs after every successful "Deploy to Firebase Hosting on merge" run:
 
 - **merges that produced a new semantic-release version** → a signed AAB is
-  built from exactly that tag, uploaded as a workflow artifact (30-day
+  built from exactly the tag on that merge commit (even if later releases
+  already exist), uploaded as a workflow artifact (30-day
   retention), and promoted to the Play **internal testing** track. Promotion
   from internal to production stays a deliberate human action in the Play
   Console.
 - **merges that cut no new tag** → the job exits after the gate step without
   building (DITTO-843 CI cost pause).
 - **`workflow_dispatch`** → build any ref on demand, versioned as the newest
-  release tag reachable from it, with an opt-in `publish` checkbox.
+  release tag reachable from it, with an opt-in `publish` checkbox. Publishing
+  only happens when the ref is exactly a release tag that has not shipped yet;
+  otherwise the run builds an artifact (named with the commit SHA) only.
 
 It chains off the deploy workflow rather than triggering on the `v*` tag,
 because the release job pushes that tag with the default `GITHUB_TOKEN` and
 GitHub suppresses workflow triggers for `GITHUB_TOKEN`-created events — a tag
 trigger would never fire.
 
-Publishing is gated on an `android/v<version>` marker tag pushed after a
-successful upload, so re-runs and later merges can never double-upload or hit a
-duplicate-`versionCode` rejection.
+Publishing is gated on an `android/v<version>` marker tag. The job pushes it
+_before_ uploading (the push fails if another run claimed the version first)
+and deletes it again if the upload fails, so re-runs and later merges can never
+double-upload or hit a duplicate-`versionCode` rejection.
+
+If a runner ever dies between the claim and the upload, the marker exists but
+nothing reached Play. Check the internal track; if the version is missing,
+delete the tag (`git push origin --delete refs/tags/android/v<version>`) and
+re-run the workflow.
 
 ### Required secrets
 
