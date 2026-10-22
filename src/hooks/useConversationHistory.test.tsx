@@ -153,6 +153,34 @@ afterEach(() => {
 })
 
 describe("cached conversation startup", () => {
+  it("recovers a persisted feed whose newest page was already evicted", async () => {
+    const pair = (id: string) => ({
+      id,
+      input: [{ type: "text", content: id }],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    const key = ["conversations", "user-1", "", "main"]
+    queryClient.setQueryData(key, {
+      pages: [{ items: [pair("old-pair")], nextCursor: "" }],
+      pageParams: ["evicted-head-cursor"],
+    })
+    fetchMock.mockImplementation(async (url: () => string) => ({
+      items: [pair(url().includes("cursor=") ? "old-pair" : "latest-pair")],
+      nextCursor: "",
+    }))
+    const ctx = renderProvider()
+    await waitFor(() => expect(ctx().messages()[0]?.id).toBe("latest-pair"))
+    expect(
+      queryClient.getQueryData<{ pageParams: unknown[] }>(key)?.pageParams
+    ).toEqual([""])
+    await ctx().refetch()
+    await waitFor(() => expect(ctx().messages()[0]?.id).toBe("latest-pair"))
+  })
+
   it("keeps the latest messages after loading more than ten older pages and revisiting the thread", async () => {
     const [thread, setThread] = createSignal<string | null>(null)
     activeThreadIdAccessor = thread

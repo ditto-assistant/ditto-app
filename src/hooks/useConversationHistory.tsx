@@ -1196,6 +1196,32 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     refetchOnReconnect: () => !hasActivePendingMessage(),
   }))
 
+  // Earlier versions evicted the head while paging backwards. A persisted
+  // infinite query then keeps refetching from that old first cursor forever.
+  // Repair its cursor before refetching, retaining the visible rows until the
+  // current head arrives. Defer while a stream or another fetch owns the feed.
+  createEffect(() => {
+    void query.dataUpdatedAt
+    const uid = user()?.uid
+    if (!uid || query.fetchStatus !== "idle" || hasActivePendingMessage())
+      return
+    const key = conversationKeys.list(
+      uid,
+      activeConversationGraphID(),
+      currentConversationSessionId()
+    )
+    const data =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(key)
+    if (!data?.pageParams[0]) return
+    queryClient.setQueryData(key, {
+      ...data,
+      pageParams: ["", ...data.pageParams.slice(1)],
+    })
+    void queryClient
+      .invalidateQueries({ queryKey: key, exact: true })
+      .catch(() => undefined)
+  })
+
   // Personal Main has never been written when its own feed (not a placeholder
   // carried over from another key) settled with no pairs. A Main draft loads
   // exactly this feed, so the answer is free; read from the cache, never
@@ -3761,7 +3787,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           initialPageParam: "",
           getNextPageParam: (lastPage: ConversationResponse) =>
             lastPage.nextCursor || undefined,
-          maxPages: 10,
         })
         retireDurablyHydratedStream(key, pendingMessageID, recoveryID)
       } catch (error) {
