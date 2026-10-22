@@ -437,6 +437,9 @@ export const AppCatalog: Component<{
   const [category, setCategory] = createSignal("")
   const recommendationsEnabled = useFeature("app_recommendations")
   const [suggestedSelection, setSuggested] = createSignal(false)
+  createEffect(() => {
+    if (!recommendationsEnabled()) setSuggested(false)
+  })
   const suggested = () => recommendationsEnabled() && suggestedSelection()
   const recommendations = useAppRecommendations(
     () => !!props.connectionDirectory && suggested()

@@ -365,6 +365,12 @@ describe("AppCatalog", () => {
       "aria-pressed",
       "true"
     )
+    setGranted(true)
+    expect(screen.getByRole("button", { name: "Suggested" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    )
+    expect(mocks.suggestionsEnabled()).toBe(false)
   })
 
   it.each([false, true])(
