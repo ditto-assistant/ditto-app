@@ -104,9 +104,16 @@ vi.mock("@/components/agents/AgentConnectionForm", () => ({
   AgentConnectionForm: (props: {
     showAgent?: boolean
     showCooldown?: boolean
+    value: { duration: string }
+    onChange: (value: { duration: string }) => void
   }) => (
     <div>
       <span>Expires</span>
+      <button
+        onClick={() => props.onChange({ ...props.value, duration: "1d" })}
+      >
+        Choose one day
+      </button>
       {props.showAgent !== false && <span>Agent choices</span>}
       {props.showCooldown !== false && <span>Session cooldown</span>}
     </div>
@@ -261,9 +268,17 @@ describe("MCPKeysTabContent query resets", () => {
     const input = screen.getByLabelText("API key name")
     fireEvent.input(input, { target: { value: "global key draft" } })
 
+    fireEvent.click(screen.getByRole("button", { name: "Choose one day" }))
     setKgID("kg-two")
     expect(state.loadAgents).not.toHaveBeenCalled()
     expect(input).toHaveValue("global key draft")
+    fireEvent.click(screen.getByRole("button", { name: /^Create$/ }))
+    await waitFor(() =>
+      expect(state.createKey).toHaveBeenCalledWith({
+        name: "global key draft",
+        expiresIn: "1d",
+      })
+    )
   })
 })
 

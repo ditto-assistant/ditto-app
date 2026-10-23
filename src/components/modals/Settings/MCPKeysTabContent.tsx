@@ -37,7 +37,6 @@ import {
   V2SettingsRow,
 } from "@/components/v2/V2SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -1285,7 +1284,6 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const t = useT()
   const auth = useAuth()
   const queryClient = useQueryClient()
-  const activeKgID = useActiveGraphKgID()
   const keysQuery = useMCPKeysList()
   const createKeyMutation = useCreateMCPKey()
   const revokeKeyMutation = useRevokeMCPKey()
@@ -1314,17 +1312,11 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   }>({ items: [] })
   const [keysResolved, setKeysResolved] = createSignal(false)
   let dataUID = auth.user()?.uid
-  let dataKgID = activeKgID()
 
   createEffect(() => {
     const uid = auth.user()?.uid
-    const kgID = activeKgID()
     void keysQuery.dataUpdatedAt
     const keysError = keysQuery.error
-    if (kgID !== dataKgID) {
-      dataKgID = kgID
-      setConnection(defaultAgentConnectionValue({ duration: "never" }))
-    }
     if (
       !uid ||
       uid !== dataUID ||

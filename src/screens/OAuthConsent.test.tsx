@@ -809,6 +809,14 @@ describe("OAuth consent link hardening", () => {
 
   beforeEach(() => {
     assigned = []
+    mocks.contextGate = null
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
     mocks.authorize.mockReset()
     mocks.deny.mockReset()
     mocks.agentsFetch.mockReset()
@@ -845,11 +853,11 @@ describe("OAuth consent link hardening", () => {
     mocks.params._api_base = "https://attacker.example"
     mocks.authorize.mockResolvedValue({ err: new Error("stop") })
     render(withQuery(() => <OAuthConsent />))
-    await screen.findByText(/Memories are organized automatically/)
+    await waitFor(() => expect(mocks.agentsFetch).toHaveBeenCalled())
     for (const [url] of mocks.agentsFetch.mock.calls) {
       expect(String(url)).not.toContain("attacker.example")
     }
-    expect(mocks.agentsFetch).not.toHaveBeenCalled()
+    expect(mocks.agentsFetch).toHaveBeenCalled()
     await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
     expect(mocks.authorize.mock.calls[0][1]).toBeUndefined()
@@ -920,7 +928,7 @@ describe("OAuth consent link hardening", () => {
       ok: { redirect_url: "javascript:alert(1)" },
     })
     render(withQuery(() => <OAuthConsent />))
-    await screen.findByText(/Memories are organized automatically/)
+    await waitFor(() => expect(mocks.agentsFetch).toHaveBeenCalled())
     await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
     await screen.findByText(/did not return a redirect/)
@@ -938,6 +946,7 @@ describe("OAuth consent for an organization's app", () => {
     mocks.deny.mockResolvedValue({
       err: new Error("Test stops before redirect"),
     })
+    mocks.params.client_id = "example-app"
     mocks.params.scope = "openid email org"
     mocks.params.resource = ""
     mocks.params._api_base = ""
@@ -1093,6 +1102,39 @@ describe("OAuth consent for an organization's app", () => {
     expect(skipsConsent({ ...trusted, isApp: false }, "openid")).toBe(false)
     expect(skipsConsent(trusted, "openid")).toBe(false)
     expect(skipsConsent({ ...trusted, isApp: true }, "openid")).toBe(true)
+  })
+
+  it("waits for registered memory-app context before showing organization", async () => {
+    let open: () => void = () => {}
+    mocks.params.scope = "memory:read memory:write"
+    mocks.contextGate = new Promise<void>((resolve) => (open = resolve))
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByRole("button", { name: "Continue" })
+    expect(
+      screen.queryByText(/Memories are organized automatically/)
+    ).toBeNull()
+    expect(mocks.agentsFetch).not.toHaveBeenCalled()
+    open()
+    await waitFor(() => expect(mocks.agentsFetch).toHaveBeenCalled())
+    expect(
+      screen.queryByText(/Memories are organized automatically/)
+    ).toBeNull()
+  })
+
+  it("organizes metadata-URL clients while their app-context query is disabled", async () => {
+    mocks.params.client_id = "https://client.example/metadata.json"
+    mocks.params.scope = "memory:read memory:write"
+    mocks.contextGate = new Promise<void>(() => {})
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByText(/Memories are organized automatically/)
+    expect(mocks.agentsFetch).not.toHaveBeenCalled()
   })
 
   it("holds Continue until the app's audience is known", async () => {

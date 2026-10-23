@@ -509,7 +509,9 @@ export default function OAuthConsent() {
   // The backend override must match POST authorization, including on staging.
   const automaticRoutingAvailable = () =>
     !contextQuery.isError &&
-    consentContext()?.isApp !== true &&
+    (contextQuery.isSuccess
+      ? consentContext()?.isApp !== true
+      : /^https?:\/\//i.test(clientId())) &&
     hasMemoryReadWriteScopes(scope())
   const automaticRouting = () =>
     automaticRoutingAvailable() && usesAgentConnection(scope())
@@ -517,7 +519,8 @@ export default function OAuthConsent() {
     queryKey: () => ["oauth-consent-agents", apiBase() ?? ""],
     url: () => consentAPIURL("/api/v5/chat-agents?status=active", apiBase()),
     schema: ChatAgentsResponseSchema,
-    enabled: () => usesAgentConnection(scope()) && !automaticRouting(),
+    enabled: () =>
+      usesAgentConnection(scope()) && !contextLoading() && !automaticRouting(),
     staleTime: 60_000,
     retry: false,
   })
