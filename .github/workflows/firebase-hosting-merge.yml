@@ -86,15 +86,17 @@ jobs:
           if [ -z "$latest_tag" ] || { [ "$newest" = "$package_version" ] && [ "v$package_version" != "$latest_tag" ]; }; then
             echo "package.json $package_version is ahead of ${latest_tag:-no tag}; tagging the baseline."
             git tag "v$package_version" "$GITHUB_SHA"
-            # Either way, semantic-release must not run from this baseline.
-            echo "tagged=true" >> "$GITHUB_OUTPUT"
             if ! git push origin "v$package_version"; then
               # Drop the local-only tag so version resolution below can only
-              # pick a tag that actually exists on the remote; the failure
-              # still surfaces through the warning step.
+              # pick a tag that actually exists on the remote, and leave
+              # `tagged` unset so semantic-release still runs from the old
+              # tag; the failure surfaces through the warning step.
               git tag -d "v$package_version"
               exit 1
             fi
+            # The baseline exists on the remote; semantic-release must not
+            # run from it.
+            echo "tagged=true" >> "$GITHUB_OUTPUT"
           fi
 
       # Only semantic-release and the changelog preset, not the whole app:
@@ -161,6 +163,9 @@ jobs:
     # Deploy even when the release job failed; the version step below then
     # finds the newest tag itself.
     if: ${{ !cancelled() }}
+    # Bounds a hung install, build or deploy so it cannot hold the
+    # firebase-hosting-live slot until GitHub's six-hour default.
+    timeout-minutes: 30
     steps:
       - uses: oven-sh/setup-bun@v2
         with:

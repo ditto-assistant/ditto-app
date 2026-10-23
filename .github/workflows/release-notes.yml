@@ -313,8 +313,10 @@ jobs:
 
       # Copy in only the notes file for this release, and package.json only
       # alongside it: no notes means nothing user-facing, so the version sync
-      # is dropped too and the run ends as a no-op. Anything else the draft
-      # carried is simply not applied.
+      # is dropped too and the run ends as a no-op. package.json is also left
+      # alone when main already moved past the release (a version jump merged
+      # while the draft ran), so a stale draft can never downgrade it.
+      # Anything else the draft carried is simply not applied.
       - name: Apply the draft
         env:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
@@ -324,7 +326,10 @@ jobs:
           notes="src/components/WhatsNew/versions/${RELEASE_VERSION}.json"
           if [ -f "$draft/$notes" ] && [ ! -e "$notes" ]; then
             cp "$draft/$notes" "$notes"
-            cp "$draft/package.json" package.json
+            main_version="$(bun -p "require('./package.json').version")"
+            if [ "$(printf '%s\n%s\n' "$main_version" "$RELEASE_VERSION" | sort -V | tail -n 1)" != "$main_version" ]; then
+              cp "$draft/package.json" package.json
+            fi
           else
             echo "No new release notes for v${RELEASE_VERSION}; nothing to publish."
           fi
@@ -332,6 +337,8 @@ jobs:
       # The validator runs from this job's own trusted checkout.
       - name: Check the draft
         id: diff
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
           bun scripts/release/check-release-notes-diff.ts | tee -a "$GITHUB_OUTPUT"
