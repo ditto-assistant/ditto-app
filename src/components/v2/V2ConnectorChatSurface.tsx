@@ -76,7 +76,11 @@ import {
   rememberConnectorScrollAnchor,
   restoreConnectorScrollAnchor,
 } from "@/components/v2/v2ConnectorScrollMemory"
-import type { DraftAttachmentRef, DraftMeta } from "@/lib/composerDrafts"
+import type {
+  DraftAttachmentRef,
+  DraftMeta,
+  DraftScope,
+} from "@/lib/composerDrafts"
 import ConnectorDestinationToggle from "@/components/v2/ConnectorDestinationToggle"
 import V2ComposerFrame from "@/components/v2/V2ComposerFrame"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
@@ -2312,16 +2316,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * that advances the revision itself can never own its own completion (which
    * is exactly how this broke the confirmed-send tests twice).
    *
-   * Value equality is not ownership. A send captures the revision it was
-   * launched from, and its completion may only clear the composer if the
-   * revision is unchanged — otherwise "send ok, then retype ok while it is in
-   * flight" clears the second `ok`, because the strings match. A snapshot of
-   * the composer's contents cannot distinguish those two either; only a
-   * counter can.
+   * Value equality is not ownership. A durable send identity is invalidated
+   * by user edits, so "send ok, then retype ok while it is in flight" cannot
+   * clear the second `ok`. The revision also fences asynchronous attachment
+   * reads: the composer must still own the intent when hashing finishes.
    */
   const [composerRevision, setComposerRevision] = createSignal(0)
-  const bumpComposerRevision = (): void => {
+  const bumpComposerRevision = (invalidateIntent = true): void => {
     setComposerRevision((current) => current + 1)
+    if (invalidateIntent) setSendIntent(undefined)
   }
   const setDraft = (next: string | ((current: string) => string)): void => {
     const value = typeof next === "function" ? next(draft()) : next
@@ -2330,6 +2333,38 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
   // Files staged for the next send: pasted, picked, dropped, or recorded.
   const [files, setFiles] = createSignal<File[]>([])
+  const fileDigests = new WeakMap<File, Promise<string>>()
+  const completedFileDigests = new WeakMap<File, string>()
+  const [fileIdentityRevision, setFileIdentityRevision] = createSignal(0)
+  const digestFile = (file: File): Promise<string> => {
+    const cached = fileDigests.get(file)
+    if (cached) return cached
+    const pending = new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result as ArrayBuffer)
+      reader.onerror = () => reject(reader.error)
+      reader.readAsArrayBuffer(file)
+    })
+      .then((bytes) => crypto.subtle.digest("SHA-256", bytes))
+      .then((digest) => {
+        const hash = Array.from(new Uint8Array(digest), (byte) =>
+          byte.toString(16).padStart(2, "0")
+        ).join("")
+        completedFileDigests.set(file, hash)
+        return hash
+      })
+      .catch((error) => {
+        fileDigests.delete(file)
+        throw error
+      })
+    fileDigests.set(file, pending)
+    return pending
+  }
+  const fileMatchesRef = (file: File, ref: DraftAttachmentRef) =>
+    file.name === ref.name &&
+    file.size === ref.size &&
+    file.type === ref.type &&
+    (!ref.sha256 || completedFileDigests.get(file) === ref.sha256)
   // The voice recorder replaces the composer row while it is open, the same
   // way it does in the main composer.
   const [recording, setRecording] = createSignal(false)
@@ -2342,6 +2377,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // are mutually exclusive: an edit replaces a message, a reply answers one.
   const [replyTo, setReplyTo] = createSignal<ConnectorMessage | null>(null)
   const [editing, setEditing] = createSignal<ConnectorMessage | null>(null)
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
   // @mentions inserted from the picker. Kept as inserted, then filtered at
   // send time against what is still in the text.
   const [mentions, setMentions] = createSignal<ConnectorMention[]>([])
@@ -2359,14 +2398,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // will never turn into a message.
   let typingSessionID = ""
   let typingPingedAt = 0
-  const [threadRetry, setThreadRetry] = createSignal<{
-    actionId: string
-    sessionID: string
-    text: string
-    files: File[]
-    replyToMessageId: string
-    mentions: ConnectorMention[]
-  } | null>(null)
+  const [sendIntent, setSendIntent] = createSignal<DraftMeta["connectorSend"]>()
+  const [retryIntent, setRetryIntent] =
+    createSignal<DraftMeta["connectorRetry"]>()
+  const [preparingSend, setPreparingSend] = createSignal(false)
   const [discordPermissionError, setDiscordPermissionError] =
     createSignal(false)
   /**
@@ -2390,15 +2425,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * a file after a real reload also dismisses its line without another effect.
    */
   const pendingReattach = createMemo(() => {
+    fileIdentityRevision()
     const staged = files()
     return restoredAttachments().filter(
-      (ref) =>
-        !staged.some(
-          (file) =>
-            file.name === ref.name &&
-            file.size === ref.size &&
-            file.type === ref.type
-        )
+      (ref) => !staged.some((file) => fileMatchesRef(file, ref))
     )
   })
   let fieldRef: HTMLTextAreaElement | undefined
@@ -2420,15 +2450,13 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   })
   /** Identity of the draft last applied, so each is restored at most once. */
   let lastAppliedDraft: string | null = null
-  /**
-   * The composer revision the in-flight send was launched from.
-   *
-   * One value rather than a per-send map on purpose: the surface refuses a new
-   * thread send while `thread.isSending()`, so sends do not overlap, and the
-   * launch site never sees the `actionId` the hook generates — so there is
-   * nothing to key a map by from here.
-   */
-  let revisionAtLastSend: number | null = null
+  // Completion owns the captured draft, even if this surface now shows another
+  // thread. User edits invalidate its durable action ID rather than relying on
+  // text equality or a revision belonging to whichever chat is visible now.
+  const sentDrafts = new Map<
+    string,
+    { scope: DraftScope; actionId: string; principal: ReturnType<typeof user> }
+  >()
   /** A restored reply target whose message has not been fetched yet. */
   let pendingReplyToMessageId = ""
 
@@ -2443,13 +2471,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    */
   const draftMeta = (): DraftMeta => ({
     composerMode: "thread",
-    ...(files().length > 0
+    ...(sendIntent() ? { connectorSend: sendIntent() } : {}),
+    ...(retryIntent() ? { connectorRetry: retryIntent() } : {}),
+    ...(files().length > 0 || pendingReattach().length > 0
       ? {
-          attachments: files().map((file) => ({
-            name: file.name,
-            size: file.size,
-            type: file.type,
-          })),
+          attachments: [
+            ...files().map((file) => ({
+              name: file.name,
+              size: file.size,
+              type: file.type,
+              ...(completedFileDigests.get(file)
+                ? { sha256: completedFileDigests.get(file) }
+                : {}),
+            })),
+            ...pendingReattach(),
+          ],
         }
       : {}),
     ...(replyTo()
@@ -2474,7 +2510,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * debounce so it cannot re-create the row just after a send cleared it.
    */
   const persistDraft = (text: string): void => {
-    if (editing()) return
+    if (editing() || props.privateMode) return
     const meta = draftMeta()
     // An empty composer is only truly empty if there is nothing to come back
     // to. A chosen reply target is content the user selected, and losing that
@@ -2494,7 +2530,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     on(
       () => [files().length, replyTo()?.messageId ?? "", mentions().length],
       () => {
-        if (editing()) return
+        if (editing() || props.privateMode) return
         const text = draft()
         const meta = draftMeta()
         // Persist a reply target even with an empty textarea: picking a
@@ -2530,7 +2566,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     setReplyTo(null)
     setEditing(null)
     setMentions([])
-    setThreadRetry(null)
+    setSendIntent(undefined)
+    setRetryIntent(undefined)
     setDiscordPermissionError(false)
     setRestoredAttachments([])
     if (fieldRef) fieldRef.style.height = ""
@@ -2543,26 +2580,28 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // switch, and again if a newer copy arrives from the server. It never
   // overwrites text already in the box: whatever the user has typed since is
   // newer than anything being restored.
-  let previousSessionID: string | null = null
+  let previousComposerScope: string | null = null
   createEffect(() => {
-    const sessionID = props.session.id
+    const scopeKey = composerDraft.scopeKey()
     const resolved = composerDraft.hydration()
-    if (previousSessionID !== null && previousSessionID !== sessionID) {
+    if (previousComposerScope !== null && previousComposerScope !== scopeKey) {
       untrack(resetComposerForSession)
     }
-    previousSessionID = sessionID
+    previousComposerScope = scopeKey
     if (!resolved) return
     // The provider composer and private Ditto ChatFeed share a durable draft
     // endpoint. Never restore a private prompt into the box that posts to the
     // real external conversation.
     if (resolved.meta?.composerMode === "ditto") return
-    const identity = `${sessionID}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
+    const identity = `${scopeKey}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
     if (identity === lastAppliedDraft) return
     lastAppliedDraft = identity
     untrack(() => {
       if (editing()) return
       if (draft() !== "" && draft() !== resolved.prompt) return
       const meta = resolved.meta
+      setSendIntent(meta?.connectorSend)
+      setRetryIntent(meta?.connectorRetry ?? meta?.connectorSend)
       // A reply-only draft restores nothing into the textarea, so the
       // text-equality shortcut must not skip its metadata.
       if (draft() === resolved.prompt && !hasRestorableMeta(meta)) return
@@ -2576,11 +2615,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // where the tray is empty and every ref is genuinely gone.
       setRestoredAttachments((current) => {
         const known = new Set(
-          current.map((ref) => `${ref.name}\u0000${ref.size}\u0000${ref.type}`)
+          current.map(
+            (ref) =>
+              `${ref.name}\u0000${ref.size}\u0000${ref.type}\u0000${ref.sha256 ?? ""}`
+          )
         )
         const arriving = meta?.attachments ?? []
         const fresh = arriving.filter((ref) => {
-          const key = `${ref.name}\u0000${ref.size}\u0000${ref.type}`
+          if (files().some((file) => fileMatchesRef(file, ref))) return false
+          const key = `${ref.name}\u0000${ref.size}\u0000${ref.type}\u0000${ref.sha256 ?? ""}`
           if (known.has(key)) return false
           known.add(key)
           return true
@@ -2588,6 +2631,25 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         return [...current, ...fresh]
       })
       pendingReplyToMessageId = meta?.replyTo?.messageId ?? ""
+      if (meta?.replyTo && !replyTo()) {
+        // The quoted parent can be outside the loaded page. Its saved ID still
+        // owns the reply; never turn a recovered reply into a new loose message.
+        setReplyTo({
+          id: "",
+          messageId: meta.replyTo.messageId,
+          clientActionId: "",
+          senderId: "",
+          senderName: meta.replyTo.author ?? "",
+          senderAvatarUrl: "",
+          text: meta.replyTo.preview,
+          sentAt: "",
+          editedAt: "",
+          replyToMessageId: "",
+          reactions: [],
+          isFromSelf: false,
+          attachments: [],
+        })
+      }
       if (fieldRef && resolved.prompt)
         requestAnimationFrame(() => {
           if (fieldRef) autoGrow(fieldRef)
@@ -2605,7 +2667,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (!found) return
     pendingReplyToMessageId = ""
     untrack(() => {
-      if (!editing() && !replyTo()) setReplyTo(found)
+      if (
+        !editing() &&
+        (!replyTo() || replyTo()?.messageId === found.messageId)
+      )
+        setReplyTo(found)
     })
   })
 
@@ -2613,27 +2679,31 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     text: string,
     forSessionID: string,
     actionId: string,
-    failedFiles: File[],
-    error?: unknown,
-    composed?: {
-      replyToMessageId?: string
-      mentions?: readonly ConnectorMention[]
-    }
+    _failedFiles: File[],
+    error?: unknown
   ) => {
     // Thread drafts stay in the composer until delivery succeeds. Bind retries
     // to every part of the failed message, never just its caption.
-    if (forSessionID === props.session.id && draft().trim() === text.trim()) {
-      setThreadRetry({
-        actionId,
-        sessionID: forSessionID,
-        text: text.trim(),
-        files: [...failedFiles],
-        replyToMessageId:
-          composed?.replyToMessageId ?? replyTo()?.messageId ?? "",
-        mentions: [
-          ...(composed?.mentions ?? activeConnectorMentions(text, mentions())),
-        ],
-      })
+    const captured = sentDrafts.get(forSessionID)
+    // Removing an inactive account advances the version for the same active
+    // Firebase principal. Its permission error still belongs here, while its
+    // old draft does not. A replacement login must never inherit this error.
+    if (
+      captured &&
+      (captured.actionId !== actionId ||
+        captured.scope.uid !== user()?.uid ||
+        captured.principal !== user())
+    )
+      return
+    if (
+      (!captured ||
+        captured.scope.accountVersion === accountScopedStateVersion()) &&
+      forSessionID === props.session.id &&
+      draft().trim() === text.trim() &&
+      sendIntent()
+    ) {
+      setSendIntent({ ...sendIntent()!, actionId })
+      persistDraft(draft())
     }
     if (
       forSessionID !== props.session.id ||
@@ -2652,9 +2722,29 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const thread = useConnectorMessages(() => props.session.id, {
     onSendError: restoreThreadDraftAfterSendError,
     onSendSuccess: (sent) => {
+      const captured = sentDrafts.get(sent.sessionID)
+      if (!captured || sent.actionId !== captured.actionId) return
+      const ownsIntent = sendIntent()?.actionId === captured.actionId
+      composerDraft.discardSent(captured.scope, captured.actionId)
+      sentDrafts.delete(sent.sessionID)
       if (sent.sessionID !== props.session.id) return
-      const launchedFrom = revisionAtLastSend
-      revisionAtLastSend = null
+      if (
+        captured &&
+        (captured.scope.uid !== user()?.uid ||
+          captured.scope.accountVersion !== accountScopedStateVersion())
+      )
+        return
+      if (props.privateMode) {
+        // The private composer shares the draft endpoint and may now hold a
+        // newer question. Clear only this hidden provider composer's signals.
+        untrack(resetComposerForSession)
+        return
+      }
+      // The provider has now acknowledged this operation. Newer text still
+      // belongs to the user, but a future send must not retry this receipt.
+      if (sendIntent()?.actionId === captured.actionId) setSendIntent(undefined)
+      if (retryIntent()?.actionId === captured.actionId)
+        setRetryIntent(undefined)
       // The files this send CONSUMED always come out of the tray, whoever owns
       // the composer now: they were delivered, and leaving them would have the
       // user send them twice. Identity-based, so a newly staged file stays.
@@ -2666,14 +2756,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // one (the 2026-09-15 live report — banner still visible after the
       // message had delivered).
       setRestoredAttachments([])
+      if (editing()) return
+      persistDraft(draft())
       // Everything else is the composer's CURRENT intent, and is cleared only
       // if the composer has not moved on since this send was launched.
       // Ownership, not value equality: "send ok, then retype ok while it is in
       // flight" produces matching strings, so string equality would clear the
       // second one. A snapshot of the contents cannot tell them apart either.
-      const stillOwned =
-        launchedFrom === null || launchedFrom === composerRevision()
-      if (!stillOwned) return
+      if (!ownsIntent) return
       if (draft().trim() === sent.text) setDraft("")
       if (replyTo()?.messageId === sent.replyToMessageId) setReplyTo(null)
       setMentions((current) =>
@@ -2685,7 +2775,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             )
         )
       )
-      setThreadRetry(null)
       if (fieldRef && !draft()) fieldRef.style.height = ""
     },
   })
@@ -3437,7 +3526,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   /** Stages files for the next message sent to the connector thread. */
   const attachFiles = (incoming: readonly File[]): void => {
-    bumpComposerRevision()
+    // Re-attaching lost bytes after reload is still the original intent; the
+    // complete content fingerprint below decides whether the files match.
+    bumpComposerRevision(pendingReattach().length === 0)
     if (incoming.length === 0) return
     if (!composer().enabled) {
       toast.error(composer().hint)
@@ -3460,12 +3551,61 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       maxBytes: CONNECTOR_SEND_MAX_BYTES,
     })
     setFiles(selection.files)
+    const capturedKey = composerDraft.scopeKey()
+    const principal = user()
+    // Hash once per File, off the input handler's synchronous path. The same
+    // digest is used by restored references and the send's retry fingerprint.
+    void Promise.all(selection.files.map(digestFile))
+      .then(() => {
+        if (
+          disposed ||
+          user() !== principal ||
+          capturedKey !== composerDraft.scopeKey() ||
+          !selection.files.some((file) => files().includes(file))
+        )
+          return
+        setFileIdentityRevision((current) => current + 1)
+        persistDraft(draft())
+      })
+      .catch(() => {
+        /* submit reports a preparation failure and allows retry */
+      })
     if (selection.rejection) toast.error(selection.rejection)
   }
 
   const removeFile = (index: number): void => {
     bumpComposerRevision()
+    const removed = files()[index]
+    const capturedKey = composerDraft.scopeKey()
+    const principal = user()
+    const candidates = restoredAttachments().filter(
+      (ref) =>
+        !!ref.sha256 &&
+        !!removed &&
+        ref.name === removed.name &&
+        ref.size === removed.size &&
+        ref.type === removed.type
+    )
     setFiles((current) => current.filter((_, position) => position !== index))
+    if (removed && candidates.length)
+      void digestFile(removed)
+        .then((hash) => {
+          if (
+            disposed ||
+            user() !== principal ||
+            capturedKey !== composerDraft.scopeKey()
+          )
+            return
+          setRestoredAttachments((refs) =>
+            refs.filter(
+              (ref) => !candidates.includes(ref) || ref.sha256 !== hash
+            )
+          )
+          persistDraft(draft())
+        })
+        .catch(() => {
+          /* unproven references stay available to reattach */
+        })
     fieldRef?.focus()
   }
 
@@ -3478,7 +3618,13 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const canSubmit = (): boolean => {
-    if (!composer().enabled || thread.isSending()) return false
+    if (
+      !composer().enabled ||
+      thread.isSending() ||
+      preparingSend() ||
+      pendingReattach().length > 0
+    )
+      return false
     // An edit must have text: saving an empty message would be a delete, and
     // deleting is a different, deliberate action.
     if (editing()) return draft().trim().length > 0
@@ -3510,6 +3656,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const beginEdit = (message: ConnectorMessage): void => {
+    bumpComposerRevision()
     setReplyTo(null)
     setEditing(message)
     // The draft becomes the message being rewritten; its attachments stay
@@ -3622,8 +3769,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     }
   }
 
-  const submit = (): void => {
-    if (props.privateMode || !composer().enabled || thread.isSending()) return
+  const submit = async (): Promise<void> => {
+    if (props.privateMode || !canSubmit()) return
     const text = draft().trim()
     if (platform() === "groupme" && Array.from(text).length > 1000) {
       toast.error(
@@ -3646,22 +3793,59 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // An attachment-only message is a real message; only a wholly empty
     // composer is a no-op.
     if (!text && attached.length === 0) return
-    const retry = threadRetry()
     const parent = replyTo()
     const sentMentions = activeConnectorMentions(text, mentions())
-    const retryActionId =
-      retry?.sessionID === props.session.id &&
-      retry.text === text &&
-      retry.files.length === attached.length &&
-      retry.files.every((file, index) => file === attached[index]) &&
-      retry.replyToMessageId === (parent?.messageId ?? "") &&
-      JSON.stringify(retry.mentions) === JSON.stringify(sentMentions)
-        ? retry.actionId
-        : undefined
-    revisionAtLastSend = composerRevision()
+    const capturedScope = composerDraft.scope()
+    if (!capturedScope) return
+    const scope = { ...capturedScope }
+    const revision = composerRevision()
+    let filePayload: unknown[] = []
+    if (attached.length) {
+      setPreparingSend(true)
+      try {
+        filePayload = await Promise.all(
+          attached.map(async (file) => {
+            return [file.name, file.type, file.size, await digestFile(file)]
+          })
+        )
+      } catch (error) {
+        notifyError(error, t, {
+          operation: t(msg("Couldn't prepare attachments")),
+          where: "Connected chat composer",
+        })
+        return
+      } finally {
+        setPreparingSend(false)
+      }
+      if (
+        props.privateMode ||
+        !composer().enabled ||
+        revision !== composerRevision() ||
+        parent?.messageId !== replyTo()?.messageId ||
+        scope.uid !== user()?.uid ||
+        scope.accountVersion !== accountScopedStateVersion() ||
+        scope.agentID !== props.session.id
+      )
+        return
+    }
+    const payload = JSON.stringify([
+      text,
+      parent?.messageId ?? "",
+      sentMentions,
+      filePayload,
+    ])
+    const retry = sendIntent() ?? retryIntent()
+    const actionId =
+      retry?.payload === payload ? retry.actionId : crypto.randomUUID()
+    setSendIntent({ actionId, payload })
+    setRetryIntent({ actionId, payload })
+    // Persist synchronously BEFORE dispatch: a reload during the request is an
+    // uncertain delivery, and must keep the same operation ID too.
+    persistDraft(draft())
+    sentDrafts.set(scope.agentID, { scope, actionId, principal: user() })
     thread.send(text, {
       files: attached,
-      retryActionId,
+      retryActionId: actionId,
       replyToMessageId: parent?.messageId ?? "",
       mentions: sentMentions,
     })
@@ -4083,7 +4267,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               <button
                 type="button"
                 class="v2-connector-attach-remove"
-                onClick={() => setRestoredAttachments([])}
+                onClick={() => {
+                  bumpComposerRevision()
+                  setRestoredAttachments([])
+                  persistDraft(draft())
+                }}
                 aria-label={t(msg("Dismiss"))}
               >
                 <X size={12} aria-hidden="true" />
@@ -4174,6 +4362,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                   }}
                   onTranscribe={(text) => {
                     setRecording(false)
+                    bumpComposerRevision()
                     // Transcription joins the draft rather than replacing it: the
                     // user may have typed half the question already.
                     setDraft((current) =>
@@ -4228,11 +4417,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                     // able to own its own completion.
                     bumpComposerRevision()
                     const next = event.currentTarget.value
-                    const retry = threadRetry()
-                    // The retry key belongs only to the exact restored message.
-                    // Once the user edits it, even editing back to the same text
-                    // is a new intent and must receive a fresh key.
-                    if (retry && next !== retry.text) setThreadRetry(null)
                     setDraft(next)
                     // Typing is what the user is doing right now; an emptied
                     // composer means they stopped.
@@ -4275,6 +4459,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                     if (handleMentionKey(event)) return
                     if (event.key === "Escape" && (replyTo() || editing())) {
                       event.preventDefault()
+                      bumpComposerRevision()
                       if (editing()) cancelEdit()
                       setReplyTo(null)
                       return
