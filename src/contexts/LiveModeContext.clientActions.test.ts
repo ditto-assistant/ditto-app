@@ -155,6 +155,7 @@ function installDriver() {
       })
       return true
     }),
+    history: vi.fn(async () => "Chats"),
     resolveAgent: vi.fn(() => ({
       agentId: "main",
       name: "Main Ditto",
@@ -312,8 +313,9 @@ describe("LiveModeProvider client actions", () => {
     expect(driver.submit).toHaveBeenCalledOnce()
     expect(sent(first, "client_action_result")).toHaveLength(0)
     expect(sent(resumed, "client_action_result")).toHaveLength(0)
-    // The resumed session gets fresh context.
-    expect(sent(resumed, "client_context")).toHaveLength(1)
+    // The resumed session gets fresh context on start and again when the
+    // prompt finished; only the result itself stays with its dead socket.
+    expect(sent(resumed, "client_context")).toHaveLength(2)
     // Once finished, a repeat of the id is answered from the ledger.
     receive(resumed, prompt)
     expect(sent(resumed, "client_action_result")).toEqual([
@@ -365,5 +367,50 @@ describe("LiveModeProvider client actions", () => {
     expect(sent(socket, "client_context")).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(1)
     expect(sent(socket, "client_context")).toHaveLength(2)
+  })
+
+  it("sends the post-action client_context on the socket just before the result", async () => {
+    installDriver()
+    const live = renderProvider()
+    await live().startLiveMode()
+    const socket = sockets[0]
+    start(socket)
+    socket.send.mockClear()
+    receive(socket, {
+      type: "client_action",
+      id: "a-2",
+      action: { kind: "navigate", destination: "ai.groups" },
+    })
+    await vi.waitFor(() =>
+      expect(sent(socket, "client_action_result")).toHaveLength(1)
+    )
+    const frames = socket.send.mock.calls.map(
+      ([raw]) => JSON.parse(raw as string) as Record<string, unknown>
+    )
+    expect(frames.map((frame) => frame.type)).toEqual([
+      "client_context",
+      "client_action_result",
+    ])
+    expect(frames[0]).toMatchObject({
+      route: "/ai/groups",
+      surface: "ai.groups",
+    })
+  })
+
+  it("asks before the document unloads during a call, and only then", async () => {
+    installDriver()
+    const live = renderProvider()
+    const unload = () => {
+      const event = new Event("beforeunload", { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(unload()).toBe(false)
+    await live().startLiveMode()
+    start(sockets[0])
+    expect(unload()).toBe(true)
+    live().stopLiveMode()
+    expect(live().isActive()).toBe(false)
+    expect(unload()).toBe(false)
   })
 })

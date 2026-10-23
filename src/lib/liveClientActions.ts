@@ -34,6 +34,51 @@ import {
  */
 
 export type LiveView = "orb" | "expanded"
+export type LiveHistoryDirection = "back" | "forward"
+
+/** The slice of the Navigation API (`window.navigation`) history steps read. */
+export interface LiveNavigationLike {
+  currentEntry?: { index: number } | null
+  entries?: () => ReadonlyArray<{ index: number; sameDocument?: boolean }>
+}
+
+/**
+ * Whether a history step stays in this document. Stepping into another
+ * document — another site, or a same-origin entry from before a full load —
+ * reloads the page and ends the voice session, so it is refused. The
+ * Navigation API says so per entry (`sameDocument`; its `canGoBack` alone
+ * also counts other same-origin documents). Without it, the router's
+ * per-entry `_depth` bounded by the depths this document has seen.
+ */
+export function canStepWithinDocument(
+  direction: LiveHistoryDirection,
+  history: {
+    navigation?: LiveNavigationLike
+    depth: number | null
+    loadDepth: number | null
+    maxDepth: number | null
+  }
+): boolean {
+  const nav = history.navigation
+  const current = nav?.currentEntry
+  if (current && typeof nav.entries === "function") {
+    const target = current.index + (direction === "back" ? -1 : 1)
+    const entry = nav.entries().find((candidate) => candidate.index === target)
+    return entry?.sameDocument === true
+  }
+  const { depth, loadDepth, maxDepth } = history
+  if (depth === null || loadDepth === null || maxDepth === null) return false
+  return direction === "back" ? depth > loadDepth : depth < maxDepth
+}
+
+/** Reserved `navigate` destinations (contract v1.1); never listed. */
+export function liveHistoryDirection(
+  destination: string
+): LiveHistoryDirection | null {
+  if (destination === "history.back") return "back"
+  if (destination === "history.forward") return "forward"
+  return null
+}
 
 export type LiveClientAction =
   | { kind: "navigate"; destination: string }
@@ -130,6 +175,12 @@ export interface LiveActionDriver {
   snapshot: Accessor<LiveClientSnapshot>
   /** `false` when a leave guard (an unsaved-changes prompt) held the move. */
   navigate: (destination: LiveDestination) => Promise<boolean>
+  /**
+   * Step the router's history. Resolves to the label of where it landed, or
+   * `null` when there is no in-app entry that way (never leaves the app: a
+   * cross-document step would end the voice session).
+   */
+  history: (direction: LiveHistoryDirection) => Promise<string | null>
   /** `null` agent id means the active agent. */
   resolveAgent: (agentId: string | null) => LiveAgentRef | null
   openAgent: (
@@ -316,6 +367,24 @@ export async function executeLiveAction(
 
   switch (action.kind) {
     case "navigate": {
+      const direction = liveHistoryDirection(action.destination)
+      if (direction) {
+        const landed = await driver.history(direction)
+        if (landed === null)
+          return failure(
+            "unsupported",
+            direction === "back"
+              ? "There's no earlier page to go back to."
+              : "There's no page to go forward to."
+          )
+        return {
+          ok: true,
+          summary:
+            direction === "back"
+              ? `Went back to ${landed}.`
+              : `Went forward to ${landed}.`,
+        }
+      }
       const destination = findLiveDestination(action.destination)
       if (!destination)
         return failure(
@@ -512,6 +581,14 @@ export function createLiveClientActions(
     }
   }
 
+  // Contract v1.1: a fresh, undebounced client_context goes out right before
+  // every result, so the location the server attaches to the tool result is
+  // where the action left the user, not where it started.
+  const answer = (reply: LiveActionReply, result: LiveClientActionResult) => {
+    flushContext(true)
+    reply(result)
+  }
+
   const handle = (data: unknown, reply: LiveActionReply): void => {
     const parsed = parseClientAction(data)
     if (!parsed) return
@@ -519,7 +596,7 @@ export function createLiveClientActions(
       // Never run an action twice. A finished one is answered again from the
       // ledger; a running one answers when it finishes.
       const cached = ledger.get(parsed.id)
-      if (cached) reply(cached)
+      if (cached) answer(reply, cached)
       return
     }
     if (!parsed.ok) {
@@ -528,7 +605,7 @@ export function createLiveClientActions(
         failure(parsed.error, parsed.summary)
       )
       remember(parsed.id, result)
-      reply(result)
+      answer(reply, result)
       return
     }
     remember(parsed.id, null)
@@ -540,10 +617,7 @@ export function createLiveClientActions(
       .then((outcome) => {
         const result = actionResult(parsed.id, outcome)
         remember(parsed.id, result)
-        reply(result)
-        // Navigation changed what is on screen; report it without waiting
-        // for the debounce so the next tool call resolves against it.
-        flushContext(false)
+        answer(reply, result)
       })
   }
 
