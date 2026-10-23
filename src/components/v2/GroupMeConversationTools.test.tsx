@@ -439,8 +439,8 @@ it("preserves a usable catalog during a failed next page", async () => {
   expect(screen.queryByText("private failure")).toBeNull()
 })
 
-const imageFile = (bytes = [1, 2, 3]) => {
-  const file = new File([new Uint8Array(bytes)], "synthetic.png", {
+const imageFile = (bytes = [1, 2, 3], name = "synthetic.png") => {
+  const file = new File([new Uint8Array(bytes)], name, {
     type: "image/png",
   })
   Object.defineProperty(file, "arrayBuffer", {
@@ -477,6 +477,63 @@ it("keeps uncertain album upload identity through remount and requires the origi
   click("Add photos")
   await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(3))
   expect(mocks.addMedia.mock.calls[2][3]).not.toBe(first)
+})
+it.each([false, true])(
+  "retires confirmed album files across closing tools, reopened before receipt=%s",
+  async (reopenBeforeReceipt) => {
+    let finish!: (value: { ok: typeof album }) => void
+    mocks.addMedia.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const view = mount({ request: request("album", "album-one") })
+    await screen.findByText("No photos in this album yet.")
+    stagePhoto(imageFile())
+    click("Add photos")
+    await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
+    click("Close conversation tools")
+    if (reopenBeforeReceipt) click("Conversation tools")
+    finish({ ok: album })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    if (!reopenBeforeReceipt) click("Conversation tools")
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
+    )
+    expect(screen.queryByText("synthetic.png")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Add photos" }))
+    expect(mocks.addMedia).toHaveBeenCalledOnce()
+    view.unmount()
+    mount({ request: request("album", "album-one") })
+    await screen.findByText("No photos in this album yet.")
+    expect(screen.queryByText(/Attach these photos again/)).toBeNull()
+  }
+)
+it("preserves a newer selection in the same album after a confirmed older upload", async () => {
+  let finish!: (value: { ok: typeof album }) => void
+  mocks.addMedia.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  mount({ request: request("album", "album-one") })
+  await screen.findByText("No photos in this album yet.")
+  stagePhoto(imageFile())
+  click("Add photos")
+  await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
+  click("Close conversation tools")
+  click("Conversation tools")
+  stagePhoto(imageFile([4, 5, 6], "newer.png"))
+  finish({ ok: album })
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Add photos" })
+    ).not.toBeDisabled()
+  )
+  expect(screen.getByText("newer.png")).toBeVisible()
+  expect(screen.queryByText("synthetic.png")).toBeNull()
 })
 it("does not dispatch an upload when its tools surface unmounts while hashing", async () => {
   let finish!: (value: ArrayBuffer) => void

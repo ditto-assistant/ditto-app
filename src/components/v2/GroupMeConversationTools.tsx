@@ -446,6 +446,7 @@ export default function GroupMeConversationTools(props: {
         )
           setRestoredFiles([])
       }
+      return { value: result.ok, actionId }
     } catch (error) {
       if (captured.current()) report(error)
     } finally {
@@ -675,18 +676,53 @@ export default function GroupMeConversationTools(props: {
       )
         return
       setBusy(false)
-      await mutate(
+      const receipt = await mutate(
         `media:${selected.value.album.id}`,
         JSON.stringify({ albumId: selected.value.album.id, files: hashes }),
         (scope, actionId) =>
           addGroupMeAlbumMedia(scope, selected.value.album.id, files, actionId),
         (value) => {
           setDetail({ kind: "album", value })
-          setAlbumFiles([])
-          setRestoredFiles([])
-          if (albumFileInput) albumFileInput.value = ""
         }
       )
+      // A view change cannot make provider-committed files available to send
+      // again. Retire only the exact selection owned by this request.
+      const current = detail()
+      if (
+        receipt &&
+        captured.current() &&
+        current?.kind === "album" &&
+        current.value.album.id === selected.value.album.id
+      ) {
+        const staged = albumFiles()
+        const remaining = staged.filter((file) => !files.includes(file))
+        if (remaining.length === staged.length) return
+        setAlbumFiles(remaining)
+        if (staged === files) setRestoredFiles([])
+        if (!remaining.length && albumFileInput) albumFileInput.value = ""
+        const scope = draftScope(`media:${selected.value.album.id}`)
+        const stored = scope && readLocalDraft(scope)
+        if (scope && stored) {
+          const meta = {
+            ...stored.meta,
+            attachments: remaining.map((file) => ({
+              name: file.name,
+              size: file.size,
+              type: file.type,
+            })),
+          }
+          if (meta.connectorSend?.actionId === receipt.actionId)
+            delete meta.connectorSend
+          setDurable(
+            writeLocalDraft(scope, {
+              prompt: stored.prompt,
+              updatedAt: draftTime(scope),
+              dirty: true,
+              meta,
+            })
+          )
+        }
+      }
     } catch (error) {
       if (captured.current()) report(error)
     } finally {
