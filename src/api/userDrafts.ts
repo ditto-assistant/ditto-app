@@ -46,6 +46,12 @@ const DraftMetadataSchema = z.object({
   connectorSend: z
     .object({ actionId: z.string(), payload: z.string() })
     .optional(),
+  // A changed composer no longer belongs to the send, but may return to its
+  // exact payload before the receipt is known. Keep its retry identity apart
+  // from the ownership marker above.
+  connectorRetry: z
+    .object({ actionId: z.string(), payload: z.string() })
+    .optional(),
 })
 
 export const AgentDraftSchema = z.object({

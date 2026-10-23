@@ -23,6 +23,7 @@ vi.mock("@/api/userDrafts", () => ({
 
 import {
   cancelDraftWrites,
+  clearAllLocalDrafts,
   DRAFT_TOMBSTONE_TTL_MS,
   clearLocalDraft,
   discardDraft,
@@ -32,6 +33,8 @@ import {
   hasPendingDraftWrites,
   pruneDraftsOutsideAccount,
   readLocalDraft,
+  rememberConfirmedConnectorIntent,
+  reconcileConfirmedConnectorDraft,
   resolveDraftHydration,
   saveDraft,
   setDraftWriteGuard,
@@ -47,11 +50,68 @@ const scope = (overrides: Partial<DraftScope> = {}): DraftScope => ({
 })
 
 beforeEach(() => {
+  clearAllLocalDrafts()
   localStorage.clear()
   api.save.mockClear()
   api.remove.mockClear()
   cancelDraftWrites()
   setDraftWriteGuard(null)
+})
+
+describe("confirmed connector receipts", () => {
+  it("reads a receipt after reloading the state module with no in-memory receipt", async () => {
+    const record = {
+      prompt: "Delivered before reload",
+      updatedAt: 1,
+      meta: {
+        connectorSend: { actionId: "reload-receipt", payload: "payload" },
+      },
+    }
+    rememberConfirmedConnectorIntent(scope(), "reload-receipt")
+    vi.resetModules()
+    const reloaded = await import("./composerDrafts")
+    expect(
+      reloaded.reconcileConfirmedConnectorDraft(
+        scope({ accountVersion: 5 }),
+        record
+      ).prompt
+    ).toBe("")
+  })
+  it("qualifies a receipt by account, thread, graph and local-only scope", () => {
+    const original = scope()
+    const record = {
+      prompt: "Delivered once",
+      updatedAt: 1,
+      meta: {
+        connectorSend: { actionId: "unique-receipt", payload: "payload" },
+      },
+    }
+    rememberConfirmedConnectorIntent(original, "unique-receipt")
+    expect(
+      reconcileConfirmedConnectorDraft(scope({ accountVersion: 9 }), record)
+        .prompt
+    ).toBe("")
+    for (const changed of [
+      scope({ uid: "user-b" }),
+      scope({ agentID: "other" }),
+      scope({ kgID: "other" }),
+      scope({ localOnly: true }),
+    ])
+      expect(reconcileConfirmedConnectorDraft(changed, record)).toBe(record)
+  })
+  it("expires receipt tombstones without dropping an unrelated new draft", () => {
+    vi.useFakeTimers()
+    const record = {
+      prompt: "Uncertain",
+      updatedAt: 1,
+      meta: {
+        connectorSend: { actionId: "expired-receipt", payload: "payload" },
+      },
+    }
+    rememberConfirmedConnectorIntent(scope(), "expired-receipt")
+    vi.advanceTimersByTime(DRAFT_TOMBSTONE_TTL_MS + 1)
+    expect(reconcileConfirmedConnectorDraft(scope(), record)).toBe(record)
+  })
 })
 
 afterEach(() => {

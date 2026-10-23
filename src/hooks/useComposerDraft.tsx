@@ -25,6 +25,8 @@ import {
   installDraftUnloadFlush,
   pruneDraftsOutsideAccount,
   readLocalDraft,
+  reconcileConfirmedConnectorDraft,
+  rememberConfirmedConnectorIntent,
   resolveDraftHydration,
   saveDraft,
   setDraftWriteGuard,
@@ -231,16 +233,20 @@ export function useComposerDraft(
     }
   })
 
-  const hydration = createMemo<DraftHydration | undefined>(() => {
-    if (!scope()) return undefined
+  const resolvedDraft = createMemo(() => {
+    const current = scope()
+    if (!current) return undefined
     const local = localRecord()
     const server = serverDraft()
     // Nothing to say yet: no mirror on this device AND no answer from the
     // server. Returning undefined (not an empty draft) is what stops a
     // composer from being "hydrated to empty" before its draft arrives.
     if (!local && server === undefined) return undefined
-    return resolveDraftHydration(local, server)
+    const original = resolveDraftHydration(local, server)
+    const reconciled = reconcileConfirmedConnectorDraft(current, original)
+    return { original, reconciled }
   })
+  const hydration = () => resolvedDraft()?.reconciled
 
   const save = (prompt: string, meta?: DraftMeta) => {
     const current = scope()
@@ -284,6 +290,7 @@ export function useComposerDraft(
   }
 
   const discardSent = (captured: DraftScope, actionId: string): boolean => {
+    rememberConfirmedConnectorIntent(captured, actionId)
     // A completed request must never recreate a pruned account's mirror or
     // dispatch a draft DELETE under the newly selected account.
     if (
@@ -303,7 +310,33 @@ export function useComposerDraft(
     const currentActionId = local
       ? local.meta?.connectorSend?.actionId
       : cached?.metadata?.connectorSend?.actionId
-    if (currentActionId !== actionId) return false
+    if (currentActionId !== actionId) {
+      const record =
+        local ??
+        (cached && {
+          prompt: cached.prompt,
+          updatedAt: cached.updatedAt,
+          meta: cached.metadata,
+        })
+      if (record) {
+        const reconciled = reconcileConfirmedConnectorDraft(captured, record)
+        if (reconciled !== record) {
+          saveDraft(captured, reconciled)
+          queryClient.setQueryData<AgentDraft>(
+            [...composerDraftKey(captured), captured.uid],
+            {
+              agentID: captured.agentID,
+              kgID: captured.kgID ?? "",
+              prompt: reconciled.prompt,
+              updatedAt: reconciled.updatedAt,
+              metadata: reconciled.meta,
+            }
+          )
+          setLocalRevision((value) => value + 1)
+        }
+      }
+      return false
+    }
     discardDraft(captured)
     queryClient.setQueryData<AgentDraft>(
       [...composerDraftKey(captured), captured.uid],
@@ -317,6 +350,20 @@ export function useComposerDraft(
     setLocalRevision((value) => value + 1)
     return true
   }
+
+  // Hydration already hides acknowledged content; reconcile the durable/server
+  // copies only once their exact owner is active again.
+  createEffect(() => {
+    const current = scope()
+    const resolved = resolvedDraft()
+    if (!current || !resolved || resolved.original === resolved.reconciled)
+      return
+    untrack(() => {
+      const record = resolved.reconciled
+      if (!record.prompt && !record.meta) discard()
+      else save(record.prompt, record.meta)
+    })
+  })
 
   return {
     scope,

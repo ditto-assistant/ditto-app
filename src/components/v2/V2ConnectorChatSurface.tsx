@@ -2363,6 +2363,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   let typingSessionID = ""
   let typingPingedAt = 0
   const [sendIntent, setSendIntent] = createSignal<DraftMeta["connectorSend"]>()
+  const [retryIntent, setRetryIntent] =
+    createSignal<DraftMeta["connectorRetry"]>()
   const [preparingSend, setPreparingSend] = createSignal(false)
   const [discordPermissionError, setDiscordPermissionError] =
     createSignal(false)
@@ -2439,6 +2441,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const draftMeta = (): DraftMeta => ({
     composerMode: "thread",
     ...(sendIntent() ? { connectorSend: sendIntent() } : {}),
+    ...(retryIntent() ? { connectorRetry: retryIntent() } : {}),
     ...(files().length > 0 || pendingReattach().length > 0
       ? {
           attachments: [
@@ -2530,6 +2533,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     setEditing(null)
     setMentions([])
     setSendIntent(undefined)
+    setRetryIntent(undefined)
     setDiscordPermissionError(false)
     setRestoredAttachments([])
     if (fieldRef) fieldRef.style.height = ""
@@ -2563,6 +2567,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       if (draft() !== "" && draft() !== resolved.prompt) return
       const meta = resolved.meta
       setSendIntent(meta?.connectorSend)
+      setRetryIntent(meta?.connectorRetry ?? meta?.connectorSend)
       // A reply-only draft restores nothing into the textarea, so the
       // text-equality shortcut must not skip its metadata.
       if (draft() === resolved.prompt && !hasRestorableMeta(meta)) return
@@ -2706,6 +2711,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         untrack(resetComposerForSession)
         return
       }
+      // The provider has now acknowledged this operation. Newer text still
+      // belongs to the user, but a future send must not retry this receipt.
+      if (retryIntent()?.actionId === captured.actionId)
+        setRetryIntent(undefined)
       // The files this send CONSUMED always come out of the tray, whoever owns
       // the composer now: they were delivered, and leaving them would have the
       // user send them twice. Identity-based, so a newly staged file stays.
@@ -3771,10 +3780,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       sentMentions,
       filePayload,
     ])
-    const retry = sendIntent()
+    const retry = sendIntent() ?? retryIntent()
     const actionId =
       retry?.payload === payload ? retry.actionId : crypto.randomUUID()
     setSendIntent({ actionId, payload })
+    setRetryIntent({ actionId, payload })
     // Persist synchronously BEFORE dispatch: a reload during the request is an
     // uncertain delivery, and must keep the same operation ID too.
     persistDraft(draft())

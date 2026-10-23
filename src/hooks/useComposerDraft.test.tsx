@@ -20,7 +20,13 @@ let serverTick: () => number
 let setServerTick: (value: number) => void
 let serverState: {
   isPending: boolean
-  data: { prompt: string; updatedAt: number } | undefined
+  data:
+    | {
+        prompt: string
+        updatedAt: number
+        metadata?: import("@/lib/composerDrafts").DraftMeta
+      }
+    | undefined
   /** Mirrors solid-query: plain store properties, safe to track. */
   isSuccess?: boolean
   dataUpdatedAt?: number
@@ -77,6 +83,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
 import { useComposerDraft } from "./useComposerDraft"
 import {
   draftStorageKey,
+  clearAllLocalDrafts,
   readLocalDraft,
   writeLocalDraft,
 } from "@/lib/composerDrafts"
@@ -106,6 +113,7 @@ const mount = (options: {
 }
 
 beforeEach(() => {
+  clearAllLocalDrafts()
   localStorage.clear()
   api.save.mockClear()
   api.remove.mockClear()
@@ -125,6 +133,59 @@ afterEach(() => {
 })
 
 describe("useComposerDraft restoration", () => {
+  it.each([false, true])(
+    "reconciles a confirmation after returning to its account, newer=%s",
+    async (newer) => {
+      const [uid, setUID] = createSignal("user-a")
+      const [version, setVersion] = createSignal(0)
+      currentUser = () => ({ uid: uid() })
+      currentVersion = version
+      const draft = mount({ agentID: () => "thread-A", kgID: () => null })
+      const captured = { ...draft().scope()! }
+      const sent = { actionId: "account-return-send", payload: "sent-payload" }
+      draft().save("Delivered A", { connectorSend: sent })
+      setUID("user-b")
+      setVersion(1)
+      draft().save("Unsent B")
+      const calls = api.remove.mock.calls.length
+      expect(draft().discardSent(captured, sent.actionId)).toBe(false)
+      expect(api.remove.mock.calls).toHaveLength(calls)
+      expect(draft().hydration()?.prompt).toBe("Unsent B")
+      // Remount while switched away, then deliver the original account's next
+      // server GET. The store's separate test also reloads its module memory.
+      cleanup()
+      serverState = { isPending: true, data: undefined }
+      setUID("user-a")
+      setVersion(2)
+      const returned = mount({ agentID: () => "thread-A", kgID: () => null })
+      deliverServer({
+        isPending: false,
+        dataUpdatedAt: 1,
+        data: {
+          prompt: newer ? "Newer A" : "Delivered A",
+          updatedAt: Date.now(),
+          metadata: newer
+            ? {
+                connectorRetry: sent,
+                replyTo: { messageId: "new-reply", preview: "New target" },
+              }
+            : { connectorSend: sent },
+        },
+      })
+      await waitFor(() =>
+        expect(returned().hydration()?.prompt).toBe(newer ? "Newer A" : "")
+      )
+      expect(returned().hydration()?.meta?.connectorRetry).toBeUndefined()
+      if (newer)
+        expect(returned().hydration()?.meta?.replyTo?.messageId).toBe(
+          "new-reply"
+        )
+      else
+        await waitFor(() =>
+          expect(api.remove).toHaveBeenCalledWith("thread-A", null)
+        )
+    }
+  )
   it("clears a confirmed cached intent when storage refuses the local mirror", async () => {
     vi.stubGlobal("localStorage", {
       length: 0,
@@ -213,6 +274,31 @@ describe("useComposerDraft restoration", () => {
     expect(draft().hydration()?.prompt).toBe("unsent B")
   })
 
+  it("retires an acknowledged retry marker while preserving newer input in another chat", () => {
+    const [agentID, setAgentID] = createSignal("thread-A")
+    const draft = mount({ agentID, kgID: () => null })
+    const captured = { ...draft().scope()! }
+    const retry = {
+      actionId: "confirmed-with-newer-input",
+      payload: "original-payload",
+    }
+    draft().save("Original", { connectorSend: retry, connectorRetry: retry })
+    draft().save("Newer input", {
+      connectorRetry: retry,
+      replyTo: { messageId: "new-parent", preview: "new quote" },
+    })
+    setAgentID("thread-B")
+    draft().save("Unsent B")
+    expect(draft().discardSent(captured, retry.actionId)).toBe(false)
+    expect(readLocalDraft(captured)).toMatchObject({
+      prompt: "Newer input",
+      meta: { replyTo: { messageId: "new-parent" } },
+    })
+    expect(readLocalDraft(captured)?.meta?.connectorRetry).toBeUndefined()
+    expect(draft().hydration()?.prompt).toBe("Unsent B")
+    expect(api.remove).not.toHaveBeenCalled()
+  })
+
   it("leaves newer identical text and another account untouched on late confirmation", () => {
     const draft = mount({ agentID: () => "thread-A", kgID: () => null })
     const captured = { ...draft().scope()! }
@@ -223,10 +309,10 @@ describe("useComposerDraft restoration", () => {
     expect(draft().discardSent(captured, "original")).toBe(false)
     expect(readLocalDraft(captured)?.prompt).toBe("same words")
     draft().save("same words", {
-      connectorSend: { actionId: "original", payload: "payload" },
+      connectorSend: { actionId: "other-original", payload: "payload" },
     })
     currentUser = () => ({ uid: "user-b" })
-    expect(draft().discardSent(captured, "original")).toBe(false)
+    expect(draft().discardSent(captured, "other-original")).toBe(false)
     expect(readLocalDraft(captured)?.prompt).toBe("same words")
     expect(api.remove).not.toHaveBeenCalled()
   })

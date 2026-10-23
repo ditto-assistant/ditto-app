@@ -34,6 +34,8 @@ import { registerDraftFlush } from "@/lib/draftFlushRegistry"
 
 /** Namespace for every mirrored draft. Bump on an incompatible shape change. */
 const DRAFT_KEY_PREFIX = "ditto:composer-draft:v1:"
+const CONFIRMED_KEY_PREFIX = "ditto:composer-confirmed:v1:"
+const confirmedIntents = new Map<string, number>()
 
 /** How long a keystroke waits before it becomes a network write. */
 const DRAFT_SYNC_DEBOUNCE_MS = 300
@@ -306,19 +308,92 @@ export const pruneDraftsOutsideAccount = (keep: {
  * composer into whatever opens that thread next.
  */
 export const clearAllLocalDrafts = (): number => {
+  confirmedIntents.clear()
   const store = storage()
   if (!store) return 0
   const doomed: string[] = []
   try {
     for (let index = 0; index < store.length; index += 1) {
       const key = store.key(index)
-      if (key?.startsWith(DRAFT_KEY_PREFIX)) doomed.push(key)
+      if (
+        key?.startsWith(DRAFT_KEY_PREFIX) ||
+        key?.startsWith(CONFIRMED_KEY_PREFIX)
+      )
+        doomed.push(key)
     }
     for (const key of doomed) store.removeItem(key)
   } catch {
     return 0
   }
   return doomed.length
+}
+
+// Receipts contain only an account-qualified operation ID, never draft text.
+// Unlike draft mirrors, they must outlive an account-version change: a request
+// can succeed while its owner's account is inactive, then meet an old server
+// draft when that account returns. No network request runs while switched away.
+const confirmationKey = (scope: DraftScope, actionId: string) =>
+  CONFIRMED_KEY_PREFIX +
+  JSON.stringify([
+    scope.uid,
+    scope.agentID,
+    scope.kgID ?? "",
+    !!scope.localOnly,
+    actionId,
+  ])
+
+export const rememberConfirmedConnectorIntent = (
+  scope: DraftScope,
+  actionId: string
+): void => {
+  const key = confirmationKey(scope, actionId)
+  const now = Date.now()
+  confirmedIntents.set(key, now)
+  try {
+    storage()?.setItem(key, String(now))
+  } catch {
+    /* memory still protects this page */
+  }
+}
+
+export const reconcileConfirmedConnectorDraft = <
+  T extends {
+    prompt: string
+    meta?: DraftMeta
+    updatedAt: number
+  },
+>(
+  scope: DraftScope,
+  record: T
+): T => {
+  const confirmed = (actionId?: string): boolean => {
+    if (!actionId) return false
+    const key = confirmationKey(scope, actionId)
+    let timestamp = confirmedIntents.get(key)
+    try {
+      timestamp ??= Number(storage()?.getItem(key)) || undefined
+    } catch {
+      /* use memory */
+    }
+    if (!timestamp) return false
+    if (Date.now() - timestamp > DRAFT_TOMBSTONE_TTL_MS) {
+      confirmedIntents.delete(key)
+      try {
+        storage()?.removeItem(key)
+      } catch {
+        /* best effort */
+      }
+      return false
+    }
+    return true
+  }
+  if (confirmed(record.meta?.connectorSend?.actionId))
+    return { ...record, prompt: "", meta: undefined, updatedAt: Date.now() }
+  if (confirmed(record.meta?.connectorRetry?.actionId)) {
+    const { connectorRetry: _receipt, ...meta } = record.meta!
+    return { ...record, meta, updatedAt: Date.now() }
+  }
+  return record
 }
 
 type DraftHydrationSource = "local" | "server" | "none"

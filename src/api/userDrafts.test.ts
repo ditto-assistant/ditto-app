@@ -13,6 +13,10 @@ it("retains connector operation identity and reply metadata through server draft
       actionId: "original-operation",
       payload: "complete-payload",
     },
+    connectorRetry: {
+      actionId: "previous-uncertain-operation",
+      payload: "previous-complete-payload",
+    },
     replyTo: {
       messageId: "outside-loaded-page",
       preview: "original quote",

@@ -1324,12 +1324,12 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
     })
 
     mocks.threadOnSendError?.("ship release", active.id, original, [])
-    type(" ship release")
+    type("ship release tomorrow")
     submitViaEnter()
     expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).not.toBe(
       original
     )
-    expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", {
+    expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release tomorrow", {
       files: [],
       retryActionId: expect.any(String),
       replyToMessageId: "",
@@ -1337,7 +1337,7 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
     })
 
     const edited = mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId
-    mocks.threadOnSendError?.("ship release", active.id, edited, [])
+    mocks.threadOnSendError?.("ship release tomorrow", active.id, edited, [])
     type("ship release!")
     type("ship release")
     submitViaEnter()
@@ -1351,6 +1351,53 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
       mentions: [],
     })
   })
+
+  it.each(["no-op input", "round-trip input"])(
+    "keeps the uncertain operation through %s and remount",
+    async (change) => {
+      const active = session()
+      let view = render(() => <V2ConnectorChatSurface session={active} />)
+      type("Uncertain original")
+      submitViaEnter()
+      const sent = mocks.threadSend.mock.calls[0]
+      if (change === "round-trip input") type("Temporary change")
+      type("Uncertain original")
+      mocks.threadOnSendError?.(sent[0], active.id, sent[1].retryActionId, [])
+      view.unmount()
+      view = render(() => <V2ConnectorChatSurface session={active} />)
+      expect(field().value).toBe("Uncertain original")
+      submitViaEnter()
+      expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).toBe(
+        sent[1].retryActionId
+      )
+    }
+  )
+
+  it.each([false, true])(
+    "keeps Escape's reply dismissal across reload and only retries the exact reply payload, restore=%s",
+    async (restore) => {
+      const active = session()
+      let view = render(() => <V2ConnectorChatSurface session={active} />)
+      fireEvent.click(screen.getByTestId("action-reply"))
+      type("Uncertain reply")
+      submitViaEnter()
+      const sent = mocks.threadSend.mock.calls[0]
+      fireEvent.keyDown(field(), { key: "Escape" })
+      mocks.threadOnSendError?.(sent[0], active.id, sent[1].retryActionId, [])
+      expect(screen.queryByTestId("composer-context")).toBeNull()
+      view.unmount()
+      view = render(() => <V2ConnectorChatSurface session={active} />)
+      expect(screen.queryByTestId("composer-context")).toBeNull()
+      if (restore) fireEvent.click(screen.getByTestId("action-reply"))
+      submitViaEnter()
+      const retried = mocks.threadSend.mock.calls.at(-1)![1]
+      expect(retried.replyToMessageId).toBe(
+        restore ? platformMessage.messageId : ""
+      )
+      if (restore) expect(retried.retryActionId).toBe(sent[1].retryActionId)
+      else expect(retried.retryActionId).not.toBe(sent[1].retryActionId)
+    }
+  )
 
   it("clears the draft when the surface switches to another thread", () => {
     const [current, setCurrent] = createSignal(session())
@@ -1628,8 +1675,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
         authMocks.principal = { uid: draftMocks.uid }
         setVersion(1)
       }
-      type("same words!")
-      type("same words")
+      type("same words next")
       submitViaEnter()
       const newer = mocks.threadSend.mock.calls[1][1].retryActionId
       expect(newer).not.toBe(older)
@@ -1648,7 +1694,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
       ).not.toHaveTextContent("Ditto needs Manage Webhooks permission")
       view.unmount()
       render(() => <V2ConnectorChatSurface session={active} />)
-      expect(field().value).toBe("same words")
+      expect(field().value).toBe("same words next")
       submitViaEnter()
       expect(mocks.threadSend.mock.calls[2][1].retryActionId).toBe(newer)
     }
