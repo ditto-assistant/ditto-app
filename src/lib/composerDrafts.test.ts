@@ -59,6 +59,41 @@ beforeEach(() => {
 })
 
 describe("confirmed connector receipts", () => {
+  it("keeps a refreshed old-position receipt when storage is denied and expired entries fill the cache", () => {
+    const clock = vi.spyOn(Date, "now")
+    const denied = vi.fn(() => {
+      throw new Error("Synthetic storage denial")
+    })
+    vi.stubGlobal("localStorage", { getItem: denied, setItem: denied })
+    const started = 1_800_000_000_000
+    try {
+      clock.mockReturnValue(started)
+      rememberConfirmedConnectorIntent(scope(), "refreshed-front")
+      for (let index = 0; index < 1023; index++)
+        rememberConfirmedConnectorIntent(scope(), `expired-${index}`)
+      clock.mockReturnValue(started + DRAFT_TOMBSTONE_TTL_MS / 2)
+      rememberConfirmedConnectorIntent(scope(), "refreshed-front")
+      clock.mockReturnValue(started + DRAFT_TOMBSTONE_TTL_MS + 1)
+      rememberConfirmedConnectorIntent(scope(), "new-after-expiry")
+      const result = reconcileConfirmedConnectorDraft(scope(), {
+        prompt: "Already delivered",
+        updatedAt: 1,
+        meta: {
+          connectorSend: {
+            actionId: "refreshed-front",
+            payload: "opaque-legacy",
+          },
+        },
+      })
+      expect(denied).toHaveBeenCalled()
+      expect(result.prompt).toBe("")
+      expect(result.meta?.connectorSend).toBeUndefined()
+    } finally {
+      vi.unstubAllGlobals()
+      clock.mockRestore()
+    }
+  })
+
   it("sweeps expired unused receipts with bounded work that advances across reloads", async () => {
     const now = Date.now()
     for (let i = 0; i < 140; i++) localStorage.setItem(`unrelated-${i}`, "keep")

@@ -125,11 +125,7 @@ const authMocks = vi.hoisted(() => ({
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => {
-      if (authMocks.principal.uid !== draftMocks.uid)
-        authMocks.principal = { uid: draftMocks.uid }
-      return authMocks.principal
-    },
+    user: () => authMocks.principal,
     accountScopedStateVersion: () => authMocks.version(),
   }),
 }))
@@ -200,7 +196,7 @@ vi.mock("@/hooks/useComposerDraft", async () => {
           actionId: string
         ) => {
           if (
-            captured.uid !== draftMocks.uid ||
+            captured.uid !== authMocks.principal.uid ||
             captured.accountVersion !== authMocks.version() ||
             store.readLocalDraft(captured)?.meta?.connectorSend?.actionId !==
               actionId
@@ -2945,6 +2941,7 @@ describe("V2ConnectorChatSurface draft durability", () => {
     first.unmount()
 
     draftMocks.uid = "user-b"
+    authMocks.principal = { uid: "user-b" }
     render(() => <V2ConnectorChatSurface session={open} />)
     await waitFor(() => expect(field().value).toBe(""))
     expect(field().value).not.toContain("account A")
@@ -2963,6 +2960,40 @@ describe("V2ConnectorChatSurface draft durability", () => {
 
     render(() => <V2ConnectorChatSurface session={open} />)
     await waitFor(() => expect(field().value).toBe("the newest thing I typed"))
+  })
+
+  it("preserves composer state on a cross-principal success before the draft scope advances", async () => {
+    const active = session()
+    const store = await import("@/lib/composerDrafts")
+    render(() => <V2ConnectorChatSurface session={active} />)
+    type("Owner A pending send")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    const sent = mocks.threadSend.mock.calls[0]
+    const scope = {
+      accountVersion: 0,
+      uid: draftMocks.uid,
+      agentID: active.id,
+      kgID: null,
+    }
+    const before = store.readLocalDraft(scope)
+    const writes = draftMocks.mirrorWrites.length
+    // Authentication and draft-scope advancement are independent events.
+    authMocks.principal = { uid: "user-b" }
+    const { useAuth } = await import("@/hooks/useAuth")
+    expect(useAuth().user()?.uid).toBe("user-b")
+    expect(draftMocks.uid).toBe("user-a")
+    mocks.threadOnSendSuccess?.({
+      sessionID: active.id,
+      actionId: sent[1].retryActionId,
+      text: sent[0],
+      files: [],
+      replyToMessageId: "",
+      mentions: [],
+    })
+    expect(field().value).toBe("Owner A pending send")
+    expect(draftMocks.mirrorWrites).toHaveLength(writes)
+    expect(store.readLocalDraft(scope)).toEqual(before)
   })
 
   it("clears the draft only after the send is confirmed", async () => {

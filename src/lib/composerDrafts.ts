@@ -384,8 +384,8 @@ export const rememberConfirmedConnectorIntent = (
   // The memory cache is a bounded fallback; durable receipts remain readable
   // from storage until their normal expiry, including after cache eviction.
   for (const [cachedKey, timestamp] of confirmedIntents) {
-    if (now - timestamp <= DRAFT_TOMBSTONE_TTL_MS) break
-    confirmedIntents.delete(cachedKey)
+    if (now - timestamp > DRAFT_TOMBSTONE_TTL_MS)
+      confirmedIntents.delete(cachedKey)
   }
   const store = storage()
   if (store) {
