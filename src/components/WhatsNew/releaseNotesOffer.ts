@@ -40,10 +40,14 @@ export function decideReleaseNotesOffer({
       ? { offer: true, pendingVersion: null }
       : { offer: false, pendingVersion: currentVersion }
   }
-  if (pendingVersion !== currentVersion) {
-    // Nothing pending, or a newer install already superseded it.
-    return { offer: false, pendingVersion: null }
-  }
+  if (pendingVersion === null) return { offer: false, pendingVersion: null }
+  const order = currentVersion.localeCompare(pendingVersion, undefined, {
+    numeric: true,
+  })
+  // A tab still on an older build must not clear a newer build's offer.
+  if (order < 0) return { offer: false, pendingVersion }
+  // A newer install superseded the pending version.
+  if (order > 0) return { offer: false, pendingVersion: null }
   return notesReady
     ? { offer: true, pendingVersion: null }
     : { offer: false, pendingVersion }

@@ -49,7 +49,9 @@ jobs:
     runs-on: [self-hosted]
     # Bounded so a hang anywhere in release setup cannot hold the live-deploy
     # slot; build_and_deploy proceeds even if this job fails or times out.
-    timeout-minutes: 25
+    # Baseline (5) + install (5) + semantic-release (15) leave headroom for
+    # setup and checkout, so the job cap never cuts semantic-release short.
+    timeout-minutes: 30
     # The pool is not pinned to an OS; every script here is bash.
     defaults:
       run:
@@ -106,6 +108,7 @@ jobs:
       # checkout because plugins and the preset resolve from the working dir.
       - name: Install semantic-release
         if: steps.baseline.outputs.tagged != 'true'
+        timeout-minutes: 5
         run: |
           set -euo pipefail
           dir="${RUNNER_TEMP}/semantic-release"
@@ -168,6 +171,10 @@ jobs:
     # Bounds a hung install, build or deploy so it cannot hold the
     # firebase-hosting-live slot until GitHub's six-hour default.
     timeout-minutes: 30
+    # Same unpinned pool as release; the scripts below are bash.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: oven-sh/setup-bun@v2
         with:

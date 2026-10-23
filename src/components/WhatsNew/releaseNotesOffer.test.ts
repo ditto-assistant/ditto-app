@@ -62,6 +62,17 @@ describe("decideReleaseNotesOffer", () => {
     ).toEqual({ offer: false, pendingVersion: null })
   })
 
+  it("keeps a newer pending version when an older tab loads", () => {
+    expect(
+      decideReleaseNotesOffer({
+        justUpdated: false,
+        currentVersion: "2.9.0",
+        pendingVersion: "2.10.0",
+        hasNotes: notesFor("2.9.0"),
+      })
+    ).toEqual({ offer: false, pendingVersion: "2.10.0" })
+  })
+
   it("does nothing on an ordinary load", () => {
     expect(
       decideReleaseNotesOffer({
