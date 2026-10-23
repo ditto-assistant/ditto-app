@@ -63,6 +63,7 @@ const failures: Failure[] = []
 let measured = 0
 let orbVariantsMeasured = 0
 let peeksSeen = 0
+let orbChromaMin = Number.POSITIVE_INFINITY
 let composerRowsMeasured = 0
 let surfacesMeasured = 0
 let drawerMeasured = 0
@@ -138,6 +139,54 @@ function within(
   ) {
     fail(caseId, phase, "offscreen", `${name} ${JSON.stringify(box)}`)
   }
+}
+
+/** Mean chroma (0..255 RGB spread) of the orb's sphere, from real pixels. */
+async function orbChroma(page: Page): Promise<number | null> {
+  const core = page.locator(".live-orb-core").first()
+  const box = await core.boundingBox()
+  if (!box) return null
+  const png = await page.screenshot({ clip: box })
+  return page.evaluate(async (b64) => {
+    const blob = await (await fetch(`data:image/png;base64,${b64}`)).blob()
+    const bitmap = await createImageBitmap(blob)
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+    const ctx = canvas.getContext("2d")
+    if (!ctx) return null
+    ctx.drawImage(bitmap, 0, 0)
+    const { data, width, height } = ctx.getImageData(
+      0,
+      0,
+      bitmap.width,
+      bitmap.height
+    )
+    // Sample the inscribed disc only.
+    let total = 0
+    let count = 0
+    const r = Math.min(width, height) / 2
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if ((x - width / 2) ** 2 + (y - height / 2) ** 2 > (r * 0.85) ** 2)
+          continue
+        const i = (y * width + x) * 4
+        total +=
+          Math.max(data[i], data[i + 1], data[i + 2]) -
+          Math.min(data[i], data[i + 1], data[i + 2])
+        count++
+      }
+    }
+    return count ? total / count : null
+  }, png.toString("base64"))
+}
+
+async function computed(page: Page, selector: string, prop: string) {
+  return page.evaluate(
+    ([sel, name]) => {
+      const el = document.querySelector(sel)
+      return el ? getComputedStyle(el).getPropertyValue(name) : null
+    },
+    [selector, prop] as const
+  )
 }
 
 async function runCase(testCase: (typeof cases)[number]) {
@@ -314,6 +363,57 @@ async function runCase(testCase: (typeof cases)[number]) {
             fail(caseId, phase, "small-target", JSON.stringify(control))
           if (!control.label) fail(caseId, phase, "unlabelled-control")
         }
+      }
+      // A coloured sphere, not a grey smudge, in every theme and state but
+      // the lost call (which greys out on purpose).
+      if (variant.state !== "resume_unavailable") {
+        const chroma = await orbChroma(page)
+        if (chroma === null || chroma < 40)
+          fail(caseId, phase, "grey-orb", `mean chroma ${chroma?.toFixed(1)}`)
+        else orbChromaMin = Math.min(orbChromaMin, chroma)
+      }
+      const motion = testCase.reducedMotion
+      const coreAnimation = await computed(
+        page,
+        ".live-orb-core",
+        "animation-name"
+      )
+      if (variant.state === "listening") {
+        const expected = motion ? "none" : "live-orb-breathe"
+        if (coreAnimation !== expected)
+          fail(caseId, phase, "breath", `${coreAnimation} != ${expected}`)
+      }
+      if (variant.state === "speaking" && !motion) {
+        // The sphere must visibly follow the assistant's output level.
+        const scaleAt = async (level: number) => {
+          await page.evaluate(
+            (preview) => window.__dittoLiveDockPreview?.(preview),
+            { ...variant, level }
+          )
+          await page.waitForTimeout(150)
+          return page
+            .locator(".live-orb-core")
+            .first()
+            .evaluate((el) => el.getBoundingClientRect().width)
+        }
+        const quiet = await scaleAt(0)
+        const loud = await scaleAt(1)
+        await scaleAt(variant.level)
+        if (loud - quiet < 3)
+          fail(caseId, phase, "level-unresponsive", `${quiet} -> ${loud}`)
+      }
+      if (variant.state === "tool_calling") {
+        const shimmer = await computed(
+          page,
+          ".live-orb-shimmer",
+          "animation-name"
+        )
+        const expected = motion ? "none" : "live-orb-shimmer"
+        if (shimmer !== expected)
+          fail(caseId, phase, "shimmer", `${shimmer} != ${expected}`)
+        const opacity = await computed(page, ".live-orb-shimmer", "opacity")
+        if (opacity !== "1")
+          fail(caseId, phase, "shimmer-hidden", String(opacity))
       }
       // Reduced motion: the tool ring must be static; otherwise it spins.
       if (variant.state === "tool_calling") {
@@ -579,6 +679,7 @@ interface SectionResult {
   measured: number
   orbVariantsMeasured: number
   peeksSeen: number
+  orbChromaMin: number | null
   composerRowsMeasured: number
   surfacesMeasured: number
   drawerMeasured: number
@@ -641,6 +742,9 @@ async function runSection(section: Section): Promise<SectionResult> {
     measured,
     orbVariantsMeasured,
     peeksSeen,
+    orbChromaMin: Number.isFinite(orbChromaMin)
+      ? Math.round(orbChromaMin)
+      : null,
     composerRowsMeasured,
     surfacesMeasured,
     drawerMeasured,
@@ -688,6 +792,7 @@ const result = {
   measured: sum("measured"),
   orbVariantsMeasured: sum("orbVariantsMeasured"),
   peeksSeen: sum("peeksSeen"),
+  orbChromaMin: results.find((r) => r.section === "orb")?.orbChromaMin ?? null,
   composerRowsMeasured: sum("composerRowsMeasured"),
   surfacesMeasured: sum("surfacesMeasured"),
   drawerMeasured: sum("drawerMeasured"),

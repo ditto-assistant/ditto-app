@@ -67,20 +67,35 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
   return (
     <div class="live-dock-orb" data-testid="live-orb" data-state={props.state}>
       <div class="live-dock-caption" data-testid="live-orb-caption">
+        {/* Status, agent and caption are separate elements; the visually
+          hidden separators keep them from running together when read. */}
         <p class="live-dock-status">
-          <span role="status" aria-live="polite">
+          <span
+            class="live-dock-state"
+            data-testid="live-orb-status"
+            role="status"
+            aria-live="polite"
+          >
             {props.status}
           </span>
           <Show when={props.agent}>
             {(agent) => (
-              <span class="live-dock-agent" data-testid="live-orb-agent">
-                {t(msg("with {{agent}}"), { agent: agent() })}
-              </span>
+              <>
+                <span class="sr-only"> </span>
+                <span class="live-dock-agent" data-testid="live-orb-agent">
+                  {t(msg("with {{agent}}"), { agent: agent() })}
+                </span>
+              </>
             )}
           </Show>
         </p>
         <Show when={props.caption}>
-          {(caption) => <p class="live-dock-caption-text">{caption()}</p>}
+          {(caption) => (
+            <p class="live-dock-caption-text">
+              <span class="sr-only">{": "}</span>
+              <span data-testid="live-orb-caption-text">{caption()}</span>
+            </p>
+          )}
         </Show>
       </div>
       <div
@@ -98,7 +113,11 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
           aria-label={t(msg("Expand live mode"))}
         >
           <span class="live-orb-halo" aria-hidden="true" />
-          <span class="live-orb-core" aria-hidden="true" />
+          <span class="live-orb-core" aria-hidden="true">
+            <span class="live-orb-swirl" />
+            <span class="live-orb-shimmer" />
+            <span class="live-orb-sheen" />
+          </span>
           <span class="live-orb-ring" aria-hidden="true" />
           <Maximize2 class="live-orb-expand-glyph" aria-hidden="true" />
         </button>

@@ -234,6 +234,25 @@ describe("LiveModeDock", () => {
     expect(caption()).not.toHaveTextContent("navigate_app")
   })
 
+  it("keeps status, agent and caption as separate elements for screen readers", () => {
+    setActive(true)
+    setState("speaking")
+    setTranscripts([
+      { role: "assistant", text: "Anything specific?", timestamp: 1 },
+    ])
+    render(() => <LiveModeDock />)
+
+    expect(screen.getByTestId("live-orb-status")).toHaveTextContent(
+      /^Speaking\.\.\.$/
+    )
+    expect(screen.getByTestId("live-orb-caption-text")).toHaveTextContent(
+      /^Anything specific\?$/
+    )
+    expect(screen.getByTestId("live-orb-caption").textContent).toBe(
+      "Speaking... with Codex: Anything specific?"
+    )
+  })
+
   it("offers a new call in place of mute once the call cannot resume", () => {
     setActive(true)
     setState("resume_unavailable")
