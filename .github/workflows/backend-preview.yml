@@ -82,6 +82,8 @@ jobs:
           API_BASE_URL: ${{ steps.backend.outputs.api_url }}
           LOGIN_URL: ${{ steps.backend.outputs.login_url }}
           BACKEND_BRANCH: ${{ steps.backend.outputs.backend_branch }}
+          # Reporting only: never a database selection input.
+          DATABASE_MODE: ${{ steps.backend.outputs.database_mode }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
           FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}

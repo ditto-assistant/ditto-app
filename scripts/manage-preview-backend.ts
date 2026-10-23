@@ -44,7 +44,7 @@ import {
   describeDatabaseMode,
   isValidBackendBranch,
   parseBackendSelection,
-  parseDatabaseSelection,
+  ignoredDatabaseMarkerNote,
   previewAPIURL,
   type PreviewKind,
   probeLane,
@@ -99,24 +99,16 @@ interface Manifest {
   branch?: string
   snapshot?: unknown
   /** Reported by coordinators that support trimmed templates. */
+  database_scope?: string
   database_mode?: string
   [key: string]: unknown
-}
-
-/**
- * The database the coordinator should clone for a branch preview. The
- * request only carries `full_database: true` when a full clone was asked for,
- * so older coordinators (which ignore unknown keys) keep working unchanged.
- */
-function databaseRequest(mode: DatabaseMode): Record<string, unknown> {
-  return mode === "full" ? { full_database: true } : {}
 }
 
 function reportedDatabaseMode(
   manifest: Manifest,
   requested: DatabaseMode
 ): string {
-  const reported = manifest.database_mode
+  const reported = manifest.database_scope ?? manifest.database_mode
   return typeof reported === "string" && reported ? reported : requested
 }
 
@@ -213,12 +205,7 @@ function runBackendPreview() {
   const expected = backendPreviewAPIURL(pr)
   const branch = process.env.BACKEND_BRANCH ?? ""
   const sha = process.env.BACKEND_SHA ?? ""
-  // Backend-only previews have no PR title to carry a marker; the dispatching
-  // workflow passes DATABASE_MODE=full (e.g. from a `preview-full-db` label).
-  const databaseMode: DatabaseMode =
-    (process.env.DATABASE_MODE ?? "trimmed").toLowerCase() === "full"
-      ? "full"
-      : "trimmed"
+  const databaseMode: DatabaseMode = "trimmed"
   if (action === "deploy") {
     if (!isValidBackendBranch(branch))
       throw new Error(
@@ -231,9 +218,7 @@ function runBackendPreview() {
     action,
     kind: "backend",
     pr,
-    ...(action === "deploy"
-      ? { branch, ...(sha ? { sha } : {}), ...databaseRequest(databaseMode) }
-      : {}),
+    ...(action === "deploy" ? { branch, ...(sha ? { sha } : {}) } : {}),
   })
   if (action === "deploy") {
     if (manifest.status !== "ready" || manifest.api_url !== expected)
@@ -273,7 +258,7 @@ function runBackendPreview() {
         "\n\nOpen: " +
         outputs.login_url +
         "\n\nDatabase: " +
-        describeDatabaseMode(outputs.database_mode as DatabaseMode) +
+        describeDatabaseMode(outputs.database_mode) +
         "\n\nSnapshot: " +
         JSON.stringify(manifest.snapshot)
     )
@@ -302,12 +287,7 @@ function runBackroomPreview() {
   const expected = backroomPreviewAPIURL(pr)
   const branch = process.env.BACKEND_BRANCH || "main"
   const sha = process.env.BACKEND_SHA ?? ""
-  // Like be-N, a Backroom lane carries no title marker into this script; the
-  // dispatching workflow passes DATABASE_MODE=full for a full production clone.
-  const databaseMode: DatabaseMode =
-    (process.env.DATABASE_MODE ?? "trimmed").toLowerCase() === "full"
-      ? "full"
-      : "trimmed"
+  const databaseMode: DatabaseMode = "trimmed"
   let artifact: ServiceArtifact | undefined
   if (action === "deploy") {
     if (!isValidBackendBranch(branch))
@@ -339,9 +319,7 @@ function runBackroomPreview() {
     action,
     kind: "backroom",
     pr,
-    ...(action === "deploy"
-      ? { branch, ...(sha ? { sha } : {}), ...databaseRequest(databaseMode) }
-      : {}),
+    ...(action === "deploy" ? { branch, ...(sha ? { sha } : {}) } : {}),
     ...(action === "link" ? { services: { backroom: artifact } } : {}),
   })
   if (action === "deploy") {
@@ -413,7 +391,9 @@ if (previewKind === "backroom") {
 const pr = Number(process.env.PR_NUMBER)
 previewAPIURL(pr)
 const selection = parseBackendSelection(process.env.PR_TITLE ?? "")
-const databaseMode = parseDatabaseSelection(process.env.PR_TITLE ?? "")
+const databaseMode: DatabaseMode = "trimmed"
+const ignoredMarker = ignoredDatabaseMarkerNote(process.env.PR_TITLE ?? "")
+if (ignoredMarker) summarize(ignoredMarker)
 
 const PRODUCTION_OUTPUTS = {
   backend_alias: "prod",
@@ -470,9 +450,7 @@ if (action === "deploy" && selection.kind === "alias") {
       label +
       " at " +
       aliasAPIURL(selection.value) +
-      (databaseMode === "full"
-        ? ""
-        : " (compatibility lanes always use the full production clone; [db:full] is implied)")
+      " (compatibility lanes always use the full production clone)"
   )
   process.exit(0)
 }
@@ -504,9 +482,7 @@ const request = {
   ...(action === "link" && selection.kind === "alias"
     ? { lane: aliasLane(selection.value) }
     : { pr }),
-  ...(action === "deploy"
-    ? { branch: selection.value, ...databaseRequest(databaseMode) }
-    : {}),
+  ...(action === "deploy" ? { branch: selection.value } : {}),
   ...(action === "link" ? { url: process.env.PREVIEW_URL } : {}),
   ...(serviceArtifacts
     ? {
@@ -547,7 +523,7 @@ if (action === "deploy") {
         "\n\nBackend commit: " +
         manifest.sha +
         "\n\nDatabase: " +
-        describeDatabaseMode(reportedMode as DatabaseMode) +
+        describeDatabaseMode(reportedMode) +
         "\n\nSnapshot: " +
         JSON.stringify(manifest.snapshot) +
         "\n"
