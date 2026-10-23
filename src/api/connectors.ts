@@ -281,6 +281,7 @@ export const ConnectorAttachmentSchema = z.object({
       "event",
       "album",
       "unsupported",
+      "emoji",
     ])
     .catch("file"),
   name: z.string().optional().default(""),

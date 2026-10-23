@@ -52,6 +52,7 @@ import type { Result } from "@/types/common"
 import { V2Icon } from "./V2Brand"
 import { addConnectorFiles } from "@/lib/connectorChat"
 import GroupMeRichContent from "./GroupMeRichContent"
+import GroupMeMessageText from "./GroupMeMessageText"
 
 export type GroupMeToolRequest = (
   | GroupMeRichReference
@@ -1126,12 +1127,29 @@ export default function GroupMeConversationTools(props: {
                           · {displayDate(message().sentAt)}
                         </Show>
                       </p>
-                      <Show when={message().text}>
-                        <p class="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                          {message().text}
-                        </p>
+                      <Show
+                        when={message().attachments?.some(
+                          (attachment) => attachment.type === "emoji"
+                        )}
+                        fallback={
+                          <Show when={message().text}>
+                            <p class="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                              {message().text}
+                            </p>
+                          </Show>
+                        }
+                      >
+                        <GroupMeMessageText
+                          text={message().text}
+                          attachments={message().attachments ?? []}
+                          identity={`${scopeKey()}\u0000${accountScopedStateVersion()}\u0000${message().id}`}
+                        />
                       </Show>
-                      <For each={message().attachments ?? []}>
+                      <For
+                        each={(message().attachments ?? []).filter(
+                          (attachment) => attachment.type !== "emoji"
+                        )}
+                      >
                         {(attachment) => (
                           <div class="min-w-0">
                             <Show

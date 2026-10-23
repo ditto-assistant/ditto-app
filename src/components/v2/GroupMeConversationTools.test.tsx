@@ -38,6 +38,15 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/lib/errors", () => ({
   notifyError: (...args: unknown[]) => mocks.error(...args),
 }))
+vi.mock("@/hooks/useArtifactViewer", () => ({
+  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
+}))
+vi.mock("@/hooks/useMemoryViewer", () => ({
+  useMemoryViewer: () => ({ viewMemory: vi.fn() }),
+}))
+vi.mock("@/hooks/useSubjectViewer", () => ({
+  useSubjectViewer: () => ({ viewSubjectById: vi.fn() }),
+}))
 vi.mock("@/api/groupme", () => ({
   listGroupMePins: (...args: unknown[]) => mocks.pins(...args),
   listGroupMePolls: (...args: unknown[]) => mocks.polls(...args),
@@ -665,6 +674,42 @@ it("shows a readable pinned message outside loaded history without a dead jump o
     { sessionId: "chat-a", user: mocks.user },
     "poll-one"
   )
+})
+it("renders pinned legacy emoji inline without invoking generic media or crawling history", async () => {
+  mocks.pins.mockResolvedValue({
+    ok: {
+      items: [
+        {
+          id: "emoji-pin",
+          messageId: "outside",
+          senderName: "Synthetic sender",
+          text: "Synthetic\uFFFDpin",
+          sentAt: "2026-10-23T12:00:00Z",
+          attachments: [
+            {
+              type: "emoji",
+              sourceId: "groupme:emoji:1:52",
+              name: "GroupMe emoji",
+              url: "",
+            },
+          ],
+        },
+      ],
+      nextCursor: "",
+    },
+  })
+  const media = vi.fn(() => <span>Generic media renderer</span>)
+  render(() => (
+    <GroupMeConversationTools sessionId="chat-a" canWrite renderMedia={media} />
+  ))
+  click("Conversation tools")
+  await screen.findByText("Synthetic\uFFFDpin")
+  click("Synthetic\uFFFDpin")
+  expect(await screen.findByRole("img", { name: "Beer" })).toBeVisible()
+  expect(screen.queryByText("GroupMe emoji (groupme:emoji:1:52)")).toBeNull()
+  expect(media).not.toHaveBeenCalled()
+  expect(mocks.pins).toHaveBeenCalledOnce()
+  expect(mocks.poll).not.toHaveBeenCalled()
 })
 it("refreshes an open collection explicitly and again on reopening, without startup reads", async () => {
   mocks.polls

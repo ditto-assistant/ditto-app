@@ -4299,3 +4299,63 @@ it("does not offer pin actions for a pending GroupMe message without a provider 
   expect(screen.queryByTestId("action-more")).toBeNull()
   expect(screen.queryByRole("menuitem", { name: "Pin message" })).toBeNull()
 })
+
+it("renders GroupMe legacy emoji in text without a duplicate attachment card", async () => {
+  mocks.connection.provider = "groupme"
+  mocks.messages = [
+    {
+      ...platformMessage,
+      text: "Synthetic\uFFFDinline",
+      attachments: [
+        {
+          type: "emoji",
+          sourceId: "groupme:emoji:1:52",
+          name: "GroupMe emoji",
+          url: "",
+        },
+      ],
+    },
+  ]
+  const { container } = render(() => (
+    <V2ConnectorChatSurface
+      session={session({
+        metadata: { provider: "groupme", connectorThreadKind: "group" },
+      })}
+    />
+  ))
+  await waitFor(() =>
+    expect(
+      container.querySelectorAll("[data-groupme-inline-emoji]")
+    ).toHaveLength(1)
+  )
+  expect(screen.getByRole("img", { name: "Beer" })).toBeVisible()
+  expect(container.querySelector(".v2-connector-attachment-chip")).toBeNull()
+  expect(screen.queryByText("GroupMe emoji (groupme:emoji:1:52)")).toBeNull()
+})
+
+it("keeps an emoji attachment readable when its message has no placeholder text", () => {
+  mocks.connection.provider = "groupme"
+  mocks.messages = [
+    {
+      ...platformMessage,
+      text: "",
+      attachments: [
+        {
+          type: "emoji",
+          sourceId: "groupme:emoji:2:52",
+          name: "GroupMe emoji",
+          url: "",
+        },
+      ],
+    },
+  ]
+  const { container } = render(() => (
+    <V2ConnectorChatSurface
+      session={session({
+        metadata: { provider: "groupme", connectorThreadKind: "group" },
+      })}
+    />
+  ))
+  expect(screen.getByText("GroupMe emoji (groupme:emoji:2:52)")).toBeVisible()
+  expect(container.querySelector(".v2-connector-attachment-chip")).toBeNull()
+})

@@ -20,7 +20,9 @@ export const connectorReactionCanAdd = (reaction: ConnectorReaction) =>
     : !!reaction.emoji
 
 /** The verified public pack has 84 vertically stacked 40px cells. */
-export function groupMeReactionSprite(reaction: ConnectorReaction) {
+export function groupMeReactionSprite(
+  reaction: Pick<ConnectorReaction, "customEmojiId">
+) {
   const key = parseGroupMeReactionKey(reaction.customEmojiId)
   return key?.pack === 1 && key.index < 84
     ? {

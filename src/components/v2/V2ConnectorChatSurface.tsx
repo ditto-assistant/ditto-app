@@ -69,6 +69,7 @@ import GroupMeConversationTools, {
   type GroupMeToolRequest,
 } from "./GroupMeConversationTools"
 import GroupMeRichContent from "./GroupMeRichContent"
+import GroupMeMessageText from "./GroupMeMessageText"
 import type { GroupMeRichReference } from "@/api/groupme"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { useComposerCamera } from "@/components/composer/useComposerCamera"
@@ -1595,9 +1596,15 @@ const PlatformMessageRow: Component<{
   parent: ConnectorMessage | undefined
   actions: MessageRowActions
   onJumpToParent: (messageID: string) => void
+  scopeKey: string
 }> = (props) => {
   const t = useT()
   const item = () => props.item
+  const hasGroupMeEmoji = () =>
+    props.platform === "groupme" &&
+    connectorMessageAttachments(item().message).some(
+      (attachment) => attachment.type === "emoji"
+    )
   const senderName = () => item().message.senderName || item().message.senderId
   const authorName = () =>
     item().message.isFromSelf ? t(msg("You")) : senderName()
@@ -2057,7 +2064,10 @@ const PlatformMessageRow: Component<{
   const renderAttachments = () => (
     <Key
       each={groupConnectorAttachments(
-        connectorMessageAttachments(item().message)
+        connectorMessageAttachments(item().message).filter(
+          (attachment) =>
+            props.platform !== "groupme" || attachment.type !== "emoji"
+        )
       )}
       by={(group) =>
         `${group.kind}-${group.start}-${group.kind === "images" && group.attachments.length > 1 ? "collage" : "single"}`
@@ -2271,17 +2281,29 @@ const PlatformMessageRow: Component<{
             onJump={() => props.onJumpToParent(item().message.replyToMessageId)}
           />
         </Show>
-        {/* Attachment-only messages (text "") skip the bubble entirely —
-            their attachments stand alone. */}
-        <Show when={connectorMessageHasText(item().message)}>
+        {/* Inline emoji metadata stays with its text or readable fallback. */}
+        <Show
+          when={connectorMessageHasText(item().message) || hasGroupMeEmoji()}
+        >
           <div class="connector-bubble">
             <span class="sr-only">
               {item().message.isFromSelf ? t(msg("You")) : senderName()}
               {": "}
             </span>
-            <MarkdownRenderer>
-              {normalizePlatformMarkup(item().message.text, props.platform)}
-            </MarkdownRenderer>
+            <Show
+              when={hasGroupMeEmoji()}
+              fallback={
+                <MarkdownRenderer>
+                  {normalizePlatformMarkup(item().message.text, props.platform)}
+                </MarkdownRenderer>
+              }
+            >
+              <GroupMeMessageText
+                text={item().message.text}
+                attachments={connectorMessageAttachments(item().message)}
+                identity={`${props.scopeKey}\u0000${item().message.id}\u0000${item().message.messageId}`}
+              />
+            </Show>
             <Show when={connectorMessageWasEdited(item().message)}>
               <span class="v2-connector-edited" data-testid="edited-marker">
                 {t(msg("edited"))}
@@ -2300,7 +2322,9 @@ const PlatformMessageRow: Component<{
         {renderAttachments()}
         {/* No bubble to hold them: an attachment-only message keeps its
             reactions underneath. */}
-        <Show when={!connectorMessageHasText(item().message)}>
+        <Show
+          when={!connectorMessageHasText(item().message) && !hasGroupMeEmoji()}
+        >
           <ReactionPills
             message={item().message}
             onReact={(emoji) => props.actions.onReact(item().message, emoji)}
@@ -4174,6 +4198,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                         )}
                         actions={messageActions}
                         onJumpToParent={jumpToMessage}
+                        scopeKey={`${user()?.uid ?? ""}\u0000${accountScopedStateVersion()}\u0000${props.session.id}`}
                       />
                     </>
                   )}

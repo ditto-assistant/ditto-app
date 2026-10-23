@@ -75,6 +75,36 @@ describe("connector-thread wire schemas (backend#2270)", () => {
     ).toBeUndefined()
   })
 
+  it("preserves ordered GroupMe inline emoji references with raw placeholders", () => {
+    const parsed = ConnectorMessageSchema.parse({
+      id: "emoji-row",
+      sentAt: "2026-10-23T12:00:00Z",
+      text: "A\uFFFD B\uFFFD",
+      attachments: [
+        {
+          type: "emoji",
+          sourceId: "groupme:emoji:1:52",
+          name: "GroupMe emoji",
+        },
+        {
+          type: "emoji",
+          sourceId: "groupme:emoji:1:53",
+          name: "GroupMe emoji",
+        },
+      ],
+    })
+    expect(parsed.text).toBe("A\uFFFD B\uFFFD")
+    expect(
+      parsed.attachments.map((attachment) => [
+        attachment.type,
+        attachment.sourceId,
+      ])
+    ).toEqual([
+      ["emoji", "groupme:emoji:1:52"],
+      ["emoji", "groupme:emoji:1:53"],
+    ])
+  })
+
   it("parses connection diagnostics without changing older responses", () => {
     const diagnostic = ConnectionSchema.parse({
       id: "connection-1",
