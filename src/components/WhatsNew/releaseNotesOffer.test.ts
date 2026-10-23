@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest"
-import { decideReleaseNotesOffer } from "./releaseNotesOffer"
+import { beforeEach, describe, expect, it } from "vitest"
+import {
+  decideReleaseNotesOffer,
+  replacePendingReleaseNotesVersion,
+} from "./releaseNotesOffer"
 
 const notesFor =
   (...versions: string[]) =>
@@ -82,5 +85,26 @@ describe("decideReleaseNotesOffer", () => {
         hasNotes: notesFor("2.1.0"),
       })
     ).toEqual({ offer: false, pendingVersion: null })
+  })
+})
+
+describe("replacePendingReleaseNotesVersion", () => {
+  const KEY = "whats-new-pending-version"
+  beforeEach(() => localStorage.clear())
+
+  it("replaces the value the decision was based on", () => {
+    localStorage.setItem(KEY, "2.2.0")
+    replacePendingReleaseNotesVersion("2.2.0", null)
+    expect(localStorage.getItem(KEY)).toBeNull()
+    replacePendingReleaseNotesVersion(null, "2.3.0")
+    expect(localStorage.getItem(KEY)).toBe("2.3.0")
+  })
+
+  it("leaves a version another tab stored in the meantime", () => {
+    localStorage.setItem(KEY, "2.3.0")
+    replacePendingReleaseNotesVersion("2.2.0", null)
+    expect(localStorage.getItem(KEY)).toBe("2.3.0")
+    replacePendingReleaseNotesVersion(null, "2.2.0")
+    expect(localStorage.getItem(KEY)).toBe("2.3.0")
   })
 })
