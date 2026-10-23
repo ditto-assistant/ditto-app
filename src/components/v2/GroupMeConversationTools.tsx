@@ -865,7 +865,7 @@ export default function GroupMeConversationTools(props: {
           }}
           class="min-h-11"
           aria-expanded={open()}
-          aria-controls="groupme-conversation-panel"
+          aria-controls={open() ? "groupme-conversation-panel" : undefined}
           onClick={() => {
             viewGeneration++
             const next = !open()

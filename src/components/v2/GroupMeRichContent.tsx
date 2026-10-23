@@ -13,7 +13,7 @@ export function groupMeRichReference(
     !attachment.sourceId?.trim()
   )
     return null
-  return { kind, id: attachment.sourceId, title: attachment.name }
+  return { kind, id: attachment.sourceId.trim(), title: attachment.name }
 }
 
 /** A provider-backed reference opens the exact resource, never a guessed external URL. */
