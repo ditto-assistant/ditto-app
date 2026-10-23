@@ -352,6 +352,7 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
           API_URL: ${{ steps.backend_alias.outputs.api_url }}
           BACKEND_BRANCH: ${{ steps.backend_alias.outputs.backend_label }}
           BACKEND_SHA: ${{ steps.backend_alias.outputs.backend_sha }}
@@ -381,6 +382,7 @@ jobs:
           FIREBASE_PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
           # Signs a second account in for the session-cookie scope check.
           FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
@@ -404,6 +406,7 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
           PREVIEW_URL: ${{ steps.backend_alias.outputs.kind == 'branch' && format('https://pr-{0}-app.heyditto.ai', github.event.pull_request.number) || steps.firebase_deploy.outputs.details_url }}
           API_URL: ${{ steps.backend_alias.outputs.api_url }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}

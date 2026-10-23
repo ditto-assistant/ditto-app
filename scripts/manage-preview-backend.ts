@@ -106,10 +106,10 @@ interface Manifest {
 
 function reportedDatabaseMode(
   manifest: Manifest,
-  requested: DatabaseMode
+  _requested: DatabaseMode
 ): string {
   const reported = manifest.database_scope ?? manifest.database_mode
-  return typeof reported === "string" && reported ? reported : requested
+  return typeof reported === "string" && reported ? reported : "unknown"
 }
 
 /**
@@ -142,7 +142,38 @@ function previewHostAddress(): string {
  * interpolated into a remote shell command, because PR titles and branch
  * names are attacker-controlled text.
  */
+const REQUIRED_DATABASE_POLICY = "named-previews-trimmed-v1"
+
 function callPreviewHost(request: Record<string, unknown>): Manifest {
+  if (request.action === "deploy" && request.pr) {
+    // Check before provisioning: unknown/older controllers must never see deploy.
+    const capabilities = previewHostTransport({ action: "capabilities" })
+    if (capabilities.database_policy !== REQUIRED_DATABASE_POLICY)
+      throw new Error(
+        "Preview coordinator lacks trimmed-only enforcement; reinstall it before deploying"
+      )
+    const manifest = previewHostTransport({
+      ...request,
+      require_database_policy: REQUIRED_DATABASE_POLICY,
+    })
+    if (manifest.database_scope !== "trimmed") {
+      // A policy-advertising controller violated its contract. Do not publish or
+      // mint logins; retire the unexpected generation before reporting failure.
+      previewHostTransport({
+        action: "destroy",
+        pr: request.pr,
+        ...(request.kind ? { kind: request.kind } : {}),
+      })
+      throw new Error(
+        "Preview coordinator did not affirm trimmed scope; preview destroyed"
+      )
+    }
+    return manifest
+  }
+  return previewHostTransport(request)
+}
+
+function previewHostTransport(request: Record<string, unknown>): Manifest {
   if (!process.env.DITTOBOX_SSH_KEY)
     throw new Error("DITTOBOX_SSH_KEY is required")
   const temp = mkdtempSync(join(tmpdir(), "ditto-preview-"))
