@@ -2,10 +2,6 @@
   "development": {
     "keyEnv": "FIREBASE_DEV_API_KEY_NAME",
     "expectedAllowedReferrers": [
-      "http://localhost:*/*",
-      "https://localhost:*/*",
-      "http://127.0.0.1:*/*",
-      "https://127.0.0.1:*/*",
       "http://localhost:3000/*",
       "https://localhost:3000/*",
       "http://localhost:3001/*",
@@ -53,9 +49,7 @@
       "http://localhost:4173/*",
       "https://localhost:4173/*",
       "http://127.0.0.1:4173/*",
-      "https://127.0.0.1:4173/*",
-      "https://ditto-app-dev.firebaseapp.com/*",
-      "https://staging-app.heyditto.ai/*"
+      "https://127.0.0.1:4173/*"
     ]
   },
   "production": {
