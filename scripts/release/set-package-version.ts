@@ -13,9 +13,11 @@ export function setPackageVersion(source: string, version: string): string {
   if (!/^\d+\.\d+\.\d+$/.test(version)) {
     throw new Error(`'${version}' is not a plain x.y.z version`)
   }
+  // Only a top-level key sits at two-space indent, so a nested "version"
+  // (in an overrides block, say) can never be the one rewritten.
   const updated = source.replace(
-    /"version": "[^"]+"/,
-    `"version": "${version}"`
+    /^ {2}"version": "[^"]+"/m,
+    `  "version": "${version}"`
   )
   if (JSON.parse(updated).version !== version) {
     throw new Error("package.json has no top-level version field to update")
