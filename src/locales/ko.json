@@ -6500,7 +6500,7 @@
   "Shortcut": "단축키",
   "Shortcut bindings": "단축키 바인딩",
   "Shortcut restored to its default": "단축키가 기본값으로 복원됨",
-  "Shorten your GroupMe message to 1,000 characters or fewer.": "GroupMe 메시지를 1,000자 이하로 줄이세요.",
+  "Shorten your GroupMe message to 4,000 characters or fewer.": "GroupMe 메시지를 4,000자 이하로 줄이세요.",
   "Show": "표시",
   "Show {{label}} input models": "{{label}} 입력 모델 표시",
   "Show activity ({0})": "활동 표시 ({0})",

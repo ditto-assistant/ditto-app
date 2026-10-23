@@ -6500,7 +6500,7 @@
   "Shortcut": "Atajo",
   "Shortcut bindings": "Asignaciones de atajos",
   "Shortcut restored to its default": "El atajo se restableció a su valor predeterminado",
-  "Shorten your GroupMe message to 1,000 characters or fewer.": "Acorta tu mensaje de GroupMe a 1.000 caracteres o menos.",
+  "Shorten your GroupMe message to 4,000 characters or fewer.": "Acorta tu mensaje de GroupMe a 4.000 caracteres o menos.",
   "Show": "Mostrar",
   "Show {{label}} input models": "Mostrar modelos de entrada de {{label}}",
   "Show activity ({0})": "Mostrar actividad ({0})",

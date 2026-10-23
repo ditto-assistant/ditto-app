@@ -6500,7 +6500,7 @@
   "Shortcut": "Tastenkürzel",
   "Shortcut bindings": "Tastenkürzelzuordnungen",
   "Shortcut restored to its default": "Tastenkürzel auf die Standardeinstellung zurückgesetzt",
-  "Shorten your GroupMe message to 1,000 characters or fewer.": "Kürze deine GroupMe-Nachricht auf höchstens 1.000 Zeichen.",
+  "Shorten your GroupMe message to 4,000 characters or fewer.": "Kürze deine GroupMe-Nachricht auf höchstens 4.000 Zeichen.",
   "Show": "Anzeigen",
   "Show {{label}} input models": "{{label}}-Eingabemodelle anzeigen",
   "Show activity ({0})": "Aktivität anzeigen ({0})",
