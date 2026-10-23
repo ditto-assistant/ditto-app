@@ -39,6 +39,7 @@ jobs:
     # GitHub-hosted: the build and the deploy action need only secrets, no host
     # access, and a public repository must not route jobs to self-hosted runners.
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:

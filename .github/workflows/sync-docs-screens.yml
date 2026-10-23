@@ -26,6 +26,7 @@ permissions: {}
 jobs:
   dispatch:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Trigger landing-astro docs-screens regeneration
         env:
