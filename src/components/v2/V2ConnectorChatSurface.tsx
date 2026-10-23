@@ -108,6 +108,7 @@ import { connectorTypingFor, connectorTypingLabel } from "@/lib/connectorTyping"
 import {
   activeConnectorMentions,
   addConnectorFiles,
+  connectorFileRejectionMessage,
   applyConnectorMention,
   buildConnectorChatItems,
   connectionForProvider,
@@ -3842,7 +3843,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       .catch(() => {
         /* submit reports a preparation failure and allows retry */
       })
-    if (selection.rejection) toast.error(selection.rejection)
+    if (selection.rejection)
+      toast.error(
+        connectorFileRejectionMessage(
+          selection.rejection,
+          CONNECTOR_SEND_MAX_FILES,
+          t
+        )
+      )
   }
 
   const removeFile = (index: number): void => {

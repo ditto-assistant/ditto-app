@@ -1,6 +1,7 @@
 {
   " and ": " と ",
   " and more": " など",
+  "You can attach up to {{count}} files per message.": "1件のメッセージに添付できるファイルは{{count}}件までです。",
   "—": "—",
   "— needs setup": "— セットアップが必要です",
   "— roughly {0} more turns of headroom": "— あとおよそ{0}ターン分の余裕",

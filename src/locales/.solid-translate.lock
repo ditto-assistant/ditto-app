@@ -42,6 +42,10 @@
       "hash": "09ce1fc230f4879b",
       "source": ". Your email is shown only here and never to the agent."
     },
+    "You can attach up to {{count}} files per message.": {
+      "hash": "e73cb7f95028c6e6",
+      "source": "You can attach up to {{count}} files per message."
+    },
     "· next {0}": {
       "hash": "d939bb9b84391d45",
       "source": "· next {0}"

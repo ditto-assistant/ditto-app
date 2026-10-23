@@ -682,7 +682,10 @@ export function useConnectorMessages(
     },
     onSuccess: (message, input) => replaceMessage(input.key, message),
     onError: (error, input) => {
-      if (input.principal === user() && input.sessionID === sessionID())
+      if (
+        input.principal.uid === user()?.uid &&
+        input.sessionID === sessionID()
+      )
         toast.error(connectorSendErrorMessage(error))
     },
   }))

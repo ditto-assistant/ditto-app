@@ -931,7 +931,7 @@ describe("outbound attachments", () => {
       limits
     )
     expect(overCount.files.map((f) => f.name)).toEqual(["a.png", "b.png"])
-    expect(overCount.rejection).toContain("up to 2 files")
+    expect(overCount.rejection).toBe("too-many")
 
     const overSize = addConnectorFiles(
       [],
@@ -939,7 +939,7 @@ describe("outbound attachments", () => {
       limits
     )
     expect(overSize.files).toHaveLength(0)
-    expect(overSize.rejection).toContain("too large")
+    expect(overSize.rejection).toBe("too-large")
   })
 
   it("keeps the sender's own preview for a message the platform has not mirrored yet", () => {

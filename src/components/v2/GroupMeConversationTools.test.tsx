@@ -8,6 +8,8 @@ import {
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { draftStorageKey } from "@/lib/composerDrafts"
+import { TranslationProvider } from "solid-translate"
+import german from "@/locales/de.json"
 import GroupMeConversationTools, {
   type GroupMeToolRequest,
 } from "./GroupMeConversationTools"
@@ -563,6 +565,108 @@ const stagePhoto = (file: File) =>
   fireEvent.change(screen.getByLabelText("Photos to add"), {
     target: { files: [file] },
   })
+it.each(["too-many", "too-large"])(
+  "translates an album's %s file rejection using the active locale",
+  async (reason) => {
+    const countKey = "You can attach up to {{count}} files per message."
+    const sizeKey = "Files are too large to upload."
+    render(() => (
+      <TranslationProvider
+        locale="de"
+        translations={{
+          de: {
+            [countKey]: german[countKey],
+            [sizeKey]: german[sizeKey],
+          },
+        }}
+      >
+        <GroupMeConversationTools
+          sessionId="chat-a"
+          canWrite
+          request={request("album", "album-one")}
+        />
+      </TranslationProvider>
+    ))
+    await screen.findByText("No photos in this album yet.")
+    const files =
+      reason === "too-many"
+        ? Array.from({ length: 11 }, (_, i) => imageFile([i], `photo-${i}.png`))
+        : [imageFile()]
+    if (reason === "too-large")
+      Object.defineProperty(files[0], "size", { value: 91 * 1024 * 1024 })
+    fireEvent.change(screen.getByLabelText("Photos to add"), {
+      target: { files },
+    })
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      reason === "too-many"
+        ? german[countKey].replace("{{count}}", "10")
+        : german[sizeKey]
+    )
+    expect(mocks.addMedia).not.toHaveBeenCalled()
+  }
+)
+
+it("deduplicates overlapping album source IDs with latest metadata and retains ID-less photos", async () => {
+  mocks.album
+    .mockResolvedValueOnce({
+      ok: {
+        ...album,
+        items: [
+          {
+            type: "image",
+            sourceId: "photo-one",
+            name: "Old caption",
+            url: "",
+          },
+          { type: "image", name: "Unidentified first", url: "" },
+        ],
+        nextCursor: "next-page",
+      },
+    })
+    .mockResolvedValueOnce({
+      ok: {
+        ...album,
+        items: [
+          {
+            type: "image",
+            sourceId: "photo-one",
+            name: "Updated caption",
+            url: "",
+          },
+          {
+            type: "image",
+            sourceId: "photo-two",
+            name: "Second photo",
+            url: "",
+          },
+          { type: "image", name: "Unidentified second", url: "" },
+        ],
+      },
+    })
+  render(() => (
+    <GroupMeConversationTools
+      sessionId="chat-a"
+      canWrite
+      request={request("album", "album-one")}
+      renderMedia={(attachment) => (
+        <span data-testid="album-photo">{attachment.name}</span>
+      )}
+    />
+  ))
+  await screen.findByText("Old caption")
+  click("Load more photos")
+  await screen.findByText("Updated caption")
+  expect(
+    screen.getAllByTestId("album-photo").map((item) => item.textContent)
+  ).toEqual([
+    "Updated caption",
+    "Unidentified first",
+    "Second photo",
+    "Unidentified second",
+  ])
+  expect(screen.queryByText("Old caption")).toBeNull()
+  expect(mocks.album.mock.calls[1][2]).toBe("next-page")
+})
 it("keeps uncertain album upload identity through remount and requires the original bytes", async () => {
   mocks.addMedia.mockResolvedValue({
     err: new Error("ambiguous provider receipt"),

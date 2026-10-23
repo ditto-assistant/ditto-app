@@ -1,6 +1,7 @@
 {
   " and ": " and ",
   " and more": " and more",
+  "You can attach up to {{count}} files per message.": "You can attach up to {{count}} files per message.",
   "—": "—",
   "— needs setup": "— needs setup",
   "— roughly {0} more turns of headroom": "— roughly {0} more turns of headroom",

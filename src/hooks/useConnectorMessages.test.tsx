@@ -532,9 +532,9 @@ describe("useConnectorMessages canonical edits", () => {
     expect(view.result.messages()).toEqual([])
     view.cleanup()
   })
-  it.each([false, true])(
-    "rejects failed edits without borrowing a renewed principal for its error, renewed=%s",
-    async (renewed) => {
+  it.each(["same-object", "same-uid", "other-user", "other-session"])(
+    "reports a failed edit only to its current owner and session after %s",
+    async (change) => {
       let finish!: (value: unknown) => void
       mocks.editConnectorMessage.mockImplementation(
         () =>
@@ -551,11 +551,21 @@ describe("useConnectorMessages canonical edits", () => {
       await waitFor(() =>
         expect(mocks.editConnectorMessage).toHaveBeenCalledOnce()
       )
-      if (renewed) auth.principal = { uid: "u1" }
+      if (change === "same-uid") auth.principal = { uid: "u1" }
+      if (change === "other-user") mocks.currentUID = "u2"
+      if (change === "other-session") view.setSessionID("thread-B")
       finish({ err: new Error("Synthetic edit failure") })
       await rejection
-      expect(view.result.messages()[0].text).toBe("Original text")
-      expect(toast.error).toHaveBeenCalledTimes(renewed ? 0 : 1)
+      expect(
+        view.queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>([
+          "connector-messages",
+          "u1",
+          "thread-A",
+        ])?.pages[0].messages[0].text
+      ).toBe("Original text")
+      expect(toast.error).toHaveBeenCalledTimes(
+        change === "same-object" || change === "same-uid" ? 1 : 0
+      )
       view.cleanup()
     }
   )

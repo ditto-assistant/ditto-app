@@ -3,6 +3,8 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal, onCleanup } from "solid-js"
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
+import { TranslationProvider } from "solid-translate"
+import german from "@/locales/de.json"
 import type { Session } from "@/api/sessions"
 import type { Memory } from "@/api/memories"
 import type { ServerDraft } from "@/lib/composerDrafts"
@@ -4978,3 +4980,45 @@ describe("V2ConnectorChatSurface reversible edits", () => {
     expect(field().value).toBe("")
   })
 })
+
+it.each(["too-many", "too-large"])(
+  "translates the composer's %s file feedback using the active locale",
+  async (reason) => {
+    const { toast } = await import("@/lib/toast")
+    const error = vi.spyOn(toast, "error").mockReturnValue("fixture-feedback")
+    onTestFinished(() => error.mockRestore())
+    const countKey = "You can attach up to {{count}} files per message."
+    const sizeKey = "Files are too large to upload."
+    const active = session()
+    const view = render(() => (
+      <TranslationProvider
+        locale="de"
+        translations={{
+          de: {
+            [countKey]: german[countKey],
+            [sizeKey]: german[sizeKey],
+          },
+        }}
+      >
+        <V2ConnectorChatSurface session={active} />
+      </TranslationProvider>
+    ))
+    const files = Array.from(
+      { length: reason === "too-many" ? 11 : 1 },
+      (_, i) => new File(["fixture"], `photo-${i}.png`, { type: "image/png" })
+    )
+    if (reason === "too-large")
+      Object.defineProperty(files[0], "size", { value: 91 * 1024 * 1024 })
+    const input =
+      view.container.querySelector<HTMLInputElement>('input[type="file"]')!
+    expect(input).not.toBeNull()
+    Object.defineProperty(input, "files", { value: files })
+    fireEvent.change(input)
+    expect(error).toHaveBeenCalledWith(
+      reason === "too-many"
+        ? german[countKey].replace("{{count}}", "10")
+        : german[sizeKey]
+    )
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+  }
+)

@@ -50,7 +50,10 @@ import {
 } from "@/lib/composerDrafts"
 import type { Result } from "@/types/common"
 import { V2Icon } from "./V2Brand"
-import { addConnectorFiles } from "@/lib/connectorChat"
+import {
+  addConnectorFiles,
+  connectorFileRejectionMessage,
+} from "@/lib/connectorChat"
 import GroupMeRichContent from "./GroupMeRichContent"
 import GroupMeMessageText from "./GroupMeMessageText"
 
@@ -661,7 +664,13 @@ export default function GroupMeConversationTools(props: {
       maxBytes: CONNECTOR_SEND_MAX_BYTES,
     })
     if (selection.rejection) {
-      setValidation(selection.rejection)
+      setValidation(
+        connectorFileRejectionMessage(
+          selection.rejection,
+          CONNECTOR_SEND_MAX_FILES,
+          t
+        )
+      )
       return
     }
     setValidation("")
@@ -824,11 +833,25 @@ export default function GroupMeConversationTools(props: {
       report(result.err)
       return
     }
+    const media = new Map<string, ConnectorAttachment>()
+    const items: ConnectorAttachment[] = []
+    for (const item of [...selected.value.items, ...result.ok.items]) {
+      if (!item.sourceId) {
+        items.push(item)
+        continue
+      }
+      if (!media.has(item.sourceId)) items.push(item)
+      media.set(item.sourceId, item)
+    }
     setDetail({
       kind: "album",
       value: {
         ...result.ok,
-        items: [...selected.value.items, ...result.ok.items],
+        // Preserve the first position, adopting the latest canonical media.
+        // ID-less attachments cannot safely be treated as the same photo.
+        items: items.map((item) =>
+          item.sourceId ? media.get(item.sourceId)! : item
+        ),
       },
     })
   }

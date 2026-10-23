@@ -1,6 +1,7 @@
 {
   " and ": " e ",
   " and more": " e mais",
+  "You can attach up to {{count}} files per message.": "Você pode anexar até {{count}} arquivos por mensagem.",
   "—": "—",
   "— needs setup": "— precisa de configuração",
   "— roughly {0} more turns of headroom": "— cerca de mais {0} turnos disponíveis",

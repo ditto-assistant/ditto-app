@@ -28,6 +28,7 @@ import {
 } from "@/lib/connectorTranscript"
 import type { Memory } from "@/api/memories"
 import { parseGroupMeReactionKey } from "./connectorReactionIdentity"
+import { msg, type TranslateFn } from "@/i18n"
 
 /** Imported transcript batches are context, not private prompt/response turns. */
 export function isConnectorBatchPair(
@@ -658,8 +659,22 @@ export function connectorPastedFileName(
 export interface ConnectorFileSelection {
   /** The files to keep — the existing ones plus everything that fit. */
   files: File[]
-  /** Why some files were dropped, ready to show as a toast. "" when all fit. */
-  rejection: string
+  /** Stable reason for rejected files; the UI translates it. */
+  rejection: "" | "too-large" | "too-many"
+}
+
+export function connectorFileRejectionMessage(
+  reason: ConnectorFileSelection["rejection"],
+  maxFiles: number,
+  t: TranslateFn
+): string {
+  return reason === "too-large"
+    ? t(msg("Files are too large to upload."))
+    : reason === "too-many"
+      ? t(msg("You can attach up to {{count}} files per message."), {
+          count: maxFiles,
+        })
+      : ""
 }
 
 /**
@@ -690,13 +705,11 @@ export function addConnectorFiles(
     bytes += file.size
   }
 
-  let rejection = ""
+  let rejection: ConnectorFileSelection["rejection"] = ""
   if (overSize) {
-    rejection = `Files are too large to send together (max ${Math.round(
-      limits.maxBytes / (1024 * 1024)
-    )} MB per message)`
+    rejection = "too-large"
   } else if (overCount) {
-    rejection = `You can attach up to ${limits.maxFiles} files per message`
+    rejection = "too-many"
   }
   return { files, rejection }
 }
