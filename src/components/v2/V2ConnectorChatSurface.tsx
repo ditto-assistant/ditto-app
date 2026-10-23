@@ -2333,6 +2333,38 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
   // Files staged for the next send: pasted, picked, dropped, or recorded.
   const [files, setFiles] = createSignal<File[]>([])
+  const fileDigests = new WeakMap<File, Promise<string>>()
+  const completedFileDigests = new WeakMap<File, string>()
+  const [fileIdentityRevision, setFileIdentityRevision] = createSignal(0)
+  const digestFile = (file: File): Promise<string> => {
+    const cached = fileDigests.get(file)
+    if (cached) return cached
+    const pending = new Promise<ArrayBuffer>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result as ArrayBuffer)
+      reader.onerror = () => reject(reader.error)
+      reader.readAsArrayBuffer(file)
+    })
+      .then((bytes) => crypto.subtle.digest("SHA-256", bytes))
+      .then((digest) => {
+        const hash = Array.from(new Uint8Array(digest), (byte) =>
+          byte.toString(16).padStart(2, "0")
+        ).join("")
+        completedFileDigests.set(file, hash)
+        return hash
+      })
+      .catch((error) => {
+        fileDigests.delete(file)
+        throw error
+      })
+    fileDigests.set(file, pending)
+    return pending
+  }
+  const fileMatchesRef = (file: File, ref: DraftAttachmentRef) =>
+    file.name === ref.name &&
+    file.size === ref.size &&
+    file.type === ref.type &&
+    (!ref.sha256 || completedFileDigests.get(file) === ref.sha256)
   // The voice recorder replaces the composer row while it is open, the same
   // way it does in the main composer.
   const [recording, setRecording] = createSignal(false)
@@ -2389,15 +2421,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * a file after a real reload also dismisses its line without another effect.
    */
   const pendingReattach = createMemo(() => {
+    fileIdentityRevision()
     const staged = files()
     return restoredAttachments().filter(
-      (ref) =>
-        !staged.some(
-          (file) =>
-            file.name === ref.name &&
-            file.size === ref.size &&
-            file.type === ref.type
-        )
+      (ref) => !staged.some((file) => fileMatchesRef(file, ref))
     )
   })
   let fieldRef: HTMLTextAreaElement | undefined
@@ -2449,6 +2476,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               name: file.name,
               size: file.size,
               type: file.type,
+              ...(completedFileDigests.get(file)
+                ? { sha256: completedFileDigests.get(file) }
+                : {}),
             })),
             ...pendingReattach(),
           ],
@@ -2581,20 +2611,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // where the tray is empty and every ref is genuinely gone.
       setRestoredAttachments((current) => {
         const known = new Set(
-          current.map((ref) => `${ref.name}\u0000${ref.size}\u0000${ref.type}`)
+          current.map(
+            (ref) =>
+              `${ref.name}\u0000${ref.size}\u0000${ref.type}\u0000${ref.sha256 ?? ""}`
+          )
         )
         const arriving = meta?.attachments ?? []
         const fresh = arriving.filter((ref) => {
-          if (
-            files().some(
-              (file) =>
-                file.name === ref.name &&
-                file.size === ref.size &&
-                file.type === ref.type
-            )
-          )
-            return false
-          const key = `${ref.name}\u0000${ref.size}\u0000${ref.type}`
+          if (files().some((file) => fileMatchesRef(file, ref))) return false
+          const key = `${ref.name}\u0000${ref.size}\u0000${ref.type}\u0000${ref.sha256 ?? ""}`
           if (known.has(key)) return false
           known.add(key)
           return true
@@ -3522,22 +3547,61 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       maxBytes: CONNECTOR_SEND_MAX_BYTES,
     })
     setFiles(selection.files)
+    const capturedKey = composerDraft.scopeKey()
+    const principal = user()
+    // Hash once per File, off the input handler's synchronous path. The same
+    // digest is used by restored references and the send's retry fingerprint.
+    void Promise.all(selection.files.map(digestFile))
+      .then(() => {
+        if (
+          disposed ||
+          user() !== principal ||
+          capturedKey !== composerDraft.scopeKey() ||
+          !selection.files.some((file) => files().includes(file))
+        )
+          return
+        setFileIdentityRevision((current) => current + 1)
+        persistDraft(draft())
+      })
+      .catch(() => {
+        /* submit reports a preparation failure and allows retry */
+      })
     if (selection.rejection) toast.error(selection.rejection)
   }
 
   const removeFile = (index: number): void => {
     bumpComposerRevision()
     const removed = files()[index]
-    if (removed)
-      setRestoredAttachments((refs) =>
-        refs.filter(
-          (ref) =>
-            ref.name !== removed.name ||
-            ref.size !== removed.size ||
-            ref.type !== removed.type
-        )
-      )
+    const capturedKey = composerDraft.scopeKey()
+    const principal = user()
+    const candidates = restoredAttachments().filter(
+      (ref) =>
+        !!ref.sha256 &&
+        !!removed &&
+        ref.name === removed.name &&
+        ref.size === removed.size &&
+        ref.type === removed.type
+    )
     setFiles((current) => current.filter((_, position) => position !== index))
+    if (removed && candidates.length)
+      void digestFile(removed)
+        .then((hash) => {
+          if (
+            disposed ||
+            user() !== principal ||
+            capturedKey !== composerDraft.scopeKey()
+          )
+            return
+          setRestoredAttachments((refs) =>
+            refs.filter(
+              (ref) => !candidates.includes(ref) || ref.sha256 !== hash
+            )
+          )
+          persistDraft(draft())
+        })
+        .catch(() => {
+          /* unproven references stay available to reattach */
+        })
     fieldRef?.focus()
   }
 
@@ -3737,21 +3801,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       try {
         filePayload = await Promise.all(
           attached.map(async (file) => {
-            const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
-              const reader = new FileReader()
-              reader.onload = () => resolve(reader.result as ArrayBuffer)
-              reader.onerror = () => reject(reader.error)
-              reader.readAsArrayBuffer(file)
-            })
-            const digest = await crypto.subtle.digest("SHA-256", bytes)
-            return [
-              file.name,
-              file.type,
-              file.size,
-              Array.from(new Uint8Array(digest), (byte) =>
-                byte.toString(16).padStart(2, "0")
-              ).join(""),
-            ]
+            return [file.name, file.type, file.size, await digestFile(file)]
           })
         )
       } catch (error) {

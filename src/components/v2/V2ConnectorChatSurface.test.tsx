@@ -1723,6 +1723,16 @@ describe("V2ConnectorChatSurface thread attachments", () => {
             })
           : png("owned-diagram.png"),
       ])
+      if (changed) {
+        // Different bytes are a replacement, not proof the missing original
+        // was reattached. Explicitly dismiss that original requirement.
+        fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+      }
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Send message" })
+        ).not.toBeDisabled()
+      )
       submitViaEnter()
       await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(2))
       const retried = mocks.threadSend.mock.calls[1][1].retryActionId
@@ -1799,6 +1809,71 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(1))
     expect(mocks.threadSend.mock.calls[0][1].files).toHaveLength(1)
   })
+
+  it.each(["matching", "different", "legacy"])(
+    "only removes a content-verified restored reference when removing a %s file",
+    async (kind) => {
+      const active = session()
+      const store = await import("@/lib/composerDrafts")
+      const scope = {
+        accountVersion: 0,
+        uid: draftMocks.uid,
+        agentID: active.id,
+        kgID: null,
+      }
+      const originalHash =
+        "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81"
+      store.saveDraft(scope, {
+        prompt: "Keep the original requirement",
+        updatedAt: 100,
+        meta: {
+          composerMode: "thread",
+          attachments: [
+            {
+              name: "owned-diagram.png",
+              size: 3,
+              type: "image/png",
+              ...(kind === "legacy" ? {} : { sha256: originalHash }),
+            },
+          ],
+        },
+      })
+      render(() => <V2ConnectorChatSurface session={active} />)
+      pasteFiles([
+        kind === "different"
+          ? new File([new Uint8Array([3, 2, 1])], "owned-diagram.png", {
+              type: "image/png",
+            })
+          : png("owned-diagram.png"),
+      ])
+      fireEvent.click(
+        screen.getByRole("button", { name: "Remove owned-diagram.png" })
+      )
+      await waitFor(() =>
+        expect(screen.queryByTestId("composer-attachments")).toBeNull()
+      )
+      if (kind === "matching") {
+        await waitFor(() =>
+          expect(
+            screen.queryByTestId("composer-restored-attachments")
+          ).toBeNull()
+        )
+        expect(
+          screen.getByRole("button", { name: "Send message" })
+        ).not.toBeDisabled()
+      } else {
+        expect(
+          screen.getByTestId("composer-restored-attachments")
+        ).toHaveTextContent("owned-diagram.png")
+        expect(
+          screen.getByRole("button", { name: "Send message" })
+        ).toBeDisabled()
+        expect(store.readLocalDraft(scope)?.meta?.attachments).toHaveLength(1)
+      }
+      expect(field().value).toBe("Keep the original requirement")
+      expect(mocks.threadSend).not.toHaveBeenCalled()
+    }
+  )
 
   it("does not reuse a failed file-only receipt for a changed attachment batch", async () => {
     const active = session()

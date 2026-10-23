@@ -23,7 +23,15 @@ it("retains connector operation identity and reply metadata through server draft
       author: "Synthetic peer",
     },
     mentions: [{ userId: "peer", label: "@peer" }],
-    attachments: [{ name: "diagram.png", size: 3, type: "image/png" }],
+    attachments: [
+      {
+        name: "diagram.png",
+        size: 3,
+        type: "image/png",
+        sha256:
+          "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
+      },
+    ],
   }
   expect(
     AgentDraftSchema.parse({ prompt: "draft", metadata }).metadata

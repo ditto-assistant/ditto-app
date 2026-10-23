@@ -18,6 +18,7 @@ const DraftMetadataSchema = z.object({
         name: z.string(),
         size: z.number().optional().default(0),
         type: z.string().optional().default(""),
+        sha256: z.string().optional(),
       })
     )
     .optional(),
