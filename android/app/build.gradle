@@ -56,13 +56,16 @@ def newestReleaseTag = {
     try {
         def proc = ['git', 'tag', '--merged', 'HEAD', '--list', 'v*'].execute(null, rootProject.file('..'))
         def out = new StringBuilder()
-        proc.consumeProcessOutput(out, new StringBuilder())
+        def outPump = proc.consumeProcessOutputStream(out)
+        proc.consumeProcessErrorStream(new StringBuilder())
         if (!proc.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
             // A long-lived Gradle daemon would otherwise keep the stuck git.
             proc.destroyForcibly()
             return null
         }
-        if (proc.exitValue() != 0) return null
+        // Process exit does not mean the pump has drained the pipe yet.
+        outPump.join(5000)
+        if (outPump.isAlive() || proc.exitValue() != 0) return null
         def versions = out.toString().readLines()*.trim()
             .findAll { it ==~ /^v\d+\.\d+\.\d+$/ }
             .collect { it.substring(1) }
