@@ -474,7 +474,7 @@ export function connectorVisibleReactions(
 export function connectorReactionLabel(reaction: ConnectorReaction): string {
   const custom = parseGroupMeReactionKey(reaction.customEmojiId)
   if (custom) return `GroupMe ${custom.pack}:${custom.index}`
-  return reaction.emoji || `⭐ ${reaction.customEmojiId}`
+  return reaction.emoji || "⭐"
 }
 
 /**

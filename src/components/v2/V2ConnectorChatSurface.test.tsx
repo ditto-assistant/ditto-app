@@ -2592,7 +2592,7 @@ describe("V2ConnectorChatSurface message actions", () => {
       "groupme:emoji:1:53"
     )
     const unsupported = screen.getByRole("button", {
-      name: "React with ⭐ opaque-id (4)",
+      name: "React with ⭐ (4)",
     })
     expect(unsupported).not.toBeDisabled()
     expect(unsupported).toHaveAttribute("aria-disabled", "true")
@@ -2615,7 +2615,7 @@ describe("V2ConnectorChatSurface message actions", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Remove your ⭐ opaque-id reaction (1)",
+        name: "Remove your ⭐ reaction (1)",
       })
     )
     expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
@@ -4275,7 +4275,7 @@ describe("GroupMe custom reaction picker", () => {
     { emoji: "groupme:emoji:20:44", title: "toilet paper" },
     { emoji: "groupme:emoji:99:0", title: "Unlisted sticker" },
   ]
-  const open = () => {
+  const open = (provider = "groupme") => {
     const previous = mocks.reactionOptions
     onTestFinished(() => {
       mocks.reactionOptions = previous
@@ -4286,7 +4286,7 @@ describe("GroupMe custom reaction picker", () => {
     render(() => (
       <V2ConnectorChatSurface
         session={session({
-          metadata: { provider: "groupme", connectorThreadKind: "group" },
+          metadata: { provider, connectorThreadKind: "group" },
         })}
       />
     ))
@@ -4296,6 +4296,32 @@ describe("GroupMe custom reaction picker", () => {
     ).toBeVisible()
     fireEvent.click(screen.getByRole("menuitem", { name: "More" }))
   }
+  it.each(["GroupMe", "  gRoUpMe  "])(
+    "normalizes %s for custom picker art, names and availability notes",
+    (provider) => {
+      open(provider)
+      fireEvent.input(screen.getByTestId("reaction-search"), {
+        target: { value: "brown bottle" },
+      })
+      const choice = screen.getByRole("menuitem", {
+        name: "React with brown bottle",
+      })
+      expect(
+        choice.querySelector<HTMLElement>("span")?.style.backgroundImage
+      ).toContain("/emoji/1/")
+      expect(choice).not.toHaveTextContent("groupme:emoji:1:52")
+      expect(
+        screen.queryByText(
+          "Custom emoji are available in Telegram but are not supported here yet."
+        )
+      ).toBeNull()
+      fireEvent.click(choice)
+      expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith(
+        platformMessage.messageId,
+        "groupme:emoji:1:52"
+      )
+    }
+  )
   it("keeps More's focus handoff open until search receives focus", async () => {
     open()
     fireEvent.focusOut(screen.getByTestId("message-actions"), {
@@ -4793,6 +4819,35 @@ describe("V2ConnectorChatSurface reversible edits", () => {
       expect(mocks.threadEdit).not.toHaveBeenCalled()
     }
   )
+
+  it("explains a consumed clipboard image during editing while preserving edit and original draft", async () => {
+    const { toast } = await import("@/lib/toast")
+    const error = vi.spyOn(toast, "error").mockReturnValue("fixture-feedback")
+    const active = session()
+    mocks.messages = [owned]
+    render(() => <V2ConnectorChatSurface session={active} />)
+    type("Original send draft")
+    startEdit()
+    type("Current edited text")
+    expect(screen.getByRole("button", { name: "Save edit" })).toBeVisible()
+    try {
+      fireEvent.paste(field(), {
+        clipboardData: {
+          files: [new File(["image"], "clip.png", { type: "image/png" })],
+        },
+      })
+      expect(error).toHaveBeenCalledWith(
+        "Finish editing before attaching files."
+      )
+      expect(field().value).toBe("Current edited text")
+      expect(screen.queryByTestId("composer-attachments")).toBeNull()
+      fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+      expect(field().value).toBe("Original send draft")
+      expect(screen.queryByTestId("composer-attachments")).toBeNull()
+    } finally {
+      error.mockRestore()
+    }
+  })
 
   it("keeps a failed edit through remount, retries it, then reveals the original draft on confirmation", async () => {
     const active = session()

@@ -1119,24 +1119,27 @@ describe("reactions", () => {
     expect(pills.map((pill) => pill.emoji)).toEqual(["👍", "🔥", "😂"])
   })
 
-  it("labels a custom emoji it cannot render", () => {
-    expect(
-      connectorReactionLabel({
-        emoji: "",
-        customEmojiId: "42",
-        count: 1,
-        byMe: false,
-      })
-    ).toBe("⭐ 42")
-    expect(
-      connectorReactionLabel({
-        emoji: "🎉",
-        customEmojiId: "",
-        count: 1,
-        byMe: false,
-      })
-    ).toBe("🎉")
-  })
+  it.each(["42", "opaque-id"])(
+    "does not expose the opaque %s custom emoji ID in its fallback label",
+    (customEmojiId) => {
+      expect(
+        connectorReactionLabel({
+          emoji: "",
+          customEmojiId,
+          count: 1,
+          byMe: false,
+        })
+      ).toBe("⭐")
+      expect(
+        connectorReactionLabel({
+          emoji: "🎉",
+          customEmojiId: "",
+          count: 1,
+          byMe: false,
+        })
+      ).toBe("🎉")
+    }
+  )
 })
 
 describe("@mentions", () => {

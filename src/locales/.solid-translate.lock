@@ -33194,6 +33194,10 @@
       "hash": "dce212e0f5dfeb9c",
       "source": "Enable editing for {{account}}?"
     },
+    "Finish editing before attaching files.": {
+      "hash": "1531f729aca86023",
+      "source": "Finish editing before attaching files."
+    },
     "Finish or close the open connection window first.": {
       "hash": "3591ba56bc0f96e6",
       "source": "Finish or close the open connection window first."

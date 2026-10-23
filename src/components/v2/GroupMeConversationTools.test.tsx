@@ -1114,3 +1114,133 @@ it.each(["session", "account"])(
     expect(screen.queryByText("Loading…")).toBeNull()
   }
 )
+
+it.each([false, true])(
+  "keeps an uncertain upload ID after removing and reselecting photos, changed=%s",
+  async (changed) => {
+    mocks.addMedia.mockResolvedValue({ err: new Error("ambiguous receipt") })
+    let view = mount({ request: request("album", "album-one") })
+    await screen.findByText("No photos in this album yet.")
+    stagePhoto(imageFile())
+    click("Add photos")
+    await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+    const original = mocks.addMedia.mock.calls[0][3]
+    click("Remove selected photos")
+    expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
+    view.unmount()
+    view = mount({ request: request("album", "album-one") })
+    await screen.findByText("No photos in this album yet.")
+    expect(screen.queryByText(/Attach these photos again/)).toBeNull()
+    stagePhoto(imageFile(changed ? [3, 2, 1] : [1, 2, 3]))
+    click("Add photos")
+    await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(2))
+    if (changed) expect(mocks.addMedia.mock.calls[1][3]).not.toBe(original)
+    else expect(mocks.addMedia.mock.calls[1][3]).toBe(original)
+  }
+)
+
+it("loads a cold pins collection even when the opening pin mutation fails", async () => {
+  mocks.pin.mockResolvedValue({ err: new Error("pin refused") })
+  mocks.pins.mockResolvedValue({
+    ok: {
+      items: [
+        {
+          id: "stored-row",
+          messageId: "stored-pin",
+          senderName: "Synthetic peer",
+          text: "Previously pinned message",
+          sentAt: "2026-12-01T12:00:00Z",
+        },
+      ],
+      nextCursor: "",
+    },
+  })
+  mount({ request: request("pin", "new-pin") })
+  await screen.findByText("Previously pinned message")
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+  expect(mocks.pins).toHaveBeenCalledOnce()
+  expect(mocks.pin).toHaveBeenCalledOnce()
+})
+
+it("resets a failed draft durability warning on conversation switch", async () => {
+  const [chat, setChat] = createSignal("chat-a")
+  render(() => <GroupMeConversationTools sessionId={chat()} canWrite />)
+  await beginPoll()
+  const backing = localStorage
+  vi.stubGlobal("localStorage", {
+    get length() {
+      return backing.length
+    },
+    key: (index: number) => backing.key(index),
+    getItem: (key: string) => backing.getItem(key),
+    setItem: () => {
+      throw new Error("Synthetic storage refusal")
+    },
+    removeItem: (key: string) => backing.removeItem(key),
+    clear: () => backing.clear(),
+  })
+  try {
+    input("Title", "Unsaved in A")
+    expect(
+      screen.getByText(
+        "Your changes couldn't be saved on this device. Keep this page open."
+      )
+    ).toBeVisible()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+  setChat("chat-b")
+  click("Conversation tools")
+  await screen.findByText("Synthetic lunch")
+  expect(
+    screen.queryByText(
+      "Your changes couldn't be saved on this device. Keep this page open."
+    )
+  ).toBeNull()
+})
+
+it("does not carry an inactive form's failed receipt-retirement warning into the current conversation", async () => {
+  let finish!: (value: unknown) => void
+  mocks.createPoll.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  const [chat, setChat] = createSignal("chat-a")
+  render(() => <GroupMeConversationTools sessionId={chat()} canWrite />)
+  await beginPoll()
+  input("Title", "Sent in A")
+  input("Options, one per line", "A\nB")
+  submit("Create poll")
+  await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
+  input("Title", "Newer A form")
+  setChat("chat-b")
+  click("Conversation tools")
+  await screen.findByText("Synthetic lunch")
+  const backing = localStorage
+  vi.stubGlobal("localStorage", {
+    get length() {
+      return backing.length
+    },
+    key: (index: number) => backing.key(index),
+    getItem: (key: string) => backing.getItem(key),
+    setItem: () => {
+      throw new Error("Synthetic retirement refusal")
+    },
+    removeItem: (key: string) => backing.removeItem(key),
+    clear: () => backing.clear(),
+  })
+  try {
+    finish({ ok: poll })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(
+      screen.queryByText(
+        "Your changes couldn't be saved on this device. Keep this page open."
+      )
+    ).toBeNull()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})

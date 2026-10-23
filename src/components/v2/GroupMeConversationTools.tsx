@@ -248,6 +248,7 @@ export default function GroupMeConversationTools(props: {
       setBusy(false)
       setAlbumFiles([])
       setRestoredFiles([])
+      setDurable(true)
       hydrateForm()
     })
   )
@@ -437,15 +438,15 @@ export default function GroupMeConversationTools(props: {
         if (
           meta.connectorSend !== stored.meta?.connectorSend ||
           meta.connectorRetry !== stored.meta?.connectorRetry
-        )
-          setDurable(
-            writeLocalDraft(scope, {
-              prompt: stored.prompt,
-              updatedAt: draftTime(scope),
-              dirty: true,
-              meta,
-            })
-          )
+        ) {
+          const saved = writeLocalDraft(scope, {
+            prompt: stored.prompt,
+            updatedAt: draftTime(scope),
+            dirty: true,
+            meta,
+          })
+          if (captured.current()) setDurable(saved)
+        }
       }
       if (captured.current()) {
         const collection = suffix.startsWith("create:")
@@ -514,6 +515,7 @@ export default function GroupMeConversationTools(props: {
           setCreating(false)
           setDetail(null)
           void pin(request.id, true)
+          if (!pages().pins || staleTabs.has("pins")) void loadPage("pins")
         } else void showDetail(request)
         props.onRequestHandled?.()
       }
@@ -778,14 +780,20 @@ export default function GroupMeConversationTools(props: {
     setRestoredFiles([])
     if (albumFileInput) albumFileInput.value = ""
     const scope = draftScope(`media:${selected.value.album.id}`)
-    if (scope)
+    if (scope) {
+      const meta = { ...readLocalDraft(scope)?.meta }
+      meta.connectorRetry ??= meta.connectorSend
+      delete meta.connectorSend
+      delete meta.attachments
       setDurable(
         writeLocalDraft(scope, {
           prompt: "",
           updatedAt: draftTime(scope),
           dirty: true,
+          meta,
         })
       )
+    }
   }
   const loadAlbumMore = async () => {
     const selected = detail(),

@@ -1223,8 +1223,10 @@ const MessageActions: Component<{
         CONNECTOR_QUICK_REACTIONS.includes(choice.emoji as never)
       )
   )
+  const isGroupMe = () =>
+    props.actions.provider?.()?.trim().toLowerCase() === "groupme"
   const customChoice = (value: string) =>
-    props.actions.provider?.() === "groupme" && !!parseGroupMeReactionKey(value)
+    isGroupMe() && !!parseGroupMeReactionKey(value)
 
   // Copy confirms in place (Check icon), like the agent chat's copy button;
   // the toast from `onCopy` still reports success or failure.
@@ -1460,7 +1462,7 @@ const MessageActions: Component<{
               when={
                 fullPickerOpen() &&
                 props.actions.reactionOptions().customAllowed &&
-                props.actions.provider?.() !== "groupme"
+                !isGroupMe()
               }
             >
               <span class="v2-connector-reaction-note">
@@ -2549,8 +2551,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // recorder stops media tracks when this signal unmounts it.
     if (props.privateMode) setRecording(false)
   })
-  // The message the next send replies to, and the one being rewritten. They
-  // are mutually exclusive: an edit replaces a message, a reply answers one.
+  // Edit and reply have separate submission paths. The original send's reply
+  // context stays intact underneath the editor and returns on cancel or save.
   const [replyTo, setReplyTo] = createSignal<ConnectorMessage | null>(null)
   const [editing, setEditing] = createSignal<ConnectorMessage | null>(null)
   // Editing has its own text. The original composer remains intact underneath,
@@ -3795,7 +3797,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   /** Stages files for the next message sent to the connector thread. */
   const attachFiles = (incoming: readonly File[]): void => {
-    if (editing()) return
+    if (editing()) {
+      if (incoming.length)
+        toast.error(t(msg("Finish editing before attaching files.")))
+      return
+    }
     // Re-attaching lost bytes after reload is still the original intent; the
     // complete content fingerprint below decides whether the files match.
     bumpComposerRevision(pendingReattach().length === 0)
