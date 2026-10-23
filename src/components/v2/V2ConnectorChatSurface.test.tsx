@@ -2594,7 +2594,11 @@ describe("V2ConnectorChatSurface message actions", () => {
     const unsupported = screen.getByRole("button", {
       name: "React with ⭐ opaque-id (4)",
     })
-    expect(unsupported).toBeDisabled()
+    expect(unsupported).not.toBeDisabled()
+    expect(unsupported).toHaveAttribute("aria-disabled", "true")
+    unsupported.focus()
+    expect(unsupported).toHaveFocus()
+    fireEvent.keyDown(unsupported, { key: "Enter" })
     fireEvent.click(unsupported)
     expect(mocks.threadReact).toHaveBeenCalledTimes(2)
   })
@@ -4524,7 +4528,7 @@ it("renders GroupMe legacy emoji in text without a duplicate attachment card", a
       container.querySelectorAll("[data-groupme-inline-emoji]")
     ).toHaveLength(1)
   )
-  expect(screen.getByRole("img", { name: "Beer" })).toBeVisible()
+  expect(screen.getByRole("img", { name: "GroupMe emoji" })).toBeVisible()
   expect(container.querySelector(".v2-connector-attachment-chip")).toBeNull()
   expect(screen.queryByText("GroupMe emoji (groupme:emoji:1:52)")).toBeNull()
 })
@@ -4632,6 +4636,161 @@ describe("V2ConnectorChatSurface reversible edits", () => {
         mentions: [{ userId: "1", label: "@Maya" }],
       })
       expect(mocks.threadSend.mock.calls[0][1].files[0]).toBe(photo)
+    }
+  )
+
+  it("waits for a legacy edit target to hydrate, then restores canonical context without changing saved text", async () => {
+    const active = session()
+    const store = await stored()
+    store.saveDraft(editorScope(active), {
+      prompt: "Saved legacy edit",
+      updatedAt: 100,
+      meta: { editingMessageId: owned.messageId, composerMode: "thread" },
+    })
+    const [messages, setMessages] = createSignal<Record<string, unknown>[]>([])
+    mocks.messagesSource = messages
+    render(() => <V2ConnectorChatSurface session={active} />)
+    expect(screen.queryByRole("button", { name: "Save edit" })).toBeNull()
+    expect(screen.getByTestId("pending-edit-draft")).toHaveTextContent(
+      "Saved legacy edit"
+    )
+    expect(mocks.threadEdit).not.toHaveBeenCalled()
+    setMessages([{ ...owned, senderName: "Canonical owner" }])
+    await waitFor(() => expect(field().value).toBe("Saved legacy edit"))
+    expect(screen.getByTestId("composer-context")).toHaveTextContent(owned.text)
+    expect(screen.queryByTestId("pending-edit-draft")).toBeNull()
+    submitViaEnter()
+    await waitFor(() =>
+      expect(mocks.threadEdit).toHaveBeenCalledWith(
+        owned.messageId,
+        "Saved legacy edit"
+      )
+    )
+  })
+
+  it("restores a retained owned edit outside the loaded page without crawling history", async () => {
+    const active = session()
+    mocks.messages = [owned]
+    let view = render(() => <V2ConnectorChatSurface session={active} />)
+    startEdit()
+    type("Paged target edit")
+    view.unmount()
+    mocks.messages = []
+    view = render(() => <V2ConnectorChatSurface session={active} />)
+    expect(field().value).toBe("Paged target edit")
+    expect(screen.getByRole("button", { name: "Save edit" })).not.toBeDisabled()
+    expect(mocks.threadRefresh).not.toHaveBeenCalled()
+    submitViaEnter()
+    await waitFor(() =>
+      expect(mocks.threadEdit).toHaveBeenCalledWith(
+        owned.messageId,
+        "Paged target edit"
+      )
+    )
+  })
+
+  it.each(["non-owner", "expired"])(
+    "honors a canonical %s edit target over its retained owned GroupMe snapshot",
+    async (change) => {
+      const active = session({
+        metadata: { provider: "groupme", connectorThreadKind: "group" },
+      })
+      mocks.connection.provider = "groupme"
+      const recent = { ...owned, sentAt: new Date().toISOString() }
+      const [messages, setMessages] = createSignal<Record<string, unknown>[]>([
+        recent,
+      ])
+      mocks.messagesSource = messages
+      let view = render(() => <V2ConnectorChatSurface session={active} />)
+      startEdit()
+      type("Protected edit text")
+      view.unmount()
+      setMessages([])
+      view = render(() => <V2ConnectorChatSurface session={active} />)
+      expect(field().value).toBe("Protected edit text")
+      expect(
+        screen.getByRole("button", { name: "Save edit" })
+      ).not.toBeDisabled()
+      setMessages([
+        {
+          ...recent,
+          isFromSelf: change !== "non-owner",
+          sentAt: change === "expired" ? "2020-01-01T00:00:00Z" : recent.sentAt,
+        },
+      ])
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Save edit" })).toBeDisabled()
+      )
+      submitViaEnter()
+      expect(mocks.threadEdit).not.toHaveBeenCalled()
+      expect(field().value).toBe("Protected edit text")
+    }
+  )
+
+  it("retains an expired out-of-page GroupMe edit for recovery without allowing submission", async () => {
+    const active = session({
+      metadata: { provider: "groupme", connectorThreadKind: "group" },
+    })
+    mocks.connection.provider = "groupme"
+    const store = await stored()
+    store.saveDraft(editorScope(active), {
+      prompt: "Expired saved edit",
+      updatedAt: 100,
+      meta: {
+        editingMessageId: owned.messageId,
+        editingMessage: {
+          id: owned.id,
+          messageId: owned.messageId,
+          isFromSelf: true,
+          sentAt: "2020-01-01T00:00:00Z",
+          senderId: owned.senderId,
+          senderName: owned.senderName,
+          editedAt: "",
+        },
+      },
+    })
+    mocks.messages = []
+    render(() => <V2ConnectorChatSurface session={active} />)
+    expect(field().value).toBe("Expired saved edit")
+    expect(screen.getByRole("button", { name: "Save edit" })).toBeDisabled()
+    submitViaEnter()
+    expect(mocks.threadEdit).not.toHaveBeenCalled()
+    expect(store.readLocalDraft(editorScope(active))?.prompt).toBe(
+      "Expired saved edit"
+    )
+  })
+
+  it.each(["wrong-id", "non-owner"])(
+    "does not synthesize an editor from a %s retained snapshot",
+    async (invalid) => {
+      const active = session()
+      const store = await stored()
+      store.saveDraft(editorScope(active), {
+        prompt: "Retained text",
+        updatedAt: 100,
+        meta: {
+          editingMessageId: owned.messageId,
+          editingMessage: {
+            id: owned.id,
+            messageId:
+              invalid === "wrong-id" ? "other-message" : owned.messageId,
+            isFromSelf: (invalid !== "non-owner") as true,
+            sentAt: owned.sentAt,
+            senderId: owned.senderId,
+            senderName: owned.senderName,
+            editedAt: "",
+          },
+        },
+      })
+      mocks.messages = []
+      render(() => <V2ConnectorChatSurface session={active} />)
+      expect(screen.queryByRole("button", { name: "Save edit" })).toBeNull()
+      expect(screen.getByTestId("pending-edit-draft")).toHaveTextContent(
+        "Retained text"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+      expect(screen.queryByTestId("pending-edit-draft")).toBeNull()
+      expect(mocks.threadEdit).not.toHaveBeenCalled()
     }
   )
 

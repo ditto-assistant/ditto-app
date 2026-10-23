@@ -500,6 +500,7 @@ export const reconcileConfirmedConnectorDraft = <
       ) {
         prompt = ""
         delete meta.editingMessageId
+        delete meta.editingMessage
       }
     } else if (
       meta.composerMode !== "ditto" &&

@@ -954,7 +954,9 @@ const ReactionPills: Component<{
               class="v2-connector-reaction"
               classList={{ "is-mine": reaction.byMe }}
               aria-pressed={reaction.byMe}
-              disabled={!reaction.byMe && !connectorReactionCanAdd(reaction)}
+              aria-disabled={
+                !reaction.byMe && !connectorReactionCanAdd(reaction)
+              }
               // The emoji alone is meaningless to a screen reader; the label
               // says what it is and what pressing it does.
               aria-label={
@@ -2640,6 +2642,19 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       editorDraft.save(text, {
         composerMode: "thread",
         editingMessageId: target.messageId,
+        ...(target.isFromSelf
+          ? {
+              editingMessage: {
+                id: target.id,
+                messageId: target.messageId,
+                isFromSelf: true as const,
+                sentAt: target.sentAt,
+                senderId: target.senderId,
+                senderName: target.senderName,
+                editedAt: target.editedAt ?? "",
+              },
+            }
+          : {}),
         ...(editIntent() ? { connectorSend: editIntent() } : {}),
       })
   }
@@ -2797,11 +2812,34 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         resolvedEdit.prompt,
         resolvedEdit.meta,
       ])
-      if (identity !== lastAppliedEditDraft)
+      const messageId = resolvedEdit.meta?.editingMessageId
+      // Track canonical hydration even when the local editor draft arrives first.
+      const canonical = messageId
+        ? thread.messages().find((message) => message.messageId === messageId)
+        : undefined
+      const snapshot = resolvedEdit.meta?.editingMessage
+      const restored =
+        canonical ??
+        (snapshot &&
+        snapshot.messageId === messageId &&
+        snapshot.isFromSelf === true &&
+        typeof snapshot.id === "string" &&
+        typeof snapshot.sentAt === "string" &&
+        Number.isFinite(Date.parse(snapshot.sentAt))
+          ? {
+              ...snapshot,
+              text: resolvedEdit.prompt,
+              clientActionId: "",
+              senderAvatarUrl: "",
+              replyToMessageId: "",
+              reactions: [],
+              attachments: [],
+            }
+          : undefined)
+      if (identity !== lastAppliedEditDraft && (!messageId || restored))
         untrack(() => {
           const previouslyApplied = lastAppliedEditDraft
           lastAppliedEditDraft = identity
-          const messageId = resolvedEdit.meta?.editingMessageId
           if (!messageId) {
             if (previouslyApplied && editorDraft.isDurable()) {
               setEditing(null)
@@ -2810,26 +2848,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               setSavingEdit(false)
               editFlight = null
             }
-          } else if (!editing()) {
-            setEditing(
-              thread
-                .messages()
-                .find((message) => message.messageId === messageId) ?? {
-                id: "",
-                messageId,
-                text: resolvedEdit.prompt,
-                isFromSelf: true,
-                clientActionId: "",
-                senderId: "",
-                senderName: "",
-                senderAvatarUrl: "",
-                sentAt: "",
-                editedAt: "",
-                replyToMessageId: "",
-                reactions: [],
-                attachments: [],
-              }
-            )
+          } else if (!editing() && restored) {
+            setEditing(restored)
             setEditText(resolvedEdit.prompt)
             setEditIntent(resolvedEdit.meta?.connectorSend)
           }
@@ -3862,6 +3882,54 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     return thread.isSending() ? t(msg("Sending…")) : ""
   }
 
+  const pendingEditDraft = createMemo(() => {
+    const saved = editorDraft.hydration()
+    return !editing() && saved?.meta?.editingMessageId ? saved : null
+  })
+  const [editClock, setEditClock] = createSignal(Date.now())
+  createEffect(() => {
+    const target = editing()
+    if (!target) return
+    const canonical = thread
+      .messages()
+      .find((message) => message.messageId === target.messageId)
+    // A newly loaded provider row supersedes the retained snapshot, including
+    // its ownership and send time; never replace the user's edit text.
+    if (canonical && canonical !== target) setEditing(canonical)
+    const current = canonical ?? target
+    const now = Date.now()
+    setEditClock(now)
+    if (
+      platform() !== "groupme" ||
+      !connectorMessageActions(
+        current,
+        platform(),
+        now,
+        props.session.metadata?.connectorThreadKind ??
+          props.session.metadata?.threadKind
+      ).canEdit
+    )
+      return
+    const timer = window.setTimeout(
+      () => setEditClock(Date.now()),
+      Math.max(0, Date.parse(current.sentAt) + 15 * 60 * 1000 - now)
+    )
+    onCleanup(() => window.clearTimeout(timer))
+  })
+  const editAllowed = (now = editClock()): boolean => {
+    const target = editing()
+    if (!target) return false
+    const canonical = thread
+      .messages()
+      .find((message) => message.messageId === target.messageId)
+    return connectorMessageActions(
+      canonical ?? target,
+      platform(),
+      now,
+      props.session.metadata?.connectorThreadKind ??
+        props.session.metadata?.threadKind
+    ).canEdit
+  }
   const canSubmit = (): boolean => {
     if (
       !composer().enabled ||
@@ -3872,7 +3940,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       return false
     // An edit must have text: saving an empty message would be a delete, and
     // deleting is a different, deliberate action.
-    if (editing()) return editText().trim().length > 0
+    if (editing()) return editAllowed() && editText().trim().length > 0
     if (pendingReattach().length > 0) return false
     return draft().trim().length > 0 || files().length > 0
   }
@@ -4072,7 +4140,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // An edit is not a send: it rewrites a message that already exists,
       // and carries no attachments or reply target. Its local intent identity
       // ensures a receipt cannot retire a newer edit draft.
-      if (!text) return
+      if (!text || !editAllowed(Date.now())) return
       const scope = editorDraft.scope()
       const principal = user()
       if (!scope || !principal) return
@@ -4539,6 +4607,27 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               )}
             </Show>
           </div>
+          <Show when={pendingEditDraft()}>
+            {(saved) => (
+              <div
+                role="status"
+                data-testid="pending-edit-draft"
+                class="px-3 py-2 text-sm"
+              >
+                <span>
+                  {t(msg("Editing your message"))} · {t(msg("Loading…"))}
+                </span>
+                <p class="break-words">{saved().prompt}</p>
+                <button
+                  type="button"
+                  class="min-h-11 underline"
+                  onClick={cancelEdit}
+                >
+                  {t(msg("Cancel edit"))}
+                </button>
+              </div>
+            )}
+          </Show>
           <Show when={replyTo() || editing()}>
             {(_present) => (
               <div

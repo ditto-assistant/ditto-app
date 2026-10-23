@@ -871,7 +871,9 @@ it("renders pinned legacy emoji inline without invoking generic media or crawlin
   click("Conversation tools")
   await screen.findByText("Synthetic\uFFFDpin")
   click("Synthetic\uFFFDpin")
-  expect(await screen.findByRole("img", { name: "Beer" })).toBeVisible()
+  expect(
+    await screen.findByRole("img", { name: "GroupMe emoji" })
+  ).toBeVisible()
   expect(screen.queryByText("GroupMe emoji (groupme:emoji:1:52)")).toBeNull()
   expect(media).not.toHaveBeenCalled()
   expect(mocks.pins).toHaveBeenCalledOnce()
@@ -995,5 +997,120 @@ it.each([
     )
     expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
     expect(mocks.addMedia).not.toHaveBeenCalled()
+  }
+)
+
+it.each(["upload-first", "page-first"])(
+  "releases the album page loader when a concurrent upload finishes %s",
+  async (order) => {
+    const paged = { ...album, nextCursor: "next-page" }
+    let finishPage!: (value: unknown) => void
+    let finishUpload!: (value: unknown) => void
+    mocks.album.mockResolvedValueOnce({ ok: paged }).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishPage = resolve
+        })
+    )
+    mocks.addMedia.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishUpload = resolve
+        })
+    )
+    mount({ request: request("album", "album-one") })
+    await screen.findByText("No photos in this album yet.")
+    stagePhoto(imageFile())
+    click("Load more photos")
+    click("Add photos")
+    await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
+    const uploaded = {
+      ...paged,
+      items: [{ type: "image", name: "Confirmed upload", url: "" }],
+    }
+    const older = {
+      ...paged,
+      items: [{ type: "image", name: "Older page", url: "" }],
+    }
+    if (order === "upload-first") {
+      finishUpload({ ok: uploaded })
+      await screen.findByText("Confirmed upload")
+      finishPage({ ok: older })
+    } else {
+      finishPage({ ok: older })
+      await screen.findByText("Older page")
+      finishUpload({ ok: uploaded })
+    }
+    await screen.findByText("Confirmed upload")
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Load more photos" })
+      ).not.toBeDisabled()
+    )
+    expect(screen.queryByText("Older page")).toBeNull()
+    expect(screen.queryByText("Loading…")).toBeNull()
+  }
+)
+
+it.each(["session", "account"])(
+  "does not release a newer detail loader after an album page read's %s changes",
+  async (change) => {
+    let finishPage!: (value: unknown) => void
+    let finishNew!: (value: unknown) => void
+    mocks.album
+      .mockResolvedValueOnce({ ok: { ...album, nextCursor: "next-page" } })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishPage = resolve
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishNew = resolve
+          })
+      )
+    const [chat, setChat] = createSignal("chat-a")
+    const [requested, setRequested] = createSignal<
+      GroupMeToolRequest | undefined
+    >(request("album", "album-one"))
+    render(() => (
+      <GroupMeConversationTools
+        sessionId={chat()}
+        canWrite
+        request={requested()}
+      />
+    ))
+    await screen.findByText("No photos in this album yet.")
+    click("Load more photos")
+    setRequested(undefined)
+    if (change === "account") {
+      mocks.user = { uid: "other-owner" }
+      mocks.version = 2
+    }
+    setChat("chat-b")
+    setRequested({
+      kind: "album",
+      id: "album-two",
+      sessionId: "chat-b",
+      uid: mocks.user.uid,
+      accountVersion: mocks.version,
+    })
+    await waitFor(() => expect(mocks.album).toHaveBeenCalledTimes(3))
+    finishPage({
+      ok: { ...album, items: [{ type: "image", name: "Stale page", url: "" }] },
+    })
+    await Promise.resolve()
+    expect(screen.getByText("Loading…")).toBeVisible()
+    expect(screen.queryByText("Stale page")).toBeNull()
+    finishNew({
+      ok: {
+        ...album,
+        album: { ...album.album, id: "album-two", title: "New detail" },
+      },
+    })
+    await screen.findByRole("heading", { name: "New detail" })
+    expect(screen.queryByText("Loading…")).toBeNull()
   }
 )

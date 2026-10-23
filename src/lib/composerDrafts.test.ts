@@ -942,3 +942,42 @@ describe("server sync marks and clears the unsynced flag", () => {
     expect(mirrored?.dirty).toBe(true)
   })
 })
+
+it.each(["confirmed text", "newer text"])(
+  "retires only a consumed editor snapshot while preserving %s",
+  (prompt) => {
+    const editor = scope({ localOnly: true })
+    const sent = {
+      actionId: "snapshot-receipt",
+      payload: JSON.stringify(["edited-message", "confirmed text"]),
+    }
+    const editingMessage = {
+      id: "row",
+      messageId: "edited-message",
+      isFromSelf: true as const,
+      sentAt: "2026-12-01T12:00:00Z",
+      senderId: "self",
+      senderName: "Synthetic owner",
+      editedAt: "",
+    }
+    rememberConfirmedConnectorIntent(editor, sent.actionId)
+    const result = reconcileConfirmedConnectorDraft(editor, {
+      prompt,
+      updatedAt: 1,
+      meta: {
+        connectorSend: sent,
+        editingMessageId: "edited-message",
+        editingMessage,
+      },
+    })
+    if (prompt === "confirmed text") {
+      expect(result.prompt).toBe("")
+      expect(result.meta?.editingMessageId).toBeUndefined()
+      expect(result.meta?.editingMessage).toBeUndefined()
+    } else {
+      expect(result.prompt).toBe(prompt)
+      expect(result.meta?.editingMessageId).toBe("edited-message")
+      expect(result.meta?.editingMessage).toEqual(editingMessage)
+    }
+  }
+)

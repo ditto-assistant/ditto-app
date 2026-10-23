@@ -72,9 +72,7 @@ function DecoratedMessage(props: {
             span.setAttribute("role", "img")
             span.setAttribute(
               "aria-label",
-              attachment.sourceId === "groupme:emoji:1:52"
-                ? t(msg("Beer"))
-                : `${t(msg("GroupMe emoji"))} ${attachment.sourceId}`
+              attachment.name?.trim() || t(msg("GroupMe emoji"))
             )
             span.textContent = placeholder
             Object.assign(span.style, {

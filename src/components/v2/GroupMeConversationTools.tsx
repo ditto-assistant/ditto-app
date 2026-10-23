@@ -797,14 +797,19 @@ export default function GroupMeConversationTools(props: {
       loading()
     )
       return
+    const sequence = ++readSequence
     setLoading(true)
     const result = await getGroupMeAlbum(
       captured.api,
       selected.value.album.id,
       selected.value.nextCursor
     )
-    if (!captured.current() || detail() !== selected) return
+    if (!captured.current() || sequence !== readSequence) return
+    // This read owns the loading indicator even if a concurrent upload has
+    // replaced its detail. It must release the indicator without adopting
+    // that now-stale page or clearing another view's newer request.
     setLoading(false)
+    if (detail() !== selected) return
     if (result.err) {
       report(result.err)
       return

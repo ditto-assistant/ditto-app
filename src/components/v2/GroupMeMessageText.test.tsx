@@ -192,3 +192,25 @@ it("preserves a literal replacement character without native emoji metadata", as
   expect(spans(container)).toHaveLength(0)
   expect(container.querySelector('[role="img"]')).toBeNull()
 })
+
+it.each([
+  ["groupme:emoji:1:52", "brown bottle"],
+  ["groupme:emoji:20:44", "toilet paper"],
+  ["groupme:emoji:1:0", ""],
+])(
+  "names inline %s with its human attachment label instead of a hardcoded glyph or ID",
+  async (key, name) => {
+    render(() => (
+      <GroupMeMessageText
+        identity="named-inline"
+        text={"\uFFFD"}
+        attachments={[{ ...emoji(key), name }]}
+      />
+    ))
+    const glyph = await screen.findByRole("img", {
+      name: name || "GroupMe emoji",
+    })
+    expect(glyph).toBeVisible()
+    expect(glyph.getAttribute("aria-label")).not.toContain("groupme:emoji:")
+  }
+)
