@@ -26,7 +26,12 @@ const RESEARCH: LiveAgentRef = {
 }
 const MAIN: LiveAgentRef = { agentId: "main", name: "Main Ditto", main: true }
 
-function fakeDriver(overrides: Partial<LiveActionDriver> = {}) {
+function fakeDriver(
+  overrides: {
+    navigate?: LiveActionDriver["navigate"]
+    submit?: LiveActionDriver["submit"]
+  } = {}
+) {
   const [snapshot, setSnapshot] = createSignal<LiveClientSnapshot>({
     route: "/",
     surface: "chats",
@@ -37,7 +42,7 @@ function fakeDriver(overrides: Partial<LiveActionDriver> = {}) {
   const watcher = { wait: vi.fn(async () => replyOutcome), cancel: vi.fn() }
   const driver = {
     snapshot,
-    navigate: vi.fn(async () => true),
+    navigate: vi.fn(overrides.navigate ?? (async () => true)),
     resolveAgent: vi.fn((id: string | null) =>
       id === null || id === "main"
         ? MAIN
@@ -48,13 +53,13 @@ function fakeDriver(overrides: Partial<LiveActionDriver> = {}) {
     openAgent: vi.fn(async () => true),
     focusAgent: vi.fn(async () => ({ ok: true, threadId: "thread-1" })),
     watchReply: vi.fn(() => watcher),
-    submit: vi.fn(
-      async (): Promise<ComposeSubmitReceipt> => ({
-        status: "queued",
-        turnID: "turn-1",
-      })
+    submit: vi.fn<LiveActionDriver["submit"]>(
+      overrides.submit ??
+        (async () => ({
+          status: "queued",
+          turnID: "turn-1",
+        }))
     ),
-    ...overrides,
   } satisfies LiveActionDriver
   return {
     driver,

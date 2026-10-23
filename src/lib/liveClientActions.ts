@@ -79,6 +79,18 @@ export const MAX_ACTION_REPLY_CHARS = 4000
 export const PROMPT_REPLY_CAP_MS = 75_000
 export const CLIENT_CONTEXT_DEBOUNCE_MS = 250
 const MAX_LEDGER_ENTRIES = 256
+
+declare global {
+  interface Window {
+    /** Simulator builds only; see createLiveClientActions. */
+    __dittoLiveActions?: {
+      /** Times a provider created a session. More than one means a remount. */
+      providers: number
+      handle?: (frame: unknown) => Promise<LiveClientActionResult>
+      context?: () => LiveClientContextMessage | null
+    }
+  }
+}
 const MAX_PROMPT_CHARS = 8000
 
 // ---------------------------------------------------------------------------
@@ -517,6 +529,19 @@ export function createLiveClientActions(
         // for the debounce so the next tool call resolves against it.
         flushContext(false)
       })
+  }
+
+  // The simulator has no realtime backend, so QA injects client_action frames
+  // here instead of on a socket: same ledger, executor and bridge. The static
+  // env check keeps this out of production bundles.
+  if (import.meta.env.VITE_SIMULATOR && typeof window !== "undefined") {
+    const debug = (window.__dittoLiveActions ??= { providers: 0 })
+    debug.providers += 1
+    debug.handle = (frame) => new Promise((resolve) => handle(frame, resolve))
+    debug.context = () => {
+      const current = snapshot()
+      return current ? buildClientContext(current) : null
+    }
   }
 
   return {
