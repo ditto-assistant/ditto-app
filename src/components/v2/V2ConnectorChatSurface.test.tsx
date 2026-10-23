@@ -4035,16 +4035,16 @@ describe("GroupMe restored draft restrictions", () => {
         },
       })
       draftMocks.server[open.id] = {
-        prompt: "x".repeat(1001),
+        prompt: "x".repeat(4001),
         updatedAt: 2000,
         meta: { composerMode: "thread" },
       }
       render(() => <V2ConnectorChatSurface session={open} />)
-      await waitFor(() => expect(field().value).toHaveLength(1001))
+      await waitFor(() => expect(field().value).toHaveLength(4001))
       expect(field().maxLength).toBe(-1)
       submitViaEnter()
       expect(mocks.threadSend).not.toHaveBeenCalled()
-      expect(field().value).toHaveLength(1001)
+      expect(field().value).toHaveLength(4001)
       type("Shortened owned message")
       submitViaEnter()
       expect(mocks.threadSend).toHaveBeenCalledWith(
@@ -4055,7 +4055,7 @@ describe("GroupMe restored draft restrictions", () => {
   )
 })
 
-it("accepts 1000 GroupMe emoji and retains a draft over 1000 code points", () => {
+it("accepts 4000 GroupMe emoji and retains a draft over 4000 code points", () => {
   mocks.connection.provider = "groupme"
   render(() => (
     <V2ConnectorChatSurface
@@ -4069,16 +4069,16 @@ it("accepts 1000 GroupMe emoji and retains a draft over 1000 code points", () =>
     />
   ))
   expect(field().maxLength).toBe(-1)
-  type("🙂".repeat(1000))
+  type("🙂".repeat(4000))
   submitViaEnter()
   expect(mocks.threadSend).toHaveBeenCalledWith(
-    "🙂".repeat(1000),
+    "🙂".repeat(4000),
     expect.anything()
   )
-  type("🙂".repeat(1001))
+  type("🙂".repeat(4001))
   submitViaEnter()
   expect(mocks.threadSend).toHaveBeenCalledTimes(1)
-  expect(field().value).toBe("🙂".repeat(1001))
+  expect(field().value).toBe("🙂".repeat(4001))
 })
 
 it("labels GroupMe transcripts and recovery when connector metadata is empty", async () => {

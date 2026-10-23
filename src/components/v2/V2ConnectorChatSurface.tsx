@@ -3772,9 +3772,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const submit = async (): Promise<void> => {
     if (props.privateMode || !canSubmit()) return
     const text = draft().trim()
-    if (platform() === "groupme" && Array.from(text).length > 1000) {
+    if (platform() === "groupme" && Array.from(text).length > 4000) {
       toast.error(
-        t(msg("Shorten your GroupMe message to 1,000 characters or fewer."))
+        t(msg("Shorten your GroupMe message to 4,000 characters or fewer."))
       )
       return
     }
