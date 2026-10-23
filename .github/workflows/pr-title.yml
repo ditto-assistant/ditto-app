@@ -11,6 +11,9 @@ name: PR Title
 # argument via env.
 on:
   pull_request_target:
+    # Only titles that become headers on main matter. A stacked PR is checked
+    # when it is retargeted to main, which GitHub reports as `edited`.
+    branches: [main]
     # Only the title matters, so pushes (synchronize) don't re-run it.
     types: [opened, edited, reopened]
 
