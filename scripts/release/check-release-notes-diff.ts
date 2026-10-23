@@ -106,7 +106,8 @@ export function checkReleaseNotesDiff(
     const after = packageJsonAfter.split("\n")
     const changedLines =
       before.length === after.length
-        ? before.filter((line, i) => line !== after[i])
+        ? // Validate the replacement text, not the line it replaced.
+          after.filter((line, i) => line !== before[i])
         : null
     if (
       changedLines === null ||

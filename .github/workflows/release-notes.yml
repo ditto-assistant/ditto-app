@@ -6,12 +6,18 @@ name: Release Notes
 # (bun run generate:whats-new) and writes user-facing notes from the merged
 # commits. Full agent instructions live in .github/release-notes/prompt.md.
 #
-# The agent never holds GitHub credentials: commit subjects are untrusted
-# input, so it only edits files. A separate step then checks that it changed
-# nothing but package.json's version line and the new notes JSON
-# (scripts/release/check-release-notes-diff.ts) and only then commits, pushes a
-# release-notes/v<version> branch and opens the PR. Humans review + merge the
-# PR; this workflow never pushes to main directly.
+# Two jobs, because commit subjects are untrusted input:
+#   - draft runs the agent with no GitHub write access, then uploads only
+#     package.json and the notes JSON as an artifact. Nothing else from that
+#     machine is trusted afterwards: the agent can edit the checkout
+#     (scripts, node_modules, git hooks), so later steps there could run
+#     agent-written code.
+#   - publish starts on a fresh VM from a trusted checkout, overlays just
+#     those files, checks that nothing changed but package.json's version
+#     line and one new notes JSON (scripts/release/check-release-notes-diff.ts
+#     from that trusted checkout), and only then gets a token, pushes a
+#     release-notes/v<version> branch and opens the PR.
+# Humans review + merge the PR; this workflow never pushes to main directly.
 #
 # Required secrets (human setup):
 #   - OPENCODE_ZEN_API_KEY — OpenCode Zen API key. Already exists in the
@@ -57,7 +63,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release-notes:
+  draft:
     # Loop safety #3: skip pushes made by any bot account.
     if: ${{ !endsWith(github.actor, '[bot]') }}
     # GitHub-hosted and ephemeral on purpose: the agent reads contributor-
@@ -68,12 +74,11 @@ jobs:
     defaults:
       run:
         shell: bash
-    # Job-level write perms exist only for the fallback default GITHUB_TOKEN
-    # path (push branch + open PR). When the GitHub App secrets are configured,
-    # the minted App token is used instead and carries its own permissions.
+    # Read-only: this job runs the agent and never gets a write token.
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -114,37 +119,6 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No user-facing src/ changes since $BASE; skipping."
           fi
-
-      - name: Check for release-notes GitHub App credentials
-        id: app-check
-        if: steps.gate.outputs.run == 'true'
-        env:
-          APP_ID: ${{ secrets.RELEASE_NOTES_GITHUB_APP_ID }}
-          APP_KEY: ${{ secrets.RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY }}
-        run: |
-          if [ -n "$APP_ID" ] && [ -n "$APP_KEY" ]; then
-            echo "has_app=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_app=false" >> "$GITHUB_OUTPUT"
-            # Fallback: the default GITHUB_TOKEN still pushes the branch and
-            # opens the PR, but GitHub suppresses workflow triggers for
-            # GITHUB_TOKEN-created events — CI will NOT auto-run on the PR
-            # (re-run it manually or push an empty commit). Creating a GitHub
-            # App and setting RELEASE_NOTES_GITHUB_APP_ID /
-            # RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY upgrades this so CI runs
-            # normally on release-notes PRs.
-            echo "No GitHub App secrets; falling back to default GITHUB_TOKEN (CI will not auto-run on the PR)."
-          fi
-
-      - name: Mint GitHub App token
-        id: app-token
-        if: steps.gate.outputs.run == 'true' && steps.app-check.outputs.has_app == 'true'
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        with:
-          app-id: ${{ secrets.RELEASE_NOTES_GITHUB_APP_ID }}
-          private-key: ${{ secrets.RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY }}
-          owner: ditto-assistant
-          repositories: ditto-app
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: steps.gate.outputs.run == 'true'
@@ -220,7 +194,7 @@ jobs:
       - name: Run release-notes agent
         if: steps.gate.outputs.run == 'true'
         # Hard ceiling so a hung headless agent (e.g. an unanswered prompt)
-        # can never tie up the self-hosted runner.
+        # cannot run up hosted minutes.
         timeout-minutes: 20
         env:
           # OpenCode Zen API key (provider id "opencode"); resolved by the
@@ -236,12 +210,112 @@ jobs:
           PROMPT="Read .github/release-notes/prompt.md for your full instructions, then read \$COMMITS_FILE (the commits merged since the last release notes; the range starts after \$BASE_SHA) and prepare the release notes: bump the version, scaffold and write the What's New JSON, then format that JSON file. Edit files only; do not create branches, commits or pull requests. If nothing user-facing changed, change nothing."
           "$OPENCODE_BIN" run --agent release-notes --model "$MODEL" "$PROMPT"
 
-      - name: Check the agent's changes
-        id: diff
+      # Untrusted output: publish validates it from a trusted checkout.
+      - name: Upload the draft
         if: steps.gate.outputs.run == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-notes-draft
+          path: |
+            package.json
+            src/components/WhatsNew/versions/*.json
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Cleanup
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/release-notes-commits.txt"
+          rm -f "${RUNNER_TEMP}/opencode-ci.json" || true
+
+  publish:
+    needs: draft
+    # needs.draft.outputs could be forged by a compromised draft job; the
+    # worst that does is run this job, which validates everything itself.
+    if: needs.draft.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    # Write perms exist only for the fallback default GITHUB_TOKEN path (push
+    # branch + open PR). When the GitHub App secrets are configured, the
+    # minted App token is used instead and carries its own permissions.
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          clean: true
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Download the draft
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-notes-draft
+          path: ${{ runner.temp }}/draft
+
+      # Copy in only package.json and plain <x.y.z>.json notes files; anything
+      # else the draft carried is simply not applied.
+      - name: Apply the draft
+        run: |
+          set -euo pipefail
+          draft="${RUNNER_TEMP}/draft"
+          cp "$draft/package.json" package.json
+          for f in "$draft"/src/components/WhatsNew/versions/*.json; do
+            [ -e "$f" ] || continue
+            name="$(basename "$f")"
+            if [[ "$name" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.json$ ]]; then
+              cp "$f" "src/components/WhatsNew/versions/$name"
+            fi
+          done
+
+      # The validator runs from this job's own trusted checkout.
+      - name: Check the draft
+        id: diff
         run: |
           set -euo pipefail
           bun scripts/release/check-release-notes-diff.ts | tee -a "$GITHUB_OUTPUT"
+
+      - name: Check for release-notes GitHub App credentials
+        id: app-check
+        if: steps.diff.outputs.version != ''
+        env:
+          APP_ID: ${{ secrets.RELEASE_NOTES_GITHUB_APP_ID }}
+          APP_KEY: ${{ secrets.RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY }}
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$APP_KEY" ]; then
+            echo "has_app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_app=false" >> "$GITHUB_OUTPUT"
+            # Fallback: the default GITHUB_TOKEN still pushes the branch and
+            # opens the PR, but GitHub suppresses workflow triggers for
+            # GITHUB_TOKEN-created events — CI will NOT auto-run on the PR
+            # (re-run it manually or push an empty commit). Creating a GitHub
+            # App and setting RELEASE_NOTES_GITHUB_APP_ID /
+            # RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY upgrades this so CI runs
+            # normally on release-notes PRs.
+            echo "No GitHub App secrets; falling back to default GITHUB_TOKEN (CI will not auto-run on the PR)."
+          fi
+
+      - name: Mint GitHub App token
+        id: app-token
+        if: steps.app-check.outputs.has_app == 'true'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.RELEASE_NOTES_GITHUB_APP_ID }}
+          private-key: ${{ secrets.RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY }}
+          owner: ditto-assistant
+          repositories: ditto-app
 
       - name: Open release-notes PR
         if: steps.diff.outputs.version != ''
@@ -276,9 +350,7 @@ jobs:
             echo "::error::Could not check for an existing $branch (git ls-remote exit $status)."
             exit 1
           fi
-          # -C: a reused self-hosted checkout may still hold this local branch
-          # from an earlier run whose remote branch was since deleted.
-          git switch -C "$branch"
+          git switch -c "$branch"
           git add package.json "$notes"
           git -c user.name="ditto-bot" -c user.email="bot@heyditto.ai" \
             commit -m "chore(release): v${VERSION} release notes"
@@ -287,9 +359,3 @@ jobs:
           gh pr create --repo "$REPO" --base main --head "$branch" \
             --title "chore(release): v${VERSION} release notes" \
             --body "$(printf "What's New notes for v%s, drafted by the release-notes agent from the commits merged since the last notes. Review the wording before merging.\n\n%s\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)" "$VERSION" "$body")"
-
-      - name: Cleanup
-        if: always()
-        run: |
-          rm -f "${RUNNER_TEMP}/release-notes-commits.txt"
-          rm -f "${RUNNER_TEMP}/opencode-ci.json" || true
