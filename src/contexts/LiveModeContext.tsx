@@ -30,7 +30,6 @@ import { isNativePlatform } from "@/lib/platform"
 import {
   createLiveClientActions,
   liveActionDriver,
-  type LiveView,
 } from "@/lib/liveClientActions"
 
 type LiveModeState =
@@ -488,8 +487,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let contextSocket: WebSocket | null = null
   const clientActions = createLiveClientActions({
     driver: liveActionDriver,
-    setLiveView: () =>
-      (value as Partial<{ setLiveView: (view: LiveView) => void }>).setLiveView,
+    setLiveView: () => setLiveView,
     sessionReady: () =>
       !!ws && ws === contextSocket && ws.readyState === WebSocket.OPEN,
     sendContext: (message) => ws?.send(JSON.stringify(message)),

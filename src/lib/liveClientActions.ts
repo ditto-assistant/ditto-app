@@ -6,6 +6,7 @@ import {
   onCleanup,
 } from "solid-js"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
+import type { LiveView } from "@/contexts/LiveModeContext"
 import {
   findLiveDestination,
   type LiveDestination,
@@ -33,7 +34,7 @@ import {
  * the protocol logic testable without the app around it.
  */
 
-export type LiveView = "orb" | "expanded"
+export type { LiveView }
 
 export type LiveClientAction =
   | { kind: "navigate"; destination: string }

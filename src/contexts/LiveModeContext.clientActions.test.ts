@@ -261,22 +261,32 @@ describe("LiveModeProvider client actions", () => {
     expect(live().isActive()).toBe(true)
   })
 
-  it("answers set_live_view as unsupported until the orb UI provides it", async () => {
+  it("set_live_view drives the orb/expanded view without ending the call", async () => {
     installDriver()
     const live = renderProvider()
     await live().startLiveMode()
     const socket = sockets[0]
     start(socket)
+    expect(live().liveView()).toBe("orb")
     receive(socket, {
       type: "client_action",
       id: "v-1",
-      action: { kind: "set_live_view", view: "orb" },
+      action: { kind: "set_live_view", view: "expanded" },
     })
     await vi.waitFor(() =>
       expect(sent(socket, "client_action_result")).toEqual([
-        expect.objectContaining({ id: "v-1", ok: false, error: "unsupported" }),
+        expect.objectContaining({ id: "v-1", ok: true, error: null }),
       ])
     )
+    expect(live().liveView()).toBe("expanded")
+    receive(socket, {
+      type: "client_action",
+      id: "v-2",
+      action: { kind: "set_live_view", view: "orb" },
+    })
+    await vi.waitFor(() => expect(live().liveView()).toBe("orb"))
+    expect(live().isActive()).toBe(true)
+    expect(sockets).toHaveLength(1)
   })
 
   it("drops a result whose socket was replaced and never replays the prompt", async () => {
