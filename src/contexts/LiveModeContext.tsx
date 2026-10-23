@@ -27,6 +27,11 @@ import { useUser } from "@/hooks/useUser"
 import { classifyMicrophoneError } from "@/lib/microphoneErrors"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import { isNativePlatform } from "@/lib/platform"
+import {
+  createLiveClientActions,
+  liveActionDriver,
+  type LiveView,
+} from "@/lib/liveClientActions"
 
 type LiveModeState =
   | "idle"
@@ -451,6 +456,20 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let summaryPollTimer: ReturnType<typeof setInterval> | null = null
   let summaryPollTimeout: ReturnType<typeof setTimeout> | null = null
   const endingSockets = new Map<WebSocket, ReturnType<typeof setTimeout>>()
+
+  // Voice orchestration (lib/liveClientActions.ts): `client_action` frames run
+  // against the app through the in-router bridge, and `client_context` keeps
+  // the server's view of the route and active agent current. Context only goes
+  // to a socket whose session has started.
+  let contextSocket: WebSocket | null = null
+  const clientActions = createLiveClientActions({
+    driver: liveActionDriver,
+    setLiveView: () =>
+      (value as Partial<{ setLiveView: (view: LiveView) => void }>).setLiveView,
+    sessionReady: () =>
+      !!ws && ws === contextSocket && ws.readyState === WebSocket.OPEN,
+    sendContext: (message) => ws?.send(JSON.stringify(message)),
+  })
 
   // Simulator builds (the heyditto.ai demo) have no microphone pipeline or
   // realtime backend, so a session shows a scripted transcript instead of
@@ -887,6 +906,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           flushPendingClientMessages(socket)
         if (!restoredRecovery) setState("listening")
         reconnectAttempts = 0
+        contextSocket = socket
+        clientActions.sessionStarted()
         if (isReconnect) {
           track(
             currentConnection?.mode === "meeting"
@@ -1126,6 +1147,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         }
         break
       }
+
+      case "client_action":
+        // Results go only to the socket that asked; the server times out
+        // actions whose socket dropped.
+        clientActions.handle(data, (result) => {
+          if (ws === socket && socket.readyState === WebSocket.OPEN)
+            socket.send(JSON.stringify(result))
+        })
+        break
 
       default:
         break

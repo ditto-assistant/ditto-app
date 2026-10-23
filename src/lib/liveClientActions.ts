@@ -1,0 +1,676 @@
+import {
+  type Accessor,
+  createEffect,
+  createSignal,
+  on,
+  onCleanup,
+} from "solid-js"
+import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
+import {
+  findLiveDestination,
+  type LiveDestination,
+  liveDestinationSummaries,
+  type LiveDestinationSummary,
+} from "@/lib/liveDestinations"
+
+/**
+ * Live Mode as an orchestrator over the app: the backend's Gemini Live tools
+ * send `client_action` frames on the live socket, and this module carries them
+ * out against the real app mechanisms (surface coordinator, router, the chat
+ * composer) and answers each with exactly one `client_action_result`.
+ *
+ * The contract lives in the live-orchestrator CONTRACT.md (v1). Its two rules
+ * that shape this file:
+ *  - every action gets a result, and the result is idempotent per action id —
+ *    a repeated id is answered from the ledger, never executed again, so a
+ *    `prompt_agent` already sent is never replayed after a reconnect;
+ *  - results only travel on the socket that delivered the action. The server
+ *    resolves pending actions as `timeout` when that socket drops.
+ *
+ * LiveModeProvider sits above the Router and the composer, so it cannot drive
+ * either itself. A bridge mounted inside the Router registers a
+ * `LiveActionDriver`; this module only talks to that interface, which keeps
+ * the protocol logic testable without the app around it.
+ */
+
+export type LiveView = "orb" | "expanded"
+
+export type LiveClientAction =
+  | { kind: "navigate"; destination: string }
+  | { kind: "open_agent"; agentId: string; newChat: boolean }
+  | { kind: "new_chat"; agentId: string | null }
+  | {
+      kind: "prompt_agent"
+      agentId: string | null
+      text: string
+      awaitReply: boolean
+    }
+  | { kind: "set_live_view"; view: LiveView }
+
+export type LiveActionErrorCode =
+  | "unknown_destination"
+  | "unknown_agent"
+  | "not_allowed"
+  | "busy"
+  | "timeout"
+  | "send_failed"
+  | "unsupported"
+
+export interface LiveClientActionResult {
+  type: "client_action_result"
+  id: string
+  ok: boolean
+  summary: string
+  error: LiveActionErrorCode | null
+  reply: string | null
+}
+
+export interface LiveClientContextMessage {
+  type: "client_context"
+  route: string
+  surface: string
+  activeAgentId: string | null
+  activeThreadId: string | null
+  destinations: LiveDestinationSummary[]
+}
+
+export const MAX_ACTION_SUMMARY_CHARS = 500
+export const MAX_ACTION_REPLY_CHARS = 4000
+export const PROMPT_REPLY_CAP_MS = 75_000
+export const CLIENT_CONTEXT_DEBOUNCE_MS = 250
+const MAX_LEDGER_ENTRIES = 256
+const MAX_PROMPT_CHARS = 8000
+
+// ---------------------------------------------------------------------------
+// Driver: implemented by LiveActionBridge inside the Router.
+
+export interface LiveClientSnapshot {
+  route: string
+  surface: string
+  activeAgentId: string | null
+  activeThreadId: string | null
+}
+
+export interface LiveAgentRef {
+  agentId: string
+  name: string
+  /** Main Ditto opens through its own command, not a thread id. */
+  main: boolean
+}
+
+/** A turn's reply, possibly cut short by the cap. */
+export interface LiveReplyOutcome {
+  text: string
+  status: "completed" | "failed" | "partial"
+}
+
+export interface LiveReplyWatcher {
+  /** Resolves when the turn the receipt names finishes, fails, or the cap hits. */
+  wait: (
+    receipt: ComposeSubmitReceipt,
+    capMs: number
+  ) => Promise<LiveReplyOutcome>
+  cancel: () => void
+}
+
+export interface LiveActionDriver {
+  /** Reactive: read inside an effect to follow navigation and agent changes. */
+  snapshot: Accessor<LiveClientSnapshot>
+  /** `false` when a leave guard (an unsaved-changes prompt) held the move. */
+  navigate: (destination: LiveDestination) => Promise<boolean>
+  /** `null` agent id means the active agent. */
+  resolveAgent: (agentId: string | null) => LiveAgentRef | null
+  openAgent: (
+    agent: LiveAgentRef,
+    options: { newChat: boolean }
+  ) => Promise<boolean>
+  /**
+   * Make the agent's chat the open composer target. Returns the thread the
+   * send must land in (undefined for an unsent draft target).
+   */
+  focusAgent: (
+    agent: LiveAgentRef
+  ) => Promise<{ ok: boolean; threadId?: string }>
+  /** Starts observing before the send so no early frame is missed. */
+  watchReply: (target: { threadId?: string }) => LiveReplyWatcher
+  submit: (text: string, threadId?: string) => Promise<ComposeSubmitReceipt>
+}
+
+const [activeDriver, setActiveDriver] = createSignal<LiveActionDriver | null>(
+  null
+)
+
+/** Register the in-router driver. Returns an unregister function. */
+export function registerLiveActionDriver(driver: LiveActionDriver): () => void {
+  setActiveDriver(() => driver)
+  return () => {
+    if (activeDriver() === driver) setActiveDriver(null)
+  }
+}
+
+export const liveActionDriver = activeDriver
+
+// ---------------------------------------------------------------------------
+// Wire parsing.
+
+export type ParsedClientAction =
+  | { ok: true; id: string; action: LiveClientAction }
+  | { ok: false; id: string; error: LiveActionErrorCode; summary: string }
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === "object" && !Array.isArray(value)
+
+const optionalId = (value: unknown): string | null | undefined =>
+  value === null || value === undefined
+    ? null
+    : typeof value === "string" && value.trim() !== ""
+      ? value
+      : undefined
+
+/** Validate a `client_action` frame. `null` when it has no usable id. */
+export function parseClientAction(data: unknown): ParsedClientAction | null {
+  if (!isRecord(data)) return null
+  const id = data.id
+  if (typeof id !== "string" || id.trim() === "" || id.length > 200) return null
+  const unsupported = (summary: string): ParsedClientAction => ({
+    ok: false,
+    id,
+    error: "unsupported",
+    summary,
+  })
+  const action = data.action
+  if (!isRecord(action)) return unsupported("That action was malformed.")
+  switch (action.kind) {
+    case "navigate":
+      return typeof action.destination === "string"
+        ? {
+            ok: true,
+            id,
+            action: { kind: "navigate", destination: action.destination },
+          }
+        : unsupported("That navigation had no destination.")
+    case "open_agent": {
+      const agentId = optionalId(action.agentId)
+      return agentId
+        ? {
+            ok: true,
+            id,
+            action: {
+              kind: "open_agent",
+              agentId,
+              newChat: action.newChat === true,
+            },
+          }
+        : unsupported("That request named no agent.")
+    }
+    case "new_chat": {
+      const agentId = optionalId(action.agentId)
+      return agentId === undefined
+        ? unsupported("That request named an invalid agent.")
+        : { ok: true, id, action: { kind: "new_chat", agentId } }
+    }
+    case "prompt_agent": {
+      const agentId = optionalId(action.agentId)
+      const text = typeof action.text === "string" ? action.text.trim() : ""
+      if (agentId === undefined)
+        return unsupported("That request named an invalid agent.")
+      if (!text || text.length > MAX_PROMPT_CHARS)
+        return unsupported("That message was empty or too long.")
+      return {
+        ok: true,
+        id,
+        action: {
+          kind: "prompt_agent",
+          agentId,
+          text,
+          awaitReply: action.awaitReply !== false,
+        },
+      }
+    }
+    case "set_live_view":
+      return action.view === "orb" || action.view === "expanded"
+        ? { ok: true, id, action: { kind: "set_live_view", view: action.view } }
+        : unsupported("That view is not one Live Mode has.")
+    default:
+      return unsupported("Live Mode can't do that in this version of the app.")
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Results.
+
+function clip(value: string, max: number): string {
+  const text = value.trim()
+  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`
+}
+
+export function actionResult(
+  id: string,
+  outcome:
+    | { ok: true; summary: string; reply?: string | null }
+    | { ok: false; error: LiveActionErrorCode; summary: string }
+): LiveClientActionResult {
+  return {
+    type: "client_action_result",
+    id,
+    ok: outcome.ok,
+    summary: clip(outcome.summary, MAX_ACTION_SUMMARY_CHARS),
+    error: outcome.ok ? null : outcome.error,
+    reply:
+      outcome.ok && typeof outcome.reply === "string"
+        ? clip(outcome.reply, MAX_ACTION_REPLY_CHARS)
+        : null,
+  }
+}
+
+const failure = (error: LiveActionErrorCode, summary: string) =>
+  ({ ok: false, error, summary }) as const
+
+// ---------------------------------------------------------------------------
+// Execution.
+
+export interface LiveActionEnvironment {
+  driver: () => LiveActionDriver | null
+  /** The provider's `setLiveView`, when the orb UI supplies one. */
+  setLiveView?: () => ((view: LiveView) => void) | undefined
+  promptCapMs?: number
+}
+
+type Outcome = Parameters<typeof actionResult>[1]
+
+/** Run one action. Exported for tests; production goes through the session. */
+export async function executeLiveAction(
+  action: LiveClientAction,
+  env: LiveActionEnvironment,
+  state: { promptInFlight: boolean }
+): Promise<Outcome> {
+  if (action.kind === "set_live_view") {
+    const setLiveView = env.setLiveView?.()
+    if (typeof setLiveView !== "function")
+      return failure("unsupported", "This app can't change the Live view yet.")
+    setLiveView(action.view)
+    return {
+      ok: true,
+      summary:
+        action.view === "expanded"
+          ? "Expanded Live Mode to full screen."
+          : "Minimized Live Mode to the orb.",
+    }
+  }
+
+  const driver = env.driver()
+  if (!driver)
+    return failure("unsupported", "The app isn't ready to be controlled yet.")
+
+  switch (action.kind) {
+    case "navigate": {
+      const destination = findLiveDestination(action.destination)
+      if (!destination)
+        return failure(
+          "unknown_destination",
+          "I couldn't find that place in the app."
+        )
+      const moved = await driver.navigate(destination)
+      return moved
+        ? { ok: true, summary: `Opened ${destination.label}.` }
+        : failure(
+            "busy",
+            "Something on screen needs an answer before I can leave it."
+          )
+    }
+    case "open_agent":
+    case "new_chat": {
+      const agent = driver.resolveAgent(action.agentId)
+      if (!agent) return failure("unknown_agent", "I couldn't find that agent.")
+      const newChat = action.kind === "new_chat" || action.newChat
+      const opened = await driver.openAgent(agent, { newChat })
+      if (!opened)
+        return failure(
+          "busy",
+          "Something on screen needs an answer before I can leave it."
+        )
+      return {
+        ok: true,
+        summary: newChat
+          ? `Started a new chat with ${agent.name}.`
+          : `Opened ${agent.name}.`,
+      }
+    }
+    case "prompt_agent": {
+      if (state.promptInFlight)
+        return failure(
+          "busy",
+          "I'm still waiting on the last message I sent for you."
+        )
+      const agent = driver.resolveAgent(action.agentId)
+      if (!agent) return failure("unknown_agent", "I couldn't find that agent.")
+      state.promptInFlight = true
+      let watcher: LiveReplyWatcher | null = null
+      try {
+        const target = await driver.focusAgent(agent)
+        if (!target.ok)
+          return failure(
+            "busy",
+            "Something on screen needs an answer before I can send that."
+          )
+        watcher = action.awaitReply ? driver.watchReply(target) : null
+        const receipt = await driver.submit(action.text, target.threadId)
+        if (
+          receipt.status !== "started" &&
+          receipt.status !== "queued" &&
+          receipt.status !== "completed"
+        ) {
+          return failure(
+            receipt.status === "blocked" ? "not_allowed" : "send_failed",
+            `The message to ${agent.name} didn't send.`
+          )
+        }
+        if (!watcher)
+          return { ok: true, summary: `Sent your message to ${agent.name}.` }
+        const reply = await watcher.wait(
+          receipt,
+          env.promptCapMs ?? PROMPT_REPLY_CAP_MS
+        )
+        watcher = null
+        if (reply.status === "failed")
+          return failure(
+            "send_failed",
+            `${agent.name} couldn't finish replying.`
+          )
+        return {
+          ok: true,
+          summary:
+            reply.status === "completed"
+              ? `${agent.name} replied.`
+              : `${agent.name} is still working; this is the reply so far.`,
+          reply: reply.text,
+        }
+      } finally {
+        watcher?.cancel()
+        state.promptInFlight = false
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The per-provider session: ledger, context updates and dispatch.
+
+export type LiveActionReply = (result: LiveClientActionResult) => void
+
+export interface LiveClientActionsOptions extends LiveActionEnvironment {
+  /** Send on the current socket; must drop the message when it is not open. */
+  sendContext: (message: LiveClientContextMessage) => void
+  /** True once the current socket has received `session_started`. */
+  sessionReady: () => boolean
+  debounceMs?: number
+}
+
+export interface LiveClientActions {
+  /** Call on every `session_started`, including resumed sessions. */
+  sessionStarted: () => void
+  /** Handle a `client_action` frame; `reply` is bound to its socket. */
+  handle: (data: unknown, reply: LiveActionReply) => void
+}
+
+export function buildClientContext(
+  snapshot: LiveClientSnapshot
+): LiveClientContextMessage {
+  return {
+    type: "client_context",
+    route: snapshot.route,
+    surface: snapshot.surface,
+    activeAgentId: snapshot.activeAgentId,
+    activeThreadId: snapshot.activeThreadId,
+    destinations: liveDestinationSummaries(),
+  }
+}
+
+/** Must be created inside a reactive owner (the provider's body). */
+export function createLiveClientActions(
+  options: LiveClientActionsOptions
+): LiveClientActions {
+  const ledger = new Map<string, LiveClientActionResult | null>()
+  const state = { promptInFlight: false }
+  let contextTimer: ReturnType<typeof setTimeout> | null = null
+  let lastSentContext = ""
+
+  const snapshot = (): LiveClientSnapshot | null =>
+    options.driver()?.snapshot() ?? null
+
+  const flushContext = (force: boolean): void => {
+    if (contextTimer) clearTimeout(contextTimer)
+    contextTimer = null
+    if (!options.sessionReady()) return
+    const current = snapshot()
+    if (!current) return
+    const message = buildClientContext(current)
+    const serialized = JSON.stringify(message)
+    if (!force && serialized === lastSentContext) return
+    lastSentContext = serialized
+    options.sendContext(message)
+  }
+
+  createEffect(
+    on(
+      () => {
+        const current = snapshot()
+        return current
+          ? `${current.route}\n${current.surface}\n${current.activeAgentId}\n${current.activeThreadId}`
+          : ""
+      },
+      (key) => {
+        if (!key || !options.sessionReady()) return
+        if (contextTimer) clearTimeout(contextTimer)
+        contextTimer = setTimeout(
+          () => flushContext(false),
+          options.debounceMs ?? CLIENT_CONTEXT_DEBOUNCE_MS
+        )
+      },
+      { defer: true }
+    )
+  )
+  onCleanup(() => {
+    if (contextTimer) clearTimeout(contextTimer)
+  })
+
+  const remember = (id: string, result: LiveClientActionResult | null) => {
+    ledger.delete(id)
+    ledger.set(id, result)
+    while (ledger.size > MAX_LEDGER_ENTRIES) {
+      const oldest = ledger.keys().next().value
+      if (oldest === undefined) break
+      ledger.delete(oldest)
+    }
+  }
+
+  const handle = (data: unknown, reply: LiveActionReply): void => {
+    const parsed = parseClientAction(data)
+    if (!parsed) return
+    if (ledger.has(parsed.id)) {
+      // Never run an action twice. A finished one is answered again from the
+      // ledger; a running one answers when it finishes.
+      const cached = ledger.get(parsed.id)
+      if (cached) reply(cached)
+      return
+    }
+    if (!parsed.ok) {
+      const result = actionResult(
+        parsed.id,
+        failure(parsed.error, parsed.summary)
+      )
+      remember(parsed.id, result)
+      reply(result)
+      return
+    }
+    remember(parsed.id, null)
+    void executeLiveAction(parsed.action, options, state)
+      .catch(
+        (): Outcome =>
+          failure("send_failed", "Something went wrong doing that.")
+      )
+      .then((outcome) => {
+        const result = actionResult(parsed.id, outcome)
+        remember(parsed.id, result)
+        reply(result)
+        // Navigation changed what is on screen; report it without waiting
+        // for the debounce so the next tool call resolves against it.
+        flushContext(false)
+      })
+  }
+
+  return {
+    sessionStarted: () => {
+      lastSentContext = ""
+      flushContext(true)
+    },
+    handle,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Reply watching over chat-socket frames.
+
+/** The fields of a chat-socket frame the watcher reads. */
+export interface LiveReplyFrame {
+  type: string
+  turnID?: string
+  messageID?: string
+  threadID?: string
+  agentID?: string
+  status?: string
+  content?: string
+  data?: unknown
+}
+
+function frameText(frame: LiveReplyFrame): string {
+  if (frame.content) return frame.content
+  if (typeof frame.data === "string") return frame.data
+  if (isRecord(frame.data)) {
+    for (const key of ["data", "content", "text"]) {
+      const value = frame.data[key]
+      if (typeof value === "string") return value
+    }
+  }
+  return ""
+}
+
+export interface ReplyWatcherOptions {
+  subscribe: (listener: (frame: LiveReplyFrame) => void) => () => void
+  threadId?: string
+  /** Read the finished reply from the feed when frames carried no text. */
+  readFinalReply?: () => string | null
+  /** Polled fallback for sends that stream outside the socket (legacy SSE). */
+  isStreaming?: () => boolean
+  pollMs?: number
+}
+
+/**
+ * Follow one turn on the chat socket. Frames are buffered from creation,
+ * before the send, then matched to the receipt's turn: by `turnID` when the
+ * queue path named it, otherwise the first `stream.start` on the target
+ * thread. Text is the concatenated `chat.content` deltas.
+ */
+export function createReplyWatcher(
+  options: ReplyWatcherOptions
+): LiveReplyWatcher {
+  const buffered: LiveReplyFrame[] = []
+  let onFrame: ((frame: LiveReplyFrame) => void) | null = null
+  let unsubscribe: (() => void) | null = options.subscribe((frame) => {
+    if (onFrame) onFrame(frame)
+    else buffered.push(frame)
+  })
+  let cleanup: (() => void) | null = null
+
+  const cancel = (): void => {
+    unsubscribe?.()
+    unsubscribe = null
+    cleanup?.()
+    cleanup = null
+    onFrame = null
+  }
+
+  const wait = (
+    receipt: ComposeSubmitReceipt,
+    capMs: number
+  ): Promise<LiveReplyOutcome> =>
+    new Promise<LiveReplyOutcome>((resolve) => {
+      let turnID = receipt.turnID
+      let started = false
+      let text = ""
+      let settled = false
+      let sawStreaming = false
+
+      const finish = (status: LiveReplyOutcome["status"]): void => {
+        if (settled) return
+        settled = true
+        if (status === "completed" && !text.trim()) {
+          text = options.readFinalReply?.() ?? ""
+        }
+        cancel()
+        resolve({ text, status })
+      }
+
+      const belongs = (frame: LiveReplyFrame): boolean => {
+        const frameTurn = frame.turnID || frame.messageID
+        if (turnID) return frameTurn === turnID
+        const thread = frame.threadID || frame.agentID
+        if (options.threadId && thread && thread !== options.threadId)
+          return false
+        if (frame.type === "stream.start") {
+          turnID = frameTurn || undefined
+          return true
+        }
+        return started && (!frameTurn || frameTurn === turnID)
+      }
+
+      onFrame = (frame: LiveReplyFrame): void => {
+        if (settled || !belongs(frame)) return
+        switch (frame.type) {
+          case "stream.start":
+            started = true
+            break
+          case "chat.content":
+            started = true
+            text += frameText(frame)
+            break
+          case "stream.done":
+          case "stream.chat.done":
+            if (!text) text = frameText(frame)
+            finish("completed")
+            break
+          case "stream.error":
+            finish("failed")
+            break
+          case "message":
+            if (frame.status === "completed") finish("completed")
+            else if (frame.status === "failed" || frame.status === "canceled")
+              finish("failed")
+            break
+        }
+      }
+      for (const frame of buffered.splice(0)) onFrame(frame)
+      if (settled) return
+
+      // The legacy prompt path only resolves its receipt after the reply has
+      // streamed, outside the socket. Its reply is already in the feed.
+      if (receipt.status === "completed" && !receipt.turnID && !started) {
+        finish("completed")
+        return
+      }
+
+      const timer = setTimeout(() => finish("partial"), capMs)
+      const poll =
+        options.isStreaming &&
+        setInterval(() => {
+          if (options.isStreaming!()) sawStreaming = true
+          else if (sawStreaming && !started) finish("completed")
+        }, options.pollMs ?? 400)
+      cleanup = () => {
+        clearTimeout(timer)
+        if (poll) clearInterval(poll)
+      }
+    })
+
+  return { wait, cancel }
+}
