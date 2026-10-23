@@ -268,16 +268,6 @@ export function connectorComposerState(opts: {
   threadKind?: string
   connection: Pick<Connection, "capabilities"> | null | undefined
 }): ConnectorComposerState {
-  if (
-    opts.provider?.toLowerCase() === "groupme" &&
-    opts.threadKind?.trim().toLowerCase() === "dm"
-  ) {
-    return {
-      enabled: false,
-      reason: "cannot-send",
-      hint: "GroupMe direct messages are read-only",
-    }
-  }
   if (!opts.connectorsEnabled) {
     return {
       enabled: false,
@@ -426,8 +416,11 @@ export function connectorMessageWasEdited(
  * everyone is likewise the author's; anyone can remove their own copy.
  */
 export function connectorMessageActions(
-  message: Partial<Pick<ConnectorMessage, "isFromSelf" | "messageId" | "text">>,
-  provider?: string
+  message: Partial<
+    Pick<ConnectorMessage, "isFromSelf" | "messageId" | "text" | "sentAt">
+  >,
+  provider?: string,
+  now = Date.now()
 ): {
   canReply: boolean
   canReact: boolean
@@ -438,18 +431,20 @@ export function connectorMessageActions(
   // A message with no provider id has not landed yet (an optimistic bubble
   // mid-send): nothing can act on it until it exists remotely.
   const exists = (message.messageId ?? "").trim().length > 0
-  const supportsActions = provider?.trim().toLowerCase() !== "groupme"
+  const groupMe = provider?.trim().toLowerCase() === "groupme"
+  const age = now - Date.parse(message.sentAt ?? "")
   const mine = message.isFromSelf === true
   return {
-    canReply: exists && supportsActions,
-    canReact: exists && supportsActions,
+    canReply: exists,
+    canReact: exists,
     canEdit:
       exists &&
-      supportsActions &&
+      (!groupMe ||
+        (Number.isFinite(age) && age >= 0 && age < 15 * 60 * 1000)) &&
       mine &&
       (message.text ?? "").trim().length > 0,
-    canDelete: exists && supportsActions,
-    canDeleteForEveryone: exists && supportsActions && mine,
+    canDelete: exists && !groupMe,
+    canDeleteForEveryone: exists && mine,
   }
 }
 

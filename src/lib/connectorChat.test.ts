@@ -1039,19 +1039,24 @@ describe("replies", () => {
 
 describe("message actions", () => {
   it.each(["groupme", "GroupMe", " GROUPME "])(
-    "does not offer unimplemented %s actions",
+    "offers supported %s actions within the edit window",
     (provider) => {
       expect(
         connectorMessageActions(
-          message({ messageId: "owned", isFromSelf: true, text: "Synthetic" }),
+          message({
+            messageId: "owned",
+            isFromSelf: true,
+            text: "Synthetic",
+            sentAt: new Date().toISOString(),
+          }),
           provider
         )
       ).toEqual({
-        canReply: false,
-        canReact: false,
-        canEdit: false,
+        canReply: true,
+        canReact: true,
+        canEdit: true,
         canDelete: false,
-        canDeleteForEveryone: false,
+        canDeleteForEveryone: true,
       })
     }
   )
@@ -1241,7 +1246,7 @@ describe("@mentions", () => {
   })
 })
 
-it("keeps GroupMe DMs read-only even when the group connection can send", () => {
+it("allows GroupMe DM sending through the same connection and rollout gates", () => {
   expect(
     connectorComposerState({
       connectorsEnabled: true,
@@ -1252,5 +1257,34 @@ it("keeps GroupMe DMs read-only even when the group connection can send", () => 
         capabilities: { canSend: true, sendMode: "user", sendHint: "" },
       },
     })
-  ).toMatchObject({ enabled: false, reason: "cannot-send" })
+  ).toMatchObject({ enabled: true })
+})
+
+it("limits GroupMe edits to owned text within fifteen minutes", () => {
+  const now = Date.parse("2026-10-23T12:00:00Z")
+  const owned = message({
+    messageId: "owned",
+    isFromSelf: true,
+    text: "Synthetic",
+    sentAt: "2026-10-23T11:45:00Z",
+  })
+  expect(connectorMessageActions(owned, "groupme", now).canEdit).toBe(false)
+  expect(
+    connectorMessageActions(
+      { ...owned, sentAt: "2026-10-23T11:45:01Z" },
+      "groupme",
+      now
+    ).canEdit
+  ).toBe(true)
+  expect(
+    connectorMessageActions(
+      { ...owned, sentAt: "2026-10-23T12:01:00Z" },
+      "groupme",
+      now
+    ).canEdit
+  ).toBe(false)
+  expect(
+    connectorMessageActions({ ...owned, isFromSelf: false }, "groupme", now)
+      .canDeleteForEveryone
+  ).toBe(false)
 })

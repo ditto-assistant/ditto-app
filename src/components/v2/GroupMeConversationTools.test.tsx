@@ -1,0 +1,510 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import GroupMeConversationTools, {
+  type GroupMeToolRequest,
+} from "./GroupMeConversationTools"
+const mocks = vi.hoisted(() => ({
+  user: { uid: "tools-owner" },
+  version: 1,
+  pins: vi.fn(),
+  polls: vi.fn(),
+  events: vi.fn(),
+  albums: vi.fn(),
+  poll: vi.fn(),
+  event: vi.fn(),
+  album: vi.fn(),
+  createPoll: vi.fn(),
+  vote: vi.fn(),
+  createEvent: vi.fn(),
+  rsvp: vi.fn(),
+  createAlbum: vi.fn(),
+  addMedia: vi.fn(),
+  pin: vi.fn(),
+  error: vi.fn(),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => mocks.user,
+    accountScopedStateVersion: () => mocks.version,
+  }),
+}))
+vi.mock("@/lib/errors", () => ({
+  notifyError: (...args: unknown[]) => mocks.error(...args),
+}))
+vi.mock("@/api/groupme", () => ({
+  listGroupMePins: (...args: unknown[]) => mocks.pins(...args),
+  listGroupMePolls: (...args: unknown[]) => mocks.polls(...args),
+  listGroupMeEvents: (...args: unknown[]) => mocks.events(...args),
+  listGroupMeAlbums: (...args: unknown[]) => mocks.albums(...args),
+  getGroupMePoll: (...args: unknown[]) => mocks.poll(...args),
+  getGroupMeEvent: (...args: unknown[]) => mocks.event(...args),
+  getGroupMeAlbum: (...args: unknown[]) => mocks.album(...args),
+  createGroupMePoll: (...args: unknown[]) => mocks.createPoll(...args),
+  voteGroupMePoll: (...args: unknown[]) => mocks.vote(...args),
+  createGroupMeEvent: (...args: unknown[]) => mocks.createEvent(...args),
+  rsvpGroupMeEvent: (...args: unknown[]) => mocks.rsvp(...args),
+  createGroupMeAlbum: (...args: unknown[]) => mocks.createAlbum(...args),
+  addGroupMeAlbumMedia: (...args: unknown[]) => mocks.addMedia(...args),
+  setGroupMePin: (...args: unknown[]) => mocks.pin(...args),
+}))
+const poll = {
+  id: "poll-one",
+  title: "Synthetic lunch",
+  options: [
+    { id: "a", title: "First choice", voteCount: 1, votedByMe: false },
+    { id: "b", title: "Second choice", voteCount: 0, votedByMe: false },
+  ],
+  multipleChoice: false,
+  public: false,
+  expiresAt: "",
+  closed: false,
+  totalVotes: 1,
+  canManage: true,
+}
+const event = {
+  id: "event-one",
+  title: "Synthetic meeting",
+  description: "Bring notes",
+  startsAt: "2026-12-01T12:00:00Z",
+  endsAt: "",
+  location: "Synthetic room",
+  timeZone: "UTC",
+  isAllDay: false,
+  videoCall: false,
+  reminders: [],
+  goingCount: 1,
+  rsvp: null,
+}
+const album = {
+  album: { id: "album-one", title: "Synthetic photos", mediaCount: 0 },
+  items: [],
+  nextCursor: "",
+}
+const request = (
+  kind: "poll" | "event" | "album" | "pin",
+  id: string
+): GroupMeToolRequest => ({
+  kind,
+  id,
+  sessionId: "chat-a",
+  uid: "tools-owner",
+  accountVersion: 1,
+})
+beforeEach(() => {
+  localStorage.clear()
+  mocks.user = { uid: "tools-owner" }
+  mocks.version = 1
+  for (const value of Object.values(mocks))
+    if (typeof value === "function") value.mockReset()
+  mocks.pins.mockResolvedValue({ ok: { items: [], nextCursor: "" } })
+  mocks.polls.mockResolvedValue({ ok: { items: [poll], nextCursor: "" } })
+  mocks.events.mockResolvedValue({ ok: { items: [event], nextCursor: "" } })
+  mocks.albums.mockResolvedValue({
+    ok: { items: [album.album], nextCursor: "" },
+  })
+  mocks.poll.mockResolvedValue({ ok: poll })
+  mocks.event.mockResolvedValue({ ok: event })
+  mocks.album.mockResolvedValue({ ok: album })
+  mocks.createPoll.mockResolvedValue({ ok: poll })
+  mocks.vote.mockResolvedValue({
+    ok: {
+      ...poll,
+      options: [
+        { ...poll.options[0], votedByMe: true, voteCount: 2 },
+        poll.options[1],
+      ],
+      totalVotes: 2,
+    },
+  })
+  mocks.createEvent.mockResolvedValue({ ok: event })
+  mocks.rsvp.mockResolvedValue({
+    ok: { ...event, rsvp: "going", goingCount: 2 },
+  })
+  mocks.createAlbum.mockResolvedValue({ ok: album })
+  mocks.addMedia.mockResolvedValue({ ok: album })
+  mocks.pin.mockResolvedValue({
+    ok: { messageId: "message-one", pinned: true },
+  })
+})
+afterEach(cleanup)
+const mount = (
+  props: {
+    sessionId?: string
+    request?: GroupMeToolRequest
+    canWrite?: boolean
+  } = {}
+) =>
+  render(() => (
+    <GroupMeConversationTools
+      sessionId={props.sessionId ?? "chat-a"}
+      canWrite={props.canWrite ?? true}
+      request={props.request}
+    />
+  ))
+const click = (name: string) =>
+  fireEvent.click(screen.getByRole("button", { name }))
+const input = (name: string, value: string) =>
+  fireEvent.input(screen.getByLabelText(name, { exact: true }), {
+    target: { value },
+  })
+const beginPoll = async () => {
+  click("Conversation tools")
+  click("Polls")
+  await screen.findByText("Synthetic lunch")
+  click("Create poll")
+}
+const submit = (name: string) =>
+  fireEvent.submit(screen.getByRole("form", { name }))
+
+it("loads only the explicitly opened collection and cursor", async () => {
+  mocks.polls
+    .mockResolvedValueOnce({ ok: { items: [poll], nextCursor: "next/one" } })
+    .mockResolvedValueOnce({
+      ok: {
+        items: [{ ...poll, id: "poll-two", title: "Synthetic dinner" }],
+        nextCursor: "",
+      },
+    })
+  mount()
+  expect(mocks.pins).not.toHaveBeenCalled()
+  expect(mocks.polls).not.toHaveBeenCalled()
+  expect(mocks.events).not.toHaveBeenCalled()
+  expect(mocks.albums).not.toHaveBeenCalled()
+  click("Conversation tools")
+  await screen.findByText(
+    "Pin a message from its message menu to keep it here."
+  )
+  expect(mocks.pins).toHaveBeenCalledOnce()
+  click("Polls")
+  await screen.findByText("Synthetic lunch")
+  click("Load more")
+  await screen.findByText("Synthetic dinner")
+  expect(mocks.polls.mock.calls.map((args) => args[1])).toEqual([
+    "",
+    "next/one",
+  ])
+  expect(mocks.events).not.toHaveBeenCalled()
+  expect(mocks.albums).not.toHaveBeenCalled()
+})
+it("keeps unsent poll fields through close and remount, isolated from another conversation", async () => {
+  const view = mount()
+  await beginPoll()
+  input("Title", "Unsent synthetic poll")
+  input("Options, one per line", "A\nB")
+  click("Close conversation tools")
+  click("Conversation tools")
+  expect(screen.getByLabelText("Title")).toHaveValue("Unsent synthetic poll")
+  view.unmount()
+  const other = mount({ sessionId: "chat-b" })
+  await beginPoll()
+  expect(screen.getByLabelText("Title")).toHaveValue("")
+  other.unmount()
+  mount()
+  await beginPoll()
+  expect(screen.getByLabelText("Title")).toHaveValue("Unsent synthetic poll")
+  expect(screen.getByLabelText("Options, one per line")).toHaveValue("A\nB")
+})
+it("reuses an uncertain creation's action identity after remount and changes it after an edit", async () => {
+  mocks.createPoll.mockResolvedValue({
+    err: new Error("private provider diagnostic"),
+  })
+  let view = mount()
+  await beginPoll()
+  input("Title", "Synthetic question")
+  input("Options, one per line", "A\nB")
+  submit("Create poll")
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+  const first = mocks.createPoll.mock.calls[0][1]
+  expect(first).toMatchObject({
+    title: "Synthetic question",
+    options: [{ title: "A" }, { title: "B" }],
+    public: false,
+  })
+  expect(first.actionId).toEqual(expect.any(String))
+  expect(screen.queryByText("private provider diagnostic")).toBeNull()
+  view.unmount()
+  view = mount()
+  await beginPoll()
+  submit("Create poll")
+  await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledTimes(2))
+  expect(mocks.createPoll.mock.calls[1][1].actionId).toBe(first.actionId)
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Create poll" })
+    ).not.toBeDisabled()
+  )
+  input("Title", "Changed synthetic question")
+  submit("Create poll")
+  await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledTimes(3))
+  expect(mocks.createPoll.mock.calls[2][1].actionId).not.toBe(first.actionId)
+})
+it("preserves newer edits when an earlier creation succeeds", async () => {
+  let finish!: (value: { ok: typeof poll }) => void
+  mocks.createPoll.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  const view = mount()
+  await beginPoll()
+  input("Title", "First intent")
+  input("Options, one per line", "A\nB")
+  submit("Create poll")
+  await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
+  input("Title", "Newer question")
+  finish({ ok: poll })
+  await screen.findByText("Choose one option.")
+  view.unmount()
+  mount()
+  await beginPoll()
+  expect(screen.getByLabelText("Title")).toHaveValue("Newer question")
+})
+it("clears a confirmed originating form after navigating to another conversation", async () => {
+  let finish!: (value: { ok: typeof poll }) => void
+  mocks.createPoll.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  const [chat, setChat] = createSignal("chat-a")
+  render(() => <GroupMeConversationTools sessionId={chat()} canWrite />)
+  await beginPoll()
+  input("Title", "Confirmed intent")
+  input("Options, one per line", "A\nB")
+  submit("Create poll")
+  await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
+  setChat("chat-b")
+  finish({ ok: poll })
+  await Promise.resolve()
+  setChat("chat-a")
+  await beginPoll()
+  expect(screen.getByLabelText("Title")).toHaveValue("")
+})
+it("uses a captured principal and rejects late data or stale pin requests after account/session changes", async () => {
+  let finish!: (value: { ok: typeof poll }) => void
+  mocks.poll.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  const owner = mocks.user
+  const [chat, setChat] = createSignal("chat-a")
+  render(() => (
+    <GroupMeConversationTools
+      sessionId={chat()}
+      canWrite
+      request={request("poll", "poll-one")}
+    />
+  ))
+  await waitFor(() => expect(mocks.poll).toHaveBeenCalledOnce())
+  expect(mocks.poll.mock.calls[0][0].user).toBe(owner)
+  mocks.user = { uid: "another-owner" }
+  mocks.version = 2
+  setChat("chat-b")
+  finish({ ok: poll })
+  await Promise.resolve()
+  expect(screen.queryByText("Synthetic lunch")).toBeNull()
+  cleanup()
+  mount({ sessionId: "chat-b", request: request("pin", "message-one") })
+  expect(mocks.pin).not.toHaveBeenCalled()
+})
+it("opens a referenced poll, submits only the selected option, and shows canonical receipt state", async () => {
+  mount({ request: request("poll", "poll-one") })
+  await screen.findByText("Choose one option.")
+  expect(mocks.polls).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByLabelText(/^First choice/))
+  click("Vote")
+  await waitFor(() => expect(mocks.vote).toHaveBeenCalledOnce())
+  expect(mocks.vote.mock.calls[0]).toEqual([
+    { sessionId: "chat-a", user: mocks.user },
+    "poll-one",
+    ["a"],
+    expect.any(String),
+  ])
+  await screen.findByText("2 votes")
+})
+it("validates events, sends normalized dates and a supported RSVP", async () => {
+  mount()
+  click("Conversation tools")
+  click("Events")
+  await screen.findByText("Synthetic meeting")
+  click("Create event")
+  input("Title", "Synthetic event title")
+  submit("Create event")
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Choose an event start time."
+  )
+  input("Starts", "2026-12-01T12:00")
+  input("Ends (optional)", "2026-12-01T13:00")
+  input("Reminder minutes before the event (optional)", "15, 60")
+  submit("Create event")
+  await waitFor(() => expect(mocks.createEvent).toHaveBeenCalledOnce())
+  expect(mocks.createEvent.mock.calls[0][1]).toMatchObject({
+    title: "Synthetic event title",
+    startsAt: expect.stringMatching(/T.*Z$/),
+    reminders: [15, 60],
+    videoCall: false,
+    isAllDay: false,
+  })
+  await screen.findByText("Bring notes")
+  click("Going")
+  await waitFor(() => expect(mocks.rsvp).toHaveBeenCalledOnce())
+  expect(mocks.rsvp.mock.calls[0].slice(1)).toEqual([
+    "event-one",
+    "going",
+    expect.any(String),
+  ])
+  expect(screen.queryByRole("button", { name: "Maybe" })).toBeNull()
+})
+it("creates an empty album, opens its canonical detail, and keeps uploads explicit", async () => {
+  mount()
+  click("Conversation tools")
+  click("Albums")
+  await screen.findByText("Synthetic photos")
+  click("Create album")
+  input("Title", "Synthetic album title")
+  submit("Create album")
+  await waitFor(() => expect(mocks.createAlbum).toHaveBeenCalledOnce())
+  expect(mocks.createAlbum.mock.calls[0].slice(1)).toEqual([
+    "Synthetic album title",
+    expect.any(String),
+  ])
+  await screen.findByText("No photos in this album yet.")
+  expect(mocks.addMedia).not.toHaveBeenCalled()
+  expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
+})
+it("pins and unpins via explicit actions without deleting a message", async () => {
+  mocks.pins.mockResolvedValue({
+    ok: {
+      items: [
+        {
+          id: "row-one",
+          messageId: "message-one",
+          text: "Synthetic pinned text",
+        },
+      ],
+      nextCursor: "",
+    },
+  })
+  mount({ request: request("pin", "message-one") })
+  await screen.findByText("Synthetic pinned text")
+  expect(mocks.pin.mock.calls[0].slice(1)).toEqual([
+    "message-one",
+    true,
+    expect.any(String),
+  ])
+  click("Unpin")
+  await waitFor(() => expect(mocks.pin).toHaveBeenCalledTimes(2))
+  expect(mocks.pin.mock.calls[1].slice(1)).toEqual([
+    "message-one",
+    false,
+    expect.any(String),
+  ])
+})
+it("preserves a usable catalog during a failed next page", async () => {
+  mocks.polls
+    .mockResolvedValueOnce({ ok: { items: [poll], nextCursor: "more" } })
+    .mockResolvedValueOnce({ err: new Error("private failure") })
+  mount()
+  click("Conversation tools")
+  click("Polls")
+  await screen.findByText("Synthetic lunch")
+  click("Load more")
+  await screen.findByText("Couldn't load this conversation's tools.")
+  expect(screen.getByText("Synthetic lunch")).toBeVisible()
+  expect(screen.queryByText("private failure")).toBeNull()
+})
+
+const imageFile = (bytes = [1, 2, 3]) => {
+  const file = new File([new Uint8Array(bytes)], "synthetic.png", {
+    type: "image/png",
+  })
+  Object.defineProperty(file, "arrayBuffer", {
+    configurable: true,
+    value: async () => new Uint8Array(bytes).buffer,
+  })
+  return file
+}
+const stagePhoto = (file: File) =>
+  fireEvent.change(screen.getByLabelText("Photos to add"), {
+    target: { files: [file] },
+  })
+it("keeps uncertain album upload identity through remount and requires the original bytes", async () => {
+  mocks.addMedia.mockResolvedValue({
+    err: new Error("ambiguous provider receipt"),
+  })
+  let view = mount({ request: request("album", "album-one") })
+  await screen.findByText("No photos in this album yet.")
+  stagePhoto(imageFile())
+  click("Add photos")
+  await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
+  const first = mocks.addMedia.mock.calls[0][3]
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+  view.unmount()
+  view = mount({ request: request("album", "album-one") })
+  await screen.findByText(/Attach these photos again/)
+  expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
+  stagePhoto(imageFile())
+  click("Add photos")
+  await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(2))
+  expect(mocks.addMedia.mock.calls[1][3]).toBe(first)
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(2))
+  stagePhoto(imageFile([3, 2, 1]))
+  click("Add photos")
+  await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(3))
+  expect(mocks.addMedia.mock.calls[2][3]).not.toBe(first)
+})
+it("does not dispatch an upload when its tools surface unmounts while hashing", async () => {
+  let finish!: (value: ArrayBuffer) => void
+  const file = imageFile()
+  Object.defineProperty(file, "arrayBuffer", {
+    configurable: true,
+    value: () =>
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+  })
+  const view = mount({ request: request("album", "album-one") })
+  await screen.findByText("No photos in this album yet.")
+  stagePhoto(file)
+  click("Add photos")
+  await waitFor(() => expect(finish).toBeTypeOf("function"))
+  view.unmount()
+  finish(new Uint8Array([1, 2, 3]).buffer)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(mocks.addMedia).not.toHaveBeenCalled()
+})
+it("retries the exact referenced detail after a read failure", async () => {
+  mocks.event
+    .mockResolvedValueOnce({ err: new Error("private diagnostic") })
+    .mockResolvedValueOnce({ ok: event })
+  mount({ request: request("event", "event-one") })
+  await screen.findByText("Couldn't load this conversation's tools.")
+  click("Try again")
+  await screen.findByText("Bring notes")
+  expect(mocks.event).toHaveBeenCalledTimes(2)
+  expect(mocks.events).not.toHaveBeenCalled()
+})
+
+it("explicitly removes staged album photos and their restored references", async () => {
+  const view = mount({ request: request("album", "album-one") })
+  await screen.findByText("No photos in this album yet.")
+  stagePhoto(imageFile())
+  click("Remove selected photos")
+  expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
+  view.unmount()
+  mount({ request: request("album", "album-one") })
+  await screen.findByText("No photos in this album yet.")
+  expect(screen.queryByText(/Attach these photos again/)).toBeNull()
+  expect(mocks.addMedia).not.toHaveBeenCalled()
+})

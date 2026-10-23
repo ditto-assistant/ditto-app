@@ -271,9 +271,21 @@ export function disconnectConnection(id: string): Promise<Result<void>> {
 // kinds (degrades to "file" so the chip still renders); `url` is present when
 // the backend can serve the asset (an image with a url renders inline).
 export const ConnectorAttachmentSchema = z.object({
-  type: z.enum(["image", "video", "audio", "file"]).catch("file"),
+  type: z
+    .enum([
+      "image",
+      "video",
+      "audio",
+      "file",
+      "poll",
+      "event",
+      "album",
+      "unsupported",
+    ])
+    .catch("file"),
   name: z.string().optional().default(""),
   url: z.string().optional().default(""),
+  sourceId: z.string().optional(),
 })
 export type ConnectorAttachment = z.infer<typeof ConnectorAttachmentSchema>
 

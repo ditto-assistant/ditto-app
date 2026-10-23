@@ -64,6 +64,11 @@ import {
 } from "@/components/v2/V2AppIcons"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import ConnectorRecoveryDialog from "./ConnectorRecoveryDialog"
+import GroupMeConversationTools, {
+  type GroupMeToolRequest,
+} from "./GroupMeConversationTools"
+import GroupMeRichContent from "./GroupMeRichContent"
+import type { GroupMeRichReference } from "@/api/groupme"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { useComposerCamera } from "@/components/composer/useComposerCamera"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
@@ -876,6 +881,8 @@ interface MessageRowActions {
   onCopy: (message: ConnectorMessage) => Promise<boolean>
   onEdit: (message: ConnectorMessage) => void
   onDelete: (message: ConnectorMessage, forEveryone: boolean) => void
+  onPin?: (message: ConnectorMessage) => void
+  onOpenGroupMe?: (reference: GroupMeRichReference) => void
   reactionOptions: () => {
     reactions: { emoji: string; title: string }[]
     customAllowed: boolean
@@ -974,9 +981,8 @@ const MessageActions: Component<{
   restoreContextFocus: () => void
 }> = (props) => {
   const t = useT()
-  const allowed = createMemo(() =>
+  const allowed = () =>
     connectorMessageActions(props.message, props.actions.provider?.())
-  )
   const [pickerOpen, setPickerOpen] = createSignal(false)
   const [fullPickerOpen, setFullPickerOpen] = createSignal(false)
   const [reactionSearch, setReactionSearch] = createSignal("")
@@ -1483,6 +1489,18 @@ const MessageActions: Component<{
                   data-testid="action-edit"
                 >
                   {t(msg("Edit"))}
+                </button>
+              </Show>
+              <Show when={props.actions.onPin && props.message.messageId}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close()
+                    props.actions.onPin?.(props.message)
+                  }}
+                >
+                  {t(msg("Pin message"))}
                 </button>
               </Show>
               <Show when={allowed().canDeleteForEveryone}>
@@ -2006,7 +2024,22 @@ const PlatformMessageRow: Component<{
               ? value.attachment
               : current.attachment
           }
-          return <ConnectorAttachmentView attachment={attachment()} />
+          return (
+            <Show
+              when={
+                props.platform === "groupme" &&
+                ["poll", "event", "album", "unsupported"].includes(
+                  attachment().type
+                )
+              }
+              fallback={<ConnectorAttachmentView attachment={attachment()} />}
+            >
+              <GroupMeRichContent
+                attachment={attachment()}
+                onOpen={props.actions.onOpenGroupMe}
+              />
+            </Show>
+          )
         }
         const images = () => {
           const value = group()
@@ -3534,10 +3567,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       toast.error(composer().hint)
       return
     }
-    if (platform() === "groupme") {
-      toast.error(t(msg("GroupMe currently supports text messages only.")))
-      return
-    }
     const named = incoming.map((file) => {
       const name = connectorPastedFileName(file)
       // A clipboard image has no meaningful filename; rename the File itself so
@@ -3612,8 +3641,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   /** Why attaching is unavailable right now, or "" when it is fine. */
   const attachDisabledReason = (): string => {
     if (!composer().enabled) return composer().hint
-    if (platform() === "groupme")
-      return t(msg("GroupMe currently supports text messages only."))
     return thread.isSending() ? t(msg("Sending…")) : ""
   }
 
@@ -3684,6 +3711,30 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       return copied
     })
 
+  const [groupMeRequest, setGroupMeRequest] =
+    createSignal<GroupMeToolRequest | null>(null)
+  const groupMeToolsAvailable = () =>
+    platform() === "groupme" &&
+    (
+      props.session.metadata?.connectorThreadKind ||
+      props.session.metadata?.threadKind ||
+      ""
+    )
+      .trim()
+      .toLowerCase() !== "dm" &&
+    !props.privateMode
+  const openGroupMeTool = (
+    request: GroupMeRichReference | { kind: "pin"; id: string }
+  ) => {
+    const uid = user()?.uid
+    if (!uid || props.privateMode) return
+    setGroupMeRequest({
+      ...request,
+      sessionId: props.session.id,
+      uid,
+      accountVersion: accountScopedStateVersion(),
+    })
+  }
   const messageActions: MessageRowActions = {
     provider: () => props.session.metadata?.provider,
     onReply: beginReply,
@@ -3692,6 +3743,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     onEdit: beginEdit,
     onDelete: (message, forEveryone) =>
       thread.remove(message.messageId, forEveryone),
+    get onPin() {
+      return groupMeToolsAvailable() && composer().enabled
+        ? (message: ConnectorMessage) =>
+            openGroupMeTool({ kind: "pin", id: message.messageId })
+        : undefined
+    },
+    get onOpenGroupMe() {
+      return groupMeToolsAvailable() ? openGroupMeTool : undefined
+    },
     reactionOptions: thread.reactionOptions,
   }
 
@@ -3891,6 +3951,18 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       data-testid="v2-connector-chat"
       data-conversation-layout={compactConversation() ? "channel" : "bubble"}
     >
+      <Show when={groupMeToolsAvailable()}>
+        <GroupMeConversationTools
+          sessionId={props.session.id}
+          canWrite={composer().enabled}
+          request={groupMeRequest()}
+          onRequestHandled={() => setGroupMeRequest(null)}
+          renderMedia={(attachment) => (
+            <ConnectorAttachmentView attachment={attachment} />
+          )}
+          onJumpToMessage={(messageId) => jumpToMessage(messageId)}
+        />
+      </Show>
       <div
         ref={setScrollRef}
         class="v2-connector-chat-scroll"

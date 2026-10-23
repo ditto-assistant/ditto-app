@@ -1,0 +1,1301 @@
+import {
+  createEffect,
+  createSignal,
+  For,
+  type JSX,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js"
+import {
+  CONNECTOR_SEND_MAX_BYTES,
+  CONNECTOR_SEND_MAX_FILES,
+  type ConnectorAttachment,
+  type ConnectorMessage,
+} from "@/api/connectors"
+import {
+  addGroupMeAlbumMedia,
+  createGroupMeAlbum,
+  createGroupMeEvent,
+  createGroupMePoll,
+  getGroupMeAlbum,
+  getGroupMeEvent,
+  getGroupMePoll,
+  type GroupMeAlbum,
+  type GroupMeAlbumDetail,
+  type GroupMeEvent,
+  type GroupMePoll,
+  type GroupMeRichReference,
+  type GroupMeScope,
+  type GroupMeTab,
+  listGroupMeAlbums,
+  listGroupMeEvents,
+  listGroupMePins,
+  listGroupMePolls,
+  rsvpGroupMeEvent,
+  setGroupMePin,
+  voteGroupMePoll,
+} from "@/api/groupme"
+import { useAuth } from "@/hooks/useAuth"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { msg, useT } from "@/i18n"
+import { notifyError } from "@/lib/errors"
+import {
+  clearLocalDraft,
+  type DraftScope,
+  readLocalDraft,
+  writeLocalDraft,
+} from "@/lib/composerDrafts"
+import type { Result } from "@/types/common"
+import { V2Icon } from "./V2Brand"
+import { addConnectorFiles } from "@/lib/connectorChat"
+
+export type GroupMeToolRequest = (
+  | GroupMeRichReference
+  | { kind: "pin"; id: string }
+) & { sessionId: string; uid: string; accountVersion: number }
+type Detail =
+  | { kind: "poll"; value: GroupMePoll }
+  | { kind: "event"; value: GroupMeEvent }
+  | { kind: "album"; value: GroupMeAlbumDetail }
+type CatalogItem = ConnectorMessage | GroupMePoll | GroupMeEvent | GroupMeAlbum
+type Page = { items: CatalogItem[]; nextCursor: string }
+interface FormState {
+  title: string
+  options: string
+  multipleChoice: boolean
+  public: boolean
+  expiresAt: string
+  description: string
+  startsAt: string
+  endsAt: string
+  location: string
+  timeZone: string
+  isAllDay: boolean
+  videoCall: boolean
+  reminders: string
+}
+const emptyForm = (): FormState => ({
+  title: "",
+  options: "\n",
+  multipleChoice: false,
+  public: false,
+  expiresAt: "",
+  description: "",
+  startsAt: "",
+  endsAt: "",
+  location: "",
+  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+  isAllDay: false,
+  videoCall: false,
+  reminders: "",
+})
+const kinds: GroupMeTab[] = ["pins", "polls", "events", "albums"]
+const localDateToISO = (value: string) =>
+  value ? new Date(value).toISOString() : ""
+const fieldClass = "min-h-11 text-base"
+
+/** Explicitly opened, owner-scoped tools. It never requests transcript history. */
+export default function GroupMeConversationTools(props: {
+  sessionId: string
+  canWrite: boolean
+  request?: GroupMeToolRequest | null
+  onRequestHandled?: () => void
+  renderMedia?: (attachment: ConnectorAttachment) => JSX.Element
+  onJumpToMessage?: (messageId: string) => void
+}) {
+  const t = useT()
+  const { user, accountScopedStateVersion } = useAuth()
+  const [open, setOpen] = createSignal(false)
+  const [tab, setTab] = createSignal<GroupMeTab>("pins")
+  const [pages, setPages] = createSignal<Partial<Record<GroupMeTab, Page>>>({})
+  const [loading, setLoading] = createSignal(false)
+  const [loadFailed, setLoadFailed] = createSignal(false)
+  const [detail, setDetail] = createSignal<Detail | null>(null)
+  const [detailReference, setDetailReference] =
+    createSignal<GroupMeRichReference | null>(null)
+  const [creating, setCreating] = createSignal(false)
+  const [form, setForm] = createSignal<FormState>(emptyForm())
+  const [busy, setBusy] = createSignal(false)
+  const [validation, setValidation] = createSignal("")
+  const [durable, setDurable] = createSignal(true)
+  const [selectedOptions, setSelectedOptions] = createSignal<string[]>([])
+  const [albumFiles, setAlbumFiles] = createSignal<File[]>([])
+  const [restoredFiles, setRestoredFiles] = createSignal<string[]>([])
+  let generation = 0
+  onCleanup(() => {
+    generation++
+    readSequence++
+  })
+  let readSequence = 0
+  let titleInput: HTMLInputElement | undefined
+  let toolsTrigger: HTMLButtonElement | undefined
+  let albumFileInput: HTMLInputElement | undefined
+  const scopeKey = () =>
+    `${accountScopedStateVersion()}:${user()?.uid ?? ""}:${props.sessionId}`
+  const draftScope = (suffix: string): DraftScope | null => {
+    const principal = user()
+    return principal
+      ? {
+          accountVersion: accountScopedStateVersion(),
+          uid: principal.uid,
+          agentID: `__groupme-tools__:${props.sessionId}:${suffix}`,
+          kgID: null,
+          localOnly: true,
+        }
+      : null
+  }
+  const capture = () => {
+    const principal = user()
+    if (!principal) return null
+    const version = generation,
+      key = scopeKey(),
+      accountVersion = accountScopedStateVersion()
+    const sameAccount = () =>
+      accountVersion === accountScopedStateVersion() && user() === principal
+    return {
+      api: {
+        sessionId: props.sessionId,
+        user: principal,
+      } satisfies GroupMeScope,
+      sameAccount,
+      current: () =>
+        version === generation && key === scopeKey() && sameAccount(),
+    }
+  }
+  const label = (kind: GroupMeTab) =>
+    kind === "pins"
+      ? t(msg("Pins"))
+      : kind === "polls"
+        ? t(msg("Polls"))
+        : kind === "events"
+          ? t(msg("Events"))
+          : t(msg("Albums"))
+  const hydrateForm = () => {
+    const scope = draftScope(`create:${tab()}`)
+    const stored = scope ? readLocalDraft(scope) : null
+    try {
+      const defaults = emptyForm()
+      const parsed: unknown = JSON.parse(stored?.prompt || "{}")
+      const fields =
+        parsed && typeof parsed === "object"
+          ? (parsed as Record<string, unknown>)
+          : {}
+      setForm(
+        Object.fromEntries(
+          Object.entries(defaults).map(([key, value]) => [
+            key,
+            typeof fields[key] === typeof value ? fields[key] : value,
+          ])
+        ) as unknown as FormState
+      )
+    } catch {
+      setForm(emptyForm())
+    }
+    setValidation("")
+  }
+  function changeForm<K extends keyof FormState>(key: K, value: FormState[K]) {
+    const updated = { ...form(), [key]: value }
+    setForm(updated)
+    setValidation("")
+    const scope = draftScope(`create:${tab()}`)
+    if (scope)
+      setDurable(
+        writeLocalDraft(scope, {
+          prompt: JSON.stringify(updated),
+          updatedAt: Date.now(),
+          dirty: true,
+        })
+      )
+  }
+  createEffect(
+    on(scopeKey, () => {
+      generation++
+      readSequence++
+      setOpen(false)
+      setPages({})
+      setDetail(null)
+      setDetailReference(null)
+      setLoading(false)
+      setLoadFailed(false)
+      setCreating(false)
+      setBusy(false)
+      setAlbumFiles([])
+      setRestoredFiles([])
+      hydrateForm()
+    })
+  )
+  const report = (error: unknown) =>
+    notifyError(error, t, {
+      operation: t(msg("Couldn't update GroupMe")),
+      where: "GroupMe conversation tools",
+    })
+
+  const loadPage = async (kind: GroupMeTab, more = false) => {
+    const captured = capture()
+    if (!captured) return
+    const sequence = ++readSequence
+    const prior = pages()[kind]
+    setLoading(true)
+    setLoadFailed(false)
+    const cursor = more ? (prior?.nextCursor ?? "") : ""
+    const result =
+      kind === "pins"
+        ? await listGroupMePins(captured.api, cursor)
+        : kind === "polls"
+          ? await listGroupMePolls(captured.api, cursor)
+          : kind === "events"
+            ? await listGroupMeEvents(captured.api, cursor)
+            : await listGroupMeAlbums(captured.api, cursor)
+    if (!captured.current() || sequence !== readSequence) return
+    setLoading(false)
+    if (result.err) {
+      setLoadFailed(true)
+      report(result.err)
+      return
+    }
+    const items = more
+      ? [...(prior?.items ?? []), ...result.ok.items]
+      : result.ok.items
+    setPages((current) => ({
+      ...current,
+      [kind]: {
+        items: [...new Map(items.map((item) => [item.id, item])).values()],
+        nextCursor: result.ok.nextCursor,
+      },
+    }))
+  }
+  const showTab = (kind: GroupMeTab) => {
+    readSequence++
+    setLoading(false)
+    setLoadFailed(false)
+    setTab(kind)
+    setDetail(null)
+    setDetailReference(null)
+    setCreating(false)
+    setValidation("")
+    hydrateForm()
+    if (!pages()[kind]) void loadPage(kind)
+  }
+  const showDetail = async (reference: GroupMeRichReference) => {
+    const captured = capture()
+    if (!captured) return
+    const sequence = ++readSequence
+    setOpen(true)
+    setTab(`${reference.kind}s` as GroupMeTab)
+    setCreating(false)
+    setDetail(null)
+    setDetailReference(reference)
+    setLoading(true)
+    setLoadFailed(false)
+    setAlbumFiles([])
+    setRestoredFiles([])
+    const result =
+      reference.kind === "poll"
+        ? await getGroupMePoll(captured.api, reference.id)
+        : reference.kind === "event"
+          ? await getGroupMeEvent(captured.api, reference.id)
+          : await getGroupMeAlbum(captured.api, reference.id)
+    if (!captured.current() || sequence !== readSequence) return
+    setLoading(false)
+    if (result.err) {
+      setLoadFailed(true)
+      report(result.err)
+      return
+    }
+    if (reference.kind === "poll") {
+      const value = result.ok as GroupMePoll
+      setDetail({ kind: "poll", value })
+      setSelectedOptions(
+        value.options
+          .filter((option) => option.votedByMe)
+          .map((option) => option.id)
+      )
+    } else if (reference.kind === "event")
+      setDetail({ kind: "event", value: result.ok as GroupMeEvent })
+    else {
+      setDetail({ kind: "album", value: result.ok as GroupMeAlbumDetail })
+      const scope = draftScope(`media:${reference.id}`)
+      setRestoredFiles(
+        scope
+          ? (readLocalDraft(scope)?.meta?.attachments?.map(
+              (file) => file.name
+            ) ?? [])
+          : []
+      )
+    }
+  }
+
+  /** A durable logical intent survives uncertainty; changing its payload creates a new operation. */
+  const mutate = async <T,>(
+    suffix: string,
+    payload: string,
+    perform: (scope: GroupMeScope, actionId: string) => Promise<Result<T>>,
+    success: (value: T) => void,
+    scopeOverride?: DraftScope
+  ) => {
+    const captured = capture(),
+      scope = scopeOverride ?? draftScope(suffix)
+    if (!captured || !scope || !props.canWrite) return
+    if (busy()) {
+      setValidation(
+        t(msg("Wait for the current change to finish, then try again."))
+      )
+      return
+    }
+    const prior = readLocalDraft(scope)
+    const actionId =
+      prior?.meta?.connectorSend?.payload === payload
+        ? prior.meta.connectorSend.actionId
+        : crypto.randomUUID()
+    setBusy(true)
+    setValidation("")
+    const saved = writeLocalDraft(scope, {
+      prompt: prior?.prompt ?? payload,
+      updatedAt: Date.now(),
+      dirty: true,
+      meta: { ...prior?.meta, connectorSend: { actionId, payload } },
+    })
+    setDurable(saved)
+    if (!saved) {
+      setBusy(false)
+      setValidation(
+        t(
+          msg(
+            "Your changes couldn't be saved on this device. Try again before submitting."
+          )
+        )
+      )
+      return
+    }
+    try {
+      const result = await perform(captured.api, actionId)
+      if (result.err) {
+        if (captured.current()) report(result.err)
+        return
+      }
+      // Clear only this intent. A user may have edited the form or opened another chat meanwhile.
+      const stored = readLocalDraft(scope)
+      if (
+        captured.sameAccount() &&
+        stored?.meta?.connectorSend?.actionId === actionId &&
+        stored.prompt === (prior?.prompt ?? payload)
+      )
+        clearLocalDraft(scope)
+      if (captured.current()) success(result.ok)
+    } catch (error) {
+      if (captured.current()) report(error)
+    } finally {
+      if (captured.current()) setBusy(false)
+    }
+  }
+  const pin = (id: string, pinned: boolean) =>
+    mutate(
+      `pin:${id}`,
+      JSON.stringify({ id, pinned }),
+      (scope, actionId) => setGroupMePin(scope, id, pinned, actionId),
+      () => {
+        setPages((current) => ({ ...current, pins: undefined }))
+        if (open() && tab() === "pins") void loadPage("pins")
+      }
+    )
+  createEffect(
+    on(
+      () => props.request,
+      (request) => {
+        if (!request) return
+        if (
+          request.sessionId !== props.sessionId ||
+          request.uid !== user()?.uid ||
+          request.accountVersion !== accountScopedStateVersion()
+        ) {
+          props.onRequestHandled?.()
+          return
+        }
+        if (request.kind === "pin") {
+          setOpen(true)
+          setTab("pins")
+          setCreating(false)
+          setDetail(null)
+          void pin(request.id, true)
+        } else void showDetail(request)
+        props.onRequestHandled?.()
+      }
+    )
+  )
+
+  const createResource = async (event: SubmitEvent) => {
+    event.preventDefault()
+    if (busy() || !props.canWrite) return
+    const kind = tab(),
+      draft = form(),
+      scope = draftScope(`create:${kind}`)
+    const title = draft.title.trim()
+    if (!title) {
+      setValidation(t(msg("Enter a title.")))
+      titleInput?.focus()
+      return
+    }
+    try {
+      if (kind === "polls") {
+        const options = draft.options
+          .split("\n")
+          .map((title) => title.trim())
+          .filter(Boolean)
+          .map((title) => ({ title }))
+        if (options.length < 2) {
+          setValidation(
+            t(msg("Enter at least two poll options, one per line."))
+          )
+          return
+        }
+        const body = {
+          title,
+          options,
+          multipleChoice: draft.multipleChoice,
+          public: draft.public,
+          ...(draft.expiresAt
+            ? { expiresAt: localDateToISO(draft.expiresAt) }
+            : {}),
+        }
+        await mutate(
+          `create:${kind}`,
+          JSON.stringify(body),
+          (api, actionId) => createGroupMePoll(api, { ...body, actionId }),
+          (value) => {
+            setCreating(false)
+            setDetail({ kind: "poll", value })
+            setSelectedOptions([])
+            setPages((current) => ({ ...current, polls: undefined }))
+          },
+          scope ?? undefined
+        )
+      } else if (kind === "events") {
+        if (!draft.startsAt) {
+          setValidation(t(msg("Choose an event start time.")))
+          return
+        }
+        if (
+          draft.endsAt &&
+          new Date(draft.endsAt) <= new Date(draft.startsAt)
+        ) {
+          setValidation(t(msg("Choose an end time after the start time.")))
+          return
+        }
+        const reminders = draft.reminders
+          .split(",")
+          .map((value) => value.trim())
+          .filter(Boolean)
+          .map(Number)
+        if (reminders.some((value) => !Number.isFinite(value) || value < 0)) {
+          setValidation(
+            t(
+              msg(
+                "Enter reminder times as minutes before the event, separated by commas."
+              )
+            )
+          )
+          return
+        }
+        const body = {
+          title,
+          description: draft.description,
+          startsAt: localDateToISO(draft.startsAt),
+          ...(draft.endsAt ? { endsAt: localDateToISO(draft.endsAt) } : {}),
+          location: draft.location,
+          timeZone: draft.timeZone,
+          isAllDay: draft.isAllDay,
+          videoCall: draft.videoCall,
+          reminders,
+        }
+        await mutate(
+          `create:${kind}`,
+          JSON.stringify(body),
+          (api, actionId) => createGroupMeEvent(api, { ...body, actionId }),
+          (value) => {
+            setCreating(false)
+            setDetail({ kind: "event", value })
+            setPages((current) => ({ ...current, events: undefined }))
+          },
+          scope ?? undefined
+        )
+      } else if (kind === "albums")
+        await mutate(
+          `create:${kind}`,
+          JSON.stringify({ title }),
+          (api, actionId) => createGroupMeAlbum(api, title, actionId),
+          (value) => {
+            setCreating(false)
+            setDetail({ kind: "album", value })
+            setAlbumFiles([])
+            setRestoredFiles([])
+            setPages((current) => ({ ...current, albums: undefined }))
+          },
+          scope ?? undefined
+        )
+    } catch {
+      setValidation(t(msg("Check the dates and try again.")))
+    }
+  }
+  const stageAlbumFiles = (files: File[]) => {
+    const selected = detail()
+    if (selected?.kind !== "album") return
+    if (files.some((file) => !file.type.startsWith("image/"))) {
+      setValidation(t(msg("Choose image files for this album.")))
+      return
+    }
+    const selection = addConnectorFiles([], files, {
+      maxFiles: CONNECTOR_SEND_MAX_FILES,
+      maxBytes: CONNECTOR_SEND_MAX_BYTES,
+    })
+    if (selection.rejection) {
+      setValidation(selection.rejection)
+      return
+    }
+    setValidation("")
+    setAlbumFiles(selection.files)
+    setRestoredFiles([])
+    const scope = draftScope(`media:${selected.value.album.id}`)
+    if (scope)
+      setDurable(
+        writeLocalDraft(scope, {
+          prompt: "",
+          updatedAt: Date.now(),
+          dirty: true,
+          meta: {
+            ...readLocalDraft(scope)?.meta,
+            attachments: files.map((file) => ({
+              name: file.name,
+              size: file.size,
+              type: file.type,
+            })),
+          },
+        })
+      )
+  }
+  const uploadAlbumMedia = async () => {
+    const selected = detail(),
+      captured = capture(),
+      files = albumFiles()
+    if (
+      selected?.kind !== "album" ||
+      !files.length ||
+      busy() ||
+      !captured ||
+      !props.canWrite
+    )
+      return
+    // Hash before intent admission: equal names and sizes alone do not identify file bytes.
+    setBusy(true)
+    try {
+      const hashes = await Promise.all(
+        files.map(async (file) => ({
+          name: file.name,
+          size: file.size,
+          type: file.type,
+          sha256: Array.from(
+            new Uint8Array(
+              await crypto.subtle.digest("SHA-256", await file.arrayBuffer())
+            ),
+            (byte) => byte.toString(16).padStart(2, "0")
+          ).join(""),
+        }))
+      )
+      if (
+        !captured.current() ||
+        detail() !== selected ||
+        !props.canWrite ||
+        albumFiles() !== files
+      )
+        return
+      setBusy(false)
+      await mutate(
+        `media:${selected.value.album.id}`,
+        JSON.stringify({ albumId: selected.value.album.id, files: hashes }),
+        (scope, actionId) =>
+          addGroupMeAlbumMedia(scope, selected.value.album.id, files, actionId),
+        (value) => {
+          setDetail({ kind: "album", value })
+          setAlbumFiles([])
+          setRestoredFiles([])
+          if (albumFileInput) albumFileInput.value = ""
+        }
+      )
+    } catch (error) {
+      if (captured.current()) report(error)
+    } finally {
+      if (captured.current()) setBusy(false)
+    }
+  }
+  const removeSelectedPhotos = () => {
+    const selected = detail()
+    if (selected?.kind !== "album" || busy()) return
+    setAlbumFiles([])
+    setRestoredFiles([])
+    if (albumFileInput) albumFileInput.value = ""
+    const scope = draftScope(`media:${selected.value.album.id}`)
+    if (scope)
+      setDurable(
+        writeLocalDraft(scope, {
+          prompt: "",
+          updatedAt: Date.now(),
+          dirty: true,
+        })
+      )
+  }
+  const loadAlbumMore = async () => {
+    const selected = detail(),
+      captured = capture()
+    if (
+      selected?.kind !== "album" ||
+      !selected.value.nextCursor ||
+      !captured ||
+      loading()
+    )
+      return
+    setLoading(true)
+    const result = await getGroupMeAlbum(
+      captured.api,
+      selected.value.album.id,
+      selected.value.nextCursor
+    )
+    if (!captured.current() || detail() !== selected) return
+    setLoading(false)
+    if (result.err) {
+      report(result.err)
+      return
+    }
+    setDetail({
+      kind: "album",
+      value: {
+        ...result.ok,
+        items: [...selected.value.items, ...result.ok.items],
+      },
+    })
+  }
+  const displayDate = (value: string) => {
+    const date = new Date(value)
+    return Number.isFinite(date.getTime()) ? date.toLocaleString() : value
+  }
+  const formLabel = () =>
+    tab() === "polls"
+      ? t(msg("Create poll"))
+      : tab() === "events"
+        ? t(msg("Create event"))
+        : t(msg("Create album"))
+  const CheckField = (field: { name: keyof FormState; text: string }) => (
+    <label class="flex min-h-11 items-center gap-2 text-sm">
+      <input
+        type="checkbox"
+        checked={Boolean(form()[field.name])}
+        onChange={(event) =>
+          changeForm(field.name, event.currentTarget.checked)
+        }
+      />
+      {field.text}
+    </label>
+  )
+  return (
+    <div
+      class="shrink-0 border-b border-border bg-background"
+      data-testid="groupme-conversation-tools"
+    >
+      <div class="flex items-center justify-end px-3">
+        <Button
+          variant="ghost"
+          ref={(element) => {
+            toolsTrigger = element
+          }}
+          class="min-h-11"
+          aria-expanded={open()}
+          aria-controls="groupme-conversation-panel"
+          onClick={() => {
+            const next = !open()
+            setOpen(next)
+            if (next && !pages()[tab()] && !detail()) void loadPage(tab())
+          }}
+        >
+          <V2Icon name="sliders" size={16} aria-hidden="true" />
+          {t(msg("Conversation tools"))}
+        </Button>
+      </div>
+      <Show when={open()}>
+        <section
+          id="groupme-conversation-panel"
+          aria-label={t(msg("GroupMe conversation tools"))}
+          class="max-h-[55dvh] overflow-y-auto border-t border-border p-3 sm:p-4"
+        >
+          <nav
+            aria-label={t(msg("GroupMe tools"))}
+            class="flex flex-wrap gap-1"
+          >
+            <For each={kinds}>
+              {(kind) => (
+                <Button
+                  variant={tab() === kind ? "secondary" : "ghost"}
+                  class="min-h-11"
+                  aria-current={tab() === kind ? "page" : undefined}
+                  onClick={() => showTab(kind)}
+                >
+                  {label(kind)}
+                </Button>
+              )}
+            </For>
+            <Button
+              variant="ghost"
+              class="ms-auto min-h-11"
+              aria-label={t(msg("Close conversation tools"))}
+              onClick={() => {
+                setOpen(false)
+                queueMicrotask(() => toolsTrigger?.focus())
+              }}
+            >
+              <V2Icon name="close" size={16} aria-hidden="true" />
+            </Button>
+          </nav>
+          <Show when={!durable()}>
+            <p role="status" class="py-2 text-sm">
+              {t(
+                msg(
+                  "Your changes couldn't be saved on this device. Keep this page open."
+                )
+              )}
+            </p>
+          </Show>
+          <Show when={validation()}>
+            <p role="alert" class="py-2 text-sm">
+              {validation()}
+            </p>
+          </Show>
+          <Show when={loading()}>
+            <p role="status" class="py-3 text-sm text-muted-foreground">
+              {t(msg("Loading…"))}
+            </p>
+          </Show>
+          <Show when={loadFailed()}>
+            <div role="status" class="py-3">
+              <p class="text-sm">
+                {t(msg("Couldn't load this conversation's tools."))}
+              </p>
+              <Button
+                variant="outline"
+                class="mt-2 min-h-11"
+                onClick={() => {
+                  const reference = detailReference()
+                  if (reference) void showDetail(reference)
+                  else void loadPage(tab())
+                }}
+              >
+                {t(msg("Try again"))}
+              </Button>
+            </div>
+          </Show>
+          <Show when={!creating() && !detail()}>
+            <div class="flex items-center justify-between gap-2 py-3">
+              <h2 class="text-base font-semibold">{label(tab())}</h2>
+              <Show when={tab() !== "pins"}>
+                <Button
+                  variant="outline"
+                  class="min-h-11"
+                  disabled={!props.canWrite || busy()}
+                  onClick={() => {
+                    hydrateForm()
+                    setCreating(true)
+                    queueMicrotask(() => titleInput?.focus())
+                  }}
+                >
+                  {formLabel()}
+                </Button>
+              </Show>
+            </div>
+            <Show when={pages()[tab()]?.items.length === 0 && !loading()}>
+              <p class="py-3 text-sm text-muted-foreground">
+                {tab() === "pins"
+                  ? t(
+                      msg(
+                        "Pin a message from its message menu to keep it here."
+                      )
+                    )
+                  : tab() === "polls"
+                    ? t(msg("No polls in this conversation yet."))
+                    : tab() === "events"
+                      ? t(msg("No events in this conversation yet."))
+                      : t(msg("No albums in this conversation yet."))}
+              </p>
+            </Show>
+            <ul class="divide-y divide-border">
+              <For each={pages()[tab()]?.items ?? []}>
+                {(item) => (
+                  <li class="flex min-w-0 items-center gap-2 py-2">
+                    <Button
+                      variant="ghost"
+                      class="min-h-11 min-w-0 flex-1 justify-start whitespace-normal text-start break-words [overflow-wrap:anywhere]"
+                      onClick={() =>
+                        tab() === "pins"
+                          ? props.onJumpToMessage?.(
+                              (item as ConnectorMessage).messageId
+                            )
+                          : void showDetail({
+                              kind:
+                                tab() === "polls"
+                                  ? "poll"
+                                  : tab() === "events"
+                                    ? "event"
+                                    : "album",
+                              id: item.id,
+                            })
+                      }
+                    >
+                      {"title" in item
+                        ? item.title
+                        : item.text || t(msg("Attachment message"))}
+                    </Button>
+                    <Show when={tab() === "pins"}>
+                      <Button
+                        variant="outline"
+                        class="min-h-11"
+                        disabled={!props.canWrite || busy()}
+                        onClick={() =>
+                          void pin((item as ConnectorMessage).messageId, false)
+                        }
+                      >
+                        {t(msg("Unpin"))}
+                      </Button>
+                    </Show>
+                  </li>
+                )}
+              </For>
+            </ul>
+            <Show when={pages()[tab()]?.nextCursor}>
+              <Button
+                variant="outline"
+                class="mt-2 min-h-11"
+                disabled={loading()}
+                onClick={() => void loadPage(tab(), true)}
+              >
+                {t(msg("Load more"))}
+              </Button>
+            </Show>
+          </Show>
+          <Show when={creating()}>
+            <form
+              class="mx-auto max-w-xl space-y-3 py-3"
+              onSubmit={(event) => void createResource(event)}
+              aria-label={formLabel()}
+            >
+              <h2 class="text-base font-semibold">{formLabel()}</h2>
+              <label class="block space-y-1 text-sm">
+                <span>{t(msg("Title"))}</span>
+                <Input
+                  ref={(element) => {
+                    titleInput = element
+                  }}
+                  class={fieldClass}
+                  value={form().title}
+                  onInput={(event) =>
+                    changeForm("title", event.currentTarget.value)
+                  }
+                  required
+                />
+              </label>
+              <Show when={tab() === "polls"}>
+                <label class="block space-y-1 text-sm">
+                  <span>{t(msg("Options, one per line"))}</span>
+                  <Textarea
+                    class="min-h-28 text-base"
+                    value={form().options}
+                    onInput={(event) =>
+                      changeForm("options", event.currentTarget.value)
+                    }
+                    required
+                  />
+                </label>
+                <CheckField
+                  name="multipleChoice"
+                  text={t(msg("Allow multiple choices"))}
+                />
+                <CheckField name="public" text={t(msg("Show who voted"))} />
+                <label class="block space-y-1 text-sm">
+                  <span>{t(msg("Close voting at (optional)"))}</span>
+                  <Input
+                    type="datetime-local"
+                    class={fieldClass}
+                    value={form().expiresAt}
+                    onInput={(event) =>
+                      changeForm("expiresAt", event.currentTarget.value)
+                    }
+                  />
+                </label>
+              </Show>
+              <Show when={tab() === "events"}>
+                <label class="block space-y-1 text-sm">
+                  <span>{t(msg("Description"))}</span>
+                  <Textarea
+                    class="text-base"
+                    value={form().description}
+                    onInput={(event) =>
+                      changeForm("description", event.currentTarget.value)
+                    }
+                  />
+                </label>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <label class="block space-y-1 text-sm">
+                    <span>{t(msg("Starts"))}</span>
+                    <Input
+                      type="datetime-local"
+                      class={fieldClass}
+                      value={form().startsAt}
+                      onInput={(event) =>
+                        changeForm("startsAt", event.currentTarget.value)
+                      }
+                      required
+                    />
+                  </label>
+                  <label class="block space-y-1 text-sm">
+                    <span>{t(msg("Ends (optional)"))}</span>
+                    <Input
+                      type="datetime-local"
+                      class={fieldClass}
+                      value={form().endsAt}
+                      onInput={(event) =>
+                        changeForm("endsAt", event.currentTarget.value)
+                      }
+                    />
+                  </label>
+                </div>
+                <p class="text-xs text-muted-foreground">
+                  {t(msg("Times use your device's time zone."))}{" "}
+                  {form().timeZone}
+                </p>
+                <label class="block space-y-1 text-sm">
+                  <span>{t(msg("Location"))}</span>
+                  <Input
+                    class={fieldClass}
+                    value={form().location}
+                    onInput={(event) =>
+                      changeForm("location", event.currentTarget.value)
+                    }
+                  />
+                </label>
+                <CheckField name="isAllDay" text={t(msg("All-day event"))} />
+                <CheckField
+                  name="videoCall"
+                  text={t(msg("Add a video call"))}
+                />
+                <label class="block space-y-1 text-sm">
+                  <span>
+                    {t(msg("Reminder minutes before the event (optional)"))}
+                  </span>
+                  <Input
+                    class={fieldClass}
+                    placeholder="15, 60"
+                    value={form().reminders}
+                    onInput={(event) =>
+                      changeForm("reminders", event.currentTarget.value)
+                    }
+                  />
+                </label>
+              </Show>
+              <div class="flex flex-wrap gap-2">
+                <Button
+                  type="submit"
+                  class="min-h-11"
+                  disabled={busy() || !props.canWrite}
+                >
+                  {busy() ? t(msg("Saving…")) : formLabel()}
+                </Button>
+                <Button
+                  variant="ghost"
+                  class="min-h-11"
+                  onClick={() => setCreating(false)}
+                >
+                  {t(msg("Back"))}
+                </Button>
+              </div>
+            </form>
+          </Show>
+          <Show when={detail()}>
+            {(selected) => (
+              <div class="space-y-3 py-3">
+                <Button
+                  variant="ghost"
+                  class="min-h-11"
+                  onClick={() => showTab(tab())}
+                >
+                  <V2Icon name="back" size={16} aria-hidden="true" />
+                  {label(tab())}
+                </Button>
+                <Show
+                  when={
+                    selected().kind === "poll"
+                      ? (selected() as Extract<Detail, { kind: "poll" }>).value
+                      : null
+                  }
+                >
+                  {(poll) => (
+                    <>
+                      <h2 class="text-base font-semibold break-words [overflow-wrap:anywhere]">
+                        {poll().title}
+                      </h2>
+                      <p class="text-sm text-muted-foreground">
+                        {poll().closed
+                          ? t(msg("Voting closed"))
+                          : poll().multipleChoice
+                            ? t(msg("Choose one or more options."))
+                            : t(msg("Choose one option."))}
+                      </p>
+                      <fieldset
+                        disabled={poll().closed || busy() || !props.canWrite}
+                        class="min-w-0 space-y-1"
+                      >
+                        <legend class="sr-only">{poll().title}</legend>
+                        <For each={poll().options}>
+                          {(option) => (
+                            <label class="flex min-h-11 items-center gap-3 rounded-md px-2 hover:bg-accent">
+                              <input
+                                type={
+                                  poll().multipleChoice ? "checkbox" : "radio"
+                                }
+                                name="groupme-vote"
+                                value={option.id}
+                                checked={selectedOptions().includes(option.id)}
+                                onChange={(event) =>
+                                  setSelectedOptions((current) =>
+                                    poll().multipleChoice
+                                      ? event.currentTarget.checked
+                                        ? [...current, option.id]
+                                        : current.filter(
+                                            (id) => id !== option.id
+                                          )
+                                      : [option.id]
+                                  )
+                                }
+                              />
+                              <span class="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
+                                {option.title}
+                              </span>
+                              <span class="text-sm tabular-nums">
+                                {option.voteCount}
+                              </span>
+                            </label>
+                          )}
+                        </For>
+                      </fieldset>
+                      <p class="text-xs text-muted-foreground">
+                        {t(msg("{{count}} votes"), {
+                          count: poll().totalVotes,
+                        })}
+                        <Show when={poll().expiresAt}>
+                          {" "}
+                          · {displayDate(poll().expiresAt)}
+                        </Show>
+                      </p>
+                      <Button
+                        class="min-h-11"
+                        disabled={
+                          poll().closed ||
+                          busy() ||
+                          !props.canWrite ||
+                          selectedOptions().length === 0
+                        }
+                        onClick={() =>
+                          void mutate(
+                            `vote:${poll().id}`,
+                            JSON.stringify({ optionIds: selectedOptions() }),
+                            (scope, actionId) =>
+                              voteGroupMePoll(
+                                scope,
+                                poll().id,
+                                selectedOptions(),
+                                actionId
+                              ),
+                            (value) => {
+                              setDetail({ kind: "poll", value })
+                              setSelectedOptions(
+                                value.options
+                                  .filter((option) => option.votedByMe)
+                                  .map((option) => option.id)
+                              )
+                            }
+                          )
+                        }
+                      >
+                        {busy() ? t(msg("Saving…")) : t(msg("Vote"))}
+                      </Button>
+                    </>
+                  )}
+                </Show>
+                <Show
+                  when={
+                    selected().kind === "event"
+                      ? (selected() as Extract<Detail, { kind: "event" }>).value
+                      : null
+                  }
+                >
+                  {(event) => (
+                    <>
+                      <h2 class="text-base font-semibold break-words [overflow-wrap:anywhere]">
+                        {event().title}
+                      </h2>
+                      <p class="text-sm">
+                        {displayDate(event().startsAt)}
+                        <Show when={event().endsAt}>
+                          {" "}
+                          – {displayDate(event().endsAt)}
+                        </Show>
+                      </p>
+                      <Show when={event().location}>
+                        <p class="text-sm break-words">{event().location}</p>
+                      </Show>
+                      <Show when={event().description}>
+                        <p class="text-sm whitespace-pre-wrap break-words">
+                          {event().description}
+                        </p>
+                      </Show>
+                      <p class="text-sm text-muted-foreground">
+                        {t(msg("{{count}} going"), {
+                          count: event().goingCount,
+                        })}
+                      </p>
+                      <div class="flex flex-wrap gap-2">
+                        <For each={["going", "not_going"] as const}>
+                          {(rsvp) => (
+                            <Button
+                              variant={
+                                event().rsvp === rsvp ? "secondary" : "outline"
+                              }
+                              class="min-h-11"
+                              aria-pressed={event().rsvp === rsvp}
+                              disabled={busy() || !props.canWrite}
+                              onClick={() =>
+                                void mutate(
+                                  `rsvp:${event().id}`,
+                                  JSON.stringify({ rsvp }),
+                                  (scope, actionId) =>
+                                    rsvpGroupMeEvent(
+                                      scope,
+                                      event().id,
+                                      rsvp,
+                                      actionId
+                                    ),
+                                  (value) => setDetail({ kind: "event", value })
+                                )
+                              }
+                            >
+                              {rsvp === "going"
+                                ? t(msg("Going"))
+                                : t(msg("Not going"))}
+                            </Button>
+                          )}
+                        </For>
+                      </div>
+                    </>
+                  )}
+                </Show>
+                <Show
+                  when={
+                    selected().kind === "album"
+                      ? (selected() as Extract<Detail, { kind: "album" }>).value
+                      : null
+                  }
+                >
+                  {(album) => (
+                    <>
+                      <h2 class="text-base font-semibold break-words [overflow-wrap:anywhere]">
+                        {album().album.title}
+                      </h2>
+                      <Show when={album().items.length === 0}>
+                        <p class="text-sm text-muted-foreground">
+                          {t(msg("No photos in this album yet."))}
+                        </p>
+                      </Show>
+                      <ul class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <For each={album().items}>
+                          {(attachment) => (
+                            <li class="min-w-0">
+                              {props.renderMedia?.(attachment) ?? (
+                                <p class="text-sm break-words">
+                                  {attachment.name || t(msg("Album photo"))}
+                                </p>
+                              )}
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                      <Show when={album().nextCursor}>
+                        <Button
+                          variant="outline"
+                          class="min-h-11"
+                          disabled={loading()}
+                          onClick={() => void loadAlbumMore()}
+                        >
+                          {t(msg("Load more photos"))}
+                        </Button>
+                      </Show>
+                      <Show when={restoredFiles().length}>
+                        <p role="status" class="text-sm">
+                          {t(
+                            msg(
+                              "Attach these photos again to finish your upload:"
+                            )
+                          )}{" "}
+                          {restoredFiles().join(", ")}
+                        </p>
+                      </Show>
+                      <label class="block space-y-1 text-sm">
+                        <span>{t(msg("Photos to add"))}</span>
+                        <Input
+                          type="file"
+                          ref={(element) => {
+                            albumFileInput = element
+                          }}
+                          multiple
+                          accept="image/*"
+                          class="min-h-11 max-w-full text-base"
+                          disabled={!props.canWrite || busy()}
+                          onChange={(event) =>
+                            stageAlbumFiles(
+                              Array.from(event.currentTarget.files ?? [])
+                            )
+                          }
+                        />
+                      </label>
+                      <Show when={albumFiles().length}>
+                        <p class="text-sm break-words">
+                          {albumFiles()
+                            .map((file) => file.name)
+                            .join(", ")}
+                        </p>
+                      </Show>
+                      <Button
+                        class="min-h-11"
+                        disabled={
+                          !albumFiles().length || busy() || !props.canWrite
+                        }
+                        onClick={() => void uploadAlbumMedia()}
+                      >
+                        {busy() ? t(msg("Uploading…")) : t(msg("Add photos"))}
+                      </Button>
+                    </>
+                  )}
+                </Show>
+                <Show when={albumFiles().length || restoredFiles().length}>
+                  <Button
+                    variant="ghost"
+                    class="min-h-11"
+                    disabled={busy()}
+                    onClick={removeSelectedPhotos}
+                  >
+                    {t(msg("Remove selected photos"))}
+                  </Button>
+                </Show>
+              </div>
+            )}
+          </Show>
+        </section>
+      </Show>
+    </div>
+  )
+}

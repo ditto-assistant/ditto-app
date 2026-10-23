@@ -1746,34 +1746,38 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     }
   )
 
-  it("stages a pasted screenshot and sends it with the typed caption", async () => {
-    const active = session()
-    render(() => <V2ConnectorChatSurface session={active} />)
+  it.each(["telegram", "groupme"])(
+    "stages a pasted screenshot and sends it with the typed caption on %s",
+    async (provider) => {
+      mocks.connection.provider = provider
+      const active = session({ metadata: { provider } })
+      render(() => <V2ConnectorChatSurface session={active} />)
 
-    pasteFiles([png()])
-    const tray = screen.getByTestId("composer-attachments")
-    expect(tray.textContent).toContain("pasted-")
+      pasteFiles([png()])
+      const tray = screen.getByTestId("composer-attachments")
+      expect(tray.textContent).toContain("pasted-")
 
-    type("look at this")
-    submitViaEnter()
-    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(1))
+      type("look at this")
+      submitViaEnter()
+      await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(1))
 
-    expect(mocks.threadSend).toHaveBeenCalledTimes(1)
-    const [text, options] = mocks.threadSend.mock.calls[0]
-    expect(text).toBe("look at this")
-    expect(options.files).toHaveLength(1)
-    expect((options.files[0] as File).type).toBe("image/png")
-    expect(screen.getByTestId("composer-attachments")).toBeTruthy()
-    expect(field().value).toBe("look at this")
-    mocks.threadOnSendSuccess?.({
-      ...options,
-      text,
-      sessionID: active.id,
-      actionId: options.retryActionId,
-    })
-    expect(screen.queryByTestId("composer-attachments")).toBeNull()
-    expect(field().value).toBe("")
-  })
+      expect(mocks.threadSend).toHaveBeenCalledTimes(1)
+      const [text, options] = mocks.threadSend.mock.calls[0]
+      expect(text).toBe("look at this")
+      expect(options.files).toHaveLength(1)
+      expect((options.files[0] as File).type).toBe("image/png")
+      expect(screen.getByTestId("composer-attachments")).toBeTruthy()
+      expect(field().value).toBe("look at this")
+      mocks.threadOnSendSuccess?.({
+        ...options,
+        text,
+        sessionID: active.id,
+        actionId: options.retryActionId,
+      })
+      expect(screen.queryByTestId("composer-attachments")).toBeNull()
+      expect(field().value).toBe("")
+    }
+  )
 
   it("sends an attachment with no text at all", async () => {
     const active = session()
@@ -4122,7 +4126,7 @@ it("shows a retry state when empty GroupMe history failed to load", () => {
 })
 
 it.each(["groupme", "GroupMe"])(
-  "keeps %s DMs read only when only connectorThreadKind identifies the DM",
+  "sends to %s DMs without exposing group-only conversation tools",
   (provider) => {
     mocks.connection.provider = "groupme"
     render(() => (
@@ -4131,8 +4135,16 @@ it.each(["groupme", "GroupMe"])(
       />
     ))
     expect(
-      screen.getByText("GroupMe direct messages are read-only")
-    ).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled()
+      screen.queryByText("GroupMe direct messages are read-only")
+    ).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Conversation tools" })
+    ).toBeNull()
+    type("Synthetic DM")
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenCalledWith(
+      "Synthetic DM",
+      expect.anything()
+    )
   }
 )
