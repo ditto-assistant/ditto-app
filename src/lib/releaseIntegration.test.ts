@@ -76,6 +76,14 @@ describe("semantic-release integration", () => {
     expect(deployWorkflow).toContain(
       "RELEASED: ${{ needs.release.outputs.version }}"
     )
+    // The release job holds a contents:write token; it never runs on a
+    // persistent self-hosted machine.
+    const releaseJob = deployWorkflow.slice(
+      deployWorkflow.indexOf("  release:"),
+      deployWorkflow.indexOf("  build_and_deploy:")
+    )
+    expect(releaseJob).toContain("runs-on: ubuntu-24.04")
+    expect(releaseJob).not.toMatch(/runs-on: \[?self-hosted/)
   })
 
   it("starts release notes only after release completes on main", () => {
@@ -131,5 +139,24 @@ describe("semantic-release integration", () => {
     )
     expect(gateJob).toContain("github.event.workflow_run.head_branch == 'main'")
     expect(gateJob).not.toContain("workflow_run.conclusion")
+  })
+
+  it("gives the release-notes agent no way to run commands", () => {
+    // The agent can edit the checkout, so any command it may run (a package
+    // script, bunx, even git with an edited .git/config) could run its own
+    // code with OPENCODE_API_KEY in the environment.
+    const draftJob = notesWorkflow.slice(
+      notesWorkflow.indexOf("  draft:"),
+      notesWorkflow.indexOf("  publish:")
+    )
+    expect(draftJob).toContain('bash: "deny"')
+    expect(draftJob).toContain('shell: "deny"')
+    expect(draftJob).toContain("formatter: false")
+    expect(draftJob).toContain("lsp: false")
+    expect(draftJob).not.toMatch(/runs-on: \[?self-hosted/)
+    // The agent no longer scaffolds or formats; publish formats instead.
+    expect(notesPrompt).not.toMatch(/generate:whats-new|bunx|git show/)
+    const publishJob = notesWorkflow.slice(notesWorkflow.indexOf("  publish:"))
+    expect(publishJob).toContain('bunx oxfmt "$notes"')
   })
 })
