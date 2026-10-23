@@ -105,7 +105,7 @@ if (request.action === "capabilities") {
                 if (mode === "cleanup-failed")
                   assert.match(
                     result.stderr,
-                    /did not affirm trimmed scope; destroy failed; the preview may still be running with full production data/
+                    /did not affirm trimmed scope; destroy failed \(Preview host operation failed\); the preview may still be running with full production data/
                   )
               } else {
                 assert.equal(result.status, 0, result.stderr)

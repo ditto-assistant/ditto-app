@@ -169,9 +169,13 @@ function callPreviewHost(request: Record<string, unknown>): Manifest {
         if (cleanup.status !== "destroyed")
           cleanupStatus =
             "cleanup not confirmed; the preview may still be running with full production data"
-      } catch {
+      } catch (cleanupError) {
         cleanupStatus =
-          "destroy failed; the preview may still be running with full production data"
+          "destroy failed (" +
+          (cleanupError instanceof Error
+            ? cleanupError.message
+            : String(cleanupError)) +
+          "); the preview may still be running with full production data"
       }
       throw new Error(
         "Preview coordinator did not affirm trimmed scope; " + cleanupStatus
