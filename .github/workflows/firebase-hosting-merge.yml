@@ -80,6 +80,8 @@ jobs:
         id: baseline
         continue-on-error: true
         timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           package_version="$(bun -p "require('./package.json').version")"
@@ -99,6 +101,12 @@ jobs:
             # The baseline exists on the remote; semantic-release must not
             # run from it.
             echo "tagged=true" >> "$GITHUB_OUTPUT"
+            # Give the baseline the GitHub Release semantic-release would have
+            # made. Best-effort: What's New notes come from the tag (see
+            # release-notes.yml), so a missing Release page loses nothing.
+            gh release create "v$package_version" --verify-tag --generate-notes \
+              --title "v$package_version" \
+              || echo "::warning::Could not create the GitHub Release for v$package_version."
           fi
 
       # Only semantic-release and the changelog preset, not the whole app:
