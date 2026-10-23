@@ -324,12 +324,24 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          git tag "android/v$VERSION"
           # One-shot credential helper reading the token from env: it is never
           # written to .git/config or passed on a command line.
-          git -c credential.helper= \
-            -c credential.helper='!f() { echo "username=x-access-token"; echo "password=${GH_TOKEN}"; }; f' \
-            push "https://github.com/${REPO}.git" "refs/tags/android/v$VERSION"
+          # shellcheck disable=SC2016 # expanded by the helper, not here
+          auth=(-c credential.helper= -c credential.helper='!f() { echo "username=x-access-token"; echo "password=${GH_TOKEN}"; }; f')
+          # The gate checked forward-only before this run waited for the
+          # concurrency group and built; a newer release may have shipped
+          # since, so check the remote markers again right before claiming.
+          newest_remote="$(git "${auth[@]}" ls-remote --tags "https://github.com/${REPO}.git" 'refs/tags/android/v*' \
+            | sed 's#.*refs/tags/android/v##' \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
+            | sort -V | tail -n 1 || true)"
+          if [ -n "$newest_remote" ] && \
+             [ "$(printf '%s\n%s\n' "$VERSION" "$newest_remote" | sort -V | tail -n 1)" = "$newest_remote" ]; then
+            echo "::error::Refusing to publish v$VERSION: android/v$newest_remote is already claimed."
+            exit 1
+          fi
+          git tag "android/v$VERSION"
+          git "${auth[@]}" push "https://github.com/${REPO}.git" "refs/tags/android/v$VERSION"
 
       - name: Upload to Play internal testing track
         id: play-upload
