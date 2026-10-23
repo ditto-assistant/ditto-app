@@ -17,6 +17,7 @@ import {
 } from "./LiveModeContext"
 
 const mocks = vi.hoisted(() => ({
+  threadId: vi.fn(() => "thread-42"),
   audio: {
     startCapture: vi.fn(async () => "client_vad"),
     stopCapture: vi.fn(),
@@ -60,7 +61,7 @@ vi.mock("@/hooks/useLiveModeCamera", () => ({
   useLiveModeCamera: () => mocks.camera,
 }))
 vi.mock("@/hooks/useThreads", () => ({
-  useThreads: () => ({ activeThreadId: () => "thread-42" }),
+  useThreads: () => ({ activeThreadId: () => mocks.threadId() }),
 }))
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({ data: undefined, isLoading: false, isPending: false }),
@@ -154,6 +155,7 @@ function installDriver() {
       })
       return true
     }),
+    history: vi.fn(async () => "Chats"),
     resolveAgent: vi.fn(() => ({
       agentId: "main",
       name: "Main Ditto",
@@ -181,6 +183,8 @@ function installDriver() {
 }
 
 beforeEach(() => {
+  mocks.threadId.mockReturnValue("thread-42")
+  history.replaceState({}, "", "/")
   sockets = []
   Object.defineProperty(globalThis, "WebSocket", {
     configurable: true,
@@ -319,8 +323,9 @@ describe("LiveModeProvider client actions", () => {
     expect(driver.submit).toHaveBeenCalledOnce()
     expect(sent(first, "client_action_result")).toHaveLength(0)
     expect(sent(resumed, "client_action_result")).toHaveLength(0)
-    // The resumed session gets fresh context.
-    expect(sent(resumed, "client_context")).toHaveLength(1)
+    // The resumed session gets fresh context on start and again when the
+    // prompt finished; only the result itself stays with its dead socket.
+    expect(sent(resumed, "client_context")).toHaveLength(2)
     // Once finished, a repeat of the id is answered from the ledger.
     receive(resumed, prompt)
     expect(sent(resumed, "client_action_result")).toEqual([
@@ -331,5 +336,91 @@ describe("LiveModeProvider client actions", () => {
       }),
     ])
     expect(driver.submit).toHaveBeenCalledOnce()
+  })
+
+  it("keeps the session through Back, Forward and agent switches", async () => {
+    vi.useFakeTimers()
+    installDriver()
+    const live = renderProvider()
+    await live().startLiveMode()
+    const socket = sockets[0]
+    start(socket)
+    const routes = ["/chat/cursor", "/chat/codex", "/settings/voice"]
+    for (const route of routes) {
+      history.pushState({}, "", route)
+      mocks.threadId.mockReturnValue(route)
+    }
+    for (const step of ["back", "back", "forward", "back"] as const) {
+      if (step === "back") history.back()
+      else history.forward()
+      window.dispatchEvent(new PopStateEvent("popstate"))
+      await vi.advanceTimersByTimeAsync(CLIENT_CONTEXT_DEBOUNCE_MS)
+    }
+    expect(live().isActive()).toBe(true)
+    expect(live().state()).toBe("listening")
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(sockets).toHaveLength(1)
+    expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+  })
+
+  it("resends client_context after popstate even when nothing else changed", async () => {
+    vi.useFakeTimers()
+    installDriver()
+    const live = renderProvider()
+    await live().startLiveMode()
+    const socket = sockets[0]
+    start(socket)
+    expect(sent(socket, "client_context")).toHaveLength(1)
+    window.dispatchEvent(new PopStateEvent("popstate"))
+    window.dispatchEvent(new PopStateEvent("popstate"))
+    await vi.advanceTimersByTimeAsync(CLIENT_CONTEXT_DEBOUNCE_MS - 1)
+    expect(sent(socket, "client_context")).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(sent(socket, "client_context")).toHaveLength(2)
+  })
+
+  it("sends the post-action client_context on the socket just before the result", async () => {
+    installDriver()
+    const live = renderProvider()
+    await live().startLiveMode()
+    const socket = sockets[0]
+    start(socket)
+    socket.send.mockClear()
+    receive(socket, {
+      type: "client_action",
+      id: "a-2",
+      action: { kind: "navigate", destination: "ai.groups" },
+    })
+    await vi.waitFor(() =>
+      expect(sent(socket, "client_action_result")).toHaveLength(1)
+    )
+    const frames = socket.send.mock.calls.map(
+      ([raw]) => JSON.parse(raw as string) as Record<string, unknown>
+    )
+    expect(frames.map((frame) => frame.type)).toEqual([
+      "client_context",
+      "client_action_result",
+    ])
+    expect(frames[0]).toMatchObject({
+      route: "/ai/groups",
+      surface: "ai.groups",
+    })
+  })
+
+  it("asks before the document unloads during a call, and only then", async () => {
+    installDriver()
+    const live = renderProvider()
+    const unload = () => {
+      const event = new Event("beforeunload", { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(unload()).toBe(false)
+    await live().startLiveMode()
+    start(sockets[0])
+    expect(unload()).toBe(true)
+    live().stopLiveMode()
+    expect(live().isActive()).toBe(false)
+    expect(unload()).toBe(false)
   })
 })

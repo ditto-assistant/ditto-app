@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from "@solidjs/router"
-import { createMemo, onCleanup, onMount, untrack } from "solid-js"
+import { createEffect, createMemo, onCleanup, onMount, untrack } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
@@ -15,13 +15,19 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import {
+  canStepWithinDocument,
   createReplyWatcher,
   type LiveActionDriver,
   type LiveAgentRef,
   type LiveClientSnapshot,
+  type LiveNavigationLike,
   registerLiveActionDriver,
 } from "@/lib/liveClientActions"
-import { currentLiveSurfaceKey, isShellPath } from "@/lib/liveDestinations"
+import {
+  currentLiveSurfaceKey,
+  findLiveDestination,
+  isShellPath,
+} from "@/lib/liveDestinations"
 import { requestLivePrompt } from "@/lib/livePromptEvents"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import { getMemoryText } from "@/lib/memory-utils"
@@ -45,6 +51,32 @@ function settle(): Promise<void> {
         resolve()
       })
     )
+  })
+}
+
+const HISTORY_STEP_TIMEOUT_MS = 1500
+
+/** The router's per-entry depth (`history.state._depth`), or null. */
+function historyDepth(): number | null {
+  const state: unknown = typeof window === "undefined" ? null : history.state
+  const depth =
+    state && typeof state === "object"
+      ? (state as { _depth?: unknown })._depth
+      : undefined
+  return typeof depth === "number" ? depth : null
+}
+
+/** Resolves true on the next popstate, false if none arrives in time. */
+function nextPopState(timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const done = (moved: boolean) => {
+      clearTimeout(timer)
+      window.removeEventListener("popstate", onPop)
+      resolve(moved)
+    }
+    const onPop = () => done(true)
+    const timer = setTimeout(() => done(false), timeoutMs)
+    window.addEventListener("popstate", onPop)
   })
 }
 
@@ -110,6 +142,37 @@ export default function LiveActionBridge() {
       .sidebarAgents()
       .find((agent) => agent.mainThreadId === threadId)
     return owner?.id ?? threadId
+  }
+
+  // History entries this document created. Without the Navigation API, these
+  // bounds keep history steps inside the app: stepping into another document
+  // (another site, or a full load) would end the voice session.
+  const loadDepth = historyDepth()
+  let maxDepth = loadDepth
+  createEffect(() => {
+    void location.key
+    void location.pathname
+    const depth = historyDepth()
+    if (depth !== null && (maxDepth === null || depth > maxDepth))
+      maxDepth = depth
+  })
+
+  const canStep = (direction: "back" | "forward"): boolean =>
+    canStepWithinDocument(direction, {
+      navigation: (window as { navigation?: LiveNavigationLike }).navigation,
+      depth: historyDepth(),
+      loadDepth,
+      maxDepth,
+    })
+
+  /** A spoken name for what is on screen now. */
+  const currentLabel = (): string => {
+    const current = snapshot()
+    if (current.surface === "chat") {
+      const agent = resolveAgent(current.activeAgentId)
+      return agent ? `the ${agent.name} chat` : "the chat"
+    }
+    return findLiveDestination(current.surface)?.label ?? "the previous page"
   }
 
   const snapshot = createMemo<LiveClientSnapshot>(() => ({
@@ -258,6 +321,14 @@ export default function LiveActionBridge() {
       }
       await settle()
       return true
+    },
+    history: async (direction) => {
+      if (!canStep(direction)) return null
+      const moved = nextPopState(HISTORY_STEP_TIMEOUT_MS)
+      navigate(direction === "back" ? -1 : 1)
+      if (!(await moved)) return null
+      await settle()
+      return currentLabel()
     },
     resolveAgent,
     openAgent,

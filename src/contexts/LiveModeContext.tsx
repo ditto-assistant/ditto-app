@@ -493,6 +493,23 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     sendContext: (message) => ws?.send(JSON.stringify(message)),
   })
 
+  // In-app navigation never ends a call: the provider sits above the Router.
+  // Leaving the document does — browser Back past the first page this
+  // document loaded, a reload, closing the tab — so ask first while a call
+  // is active instead of ending it silently. Simulator sessions are scripted,
+  // with no call to lose, and harnesses reload them freely.
+  const confirmLeavingCall = (event: BeforeUnloadEvent): void => {
+    if (!isActive() || import.meta.env.VITE_SIMULATOR) return
+    event.preventDefault()
+    event.returnValue = ""
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("beforeunload", confirmLeavingCall)
+    onCleanup(() =>
+      window.removeEventListener("beforeunload", confirmLeavingCall)
+    )
+  }
+
   // Simulator builds (the heyditto.ai demo) have no microphone pipeline or
   // realtime backend, so a session shows a scripted transcript instead of
   // opening a socket. Also used by the `?snapshot=live-mode` screenshots.

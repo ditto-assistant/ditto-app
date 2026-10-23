@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import {
   actionResult,
+  buildClientContext,
+  canStepWithinDocument,
   CLIENT_CONTEXT_DEBOUNCE_MS,
   createLiveClientActions,
   createReplyWatcher,
@@ -29,6 +31,7 @@ const MAIN: LiveAgentRef = { agentId: "main", name: "Main Ditto", main: true }
 function fakeDriver(
   overrides: {
     navigate?: LiveActionDriver["navigate"]
+    history?: LiveActionDriver["history"]
     submit?: LiveActionDriver["submit"]
   } = {}
 ) {
@@ -43,6 +46,9 @@ function fakeDriver(
   const driver = {
     snapshot,
     navigate: vi.fn(overrides.navigate ?? (async () => true)),
+    history: vi.fn<LiveActionDriver["history"]>(
+      overrides.history ?? (async () => "Memory settings")
+    ),
     resolveAgent: vi.fn((id: string | null) =>
       id === null || id === "main"
         ? MAIN
@@ -190,6 +196,39 @@ describe("executeLiveAction", () => {
       await run({ kind: "navigate", destination: "the-moon" }, driver)
     ).toMatchObject({ ok: false, error: "unknown_destination" })
     expect(driver.navigate).not.toHaveBeenCalled()
+  })
+
+  it("steps history for the reserved history destinations", async () => {
+    const { driver } = fakeDriver()
+    expect(
+      await run({ kind: "navigate", destination: "history.back" }, driver)
+    ).toEqual({ ok: true, summary: "Went back to Memory settings." })
+    expect(driver.history).toHaveBeenLastCalledWith("back")
+    expect(
+      await run({ kind: "navigate", destination: "history.forward" }, driver)
+    ).toEqual({ ok: true, summary: "Went forward to Memory settings." })
+    expect(driver.history).toHaveBeenLastCalledWith("forward")
+    expect(driver.navigate).not.toHaveBeenCalled()
+  })
+
+  it("answers unsupported when there is no history entry that way", async () => {
+    const { driver } = fakeDriver({ history: async () => null })
+    for (const destination of ["history.back", "history.forward"]) {
+      expect(
+        await run({ kind: "navigate", destination }, driver)
+      ).toMatchObject({ ok: false, error: "unsupported" })
+    }
+  })
+
+  it("never lists the reserved history destinations", () => {
+    expect(
+      buildClientContext({
+        route: "/",
+        surface: "chats",
+        activeAgentId: null,
+        activeThreadId: null,
+      }).destinations.filter((entry) => entry.key.startsWith("history."))
+    ).toEqual([])
   })
 
   it("reports a held navigation as busy", async () => {
@@ -472,6 +511,53 @@ describe("createLiveClientActions", () => {
     expect(driver.submit).toHaveBeenCalledOnce()
   })
 
+  it("sends a fresh client_context right before every result", async () => {
+    const { driver, setSnapshot } = fakeDriver()
+    driver.navigate.mockImplementation(async () => {
+      setSnapshot({
+        route: "/ai/groups",
+        surface: "ai.groups",
+        activeAgentId: null,
+        activeThreadId: null,
+      })
+      return true
+    })
+    const order: string[] = []
+    const contexts: LiveClientContextMessage[] = []
+    const actions = createRoot((d) => {
+      dispose = d
+      return createLiveClientActions({
+        driver: () => driver,
+        sessionReady: () => true,
+        sendContext: (message) => {
+          contexts.push(message)
+          order.push(`context:${message.surface}`)
+        },
+      })
+    })
+    actions.handle(
+      { id: "n1", action: { kind: "navigate", destination: "ai.groups" } },
+      (result) => order.push(`result:${result.id}`)
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    // Undebounced and sent even though nothing changed since the last one.
+    actions.handle(
+      { id: "n1", action: { kind: "navigate", destination: "ai.groups" } },
+      (result) => order.push(`result:${result.id}`)
+    )
+    actions.handle({ id: "bad", action: { kind: "teleport" } }, (result) =>
+      order.push(`result:${result.id}`)
+    )
+    expect(order).toEqual([
+      "context:ai.groups",
+      "result:n1",
+      "context:ai.groups",
+      "result:n1",
+      "context:ai.groups",
+      "result:bad",
+    ])
+  })
+
   it("answers an invalid action with its error and remembers it", () => {
     const { driver } = fakeDriver()
     const { actions } = session(driver)
@@ -655,5 +741,51 @@ describe("createReplyWatcher", () => {
     const watcher = createReplyWatcher({ subscribe: chat.subscribe })
     watcher.cancel()
     expect(chat.listeners.size).toBe(0)
+  })
+})
+
+describe("canStepWithinDocument", () => {
+  const nav = (
+    current: number,
+    entries: Array<{ index: number; sameDocument: boolean }>
+  ) => ({ currentEntry: { index: current }, entries: () => entries })
+  const none = { depth: null, loadDepth: null, maxDepth: null }
+
+  it("uses the Navigation API's per-entry sameDocument", () => {
+    const navigation = nav(2, [
+      { index: 0, sameDocument: false },
+      { index: 1, sameDocument: true },
+      { index: 2, sameDocument: true },
+      { index: 3, sameDocument: false },
+    ])
+    expect(canStepWithinDocument("back", { navigation, ...none })).toBe(true)
+    // A same-origin entry from another document would reload the page.
+    expect(canStepWithinDocument("forward", { navigation, ...none })).toBe(
+      false
+    )
+    expect(
+      canStepWithinDocument("back", {
+        navigation: nav(1, [
+          { index: 0, sameDocument: false },
+          { index: 1, sameDocument: true },
+        ]),
+        ...none,
+      })
+    ).toBe(false)
+    expect(
+      canStepWithinDocument("back", {
+        navigation: nav(0, [{ index: 0, sameDocument: true }]),
+        ...none,
+      })
+    ).toBe(false)
+  })
+
+  it("falls back to router depths this document has seen", () => {
+    const at = (depth: number) => ({ depth, loadDepth: 3, maxDepth: 6 })
+    expect(canStepWithinDocument("back", at(3))).toBe(false)
+    expect(canStepWithinDocument("back", at(4))).toBe(true)
+    expect(canStepWithinDocument("forward", at(5))).toBe(true)
+    expect(canStepWithinDocument("forward", at(6))).toBe(false)
+    expect(canStepWithinDocument("back", none)).toBe(false)
   })
 })
