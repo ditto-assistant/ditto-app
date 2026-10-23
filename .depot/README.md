@@ -202,3 +202,33 @@ no active preview deployment jobs on either provider. Deployment events for
 #2874 and cleanup for #2873 were intentionally skipped during the pause; replay
 that closed PR cleanup and verify an unlabeled preview after activation.
 These are dated acceptance results, not a substitute for checking current runs.
+
+## Backend-only and Backroom-only previews (DITTO-1326)
+
+Provisioning for `be-N` and `br-N` lives in `.depot/workflows/backend-preview.yml`
+and `backroom-preview.yml`. Both use the existing omniaura Depot connection
+(`tag:depot`) and the job-local pinned SSH transport to `100.95.18.117:22`.
+No new Tailscale trust credential or public SSH fallback is needed.
+
+The corresponding `.github/workflows/` files are compatibility relays only:
+callers keep `workflow_dispatch` against `main`, the existing input names and
+the existing Actions-write dispatch token. Each relay runs trusted inline code
+without checking out a branch or using repository secrets, then sends one
+`backend-preview-depot` or `backroom-preview-depot` repository event to its own
+repository with a short-lived `GITHUB_TOKEN`. GitHub requires Contents-write
+for that event. The Depot listener subscribes only to the suffixed event;
+legacy repository events and manual requests therefore cannot deploy twice.
+The caller's GitHub run proves forwarding only; follow the Depot run for
+provisioning, account minting, Backroom linking/QA and cleanup.
+
+Both Depot workflows also run the relay/transport tests on matching PRs. The
+provisioning job is guarded to repository events, so PR checks cannot deploy.
+Before pushing a change to this active workflow, run the focused, non-mutating
+preflight `depot ci run --workflow .depot/workflows/backend-preview.yml --job test`.
+Normal app validation remains paused under DITTO-843.
+
+Depot currently lacks the optional `BACKEND_REPO_COMMENT_TOKEN` and
+`BACKROOM_REPO_COMMENT_TOKEN` secrets (name-only audit, 2026-10-23). Until those
+are separately configured, the existing artifact fallback carries minted
+credentials; a successful deploy need not have a sticky cross-repository comment.
+Never print or paste those credentials into another tracker.
