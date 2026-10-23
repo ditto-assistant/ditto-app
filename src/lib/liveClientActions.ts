@@ -482,8 +482,24 @@ export function createLiveClientActions(
       { defer: true }
     )
   )
+  // Back/Forward is a navigation the server did not ask for. Resend the
+  // context once the router and shell have applied it — even if the snapshot
+  // looks unchanged, the server may hold a stale route from before the jump.
+  let popstateTimer: ReturnType<typeof setTimeout> | null = null
+  const onPopState = (): void => {
+    if (popstateTimer) clearTimeout(popstateTimer)
+    popstateTimer = setTimeout(() => {
+      popstateTimer = null
+      flushContext(true)
+    }, options.debounceMs ?? CLIENT_CONTEXT_DEBOUNCE_MS)
+  }
+  if (typeof window !== "undefined")
+    window.addEventListener("popstate", onPopState)
   onCleanup(() => {
     if (contextTimer) clearTimeout(contextTimer)
+    if (popstateTimer) clearTimeout(popstateTimer)
+    if (typeof window !== "undefined")
+      window.removeEventListener("popstate", onPopState)
   })
 
   const remember = (id: string, result: LiveClientActionResult | null) => {

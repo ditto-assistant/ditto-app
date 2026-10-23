@@ -17,6 +17,7 @@ import {
 } from "./LiveModeContext"
 
 const mocks = vi.hoisted(() => ({
+  threadId: vi.fn(() => "thread-42"),
   audio: {
     startCapture: vi.fn(async () => "client_vad"),
     stopCapture: vi.fn(),
@@ -60,7 +61,7 @@ vi.mock("@/hooks/useLiveModeCamera", () => ({
   useLiveModeCamera: () => mocks.camera,
 }))
 vi.mock("@/hooks/useThreads", () => ({
-  useThreads: () => ({ activeThreadId: () => "thread-42" }),
+  useThreads: () => ({ activeThreadId: () => mocks.threadId() }),
 }))
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({ data: undefined, isLoading: false, isPending: false }),
@@ -181,6 +182,8 @@ function installDriver() {
 }
 
 beforeEach(() => {
+  mocks.threadId.mockReturnValue("thread-42")
+  history.replaceState({}, "", "/")
   sockets = []
   Object.defineProperty(globalThis, "WebSocket", {
     configurable: true,
@@ -321,5 +324,46 @@ describe("LiveModeProvider client actions", () => {
       }),
     ])
     expect(driver.submit).toHaveBeenCalledOnce()
+  })
+
+  it("keeps the session through Back, Forward and agent switches", async () => {
+    vi.useFakeTimers()
+    installDriver()
+    const live = renderProvider()
+    await live().startLiveMode()
+    const socket = sockets[0]
+    start(socket)
+    const routes = ["/chat/cursor", "/chat/codex", "/settings/voice"]
+    for (const route of routes) {
+      history.pushState({}, "", route)
+      mocks.threadId.mockReturnValue(route)
+    }
+    for (const step of ["back", "back", "forward", "back"] as const) {
+      if (step === "back") history.back()
+      else history.forward()
+      window.dispatchEvent(new PopStateEvent("popstate"))
+      await vi.advanceTimersByTimeAsync(CLIENT_CONTEXT_DEBOUNCE_MS)
+    }
+    expect(live().isActive()).toBe(true)
+    expect(live().state()).toBe("listening")
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(sockets).toHaveLength(1)
+    expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+  })
+
+  it("resends client_context after popstate even when nothing else changed", async () => {
+    vi.useFakeTimers()
+    installDriver()
+    const live = renderProvider()
+    await live().startLiveMode()
+    const socket = sockets[0]
+    start(socket)
+    expect(sent(socket, "client_context")).toHaveLength(1)
+    window.dispatchEvent(new PopStateEvent("popstate"))
+    window.dispatchEvent(new PopStateEvent("popstate"))
+    await vi.advanceTimersByTimeAsync(CLIENT_CONTEXT_DEBOUNCE_MS - 1)
+    expect(sent(socket, "client_context")).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(sent(socket, "client_context")).toHaveLength(2)
   })
 })
