@@ -11,7 +11,10 @@
     calc(var(--live-dock-inset) + env(safe-area-inset-bottom, 0px)),
     var(--live-dock-lift, 0px)
   );
-  z-index: 45;
+  /* Above floating app windows (the remote browser, z 90) so the entry point
+     is on every surface; below the expanded view (300) and portalled
+     dialogs and toasts (4000). */
+  z-index: 95;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -29,16 +32,22 @@
 
 /* ---- Launcher ---------------------------------------------------------- */
 
+/* A labelled pill, not a bare glyph: touch users never see the tooltip. */
 .live-dock-launcher {
   display: inline-flex;
-  width: 52px;
-  height: 52px;
+  height: 48px;
+  min-width: 48px;
   align-items: center;
   justify-content: center;
+  gap: 8px;
+  padding: 0 18px 0 14px;
   border: 0;
   border-radius: 999px;
   background: var(--ditto-action, var(--primary));
   color: var(--ditto-action-ink, var(--primary-foreground));
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
   box-shadow:
     0 1px 2px color-mix(in oklch, var(--ditto-ink, black) 18%, transparent),
     0 8px 24px -8px
@@ -47,6 +56,17 @@
   transition:
     transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 160ms ease;
+}
+
+.live-dock-kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--ditto-rule, var(--border));
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ditto-muted, var(--muted-foreground));
 }
 
 .live-dock-launcher:hover {
@@ -96,10 +116,21 @@
 }
 
 .live-dock-status {
+  display: flex;
+  min-width: 0;
+  gap: 6px;
   font-size: 12px;
   font-weight: 600;
   line-height: 16px;
   color: var(--ditto-muted, var(--muted-foreground));
+}
+
+.live-dock-agent {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .live-dock-caption-text {
@@ -159,7 +190,23 @@
 
 /* ---- The orb ----------------------------------------------------------- */
 
+/* A lit sphere in the kit's Tide palette (navy → cyan light → paper), the
+   signature Ditto light, so it reads as alive in every theme including the
+   greyscale Carbon default. Values are the kit's Tide roles verbatim; the
+   mid tones are color-mix()es of them.
+   Motion is cheap by construction: --live-level (0..1) only drives
+   `transform`/`scale`/`opacity`, the swirl is a pre-blurred layer that just
+   rotates, and nothing animates layout. */
 .live-orb {
+  --live-orb-navy: oklch(29% 0.095 244); /* tide light --ditto-action */
+  --live-orb-cyan: oklch(82% 0.13 210); /* tide dark --ditto-action */
+  --live-orb-paper: oklch(97% 0.02 88); /* tide light --ditto-paper */
+  --live-orb-deep: oklch(18% 0.06 244); /* tide dark --ditto-canvas */
+  --live-orb-mid: color-mix(
+    in oklch,
+    var(--live-orb-cyan) 55%,
+    var(--live-orb-navy)
+  );
   --live-level: 0;
   position: relative;
   display: inline-flex;
@@ -184,60 +231,110 @@
   pointer-events: none;
 }
 
+/* Soft glow around the sphere; grows with the voice. */
 .live-orb-halo {
-  inset: -6px;
+  inset: -9px;
   z-index: -1;
   background: radial-gradient(
     circle,
-    color-mix(in oklch, var(--ditto-action, var(--primary)) 42%, transparent) 0%,
-    color-mix(in oklch, var(--ditto-action, var(--primary)) 14%, transparent)
-      50%,
+    color-mix(in oklch, var(--live-orb-cyan) 70%, transparent) 30%,
+    color-mix(in oklch, var(--live-orb-cyan) 22%, transparent) 55%,
     transparent 72%
   );
-  transform: scale(calc(0.86 + var(--live-level) * 0.42));
-  transition: transform 90ms linear;
-}
-
-/* A soft, slowly turning aura rather than a lit sphere: a blurred conic
-   blend of the action role, so it reads in every palette and mode. */
-.live-orb-core {
-  --live-orb-a: var(--ditto-action, var(--primary));
-  --live-orb-b: color-mix(
-    in oklch,
-    var(--ditto-action, var(--primary)) 40%,
-    var(--ditto-canvas, var(--background))
-  );
-  --live-orb-c: color-mix(
-    in oklch,
-    var(--ditto-action, var(--primary)) 62%,
-    var(--ditto-action-ink, white)
-  );
-  inset: 5px;
-  background: conic-gradient(
-    from 20deg,
-    var(--live-orb-a),
-    var(--live-orb-b),
-    var(--live-orb-c),
-    var(--live-orb-b),
-    var(--live-orb-a)
-  );
-  filter: blur(2.5px);
-  transform: scale(calc(1 + var(--live-level) * 0.1));
+  opacity: calc(0.55 + var(--live-level) * 0.45);
+  transform: scale(calc(0.86 + var(--live-level) * 0.38));
   transition:
     transform 90ms linear,
-    opacity 200ms ease;
+    opacity 90ms linear;
+}
+
+.live-orb-core {
+  inset: 4px;
+  overflow: hidden;
+  background: radial-gradient(
+    circle at 50% 62%,
+    var(--live-orb-cyan) 0%,
+    var(--live-orb-mid) 48%,
+    var(--live-orb-navy) 86%,
+    var(--live-orb-deep) 100%
+  );
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklch, var(--live-orb-paper) 22%, transparent),
+    0 0 0 1px color-mix(in oklch, var(--live-orb-navy) 30%, transparent),
+    0 2px 10px -2px color-mix(in oklch, var(--live-orb-navy) 55%, transparent);
+  transform: scale(calc(1 + var(--live-level) * 0.12));
+  transition:
+    transform 90ms linear,
+    opacity 200ms ease,
+    filter 200ms ease;
+}
+
+.live-orb-swirl,
+.live-orb-shimmer,
+.live-orb-sheen {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* Clouds of light drifting inside the sphere. */
+.live-orb-swirl {
+  inset: -30%;
+  background:
+    radial-gradient(
+      circle at 30% 35%,
+      color-mix(in oklch, var(--live-orb-paper) 85%, transparent) 0%,
+      transparent 32%
+    ),
+    radial-gradient(
+      circle at 72% 70%,
+      color-mix(in oklch, var(--live-orb-cyan) 90%, transparent) 0%,
+      transparent 38%
+    ),
+    radial-gradient(
+      circle at 70% 25%,
+      color-mix(in oklch, var(--live-orb-navy) 80%, transparent) 0%,
+      transparent 36%
+    );
+  filter: blur(5px);
+  opacity: 0.85;
+  will-change: transform;
   animation: live-orb-swirl 9s linear infinite;
 }
 
-.live-orb-ring {
+/* A specular highlight that makes it a sphere, not a disc. */
+.live-orb-sheen {
   inset: 0;
+  border-radius: 999px;
+  background: radial-gradient(
+    circle at 34% 26%,
+    color-mix(in oklch, var(--live-orb-paper) 75%, transparent) 0%,
+    transparent 30%
+  );
+}
+
+/* Tool calls: a bright band sweeping across the sphere. */
+.live-orb-shimmer {
+  inset: 0;
+  opacity: 0;
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    color-mix(in oklch, var(--live-orb-paper) 80%, transparent) 50%,
+    transparent 70%
+  );
+  transform: translateX(-100%);
+}
+
+.live-orb-ring {
+  inset: -3px;
   opacity: 0;
   border: 2px solid transparent;
   background: conic-gradient(
       from 0deg,
       transparent 0deg,
-      var(--ditto-action, var(--primary)) 120deg,
-      transparent 240deg
+      var(--live-orb-cyan) 110deg,
+      var(--live-orb-paper) 160deg,
+      transparent 230deg
     )
     border-box;
   -webkit-mask:
@@ -252,29 +349,37 @@
   position: relative;
   width: 18px;
   height: 18px;
-  color: var(--ditto-action-ink, white);
+  color: var(--live-orb-paper);
   opacity: 0;
+  filter: drop-shadow(0 1px 2px var(--live-orb-navy));
   transition: opacity 140ms ease;
 }
 
 .live-orb:hover .live-orb-expand-glyph,
 .live-orb:focus-visible .live-orb-expand-glyph {
-  opacity: 0.9;
+  opacity: 0.95;
 }
 
+/* Connecting: dim, slow pulse while the line comes up. */
 .live-orb[data-state="connecting"] .live-orb-core,
 .live-orb[data-state="reconnecting"] .live-orb-core {
-  animation:
-    live-orb-swirl 9s linear infinite,
-    live-orb-breathe 1.6s ease-in-out infinite;
+  animation: live-orb-pulse 1.6s ease-in-out infinite;
 }
 
-.live-orb[data-state="speaking"] .live-orb-core {
-  animation-duration: 4.5s;
-}
-
+/* Listening: a calm breath. */
+.live-orb[data-state="listening"] .live-orb-core,
 .live-orb[data-state="listening"] .live-orb-halo {
-  animation: live-orb-idle 3.2s ease-in-out infinite;
+  animation: live-orb-breathe 3.2s ease-in-out infinite;
+}
+
+/* Speaking: the clouds stir faster; size follows the voice level. */
+.live-orb[data-state="speaking"] .live-orb-swirl {
+  animation-duration: 3.5s;
+}
+
+.live-orb[data-state="tool_calling"] .live-orb-shimmer {
+  opacity: 1;
+  animation: live-orb-shimmer 1.4s ease-in-out infinite;
 }
 
 .live-orb[data-state="tool_calling"] .live-orb-ring {
@@ -282,44 +387,55 @@
   animation: live-orb-spin 1.2s linear infinite;
 }
 
-.live-orb[data-state="resume_unavailable"] {
+.live-orb[data-state="resume_unavailable"] .live-orb-core,
+.live-orb[data-state="resume_unavailable"] .live-orb-halo {
   filter: grayscale(1);
-  opacity: 0.6;
+  opacity: 0.55;
 }
 
-.live-orb[data-state="resume_unavailable"] .live-orb-core {
+.live-orb[data-state="resume_unavailable"] .live-orb-swirl {
   animation: none;
 }
 
 .live-orb[data-muted] .live-orb-core {
-  opacity: 0.55;
+  filter: saturate(0.45);
+  opacity: 0.75;
 }
 
-@keyframes live-orb-breathe {
+@keyframes live-orb-pulse {
   0%,
   100% {
     opacity: 0.55;
   }
   50% {
-    opacity: 0.95;
+    opacity: 1;
   }
 }
 
-/* Composes with the level-driven scale via `scale`, not `transform`. */
-@keyframes live-orb-idle {
+/* `scale` composes with the level-driven `transform: scale(...)`. */
+@keyframes live-orb-breathe {
   0%,
   100% {
     scale: 1;
   }
   50% {
-    scale: 1.08;
+    scale: 1.07;
   }
 }
 
-/* `rotate` composes with the level-driven `transform: scale`. */
 @keyframes live-orb-swirl {
   to {
-    rotate: 1turn;
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes live-orb-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  60%,
+  100% {
+    transform: translateX(100%);
   }
 }
 
@@ -342,8 +458,10 @@
     transform: none;
   }
 
-  /* State reads from the status line and the static ring, not motion. */
+  /* State reads from the status line, the static ring and the static
+     shimmer band, not from motion. */
   .live-orb-halo {
+    opacity: 0.8;
     transform: scale(0.95);
   }
 
@@ -351,8 +469,14 @@
     transform: none;
   }
 
+  .live-orb[data-state="tool_calling"] .live-orb-shimmer {
+    transform: none;
+  }
+
   .live-orb .live-orb-halo,
   .live-orb .live-orb-core,
+  .live-orb .live-orb-swirl,
+  .live-orb .live-orb-shimmer,
   .live-orb .live-orb-ring {
     animation: none !important;
   }
