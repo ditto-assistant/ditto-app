@@ -453,6 +453,31 @@ describe("OAuth multi-agent consent UI", () => {
     })
   })
 
+  it("blocks consent until an account switch finishes", async () => {
+    let finish: () => void = () => {}
+    mocks.switchAccount
+      .mockReset()
+      .mockReturnValue(new Promise<void>((resolve) => (finish = resolve)))
+    try {
+      render(withQuery(() => <OAuthConsent />))
+      await screen.findByText(/Memories are organized automatically/)
+      fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+      fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+      const allow = screen.getByRole("button", {
+        name: /^Continue$/,
+      })
+      await waitFor(() => expect(allow).toBeDisabled())
+      fireEvent.click(allow)
+      expect(mocks.authorize).not.toHaveBeenCalled()
+      finish()
+      await waitFor(() => expect(allow).toBeEnabled())
+      await clickContinue()
+      await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+    } finally {
+      mocks.switchAccount.mockResolvedValue(undefined)
+    }
+  })
+
   it("requires a selected writer and at least one agent without silently replacing a removed writer", async () => {
     mocks.context = {
       isApp: true,

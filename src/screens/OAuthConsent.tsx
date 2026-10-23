@@ -652,8 +652,11 @@ export default function OAuthConsent() {
     codeChallengeMethod() === "S256" &&
     responseType() === "code"
 
+  const [accountChanging, setAccountChanging] = createSignal(false)
   const busy = () =>
-    consentState() === "authorizing" || consentState() === "denying"
+    accountChanging() ||
+    consentState() === "authorizing" ||
+    consentState() === "denying"
 
   let cancelRequested = false
   const handleAllow = async () => {
@@ -743,7 +746,13 @@ export default function OAuthConsent() {
       lastAccountKey = key
       autoContinuedFor = ""
     }
-    if (!trustedSkip() || !hasValidParams() || consentState() !== "idle") return
+    if (
+      accountChanging() ||
+      !trustedSkip() ||
+      !hasValidParams() ||
+      consentState() !== "idle"
+    )
+      return
     if (autoContinuedFor === key) return
     autoContinuedFor = key
     untrack(() => void handleAllow())
@@ -867,6 +876,7 @@ export default function OAuthConsent() {
                       signInOnly() ? <T>Signing in as</T> : <T>Connecting as</T>
                     }
                     disabled={busy()}
+                    onPendingChange={setAccountChanging}
                     onBeforeSwitch={() => {
                       setConsentState("idle")
                       setErrorMessage("")
