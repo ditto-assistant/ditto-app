@@ -37,7 +37,6 @@ import type { ContentV2 } from "@/types/memory"
 import {
   FLAG_CHAT_CONNECTORS,
   FLAG_GEN_UI,
-  FLAG_MCP_AUTO_ROUTING,
   FLAG_NOTIFICATIONS,
   FLAG_WORKFLOW_FROM_CHAT,
   FLAG_WORKFLOW_INLINE_SUGGESTIONS,
@@ -315,7 +314,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const userQuery = useUser()
   const userAvatarSource = useUserAvatarSource()
   const featuresQuery = useFeatures()
-  const mcpBrandingEnabled = useFeature(FLAG_MCP_AUTO_ROUTING)
   const genUIEnabled = useFeature(FLAG_GEN_UI)
   // Conversation → workflow ships behind flags; with one off, its part of the
   // chat is simply not there (useFeature reads the cache and fails closed, so
@@ -1815,7 +1813,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                       kgID={activeKgID()}
                       canModerate={canModerateActiveGraph()}
                       genUIEnabled={genUIEnabled()}
-                      mcpBrandingEnabled={mcpBrandingEnabled()}
                       workflowFromChat={false}
                       workflowSuggestions={false}
                       latestMessageId={chatDisplayMessages().at(-1)?.id}
@@ -1979,7 +1976,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           kgID={activeKgID()}
                           canModerate={canModerateActiveGraph()}
                           genUIEnabled={genUIEnabled()}
-                          mcpBrandingEnabled={mcpBrandingEnabled()}
                           workflowFromChat={workflowFromChatEnabled()}
                           workflowSuggestions={
                             workflowFromChatEnabled() &&
@@ -2195,7 +2191,6 @@ interface MessagesListProps {
   kgID?: string
   canModerate?: boolean
   genUIEnabled: boolean
-  mcpBrandingEnabled: boolean
   /** "Save as workflow" is switched on (the workflow_from_chat flag). */
   workflowFromChat: boolean
   /**
@@ -2697,7 +2692,6 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         kgID={props.kgID}
         canModerate={props.canModerate}
         genUIEnabled={props.genUIEnabled}
-        mcpBrandingEnabled={props.mcpBrandingEnabled}
         workflowFromChat={props.workflowFromChat}
         workflowSuggestions={props.workflowSuggestions}
         sessionId={props.sessionId}
@@ -2788,7 +2782,6 @@ interface ServerMessagesProps {
   kgID?: string
   canModerate?: boolean
   genUIEnabled: boolean
-  mcpBrandingEnabled: boolean
   workflowFromChat: boolean
   workflowSuggestions: boolean
   /** Server id of the conversation ("main" for the main chat). */
@@ -2819,7 +2812,6 @@ interface MessageRowProps {
   kgID?: string
   canModerate?: boolean
   genUIEnabled: boolean
-  mcpBrandingEnabled: boolean
   workflowFromChat: boolean
   workflowSuggestions: boolean
   /** Server id of the conversation ("main" for the main chat). */
@@ -3005,7 +2997,6 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             kgID={props.kgID}
             canModerate={props.canModerate}
             genUIEnabled={props.genUIEnabled}
-            mcpBrandingEnabled={props.mcpBrandingEnabled}
             isLatestMessagePair={isLatestEditablePair()}
             menuProps={{
               id: props.message.id,
@@ -3038,7 +3029,6 @@ const MessageRow: Component<MessageRowProps> = (props) => {
                 kgID={props.kgID}
                 canModerate={props.canModerate}
                 genUIEnabled={props.genUIEnabled}
-                mcpBrandingEnabled={props.mcpBrandingEnabled}
                 saveAsWorkflow={detailsSaveAsWorkflow()}
                 afterReply={
                   <Show when={workflowSuggestion()}>
@@ -3072,7 +3062,6 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             kgID={props.kgID}
             canModerate={props.canModerate}
             genUIEnabled={props.genUIEnabled}
-            mcpBrandingEnabled={props.mcpBrandingEnabled}
             menuProps={{
               id: props.message.id,
             }}
@@ -3195,7 +3184,6 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                   kgID={props.kgID}
                   canModerate={props.canModerate}
                   genUIEnabled={props.genUIEnabled}
-                  mcpBrandingEnabled={props.mcpBrandingEnabled}
                   workflowFromChat={props.workflowFromChat}
                   workflowSuggestions={props.workflowSuggestions}
                   sessionId={props.sessionId}

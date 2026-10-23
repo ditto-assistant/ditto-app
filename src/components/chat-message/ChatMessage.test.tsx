@@ -344,29 +344,25 @@ describe("ChatMessage", () => {
     expect(banner.closest(".chat-message-row")).toHaveClass("is-agent-memory")
   })
 
-  it.each([true, false, undefined])(
-    "gates recorded MCP branding when the flag is %s",
-    (enabled) => {
-      render(() => (
-        <ChatMessage
-          content="Saved task decision."
-          timestamp={new Date("2026-05-31T12:00:00Z")}
-          isUser
-          isAgentSaved
-          source="cursor"
-          memoryMetadata={{
-            _dittoMCPSession: true,
-            _dittoMCPHarness: { id: "codex", evidence: "initialize" },
-          }}
-          mcpBrandingEnabled={enabled}
-          menuProps={{ id: "mcp-recorded" }}
-        />
-      ))
-      expect(screen.getByTestId("agent-memory-banner")).toHaveTextContent(
-        enabled ? "Saved to memory by Codex" : "Saved to memory by cursor"
-      )
-    }
-  )
+  it("uses recorded MCP branding without a rollout flag", () => {
+    render(() => (
+      <ChatMessage
+        content="Saved task decision."
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="cursor"
+        memoryMetadata={{
+          _dittoMCPSession: true,
+          _dittoMCPHarness: { id: "codex", evidence: "initialize" },
+        }}
+        menuProps={{ id: "mcp-recorded" }}
+      />
+    ))
+    expect(screen.getByTestId("agent-memory-banner")).toHaveTextContent(
+      "Saved to memory by Codex"
+    )
+  })
 
   it("preserves the reported source on legacy MCP records without client metadata", () => {
     render(() => (

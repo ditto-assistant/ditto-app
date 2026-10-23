@@ -39,7 +39,6 @@ import {
   V2SettingsGroup,
   V2SettingsRow,
 } from "@/components/v2/V2SettingsPrimitives"
-import { useFeature } from "@/hooks/useFeatures"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { CHAT_AGENTS_QUERY_KEY, useChatAgents } from "@/hooks/useChatAgents"
@@ -1296,9 +1295,8 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const revokeKeyMutation = useRevokeMCPKey()
   const { showConfirmationDialog } = useConfirmationDialog()
 
-  const autoRoutingEnabled = useFeature("mcp_auto_routing")
   const [preferAutomatic, setPreferAutomatic] = createSignal(true)
-  const autoRouting = () => autoRoutingEnabled() && preferAutomatic()
+  const autoRouting = preferAutomatic
   const [newKeyName, setNewKeyName] = createSignal("")
   // Where the key writes (agent), how long it lives and its session cooldown —
   // the same connection fields the OAuth consent screen offers.
@@ -1600,24 +1598,22 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                     </Show>
                   </Button>
                 </div>
-                <Show when={autoRoutingEnabled()}>
-                  <label class="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={preferAutomatic()}
-                      onChange={(e) =>
-                        setPreferAutomatic(e.currentTarget.checked)
-                      }
-                    />
-                    <T>Automatically organize saved memories</T>
-                  </label>
-                  <p class="text-xs text-muted-foreground">
-                    <T>
-                      Related work stays together in MCP sessions. A new agent
-                      is created when needed.
-                    </T>
-                  </p>
-                </Show>
+                <label class="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={preferAutomatic()}
+                    onChange={(e) =>
+                      setPreferAutomatic(e.currentTarget.checked)
+                    }
+                  />
+                  <T>Automatically organize saved memories</T>
+                </label>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Related work stays together in MCP sessions. A new agent is
+                    created when needed.
+                  </T>
+                </p>
                 <AgentConnectionForm
                   showAgent={!autoRouting()}
                   showCooldown={!autoRouting()}

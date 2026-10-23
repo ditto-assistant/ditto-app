@@ -10,7 +10,6 @@ import {
   Show,
   untrack,
 } from "solid-js"
-import { FeaturesResponseSchema } from "@/api/features"
 import {
   ChatAgentsResponseSchema,
   type ConnectionDuration,
@@ -564,22 +563,13 @@ export default function OAuthConsent() {
         : current
     )
   })
-  const routingFeatures = useDittoQuery({
-    queryKey: () => ["oauth-consent-features", apiBase() ?? ""],
-    url: () => consentAPIURL("/api/v5/features", apiBase()),
-    schema: FeaturesResponseSchema,
-    enabled: () => usesAgentConnection(scope()),
-    retry: false,
-  })
-  const autoRoutingEnabled = () =>
+  const automaticRoutingAvailable = () =>
     !contextQuery.isError &&
     consentContext()?.isApp !== true &&
-    hasMemoryReadWriteScopes(scope()) &&
-    routingFeatures.isSuccess &&
-    routingFeatures.data?.features?.mcp_auto_routing === true
+    hasMemoryReadWriteScopes(scope())
   const [preferAutomaticRouting, setPreferAutomaticRouting] = createSignal(true)
   const automaticRouting = () =>
-    autoRoutingEnabled() &&
+    automaticRoutingAvailable() &&
     preferAutomaticRouting() &&
     usesAgentConnection(scope())
   const creatingAgent = () => connection().agentId === NEW_AGENT_ID
@@ -1133,7 +1123,8 @@ export default function OAuthConsent() {
                     </Show>
                     <Show
                       when={
-                        usesAgentConnection(scope()) && autoRoutingEnabled()
+                        usesAgentConnection(scope()) &&
+                        automaticRoutingAvailable()
                       }
                     >
                       <label class="flex items-start gap-3 rounded-lg border border-border p-3">

@@ -66,7 +66,6 @@ interface ChatMessageProps {
   source?: string
   /** Server-stamped MCP attribution, separate from the caller source label. */
   memoryMetadata?: Record<string, unknown>
-  mcpBrandingEnabled?: boolean
   // Provenance detail for the source; for chat connectors this is the channel
   // or chat label, e.g. "#frontend".
   sourceContext?: string
@@ -309,7 +308,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     const harness = mcpHarnessIdentity({
       mcpHarness: props.memoryMetadata?._dittoMCPHarness,
     })
-    if (props.mcpBrandingEnabled && harness) return harness.name
+    if (harness) return harness.name
     // Older records keep their reported source when no recorded client
     // identity is available; this text does not establish a branded agent.
     return props.source && props.source !== "mcp"

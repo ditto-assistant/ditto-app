@@ -14,15 +14,11 @@ import { DittoBackendError } from "@/types/errors"
 import MCPCleanupCard from "./MCPCleanupCard"
 
 const mocks = vi.hoisted(() => ({
-  enabled: true,
   kg: "app-team",
   reactiveKg: undefined as (() => string) | undefined,
   decide: vi.fn(),
   scan: vi.fn(),
   rows: [] as unknown[],
-}))
-vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => mocks.enabled,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "owner" }) }),
@@ -60,7 +56,6 @@ const show = (client = new QueryClient()) =>
     </QueryClientProvider>
   ))
 beforeEach(() => {
-  mocks.enabled = true
   mocks.kg = "app-team"
   mocks.reactiveKg = undefined
   mocks.rows = [proposal]
@@ -102,10 +97,11 @@ it("dismisses a proposal and offers undo for an applied change", async () => {
     expect(mocks.decide).toHaveBeenCalledWith("app-team", "applied", "undo")
   )
 })
-it("keeps the feature hidden outside rollout", () => {
-  mocks.enabled = false
+it("offers cleanup review without feature flags", () => {
   show()
-  expect(screen.queryByText("MCP thread cleanup")).toBeNull()
+  expect(
+    screen.getByRole("button", { name: "Review MCP history" })
+  ).toBeVisible()
 })
 it("keeps a queued approval scoped to the graph shown when clicked", async () => {
   show()

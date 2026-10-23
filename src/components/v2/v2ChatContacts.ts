@@ -387,8 +387,7 @@ export function buildV2ChatContacts(
   // supplies the conversation's real activity when the backend reports it.
   activityAt?: ThreadActivityLookup,
   chatAgents?: readonly ChatAgent[],
-  kgID?: string,
-  mcpBrandingEnabled = false
+  kgID?: string
 ): V2ChatContact[] {
   // Ditto Code tasks and their endpoint live in Code, not in Chats.
   const filtered = withoutDittoCode(sessions, chatAgents)
@@ -487,9 +486,7 @@ export function buildV2ChatContacts(
     )
     const mainThread = toConversation(folder.mainThread, activityAt)
     const agent = chatAgents?.find((agent) => agent.id === folder.agentId)
-    const harness = mcpBrandingEnabled
-      ? mcpHarnessIdentity(agent?.metadata)
-      : undefined
+    const harness = mcpHarnessIdentity(agent?.metadata)
     const connectorLabel =
       agent?.connections
         .find((connection) => !connection.revokedAt && connection.name.trim())
