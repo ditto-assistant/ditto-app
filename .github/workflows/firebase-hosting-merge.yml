@@ -40,7 +40,7 @@ jobs:
     # on the healthy generic self-hosted pool rather than pinning them to macOS.
     runs-on: [self-hosted]
     steps:
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22.23.4
       - uses: oven-sh/setup-bun@v2
