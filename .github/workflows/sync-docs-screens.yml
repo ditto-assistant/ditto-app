@@ -25,7 +25,7 @@ permissions: {}
 
 jobs:
   dispatch:
-    runs-on: [self-hosted]
+    runs-on: ubuntu-latest
     steps:
       - name: Trigger landing-astro docs-screens regeneration
         env:

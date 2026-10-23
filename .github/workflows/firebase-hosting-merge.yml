@@ -36,9 +36,9 @@ permissions:
 
 jobs:
   build_and_deploy:
-    # The deploy action is a Node action and does not require macOS. Keep deploys
-    # on the healthy generic self-hosted pool rather than pinning them to macOS.
-    runs-on: [self-hosted]
+    # GitHub-hosted: the build and the deploy action need only secrets, no host
+    # access, and a public repository must not route jobs to self-hosted runners.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
