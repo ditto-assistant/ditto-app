@@ -33,6 +33,16 @@ env:
   BACKEND_SHA: ${{ inputs.sha || github.event.client_payload.sha }}
 
 jobs:
+  reject-non-main:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - name: Reject an unsupported dispatch ref
+        run: |
+          echo "Dispatch this preview workflow from main; no request was forwarded." >&2
+          exit 1
   relay:
     # Dispatch callers select main. No checkout or candidate code gets this token.
     if: github.ref == 'refs/heads/main'
@@ -53,7 +63,7 @@ jobs:
             const branch = process.env.BACKEND_BRANCH || '';
             const sha = process.env.BACKEND_SHA || '';
             if (action === 'deploy' && !branch) throw new Error('branch is required for deploy');
-            if (sha && !/^[0-9a-f]{7,40}$/.test(sha)) throw new Error('sha must be a hex commit id');
+            if (action === 'deploy' && sha && !/^[0-9a-f]{7,40}$/.test(sha)) throw new Error('sha must be a hex commit id');
             const payload = { action, backend_pr: pr, branch, sha };
             await github.rest.repos.createDispatchEvent({
               ...context.repo,

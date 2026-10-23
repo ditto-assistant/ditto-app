@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import test from "node:test"
 
@@ -102,6 +103,27 @@ for (const kind of ["backend", "backroom"]) {
     assert.equal(calls.length, 1)
     assert.equal(calls[0].client_payload.action, "destroy")
     assert.equal(calls[0].client_payload[`${kind}_pr`], "42")
+  })
+  test(`${kind}: destroy ignores malformed optional build selectors`, async () => {
+    const calls = (await forward(kind, {
+      PREVIEW_ACTION: "destroy",
+      [`${kind.toUpperCase()}_PR`]: "42",
+      BACKEND_SHA: "not-a-commit",
+      BACKROOM_SHA: "also-not-a-commit",
+    })) as any[]
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].client_payload.action, "destroy")
+  })
+  test(`${kind}: non-main dispatch fails without relay permissions`, () => {
+    const reject = read("github", kind).jobs["reject-non-main"]
+    assert.equal(reject.if, "github.ref != 'refs/heads/main'")
+    assert.deepEqual(reject.permissions, {})
+    assert.equal(reject.steps.length, 1)
+    const result = spawnSync("bash", ["-c", reject.steps[0].run], {
+      encoding: "utf8",
+    })
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /from main; no request was forwarded/)
   })
   test(`${kind}: rejects invalid actions, ids and commit ids before dispatch`, async () => {
     for (const value of ["", "delete", "deploy\ndestroy"])
