@@ -185,43 +185,48 @@
 }
 
 .live-orb-halo {
-  inset: -10px;
+  inset: -6px;
   z-index: -1;
   background: radial-gradient(
     circle,
-    color-mix(in oklch, var(--ditto-action, var(--primary)) 50%, transparent) 0%,
-    color-mix(in oklch, var(--ditto-action, var(--primary)) 18%, transparent)
-      45%,
-    transparent 70%
+    color-mix(in oklch, var(--ditto-action, var(--primary)) 42%, transparent) 0%,
+    color-mix(in oklch, var(--ditto-action, var(--primary)) 14%, transparent)
+      50%,
+    transparent 72%
   );
-  transform: scale(calc(0.82 + var(--live-level) * 0.5));
+  transform: scale(calc(0.86 + var(--live-level) * 0.42));
   transition: transform 90ms linear;
 }
 
+/* A soft, slowly turning aura rather than a lit sphere: a blurred conic
+   blend of the action role, so it reads in every palette and mode. */
 .live-orb-core {
-  inset: 4px;
-  background: radial-gradient(
-    circle at 34% 28%,
-    color-mix(
-        in oklch,
-        var(--ditto-action-ink, white) 55%,
-        var(--ditto-action, var(--primary))
-      )
-      0%,
-    var(--ditto-action, var(--primary)) 52%,
-    color-mix(
-        in oklch,
-        var(--ditto-action, var(--primary)) 72%,
-        var(--ditto-canvas, var(--background))
-      )
-      100%
+  --live-orb-a: var(--ditto-action, var(--primary));
+  --live-orb-b: color-mix(
+    in oklch,
+    var(--ditto-action, var(--primary)) 40%,
+    var(--ditto-canvas, var(--background))
   );
-  box-shadow: inset 0 -3px 8px
-    color-mix(in oklch, var(--ditto-canvas, black) 30%, transparent);
-  transform: scale(calc(1 + var(--live-level) * 0.08));
+  --live-orb-c: color-mix(
+    in oklch,
+    var(--ditto-action, var(--primary)) 62%,
+    var(--ditto-action-ink, white)
+  );
+  inset: 5px;
+  background: conic-gradient(
+    from 20deg,
+    var(--live-orb-a),
+    var(--live-orb-b),
+    var(--live-orb-c),
+    var(--live-orb-b),
+    var(--live-orb-a)
+  );
+  filter: blur(2.5px);
+  transform: scale(calc(1 + var(--live-level) * 0.1));
   transition:
     transform 90ms linear,
     opacity 200ms ease;
+  animation: live-orb-swirl 9s linear infinite;
 }
 
 .live-orb-ring {
@@ -259,7 +264,13 @@
 
 .live-orb[data-state="connecting"] .live-orb-core,
 .live-orb[data-state="reconnecting"] .live-orb-core {
-  animation: live-orb-breathe 1.6s ease-in-out infinite;
+  animation:
+    live-orb-swirl 9s linear infinite,
+    live-orb-breathe 1.6s ease-in-out infinite;
+}
+
+.live-orb[data-state="speaking"] .live-orb-core {
+  animation-duration: 4.5s;
 }
 
 .live-orb[data-state="listening"] .live-orb-halo {
@@ -274,6 +285,10 @@
 .live-orb[data-state="resume_unavailable"] {
   filter: grayscale(1);
   opacity: 0.6;
+}
+
+.live-orb[data-state="resume_unavailable"] .live-orb-core {
+  animation: none;
 }
 
 .live-orb[data-muted] .live-orb-core {
@@ -298,6 +313,13 @@
   }
   50% {
     scale: 1.08;
+  }
+}
+
+/* `rotate` composes with the level-driven `transform: scale`. */
+@keyframes live-orb-swirl {
+  to {
+    rotate: 1turn;
   }
 }
 
