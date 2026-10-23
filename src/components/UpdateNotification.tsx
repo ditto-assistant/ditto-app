@@ -8,7 +8,7 @@ import {
   decideReleaseNotesOffer,
   hasReleaseNotes,
   readPendingReleaseNotesVersion,
-  writePendingReleaseNotesVersion,
+  replacePendingReleaseNotesVersion,
 } from "@/components/WhatsNew/releaseNotesOffer"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
@@ -83,10 +83,13 @@ export default function UpdateNotification() {
       pendingVersion,
       hasNotes: hasReleaseNotes,
     })
-    // Write only a real change, so an unchanged decision cannot overwrite a
-    // value another tab stored in between.
+    // Write only a real change, and only over the value this decision read,
+    // so it cannot overwrite a version another tab stored in between.
     if (notesOffer.pendingVersion !== pendingVersion) {
-      writePendingReleaseNotesVersion(notesOffer.pendingVersion)
+      replacePendingReleaseNotesVersion(
+        pendingVersion,
+        notesOffer.pendingVersion
+      )
     }
 
     untrack(() => {

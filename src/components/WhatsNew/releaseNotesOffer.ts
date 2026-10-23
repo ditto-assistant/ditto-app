@@ -64,8 +64,17 @@ export function readPendingReleaseNotesVersion(): string | null {
   }
 }
 
-export function writePendingReleaseNotesVersion(version: string | null): void {
+/**
+ * Stores `version` only if the stored value is still `expected`, the value the
+ * decision was made from. Another tab may have stored a newer version since;
+ * a decision based on the older value must not replace it.
+ */
+export function replacePendingReleaseNotesVersion(
+  expected: string | null,
+  version: string | null
+): void {
   try {
+    if (localStorage.getItem(PENDING_KEY) !== expected) return
     if (version === null) localStorage.removeItem(PENDING_KEY)
     else localStorage.setItem(PENDING_KEY, version)
   } catch {
