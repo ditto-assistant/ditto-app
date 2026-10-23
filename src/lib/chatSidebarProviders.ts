@@ -4,6 +4,7 @@ export const CHAT_SIDEBAR_CONNECTOR_PROVIDERS: ReadonlySet<string> = new Set([
   "slack",
   "discord",
   "googlemessages",
+  "groupme",
 ])
 
 export function normalizeChatSidebarProvider(

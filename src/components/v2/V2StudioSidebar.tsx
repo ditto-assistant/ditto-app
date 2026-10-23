@@ -1536,7 +1536,7 @@ function V2StudioRecentChats(props: {
             isFetching={agentLane.isFetching}
             isError={agentLane.isError}
             fetchNext={() => void agentLane.fetchNextPage()}
-            label={`older ${props.contact().name} chats`}
+            label={`${props.contact().name} chats`}
             quiet
           />
         </div>
@@ -1732,7 +1732,7 @@ function V2StudioRecentChats(props: {
                 isFetching={lane.isFetching}
                 isError={lane.isError}
                 fetchNext={() => void lane.fetchNextPage()}
-                label={`older ${group.label} chats`}
+                label={`${group.label} chats`}
                 quiet
               />
             </Show>
@@ -1886,7 +1886,7 @@ function V2StudioRecentChats(props: {
             isFetching={threads.isFetchingNextPage}
             isError={threads.isError}
             fetchNext={() => void threads.fetchNextPage()}
-            label="older chats"
+            label="chats"
             quiet
           />
         </Show>
