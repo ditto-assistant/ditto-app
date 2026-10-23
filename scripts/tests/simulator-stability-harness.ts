@@ -5914,6 +5914,68 @@ async function runV2ConnectorTouchGestures(page: Page) {
   }
 }
 
+/** Chromium can remove a focused menu item without dispatching focusout. */
+async function runV2ConnectorTouchFocusedActionRemoval(page: Page) {
+  await page.evaluate(
+    (id) => window.__dittoSimulator!.openThread(id),
+    "external:telegram-sim-1"
+  )
+  await page
+    .locator("[data-testid=v2-connector-composer] textarea")
+    .waitFor({ state: "visible", timeout: 10_000 })
+  const row = page
+    .locator(".connector-message[data-message-id]")
+    .filter({ has: page.locator(".markdown-content") })
+    .first()
+  await row.evaluate((element) =>
+    element.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: 120,
+        clientY: 140,
+      })
+    )
+  )
+  const menu = page.getByTestId("message-menu")
+  await menu.waitFor({ state: "visible", timeout: 5_000 })
+  if (
+    !(await menu.evaluate((element) =>
+      element.classList.contains("is-touch-context")
+    ))
+  )
+    throw new Error("focused-action removal did not open a touch menu")
+  await page.waitForFunction(
+    () => {
+      const menu = document.querySelector('[data-testid="message-menu"]')
+      return (
+        menu?.querySelector(':scope > [role="menuitem"]') ===
+        document.activeElement
+      )
+    },
+    undefined,
+    { timeout: 2_000 }
+  )
+  const focusouts = await menu.evaluate((element) => {
+    let count = 0
+    // Chromium currently emits focusout for direct removal. Intercept it at
+    // capture so this exercises the independent removal path that browsers
+    // without that event need, without changing the app's menu handler.
+    element.addEventListener(
+      "focusout",
+      (event) => {
+        count++
+        event.stopImmediatePropagation()
+      },
+      { capture: true, once: true }
+    )
+    document.activeElement?.remove()
+    return count
+  })
+  await menu.waitFor({ state: "hidden", timeout: 2_000 })
+  return { focusouts }
+}
+
 async function measureTouchTarget(
   locator: Locator,
   label: string
@@ -8766,6 +8828,12 @@ async function main() {
       page: touchPortraitPage,
       shell: "v2" as const,
       run: () => runV2ConnectorTouchGestures(touchPortraitPage),
+    },
+    {
+      id: "v2-connector-touch-focused-action-removal",
+      page: touchPortraitPage,
+      shell: "v2" as const,
+      run: () => runV2ConnectorTouchFocusedActionRemoval(touchPortraitPage),
     },
     {
       id: "v2-mobile-temporary-chat-drafts-are-isolated",

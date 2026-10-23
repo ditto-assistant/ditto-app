@@ -992,8 +992,27 @@ const MessageActions: Component<{
   let searchInput: HTMLInputElement | undefined = undefined
   let moreButton: HTMLButtonElement | undefined = undefined
   let deferredFocusDismiss: number | undefined
+  let touchFocusedAction: HTMLElement | undefined
+  let touchFocusMenu: HTMLDivElement | undefined
+  const scheduleTouchFocusDismiss = (focusMenu: HTMLDivElement): void => {
+    window.clearTimeout(deferredFocusDismiss)
+    deferredFocusDismiss = window.setTimeout(() => {
+      deferredFocusDismiss = undefined
+      if (
+        menu !== focusMenu ||
+        !focusMenu.isConnected ||
+        !props.contextPoint?.touch
+      )
+        return
+      const active = document.activeElement
+      if (focusMenu.contains(active) || moreButton?.contains(active)) return
+      close()
+    }, 0)
+  }
   const close = (): void => {
     window.clearTimeout(deferredFocusDismiss)
+    touchFocusedAction = undefined
+    touchFocusMenu = undefined
     props.onCloseContext()
     setPickerOpen(false)
     setFullPickerOpen(false)
@@ -1056,12 +1075,23 @@ const MessageActions: Component<{
     let scrollBase = 0
     let placedAt: { x: number; y: number } | undefined
     let sourceObserver: MutationObserver | undefined
+    let menuFocusObserver: MutationObserver | undefined
     let selectionFrame: number | undefined
     let disposed = false
     queueMicrotask(() => {
       if (disposed) return
       const element = menu
       if (requestedPoint?.touch && element?.isConnected) {
+        if (touchFocusMenu !== element) {
+          touchFocusedAction = undefined
+          touchFocusMenu = element
+        }
+        menuFocusObserver = new MutationObserver(() => {
+          if (!touchFocusedAction || touchFocusedAction.isConnected) return
+          touchFocusedAction = undefined
+          scheduleTouchFocusDismiss(element)
+        })
+        menuFocusObserver.observe(element, { childList: true, subtree: true })
         const source = props.sourceRow()
         const syncSelection = (): void => {
           const column = source?.querySelector<HTMLElement>(
@@ -1167,6 +1197,7 @@ const MessageActions: Component<{
     onCleanup(() => {
       disposed = true
       sourceObserver?.disconnect()
+      menuFocusObserver?.disconnect()
       if (selectionFrame !== undefined) cancelAnimationFrame(selectionFrame)
       document.removeEventListener("pointerdown", dismiss)
       document.removeEventListener("scroll", onScroll, true)
@@ -1551,28 +1582,16 @@ const MessageActions: Component<{
                 // click following a touch release. Wait for the next task to
                 // distinguish that transition from an action being removed.
                 if (props.contextPoint?.touch && !event.relatedTarget) {
-                  const focusMenu = event.currentTarget
-                  window.clearTimeout(deferredFocusDismiss)
-                  deferredFocusDismiss = window.setTimeout(() => {
-                    deferredFocusDismiss = undefined
-                    if (
-                      menu !== focusMenu ||
-                      !focusMenu.isConnected ||
-                      !props.contextPoint?.touch
-                    )
-                      return
-                    const active = document.activeElement
-                    if (
-                      focusMenu.contains(active) ||
-                      moreButton?.contains(active)
-                    )
-                      return
-                    close()
-                  }, 0)
+                  scheduleTouchFocusDismiss(event.currentTarget)
                   return
                 }
                 if (!event.currentTarget.contains(event.relatedTarget as Node))
                   close()
+              }}
+              onFocusIn={(event) => {
+                if (!props.contextPoint?.touch) return
+                const target = event.target
+                if (target instanceof HTMLElement) touchFocusedAction = target
               }}
               onKeyDown={(event) => {
                 if (event.key === "Escape") {

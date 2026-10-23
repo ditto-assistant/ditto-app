@@ -3100,6 +3100,7 @@ describe("V2ConnectorChatSurface touch gestures", () => {
       expect(preview.textContent).not.toContain("first.pdf")
     })
     expect(clone).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId("message-menu")).toBeTruthy()
   })
 
   it("dismisses a touch menu if its focused action disappears", async () => {
@@ -3112,6 +3113,19 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     await waitFor(() => expect(document.activeElement).toBe(reply))
 
     fireEvent.focusOut(reply, { relatedTarget: null })
+    reply.remove()
+    await waitFor(() => expect(screen.queryByTestId("message-menu")).toBeNull())
+  })
+
+  it("dismisses when the focused action is removed without focusout", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const menu = await hold(rowFor("500"))
+    const reply = menu.querySelector<HTMLButtonElement>(
+      ':scope > [role="menuitem"]'
+    )!
+    await waitFor(() => expect(document.activeElement).toBe(reply))
+
     reply.remove()
     await waitFor(() => expect(screen.queryByTestId("message-menu")).toBeNull())
   })
