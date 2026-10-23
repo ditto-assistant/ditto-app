@@ -143,15 +143,18 @@ client-side fallback is `INFERENCE_BASE_URL_FALLBACK` in
 
 ### Preview database contents
 
-A branch preview's database is by default **trimmed**: the production snapshot
-reduced to the allowlisted tester accounts (every `@omniaura.ai` user plus the
-addresses staff list in Backroom) and all of their data. Ordinary users' data
-never reaches a preview host, and the smaller template provisions faster. Add
-`[db:full]` (or `[database:full]`) to the PR title when a test genuinely needs
-the complete production clone — rehearsing a migration against real data is the
-canonical case. Compatibility lanes (`staging-api*.heyditto.ai`, including the
-default QA lane) always carry the full clone. The job summary and the sticky
-test-account comment state which database the preview received.
+Named `pr-N`, `be-N` and `br-N` previews always use a **trimmed** production
+snapshot: only allowlisted tester accounts (every `@omniaura.ai` user plus the
+addresses staff list in Backroom) and their data. `[db:full]` / `[database:full]`
+and `DATABASE_MODE=full` no longer select full clones. Stale database title
+markers are ignored and noted in the summary and sticky account comment.
+For full production data, use the backend's **Migration rehearsal** workflow
+(`.github/workflows/migration-rehearsal.yml` / `previewctl rehearse`), which
+uses the newest certified production-replica snapshot without a preview login.
+Compatibility QA lanes (`staging-api`) intentionally retain their full clone;
+summary and comment provenance still report that fact. Trusted coordinator
+enforcement requires separately authorized infra `preview-controller.yml`
+reinstallation on prod-2 (ditto-preview-1); merging app code alone is not enforcement.
 
 ### Preview test accounts
 
