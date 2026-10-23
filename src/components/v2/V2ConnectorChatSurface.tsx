@@ -2377,6 +2377,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // are mutually exclusive: an edit replaces a message, a reply answers one.
   const [replyTo, setReplyTo] = createSignal<ConnectorMessage | null>(null)
   const [editing, setEditing] = createSignal<ConnectorMessage | null>(null)
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
   // @mentions inserted from the picker. Kept as inserted, then filtered at
   // send time against what is still in the text.
   const [mentions, setMentions] = createSignal<ConnectorMention[]>([])
