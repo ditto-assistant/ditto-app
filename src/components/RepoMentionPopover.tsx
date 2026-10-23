@@ -1,5 +1,13 @@
-import { For, Show } from "solid-js"
-import { FileText, Lock, Search, Server, X } from "lucide-solid"
+import { createEffect, For, Show } from "solid-js"
+import {
+  ChevronDown,
+  ChevronUp,
+  FileText,
+  Lock,
+  Search,
+  Server,
+  X,
+} from "lucide-solid"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import type { PromptContextMention } from "@/api/LLM"
 import AppIcon from "@/components/apps/AppIcon"
@@ -26,6 +34,8 @@ export interface MentionOption {
   private?: boolean
   trailing?: string
   contextMention?: PromptContextMention
+  action?: "expand_apps" | "collapse_apps" | "more_apps"
+  disabled?: boolean
 }
 
 interface RepoMentionPopoverProps {
@@ -57,6 +67,30 @@ const groupLabel = (kind: MentionOptionKind) => {
  */
 export function RepoMentionPopover(props: RepoMentionPopoverProps) {
   const t = useT()
+  let listbox: HTMLDivElement | undefined
+  let searchInput: HTMLInputElement | undefined
+  createEffect(() => {
+    const key = props.items[props.selectedIndex]?.key
+    if (!props.visible || !key) return
+    // The keyed rows settle after this effect. Scroll only the picker, so an
+    // expanded app list cannot move the conversation or the composer.
+    queueMicrotask(() => {
+      if (
+        !listbox?.isConnected ||
+        props.items[props.selectedIndex]?.key !== key
+      )
+        return
+      const option = listbox.querySelector<HTMLElement>(
+        `#composer-mention-option-${props.selectedIndex}`
+      )
+      if (!option) return
+      const bounds = listbox.getBoundingClientRect()
+      const row = option.getBoundingClientRect()
+      if (row.bottom > bounds.bottom)
+        listbox.scrollTop += row.bottom - bounds.bottom
+      else if (row.top < bounds.top) listbox.scrollTop -= bounds.top - row.top
+    })
+  })
   const options = (touch = false) => (
     <>
       <Show when={props.filesError}>
@@ -132,6 +166,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                 type="button"
                 role="option"
                 aria-selected={index() === props.selectedIndex}
+                aria-disabled={item.disabled || undefined}
                 tabindex={touch ? 0 : -1}
                 class={`flex w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm transition-colors ${
                   touch ? "min-h-12 py-2" : "py-1.5"
@@ -143,14 +178,25 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                 onMouseDown={(event) => {
                   if (touch) return
                   event.preventDefault()
-                  props.onSelect(item)
+                  if (!item.disabled) props.onSelect(item)
                 }}
-                onClick={() => touch && props.onSelect(item)}
+                onClick={() => {
+                  if (!touch || item.disabled) return
+                  props.onSelect(item)
+                  if (item.action) searchInput?.focus({ preventScroll: true })
+                }}
               >
                 <Show
                   when={item.iconKind}
                   fallback={
-                    item.kind === "app" ? (
+                    item.action === "collapse_apps" ? (
+                      <ChevronUp class="h-4 w-4 shrink-0" aria-hidden="true" />
+                    ) : item.action ? (
+                      <ChevronDown
+                        class="h-4 w-4 shrink-0"
+                        aria-hidden="true"
+                      />
+                    ) : item.kind === "app" ? (
                       <AppIcon
                         url={item.iconUrl}
                         alt=""
@@ -226,6 +272,9 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
         fallback={
           <div
             id="composer-mention-listbox"
+            ref={(element) => {
+              listbox = element
+            }}
             role="listbox"
             aria-label={props.skillMode ? "Agent skills" : "Connected sources"}
             data-repo-mention-popover
@@ -318,12 +367,18 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                       : t(msg("Search files, apps, and repositories"))
                   }
                   class="h-11 w-full rounded-xl border border-border bg-input pl-9 pr-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                  ref={(element) => queueMicrotask(() => element.focus())}
+                  ref={(element) => {
+                    searchInput = element
+                    queueMicrotask(() => element.focus())
+                  }}
                 />
               </label>
             </div>
             <div
               id="composer-mention-listbox"
+              ref={(element) => {
+                listbox = element
+              }}
               role="listbox"
               aria-label={
                 props.skillMode ? "Agent skills" : "Connected sources"
