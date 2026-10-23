@@ -108,11 +108,15 @@ for (const kind of ["backend", "backroom"]) {
     const calls = (await forward(kind, {
       PREVIEW_ACTION: "destroy",
       [`${kind.toUpperCase()}_PR`]: "42",
-      BACKEND_SHA: "not-a-commit",
-      BACKROOM_SHA: "also-not-a-commit",
+      BACKEND_SHA: "not-a-commit\nforged-output=unsafe",
+      BACKROOM_SHA: "also-not-a-commit\nforged-output=unsafe",
+      BACKEND_BRANCH: "ignored\nbranch=unsafe",
     })) as any[]
     assert.equal(calls.length, 1)
-    assert.equal(calls[0].client_payload.action, "destroy")
+    assert.deepEqual(calls[0].client_payload, {
+      action: "destroy",
+      [`${kind}_pr`]: "42",
+    })
   })
   test(`${kind}: non-main dispatch fails without relay permissions`, () => {
     const reject = read("github", kind).jobs["reject-non-main"]

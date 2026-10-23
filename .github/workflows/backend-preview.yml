@@ -64,7 +64,7 @@ jobs:
             const sha = process.env.BACKEND_SHA || '';
             if (action === 'deploy' && !branch) throw new Error('branch is required for deploy');
             if (action === 'deploy' && sha && !/^[0-9a-f]{7,40}$/.test(sha)) throw new Error('sha must be a hex commit id');
-            const payload = { action, backend_pr: pr, branch, sha };
+            const payload = { action, backend_pr: pr, ...(action === 'deploy' ? { branch, sha } : {}) };
             await github.rest.repos.createDispatchEvent({
               ...context.repo,
               event_type: `${kind}-preview-depot`,
