@@ -142,4 +142,57 @@ describe("checkReleaseNotesDiff", () => {
     )
     expect(verdict.kind).toBe("rejected")
   })
+
+  describe("with a release version", () => {
+    it("accepts notes alone when main is already past the release", () => {
+      expect(
+        checkReleaseNotesDiff(
+          [{ path: notesPath, status: "??" }],
+          pkg("3.0.0"),
+          pkg("3.0.0"),
+          read,
+          "2.1.0"
+        )
+      ).toEqual({ kind: "ok", version: "2.1.0" })
+    })
+
+    it("rejects a package.json downgrade below main", () => {
+      const verdict = checkReleaseNotesDiff(
+        [
+          { path: "package.json", status: "M" },
+          { path: notesPath, status: "??" },
+        ],
+        pkg("3.0.0"),
+        pkg("2.1.0"),
+        read,
+        "2.1.0"
+      )
+      expect(verdict.kind).toBe("rejected")
+    })
+
+    it("rejects package.json moving to anything but the release", () => {
+      const verdict = checkReleaseNotesDiff(
+        [
+          { path: "package.json", status: "M" },
+          { path: notesPath, status: "??" },
+        ],
+        pkg("2.0.0"),
+        pkg("2.2.0"),
+        read,
+        "2.1.0"
+      )
+      expect(verdict.kind).toBe("rejected")
+    })
+
+    it("rejects notes for a different version", () => {
+      const verdict = checkReleaseNotesDiff(
+        [{ path: "src/components/WhatsNew/versions/3.0.0.json", status: "??" }],
+        pkg("3.0.0"),
+        pkg("3.0.0"),
+        read,
+        "2.1.0"
+      )
+      expect(verdict.kind).toBe("rejected")
+    })
+  })
 })
