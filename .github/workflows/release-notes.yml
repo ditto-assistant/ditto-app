@@ -159,6 +159,7 @@ jobs:
             "*": "deny",
             "git show *": "allow",
             "git log *": "allow",
+            "git tag --list *": "allow",
             "bun run generate:whats-new": "allow",
             "bunx oxfmt *": "allow"
           }'
@@ -331,6 +332,7 @@ jobs:
           # reads it from the environment (after clearing any runner-wide
           # helpers): it is never written to .git/config and never appears in
           # a process's command-line arguments.
+          # shellcheck disable=SC2016 # expanded by the helper, not here
           authed_git() {
             git -c credential.helper= \
               -c credential.helper='!f() { echo "username=x-access-token"; echo "password=${GH_TOKEN}"; }; f' "$@"

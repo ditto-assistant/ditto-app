@@ -28,8 +28,8 @@ files: the workflow checks your changes and opens the pull request itself.
 
 2. **Pick the new version** and edit ONLY the `"version"` field in
    `package.json`:
-   - `git tag --list 'v*' --sort=-v:refname | head -1` — if a tag exists and
-     its version (leading `v` stripped) is greater than the current
+   - `git tag --list 'v*' --sort=-v:refname` (no pipes; read the first line)
+     — if a tag exists and its version (leading `v` stripped) is greater than the current
      `package.json` version, use the tag's version. (A sibling automation
      introduces tag-based releases; this PR keeps `package.json` synced.)
    - Otherwise minor-bump the current version: `x.y.z` → `x.(y+1).0`.
