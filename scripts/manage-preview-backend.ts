@@ -159,13 +159,22 @@ function callPreviewHost(request: Record<string, unknown>): Manifest {
     if (manifest.database_scope !== "trimmed") {
       // A policy-advertising controller violated its contract. Do not publish or
       // mint logins; retire the unexpected generation before reporting failure.
-      previewHostTransport({
-        action: "destroy",
-        pr: request.pr,
-        ...(request.kind ? { kind: request.kind } : {}),
-      })
+      let cleanupStatus = "preview destroyed"
+      try {
+        const cleanup = previewHostTransport({
+          action: "destroy",
+          pr: request.pr,
+          ...(request.kind ? { kind: request.kind } : {}),
+        })
+        if (cleanup.status !== "destroyed")
+          cleanupStatus =
+            "cleanup not confirmed; the preview may still be running with full production data"
+      } catch {
+        cleanupStatus =
+          "destroy failed; the preview may still be running with full production data"
+      }
       throw new Error(
-        "Preview coordinator did not affirm trimmed scope; preview destroyed"
+        "Preview coordinator did not affirm trimmed scope; " + cleanupStatus
       )
     }
     return manifest

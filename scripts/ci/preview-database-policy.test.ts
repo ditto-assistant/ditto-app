@@ -8,7 +8,13 @@ import test from "node:test"
 // Run the shipped script, replacing only its network transports. Never contact
 // a host or load a real key: the fake ssh captures the actual JSON on stdin.
 for (const kind of ["frontend", "backend", "backroom"] as const) {
-  for (const mode of ["safe", "legacy", "missing", "full"] as const) {
+  for (const mode of [
+    "safe",
+    "legacy",
+    "missing",
+    "full",
+    "cleanup-failed",
+  ] as const) {
     for (const title of [
       "feat: preview [db:full]",
       "feat: preview [database:full]",
@@ -32,10 +38,11 @@ const request = JSON.parse(await Bun.stdin.text())
 const file = process.env.CAPTURE_REQUEST
 const prior = await Bun.file(file).exists() ? await Bun.file(file).text() : ""
 await Bun.write(file, prior + JSON.stringify(request) + "\\n")
+if (request.action === "destroy" && process.env.POLICY_MODE === "cleanup-failed") process.exit(1)
 if (request.action === "capabilities") {
   console.log(JSON.stringify(process.env.POLICY_MODE === "legacy" ? {} : {database_policy:"named-previews-trimmed-v1"}))
 } else {
-  console.log(JSON.stringify({status:"ready",api_url:"https://${prefix}-12-api.heyditto.ai", ...(process.env.POLICY_MODE === "missing" ? {} : {database_scope:process.env.POLICY_MODE === "full" ? "full" : "trimmed"}), sha:"a".repeat(40)}))
+  console.log(JSON.stringify({status:request.action === "destroy" ? "destroyed" : "ready",api_url:"https://${prefix}-12-api.heyditto.ai", ...(process.env.POLICY_MODE === "missing" ? {} : {database_scope:["full", "cleanup-failed"].includes(process.env.POLICY_MODE) ? "full" : "trimmed"}), sha:"a".repeat(40)}))
 }
 `,
             { mode: 0o700 }
@@ -90,6 +97,11 @@ if (request.action === "capabilities") {
               assert.notEqual(result.status, 0)
               assert.equal(requests[2].action, "destroy")
               assert.equal(Bun.file(output).size, 0)
+              if (mode === "cleanup-failed")
+                assert.match(
+                  result.stderr,
+                  /did not affirm trimmed scope; destroy failed; the preview may still be running with full production data/
+                )
             } else {
               assert.equal(result.status, 0, result.stderr)
               assert.match(
