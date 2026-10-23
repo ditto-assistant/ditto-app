@@ -125,6 +125,69 @@ afterEach(() => {
 })
 
 describe("useComposerDraft restoration", () => {
+  it("clears a confirmed cached intent when storage refuses the local mirror", async () => {
+    vi.stubGlobal("localStorage", {
+      length: 0,
+      key: () => null,
+      getItem: () => null,
+      setItem: () => {
+        throw new DOMException("QuotaExceededError")
+      },
+      removeItem: () => {},
+      clear: () => {},
+    })
+    try {
+      const draft = mount({ agentID: () => "thread-A", kgID: () => null })
+      const captured = { ...draft().scope()! }
+      draft().save("delivered once", {
+        connectorSend: { actionId: "cached-send", payload: "owned-payload" },
+      })
+      expect(draft().isDurable()).toBe(false)
+      expect(readLocalDraft(captured)).toBeNull()
+      const key = [
+        "agentDraft",
+        0,
+        "user-a",
+        "thread-A",
+        "__thread__",
+        "user-a",
+      ]
+      expect(queryClient.getQueryData(key)).toMatchObject({
+        prompt: "delivered once",
+        metadata: { connectorSend: { actionId: "cached-send" } },
+      })
+      expect(draft().discardSent(captured, "cached-send")).toBe(true)
+      expect(queryClient.getQueryData(key)).toMatchObject({ prompt: "" })
+      await waitFor(() =>
+        expect(api.remove).toHaveBeenCalledWith("thread-A", null)
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each([
+    undefined,
+    { connectorSend: { actionId: "newer-send", payload: "newer-payload" } },
+  ])(
+    "protects a present newer mirror over an older cached intent, metadata=%j",
+    (meta) => {
+      const draft = mount({ agentID: () => "thread-A", kgID: () => null })
+      const captured = { ...draft().scope()! }
+      draft().save("old text", {
+        connectorSend: { actionId: "old-send", payload: "old-payload" },
+      })
+      writeLocalDraft(captured, {
+        prompt: "newer text",
+        updatedAt: Date.now() + 1,
+        ...(meta ? { meta } : {}),
+      })
+      expect(draft().discardSent(captured, "old-send")).toBe(false)
+      expect(readLocalDraft(captured)?.prompt).toBe("newer text")
+      expect(api.remove).not.toHaveBeenCalled()
+    }
+  )
+
   it("clears only a confirmed captured intent and its cache after navigating", () => {
     const [agentID, setAgentID] = createSignal("thread-A")
     const draft = mount({ agentID, kgID: () => null })

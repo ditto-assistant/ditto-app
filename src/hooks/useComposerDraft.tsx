@@ -288,10 +288,22 @@ export function useComposerDraft(
     // dispatch a draft DELETE under the newly selected account.
     if (
       captured.uid !== user()?.uid ||
-      captured.accountVersion !== accountScopedStateVersion() ||
-      readLocalDraft(captured)?.meta?.connectorSend?.actionId !== actionId
+      captured.accountVersion !== accountScopedStateVersion()
     )
       return false
+    const local = readLocalDraft(captured)
+    // Storage refusal leaves only the scoped cache. A present mirror always
+    // wins, including newer text whose action ID has deliberately been cleared.
+    const cached = local
+      ? undefined
+      : queryClient.getQueryData<AgentDraft>([
+          ...composerDraftKey(captured),
+          captured.uid,
+        ])
+    const currentActionId = local
+      ? local.meta?.connectorSend?.actionId
+      : cached?.metadata?.connectorSend?.actionId
+    if (currentActionId !== actionId) return false
     discardDraft(captured)
     queryClient.setQueryData<AgentDraft>(
       [...composerDraftKey(captured), captured.uid],

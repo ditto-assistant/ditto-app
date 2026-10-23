@@ -2420,7 +2420,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // Completion owns the captured draft, even if this surface now shows another
   // thread. User edits invalidate its durable action ID rather than relying on
   // text equality or a revision belonging to whichever chat is visible now.
-  const sentDrafts = new Map<string, { scope: DraftScope; actionId: string }>()
+  const sentDrafts = new Map<
+    string,
+    { scope: DraftScope; actionId: string; principal: ReturnType<typeof user> }
+  >()
   /** A restored reply target whose message has not been fetched yet. */
   let pendingReplyToMessageId = ""
 
@@ -2648,13 +2651,19 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // Thread drafts stay in the composer until delivery succeeds. Bind retries
     // to every part of the failed message, never just its caption.
     const captured = sentDrafts.get(forSessionID)
+    // Removing an inactive account advances the version for the same active
+    // Firebase principal. Its permission error still belongs here, while its
+    // old draft does not. A replacement login must never inherit this error.
     if (
       captured &&
-      (captured.scope.uid !== user()?.uid ||
-        captured.scope.accountVersion !== accountScopedStateVersion())
+      (captured.actionId !== actionId ||
+        captured.scope.uid !== user()?.uid ||
+        captured.principal !== user())
     )
       return
     if (
+      (!captured ||
+        captured.scope.accountVersion === accountScopedStateVersion()) &&
       forSessionID === props.session.id &&
       draft().trim() === text.trim() &&
       sendIntent()
@@ -3570,6 +3579,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const beginEdit = (message: ConnectorMessage): void => {
+    bumpComposerRevision()
     setReplyTo(null)
     setEditing(message)
     // The draft becomes the message being rewritten; its attachments stay
@@ -3748,6 +3758,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         props.privateMode ||
         !composer().enabled ||
         revision !== composerRevision() ||
+        parent?.messageId !== replyTo()?.messageId ||
         scope.uid !== user()?.uid ||
         scope.accountVersion !== accountScopedStateVersion() ||
         scope.agentID !== props.session.id
@@ -3767,7 +3778,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // Persist synchronously BEFORE dispatch: a reload during the request is an
     // uncertain delivery, and must keep the same operation ID too.
     persistDraft(draft())
-    sentDrafts.set(scope.agentID, { scope, actionId })
+    sentDrafts.set(scope.agentID, { scope, actionId, principal: user() })
     thread.send(text, {
       files: attached,
       retryActionId: actionId,
@@ -4384,6 +4395,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                     if (handleMentionKey(event)) return
                     if (event.key === "Escape" && (replyTo() || editing())) {
                       event.preventDefault()
+                      bumpComposerRevision()
                       if (editing()) cancelEdit()
                       setReplyTo(null)
                       return
