@@ -76,13 +76,18 @@ export default function UpdateNotification() {
       version: state.currentVersion,
     })
     // A release can ship before its notes merge; only offer what exists.
+    const pendingVersion = readPendingReleaseNotesVersion()
     const notesOffer = decideReleaseNotesOffer({
       justUpdated: state.justUpdated,
       currentVersion: state.currentVersion,
-      pendingVersion: readPendingReleaseNotesVersion(),
+      pendingVersion,
       hasNotes: hasReleaseNotes,
     })
-    writePendingReleaseNotesVersion(notesOffer.pendingVersion)
+    // Write only a real change, so an unchanged decision cannot overwrite a
+    // value another tab stored in between.
+    if (notesOffer.pendingVersion !== pendingVersion) {
+      writePendingReleaseNotesVersion(notesOffer.pendingVersion)
+    }
 
     untrack(() => {
       // The controller can mount before the chat shell; bind the same account
