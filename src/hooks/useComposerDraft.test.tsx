@@ -75,7 +75,11 @@ vi.mock("@/lib/useDittoQuery", () => ({
 }))
 
 import { useComposerDraft } from "./useComposerDraft"
-import { draftStorageKey, writeLocalDraft } from "@/lib/composerDrafts"
+import {
+  draftStorageKey,
+  readLocalDraft,
+  writeLocalDraft,
+} from "@/lib/composerDrafts"
 
 let queryClient: QueryClient
 
@@ -121,6 +125,49 @@ afterEach(() => {
 })
 
 describe("useComposerDraft restoration", () => {
+  it("clears only a confirmed captured intent and its cache after navigating", () => {
+    const [agentID, setAgentID] = createSignal("thread-A")
+    const draft = mount({ agentID, kgID: () => null })
+    const captured = { ...draft().scope()! }
+    draft().save("delivered once", {
+      composerMode: "thread",
+      connectorSend: { actionId: "sent-A", payload: "payload-A" },
+    })
+    setAgentID("thread-B")
+    draft().save("unsent B")
+    expect(draft().discardSent(captured, "sent-A")).toBe(true)
+    expect(readLocalDraft(captured)?.prompt).toBe("")
+    expect(
+      queryClient.getQueryData([
+        "agentDraft",
+        0,
+        "user-a",
+        "thread-A",
+        "__thread__",
+        "user-a",
+      ])
+    ).toMatchObject({ prompt: "" })
+    expect(draft().hydration()?.prompt).toBe("unsent B")
+  })
+
+  it("leaves newer identical text and another account untouched on late confirmation", () => {
+    const draft = mount({ agentID: () => "thread-A", kgID: () => null })
+    const captured = { ...draft().scope()! }
+    draft().save("same words", {
+      connectorSend: { actionId: "original", payload: "payload" },
+    })
+    draft().save("same words")
+    expect(draft().discardSent(captured, "original")).toBe(false)
+    expect(readLocalDraft(captured)?.prompt).toBe("same words")
+    draft().save("same words", {
+      connectorSend: { actionId: "original", payload: "payload" },
+    })
+    currentUser = () => ({ uid: "user-b" })
+    expect(draft().discardSent(captured, "original")).toBe(false)
+    expect(readLocalDraft(captured)?.prompt).toBe("same words")
+    expect(api.remove).not.toHaveBeenCalled()
+  })
+
   it("restores a mirrored draft on the first frame, before any server answer", () => {
     writeLocalDraft(
       { accountVersion: 0, uid: "user-a", agentID: "main", kgID: "" },

@@ -41,6 +41,11 @@ const DraftMetadataSchema = z.object({
    * that posts to that chat — so the mode is part of the draft.
    */
   composerMode: z.enum(["thread", "ditto"]).optional(),
+  // Written before a connector send starts, so a lost response or reload
+  // retries the original operation rather than posting another message.
+  connectorSend: z
+    .object({ actionId: z.string(), payload: z.string() })
+    .optional(),
 })
 
 export const AgentDraftSchema = z.object({

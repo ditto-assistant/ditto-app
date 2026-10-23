@@ -66,6 +66,8 @@ export interface ComposerDraft {
   save: (prompt: string, meta?: DraftMeta) => void
   /** Confirmed send or explicit discard: remove the draft everywhere. */
   discard: () => void
+  /** Clear only the captured connector intent, even after changing threads. */
+  discardSent: (captured: DraftScope, actionId: string) => boolean
 }
 
 /** Query key for one composer's draft (useDittoQuery appends the uid segment). */
@@ -281,6 +283,29 @@ export function useComposerDraft(
     )
   }
 
+  const discardSent = (captured: DraftScope, actionId: string): boolean => {
+    // A completed request must never recreate a pruned account's mirror or
+    // dispatch a draft DELETE under the newly selected account.
+    if (
+      captured.uid !== user()?.uid ||
+      captured.accountVersion !== accountScopedStateVersion() ||
+      readLocalDraft(captured)?.meta?.connectorSend?.actionId !== actionId
+    )
+      return false
+    discardDraft(captured)
+    queryClient.setQueryData<AgentDraft>(
+      [...composerDraftKey(captured), captured.uid],
+      {
+        agentID: captured.agentID,
+        kgID: captured.kgID ?? "",
+        prompt: "",
+        updatedAt: Date.now(),
+      }
+    )
+    setLocalRevision((value) => value + 1)
+    return true
+  }
+
   return {
     scope,
     scopeKey,
@@ -289,5 +314,6 @@ export function useComposerDraft(
     isDurable: durable,
     save,
     discard,
+    discardSent,
   }
 }
