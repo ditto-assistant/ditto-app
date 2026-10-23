@@ -254,6 +254,115 @@ it("reuses an uncertain creation's action identity after remount and changes it 
   await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledTimes(3))
   expect(mocks.createPoll.mock.calls[2][1].actionId).not.toBe(first.actionId)
 })
+const creationCases = [
+  {
+    kind: "polls",
+    label: "poll",
+    item: "Synthetic lunch",
+    mock: mocks.createPoll,
+    result: poll,
+  },
+  {
+    kind: "events",
+    label: "event",
+    item: "Synthetic meeting",
+    mock: mocks.createEvent,
+    result: event,
+  },
+  {
+    kind: "albums",
+    label: "album",
+    item: "Synthetic photos",
+    mock: mocks.createAlbum,
+    result: album,
+  },
+] as const
+const beginCreation = async (entry: (typeof creationCases)[number]) => {
+  click("Conversation tools")
+  click(entry.kind[0].toUpperCase() + entry.kind.slice(1))
+  await screen.findByText(entry.item)
+  click(`Create ${entry.label}`)
+}
+const fillCreation = (kind: string) => {
+  input("Title", "Uncertain synthetic creation")
+  if (kind === "polls") input("Options, one per line", "A\nB")
+  if (kind === "events") input("Starts", "2026-12-01T12:00")
+}
+const creationAction = (entry: (typeof creationCases)[number], index: number) =>
+  entry.kind === "albums"
+    ? entry.mock.mock.calls[index][2]
+    : entry.mock.mock.calls[index][1].actionId
+
+for (const entry of creationCases) {
+  for (const edit of ["no-op", "round-trip"] as const)
+    it(`retains uncertain ${entry.label} identity after a ${edit} input, remount, and exact retry`, async () => {
+      entry.mock.mockResolvedValue({ err: new Error("uncertain receipt") })
+      let view = mount()
+      await beginCreation(entry)
+      fillCreation(entry.kind)
+      submit(`Create ${entry.label}`)
+      await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(1))
+      const first = creationAction(entry, 0)
+      submit(`Create ${entry.label}`)
+      await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(2))
+      expect(creationAction(entry, 1)).toBe(first)
+      if (edit === "round-trip") input("Title", "Temporary revision")
+      input("Title", "Uncertain synthetic creation")
+      view.unmount()
+      view = mount()
+      await beginCreation(entry)
+      expect(screen.getByLabelText("Title")).toHaveValue(
+        "Uncertain synthetic creation"
+      )
+      submit(`Create ${entry.label}`)
+      await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(3))
+      expect(creationAction(entry, 2)).toBe(first)
+      // Change a non-title field where supported, so identity compares the
+      // entire canonical request rather than just the resource title.
+      if (entry.kind === "polls") input("Options, one per line", "A\nC")
+      else if (entry.kind === "events") input("Starts", "2026-12-02T12:00")
+      else input("Title", "Different album")
+      submit(`Create ${entry.label}`)
+      await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(4))
+      expect(creationAction(entry, 3)).not.toBe(first)
+    })
+  for (const newer of ["identical", "different"] as const)
+    it(`preserves a newer ${newer} ${entry.label} form after an older success, retiring only the acknowledged ID`, async () => {
+      let finish!: (value: unknown) => void
+      entry.mock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          })
+      )
+      const view = mount()
+      await beginCreation(entry)
+      fillCreation(entry.kind)
+      submit(`Create ${entry.label}`)
+      await waitFor(() => expect(entry.mock).toHaveBeenCalledOnce())
+      const first = creationAction(entry, 0)
+      const title =
+        newer === "identical"
+          ? "Uncertain synthetic creation"
+          : "Newer synthetic creation"
+      input("Title", title)
+      finish({ ok: entry.result })
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: `Create ${entry.label}` })
+        ).not.toBeDisabled()
+      )
+      expect(screen.getByLabelText("Title")).toHaveValue(title)
+      view.unmount()
+      mount()
+      await beginCreation(entry)
+      expect(screen.getByLabelText("Title")).toHaveValue(title)
+      submit(`Create ${entry.label}`)
+      await waitFor(() => expect(entry.mock).toHaveBeenCalledTimes(2))
+      expect(creationAction(entry, 1)).not.toBe(first)
+    })
+}
+
 it("preserves newer edits when an earlier creation succeeds", async () => {
   let finish!: (value: { ok: typeof poll }) => void
   mocks.createPoll.mockImplementation(

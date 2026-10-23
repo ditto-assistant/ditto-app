@@ -215,14 +215,22 @@ export default function GroupMeConversationTools(props: {
     setForm(updated)
     setValidation("")
     const scope = draftScope(`create:${tab()}`)
-    if (scope)
+    if (scope) {
+      const prior = readLocalDraft(scope)
+      const meta = { ...prior?.meta }
+      // Editing releases draft-clear ownership, but cannot revoke an uncertain
+      // provider operation. Only an exact submitted payload may reuse its ID.
+      meta.connectorRetry ??= meta.connectorSend
+      delete meta.connectorSend
       setDurable(
         writeLocalDraft(scope, {
           prompt: JSON.stringify(updated),
           updatedAt: draftTime(scope),
           dirty: true,
+          meta,
         })
       )
+    }
   }
   createEffect(
     on(scopeKey, () => {
@@ -377,10 +385,9 @@ export default function GroupMeConversationTools(props: {
       return
     }
     const prior = readLocalDraft(scope)
+    const retry = prior?.meta?.connectorRetry ?? prior?.meta?.connectorSend
     const actionId =
-      prior?.meta?.connectorSend?.payload === payload
-        ? prior.meta.connectorSend.actionId
-        : crypto.randomUUID()
+      retry?.payload === payload ? retry.actionId : crypto.randomUUID()
     setBusy(true)
     setValidation("")
     const admittedAt = draftTime(scope)
@@ -388,7 +395,11 @@ export default function GroupMeConversationTools(props: {
       prompt: prior?.prompt ?? payload,
       updatedAt: admittedAt,
       dirty: true,
-      meta: { ...prior?.meta, connectorSend: { actionId, payload } },
+      meta: {
+        ...prior?.meta,
+        connectorSend: { actionId, payload },
+        connectorRetry: { actionId, payload },
+      },
     })
     setDurable(saved)
     if (!saved) {
@@ -416,6 +427,26 @@ export default function GroupMeConversationTools(props: {
         stored.updatedAt === admittedAt &&
         stored.prompt === (prior?.prompt ?? payload)
       if (clearOrigin) clearLocalDraft(scope)
+      else if (captured.sameAccount() && stored) {
+        const meta = { ...stored.meta }
+        if (meta.connectorSend?.actionId === actionId) delete meta.connectorSend
+        if (meta.connectorRetry?.actionId === actionId)
+          delete meta.connectorRetry
+        // A known receipt retires its retry identity even after a form edit.
+        // Preserve the newer form, including text identical to the old input.
+        if (
+          meta.connectorSend !== stored.meta?.connectorSend ||
+          meta.connectorRetry !== stored.meta?.connectorRetry
+        )
+          setDurable(
+            writeLocalDraft(scope, {
+              prompt: stored.prompt,
+              updatedAt: draftTime(scope),
+              dirty: true,
+              meta,
+            })
+          )
+      }
       if (captured.current()) {
         const collection = suffix.startsWith("create:")
           ? (suffix.slice(7) as GroupMeTab)
