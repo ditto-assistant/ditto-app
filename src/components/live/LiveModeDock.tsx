@@ -1,0 +1,344 @@
+import {
+  AudioLines,
+  Maximize2,
+  Mic,
+  MicOff,
+  PhoneOff,
+  RotateCcw,
+} from "lucide-solid"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  type JSX,
+  onCleanup,
+  Show,
+} from "solid-js"
+import type { LiveModeFaceState } from "@/components/LiveModeFace"
+import { useLiveMode } from "@/contexts/LiveModeContext"
+import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
+import { liveDockLift, liveDockObstacles } from "@/lib/liveDockObstacles"
+import { cn } from "@/lib/utils"
+import { useSimulatorGate } from "@/simulator/useSimulatorGate"
+import "./liveDock.css"
+
+/** Distance from the viewport edge, before safe-area insets. */
+const DOCK_INSET = 16
+
+export type LiveOrbState = LiveModeFaceState
+
+export interface LiveOrbViewProps {
+  state: LiveOrbState
+  /** 0..1 audio level driving the aura. */
+  level: number
+  muted: boolean
+  /** Short status ("Listening…"), announced politely. */
+  status: string
+  /** Live caption or last action, shown under the status. Not announced. */
+  caption: string | null
+  onToggleMute: () => void
+  onExpand: () => void
+  onEnd: () => void
+  onRestart: () => void
+}
+
+/** The minimized live session: an aura orb with its caption and controls. */
+export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
+  const t = useT()
+  const lost = () => props.state === "resume_unavailable"
+  return (
+    <div class="live-dock-orb" data-testid="live-orb" data-state={props.state}>
+      <div class="live-dock-caption" data-testid="live-orb-caption">
+        <p class="live-dock-status" role="status" aria-live="polite">
+          {props.status}
+        </p>
+        <Show when={props.caption}>
+          {(caption) => <p class="live-dock-caption-text">{caption()}</p>}
+        </Show>
+      </div>
+      <div
+        class="live-dock-capsule"
+        role="group"
+        aria-label={t(msg("Live mode"))}
+      >
+        <button
+          type="button"
+          class="live-orb"
+          data-state={props.state}
+          data-muted={props.muted ? "" : undefined}
+          style={{ "--live-level": String(clampLevel(props.level)) }}
+          onClick={props.onExpand}
+          aria-label={t(msg("Expand live mode"))}
+        >
+          <span class="live-orb-halo" aria-hidden="true" />
+          <span class="live-orb-core" aria-hidden="true" />
+          <span class="live-orb-ring" aria-hidden="true" />
+          <Maximize2 class="live-orb-expand-glyph" aria-hidden="true" />
+        </button>
+        <Show
+          when={!lost()}
+          fallback={
+            <button
+              type="button"
+              class="live-dock-control"
+              onClick={props.onRestart}
+              aria-label={t(msg("Start new call"))}
+            >
+              <RotateCcw class="h-5 w-5" aria-hidden="true" />
+            </button>
+          }
+        >
+          <button
+            type="button"
+            class="live-dock-control"
+            data-active={props.muted ? "" : undefined}
+            onClick={props.onToggleMute}
+            aria-pressed={props.muted}
+            aria-label={
+              props.muted
+                ? t(msg("Unmute microphone"))
+                : t(msg("Mute microphone"))
+            }
+          >
+            <Show
+              when={props.muted}
+              fallback={<Mic class="h-5 w-5" aria-hidden="true" />}
+            >
+              <MicOff class="h-5 w-5" aria-hidden="true" />
+            </Show>
+          </button>
+        </Show>
+        <button
+          type="button"
+          class="live-dock-control live-dock-end"
+          onClick={props.onEnd}
+          aria-label={t(msg("End live mode"))}
+        >
+          <PhoneOff class="h-5 w-5" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export function LiveModeLauncher(props: {
+  onStart: () => void
+  disabled?: boolean
+}): JSX.Element {
+  const t = useT()
+  return (
+    <button
+      type="button"
+      class="live-dock-launcher"
+      data-testid="live-mode-launcher"
+      onClick={props.onStart}
+      disabled={props.disabled}
+      aria-label={t(msg("Start live mode"))}
+      title={t(msg("Live mode"))}
+    >
+      <AudioLines class="h-6 w-6" aria-hidden="true" />
+    </button>
+  )
+}
+
+function clampLevel(level: number): number {
+  if (!Number.isFinite(level)) return 0
+  return Math.round(Math.max(0, Math.min(1, level)) * 100) / 100
+}
+
+/** The orb's visible status line for each session state. */
+export function useLiveOrbStatus(state: () => LiveOrbState): () => string {
+  const t = useT()
+  return () => {
+    switch (state()) {
+      case "connecting":
+        return t(msg("Connecting..."))
+      case "reconnecting":
+        return t(msg("Reconnecting..."))
+      case "listening":
+        return t(msg("Listening..."))
+      case "speaking":
+        return t(msg("Speaking..."))
+      case "tool_calling":
+        return t(msg("Thinking..."))
+      case "resume_unavailable":
+        return t(msg("Connection lost"))
+      default:
+        return t(msg("Live mode"))
+    }
+  }
+}
+
+/** A dock preview the simulator devtools can mount without a voice socket,
+ * so layout probes can measure the orb. Never reachable in production. */
+export interface LiveDockPreview {
+  state: LiveOrbState
+  level?: number
+  muted?: boolean
+  caption?: string | null
+}
+
+const [dockPreview, setDockPreview] = createSignal<LiveDockPreview | null>(null)
+
+declare global {
+  interface Window {
+    __dittoLiveDockPreview?: (preview: LiveDockPreview | null) => void
+  }
+}
+
+/**
+ * The always-present live-mode affordance, anchored bottom-right: a waveform
+ * button while idle, the floating orb while a live session is minimized, and
+ * nothing while the session is expanded to full screen or in meeting mode.
+ * It lifts itself above any registered composer so the send button stays
+ * reachable at every width.
+ */
+export function LiveModeDock(): JSX.Element {
+  const t = useT()
+  const auth = useAuth()
+  const live = useLiveMode()
+  const { gate, isSimulator } = useSimulatorGate()
+
+  if (
+    import.meta.env.VITE_SIMULATOR_DEVTOOLS &&
+    typeof window !== "undefined"
+  ) {
+    window.__dittoLiveDockPreview = setDockPreview
+    onCleanup(() => {
+      if (window.__dittoLiveDockPreview === setDockPreview) {
+        delete window.__dittoLiveDockPreview
+      }
+      setDockPreview(null)
+    })
+  }
+
+  const preview = () =>
+    import.meta.env.VITE_SIMULATOR_DEVTOOLS ? dockPreview() : null
+
+  const state = createMemo<LiveOrbState>(() => preview()?.state ?? live.state())
+  const muted = () => preview()?.muted ?? live.isMuted()
+  const level = () => {
+    const p = preview()
+    if (p) return p.level ?? 0
+    if (muted() && state() !== "speaking") return 0
+    return state() === "speaking" ? live.speechAmplitude() : live.amplitude()
+  }
+  const status = useLiveOrbStatus(state)
+
+  const caption = createMemo<string | null>(() => {
+    const p = preview()
+    if (p) return p.caption ?? null
+    const action = live.actionCaption()
+    if (action) return action
+    if (live.recoveryNeedsUnmute()) {
+      return t(msg("Connection recovered. Unmute to continue."))
+    }
+    const tool = live.activeToolCall()
+    if (tool && !live.pendingApproval()) {
+      return t(msg("Using {{name}}…"), { name: tool.name })
+    }
+    const lines = live.transcripts()
+    const last = lines[lines.length - 1]
+    return last?.text.trim() || null
+  })
+
+  const view = createMemo<"none" | "launcher" | "orb">(() => {
+    if (preview()) return "orb"
+    if (!auth.user()) return "none"
+    if (!live.isActive()) return "launcher"
+    if (live.mode() !== "live") return "none"
+    return live.liveView() === "orb" ? "orb" : "none"
+  })
+
+  const start = () => {
+    if (isSimulator) return gate()
+    void live.startLiveMode()
+  }
+
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let dockRef: HTMLDivElement | undefined
+  const [lift, setLift] = createSignal(0)
+
+  const measure = () => {
+    if (!dockRef || typeof window === "undefined") return
+    const viewport = { width: window.innerWidth, height: window.innerHeight }
+    const dock = dockRef.getBoundingClientRect()
+    if (dock.width === 0) {
+      setLift(0)
+      return
+    }
+    const rects = Array.from(liveDockObstacles(), (el) =>
+      el.isConnected ? el.getBoundingClientRect() : null
+    ).filter((rect): rect is DOMRect => rect !== null)
+    setLift(
+      liveDockLift(rects, viewport, dock.left - 8, dock.height + DOCK_INSET * 2)
+    )
+  }
+
+  let frame = 0
+  const scheduleMeasure = () => {
+    if (frame) return
+    frame = requestAnimationFrame(() => {
+      frame = 0
+      measure()
+    })
+  }
+
+  createEffect(() => {
+    const els = liveDockObstacles()
+    view()
+    if (!dockRef || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(scheduleMeasure)
+    observer.observe(dockRef)
+    for (const el of els) observer.observe(el)
+    scheduleMeasure()
+    onCleanup(() => observer.disconnect())
+  })
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("resize", scheduleMeasure)
+    window.visualViewport?.addEventListener("resize", scheduleMeasure)
+    onCleanup(() => {
+      window.removeEventListener("resize", scheduleMeasure)
+      window.visualViewport?.removeEventListener("resize", scheduleMeasure)
+      if (frame) cancelAnimationFrame(frame)
+    })
+  }
+
+  return (
+    <div
+      ref={dockRef}
+      class={cn("live-dock", view() === "none" && "live-dock-hidden")}
+      data-testid="live-dock"
+      data-view={view()}
+      style={{ "--live-dock-lift": `${lift()}px` }}
+    >
+      <Show when={view() === "launcher"}>
+        <LiveModeLauncher onStart={start} />
+      </Show>
+      <Show when={view() === "orb"}>
+        <LiveOrbView
+          state={state()}
+          level={level()}
+          muted={muted()}
+          status={status()}
+          caption={caption()}
+          onToggleMute={() => {
+            if (!preview()) live.toggleMute()
+          }}
+          onExpand={() => {
+            if (!preview()) live.setLiveView("expanded")
+          }}
+          onEnd={() => {
+            if (preview()) return setDockPreview(null)
+            live.stopLiveMode()
+          }}
+          onRestart={() => {
+            if (!preview()) void live.restartLiveMode()
+          }}
+        />
+      </Show>
+    </div>
+  )
+}

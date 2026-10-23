@@ -24,6 +24,7 @@ import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import PageLoader from "@/components/ui/loading/PageLoader"
 import LiveMode from "@/components/LiveMode"
+import { LiveModeDock } from "@/components/live/LiveModeDock"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
@@ -595,6 +596,7 @@ const FullApp = () => {
                     </ReadAloudProvider>
                   </ComposeProvider>
                   <LiveMode />
+                  <LiveModeDock />
                 </LiveModeProvider>
               </ChatSocketProvider>
             </AIDataConsentProvider>

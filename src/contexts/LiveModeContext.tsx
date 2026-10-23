@@ -39,6 +39,10 @@ type LiveModeState =
 
 export type LiveSessionMode = "live" | "meeting"
 
+/** How a live (not meeting) session is presented: the floating orb in the
+ * chat feed, or the full-screen view. Switching never touches the socket. */
+export type LiveView = "orb" | "expanded"
+
 interface Transcript {
   role: "user" | "assistant"
   text: string
@@ -268,6 +272,12 @@ interface LiveModeContextValue {
   flipCamera: () => void
   toggleCamera: () => void
   getVideoElement: () => HTMLVideoElement | null
+  liveView: Accessor<LiveView>
+  setLiveView: (view: LiveView) => void
+  /** Short spoken-safe line for the orb's caption chip, e.g. "Opening Memory
+   * settings…". Owned by whoever performs the action; cleared on session end. */
+  actionCaption: Accessor<string | null>
+  setActionCaption: (caption: string | null) => void
 }
 
 const LiveModeContext = createContext<LiveModeContextValue | undefined>(
@@ -307,6 +317,20 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   const [isActive, setIsActive] = createSignal(false)
+  const [liveView, setLiveView] = createSignal<LiveView>("orb")
+  const [actionCaption, setActionCaption] = createSignal<string | null>(null)
+  // Every session opens as the orb; presentation never outlives its session.
+  createEffect(
+    on(
+      isActive,
+      (active) => {
+        if (active) return
+        setLiveView("orb")
+        setActionCaption(null)
+      },
+      { defer: true }
+    )
+  )
   const [mode, setMode] = createSignal<LiveSessionMode>("live")
   const [state, setState] = createSignal<LiveModeState>("idle")
   const [transcripts, setTranscripts] = createSignal<Transcript[]>([])
@@ -1733,6 +1757,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     flipCamera,
     toggleCamera,
     getVideoElement: camera.getVideoElement,
+    liveView,
+    setLiveView,
+    actionCaption,
+    setActionCaption,
   }
 
   return (

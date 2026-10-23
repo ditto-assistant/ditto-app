@@ -1,0 +1,233 @@
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { LiveModeFaceState } from "@/components/LiveModeFace"
+import { liveDockLift } from "@/lib/liveDockObstacles"
+import { LiveModeDock } from "./LiveModeDock"
+
+const [signedIn, setSignedIn] = createSignal(true)
+const [active, setActive] = createSignal(false)
+const [mode, setMode] = createSignal<"live" | "meeting">("live")
+const [view, setView] = createSignal<"orb" | "expanded">("orb")
+const [state, setState] = createSignal<LiveModeFaceState>("listening")
+const [muted, setMuted] = createSignal(false)
+const [actionCaption, setActionCaption] = createSignal<string | null>(null)
+const [toolCall, setToolCall] = createSignal<{
+  id: string
+  name: string
+  args: Record<string, unknown>
+} | null>(null)
+const [transcripts, setTranscripts] = createSignal<
+  { role: "user" | "assistant"; text: string; timestamp: number }[]
+>([])
+
+const mocks = vi.hoisted(() => ({
+  startLiveMode: vi.fn(async () => {}),
+  stopLiveMode: vi.fn(),
+  restartLiveMode: vi.fn(async () => {}),
+  toggleMute: vi.fn(),
+  setLiveView: vi.fn(),
+  gate: vi.fn(),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => (signedIn() ? { uid: "u1" } : null) }),
+}))
+
+vi.mock("@/simulator/useSimulatorGate", () => ({
+  useSimulatorGate: () => ({ gate: mocks.gate, isSimulator: false }),
+}))
+
+vi.mock("@/contexts/LiveModeContext", () => ({
+  useLiveMode: () => ({
+    isActive: active,
+    mode,
+    state,
+    liveView: view,
+    setLiveView: (next: "orb" | "expanded") => {
+      mocks.setLiveView(next)
+      setView(next)
+    },
+    actionCaption,
+    setActionCaption,
+    isMuted: muted,
+    toggleMute: mocks.toggleMute,
+    amplitude: () => 0.4,
+    speechAmplitude: () => 0.8,
+    transcripts,
+    activeToolCall: toolCall,
+    pendingApproval: () => null,
+    recoveryNeedsUnmute: () => false,
+    startLiveMode: mocks.startLiveMode,
+    stopLiveMode: mocks.stopLiveMode,
+    restartLiveMode: mocks.restartLiveMode,
+  }),
+}))
+
+beforeEach(() => {
+  setSignedIn(true)
+  setActive(false)
+  setMode("live")
+  setView("orb")
+  setState("listening")
+  setMuted(false)
+  setActionCaption(null)
+  setToolCall(null)
+  setTranscripts([])
+  Object.values(mocks).forEach((mock) => mock.mockClear())
+})
+
+afterEach(() => cleanup())
+
+describe("LiveModeDock", () => {
+  it("shows the waveform launcher while idle and starts live mode", () => {
+    render(() => <LiveModeDock />)
+
+    const launcher = screen.getByRole("button", { name: "Start live mode" })
+    expect(screen.getByTestId("live-dock")).toHaveAttribute(
+      "data-view",
+      "launcher"
+    )
+    expect(screen.queryByTestId("live-orb")).not.toBeInTheDocument()
+
+    fireEvent.click(launcher)
+    expect(mocks.startLiveMode).toHaveBeenCalledOnce()
+  })
+
+  it("hides the launcher when nobody is signed in", () => {
+    setSignedIn(false)
+    render(() => <LiveModeDock />)
+
+    expect(
+      screen.queryByRole("button", { name: "Start live mode" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "none")
+  })
+
+  it("swaps the launcher for the orb with mute, expand and end", () => {
+    render(() => <LiveModeDock />)
+    setActive(true)
+
+    expect(
+      screen.queryByRole("button", { name: "Start live mode" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByTestId("live-orb")).toHaveAttribute(
+      "data-state",
+      "listening"
+    )
+    expect(screen.getByRole("status")).toHaveTextContent("Listening...")
+
+    fireEvent.click(screen.getByRole("button", { name: "Mute microphone" }))
+    expect(mocks.toggleMute).toHaveBeenCalledOnce()
+
+    fireEvent.click(screen.getByRole("button", { name: "End live mode" }))
+    expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand live mode" }))
+    expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
+    expect(screen.queryByTestId("live-orb")).not.toBeInTheDocument()
+    expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "none")
+  })
+
+  it("comes back as the orb when the expanded view is minimized", () => {
+    setActive(true)
+    setView("expanded")
+    render(() => <LiveModeDock />)
+    expect(screen.queryByTestId("live-orb")).not.toBeInTheDocument()
+
+    setView("orb")
+    expect(screen.getByTestId("live-orb")).toBeInTheDocument()
+  })
+
+  it("stays out of the way of meeting mode", () => {
+    setActive(true)
+    setMode("meeting")
+    render(() => <LiveModeDock />)
+
+    expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "none")
+    expect(
+      screen.queryByRole("button", { name: "Start live mode" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("drives the aura from speech output while speaking and mic input otherwise", () => {
+    setActive(true)
+    render(() => <LiveModeDock />)
+    const orb = () =>
+      screen.getByRole("button", { name: "Expand live mode" }) as HTMLElement
+
+    expect(orb().style.getPropertyValue("--live-level")).toBe("0.4")
+    setState("speaking")
+    expect(orb().style.getPropertyValue("--live-level")).toBe("0.8")
+    setState("listening")
+    setMuted(true)
+    expect(orb().style.getPropertyValue("--live-level")).toBe("0")
+    expect(
+      screen.getByRole("button", { name: "Unmute microphone" })
+    ).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("captions the latest action first, then tools, then the transcript", () => {
+    setActive(true)
+    render(() => <LiveModeDock />)
+    const caption = () => screen.getByTestId("live-orb-caption")
+
+    setTranscripts([
+      { role: "user", text: "open my memory settings", timestamp: 1 },
+    ])
+    expect(caption()).toHaveTextContent("open my memory settings")
+
+    setToolCall({ id: "t1", name: "navigate_app", args: {} })
+    expect(caption()).toHaveTextContent("Using navigate_app…")
+
+    setActionCaption("Opening Memory settings…")
+    expect(caption()).toHaveTextContent("Opening Memory settings…")
+    expect(caption()).not.toHaveTextContent("navigate_app")
+  })
+
+  it("offers a new call in place of mute once the call cannot resume", () => {
+    setActive(true)
+    setState("resume_unavailable")
+    render(() => <LiveModeDock />)
+
+    expect(
+      screen.queryByRole("button", { name: "Mute microphone" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Start new call" }))
+    expect(mocks.restartLiveMode).toHaveBeenCalledOnce()
+  })
+})
+
+describe("liveDockLift", () => {
+  const viewport = { width: 375, height: 812 }
+  const rect = (left: number, top: number, right: number, bottom: number) => ({
+    left,
+    top,
+    right,
+    bottom,
+    width: right - left,
+    height: bottom - top,
+  })
+
+  it("lifts above a full-width composer in the dock's column", () => {
+    expect(liveDockLift([rect(0, 740, 375, 812)], viewport, 300, 84)).toBe(
+      812 - 740 + 12
+    )
+  })
+
+  it("stays down when the composer ends left of the dock column", () => {
+    const wide = { width: 1440, height: 900 }
+    expect(liveDockLift([rect(510, 822, 1250, 886)], wide, 1364, 84)).toBe(0)
+  })
+
+  it("ignores hidden and off-band obstacles", () => {
+    expect(
+      liveDockLift(
+        [rect(0, 0, 0, 0), rect(0, 100, 375, 200)],
+        viewport,
+        300,
+        84
+      )
+    ).toBe(0)
+  })
+})

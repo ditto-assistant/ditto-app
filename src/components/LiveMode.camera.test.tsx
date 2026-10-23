@@ -45,6 +45,9 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     flipCamera: vi.fn(),
     toggleCamera: mocks.toggleCamera,
     getVideoElement: () => null,
+    // These suites cover the full-screen view; the orb is LiveModeDock.
+    liveView: () => "expanded",
+    setLiveView: vi.fn(),
     stopLiveMode: mocks.stopLiveMode,
   }),
 }))

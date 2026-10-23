@@ -3975,7 +3975,8 @@ describe("SendMessage", () => {
     it("renders separate voice controls on desktop web", () => {
       renderSendMessage()
 
-      expect(screen.getByLabelText("Live mode")).toBeInTheDocument()
+      // Live mode starts from the app-wide LiveModeDock, not the composer.
+      expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
       expect(screen.getByLabelText("Meeting mode")).toBeInTheDocument()
       expect(screen.getByLabelText("Audio message")).toBeInTheDocument()
       expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
@@ -5025,17 +5026,13 @@ describe("SendMessage", () => {
   // Voice Options
   // --------------------------------------------------------------------------
   describe("voice options", () => {
-    it("shows separate live, meeting, and audio buttons on desktop web", () => {
+    it("shows separate meeting and audio buttons on desktop web", () => {
       renderSendMessage()
 
-      const liveMode = screen.getByLabelText("Live mode")
       const meetingMode = screen.getByLabelText("Meeting mode")
       const audioMessage = screen.getByLabelText("Audio message")
 
-      expect(liveMode.firstElementChild).toHaveAttribute(
-        "data-v2-icon",
-        "phone"
-      )
+      expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
       expect(audioMessage.firstElementChild).toHaveAttribute(
         "data-hugeicon-icon",
         "Mic01Icon"
@@ -5059,7 +5056,9 @@ describe("SendMessage", () => {
 
       expect(screen.getByLabelText("Voice options")).toBeInTheDocument()
       expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Live Mode" })).toBeEnabled()
+      expect(
+        screen.queryByRole("button", { name: "Live Mode" })
+      ).not.toBeInTheDocument()
       expect(screen.getByRole("button", { name: "Meeting Mode" })).toBeEnabled()
       expect(
         within(screen.getByTestId("composer-trailing-actions")).getByRole(
@@ -5067,17 +5066,6 @@ describe("SendMessage", () => {
           { name: "Audio message" }
         )
       ).toBeEnabled()
-    })
-
-    it("starts live mode from the desktop button", () => {
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Live mode"))
-
-      expect(mockStartLiveMode).toHaveBeenCalledOnce()
-      expect(
-        screen.queryByTestId("inline-voice-recorder")
-      ).not.toBeInTheDocument()
     })
 
     it("starts meeting mode from the desktop button", () => {
