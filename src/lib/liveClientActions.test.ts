@@ -1,0 +1,654 @@
+import { createRoot, createSignal } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
+import {
+  actionResult,
+  CLIENT_CONTEXT_DEBOUNCE_MS,
+  createLiveClientActions,
+  createReplyWatcher,
+  executeLiveAction,
+  type LiveActionDriver,
+  type LiveAgentRef,
+  type LiveClientActionResult,
+  type LiveClientContextMessage,
+  type LiveClientSnapshot,
+  type LiveReplyFrame,
+  type LiveReplyOutcome,
+  MAX_ACTION_REPLY_CHARS,
+  MAX_ACTION_SUMMARY_CHARS,
+  parseClientAction,
+} from "@/lib/liveClientActions"
+
+const RESEARCH: LiveAgentRef = {
+  agentId: "agent-research",
+  name: "Research",
+  main: false,
+}
+const MAIN: LiveAgentRef = { agentId: "main", name: "Main Ditto", main: true }
+
+function fakeDriver(overrides: Partial<LiveActionDriver> = {}) {
+  const [snapshot, setSnapshot] = createSignal<LiveClientSnapshot>({
+    route: "/",
+    surface: "chats",
+    activeAgentId: "main",
+    activeThreadId: null,
+  })
+  let replyOutcome: LiveReplyOutcome = { text: "Done.", status: "completed" }
+  const watcher = { wait: vi.fn(async () => replyOutcome), cancel: vi.fn() }
+  const driver = {
+    snapshot,
+    navigate: vi.fn(async () => true),
+    resolveAgent: vi.fn((id: string | null) =>
+      id === null || id === "main"
+        ? MAIN
+        : id === RESEARCH.agentId
+          ? RESEARCH
+          : null
+    ),
+    openAgent: vi.fn(async () => true),
+    focusAgent: vi.fn(async () => ({ ok: true, threadId: "thread-1" })),
+    watchReply: vi.fn(() => watcher),
+    submit: vi.fn(
+      async (): Promise<ComposeSubmitReceipt> => ({
+        status: "queued",
+        turnID: "turn-1",
+      })
+    ),
+    ...overrides,
+  } satisfies LiveActionDriver
+  return {
+    driver,
+    watcher,
+    setSnapshot,
+    setReply: (outcome: LiveReplyOutcome) => {
+      replyOutcome = outcome
+    },
+  }
+}
+
+const run = (
+  action: Parameters<typeof executeLiveAction>[0],
+  driver: LiveActionDriver | null,
+  extra: Partial<Parameters<typeof executeLiveAction>[1]> = {}
+) =>
+  executeLiveAction(
+    action,
+    { driver: () => driver, ...extra },
+    { promptInFlight: false }
+  )
+
+describe("parseClientAction", () => {
+  it("accepts every contract action kind", () => {
+    expect(
+      parseClientAction({
+        id: "a1",
+        action: { kind: "navigate", destination: "settings.voice" },
+      })
+    ).toEqual({
+      ok: true,
+      id: "a1",
+      action: { kind: "navigate", destination: "settings.voice" },
+    })
+    expect(
+      parseClientAction({
+        id: "a2",
+        action: { kind: "open_agent", agentId: "x", newChat: true },
+      })
+    ).toMatchObject({ ok: true, action: { agentId: "x", newChat: true } })
+    expect(
+      parseClientAction({
+        id: "a3",
+        action: { kind: "new_chat", agentId: null },
+      })
+    ).toMatchObject({ ok: true, action: { kind: "new_chat", agentId: null } })
+    expect(
+      parseClientAction({
+        id: "a4",
+        action: { kind: "prompt_agent", agentId: null, text: " hi " },
+      })
+    ).toMatchObject({
+      ok: true,
+      action: { text: "hi", agentId: null, awaitReply: true },
+    })
+    expect(
+      parseClientAction({
+        id: "a5",
+        action: { kind: "set_live_view", view: "expanded" },
+      })
+    ).toMatchObject({ ok: true, action: { view: "expanded" } })
+  })
+
+  it("answers malformed actions as unsupported and drops frames without an id", () => {
+    expect(parseClientAction({ action: { kind: "navigate" } })).toBeNull()
+    expect(parseClientAction({ id: "", action: {} })).toBeNull()
+    expect(parseClientAction("nope")).toBeNull()
+    for (const action of [
+      undefined,
+      { kind: "navigate" },
+      { kind: "open_agent" },
+      { kind: "new_chat", agentId: 7 },
+      { kind: "prompt_agent", text: "" },
+      { kind: "prompt_agent", text: "x".repeat(9000) },
+      { kind: "set_live_view", view: "fullscreen" },
+      { kind: "delete_everything" },
+    ]) {
+      expect(
+        parseClientAction({ id: "bad", action }),
+        JSON.stringify(action)
+      ).toMatchObject({ ok: false, id: "bad", error: "unsupported" })
+    }
+  })
+})
+
+describe("actionResult", () => {
+  it("bounds summary and reply and only carries a reply on success", () => {
+    const ok = actionResult("x", {
+      ok: true,
+      summary: "s".repeat(900),
+      reply: "r".repeat(9000),
+    })
+    expect(ok.summary.length).toBeLessThanOrEqual(MAX_ACTION_SUMMARY_CHARS)
+    expect(ok.reply!.length).toBeLessThanOrEqual(MAX_ACTION_REPLY_CHARS)
+    expect(ok.error).toBeNull()
+    const failed = actionResult("x", {
+      ok: false,
+      error: "busy",
+      summary: "No.",
+    })
+    expect(failed).toEqual({
+      type: "client_action_result",
+      id: "x",
+      ok: false,
+      summary: "No.",
+      error: "busy",
+      reply: null,
+    })
+  })
+})
+
+describe("executeLiveAction", () => {
+  it("navigates to a registered destination", async () => {
+    const { driver } = fakeDriver()
+    const outcome = await run(
+      { kind: "navigate", destination: "ai.groups" },
+      driver
+    )
+    expect(outcome).toEqual({ ok: true, summary: "Opened Memory settings." })
+    expect(driver.navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "ai.groups" })
+    )
+  })
+
+  it("rejects an unknown destination without navigating", async () => {
+    const { driver } = fakeDriver()
+    expect(
+      await run({ kind: "navigate", destination: "the-moon" }, driver)
+    ).toMatchObject({ ok: false, error: "unknown_destination" })
+    expect(driver.navigate).not.toHaveBeenCalled()
+  })
+
+  it("reports a held navigation as busy", async () => {
+    const { driver } = fakeDriver({ navigate: vi.fn(async () => false) })
+    expect(
+      await run({ kind: "navigate", destination: "friends" }, driver)
+    ).toMatchObject({ ok: false, error: "busy" })
+  })
+
+  it("opens an agent, or a new chat with it", async () => {
+    const { driver } = fakeDriver()
+    expect(
+      await run(
+        { kind: "open_agent", agentId: RESEARCH.agentId, newChat: false },
+        driver
+      )
+    ).toEqual({ ok: true, summary: "Opened Research." })
+    expect(driver.openAgent).toHaveBeenLastCalledWith(RESEARCH, {
+      newChat: false,
+    })
+    expect(
+      await run(
+        { kind: "open_agent", agentId: RESEARCH.agentId, newChat: true },
+        driver
+      )
+    ).toEqual({ ok: true, summary: "Started a new chat with Research." })
+    expect(driver.openAgent).toHaveBeenLastCalledWith(RESEARCH, {
+      newChat: true,
+    })
+  })
+
+  it("starts a new chat with the active agent when agentId is null", async () => {
+    const { driver } = fakeDriver()
+    expect(await run({ kind: "new_chat", agentId: null }, driver)).toEqual({
+      ok: true,
+      summary: "Started a new chat with Main Ditto.",
+    })
+    expect(driver.resolveAgent).toHaveBeenCalledWith(null)
+    expect(driver.openAgent).toHaveBeenCalledWith(MAIN, { newChat: true })
+  })
+
+  it("rejects an agent the app does not know", async () => {
+    const { driver } = fakeDriver()
+    for (const action of [
+      { kind: "open_agent", agentId: "ghost", newChat: false },
+      { kind: "new_chat", agentId: "ghost" },
+      { kind: "prompt_agent", agentId: "ghost", text: "hi", awaitReply: true },
+    ] as const) {
+      expect(await run(action, driver)).toMatchObject({
+        ok: false,
+        error: "unknown_agent",
+      })
+    }
+    expect(driver.openAgent).not.toHaveBeenCalled()
+    expect(driver.submit).not.toHaveBeenCalled()
+  })
+
+  it("prompts an agent through the composer and returns its reply", async () => {
+    const { driver, watcher } = fakeDriver()
+    const outcome = await run(
+      {
+        kind: "prompt_agent",
+        agentId: RESEARCH.agentId,
+        text: "Summarize the plan",
+        awaitReply: true,
+      },
+      driver
+    )
+    expect(outcome).toEqual({
+      ok: true,
+      summary: "Research replied.",
+      reply: "Done.",
+    })
+    expect(driver.focusAgent).toHaveBeenCalledWith(RESEARCH)
+    // Observation starts before the send so no early frame is missed.
+    expect(driver.watchReply.mock.invocationCallOrder[0]).toBeLessThan(
+      driver.submit.mock.invocationCallOrder[0]
+    )
+    expect(driver.submit).toHaveBeenCalledWith("Summarize the plan", "thread-1")
+    expect(watcher.wait).toHaveBeenCalledWith(
+      { status: "queued", turnID: "turn-1" },
+      75_000
+    )
+  })
+
+  it("returns ok with the partial reply when the cap hits first", async () => {
+    const { driver, setReply } = fakeDriver()
+    setReply({ text: "Halfway", status: "partial" })
+    expect(
+      await run(
+        { kind: "prompt_agent", agentId: null, text: "go", awaitReply: true },
+        driver
+      )
+    ).toEqual({
+      ok: true,
+      summary: "Main Ditto is still working; this is the reply so far.",
+      reply: "Halfway",
+    })
+  })
+
+  it("sends without waiting when awaitReply is false", async () => {
+    const { driver } = fakeDriver()
+    expect(
+      await run(
+        { kind: "prompt_agent", agentId: null, text: "go", awaitReply: false },
+        driver
+      )
+    ).toEqual({ ok: true, summary: "Sent your message to Main Ditto." })
+    expect(driver.watchReply).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["failed", "send_failed"],
+    ["cancelled", "send_failed"],
+    ["unavailable", "send_failed"],
+    ["blocked", "not_allowed"],
+  ] as const)("maps a %s receipt to %s", async (status, error) => {
+    const { driver, watcher } = fakeDriver({
+      submit: vi.fn(async () => ({ status })),
+    })
+    expect(
+      await run(
+        { kind: "prompt_agent", agentId: null, text: "go", awaitReply: true },
+        driver
+      )
+    ).toMatchObject({ ok: false, error })
+    expect(watcher.cancel).toHaveBeenCalled()
+  })
+
+  it("maps a failed reply to send_failed", async () => {
+    const { driver, setReply } = fakeDriver()
+    setReply({ text: "", status: "failed" })
+    expect(
+      await run(
+        { kind: "prompt_agent", agentId: null, text: "go", awaitReply: true },
+        driver
+      )
+    ).toMatchObject({ ok: false, error: "send_failed" })
+  })
+
+  it("refuses a second prompt while one is in flight", async () => {
+    const { driver } = fakeDriver()
+    const state = { promptInFlight: true }
+    expect(
+      await executeLiveAction(
+        { kind: "prompt_agent", agentId: null, text: "go", awaitReply: true },
+        { driver: () => driver },
+        state
+      )
+    ).toMatchObject({ ok: false, error: "busy" })
+    expect(driver.submit).not.toHaveBeenCalled()
+  })
+
+  it("sets the live view when the provider offers it, else unsupported", async () => {
+    const setLiveView = vi.fn()
+    expect(
+      await run({ kind: "set_live_view", view: "orb" }, null, {
+        setLiveView: () => setLiveView,
+      })
+    ).toEqual({ ok: true, summary: "Minimized Live Mode to the orb." })
+    expect(setLiveView).toHaveBeenCalledWith("orb")
+    expect(
+      await run({ kind: "set_live_view", view: "expanded" }, null, {
+        setLiveView: () => undefined,
+      })
+    ).toMatchObject({ ok: false, error: "unsupported" })
+  })
+
+  it("is unsupported before the in-router bridge registers", async () => {
+    expect(
+      await run({ kind: "navigate", destination: "friends" }, null)
+    ).toMatchObject({ ok: false, error: "unsupported" })
+  })
+})
+
+describe("createLiveClientActions", () => {
+  let dispose: (() => void) | undefined
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => {
+    dispose?.()
+    dispose = undefined
+    vi.useRealTimers()
+  })
+
+  function session(driver: LiveActionDriver | null, ready = true) {
+    const contexts: LiveClientContextMessage[] = []
+    const [isReady, setReady] = createSignal(ready)
+    const actions = createRoot((d) => {
+      dispose = d
+      return createLiveClientActions({
+        driver: () => driver,
+        sessionReady: isReady,
+        sendContext: (message) => contexts.push(message),
+      })
+    })
+    return { actions, contexts, setReady }
+  }
+
+  it("sends client_context immediately on session_started", () => {
+    const { driver } = fakeDriver()
+    const { actions, contexts } = session(driver)
+    actions.sessionStarted()
+    expect(contexts).toHaveLength(1)
+    expect(contexts[0]).toMatchObject({
+      type: "client_context",
+      route: "/",
+      surface: "chats",
+      activeAgentId: "main",
+      activeThreadId: null,
+    })
+    expect(contexts[0].destinations.length).toBeGreaterThan(30)
+  })
+
+  it("debounces route, agent and thread changes by 250ms", async () => {
+    const { driver, setSnapshot } = fakeDriver()
+    const { actions, contexts } = session(driver)
+    actions.sessionStarted()
+    setSnapshot({
+      route: "/chat/t1",
+      surface: "chat",
+      activeAgentId: "agent-research",
+      activeThreadId: "t1",
+    })
+    setSnapshot({
+      route: "/chat/t2",
+      surface: "chat",
+      activeAgentId: "agent-research",
+      activeThreadId: "t2",
+    })
+    await vi.advanceTimersByTimeAsync(CLIENT_CONTEXT_DEBOUNCE_MS - 1)
+    expect(contexts).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(contexts).toHaveLength(2)
+    expect(contexts[1]).toMatchObject({ activeThreadId: "t2" })
+  })
+
+  it("sends nothing before the session has started", async () => {
+    const { driver, setSnapshot } = fakeDriver()
+    const { actions, contexts } = session(driver, false)
+    actions.sessionStarted()
+    setSnapshot({
+      route: "/friends",
+      surface: "friends",
+      activeAgentId: null,
+      activeThreadId: null,
+    })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(contexts).toHaveLength(0)
+  })
+
+  it("answers every action exactly once and never runs an id twice", async () => {
+    const { driver } = fakeDriver()
+    let resolveSubmit!: (receipt: ComposeSubmitReceipt) => void
+    driver.submit.mockImplementation(
+      () =>
+        new Promise<ComposeSubmitReceipt>((resolve) => {
+          resolveSubmit = resolve
+        })
+    )
+    const { actions } = session(driver)
+    const replies: LiveClientActionResult[] = []
+    const frame = {
+      id: "prompt-1",
+      action: { kind: "prompt_agent", agentId: null, text: "go" },
+    }
+    actions.handle(frame, (result) => replies.push(result))
+    // The same id arriving again while running (e.g. on a resumed socket).
+    actions.handle(frame, (result) => replies.push(result))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(driver.submit).toHaveBeenCalledOnce()
+    expect(replies).toEqual([])
+    resolveSubmit({ status: "queued", turnID: "turn-1" })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(replies).toHaveLength(1)
+    expect(replies[0]).toMatchObject({ id: "prompt-1", ok: true })
+    // After it finished, a replay is answered from the ledger, not re-sent.
+    actions.handle(frame, (result) => replies.push(result))
+    expect(replies).toHaveLength(2)
+    expect(replies[1]).toEqual(replies[0])
+    expect(driver.submit).toHaveBeenCalledOnce()
+  })
+
+  it("answers an invalid action with its error and remembers it", () => {
+    const { driver } = fakeDriver()
+    const { actions } = session(driver)
+    const replies: LiveClientActionResult[] = []
+    actions.handle({ id: "x", action: { kind: "teleport" } }, (result) =>
+      replies.push(result)
+    )
+    actions.handle({ id: "x", action: { kind: "teleport" } }, (result) =>
+      replies.push(result)
+    )
+    expect(replies).toHaveLength(2)
+    expect(replies[0]).toMatchObject({ ok: false, error: "unsupported" })
+  })
+
+  it("answers busy for a second prompt while the first is running", async () => {
+    const { driver } = fakeDriver()
+    driver.submit.mockImplementation(() => new Promise(() => {}))
+    const { actions } = session(driver)
+    const replies: LiveClientActionResult[] = []
+    const prompt = (id: string) =>
+      actions.handle(
+        { id, action: { kind: "prompt_agent", agentId: null, text: id } },
+        (result) => replies.push(result)
+      )
+    prompt("p1")
+    await vi.advanceTimersByTimeAsync(0)
+    prompt("p2")
+    await vi.advanceTimersByTimeAsync(0)
+    expect(replies).toEqual([
+      expect.objectContaining({ id: "p2", ok: false, error: "busy" }),
+    ])
+  })
+
+  it("reports the new surface right after an action without waiting for the debounce", async () => {
+    const { driver, setSnapshot } = fakeDriver()
+    driver.navigate.mockImplementation(async () => {
+      setSnapshot({
+        route: "/friends",
+        surface: "friends",
+        activeAgentId: null,
+        activeThreadId: null,
+      })
+      return true
+    })
+    const { actions, contexts } = session(driver)
+    actions.sessionStarted()
+    actions.handle(
+      { id: "n1", action: { kind: "navigate", destination: "friends" } },
+      () => {}
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(contexts.at(-1)).toMatchObject({ surface: "friends" })
+    await vi.advanceTimersByTimeAsync(CLIENT_CONTEXT_DEBOUNCE_MS)
+    // The debounced copy is identical, so it is not sent again.
+    expect(contexts).toHaveLength(2)
+  })
+})
+
+describe("createReplyWatcher", () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  function socket() {
+    const listeners = new Set<(frame: LiveReplyFrame) => void>()
+    return {
+      subscribe: (listener: (frame: LiveReplyFrame) => void) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+      emit: (frame: LiveReplyFrame) => listeners.forEach((l) => l(frame)),
+      listeners,
+    }
+  }
+
+  it("collects the receipt's turn, ignoring other turns, until stream.done", async () => {
+    const chat = socket()
+    const watcher = createReplyWatcher({ subscribe: chat.subscribe })
+    // Frames that arrive before the receipt resolves are kept.
+    chat.emit({ type: "stream.start", turnID: "turn-1" })
+    chat.emit({ type: "chat.content", turnID: "turn-1", content: "Hello" })
+    const wait = watcher.wait({ status: "queued", turnID: "turn-1" }, 75_000)
+    chat.emit({ type: "chat.content", turnID: "other", content: "nope" })
+    chat.emit({ type: "chat.content", messageID: "turn-1", content: " there" })
+    chat.emit({ type: "stream.done", turnID: "turn-1" })
+    await expect(wait).resolves.toEqual({
+      text: "Hello there",
+      status: "completed",
+    })
+    expect(chat.listeners.size).toBe(0)
+  })
+
+  it("fails on stream.error or a failed queue row", async () => {
+    for (const frame of [
+      { type: "stream.error", turnID: "t" },
+      { type: "message", turnID: "t", status: "canceled" },
+    ]) {
+      const chat = socket()
+      const watcher = createReplyWatcher({ subscribe: chat.subscribe })
+      const wait = watcher.wait({ status: "started", turnID: "t" }, 75_000)
+      chat.emit(frame)
+      await expect(wait).resolves.toMatchObject({ status: "failed" })
+    }
+  })
+
+  it("adopts the first turn that starts on the target thread when no turn id came back", async () => {
+    const chat = socket()
+    const watcher = createReplyWatcher({
+      subscribe: chat.subscribe,
+      threadId: "thread-1",
+    })
+    const wait = watcher.wait({ status: "started" }, 75_000)
+    chat.emit({ type: "stream.start", threadID: "thread-9", turnID: "x" })
+    chat.emit({ type: "stream.start", threadID: "thread-1", turnID: "mine" })
+    chat.emit({
+      type: "chat.content",
+      threadID: "thread-1",
+      turnID: "mine",
+      content: "Yes",
+    })
+    chat.emit({
+      type: "chat.content",
+      threadID: "thread-9",
+      turnID: "x",
+      content: "No",
+    })
+    chat.emit({
+      type: "message",
+      threadID: "thread-1",
+      turnID: "mine",
+      status: "completed",
+    })
+    await expect(wait).resolves.toEqual({ text: "Yes", status: "completed" })
+  })
+
+  it("reads the feed for a legacy send that finished before its receipt", async () => {
+    const chat = socket()
+    const watcher = createReplyWatcher({
+      subscribe: chat.subscribe,
+      readFinalReply: () => "From the feed",
+    })
+    await expect(
+      watcher.wait({ status: "completed" }, 75_000)
+    ).resolves.toEqual({ text: "From the feed", status: "completed" })
+  })
+
+  it("returns the partial reply at the cap", async () => {
+    const chat = socket()
+    const watcher = createReplyWatcher({ subscribe: chat.subscribe })
+    const wait = watcher.wait({ status: "queued", turnID: "t" }, 75_000)
+    chat.emit({ type: "chat.content", turnID: "t", content: "Still going" })
+    await vi.advanceTimersByTimeAsync(75_000)
+    await expect(wait).resolves.toEqual({
+      text: "Still going",
+      status: "partial",
+    })
+    expect(chat.listeners.size).toBe(0)
+  })
+
+  it("falls back to the streaming flag when no socket frames arrive", async () => {
+    const chat = socket()
+    let streaming = false
+    const watcher = createReplyWatcher({
+      subscribe: chat.subscribe,
+      isStreaming: () => streaming,
+      readFinalReply: () => "Finished",
+      pollMs: 100,
+    })
+    const wait = watcher.wait({ status: "started" }, 75_000)
+    streaming = true
+    await vi.advanceTimersByTimeAsync(100)
+    streaming = false
+    await vi.advanceTimersByTimeAsync(100)
+    await expect(wait).resolves.toEqual({
+      text: "Finished",
+      status: "completed",
+    })
+  })
+
+  it("stops listening when cancelled", () => {
+    const chat = socket()
+    const watcher = createReplyWatcher({ subscribe: chat.subscribe })
+    watcher.cancel()
+    expect(chat.listeners.size).toBe(0)
+  })
+})
