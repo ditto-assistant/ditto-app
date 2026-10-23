@@ -356,6 +356,20 @@ jobs:
             commit -m "chore(release): v${VERSION} release notes"
           authed_git push "$remote" "HEAD:refs/heads/${branch}"
           body="$(bun scripts/release/release-notes-pr-body.ts "$notes")"
-          gh pr create --repo "$REPO" --base main --head "$branch" \
+          new_pr="$(gh pr create --repo "$REPO" --base main --head "$branch" \
             --title "chore(release): v${VERSION} release notes" \
-            --body "$(printf "What's New notes for v%s, drafted by the release-notes agent from the commits merged since the last notes. Review the wording before merging.\n\n%s\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)" "$VERSION" "$body")"
+            --body "$(printf "What's New notes for v%s, drafted by the release-notes agent from the commits merged since the last notes. Review the wording before merging.\n\n%s\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)" "$VERSION" "$body")")"
+          echo "Opened $new_pr"
+          # These notes start at the last notes merged to main, so they already
+          # cover any older release-notes PR still open. Close those so they
+          # can no longer merge, roll package.json back, or duplicate entries.
+          gh pr list --repo "$REPO" --state open --base main --limit 100 \
+            --json number,headRefName \
+            --jq '.[] | select(.headRefName | test("^release-notes/v[0-9]+\\.[0-9]+\\.[0-9]+$")) | "\(.number) \(.headRefName | ltrimstr("release-notes/v"))"' |
+            while read -r number older; do
+              [ "$older" = "$VERSION" ] && continue
+              if [ "$(printf '%s\n%s\n' "$older" "$VERSION" | sort -V | tail -n 1)" = "$VERSION" ]; then
+                gh pr close "$number" --repo "$REPO" --delete-branch \
+                  --comment "Superseded by $new_pr: the v${VERSION} notes cover everything merged since the last notes on main, including this release."
+              fi
+            done
