@@ -79,6 +79,21 @@ for (const kind of ["backend", "backroom"]) {
       },
     ])
   })
+  test(`${kind}: preserves the existing abbreviated backend commit contract`, async () => {
+    for (const length of [7, 39, 40]) {
+      const sha = "a".repeat(length)
+      const calls = (await forward(kind, { ...env, BACKEND_SHA: sha })) as any[]
+      assert.equal(calls.length, 1)
+      assert.equal(
+        calls[0].client_payload[kind === "backend" ? "sha" : "backend_sha"],
+        sha
+      )
+    }
+    for (const length of [6, 41])
+      await assert.rejects(
+        forward(kind, { ...env, BACKEND_SHA: "a".repeat(length) })
+      )
+  })
   test(`${kind}: a closed PR can retire its lane without a build selection`, async () => {
     const calls = (await forward(kind, {
       PREVIEW_ACTION: "destroy",
@@ -114,6 +129,13 @@ for (const kind of ["backend", "backroom"]) {
     assert.equal(relay.jobs.relay.steps.length, 1)
     assert.match(relay.jobs.relay.steps[0].uses, /^actions\/github-script@/)
     assert.equal(JSON.stringify(relay).includes("secrets."), false)
+    assert.ok(
+      depot.concurrency.group.includes("github.event.pull_request.number")
+    )
+    assert.ok(depot.concurrency.group.includes("test-{0}"))
+    assert.ok(
+      depot.concurrency.group.includes(`github.event.client_payload.${kind}_pr`)
+    )
     assert.equal(depot.jobs.preview["runs-on"], "depot-ubuntu-24.04")
     assert.equal(depot.jobs.preview["timeout-minutes"], 90)
     const steps = depot.jobs.preview.steps

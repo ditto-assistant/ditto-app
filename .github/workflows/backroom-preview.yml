@@ -60,7 +60,7 @@ jobs:
             const backend_branch = process.env.BACKEND_BRANCH || 'main';
             const backend_sha = process.env.BACKEND_SHA || '';
             if (action === 'deploy' && !/^[0-9a-f]{40}$/.test(backroom_sha)) throw new Error('backroom_sha must be a full commit id');
-            if (backend_sha && !/^[0-9a-f]{40}$/.test(backend_sha)) throw new Error('backend_sha must be a full commit id');
+            if (backend_sha && !/^[0-9a-f]{7,40}$/.test(backend_sha)) throw new Error('backend_sha must be a hex commit id');
             const payload = { action, backroom_pr: pr, backroom_sha, backend_branch, backend_sha };
             await github.rest.repos.createDispatchEvent({
               ...context.repo,

@@ -15,7 +15,7 @@ on:
       - scripts/ci/test_install_preview_transport.py
 
 concurrency:
-  group: backroom-preview-${{ github.event.client_payload.backroom_pr }}
+  group: backroom-preview-${{ github.event_name == 'pull_request' && format('test-{0}', github.event.pull_request.number) || github.event.client_payload.backroom_pr }}
   cancel-in-progress: false
 
 permissions:
