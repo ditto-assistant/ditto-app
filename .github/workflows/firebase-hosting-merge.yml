@@ -85,6 +85,9 @@ jobs:
         run: |
           set -euo pipefail
           package_version="$(bun -p "require('./package.json').version")"
+          # Self-hosted workspaces persist; a tag deleted on the remote must
+          # not stand in for the newest release.
+          git fetch origin --prune --prune-tags --force --quiet
           latest_tag="$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
           newest="$(printf '%s\n%s\n' "$package_version" "${latest_tag#v}" | sort -V | tail -n 1)"
           if [ -z "$latest_tag" ] || { [ "$newest" = "$package_version" ] && [ "v$package_version" != "$latest_tag" ]; }; then
