@@ -3727,6 +3727,34 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     expect(mocks.threadReact).toHaveBeenCalledTimes(1)
   })
 
+  it("takes back an owned custom GroupMe reaction on double tap without adding Unicode", () => {
+    mocks.connection.provider = "groupme"
+    mocks.messages = [
+      {
+        ...touchable,
+        reactions: [
+          {
+            emoji: "",
+            customEmojiId: "groupme:emoji:1:52",
+            count: 1,
+            byMe: true,
+          },
+        ],
+      },
+    ]
+    render(() => (
+      <V2ConnectorChatSurface
+        session={session({
+          metadata: { provider: "groupme", connectorThreadKind: "group" },
+        })}
+      />
+    ))
+    const row = rowFor("500")
+    tap(row)
+    tap(row)
+    expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith("500", "")
+  })
+
   it("takes back a reaction this account already made", async () => {
     mocks.messages = [
       {
@@ -4346,6 +4374,79 @@ it.each(["groupme", "GroupMe"])(
     )
   }
 )
+
+it("expires an owned GroupMe message's edit action while its menu stays open", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+  vi.setSystemTime(new Date("2026-12-01T12:00:00Z"))
+  mocks.connection.provider = "groupme"
+  mocks.messages = [
+    {
+      ...platformMessage,
+      isFromSelf: true,
+      sentAt: new Date(Date.now() - 15 * 60 * 1000 + 1_000).toISOString(),
+    },
+  ]
+  const view = render(() => (
+    <V2ConnectorChatSurface
+      session={session({
+        metadata: { provider: "groupme", connectorThreadKind: "group" },
+      })}
+    />
+  ))
+  try {
+    fireEvent.click(screen.getByTestId("action-more"))
+    expect(screen.getByTestId("action-edit")).toBeVisible()
+    vi.advanceTimersByTime(1_001)
+    expect(screen.getByTestId("message-menu")).toBeVisible()
+    expect(screen.queryByTestId("action-edit")).toBeNull()
+  } finally {
+    view.unmount()
+    vi.useRealTimers()
+  }
+})
+
+it("does not schedule edit deadlines for historical GroupMe rows and cancels a recent deadline on unmount", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+  vi.setSystemTime(new Date("2026-12-01T12:00:00Z"))
+  const schedule = vi.spyOn(window, "setTimeout")
+  const clear = vi.spyOn(window, "clearTimeout")
+  mocks.connection.provider = "groupme"
+  mocks.messages = [
+    {
+      ...platformMessage,
+      isFromSelf: true,
+      sentAt: new Date(Date.now() - 15 * 60 * 1000 + 1_000).toISOString(),
+    },
+    ...Array.from({ length: 20 }, (_, index) => ({
+      ...platformMessage,
+      id: `old-${index}`,
+      messageId: `old-${index}`,
+      isFromSelf: true,
+    })),
+  ]
+  const view = render(() => (
+    <V2ConnectorChatSurface
+      session={session({
+        metadata: { provider: "groupme", connectorThreadKind: "group" },
+      })}
+    />
+  ))
+  try {
+    const deadlines = schedule.mock.calls
+      .map((args, index) => ({
+        args,
+        result: schedule.mock.results[index].value,
+      }))
+      .filter(({ args }) => args[1] === 1_000)
+    expect(deadlines).toHaveLength(1)
+    view.unmount()
+    expect(clear).toHaveBeenCalledWith(deadlines[0].result)
+  } finally {
+    view.unmount()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  }
+})
 
 it("does not expose unverified GroupMe DM editing for recent owned messages", () => {
   mocks.connection.provider = "groupme"

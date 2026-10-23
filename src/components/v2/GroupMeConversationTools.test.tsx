@@ -917,3 +917,83 @@ it.each(["1", "5, 15, 30"])(
     expect(mocks.createEvent).not.toHaveBeenCalled()
   }
 )
+
+for (const entry of creationCases)
+  it(`reports a non-date ${entry.label} admission failure without blaming dates`, async () => {
+    mount()
+    await beginCreation(entry)
+    fillCreation(entry.kind)
+    const failure = new TypeError("secure operation identity unavailable")
+    const uuid = vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+      throw failure
+    })
+    try {
+      submit(`Create ${entry.label}`)
+      await waitFor(() =>
+        expect(mocks.error).toHaveBeenCalledWith(
+          failure,
+          expect.anything(),
+          expect.anything()
+        )
+      )
+      expect(screen.queryByText("Check the dates and try again.")).toBeNull()
+      expect(entry.mock).not.toHaveBeenCalled()
+      expect(screen.getByLabelText("Title")).toHaveValue(
+        "Uncertain synthetic creation"
+      )
+    } finally {
+      uuid.mockRestore()
+    }
+  })
+
+it("keeps date conversion RangeError as actionable validation before event dispatch", async () => {
+  mount()
+  await beginCreation(creationCases[1])
+  fillCreation("events")
+  const iso = vi
+    .spyOn(Date.prototype, "toISOString")
+    .mockImplementationOnce(() => {
+      throw new RangeError("invalid date")
+    })
+  try {
+    submit("Create event")
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Check the dates and try again."
+    )
+    expect(mocks.createEvent).not.toHaveBeenCalled()
+    expect(mocks.error).not.toHaveBeenCalled()
+  } finally {
+    iso.mockRestore()
+  }
+})
+
+it("admits a recognized image extension with empty MIME for backend byte validation", async () => {
+  const file = new File([new Uint8Array([1, 2, 3])], "camera.JPG")
+  Object.defineProperty(file, "arrayBuffer", {
+    value: async () => new Uint8Array([1, 2, 3]).buffer,
+  })
+  mount({ request: request("album", "album-one") })
+  await screen.findByText("No photos in this album yet.")
+  stagePhoto(file)
+  expect(screen.getByRole("button", { name: "Add photos" })).not.toBeDisabled()
+  click("Add photos")
+  await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
+  expect(mocks.addMedia.mock.calls[0][2]).toEqual([file])
+})
+
+it.each([
+  ["camera.png", "application/pdf"],
+  ["unknown.bin", ""],
+])(
+  "rejects a file named %s with non-image or unrecognized missing MIME %s",
+  async (name, type) => {
+    mount({ request: request("album", "album-one") })
+    await screen.findByText("No photos in this album yet.")
+    stagePhoto(new File(["fixture"], name, { type }))
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Choose image files for this album."
+    )
+    expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
+    expect(mocks.addMedia).not.toHaveBeenCalled()
+  }
+)

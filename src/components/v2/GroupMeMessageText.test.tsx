@@ -175,3 +175,20 @@ it("cancels queued decoration across identity changes and disposal, and never ob
   await Promise.resolve()
   expect(observe).not.toHaveBeenCalled()
 })
+
+it("preserves a literal replacement character without native emoji metadata", async () => {
+  const { container } = render(() => (
+    <GroupMeMessageText
+      identity="literal-wire-text"
+      text={"Literal\uFFFD text"}
+      attachments={[]}
+    />
+  ))
+  await waitFor(() =>
+    expect(container.querySelector(".markdown-content")?.textContent).toContain(
+      "Literal\uFFFD text"
+    )
+  )
+  expect(spans(container)).toHaveLength(0)
+  expect(container.querySelector('[role="img"]')).toBeNull()
+})

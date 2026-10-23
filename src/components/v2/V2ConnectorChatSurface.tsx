@@ -1019,11 +1019,35 @@ const MessageActions: Component<{
   restoreContextFocus: () => void
 }> = (props) => {
   const t = useT()
+  const [editNow, setEditNow] = createSignal(Date.now())
+  createEffect(() => {
+    const message = props.message
+    const provider = props.actions.provider?.()
+    const now = Date.now()
+    setEditNow(now)
+    // Only eligible recent GroupMe rows need a deadline; historical rows
+    // allocate no timer and no row polls a clock on an interval.
+    if (
+      provider?.trim().toLowerCase() !== "groupme" ||
+      !connectorMessageActions(
+        message,
+        provider,
+        now,
+        props.actions.threadKind?.()
+      ).canEdit
+    )
+      return
+    const timer = window.setTimeout(
+      () => setEditNow(Date.now()),
+      Math.max(0, Date.parse(message.sentAt) + 15 * 60 * 1000 - now)
+    )
+    onCleanup(() => window.clearTimeout(timer))
+  })
   const allowed = () =>
     connectorMessageActions(
       props.message,
       props.actions.provider?.(),
-      Date.now(),
+      editNow(),
       props.actions.threadKind?.()
     )
   const [pickerOpen, setPickerOpen] = createSignal(false)
@@ -1820,10 +1844,9 @@ const PlatformMessageRow: Component<{
     // was added for in the add direction; arming it only there left the
     // remove direction wide open.
     armClickShield()
-    const mine =
-      connectorVisibleReactions(message.reactions).find(
-        (reaction) => reaction.byMe
-      )?.emoji ?? ""
+    const mine = connectorVisibleReactions(message.reactions).some(
+      (reaction) => reaction.byMe
+    )
     if (mine) {
       noteGesture("quick-react remove")
       props.actions.onReact(message, "")

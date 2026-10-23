@@ -630,15 +630,25 @@ export default function GroupMeConversationTools(props: {
           },
           scope ?? undefined
         )
-    } catch {
-      setValidation(t(msg("Check the dates and try again.")))
+    } catch (error) {
+      if (error instanceof RangeError)
+        setValidation(t(msg("Check the dates and try again.")))
+      else report(error)
     }
   }
   const stageAlbumFiles = (files: File[]) => {
     const selected = detail()
     if (selected?.kind !== "album") return
     viewGeneration++
-    if (files.some((file) => !file.type.startsWith("image/"))) {
+    if (
+      files.some((file) =>
+        file.type
+          ? !file.type.startsWith("image/")
+          : !/\.(avif|bmp|gif|hei[cf]|jpe?g|png|svg|tiff?|webp)$/i.test(
+              file.name
+            )
+      )
+    ) {
       setValidation(t(msg("Choose image files for this album.")))
       return
     }
