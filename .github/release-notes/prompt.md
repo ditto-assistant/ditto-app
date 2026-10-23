@@ -33,7 +33,8 @@ request itself.
 
 2. **Verify the released version** before editing anything:
    - `package.json`'s `version` must equal `$RELEASE_VERSION`.
-   - The tag `v$RELEASE_VERSION` must exist.
+   - The tag `v$RELEASE_VERSION` must exist
+     (`git tag --list "v$RELEASE_VERSION"` prints it).
    - `src/components/WhatsNew/versions/$RELEASE_VERSION.json` must not exist.
      If any check fails, stop without changing any file. **Do not edit
      `package.json` yourself; the workflow owns the version.**
