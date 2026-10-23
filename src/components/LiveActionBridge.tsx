@@ -30,14 +30,21 @@ import { buildViewPath, parsePathToView } from "@/lib/viewRoutes"
 const COMPOSER_READY_TIMEOUT_MS = 3000
 const COMPOSER_RETRY_MS = 120
 
-/** Let Solid flush and the browser lay out the surface we just opened. */
+/**
+ * Let Solid flush and the browser lay out the surface we just opened. Frames
+ * never fire in a hidden tab — a voice session keeps running with the app in
+ * the background — so a timeout bounds the wait.
+ */
 function settle(): Promise<void> {
   return new Promise((resolve) => {
-    if (typeof requestAnimationFrame !== "function") {
-      setTimeout(resolve, 16)
-      return
-    }
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    const timer = setTimeout(resolve, 100)
+    if (typeof requestAnimationFrame !== "function") return
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        clearTimeout(timer)
+        resolve()
+      })
+    )
   })
 }
 
