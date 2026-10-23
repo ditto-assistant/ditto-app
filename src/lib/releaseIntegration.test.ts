@@ -103,9 +103,18 @@ describe("semantic-release integration", () => {
     expect(notesWorkflow).toContain("check-release-notes-diff.ts")
     const agentStep = notesWorkflow.slice(
       notesWorkflow.indexOf("- name: Run release-notes agent"),
-      notesWorkflow.indexOf("- name: Check the agent's changes")
+      notesWorkflow.indexOf("- name: Upload the draft")
     )
     expect(agentStep).not.toContain("GH_TOKEN")
     expect(agentStep).not.toContain("GITHUB_TOKEN")
+    // The token only ever exists in the separate publish job.
+    const draftJob = notesWorkflow.slice(
+      notesWorkflow.indexOf("  draft:"),
+      notesWorkflow.indexOf("  publish:")
+    )
+    expect(draftJob).not.toMatch(
+      /GH_TOKEN|GITHUB_TOKEN|create-github-app-token/
+    )
+    expect(draftJob).toContain("contents: read")
   })
 })
