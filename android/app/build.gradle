@@ -52,6 +52,13 @@ if (hasAnyReleaseSigning && !hasReleaseSigning) {
 //   DITTO_ANDROID_VERSION_NAME, DITTO_ANDROID_VERSION_CODE
 def packageJsonFile = rootProject.file('../package.json')
 def semverRank = { String v -> v.tokenize('.').collect { it as long }.inject(0L) { acc, n -> acc * 1000000L + n } }
+// Returns null when no release tag is reachable. A failed lookup also returns
+// null (a source export without git must still build) but says so, since the
+// package.json fallback can then lag the newest release.
+def tagLookupFailed = { String why ->
+    logger.warn("Could not list release tags (${why}); using package.json's version, which may lag the newest release.")
+    return null
+}
 def newestReleaseTag = {
     try {
         def proc = ['git', 'tag', '--merged', 'HEAD', '--list', 'v*'].execute(null, rootProject.file('..'))
@@ -61,17 +68,18 @@ def newestReleaseTag = {
         if (!proc.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
             // A long-lived Gradle daemon would otherwise keep the stuck git.
             proc.destroyForcibly()
-            return null
+            return tagLookupFailed('git timed out')
         }
         // Process exit does not mean the pump has drained the pipe yet.
         outPump.join(5000)
-        if (outPump.isAlive() || proc.exitValue() != 0) return null
+        if (outPump.isAlive()) return tagLookupFailed('git output not drained')
+        if (proc.exitValue() != 0) return tagLookupFailed("git exited ${proc.exitValue()}")
         def versions = out.toString().readLines()*.trim()
             .findAll { it ==~ /^v\d+\.\d+\.\d+$/ }
             .collect { it.substring(1) }
         return versions ? versions.max(semverRank) : null
-    } catch (Exception ignored) {
-        return null
+    } catch (Exception e) {
+        return tagLookupFailed(e.message)
     }
 }
 def packageVersion = findProperty('DITTO_APP_VERSION') ?: System.getenv('DITTO_APP_VERSION')
