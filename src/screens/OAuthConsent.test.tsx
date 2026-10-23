@@ -201,6 +201,7 @@ describe("OAuth multi-agent consent UI", () => {
     expect(body.authorization_duration_seconds).toBe(7 * 24 * 60 * 60)
     expect(mocks.agentsFetch).not.toHaveBeenCalled()
     expect(mocks.featureFetch).not.toHaveBeenCalled()
+    expect(mocks.agentsFetch).not.toHaveBeenCalled()
     mocks.params.resource = ""
   })
 
@@ -257,18 +258,19 @@ describe("OAuth multi-agent consent UI", () => {
   it("automatic consent omits fixed selections without querying feature flags", async () => {
     mocks.params._api_base = "https://staging-api.heyditto.ai"
     render(withQuery(() => <OAuthConsent />))
-    await screen.findByRole("checkbox", {
-      name: /Organize MCP memories automatically/,
-    })
+    await screen.findByText(/Memories are organized automatically/)
     await waitFor(() =>
       expect(screen.queryByRole("checkbox", { name: "Research" })).toBeNull()
     )
+    expect(screen.queryByRole("checkbox", { name: /organize/i })).toBeNull()
+    expect(screen.queryByText("Connect agents")).toBeNull()
     await clickContinue()
     const body = mocks.authorize.mock.calls[0][0]
     expect(body.agent_id).toBeUndefined()
     expect(body.agent_ids).toBeUndefined()
     expect(body.new_agent_name).toBeUndefined()
     expect(mocks.featureFetch).not.toHaveBeenCalled()
+    expect(mocks.agentsFetch).not.toHaveBeenCalled()
   })
 
   it("automatically routes Codex's advertised MCP scope request without changing its scopes", async () => {
@@ -280,10 +282,8 @@ describe("OAuth multi-agent consent UI", () => {
     try {
       render(withQuery(() => <OAuthConsent />))
       expect(
-        await screen.findByRole("checkbox", {
-          name: /Organize MCP memories automatically/,
-        })
-      ).toBeChecked()
+        await screen.findByText(/Memories are organized automatically/)
+      ).toBeVisible()
       expect(screen.queryByText("Connect agents")).toBeNull()
       await clickContinue()
       await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
@@ -312,10 +312,8 @@ describe("OAuth multi-agent consent UI", () => {
       mocks.params.scope = scope
       render(withQuery(() => <OAuthConsent />))
       expect(
-        await screen.findByRole("checkbox", {
-          name: /Organize MCP memories automatically/,
-        })
-      ).toBeChecked()
+        await screen.findByText(/Memories are organized automatically/)
+      ).toBeVisible()
     }
   )
 
@@ -333,9 +331,7 @@ describe("OAuth multi-agent consent UI", () => {
       render(withQuery(() => <OAuthConsent />))
       await clickContinue()
       expect(
-        screen.queryByRole("checkbox", {
-          name: /Organize MCP memories automatically/,
-        })
+        screen.queryByText(/Memories are organized automatically/)
       ).toBeNull()
       expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
         agent_id: "main",
@@ -362,9 +358,7 @@ describe("OAuth multi-agent consent UI", () => {
       await screen.findByRole("checkbox", { name: "Research" })
       await clickContinue()
       expect(
-        screen.queryByRole("checkbox", {
-          name: /Organize MCP memories automatically/,
-        })
+        screen.queryByText(/Memories are organized automatically/)
       ).toBeNull()
       expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
         agent_id: "main",
@@ -373,29 +367,13 @@ describe("OAuth multi-agent consent UI", () => {
     }
   )
 
-  it("turning automatic consent off preserves the manual destination", async () => {
-    render(withQuery(() => <OAuthConsent />))
-    const auto = await screen.findByRole("checkbox", {
-      name: /Organize MCP memories automatically/,
-    })
-    fireEvent.click(auto)
-    await screen.findByRole("checkbox", { name: "Research" })
-    await clickContinue()
-    expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
-      agent_id: "main",
-      agent_ids: ["main"],
-    })
-  })
-
   it("keeps explicit agent grants when consent context fails", async () => {
     mocks.contextGate = Promise.reject(new Error("Context unavailable"))
     try {
       render(withQuery(() => <OAuthConsent />))
       await clickContinue()
       expect(
-        screen.queryByRole("checkbox", {
-          name: /Organize MCP memories automatically/,
-        })
+        screen.queryByText(/Memories are organized automatically/)
       ).toBeNull()
       expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
         agent_id: "main",
@@ -407,12 +385,14 @@ describe("OAuth multi-agent consent UI", () => {
   })
 
   it("defaults to Main and submits selected agents with one explicit write destination", async () => {
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
     render(withQuery(() => <OAuthConsent />))
-    fireEvent.click(
-      await screen.findByRole("checkbox", {
-        name: /Organize MCP memories automatically/,
-      })
-    )
     const research = await screen.findByRole("checkbox", { name: "Research" })
     expect(screen.getByRole("checkbox", { name: "Main Agent" })).toBeChecked()
     expect(screen.queryByRole("checkbox", { name: "Archived" })).toBeNull()
@@ -438,14 +418,16 @@ describe("OAuth multi-agent consent UI", () => {
   })
 
   it("drops the previous account's agents when switching accounts", async () => {
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
     mocks.switchAccount.mockReset()
     mocks.switchAccount.mockResolvedValue(undefined)
     render(withQuery(() => <OAuthConsent />))
-    fireEvent.click(
-      await screen.findByRole("checkbox", {
-        name: /Organize MCP memories automatically/,
-      })
-    )
     fireEvent.click(await screen.findByRole("checkbox", { name: "Research" }))
     fireEvent.change(
       screen.getByRole("combobox", { name: "Agent for new sessions" }),
@@ -472,12 +454,14 @@ describe("OAuth multi-agent consent UI", () => {
   })
 
   it("requires a selected writer and at least one agent without silently replacing a removed writer", async () => {
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
     render(withQuery(() => <OAuthConsent />))
-    fireEvent.click(
-      await screen.findByRole("checkbox", {
-        name: /Organize MCP memories automatically/,
-      })
-    )
     fireEvent.click(await screen.findByRole("checkbox", { name: "Research" }))
     fireEvent.click(screen.getByRole("checkbox", { name: "Writing" }))
     fireEvent.click(screen.getByRole("checkbox", { name: "Main Agent" }))
@@ -493,12 +477,14 @@ describe("OAuth multi-agent consent UI", () => {
   })
 
   it("keeps new-agent mode exclusive and preserves the existing selection when switching back", async () => {
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
     render(withQuery(() => <OAuthConsent />))
-    fireEvent.click(
-      await screen.findByRole("checkbox", {
-        name: /Organize MCP memories automatically/,
-      })
-    )
     fireEvent.click(await screen.findByRole("checkbox", { name: "Research" }))
     fireEvent.change(screen.getByRole("combobox", { name: "Connect to" }), {
       target: { value: "new" },
@@ -581,6 +567,13 @@ describe("OAuth multi-agent consent UI", () => {
   })
 
   it("offers explicit recovery when a selected agent disappears after a refresh", async () => {
+    mocks.context = {
+      isApp: true,
+      allowed: true,
+      member: true,
+      external: false,
+      trusted: false,
+    }
     let client!: QueryClient
     render(
       withQuery(
@@ -589,11 +582,6 @@ describe("OAuth multi-agent consent UI", () => {
           client = value
         }
       )
-    )
-    fireEvent.click(
-      await screen.findByRole("checkbox", {
-        name: /Organize MCP memories automatically/,
-      })
     )
     fireEvent.click(await screen.findByRole("checkbox", { name: "Research" }))
     fireEvent.change(
@@ -857,13 +845,11 @@ describe("OAuth consent link hardening", () => {
     mocks.params._api_base = "https://attacker.example"
     mocks.authorize.mockResolvedValue({ err: new Error("stop") })
     render(withQuery(() => <OAuthConsent />))
-    await waitFor(() => expect(mocks.agentsFetch).toHaveBeenCalled())
+    await screen.findByText(/Memories are organized automatically/)
     for (const [url] of mocks.agentsFetch.mock.calls) {
       expect(String(url)).not.toContain("attacker.example")
     }
-    expect(mocks.agentsFetch.mock.calls[0][0]).toBe(
-      "/api/v5/chat-agents?status=active"
-    )
+    expect(mocks.agentsFetch).not.toHaveBeenCalled()
     await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
     expect(mocks.authorize.mock.calls[0][1]).toBeUndefined()
@@ -934,7 +920,7 @@ describe("OAuth consent link hardening", () => {
       ok: { redirect_url: "javascript:alert(1)" },
     })
     render(withQuery(() => <OAuthConsent />))
-    await waitFor(() => expect(mocks.agentsFetch).toHaveBeenCalled())
+    await screen.findByText(/Memories are organized automatically/)
     await clickContinue()
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
     await screen.findByText(/did not return a redirect/)

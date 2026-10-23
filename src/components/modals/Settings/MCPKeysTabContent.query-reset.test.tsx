@@ -11,7 +11,7 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/solid-query"
-import { createSignal, For, type JSX, Suspense } from "solid-js"
+import { createSignal, type JSX, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import MCPKeysTabContent from "./MCPKeysTabContent"
 
@@ -24,9 +24,9 @@ const deferred = <T,>() => {
 
 const state = vi.hoisted(() => ({
   keysPending: undefined as Deferred<unknown> | undefined,
-  agentsPending: undefined as Deferred<unknown> | undefined,
   keys: undefined as unknown,
-  agents: undefined as unknown,
+  createKey: vi.fn(),
+  loadAgents: vi.fn(),
 }))
 const [uid, setUID] = createSignal<string | undefined>("mcp-user")
 const [kgID, setKgID] = createSignal("kg-test")
@@ -38,7 +38,6 @@ const keyItem = (name = "Desktop key") => ({
   lastUsedAt: undefined,
   revokedAt: undefined,
 })
-const agent = (name = "Research agent") => ({ id: "agent-1", name })
 
 vi.mock("lucide-solid", () => {
   const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
@@ -87,18 +86,11 @@ vi.mock("@/hooks/useMCPKeys", () => ({
       queryFn: () => state.keysPending?.promise ?? Promise.resolve(state.keys),
       retry: false,
     })),
-  useCreateMCPKey: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useCreateMCPKey: () => ({ isPending: false, mutateAsync: state.createKey }),
   useRevokeMCPKey: () => ({ mutate: vi.fn() }),
 }))
 vi.mock("@/hooks/useChatAgents", () => ({
-  CHAT_AGENTS_QUERY_KEY: "chatAgents",
-  useChatAgents: () =>
-    useQuery(() => ({
-      queryKey: ["chatAgents", kgID(), uid()],
-      queryFn: () =>
-        state.agentsPending?.promise ?? Promise.resolve(state.agents),
-      retry: false,
-    })),
+  useChatAgents: (...args: unknown[]) => state.loadAgents(...args),
 }))
 vi.mock("@/components/agents/AgentConnectionForm", () => ({
   NEW_AGENT_ID: "new",
@@ -109,9 +101,14 @@ vi.mock("@/components/agents/AgentConnectionForm", () => ({
     cooldownSeconds: 0,
   }),
   agentConnectionValueValid: () => true,
-  AgentConnectionForm: (props: { agents?: { id: string; name: string }[] }) => (
-    <div aria-label="Agent choices">
-      <For each={props.agents}>{(item) => <button>{item.name}</button>}</For>
+  AgentConnectionForm: (props: {
+    showAgent?: boolean
+    showCooldown?: boolean
+  }) => (
+    <div>
+      <span>Expires</span>
+      {props.showAgent !== false && <span>Agent choices</span>}
+      {props.showCooldown !== false && <span>Session cooldown</span>}
     </div>
   ),
 }))
@@ -125,16 +122,16 @@ vi.mock("@/lib/mcpUrls", () => ({
 
 beforeEach(() => {
   state.keysPending = undefined
-  state.agentsPending = undefined
   state.keys = { keys: [keyItem()] }
-  state.agents = { agents: [agent()] }
+  state.createKey.mockReset().mockResolvedValue({ key: "test-key" })
+  state.loadAgents.mockReset()
   setUID("mcp-user")
   setKgID("kg-test")
 })
 afterEach(() => cleanup())
 
 describe("MCPKeysTabContent query resets", () => {
-  it("retains key and agent rows with a focused draft through delayed resets", async () => {
+  it("retains key rows with a focused draft through delayed resets", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -148,24 +145,15 @@ describe("MCPKeysTabContent query resets", () => {
 
     const keyName = await screen.findByText("Desktop key")
     const keyRow = keyName.closest("div.rounded-lg.border")!
-    const agentButton = await screen.findByRole("button", {
-      name: "Research agent",
-    })
     const nameInput = screen.getByLabelText("API key name")
     fireEvent.input(nameInput, { target: { value: "unsaved MCP key" } })
     nameInput.focus()
 
     const keysPending = deferred<unknown>()
-    const agentsPending = deferred<unknown>()
     state.keysPending = keysPending
-    state.agentsPending = agentsPending
     const resets = Promise.all([
       client.resetQueries({
         queryKey: ["mcpKeys", "mcp-user"],
-        exact: true,
-      }),
-      client.resetQueries({
-        queryKey: ["chatAgents", "kg-test", "mcp-user"],
         exact: true,
       }),
     ])
@@ -173,31 +161,21 @@ describe("MCPKeysTabContent query resets", () => {
       expect(client.getQueryState(["mcpKeys", "mcp-user"])?.fetchStatus).toBe(
         "fetching"
       )
-      expect(
-        client.getQueryState(["chatAgents", "kg-test", "mcp-user"])?.fetchStatus
-      ).toBe("fetching")
     })
     expect(
       screen.getByText("Desktop key").closest("div.rounded-lg.border")
     ).toBe(keyRow)
-    expect(screen.getByRole("button", { name: "Research agent" })).toBe(
-      agentButton
-    )
     expect(screen.getByLabelText("API key name")).toBe(nameInput)
     expect(nameInput).toHaveValue("unsaved MCP key")
     expect(document.activeElement).toBe(nameInput)
     expect(screen.queryByTestId("parent-fallback")).toBeNull()
 
     keysPending.resolve({ keys: [keyItem("Renamed desktop key")] })
-    agentsPending.resolve({ agents: [agent("Renamed research agent")] })
     await resets
     await screen.findByText("Renamed desktop key")
     expect(
       screen.getByText("Renamed desktop key").closest("div.rounded-lg.border")
     ).toBe(keyRow)
-    expect(screen.getByRole("button", { name: "Renamed research agent" })).toBe(
-      agentButton
-    )
     expect(nameInput).toHaveValue("unsaved MCP key")
     expect(document.activeElement).toBe(nameInput)
   })
@@ -209,9 +187,6 @@ describe("MCPKeysTabContent query resets", () => {
     client.setQueryData(["mcpKeys", "other-user"], {
       keys: [keyItem("Other key")],
     })
-    client.setQueryData(["chatAgents", "kg-test", "other-user"], {
-      agents: [agent("Other agent")],
-    })
     render(() => (
       <QueryClientProvider client={client}>
         <MCPKeysTabContent autoOpenCreate />
@@ -222,18 +197,12 @@ describe("MCPKeysTabContent query resets", () => {
     const input = screen.getByLabelText("API key name")
     fireEvent.input(input, { target: { value: "private draft" } })
     client.setQueryData(["mcpKeys", "mcp-user"], { keys: [] })
-    client.setQueryData(["chatAgents", "kg-test", "mcp-user"], { agents: [] })
     await waitFor(() => expect(screen.queryByText("Desktop key")).toBeNull())
-    expect(screen.queryByRole("button", { name: "Research agent" })).toBeNull()
-
     setUID("other-user")
     await screen.findByText("Other key")
     expect(screen.queryByDisplayValue("private draft")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Create Key" }))
-    expect(
-      await screen.findByRole("button", { name: "Other agent" })
-    ).toBeInTheDocument()
-
+    expect(screen.getByLabelText("API key name")).toHaveValue("")
     setUID(undefined)
     await screen.findByText("Please log in to manage your MCP API keys.")
     expect(screen.queryByText("Other key")).toBeNull()
@@ -279,27 +248,50 @@ describe("MCPKeysTabContent query resets", () => {
     expect(screen.queryByDisplayValue("error draft")).toBeNull()
   })
 
-  it("replaces graph-scoped agents without clearing the global key-name draft", async () => {
+  it("keeps the global key-name draft when the graph changes without loading agents", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
-    })
-    client.setQueryData(["chatAgents", "kg-two", "mcp-user"], {
-      agents: [agent("Second graph agent")],
     })
     render(() => (
       <QueryClientProvider client={client}>
         <MCPKeysTabContent autoOpenCreate />
       </QueryClientProvider>
     ))
-    await screen.findByRole("button", { name: "Research agent" })
+    await screen.findByText("Desktop key")
     const input = screen.getByLabelText("API key name")
     fireEvent.input(input, { target: { value: "global key draft" } })
 
     setKgID("kg-two")
-    expect(
-      await screen.findByRole("button", { name: "Second graph agent" })
-    ).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Research agent" })).toBeNull()
+    expect(state.loadAgents).not.toHaveBeenCalled()
     expect(input).toHaveValue("global key draft")
   })
+})
+
+it("creates only automatically organized keys with no opt-out or fixed destination controls", async () => {
+  render(() => (
+    <QueryClientProvider client={new QueryClient()}>
+      <MCPKeysTabContent autoOpenCreate />
+    </QueryClientProvider>
+  ))
+  await screen.findByText("Desktop key")
+  expect(
+    screen.queryByRole("checkbox", { name: /automatically organize/i })
+  ).toBeNull()
+  expect(screen.queryByText("Agent choices")).toBeNull()
+  expect(screen.queryByText("Session cooldown")).toBeNull()
+  expect(state.loadAgents).not.toHaveBeenCalled()
+  fireEvent.input(screen.getByLabelText("API key name"), {
+    target: { value: "Automatic key" },
+  })
+  fireEvent.click(screen.getByRole("button", { name: /^Create$/ }))
+  await waitFor(() =>
+    expect(state.createKey).toHaveBeenCalledWith({
+      name: "Automatic key",
+      expiresIn: "never",
+    })
+  )
+  expect(state.createKey.mock.calls[0][0]).not.toHaveProperty("agentId")
+  expect(state.createKey.mock.calls[0][0]).not.toHaveProperty(
+    "sessionCooldownSeconds"
+  )
 })
