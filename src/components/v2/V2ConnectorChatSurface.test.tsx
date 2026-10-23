@@ -91,6 +91,10 @@ const draftMocks = vi.hoisted(() => ({
   uid: "user-a",
   clock: 1_000,
   server: {} as Record<string, ServerDraft | undefined>,
+  mirrorWrites: [] as Array<{
+    prompt: string
+    meta?: import("@/lib/composerDrafts").DraftMeta
+  }>,
   save: vi.fn(
     async (..._args: unknown[]) => ({ ok: {} }) as { ok?: unknown; err?: Error }
   ),
@@ -176,6 +180,10 @@ vi.mock("@/hooks/useComposerDraft", async () => {
         isLoading: () => false,
         isDurable: () => true,
         save: (prompt: string, meta?: unknown) => {
+          draftMocks.mirrorWrites.push({
+            prompt,
+            meta: meta as import("@/lib/composerDrafts").DraftMeta | undefined,
+          })
           store.saveDraft(scope(), {
             prompt,
             updatedAt: (draftMocks.clock += 10),
@@ -351,6 +359,7 @@ beforeEach(() => {
   authMocks.principal = { uid: "user-a" }
   authMocks.version = () => 0
   draftMocks.clock = 1_000
+  draftMocks.mirrorWrites = []
   draftMocks.server = {}
   draftMocks.save.mockClear()
   draftMocks.remove.mockClear()
@@ -2963,6 +2972,7 @@ describe("V2ConnectorChatSurface draft durability", () => {
     submitViaEnter()
     await waitFor(() => expect(mocks.threadSend).toHaveBeenCalled())
     // Optimistically blanked, but nothing is confirmed yet.
+    draftMocks.mirrorWrites = []
     mocks.threadOnSendSuccess?.({
       sessionID: open.id,
       actionId: mocks.threadSend.mock.calls.at(-1)![1].retryActionId,
@@ -2972,6 +2982,13 @@ describe("V2ConnectorChatSurface draft durability", () => {
       mentions: [],
     })
     await waitFor(() => expect(field().value).toBe(""))
+    // No intermediate save may carry the acknowledged operation back into
+    // durable state, even when its receipt tombstone eventually expires.
+    expect(
+      draftMocks.mirrorWrites.every(
+        (record) => !record.meta?.connectorSend && !record.meta?.connectorRetry
+      )
+    ).toBe(true)
 
     // A remount after a confirmed send must NOT bring the sent text back.
     screen.getByTestId("v2-connector-composer")
@@ -3000,6 +3017,36 @@ describe("V2ConnectorChatSurface draft durability", () => {
     render(() => <V2ConnectorChatSurface session={open} />)
     await waitFor(() =>
       expect(field().value).toBe("this send is going to fail")
+    )
+  })
+
+  it("retains the exact operation identity of an uncertain legacy send-only draft", async () => {
+    const active = session()
+    const store = await import("@/lib/composerDrafts")
+    store.saveDraft(
+      {
+        accountVersion: 0,
+        uid: draftMocks.uid,
+        agentID: active.id,
+        kgID: null,
+      },
+      {
+        prompt: "Legacy uncertain text",
+        updatedAt: 100,
+        meta: {
+          composerMode: "thread",
+          connectorSend: {
+            actionId: "legacy-uncertain-operation",
+            payload: JSON.stringify(["Legacy uncertain text", "", [], []]),
+          },
+        },
+      }
+    )
+    render(() => <V2ConnectorChatSurface session={active} />)
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenCalledWith(
+      "Legacy uncertain text",
+      expect.objectContaining({ retryActionId: "legacy-uncertain-operation" })
     )
   })
 

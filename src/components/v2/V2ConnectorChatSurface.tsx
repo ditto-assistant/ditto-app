@@ -2742,6 +2742,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       }
       // The provider has now acknowledged this operation. Newer text still
       // belongs to the user, but a future send must not retry this receipt.
+      if (sendIntent()?.actionId === captured.actionId) setSendIntent(undefined)
       if (retryIntent()?.actionId === captured.actionId)
         setRetryIntent(undefined)
       // The files this send CONSUMED always come out of the tray, whoever owns
@@ -2774,7 +2775,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             )
         )
       )
-      setSendIntent(undefined)
       if (fieldRef && !draft()) fieldRef.style.height = ""
     },
   })

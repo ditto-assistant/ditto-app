@@ -307,48 +307,31 @@ export function useComposerDraft(
           ...composerDraftKey(captured),
           captured.uid,
         ])
-    const currentActionId = local
-      ? local.meta?.connectorSend?.actionId
-      : cached?.metadata?.connectorSend?.actionId
-    if (currentActionId !== actionId) {
-      const record =
-        local ??
-        (cached && {
-          prompt: cached.prompt,
-          updatedAt: cached.updatedAt,
-          meta: cached.metadata,
-        })
-      if (record) {
-        const reconciled = reconcileConfirmedConnectorDraft(captured, record)
-        if (reconciled !== record) {
-          saveDraft(captured, reconciled)
-          queryClient.setQueryData<AgentDraft>(
-            [...composerDraftKey(captured), captured.uid],
-            {
-              agentID: captured.agentID,
-              kgID: captured.kgID ?? "",
-              prompt: reconciled.prompt,
-              updatedAt: reconciled.updatedAt,
-              metadata: reconciled.meta,
-            }
-          )
-          setLocalRevision((value) => value + 1)
-        }
-      }
-      return false
-    }
-    discardDraft(captured)
+    const record =
+      local ??
+      (cached && {
+        prompt: cached.prompt,
+        updatedAt: cached.updatedAt,
+        meta: cached.metadata,
+      })
+    if (!record) return false
+    const reconciled = reconcileConfirmedConnectorDraft(captured, record)
+    if (reconciled === record) return false
+    const cleared = !reconciled.prompt && !reconciled.meta
+    if (cleared) discardDraft(captured)
+    else saveDraft(captured, reconciled)
     queryClient.setQueryData<AgentDraft>(
       [...composerDraftKey(captured), captured.uid],
       {
         agentID: captured.agentID,
         kgID: captured.kgID ?? "",
-        prompt: "",
-        updatedAt: Date.now(),
+        prompt: reconciled.prompt,
+        updatedAt: reconciled.updatedAt,
+        ...(reconciled.meta ? { metadata: reconciled.meta } : {}),
       }
     )
     setLocalRevision((value) => value + 1)
-    return true
+    return cleared
   }
 
   // Hydration already hides acknowledged content; reconcile the durable/server

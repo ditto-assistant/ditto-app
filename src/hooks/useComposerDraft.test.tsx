@@ -133,6 +133,36 @@ afterEach(() => {
 })
 
 describe("useComposerDraft restoration", () => {
+  it.each(["Sent text", "Newer text"])(
+    "keeps newly owned reply and files when retiring a matching marker, prompt=%s",
+    (prompt) => {
+      const draft = mount({ agentID: () => "thread-A", kgID: () => null })
+      const captured = { ...draft().scope()! }
+      const sent = {
+        actionId: "new-context-receipt",
+        payload: JSON.stringify(["Sent text", "old-parent", [], []]),
+      }
+      const newer = {
+        replyTo: { messageId: "new-parent", preview: "Keep new reply" },
+        attachments: [
+          { name: "new.png", size: 4, type: "image/png", sha256: "new-file" },
+        ],
+      }
+      draft().save(prompt, {
+        ...newer,
+        connectorSend: sent,
+        connectorRetry: sent,
+      })
+      expect(draft().discardSent(captured, sent.actionId)).toBe(false)
+      expect(readLocalDraft(captured)).toMatchObject({
+        prompt: prompt === "Sent text" ? "" : "Newer text",
+        meta: newer,
+      })
+      expect(readLocalDraft(captured)?.meta?.connectorSend).toBeUndefined()
+      expect(readLocalDraft(captured)?.meta?.connectorRetry).toBeUndefined()
+      expect(draft().hydration()?.meta?.replyTo).toEqual(newer.replyTo)
+    }
+  )
   it.each([false, true])(
     "reconciles a confirmation after returning to its account, newer=%s",
     async (newer) => {
