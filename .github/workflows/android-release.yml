@@ -331,7 +331,10 @@ jobs:
           # The gate checked forward-only before this run waited for the
           # concurrency group and built; a newer release may have shipped
           # since, so check the remote markers again right before claiming.
-          newest_remote="$(git "${auth[@]}" ls-remote --tags "https://github.com/${REPO}.git" 'refs/tags/android/v*' \
+          # Fetch first so a failed ls-remote stops the claim under set -e;
+          # only the filtering below may legitimately find nothing.
+          remote_markers="$(git "${auth[@]}" ls-remote --tags "https://github.com/${REPO}.git" 'refs/tags/android/v*')"
+          newest_remote="$(printf '%s\n' "$remote_markers" \
             | sed 's#.*refs/tags/android/v##' \
             | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' \
             | sort -V | tail -n 1 || true)"
