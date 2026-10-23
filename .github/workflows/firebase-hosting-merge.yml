@@ -145,7 +145,9 @@ jobs:
         id: version
         run: |
           set -euo pipefail
-          git fetch --tags --force --quiet
+          # Prune too: a tag semantic-release (or the baseline) created but
+          # failed to push still exists locally and must not be deployed.
+          git fetch origin --prune --prune-tags --force --quiet
           tag="$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
           version="${tag#v}"
           if [ -z "$version" ]; then
@@ -189,6 +191,8 @@ jobs:
           set -euo pipefail
           version="$RELEASED"
           if [ -z "$version" ]; then
+            # Self-hosted workspaces persist; only trust tags the remote has.
+            git fetch origin --prune --prune-tags --force --quiet
             tag="$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
             version="${tag#v}"
             echo "::warning::Release job produced no version; building as ${version:-package.json}."
