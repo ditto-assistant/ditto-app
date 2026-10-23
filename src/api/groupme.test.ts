@@ -9,6 +9,7 @@ import {
   getGroupMeEvent,
   getGroupMePoll,
   GroupMeAlbumDetailSchema,
+  GroupMeEventSchema,
   GroupMePollSchema,
   listGroupMeAlbums,
   listGroupMeEvents,
@@ -101,6 +102,22 @@ it("sends normalized creation and vote/RSVP intent without replacing action iden
     rsvp: "not_going",
     actionId: "rsvp-intent",
   })
+})
+it("reads canonical event reminders as arrays of seconds, including no reminders", () => {
+  const event = {
+    id: "event",
+    title: "Synthetic event",
+    startsAt: "2026-12-01T00:00:00Z",
+  }
+  // The canonical backend NormalizeEvent initializes its slice to [] before
+  // appending native reminders, so an absent native slice is serialized as [].
+  expect(
+    GroupMeEventSchema.parse({ ...event, reminders: [] }).reminders
+  ).toEqual([])
+  expect(GroupMeEventSchema.parse(event).reminders).toEqual([])
+  expect(
+    GroupMeEventSchema.parse({ ...event, reminders: [300, 86400] }).reminders
+  ).toEqual([300, 86400])
 })
 it("creates albums and uploads repeated named file parts under the same captured principal", async () => {
   await createGroupMeAlbum(scope, "Synthetic album", "album-intent")

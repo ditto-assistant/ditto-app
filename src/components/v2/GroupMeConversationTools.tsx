@@ -362,6 +362,8 @@ export default function GroupMeConversationTools(props: {
     viewGeneration++
     readSequence++
     setDetail({ kind: "pin", value: message })
+    setAlbumFiles([])
+    setRestoredFiles([])
     setDetailReference(null)
     setCreating(false)
     setLoading(false)

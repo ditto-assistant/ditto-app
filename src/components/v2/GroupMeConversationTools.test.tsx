@@ -7,6 +7,7 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { draftStorageKey } from "@/lib/composerDrafts"
 import GroupMeConversationTools, {
   type GroupMeToolRequest,
 } from "./GroupMeConversationTools"
@@ -841,6 +842,67 @@ it("shows a readable pinned message outside loaded history without a dead jump o
     "poll-one"
   )
 })
+it.each(["staged", "restored"])(
+  "leaves %s album selection out of pin detail without discarding its saved upload",
+  async (state) => {
+    mocks.pins.mockResolvedValue({
+      ok: {
+        items: [
+          {
+            id: "pin-row",
+            messageId: "pinned-message",
+            text: "Synthetic pinned message",
+            senderName: "Synthetic sender",
+            sentAt: "2026-10-23T12:00:00Z",
+            attachments: [],
+          },
+        ],
+        nextCursor: "",
+      },
+    })
+    let view = mount({ request: request("album", "album-one") })
+    await screen.findByText("No photos in this album yet.")
+    stagePhoto(imageFile())
+    if (state === "restored") {
+      view.unmount()
+      view = mount({ request: request("album", "album-one") })
+      await screen.findByText(/Attach these photos again/)
+    }
+    const draftKey = draftStorageKey({
+      accountVersion: 1,
+      uid: "tools-owner",
+      agentID: "__groupme-tools__:chat-a:media:album-one",
+      kgID: null,
+      localOnly: true,
+    })
+    const savedDraft = localStorage.getItem(draftKey)
+    expect(savedDraft).toContain("synthetic.png")
+    click("Pins")
+    await screen.findByText("Synthetic pinned message")
+    click("Synthetic pinned message")
+    expect(
+      screen.getByRole("heading", { name: "Pinned message" })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "Remove selected photos" })
+    ).toBeNull()
+    expect(screen.queryByText(/Attach these photos again/)).toBeNull()
+    expect(localStorage.getItem(draftKey)).toBe(savedDraft)
+    click("Albums")
+    await screen.findByText("Synthetic photos")
+    click("Synthetic photos")
+    expect(
+      await screen.findByText(/Attach these photos again/)
+    ).toHaveTextContent("synthetic.png")
+    expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
+    stagePhoto(imageFile())
+    click("Add photos")
+    await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
+    expect(mocks.addMedia.mock.calls[0][1]).toBe("album-one")
+    expect(mocks.addMedia.mock.calls[0][2]).toHaveLength(1)
+    view.unmount()
+  }
+)
 it("renders pinned legacy emoji inline without invoking generic media or crawling history", async () => {
   mocks.pins.mockResolvedValue({
     ok: {
