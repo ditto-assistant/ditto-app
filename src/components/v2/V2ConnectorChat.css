@@ -1868,6 +1868,9 @@ button.v2-connector-attachment-state {
     width: 44px;
     height: 44px;
   }
+  .v2-connector-reaction-picker.is-expanded .v2-connector-reaction-grid {
+    grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  }
   /* The pills under a bubble are toggles, not decoration. */
   .v2-connector-reaction {
     min-height: 32px;

@@ -4235,6 +4235,94 @@ it("shows a retry state when empty GroupMe history failed to load", () => {
   expect(screen.getByRole("button", { name: "Load messages" })).toBeTruthy()
 })
 
+describe("GroupMe custom reaction picker", () => {
+  const choices = [
+    { emoji: "👍", title: "Thumbs up" },
+    { emoji: "groupme:emoji:1:0", title: "smiley face" },
+    { emoji: "groupme:emoji:1:52", title: "brown bottle" },
+    { emoji: "groupme:emoji:20:44", title: "toilet paper" },
+    { emoji: "groupme:emoji:99:0", title: "Unlisted sticker" },
+  ]
+  const open = () => {
+    const previous = mocks.reactionOptions
+    onTestFinished(() => {
+      mocks.reactionOptions = previous
+    })
+    mocks.reactionOptions = { reactions: choices, customAllowed: true }
+    mocks.connection.provider = "groupme"
+    mocks.messages = [{ ...platformMessage, reactions: [] }]
+    render(() => (
+      <V2ConnectorChatSurface
+        session={session({
+          metadata: { provider: "groupme", connectorThreadKind: "group" },
+        })}
+      />
+    ))
+    fireEvent.click(screen.getByTestId("action-react"))
+    expect(
+      screen.getByRole("menuitem", { name: "React with 👍" })
+    ).toBeVisible()
+    fireEvent.click(screen.getByRole("menuitem", { name: "More" }))
+  }
+  it("keeps More's focus handoff open until search receives focus", async () => {
+    open()
+    fireEvent.focusOut(screen.getByTestId("message-actions"), {
+      relatedTarget: null,
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId("reaction-search")).toHaveFocus()
+    )
+    expect(screen.getByTestId("reaction-picker")).toBeVisible()
+  })
+  it.each([
+    ["groupme:emoji:1:0", "smiley face", 0],
+    ["groupme:emoji:1:52", "brown bottle", -832],
+    ["groupme:emoji:20:44", "toilet paper", -704],
+  ])(
+    "adds %s to a message with no existing reactions by searching its human title",
+    (key, title, offset) => {
+      open()
+      fireEvent.input(screen.getByTestId("reaction-search"), {
+        target: { value: title },
+      })
+      const option = screen.getByRole("menuitem", {
+        name: `React with ${title}`,
+      })
+      const glyph = option.querySelector<HTMLElement>("span")!
+      expect(glyph.style.backgroundImage).toContain(
+        "https://powerups.s3.amazonaws.com/emoji/"
+      )
+      expect(glyph.style.backgroundPosition).toBe(`0px ${offset}px`)
+      expect(option).not.toHaveTextContent(key as string)
+      fireEvent.click(option)
+      expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith(
+        platformMessage.messageId,
+        key
+      )
+      expect(screen.queryByTestId("reaction-picker")).toBeNull()
+    }
+  )
+  it("keeps an unknown sprite readable without printing the encoded key as a glyph", () => {
+    open()
+    expect(
+      screen.queryByText(
+        "Custom emoji are available in Telegram but are not supported here yet."
+      )
+    ).toBeNull()
+    fireEvent.input(screen.getByTestId("reaction-search"), {
+      target: { value: "unlisted" },
+    })
+    const option = screen.getByRole("menuitem", {
+      name: "React with Unlisted sticker",
+    })
+    expect(option).toHaveTextContent("Unlisted sticker")
+    expect(option).not.toHaveTextContent("groupme:emoji:99:0")
+    expect(
+      option.querySelector<HTMLElement>("span")?.style.backgroundImage
+    ).toBe("")
+  })
+})
+
 it.each(["groupme", "GroupMe"])(
   "sends to %s DMs without exposing group-only conversation tools",
   (provider) => {
@@ -4349,7 +4437,7 @@ it("keeps an emoji attachment readable when its message has no placeholder text"
       attachments: [
         {
           type: "emoji",
-          sourceId: "groupme:emoji:2:52",
+          sourceId: "groupme:emoji:99:52",
           name: "GroupMe emoji",
           url: "",
         },
@@ -4363,7 +4451,7 @@ it("keeps an emoji attachment readable when its message has no placeholder text"
       })}
     />
   ))
-  expect(screen.getByText("GroupMe emoji (groupme:emoji:2:52)")).toBeVisible()
+  expect(screen.getByText("GroupMe emoji (groupme:emoji:99:52)")).toBeVisible()
   expect(container.querySelector(".v2-connector-attachment-chip")).toBeNull()
 })
 

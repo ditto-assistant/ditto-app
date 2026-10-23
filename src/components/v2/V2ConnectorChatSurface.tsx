@@ -135,6 +135,7 @@ import {
   connectorReactionCanAdd,
   connectorReactionIdentity,
   groupMeReactionSprite,
+  parseGroupMeReactionKey,
 } from "@/lib/connectorReactionIdentity"
 import {
   type ConnectorPlatform,
@@ -1034,12 +1035,27 @@ const MessageActions: Component<{
   let picker: HTMLDivElement | undefined = undefined
   let searchInput: HTMLInputElement | undefined = undefined
   let moreButton: HTMLButtonElement | undefined = undefined
+  let movingToSearch = false
   const close = (): void => {
+    movingToSearch = false
     props.onCloseContext()
     setPickerOpen(false)
     setFullPickerOpen(false)
     setReactionSearch("")
     setMenuOpen(false)
+  }
+  const openFullPicker = (): void => {
+    // Removing More removes the focused node. Its focusout is an internal
+    // handoff, not an outside dismissal; keep the picker until search owns focus.
+    movingToSearch = true
+    setMenuOpen(false)
+    props.onCloseContext()
+    setPickerOpen(true)
+    setFullPickerOpen(true)
+    queueMicrotask(() => {
+      searchInput?.focus()
+      movingToSearch = false
+    })
   }
 
   createEffect(() => {
@@ -1181,6 +1197,8 @@ const MessageActions: Component<{
         CONNECTOR_QUICK_REACTIONS.includes(choice.emoji as never)
       )
   )
+  const customChoice = (value: string) =>
+    props.actions.provider?.() === "groupme" && !!parseGroupMeReactionKey(value)
 
   // Copy confirms in place (Check icon), like the agent chat's copy button;
   // the toast from `onCopy` still reports success or failure.
@@ -1221,6 +1239,7 @@ const MessageActions: Component<{
         class="v2-connector-message-actions"
         data-testid="message-actions"
         onFocusOut={(event) => {
+          if (movingToSearch) return
           // Closing on focus leaving the whole bar (not on moving between its
           // own buttons) is what lets Tab walk the menu without it vanishing.
           if (event.currentTarget.contains(event.relatedTarget as Node)) return
@@ -1344,7 +1363,9 @@ const MessageActions: Component<{
                     role="menuitem"
                     class="v2-connector-reaction-choice"
                     aria-label={t(msg("React with {{emoji}}"), {
-                      emoji: choice.emoji,
+                      emoji: customChoice(choice.emoji)
+                        ? choice.title || t(msg("GroupMe emoji"))
+                        : choice.emoji,
                     })}
                     title={choice.title}
                     onClick={() => {
@@ -1352,7 +1373,39 @@ const MessageActions: Component<{
                       props.actions.onReact(props.message, choice.emoji)
                     }}
                   >
-                    <span aria-hidden="true">{choice.emoji}</span>
+                    <Show
+                      when={customChoice(choice.emoji)}
+                      fallback={<span aria-hidden="true">{choice.emoji}</span>}
+                    >
+                      <Show
+                        when={groupMeReactionSprite({
+                          customEmojiId: choice.emoji,
+                        })}
+                        fallback={
+                          <span
+                            aria-hidden="true"
+                            class="max-w-full truncate text-xs"
+                          >
+                            {choice.title || t(msg("GroupMe emoji"))}
+                          </span>
+                        }
+                      >
+                        {(sprite) => (
+                          <span
+                            aria-hidden="true"
+                            style={{
+                              display: "inline-block",
+                              width: "16px",
+                              height: "16px",
+                              "background-image": `url("${sprite().url}")`,
+                              "background-size": "16px auto",
+                              "background-position": `0 ${sprite().offset}px`,
+                              "background-repeat": "no-repeat",
+                            }}
+                          />
+                        )}
+                      </Show>
+                    </Show>
                   </button>
                 )}
               </For>
@@ -1367,10 +1420,7 @@ const MessageActions: Component<{
                 type="button"
                 role="menuitem"
                 class="v2-connector-reaction-more"
-                onClick={() => {
-                  setFullPickerOpen(true)
-                  queueMicrotask(() => searchInput?.focus())
-                }}
+                onClick={openFullPicker}
               >
                 {t(msg("More"))}
               </button>
@@ -1383,7 +1433,8 @@ const MessageActions: Component<{
             <Show
               when={
                 fullPickerOpen() &&
-                props.actions.reactionOptions().customAllowed
+                props.actions.reactionOptions().customAllowed &&
+                props.actions.provider?.() !== "groupme"
               }
             >
               <span class="v2-connector-reaction-note">
@@ -1414,6 +1465,7 @@ const MessageActions: Component<{
                 "z-index": 50,
               }}
               onFocusOut={(event) => {
+                if (movingToSearch) return
                 if (moreButton?.contains(event.relatedTarget as Node)) return
                 if (!event.currentTarget.contains(event.relatedTarget as Node))
                   close()
@@ -1484,13 +1536,7 @@ const MessageActions: Component<{
                     role="menuitem"
                     class="v2-connector-menu-reactions-more"
                     aria-label={t(msg("More reactions"))}
-                    onClick={() => {
-                      setMenuOpen(false)
-                      props.onCloseContext()
-                      setPickerOpen(true)
-                      setFullPickerOpen(true)
-                      queueMicrotask(() => searchInput?.focus())
-                    }}
+                    onClick={openFullPicker}
                   >
                     {t(msg("More"))}
                   </button>

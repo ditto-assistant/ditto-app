@@ -60,7 +60,7 @@ it("keeps unknown slots aligned and preserves unmatched or invalid references as
       identity="row"
       text={"unknown\uFFFD known\uFFFD invalid\uFFFD"}
       attachments={[
-        emoji("groupme:emoji:2:52"),
+        emoji("groupme:emoji:99:52"),
         emoji(),
         emoji("https://example.com/evil"),
       ]}
@@ -71,7 +71,7 @@ it("keeps unknown slots aligned and preserves unmatched or invalid references as
     "unknown\uFFFD known\uFFFD invalid\uFFFD\n"
   )
   expect(spans(container)[0].previousSibling?.textContent).toContain(" known")
-  expect(screen.getByText("GroupMe emoji (groupme:emoji:2:52)")).toBeVisible()
+  expect(screen.getByText("GroupMe emoji (groupme:emoji:99:52)")).toBeVisible()
   expect(
     screen.getByText("GroupMe emoji (https://example.com/evil)")
   ).toBeVisible()
