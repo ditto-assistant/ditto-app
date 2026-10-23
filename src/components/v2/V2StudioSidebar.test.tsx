@@ -160,6 +160,8 @@ const mocks = vi.hoisted(() => ({
   refetchThreads: vi.fn(),
   scopedCalls: [] as string[],
   scopedRows: {} as Record<string, Session[]>,
+  scopedHasMore: new Set<string>(),
+  fetchScoped: vi.fn(),
   avatarPaths: [] as string[],
   avatarUrls: new WeakMap<Blob, string>(),
   agents: [] as ChatAgent[],
@@ -258,8 +260,10 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
     isPending: () => false,
     isFetching: () => false,
     isError: () => false,
-    hasNextPage: () => false,
-    fetchNextPage: vi.fn(),
+    hasNextPage: () =>
+      mocks.scopedHasMore.has(options.agentId?.() || options.provider()),
+    fetchNextPage: () =>
+      mocks.fetchScoped(options.agentId?.() || options.provider()),
     refetch: vi.fn(),
     isSearchPending: () => false,
   }),
@@ -340,6 +344,8 @@ beforeEach(() => {
   mocks.counts = () => null
   mocks.scopedCalls = []
   mocks.scopedRows = {}
+  mocks.scopedHasMore = new Set()
+  mocks.fetchScoped.mockReset()
   mocks.avatarPaths = []
   mocks.agents = []
   mocks.rows = () => [
@@ -1100,6 +1106,82 @@ describe("Studio sidebar live navigation", () => {
       screen.getByRole("button", { name: "Older Ditto chat" })
     ).toBeVisible()
     expect(mocks.scopedCalls).toContain("ditto")
+  })
+  it("exposes a reachable GroupMe catalog pager and displays its next page", async () => {
+    mocks.counts = () => ({
+      total: 131,
+      pinnedTotal: 0,
+      unreadTotal: 0,
+      unreadMessages: 0,
+      agentsTotal: 131,
+      providers: [{ provider: "groupme", total: 131 }],
+    })
+    const makeRows = (count: number) =>
+      Array.from({ length: count }, (_, i) =>
+        session(`groupme-${i}`, {
+          title: `Synthetic group ${i + 1}`,
+          type: "external",
+          metadata: { provider: "groupme" },
+        })
+      )
+    const [rows, setRows] = createSignal(makeRows(30))
+    mocks.rows = () => makeRows(30)
+    Object.defineProperty(mocks.scopedRows, "groupme", { get: rows })
+    mocks.scopedHasMore.add("groupme")
+    mocks.fetchScoped.mockImplementation(() => setRows(makeRows(60)))
+    render(() => <V2StudioSidebar />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Expand GroupMe chats" })
+    )
+    const group = screen.getByRole("region", { name: "GroupMe" })
+    const pager = within(group).getByRole("button", {
+      name: "Load older GroupMe chats",
+    })
+    expect(pager.closest(".sr-only")).toBeNull()
+    fireEvent.click(pager)
+    expect(mocks.fetchScoped).toHaveBeenCalledExactlyOnceWith("groupme")
+    await waitFor(() =>
+      expect(
+        within(group).getByRole("button", {
+          name: "Synthetic group 60 on groupme",
+        })
+      ).toBeVisible()
+    )
+  })
+  it("keeps cold GroupMe catalogs discoverable without loading them before expansion", () => {
+    mocks.rows = () => [session("recent-ditto")]
+    mocks.counts = () => ({
+      total: 132,
+      pinnedTotal: 0,
+      unreadTotal: 0,
+      unreadMessages: 0,
+      agentsTotal: 131,
+      providers: [{ provider: "groupme", total: 131 }],
+    })
+    mocks.scopedRows.groupme = [
+      session("cold-groupme", {
+        title: "Synthetic cold group",
+        type: "external",
+        metadata: { provider: "groupme" },
+      }),
+    ]
+    render(() => <V2StudioSidebar />)
+    const group = screen.getByRole("region", { name: "GroupMe" })
+    expect(mocks.scopedCalls).not.toContain("groupme")
+    expect(
+      within(group).queryByRole("button", {
+        name: "Synthetic cold group on groupme",
+      })
+    ).toBeNull()
+    fireEvent.click(
+      within(group).getByRole("button", { name: "Expand GroupMe chats" })
+    )
+    expect(mocks.scopedCalls).toContain("groupme")
+    expect(
+      within(group).getByRole("button", {
+        name: "Synthetic cold group on groupme",
+      })
+    ).toBeVisible()
   })
   it.each([true, false])(
     "shows opted-in clients as peers immediately after Ditto (flag %s)",

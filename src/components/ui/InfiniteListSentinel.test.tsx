@@ -208,7 +208,7 @@ describe("InfiniteListSentinel", () => {
     expect(fetchNext).toHaveBeenCalledOnce()
   })
 
-  it("keeps a quiet sentinel operable but out of sight", async () => {
+  it("keeps the quiet pagination control outside clipped screen-reader-only content", async () => {
     const fetchNext = vi.fn()
     render(() => (
       <InfiniteListSentinel
@@ -220,12 +220,12 @@ describe("InfiniteListSentinel", () => {
       />
     ))
 
-    // Quiet hides the chrome (the whole container) without removing the
-    // control: keyboard, screen-reader, and too-short-to-scroll users still
-    // get a real, clickable button.
+    // A clipped observer target no longer tracks the list's actual bottom;
+    // its button also strands pointer users once the automatic budget expires.
     const container = document.querySelector("[data-infinite-sentinel]")
-    expect(container).toHaveClass("sr-only")
+    expect(container?.closest(".sr-only")).toBeNull()
     const button = screen.getByRole("button", { name: "Load older chats" })
+    expect(button.closest(".sr-only")).toBeNull()
     await fireEvent.click(button)
     expect(fetchNext).toHaveBeenCalledOnce()
   })
