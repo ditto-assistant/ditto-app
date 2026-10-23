@@ -6500,7 +6500,7 @@
   "Shortcut": "Raccourci",
   "Shortcut bindings": "Attributions de raccourcis",
   "Shortcut restored to its default": "Le raccourci a été rétabli à sa valeur par défaut",
-  "Shorten your GroupMe message to 1,000 characters or fewer.": "Raccourcissez votre message GroupMe à 1 000 caractères maximum.",
+  "Shorten your GroupMe message to 4,000 characters or fewer.": "Raccourcissez votre message GroupMe à 4 000 caractères maximum.",
   "Show": "Afficher",
   "Show {{label}} input models": "Afficher les modèles d'entrée {{label}}",
   "Show activity ({0})": "Afficher l'activité ({0})",

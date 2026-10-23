@@ -6500,7 +6500,7 @@
   "Shortcut": "快捷键",
   "Shortcut bindings": "快捷键绑定",
   "Shortcut restored to its default": "快捷键已恢复为默认设置",
-  "Shorten your GroupMe message to 1,000 characters or fewer.": "请将你的 GroupMe 消息缩短至 1,000 个字符以内。",
+  "Shorten your GroupMe message to 4,000 characters or fewer.": "请将你的 GroupMe 消息缩短至 4,000 个字符以内。",
   "Show": "显示",
   "Show {{label}} input models": "显示 {{label}} 输入模型",
   "Show activity ({0})": "显示活动 ({0})",
