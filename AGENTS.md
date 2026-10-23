@@ -275,7 +275,7 @@ origin's localStorage and keeps talking to `be-N` until you open the staging
 frontend with `?apiBase=prod` (or another backend). `app.heyditto.ai` is a
 separate origin, so a preview override never leaks into it.
 
-Provision from this repository (self-hosted runner, same `DITTOBOX_*` SSH
+Provision from this repository (GitHub dispatch relay to Depot, same `DITTOBOX_*` SSH
 secrets as the PR preview flow):
 
     gh workflow run backend-preview.yml -R ditto-assistant/ditto-app \

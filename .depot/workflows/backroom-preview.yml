@@ -1,0 +1,189 @@
+# Provisioning runs on Depot with the existing omniaura tailnet connection.
+# GitHub dispatch compatibility lives in .github/workflows/backroom-preview.yml.
+name: Backroom-only preview
+on:
+  repository_dispatch:
+    types: [backroom-preview-depot]
+  pull_request:
+    paths:
+      - .github/workflows/backend-preview.yml
+      - .github/workflows/backroom-preview.yml
+      - .depot/workflows/backend-preview.yml
+      - .depot/workflows/backroom-preview.yml
+      - scripts/ci/standalone-preview-relay.test.ts
+      - scripts/ci/install-preview-transport.py
+      - scripts/ci/test_install_preview_transport.py
+
+concurrency:
+  group: backroom-preview-${{ github.event.client_payload.backroom_pr }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PREVIEW_ACTION: ${{ github.event.client_payload.action || 'deploy' }}
+  BACKROOM_PR: ${{ github.event.client_payload.backroom_pr }}
+  BACKROOM_SHA: ${{ github.event.client_payload.backroom_sha }}
+  BACKEND_BRANCH: ${{ github.event.client_payload.backend_branch || 'main' }}
+  BACKEND_SHA: ${{ github.event.client_payload.backend_sha }}
+
+jobs:
+  test:
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+      - run: bun test ./scripts/ci/standalone-preview-relay.test.ts
+      - run: python3 -m unittest discover -s scripts/ci -p test_install_preview_transport.py
+  preview:
+    needs: test
+    if: github.event_name == 'repository_dispatch'
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          persist-credentials: false
+      - name: Install job-local preview SSH route and host pin
+        run: |
+          # Depot attaches the ephemeral tailnet node asynchronously on startup.
+          for attempt in {1..12}; do
+            if python3 scripts/ci/install-preview-transport.py --output "$RUNNER_TEMP/preview-ssh"; then exit 0; fi
+            sleep 5
+          done
+          echo "Preview tailnet did not become ready within the bounded startup window" >&2
+          exit 1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Validate inputs
+        run: |
+          set -euo pipefail
+          case "$PREVIEW_ACTION" in deploy|destroy) ;; *) echo "action must be deploy or destroy" >&2; exit 1 ;; esac
+          if ! [[ "$BACKROOM_PR" =~ ^[1-9][0-9]*$ ]]; then
+            echo "backroom_pr must be a positive integer (got '$BACKROOM_PR')" >&2
+            exit 1
+          fi
+          if [[ "$PREVIEW_ACTION" == "deploy" && ! "$BACKROOM_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "backroom_sha must be the full 40-hex Backroom head commit for deploy" >&2
+            exit 1
+          fi
+          if [[ "$PREVIEW_ACTION" == "deploy" && -z "$BACKEND_BRANCH" ]]; then
+            echo "backend_branch is required for deploy" >&2
+            exit 1
+          fi
+
+      # ---- deploy -----------------------------------------------------------
+      - name: Deploy backend lane for the Backroom preview
+        id: backend
+        if: env.PREVIEW_ACTION == 'deploy'
+        env:
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts deploy --kind backroom
+
+      - name: Mint read-only token for the Backroom build check
+        if: env.PREVIEW_ACTION == 'deploy'
+        id: preview_sources_token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.PREVIEW_SOURCES_APP_ID }}
+          private-key: ${{ secrets.PREVIEW_SOURCES_APP_PRIVATE_KEY }}
+          owner: ditto-assistant
+          repositories: |
+            backroom
+          permission-contents: read
+          permission-checks: read
+
+      - name: Resolve the exact Backroom Worker version
+        if: env.PREVIEW_ACTION == 'deploy'
+        env:
+          PREVIEW_SERVICE_SELECTION: '{"backroom":"${{ env.BACKROOM_SHA }}"}'
+          PREVIEW_SERVICES_GITHUB_TOKEN: ${{ steps.preview_sources_token.outputs.token }}
+          PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
+        run: bun scripts/resolve-preview-services.ts
+
+      - name: Route the Backroom version at br-N-backroom.heyditto.ai
+        id: link
+        if: env.PREVIEW_ACTION == 'deploy'
+        env:
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+          PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
+        run: bun scripts/manage-preview-backend.ts link --kind backroom
+
+      - name: Seed preview test accounts
+        if: env.PREVIEW_ACTION == 'deploy'
+        env:
+          PR_NUMBER: ${{ env.BACKROOM_PR }}
+          PREVIEW_SCOPE: ${{ steps.backend.outputs.scope }}
+          API_BASE_URL: ${{ steps.backend.outputs.api_url }}
+          LOGIN_URL: ${{ steps.link.outputs.login_url }}
+          PREVIEW_URL: ${{ steps.link.outputs.backroom_url }}
+          BACKEND_BRANCH: ${{ steps.backend.outputs.backend_branch }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+          # Sticky comment on the *Backroom* PR. BACKROOM_REPO_COMMENT_TOKEN is a
+          # fine-grained PAT (or GitHub App token) on ditto-assistant/backroom
+          # with "Pull requests: write". Without it the same markdown goes to
+          # the job summary (password redacted) and the artifact below.
+          COMMENT_REPO: ditto-assistant/backroom
+          COMMENT_PR: ${{ env.BACKROOM_PR }}
+          COMMENT_TOKEN: ${{ secrets.BACKROOM_REPO_COMMENT_TOKEN }}
+          PREVIEW_ACCOUNTS_COMMENT_FILE: ${{ runner.temp }}/preview-test-accounts.md
+        run: bun scripts/manage-preview-test-accounts.ts seed
+      - name: Upload test-account comment artifact
+        if: env.PREVIEW_ACTION == 'deploy' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-test-accounts-br-${{ env.BACKROOM_PR }}
+          path: ${{ runner.temp }}/preview-test-accounts.md
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Install browser for Backroom preview QA
+        if: env.PREVIEW_ACTION == 'deploy'
+        run: bunx playwright install --with-deps chromium
+      - name: QA staff sign-in on the Backroom preview
+        if: env.PREVIEW_ACTION == 'deploy'
+        env:
+          PR_NUMBER: ${{ env.BACKROOM_PR }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+        run: bun scripts/tests/backroom-preview-smoke.ts
+      - name: Upload Backroom preview QA evidence
+        if: always() && env.PREVIEW_ACTION == 'deploy'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backroom-preview-qa-${{ env.BACKROOM_PR }}
+          path: test-results/backroom-preview
+          if-no-files-found: ignore
+
+      # ---- destroy ----------------------------------------------------------
+      - name: Destroy preview test accounts
+        if: env.PREVIEW_ACTION == 'destroy'
+        env:
+          PR_NUMBER: ${{ env.BACKROOM_PR }}
+          PREVIEW_SCOPE: br${{ env.BACKROOM_PR }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+          COMMENT_REPO: ditto-assistant/backroom
+          COMMENT_PR: ${{ env.BACKROOM_PR }}
+          COMMENT_TOKEN: ${{ secrets.BACKROOM_REPO_COMMENT_TOKEN }}
+        run: bun scripts/manage-preview-test-accounts.ts destroy
+      - name: Destroy the Backroom preview lane
+        if: env.PREVIEW_ACTION == 'destroy' && !cancelled()
+        env:
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts destroy --kind backroom

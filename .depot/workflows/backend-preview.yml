@@ -1,0 +1,136 @@
+# Provisioning runs on Depot with the existing omniaura tailnet connection.
+# GitHub dispatch compatibility lives in .github/workflows/backend-preview.yml.
+name: Backend-only preview
+on:
+  repository_dispatch:
+    types: [backend-preview-depot]
+  pull_request:
+    paths:
+      - .github/workflows/backend-preview.yml
+      - .github/workflows/backroom-preview.yml
+      - .depot/workflows/backend-preview.yml
+      - .depot/workflows/backroom-preview.yml
+      - scripts/ci/standalone-preview-relay.test.ts
+      - scripts/ci/install-preview-transport.py
+      - scripts/ci/test_install_preview_transport.py
+
+concurrency:
+  group: backend-preview-${{ github.event.client_payload.backend_pr }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PREVIEW_ACTION: ${{ github.event.client_payload.action || 'deploy' }}
+  BACKEND_PR: ${{ github.event.client_payload.backend_pr }}
+  BACKEND_BRANCH: ${{ github.event.client_payload.branch }}
+  BACKEND_SHA: ${{ github.event.client_payload.sha }}
+
+jobs:
+  test:
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+      - run: bun test ./scripts/ci/standalone-preview-relay.test.ts
+      - run: python3 -m unittest discover -s scripts/ci -p test_install_preview_transport.py
+  preview:
+    needs: test
+    if: github.event_name == 'repository_dispatch'
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0
+        with:
+          persist-credentials: false
+      - name: Install job-local preview SSH route and host pin
+        run: |
+          # Depot attaches the ephemeral tailnet node asynchronously on startup.
+          for attempt in {1..12}; do
+            if python3 scripts/ci/install-preview-transport.py --output "$RUNNER_TEMP/preview-ssh"; then exit 0; fi
+            sleep 5
+          done
+          echo "Preview tailnet did not become ready within the bounded startup window" >&2
+          exit 1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Validate inputs
+        run: |
+          set -euo pipefail
+          case "$PREVIEW_ACTION" in deploy|destroy) ;; *) echo "action must be deploy or destroy" >&2; exit 1 ;; esac
+          if ! [[ "$BACKEND_PR" =~ ^[1-9][0-9]*$ ]]; then
+            echo "backend_pr must be a positive integer (got '$BACKEND_PR')" >&2
+            exit 1
+          fi
+          if [[ "$PREVIEW_ACTION" == "deploy" && -z "$BACKEND_BRANCH" ]]; then
+            echo "branch is required for deploy" >&2
+            exit 1
+          fi
+
+      # ---- deploy -----------------------------------------------------------
+      - name: Deploy backend preview lane
+        id: backend
+        if: env.PREVIEW_ACTION == 'deploy'
+        env:
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts deploy --kind backend
+      - name: Seed preview test accounts
+        if: env.PREVIEW_ACTION == 'deploy'
+        env:
+          PR_NUMBER: ${{ env.BACKEND_PR }}
+          PREVIEW_SCOPE: ${{ steps.backend.outputs.scope }}
+          API_BASE_URL: ${{ steps.backend.outputs.api_url }}
+          LOGIN_URL: ${{ steps.backend.outputs.login_url }}
+          BACKEND_BRANCH: ${{ steps.backend.outputs.backend_branch }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+          # Sticky comment on the *backend* PR. BACKEND_REPO_COMMENT_TOKEN is a
+          # fine-grained PAT (or GitHub App token) on ditto-assistant/backend with
+          # "Pull requests: write". Without it the same markdown goes to the job
+          # summary (password redacted) and the preview-test-accounts artifact.
+          COMMENT_REPO: ditto-assistant/backend
+          COMMENT_PR: ${{ env.BACKEND_PR }}
+          COMMENT_TOKEN: ${{ secrets.BACKEND_REPO_COMMENT_TOKEN }}
+          PREVIEW_ACCOUNTS_COMMENT_FILE: ${{ runner.temp }}/preview-test-accounts.md
+        run: bun scripts/manage-preview-test-accounts.ts seed
+      - name: Upload test-account comment artifact
+        if: env.PREVIEW_ACTION == 'deploy' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-test-accounts-be-${{ env.BACKEND_PR }}
+          path: ${{ runner.temp }}/preview-test-accounts.md
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # ---- destroy ----------------------------------------------------------
+      - name: Destroy preview test accounts
+        if: env.PREVIEW_ACTION == 'destroy'
+        env:
+          PR_NUMBER: ${{ env.BACKEND_PR }}
+          PREVIEW_SCOPE: be${{ env.BACKEND_PR }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+          COMMENT_REPO: ditto-assistant/backend
+          COMMENT_PR: ${{ env.BACKEND_PR }}
+          COMMENT_TOKEN: ${{ secrets.BACKEND_REPO_COMMENT_TOKEN }}
+        run: bun scripts/manage-preview-test-accounts.ts destroy
+      - name: Destroy backend preview lane
+        if: env.PREVIEW_ACTION == 'destroy' && !cancelled()
+        env:
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts destroy --kind backend
