@@ -991,7 +991,9 @@ const MessageActions: Component<{
   let picker: HTMLDivElement | undefined = undefined
   let searchInput: HTMLInputElement | undefined = undefined
   let moreButton: HTMLButtonElement | undefined = undefined
+  let deferredFocusDismiss: number | undefined
   const close = (): void => {
+    window.clearTimeout(deferredFocusDismiss)
     props.onCloseContext()
     setPickerOpen(false)
     setFullPickerOpen(false)
@@ -1054,6 +1056,7 @@ const MessageActions: Component<{
     let scrollBase = 0
     let placedAt: { x: number; y: number } | undefined
     let sourceObserver: MutationObserver | undefined
+    let selectionFrame: number | undefined
     let disposed = false
     queueMicrotask(() => {
       if (disposed) return
@@ -1079,7 +1082,14 @@ const MessageActions: Component<{
         }
         syncSelection()
         if (source) {
-          sourceObserver = new MutationObserver(syncSelection)
+          const scheduleSelectionSync = (): void => {
+            if (selectionFrame !== undefined) return
+            selectionFrame = requestAnimationFrame(() => {
+              selectionFrame = undefined
+              if (!disposed) syncSelection()
+            })
+          }
+          sourceObserver = new MutationObserver(scheduleSelectionSync)
           sourceObserver.observe(source, {
             subtree: true,
             childList: true,
@@ -1157,6 +1167,7 @@ const MessageActions: Component<{
     onCleanup(() => {
       disposed = true
       sourceObserver?.disconnect()
+      if (selectionFrame !== undefined) cancelAnimationFrame(selectionFrame)
       document.removeEventListener("pointerdown", dismiss)
       document.removeEventListener("scroll", onScroll, true)
       window.removeEventListener("resize", close)
@@ -1294,7 +1305,10 @@ const MessageActions: Component<{
   const [copied, setCopied] = createSignal(false)
   let copyRun = 0
   let copiedTimer: ReturnType<typeof setTimeout> | undefined
-  onCleanup(() => clearTimeout(copiedTimer))
+  onCleanup(() => {
+    clearTimeout(copiedTimer)
+    window.clearTimeout(deferredFocusDismiss)
+  })
   createEffect(() => {
     props.message.text
     props.message.messageId
@@ -1534,9 +1548,29 @@ const MessageActions: Component<{
               onFocusOut={(event) => {
                 if (moreButton?.contains(event.relatedTarget as Node)) return
                 // Chrome may clear button focus during the compatibility
-                // click following a touch release. Outside pointerdown still
-                // dismisses this overlay; that transient null target does not.
-                if (props.contextPoint?.touch && !event.relatedTarget) return
+                // click following a touch release. Wait for the next task to
+                // distinguish that transition from an action being removed.
+                if (props.contextPoint?.touch && !event.relatedTarget) {
+                  const focusMenu = event.currentTarget
+                  window.clearTimeout(deferredFocusDismiss)
+                  deferredFocusDismiss = window.setTimeout(() => {
+                    deferredFocusDismiss = undefined
+                    if (
+                      menu !== focusMenu ||
+                      !focusMenu.isConnected ||
+                      !props.contextPoint?.touch
+                    )
+                      return
+                    const active = document.activeElement
+                    if (
+                      focusMenu.contains(active) ||
+                      moreButton?.contains(active)
+                    )
+                      return
+                    close()
+                  }, 0)
+                  return
+                }
                 if (!event.currentTarget.contains(event.relatedTarget as Node))
                   close()
               }}

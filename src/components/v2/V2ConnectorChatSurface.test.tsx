@@ -3079,6 +3079,10 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     const sourceRow = rowFor("500")
     await hold(sourceRow)
     const preview = screen.getByTestId("selected-message-preview")
+    const sourceColumn = sourceRow.querySelector<HTMLElement>(
+      ".connector-bubble-column"
+    )!
+    const clone = vi.spyOn(sourceColumn, "cloneNode")
     expect(preview.textContent).toContain("who owns the status page?")
     expect(preview.textContent).toContain("first.pdf")
     expect(preview.querySelector(".v2-connector-message-actions")).toBeNull()
@@ -3086,6 +3090,7 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     // Media and rendered content can settle without replacing the row.
     sourceRow.querySelector<HTMLElement>(".connector-bubble")!.textContent =
       "updated status page"
+    await Promise.resolve()
     sourceRow.querySelector<HTMLElement>(
       ".v2-connector-attachment-chip span"
     )!.textContent = "latest.pdf"
@@ -3094,6 +3099,36 @@ describe("V2ConnectorChatSurface touch gestures", () => {
       expect(preview.textContent).toContain("latest.pdf")
       expect(preview.textContent).not.toContain("first.pdf")
     })
+    expect(clone).toHaveBeenCalledTimes(1)
+  })
+
+  it("dismisses a touch menu if its focused action disappears", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const menu = await hold(rowFor("500"))
+    const reply = menu.querySelector<HTMLButtonElement>(
+      ':scope > [role="menuitem"]'
+    )!
+    await waitFor(() => expect(document.activeElement).toBe(reply))
+
+    fireEvent.focusOut(reply, { relatedTarget: null })
+    reply.remove()
+    await waitFor(() => expect(screen.queryByTestId("message-menu")).toBeNull())
+  })
+
+  it("keeps the touch menu when focus returns after a transient blur", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const menu = await hold(rowFor("500"))
+    const reply = menu.querySelector<HTMLButtonElement>(
+      ':scope > [role="menuitem"]'
+    )!
+    await waitFor(() => expect(document.activeElement).toBe(reply))
+
+    reply.blur()
+    reply.focus()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(screen.getByTestId("message-menu")).toBe(menu)
   })
 
   it("keeps the touch selection when iOS cancels the pointer before contextmenu", async () => {
