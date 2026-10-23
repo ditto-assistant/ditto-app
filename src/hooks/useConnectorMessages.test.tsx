@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   sendConnectorMessage: vi.fn(),
   listConnectorMessages: vi.fn(),
   reactToConnectorMessage: vi.fn(),
+  editConnectorMessage: vi.fn(),
   listConnectorReactionOptions: vi.fn(() =>
     Promise.resolve({ ok: { reactions: [], customAllowed: false } })
   ),
@@ -38,13 +39,21 @@ vi.mock("@/api/connectors", () => ({
   listConnectorMessages: mocks.listConnectorMessages,
   sendConnectorMessage: mocks.sendConnectorMessage,
   reactToConnectorMessage: mocks.reactToConnectorMessage,
+  editConnectorMessage: mocks.editConnectorMessage,
   listConnectorReactionOptions: mocks.listConnectorReactionOptions,
   syncConnection: mocks.syncConnection,
   loadGroupMePage: mocks.loadGroupMePage,
 }))
 
+const auth = vi.hoisted(() => ({ principal: { uid: "u1" } }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: mocks.currentUID }) }),
+  useAuth: () => ({
+    user: () => {
+      if (auth.principal.uid !== mocks.currentUID)
+        auth.principal = { uid: mocks.currentUID }
+      return auth.principal
+    },
+  }),
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
@@ -78,6 +87,7 @@ import {
   beginConnectorReactionIntent,
   resetConnectorReactionReconciliationForTests,
 } from "@/lib/connectorReactionReconciliation"
+import { toast } from "@/lib/toast"
 
 const emptyPage: ConnectorMessagesPage = {
   messages: [],
@@ -436,6 +446,119 @@ describe("useConnectorMessages send", () => {
       { files: [], replyToMessageId: "", mentions: [] }
     )
   })
+})
+
+describe("useConnectorMessages canonical edits", () => {
+  const original = {
+    id: "owned-row",
+    messageId: "owned-message",
+    clientActionId: "",
+    senderId: "u1",
+    senderName: "Synthetic owner",
+    senderAvatarUrl: "",
+    text: "Original text",
+    sentAt: "2026-10-23T12:00:00Z",
+    editedAt: "",
+    replyToMessageId: "",
+    reactions: [],
+    isFromSelf: true,
+    attachments: [],
+  }
+  beforeEach(() => {
+    mocks.currentUID = "u1"
+    auth.principal = { uid: "u1" }
+    mocks.editConnectorMessage.mockReset()
+    vi.mocked(toast.error).mockClear()
+    mocks.listConnectorMessages.mockImplementation((id) =>
+      Promise.resolve({
+        ok:
+          id === "thread-A"
+            ? { ...emptyPage, messages: [original] }
+            : emptyPage,
+      })
+    )
+  })
+  const setup = () => {
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    const [sessionID, setSessionID] = createSignal<string | null>("thread-A")
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const hook = renderHook(() => useConnectorMessages(sessionID), { wrapper })
+    return { ...hook, queryClient, setSessionID }
+  }
+  it("returns the canonical edited message and updates its captured cache after navigating", async () => {
+    let finish!: (value: unknown) => void
+    mocks.editConnectorMessage.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const view = setup()
+    await waitFor(() => expect(view.result.messages()).toHaveLength(1))
+    const pending = view.result.edit(original.messageId, "Rewritten text")
+    view.setSessionID("thread-B")
+    await waitFor(() =>
+      expect(mocks.editConnectorMessage).toHaveBeenCalledOnce()
+    )
+    expect(mocks.editConnectorMessage).toHaveBeenCalledWith(
+      "thread-A",
+      original.messageId,
+      "Rewritten text",
+      auth.principal
+    )
+    const canonical = {
+      ...original,
+      text: "Rewritten text",
+      editedAt: "2026-10-23T12:01:00Z",
+    }
+    finish({ ok: canonical })
+    expect(await pending).toEqual(canonical)
+    expect(
+      view.queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>([
+        "connector-messages",
+        "u1",
+        "thread-A",
+      ])?.pages[0].messages[0].text
+    ).toBe("Rewritten text")
+    expect(view.result.messages()).toEqual([])
+    view.cleanup()
+  })
+  it.each([false, true])(
+    "rejects failed edits without borrowing a renewed principal for its error, renewed=%s",
+    async (renewed) => {
+      let finish!: (value: unknown) => void
+      mocks.editConnectorMessage.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          })
+      )
+      const view = setup()
+      await waitFor(() => expect(view.result.messages()).toHaveLength(1))
+      const pending = view.result.edit(original.messageId, "Retryable edit")
+      const rejection = expect(pending).rejects.toThrow(
+        "Synthetic edit failure"
+      )
+      await waitFor(() =>
+        expect(mocks.editConnectorMessage).toHaveBeenCalledOnce()
+      )
+      if (renewed) auth.principal = { uid: "u1" }
+      finish({ err: new Error("Synthetic edit failure") })
+      await rejection
+      expect(view.result.messages()[0].text).toBe("Original text")
+      expect(toast.error).toHaveBeenCalledTimes(renewed ? 0 : 1)
+      view.cleanup()
+    }
+  )
 })
 
 describe("useConnectorMessages reactions", () => {

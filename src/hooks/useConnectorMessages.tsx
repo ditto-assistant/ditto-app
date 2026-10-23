@@ -28,6 +28,7 @@ import {
   onCleanup,
 } from "solid-js"
 import { toast } from "@/lib/toast"
+import type { User } from "firebase/auth"
 import {
   type Connection,
   ConnectionListSchema,
@@ -142,7 +143,10 @@ export interface UseConnectorMessagesResult {
   react: (messageID: string, emoji: string) => void
   reactionOptions: Accessor<ConnectorReactionOptions>
   /** Rewrite one of the user's own messages. */
-  edit: (messageID: string, text: string) => void
+  edit: (
+    messageID: string,
+    text: string
+  ) => Promise<ConnectorMessage | undefined>
   /** Delete a message, optionally for everyone in the conversation. */
   remove: (messageID: string, forEveryone: boolean) => void
   isMutating: Accessor<boolean>
@@ -189,6 +193,7 @@ export { optimisticConnectorReactions }
 
 interface ConnectorEditVariables extends ConnectorMessageOpVariables {
   text: string
+  principal: User
 }
 
 interface ConnectorDeleteVariables extends ConnectorMessageOpVariables {
@@ -669,13 +674,17 @@ export function useConnectorMessages(
       const result = await editConnectorMessage(
         input.sessionID,
         input.messageID,
-        input.text
+        input.text,
+        input.principal
       )
       if (result.err) throw result.err
       return result.ok
     },
     onSuccess: (message, input) => replaceMessage(input.key, message),
-    onError: (error) => toast.error(connectorSendErrorMessage(error)),
+    onError: (error, input) => {
+      if (input.principal === user() && input.sessionID === sessionID())
+        toast.error(connectorSendErrorMessage(error))
+    },
   }))
 
   const deleteMutation = useMutation(() => ({
@@ -830,15 +839,17 @@ export function useConnectorMessages(
         }
       )
     },
-    edit: (messageID: string, text: string) => {
+    edit: async (messageID: string, text: string) => {
       const id = sessionID()
+      const principal = user()
       const trimmed = text.trim()
-      if (!id || !messageID || !trimmed) return
-      editMutation.mutate({
+      if (!id || !principal || !messageID || !trimmed) return
+      return editMutation.mutateAsync({
         sessionID: id,
-        key: messagesQueryKey(user()?.uid, id),
+        key: messagesQueryKey(principal.uid, id),
         messageID,
         text: trimmed,
+        principal,
       })
     },
     remove: (messageID: string, forEveryone: boolean) => {

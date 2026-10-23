@@ -2,6 +2,7 @@ import { z } from "zod"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
+import type { User } from "firebase/auth"
 
 // How a connector authenticates. Drives which credential form the Connections
 // tab renders for a given provider.
@@ -652,13 +653,14 @@ export function listConnectorReactionOptions(
 export function editConnectorMessage(
   sessionID: string,
   messageID: string,
-  text: string
+  text: string,
+  user?: User
 ): Promise<Result<ConnectorMessage>> {
   return fetchDittoAPI(
     (uid) =>
       `${connectorThreadURL(uid, sessionID)}/messages/${encodeURIComponent(messageID)}`,
     ConnectorMessageEnvelopeSchema,
-    { method: "PATCH", body: { text } }
+    { method: "PATCH", body: { text }, user }
   ).then((r) => (r.err ? r : { ok: r.ok.message }))
 }
 

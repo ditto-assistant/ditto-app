@@ -161,12 +161,15 @@ vi.mock("@/hooks/useComposerDraft", async () => {
         uid: draftMocks.uid,
         agentID: options.agentID(),
         kgID: options.kgID(),
+        ...(options.localOnly ? { localOnly: true } : {}),
       })
       const hydration = solid.createMemo(() => {
         revision()
         const current = scope()
         const local = store.readLocalDraft(current)
-        const server = draftMocks.server[current.agentID]
+        const server = options.localOnly
+          ? { prompt: "", updatedAt: 0 }
+          : draftMocks.server[current.agentID]
         if (!local && server === undefined) return undefined
         return store.resolveDraftHydration(local, server)
       })
@@ -371,7 +374,10 @@ beforeEach(() => {
   mocks.messagesSource = undefined
   mocks.threadSend.mockReset()
   mocks.threadReact.mockClear()
-  mocks.threadEdit.mockClear()
+  mocks.threadEdit.mockReset()
+  mocks.threadEdit.mockImplementation((messageId, text) =>
+    Promise.resolve({ ...platformMessage, messageId, text, isFromSelf: true })
+  )
   mocks.threadRemove.mockClear()
   mocks.threadRefresh.mockClear()
   mocks.backfillWhatsAppThread.mockReset()
@@ -2681,9 +2687,10 @@ describe("V2ConnectorChatSurface message actions", () => {
     expect(theirMenu.querySelector("[data-testid=action-delete]")).toBeTruthy()
   })
 
-  it("edits my own message in place instead of sending a new one", () => {
+  it("edits my own message in place instead of sending a new one", async () => {
     mocks.messages = [myMessage]
-    render(() => <V2ConnectorChatSurface session={session()} />)
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
 
     fireEvent.click(screen.getAllByTestId("action-more")[0])
     fireEvent.click(screen.getByTestId("action-edit"))
@@ -2700,7 +2707,7 @@ describe("V2ConnectorChatSurface message actions", () => {
       "I do — assigned to me"
     )
     expect(mocks.threadSend).not.toHaveBeenCalled()
-    expect(field().value).toBe("")
+    await waitFor(() => expect(field().value).toBe(""))
   })
 
   it("deletes for everyone only on my own message", () => {
@@ -4358,4 +4365,213 @@ it("keeps an emoji attachment readable when its message has no placeholder text"
   ))
   expect(screen.getByText("GroupMe emoji (groupme:emoji:2:52)")).toBeVisible()
   expect(container.querySelector(".v2-connector-attachment-chip")).toBeNull()
+})
+
+describe("V2ConnectorChatSurface reversible edits", () => {
+  const owned = {
+    ...platformMessage,
+    id: "owned-row",
+    messageId: "owned-message",
+    text: "Existing owned text",
+    isFromSelf: true,
+    sentAt: "2026-10-23T12:00:00Z",
+  }
+  const startEdit = () => {
+    fireEvent.click(screen.getAllByTestId("action-more").at(-1)!)
+    fireEvent.click(screen.getByTestId("action-edit"))
+  }
+  const stored = async () => await import("@/lib/composerDrafts")
+  const originalScope = (active: Session) => ({
+    accountVersion: authMocks.version(),
+    uid: draftMocks.uid,
+    agentID: active.id,
+    kgID: null,
+  })
+  const editorScope = (active: Session) => ({
+    ...originalScope(active),
+    agentID: `connector-edit:${active.id}`,
+    localOnly: true,
+  })
+
+  it.each(["cancel", "confirmation"])(
+    "restores the complete original composer after edit %s",
+    async (outcome) => {
+      const active = session()
+      const store = await stored()
+      const photo = new File(["original bytes"], "kept.png", {
+        type: "image/png",
+      })
+      store.saveDraft(originalScope(active), {
+        prompt: "Original @Maya",
+        updatedAt: 100,
+        meta: {
+          composerMode: "thread",
+          replyTo: {
+            messageId: platformMessage.messageId,
+            preview: platformMessage.text,
+            author: platformMessage.senderName,
+          },
+          mentions: [{ userId: "1", label: "@Maya" }],
+          attachments: [
+            { name: photo.name, size: photo.size, type: photo.type },
+          ],
+        },
+      })
+      mocks.messages = [platformMessage, owned]
+      render(() => <V2ConnectorChatSurface session={active} />)
+      fireEvent.paste(field(), { clipboardData: { files: [photo] } })
+      const before = store.readLocalDraft(originalScope(active))
+      startEdit()
+      type("Rewritten owned text")
+      expect(store.readLocalDraft(originalScope(active))).toEqual(before)
+      expect(screen.queryByTestId("composer-attachments")).toBeNull()
+      if (outcome === "cancel")
+        fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+      else submitViaEnter()
+      await waitFor(() => expect(field().value).toBe("Original @Maya"))
+      expect(screen.getByTestId("composer-context")).toHaveTextContent(
+        platformMessage.text
+      )
+      expect(screen.getByTestId("composer-attachments")).toHaveTextContent(
+        "kept.png"
+      )
+      expect(draftMocks.remove).not.toHaveBeenCalled()
+      submitViaEnter()
+      await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+      expect(mocks.threadSend.mock.calls[0][1]).toMatchObject({
+        replyToMessageId: platformMessage.messageId,
+        mentions: [{ userId: "1", label: "@Maya" }],
+      })
+      expect(mocks.threadSend.mock.calls[0][1].files[0]).toBe(photo)
+    }
+  )
+
+  it("keeps a failed edit through remount, retries it, then reveals the original draft on confirmation", async () => {
+    const active = session()
+    mocks.messages = [owned]
+    let view = render(() => <V2ConnectorChatSurface session={active} />)
+    type("Original unsent draft")
+    startEdit()
+    type("Edited text to retry")
+    mocks.threadEdit.mockRejectedValueOnce(new Error("Synthetic edit failure"))
+    submitViaEnter()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save edit" })
+      ).not.toBeDisabled()
+    )
+    expect(field().value).toBe("Edited text to retry")
+    const store = await stored()
+    expect(store.readLocalDraft(originalScope(active))?.prompt).toBe(
+      "Original unsent draft"
+    )
+    expect(store.readLocalDraft(editorScope(active))?.prompt).toBe(
+      "Edited text to retry"
+    )
+    view.unmount()
+    view = render(() => <V2ConnectorChatSurface session={active} />)
+    await waitFor(() => expect(field().value).toBe("Edited text to retry"))
+    expect(screen.getByTestId("composer-context")).toHaveTextContent(
+      "Editing your message"
+    )
+    submitViaEnter()
+    await waitFor(() => expect(field().value).toBe("Original unsent draft"))
+    expect(mocks.threadEdit).toHaveBeenCalledTimes(2)
+    expect(mocks.threadEdit).toHaveBeenLastCalledWith(
+      owned.messageId,
+      "Edited text to retry"
+    )
+    expect(screen.queryByTestId("composer-context")).toBeNull()
+    view.unmount()
+    render(() => <V2ConnectorChatSurface session={active} />)
+    expect(field().value).toBe("Original unsent draft")
+    expect(screen.queryByTestId("composer-context")).toBeNull()
+  })
+
+  it("does not retire newer edit text when an earlier edit succeeds", async () => {
+    let finish!: (message: unknown) => void
+    mocks.threadEdit.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const active = session()
+    mocks.messages = [owned]
+    const view = render(() => <V2ConnectorChatSurface session={active} />)
+    type("Original draft")
+    startEdit()
+    type("First edit")
+    submitViaEnter()
+    expect(screen.getByRole("button", { name: "Save edit" })).toBeDisabled()
+    type("Newer edit")
+    finish({ ...owned, text: "First edit" })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save edit" })
+      ).not.toBeDisabled()
+    )
+    expect(field().value).toBe("Newer edit")
+    view.unmount()
+    render(() => <V2ConnectorChatSurface session={active} />)
+    expect(field().value).toBe("Newer edit")
+    fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+    expect(field().value).toBe("Original draft")
+  })
+
+  it.each(["chat", "account", "renewed-principal"])(
+    "ignores a late editor receipt after changing %s",
+    async (change) => {
+      let finish!: (message: unknown) => void
+      mocks.threadEdit.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          })
+      )
+      const active = session()
+      const [current, setCurrent] = createSignal(active)
+      const [version, setVersion] = createSignal(0)
+      authMocks.version = version
+      mocks.messages = [owned]
+      render(() => <V2ConnectorChatSurface session={current()} />)
+      type("A original draft")
+      startEdit()
+      type("A edited text")
+      submitViaEnter()
+      if (change === "chat") setCurrent(session())
+      else {
+        if (change === "account") draftMocks.uid = "user-b"
+        authMocks.principal = { uid: draftMocks.uid }
+        setVersion(1)
+      }
+      type("New scope unsent draft")
+      finish({ ...owned, text: "A edited text" })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(field().value).toBe("New scope unsent draft")
+      expect(screen.queryByTestId("composer-context")).toBeNull()
+    }
+  )
+
+  it("does not resurrect an original send confirmed while editing", async () => {
+    const active = session()
+    mocks.messages = [owned]
+    render(() => <V2ConnectorChatSurface session={active} />)
+    type("Original pending send")
+    submitViaEnter()
+    const sent = mocks.threadSend.mock.calls[0]
+    startEdit()
+    type("Independent edit text")
+    mocks.threadOnSendSuccess?.({
+      sessionID: active.id,
+      actionId: sent[1].retryActionId,
+      text: sent[0],
+      files: [],
+      replyToMessageId: "",
+      mentions: [],
+    })
+    expect(field().value).toBe("Independent edit text")
+    fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+    expect(field().value).toBe("")
+  })
 })

@@ -2482,9 +2482,16 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // are mutually exclusive: an edit replaces a message, a reply answers one.
   const [replyTo, setReplyTo] = createSignal<ConnectorMessage | null>(null)
   const [editing, setEditing] = createSignal<ConnectorMessage | null>(null)
+  // Editing has its own text. The original composer remains intact underneath,
+  // including live File objects and any original send still awaiting receipt.
+  const [editText, setEditText] = createSignal("")
+  const [editIntent, setEditIntent] = createSignal<DraftMeta["connectorSend"]>()
+  const [savingEdit, setSavingEdit] = createSignal(false)
+  let editFlight: object | null = null
   let disposed = false
   onCleanup(() => {
     disposed = true
+    editFlight = null
   })
   // @mentions inserted from the picker. Kept as inserted, then filtered at
   // send time against what is still in the text.
@@ -2553,6 +2560,20 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // graph the app has active, so let the server derive it from the thread.
     kgID: () => null,
   })
+  const editorDraft = useComposerDraft({
+    agentID: () => `connector-edit:${props.session.id}`,
+    kgID: () => null,
+    localOnly: true,
+  })
+  const persistEditText = (text: string): void => {
+    const target = editing()
+    if (target)
+      editorDraft.save(text, {
+        composerMode: "thread",
+        editingMessageId: target.messageId,
+        ...(editIntent() ? { connectorSend: editIntent() } : {}),
+      })
+  }
   /** Identity of the draft last applied, so each is restored at most once. */
   let lastAppliedDraft: string | null = null
   // Completion owns the captured draft, even if this surface now shows another
@@ -2608,14 +2629,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   /**
    * Mirrors the composer into the draft store.
    *
-   * An edit is transactional UI state rather than the thread's draft — the
-   * same rule the Ditto composer applies — so a rewrite in progress is never
-   * stored, and abandoning it cannot resurface as a draft later. An emptied
+   * The separate editor never replaces this original thread draft. An emptied
    * composer DISCARDS, which also cancels any keystroke still waiting on the
    * debounce so it cannot re-create the row just after a send cleared it.
    */
   const persistDraft = (text: string): void => {
-    if (editing() || props.privateMode) return
+    if (props.privateMode) return
     const meta = draftMeta()
     // An empty composer is only truly empty if there is nothing to come back
     // to. A chosen reply target is content the user selected, and losing that
@@ -2635,7 +2654,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     on(
       () => [files().length, replyTo()?.messageId ?? "", mentions().length],
       () => {
-        if (editing() || props.privateMode) return
+        if (props.privateMode) return
         const text = draft()
         const meta = draftMeta()
         // Persist a reply target even with an empty textarea: picking a
@@ -2662,14 +2681,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * `setDraftSignal`, NOT `setDraft`: persisting here would DISCARD the draft
    * saved for the thread being opened.
    */
-  const resetComposerForSession = (): void => {
+  const resetComposerForSession = (resetEditor = true): void => {
     cancelTyping()
     setDraftSignal("")
     lastAppliedDraft = null
     pendingReplyToMessageId = ""
     setFiles([])
     setReplyTo(null)
-    setEditing(null)
+    if (resetEditor) {
+      setEditing(null)
+      setEditText("")
+      setEditIntent(undefined)
+      setSavingEdit(false)
+      editFlight = null
+      lastAppliedEditDraft = null
+    }
     setMentions([])
     setSendIntent(undefined)
     setRetryIntent(undefined)
@@ -2686,13 +2712,60 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // overwrites text already in the box: whatever the user has typed since is
   // newer than anything being restored.
   let previousComposerScope: string | null = null
+  let lastAppliedEditDraft: string | null = null
   createEffect(() => {
     const scopeKey = composerDraft.scopeKey()
     const resolved = composerDraft.hydration()
+    const resolvedEdit = editorDraft.hydration()
     if (previousComposerScope !== null && previousComposerScope !== scopeKey) {
       untrack(resetComposerForSession)
     }
     previousComposerScope = scopeKey
+    if (resolvedEdit) {
+      const identity = JSON.stringify([
+        scopeKey,
+        resolvedEdit.updatedAt,
+        resolvedEdit.prompt,
+        resolvedEdit.meta,
+      ])
+      if (identity !== lastAppliedEditDraft)
+        untrack(() => {
+          const previouslyApplied = lastAppliedEditDraft
+          lastAppliedEditDraft = identity
+          const messageId = resolvedEdit.meta?.editingMessageId
+          if (!messageId) {
+            if (previouslyApplied && editorDraft.isDurable()) {
+              setEditing(null)
+              setEditText("")
+              setEditIntent(undefined)
+              setSavingEdit(false)
+              editFlight = null
+            }
+          } else if (!editing()) {
+            setEditing(
+              thread
+                .messages()
+                .find((message) => message.messageId === messageId) ?? {
+                id: "",
+                messageId,
+                text: resolvedEdit.prompt,
+                isFromSelf: true,
+                clientActionId: "",
+                senderId: "",
+                senderName: "",
+                senderAvatarUrl: "",
+                sentAt: "",
+                editedAt: "",
+                replyToMessageId: "",
+                reactions: [],
+                attachments: [],
+              }
+            )
+            setEditText(resolvedEdit.prompt)
+            setEditIntent(resolvedEdit.meta?.connectorSend)
+          }
+        })
+    }
     if (!resolved) return
     // The provider composer and private Ditto ChatFeed share a durable draft
     // endpoint. Never restore a private prompt into the box that posts to the
@@ -2702,7 +2775,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (identity === lastAppliedDraft) return
     lastAppliedDraft = identity
     untrack(() => {
-      if (editing()) return
       if (draft() !== "" && draft() !== resolved.prompt) return
       const meta = resolved.meta
       setSendIntent(meta?.connectorSend)
@@ -2711,7 +2783,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // text-equality shortcut must not skip its metadata.
       if (draft() === resolved.prompt && !hasRestorableMeta(meta)) return
       setDraftSignal(resolved.prompt)
-      if (meta?.mentions?.length) setMentions([...meta.mentions])
+      if (
+        meta?.mentions?.length &&
+        JSON.stringify(mentions()) !== JSON.stringify(meta.mentions)
+      )
+        setMentions([...meta.mentions])
       // Only NEW attachment refs earn the re-attach banner. Every ordinary
       // save mirrors the attachment the user just staged, and its echo arrives
       // here with the same name/size/type — re-listing it claimed the file the
@@ -2842,7 +2918,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       if (props.privateMode) {
         // The private composer shares the draft endpoint and may now hold a
         // newer question. Clear only this hidden provider composer's signals.
-        untrack(resetComposerForSession)
+        untrack(() => resetComposerForSession(false))
         return
       }
       // The provider has now acknowledged this operation. Newer text still
@@ -2861,7 +2937,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // one (the 2026-09-15 live report — banner still visible after the
       // message had delivered).
       setRestoredAttachments([])
-      if (editing()) return
       persistDraft(draft())
       // Everything else is the composer's CURRENT intent, and is cleared only
       // if the composer has not moved on since this send was launched.
@@ -2880,7 +2955,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             )
         )
       )
-      if (fieldRef && !draft()) fieldRef.style.height = ""
+      if (fieldRef && !draft() && !editing()) fieldRef.style.height = ""
     },
   })
   const connections = useConnectorConnections()
@@ -3631,6 +3706,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   /** Stages files for the next message sent to the connector thread. */
   const attachFiles = (incoming: readonly File[]): void => {
+    if (editing()) return
     // Re-attaching lost bytes after reload is still the original intent; the
     // complete content fingerprint below decides whether the files match.
     bumpComposerRevision(pendingReattach().length === 0)
@@ -3712,6 +3788,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   /** Why attaching is unavailable right now, or "" when it is fine. */
   const attachDisabledReason = (): string => {
+    if (editing()) return t(msg("Editing your message"))
     if (!composer().enabled) return composer().hint
     return thread.isSending() ? t(msg("Sending…")) : ""
   }
@@ -3721,12 +3798,13 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       !composer().enabled ||
       thread.isSending() ||
       preparingSend() ||
-      pendingReattach().length > 0
+      savingEdit()
     )
       return false
     // An edit must have text: saving an empty message would be a delete, and
     // deleting is a different, deliberate action.
-    if (editing()) return draft().trim().length > 0
+    if (editing()) return editText().trim().length > 0
+    if (pendingReattach().length > 0) return false
     return draft().trim().length > 0 || files().length > 0
   }
 
@@ -3748,6 +3826,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const beginReply = (message: ConnectorMessage): void => {
+    if (editing()) cancelEdit()
     bumpComposerRevision()
     setEditing(null)
     setReplyTo(message)
@@ -3755,14 +3834,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const beginEdit = (message: ConnectorMessage): void => {
-    bumpComposerRevision()
-    setReplyTo(null)
+    bumpComposerRevision(false)
     setEditing(message)
-    // The draft becomes the message being rewritten; its attachments stay
-    // where they are, because an edit changes text only.
-    setDraft(message.text)
-    setFiles([])
-    setMentions([])
+    setEditText(message.text)
+    setEditIntent(undefined)
+    editFlight = null
+    setSavingEdit(false)
+    setRecording(false)
+    persistEditText(message.text)
     requestAnimationFrame(() => {
       fieldRef?.focus()
       fieldRef?.setSelectionRange(message.text.length, message.text.length)
@@ -3771,9 +3850,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const cancelEdit = (): void => {
+    editorDraft.discard()
     setEditing(null)
-    setDraft("")
-    if (fieldRef) fieldRef.style.height = ""
+    setEditText("")
+    setEditIntent(undefined)
+    editFlight = null
+    setSavingEdit(false)
+    queueMicrotask(() => {
+      if (!disposed && fieldRef) autoGrow(fieldRef)
+    })
   }
 
   const copyMessage = (message: ConnectorMessage): Promise<boolean> =>
@@ -3839,7 +3924,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   /** The @mention token the caret sits in, when the composer can mention. */
   const activeMention = createMemo(() => {
-    if (!composer().enabled) return null
+    if (!composer().enabled || editing()) return null
     return connectorMentionQuery(draft(), mentionCaret())
   })
 
@@ -3906,7 +3991,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   const submit = async (): Promise<void> => {
     if (props.privateMode || !canSubmit()) return
-    const text = draft().trim()
+    const text = (editing() ? editText() : draft()).trim()
     if (platform() === "groupme" && Array.from(text).length > 4000) {
       toast.error(
         t(msg("Shorten your GroupMe message to 4,000 characters or fewer."))
@@ -3916,12 +4001,58 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     const target = editing()
     if (target) {
       // An edit is not a send: it rewrites a message that already exists,
-      // and carries no attachments, reply target, or idempotency key.
+      // and carries no attachments or reply target. Its local intent identity
+      // ensures a receipt cannot retire a newer edit draft.
       if (!text) return
-      setEditing(null)
-      thread.edit(target.messageId, text)
-      setDraft("")
-      if (fieldRef) fieldRef.style.height = ""
+      const scope = editorDraft.scope()
+      const principal = user()
+      if (!scope || !principal) return
+      const captured = { ...scope }
+      const capturedKey = editorDraft.scopeKey()
+      const payload = JSON.stringify([target.messageId, text])
+      const actionId =
+        editIntent()?.payload === payload
+          ? editIntent()!.actionId
+          : crypto.randomUUID()
+      setEditIntent({ actionId, payload })
+      persistEditText(editText())
+      const flight = {}
+      editFlight = flight
+      setSavingEdit(true)
+      try {
+        const message = await thread.edit(target.messageId, text)
+        if (
+          !message ||
+          message.messageId !== target.messageId ||
+          user() !== principal
+        )
+          return
+        // Confirm only this durable editor intent, even after navigation.
+        editorDraft.discardSent(captured, actionId)
+        if (
+          !disposed &&
+          editFlight === flight &&
+          editorDraft.scopeKey() === capturedKey &&
+          captured.uid === user()?.uid &&
+          captured.accountVersion === accountScopedStateVersion() &&
+          editIntent()?.actionId === actionId
+        ) {
+          setEditing(null)
+          setEditText("")
+          setEditIntent(undefined)
+          queueMicrotask(() => {
+            if (!disposed && fieldRef) autoGrow(fieldRef)
+          })
+        }
+      } catch {
+        // The hook reports the error. Keep the editor text and its original
+        // draft so an explicit retry or cancel remains possible.
+      } finally {
+        if (!disposed && editFlight === flight) {
+          editFlight = null
+          setSavingEdit(false)
+        }
+      }
       return
     }
     const attached = files()
@@ -4374,9 +4505,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                   type="button"
                   class="v2-connector-compose-context-cancel"
                   onClick={() => {
-                    bumpComposerRevision()
+                    bumpComposerRevision(!editing())
                     if (editing()) cancelEdit()
-                    setReplyTo(null)
+                    else setReplyTo(null)
                     fieldRef?.focus()
                   }}
                   aria-label={
@@ -4399,7 +4530,16 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           silently. Only what is STILL missing shows: a ref whose file is
           staged in the tray needs no re-attach, so an in-flight send or a
           re-staged file never reads as a lost draft. */}
-          <Show when={pendingReattach().length > 0}>
+          <Show when={editing() && !editorDraft.isDurable()}>
+            <p role="status" class="px-3 text-sm text-muted-foreground">
+              {t(
+                msg(
+                  "Your changes couldn't be saved on this device. Try again before submitting."
+                )
+              )}
+            </p>
+          </Show>
+          <Show when={!editing() && pendingReattach().length > 0}>
             <div
               class="v2-connector-draft-restored-note"
               role="status"
@@ -4429,7 +4569,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               </button>
             </div>
           </Show>
-          <Show when={files().length > 0}>
+          <Show when={!editing() && files().length > 0}>
             <ul
               class="v2-connector-attach-tray"
               aria-label={t(msg("Files to send"))}
@@ -4513,6 +4653,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                   }}
                   onTranscribe={(text) => {
                     setRecording(false)
+                    if (editing()) return
                     bumpComposerRevision()
                     // Transcription joins the draft rather than replacing it: the
                     // user may have typed half the question already.
@@ -4560,14 +4701,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                   rows="1"
                   placeholder={connectorComposerPlaceholder(chatLabel())}
                   aria-label={connectorComposerPlaceholder(chatLabel())}
-                  value={draft()}
+                  value={editing() ? editText() : draft()}
                   onInput={(event) => {
                     // The ONLY signal of user intent for the text. Bumped here
                     // rather than in setDraft, because the surface itself calls
                     // setDraft during a send's own cleanup and a send must be
                     // able to own its own completion.
-                    bumpComposerRevision()
+                    bumpComposerRevision(!editing())
                     const next = event.currentTarget.value
+                    if (editing()) {
+                      setEditIntent(undefined)
+                      setEditText(next)
+                      persistEditText(next)
+                      autoGrow(event.currentTarget)
+                      return
+                    }
                     setDraft(next)
                     // Typing is what the user is doing right now; an emptied
                     // composer means they stopped.
@@ -4580,6 +4728,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                     // The roster is only worth fetching once the user reaches for
                     // a mention; before that this thread costs nothing extra.
                     if (
+                      !editing() &&
                       !mentionsRequested() &&
                       next.includes("@") &&
                       (platform() !== "groupme" || groupMeToolsAvailable())
@@ -4589,9 +4738,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                     autoGrow(event.currentTarget)
                   }}
                   onClick={(event) =>
+                    !editing() &&
                     setMentionCaret(event.currentTarget.selectionStart ?? 0)
                   }
                   onKeyUp={(event) =>
+                    !editing() &&
                     setMentionCaret(event.currentTarget.selectionStart ?? 0)
                   }
                   onPaste={(event) => {
@@ -4610,9 +4761,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                     if (handleMentionKey(event)) return
                     if (event.key === "Escape" && (replyTo() || editing())) {
                       event.preventDefault()
-                      bumpComposerRevision()
+                      bumpComposerRevision(!editing())
                       if (editing()) cancelEdit()
-                      setReplyTo(null)
+                      else setReplyTo(null)
                       return
                     }
                     // isComposing: Enter during CJK IME composition confirms the
@@ -4639,7 +4790,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 }
               >
                 <Show
-                  when={thread.isSending()}
+                  when={thread.isSending() || savingEdit()}
                   fallback={
                     <Show when={editing()} fallback={<V2Icon name="send" />}>
                       <Check size={18} aria-hidden="true" />

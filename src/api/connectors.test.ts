@@ -7,17 +7,60 @@ import {
   ConnectorMessageSchema,
   ConnectorMessagesPageSchema,
   ConnectorSchema,
+  editConnectorMessage,
   fetchConnectorAttachment,
   sendConnectorMessage,
 } from "./connectors"
 
 const fetchWithDittoHeadersMock = vi.hoisted(() => vi.fn())
+const fetchForUserMock = vi.hoisted(() => vi.fn())
 
 vi.mock("@/lib/fetch", () => ({
   fetchWithDittoHeaders: fetchWithDittoHeadersMock,
+  fetchWithDittoHeadersForUser: fetchForUserMock,
 }))
 
-beforeEach(() => fetchWithDittoHeadersMock.mockReset())
+beforeEach(() => {
+  fetchWithDittoHeadersMock.mockReset()
+  fetchForUserMock.mockReset()
+})
+
+it("sends edits with the immutable principal rather than ambient account auth", async () => {
+  const principal = { uid: "edit-owner" } as import("firebase/auth").User
+  fetchForUserMock.mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        message: {
+          id: "owned-row",
+          messageId: "owned-message",
+          text: "Edited text",
+          sentAt: "2026-10-23T12:00:00Z",
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    )
+  )
+  const result = await editConnectorMessage(
+    "session-a",
+    "owned-message",
+    "Edited text",
+    principal
+  )
+  expect(result.err).toBeUndefined()
+  expect(result.ok?.text).toBe("Edited text")
+  expect(fetchWithDittoHeadersMock).not.toHaveBeenCalled()
+  expect(fetchForUserMock).toHaveBeenCalledWith(
+    principal,
+    expect.any(Function),
+    expect.objectContaining({
+      method: "PATCH",
+      body: JSON.stringify({ text: "Edited text" }),
+    })
+  )
+  expect(fetchForUserMock.mock.calls[0][1](principal.uid)).toContain(
+    "/users/edit-owner/connector-threads/session-a/messages/owned-message"
+  )
+})
 
 describe("connector-thread wire schemas (backend#2270)", () => {
   it("parses nextCursor and defaults it when absent", () => {
