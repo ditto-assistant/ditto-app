@@ -875,6 +875,7 @@ function groupConnectorAttachments(
 /** What a message row can do, wired by the surface that owns the mutations. */
 interface MessageRowActions {
   provider?: () => string | undefined
+  threadKind?: () => string | undefined
   onReply: (message: ConnectorMessage) => void
   onReact: (message: ConnectorMessage, emoji: string) => void
   /** Resolves true once the text is on the clipboard (a toast reports either way). */
@@ -982,7 +983,12 @@ const MessageActions: Component<{
 }> = (props) => {
   const t = useT()
   const allowed = () =>
-    connectorMessageActions(props.message, props.actions.provider?.())
+    connectorMessageActions(
+      props.message,
+      props.actions.provider?.(),
+      Date.now(),
+      props.actions.threadKind?.()
+    )
   const [pickerOpen, setPickerOpen] = createSignal(false)
   const [fullPickerOpen, setFullPickerOpen] = createSignal(false)
   const [reactionSearch, setReactionSearch] = createSignal("")
@@ -1232,7 +1238,14 @@ const MessageActions: Component<{
             </Show>
           </button>
         </Show>
-        <Show when={allowed().canEdit || allowed().canDelete}>
+        <Show
+          when={
+            allowed().canEdit ||
+            allowed().canDelete ||
+            allowed().canDeleteForEveryone ||
+            (!!props.actions.onPin && !!props.message.messageId)
+          }
+        >
           <button
             type="button"
             class="v2-connector-message-action"
@@ -3737,6 +3750,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
   const messageActions: MessageRowActions = {
     provider: () => props.session.metadata?.provider,
+    threadKind: () =>
+      props.session.metadata?.connectorThreadKind ||
+      props.session.metadata?.threadKind,
     onReply: beginReply,
     onReact: (message, emoji) => thread.react(message.messageId, emoji),
     onCopy: copyMessage,
@@ -3961,6 +3977,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             <ConnectorAttachmentView attachment={attachment} />
           )}
           onJumpToMessage={(messageId) => jumpToMessage(messageId)}
+          canJumpToMessage={(messageId) =>
+            thread.messages().some((message) => message.messageId === messageId)
+          }
         />
       </Show>
       <div
@@ -4503,7 +4522,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                     if (
                       !mentionsRequested() &&
                       next.includes("@") &&
-                      platform() !== "groupme"
+                      (platform() !== "groupme" || groupMeToolsAvailable())
                     ) {
                       setMentionsRequested(true)
                     }

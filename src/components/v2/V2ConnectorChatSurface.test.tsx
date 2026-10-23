@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
     customAllowed: false,
   },
   participants: [] as Array<Record<string, unknown>>,
+  participantsEnabled: undefined as (() => boolean) | undefined,
   connection: {
     id: "conn-1",
     provider: "telegram",
@@ -263,11 +264,19 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
       isMutating: () => false,
     }
   },
-  useConnectorParticipants: () => ({
-    isSuccess: true,
-    isPending: false,
-    data: mocks.participants,
-  }),
+  useConnectorParticipants: (_session: unknown, enabled: () => boolean) => {
+    mocks.participantsEnabled = enabled
+    return {
+      isSuccess: true,
+      isPending: false,
+      get dataUpdatedAt() {
+        return enabled() ? 1 : 0
+      },
+      get data() {
+        return enabled() ? mocks.participants : []
+      },
+    }
+  },
   useConnectorConnections: () => ({
     isPending: false,
     data: [mocks.connection],
@@ -2682,24 +2691,49 @@ describe("V2ConnectorChatSurface @mentions", () => {
     fireEvent.input(element, { target: { value } })
   }
 
-  it("opens the picker on @, completes a handle, and sends the mention", () => {
-    render(() => <V2ConnectorChatSurface session={session()} />)
+  it.each(["telegram", "groupme"])(
+    "opens the picker on @ and sends an owned %s group mention",
+    (provider) => {
+      mocks.connection.provider = provider
+      render(() => (
+        <V2ConnectorChatSurface
+          session={session({
+            metadata: { provider, connectorThreadKind: "group" },
+          })}
+        />
+      ))
+      expect(mocks.participantsEnabled?.()).toBe(false)
 
+      typeWithCaret("hey @ma")
+      expect(mocks.participantsEnabled?.()).toBe(true)
+      const picker = screen.getByTestId("mention-picker")
+      expect(picker.textContent).toContain("Maya Chen")
+
+      fireEvent.mouseDown(picker.querySelectorAll("button")[0])
+      expect(field().value).toBe("hey @maya ")
+
+      typeWithCaret("hey @maya can you look")
+      submitViaEnter()
+      expect(mocks.threadSend).toHaveBeenCalledWith("hey @maya can you look", {
+        files: [],
+        retryActionId: expect.any(String),
+        replyToMessageId: "",
+        mentions: [{ userId: "1", label: "@maya" }],
+      })
+    }
+  )
+  it("does not request a GroupMe DM roster when typing @", () => {
+    mocks.connection.provider = "groupme"
+    render(() => (
+      <V2ConnectorChatSurface
+        session={session({
+          metadata: { provider: "groupme", connectorThreadKind: "dm" },
+        })}
+      />
+    ))
     typeWithCaret("hey @ma")
-    const picker = screen.getByTestId("mention-picker")
-    expect(picker.textContent).toContain("Maya Chen")
-
-    fireEvent.mouseDown(picker.querySelectorAll("button")[0])
-    expect(field().value).toBe("hey @maya ")
-
-    typeWithCaret("hey @maya can you look")
-    submitViaEnter()
-    expect(mocks.threadSend).toHaveBeenCalledWith("hey @maya can you look", {
-      files: [],
-      retryActionId: expect.any(String),
-      replyToMessageId: "",
-      mentions: [{ userId: "1", label: "@maya" }],
-    })
+    expect(mocks.participantsEnabled?.()).toBe(false)
+    expect(screen.queryByTestId("mention-picker")).toBeNull()
   })
 
   it("mentions someone with no username by name, linked by id", () => {
@@ -4148,3 +4182,51 @@ it.each(["groupme", "GroupMe"])(
     )
   }
 )
+
+it("does not expose unverified GroupMe DM editing for recent owned messages", () => {
+  mocks.connection.provider = "groupme"
+  mocks.messages = [
+    {
+      ...platformMessage,
+      messageId: "owned-dm",
+      isFromSelf: true,
+      text: "Synthetic owned DM",
+      sentAt: new Date().toISOString(),
+    },
+  ]
+  render(() => (
+    <V2ConnectorChatSurface
+      session={session({
+        metadata: { provider: "groupme", connectorThreadKind: "dm" },
+      })}
+    />
+  ))
+  fireEvent.click(screen.getAllByTestId("action-more")[0])
+  expect(
+    screen
+      .getByTestId("message-menu")
+      .querySelector('[data-testid="action-edit"]')
+  ).toBeNull()
+  expect(mocks.threadEdit).not.toHaveBeenCalled()
+})
+
+it("does not offer pin actions for a pending GroupMe message without a provider id", () => {
+  mocks.connection.provider = "groupme"
+  mocks.messages = [
+    {
+      ...platformMessage,
+      messageId: "",
+      isFromSelf: true,
+      text: "Synthetic pending message",
+    },
+  ]
+  render(() => (
+    <V2ConnectorChatSurface
+      session={session({
+        metadata: { provider: "groupme", connectorThreadKind: "group" },
+      })}
+    />
+  ))
+  expect(screen.queryByTestId("action-more")).toBeNull()
+  expect(screen.queryByRole("menuitem", { name: "Pin message" })).toBeNull()
+})

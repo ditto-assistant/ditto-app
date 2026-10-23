@@ -420,7 +420,8 @@ export function connectorMessageActions(
     Pick<ConnectorMessage, "isFromSelf" | "messageId" | "text" | "sentAt">
   >,
   provider?: string,
-  now = Date.now()
+  now = Date.now(),
+  threadKind?: string
 ): {
   canReply: boolean
   canReact: boolean
@@ -439,6 +440,7 @@ export function connectorMessageActions(
     canReact: exists,
     canEdit:
       exists &&
+      (!groupMe || threadKind?.trim().toLowerCase() !== "dm") &&
       (!groupMe ||
         (Number.isFinite(age) && age >= 0 && age < 15 * 60 * 1000)) &&
       mine &&

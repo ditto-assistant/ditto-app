@@ -48,6 +48,7 @@ export const GroupMeEventSchema = z.object({
   timeZone: z.string().optional().default(""),
   isAllDay: z.boolean().optional().default(false),
   videoCall: z.boolean().optional().default(false),
+  // Provider-native seconds before the event; forms convert from displayed minutes.
   reminders: z.array(z.number()).optional().default([]),
   goingCount: z.number().optional().default(0),
   rsvp: z.enum(["going", "not_going"]).nullable().optional().default(null),
@@ -150,6 +151,7 @@ export interface CreateGroupMeEvent {
   timeZone: string
   isAllDay: boolean
   videoCall: boolean
+  /** Seconds before the event, matching the provider's verified reminder values. */
   reminders?: number[]
 }
 export const createGroupMeEvent = (

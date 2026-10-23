@@ -1287,4 +1287,20 @@ it("limits GroupMe edits to owned text within fifteen minutes", () => {
     connectorMessageActions({ ...owned, isFromSelf: false }, "groupme", now)
       .canDeleteForEveryone
   ).toBe(false)
+  expect(
+    connectorMessageActions(
+      { ...owned, sentAt: "2026-10-23T11:59:00Z" },
+      "groupme",
+      now,
+      "dm"
+    ).canEdit
+  ).toBe(false)
+  expect(
+    connectorMessageActions(
+      { ...owned, sentAt: "2026-10-23T11:59:00Z" },
+      "groupme",
+      now,
+      "group"
+    ).canEdit
+  ).toBe(true)
 })

@@ -261,7 +261,12 @@ it("preserves newer edits when an earlier creation succeeds", async () => {
   await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
   input("Title", "Newer question")
   finish({ ok: poll })
-  await screen.findByText("Choose one option.")
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Create poll" })
+    ).not.toBeDisabled()
+  )
+  expect(screen.getByLabelText("Title")).toHaveValue("Newer question")
   view.unmount()
   mount()
   await beginPoll()
@@ -346,13 +351,13 @@ it("validates events, sends normalized dates and a supported RSVP", async () => 
   )
   input("Starts", "2026-12-01T12:00")
   input("Ends (optional)", "2026-12-01T13:00")
-  input("Reminder minutes before the event (optional)", "15, 60")
+  input("Reminder minutes before the event (optional)", "5, 60")
   submit("Create event")
   await waitFor(() => expect(mocks.createEvent).toHaveBeenCalledOnce())
   expect(mocks.createEvent.mock.calls[0][1]).toMatchObject({
     title: "Synthetic event title",
     startsAt: expect.stringMatching(/T.*Z$/),
-    reminders: [15, 60],
+    reminders: [300, 3600],
     videoCall: false,
     isAllDay: false,
   })
@@ -508,3 +513,196 @@ it("explicitly removes staged album photos and their restored references", async
   expect(screen.queryByText(/Attach these photos again/)).toBeNull()
   expect(mocks.addMedia).not.toHaveBeenCalled()
 })
+
+it("keeps the viewed event when an earlier poll creation succeeds, while clearing its original draft", async () => {
+  let finish!: (value: { ok: typeof poll }) => void
+  mocks.createPoll.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  mount()
+  await beginPoll()
+  input("Title", "Submitted poll")
+  input("Options, one per line", "A\nB")
+  submit("Create poll")
+  await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
+  click("Events")
+  await screen.findByText("Synthetic meeting")
+  click("Synthetic meeting")
+  await screen.findByText("Bring notes")
+  finish({ ok: poll })
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Going" })).not.toBeDisabled()
+  )
+  expect(screen.getByText("Bring notes")).toBeVisible()
+  expect(screen.queryByText("Choose one option.")).toBeNull()
+  click("Polls")
+  await screen.findByText("Synthetic lunch")
+  click("Create poll")
+  expect(screen.getByLabelText("Title")).toHaveValue("")
+})
+it("does not replace a different detail with a late vote receipt", async () => {
+  let finish!: (value: { ok: typeof poll }) => void
+  mocks.vote.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  mount({ request: request("poll", "poll-one") })
+  await screen.findByText("Choose one option.")
+  fireEvent.click(screen.getByLabelText(/^First choice/))
+  click("Vote")
+  await waitFor(() => expect(mocks.vote).toHaveBeenCalledOnce())
+  click("Events")
+  await screen.findByText("Synthetic meeting")
+  click("Synthetic meeting")
+  await screen.findByText("Bring notes")
+  finish({ ok: poll })
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Going" })).not.toBeDisabled()
+  )
+  expect(screen.getByText("Bring notes")).toBeVisible()
+  expect(screen.queryByText("Choose one option.")).toBeNull()
+})
+it("keeps another album and its newer staged files when an upload completes", async () => {
+  let finish!: (value: { ok: typeof album }) => void
+  mocks.addMedia.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  mocks.albums.mockResolvedValue({
+    ok: {
+      items: [{ ...album.album, id: "album-two", title: "Second album" }],
+      nextCursor: "",
+    },
+  })
+  mocks.album.mockImplementation((_scope, id) =>
+    Promise.resolve({
+      ok:
+        id === "album-two"
+          ? { ...album, album: { ...album.album, id, title: "Second album" } }
+          : album,
+    })
+  )
+  const view = mount({ request: request("album", "album-one") })
+  await screen.findByText("No photos in this album yet.")
+  stagePhoto(imageFile())
+  click("Add photos")
+  await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
+  fireEvent.click(screen.getAllByRole("button", { name: "Albums" })[0])
+  await screen.findByText("Second album")
+  click("Second album")
+  await screen.findByText("No photos in this album yet.")
+  stagePhoto(new File(["newer"], "newer.png", { type: "image/png" }))
+  finish({ ok: album })
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Add photos" })
+    ).not.toBeDisabled()
+  )
+  expect(screen.getByRole("heading", { name: "Second album" })).toBeVisible()
+  expect(screen.getByText("newer.png")).toBeVisible()
+  view.unmount()
+  mount({ request: request("album", "album-two") })
+  expect(
+    await screen.findByText(/Attach these photos again/)
+  ).toHaveTextContent("newer.png")
+})
+it("shows a readable pinned message outside loaded history without a dead jump or history request", async () => {
+  mocks.pins.mockResolvedValue({
+    ok: {
+      items: [
+        {
+          id: "pin-row",
+          messageId: "outside",
+          senderName: "Synthetic sender",
+          text: "Complete pinned message body",
+          sentAt: "2026-10-23T12:00:00Z",
+          attachments: [
+            {
+              type: "poll",
+              sourceId: "poll-one",
+              name: "Synthetic pinned poll",
+              url: "",
+            },
+          ],
+        },
+      ],
+      nextCursor: "",
+    },
+  })
+  render(() => (
+    <GroupMeConversationTools
+      sessionId="chat-a"
+      canWrite
+      renderMedia={() => <span>Generic media renderer</span>}
+    />
+  ))
+  click("Conversation tools")
+  await screen.findByText("Complete pinned message body")
+  click("Complete pinned message body")
+  expect(screen.getByRole("heading", { name: "Pinned message" })).toBeVisible()
+  expect(screen.getByText("Complete pinned message body")).toBeVisible()
+  expect(screen.getByText(/Synthetic sender/)).toBeVisible()
+  expect(
+    screen.getByText("This message is outside the loaded history.")
+  ).toBeVisible()
+  expect(screen.queryByRole("button", { name: "Go to message" })).toBeNull()
+  expect(mocks.pins).toHaveBeenCalledOnce()
+  expect(mocks.poll).not.toHaveBeenCalled()
+  expect(mocks.event).not.toHaveBeenCalled()
+  expect(mocks.album).not.toHaveBeenCalled()
+  expect(screen.queryByText("Generic media renderer")).toBeNull()
+  click("Open Poll: Synthetic pinned poll")
+  expect(await screen.findByText("Choose one option.")).toBeVisible()
+  expect(mocks.poll).toHaveBeenCalledOnce()
+  expect(mocks.poll).toHaveBeenCalledWith(
+    { sessionId: "chat-a", user: mocks.user },
+    "poll-one"
+  )
+})
+it("refreshes an open collection explicitly and again on reopening, without startup reads", async () => {
+  mocks.polls
+    .mockResolvedValueOnce({ ok: { items: [poll], nextCursor: "" } })
+    .mockResolvedValueOnce({
+      ok: { items: [{ ...poll, title: "Updated poll" }], nextCursor: "" },
+    })
+    .mockResolvedValueOnce({
+      ok: { items: [{ ...poll, title: "Reopened poll" }], nextCursor: "" },
+    })
+  mount()
+  expect(mocks.polls).not.toHaveBeenCalled()
+  click("Conversation tools")
+  click("Polls")
+  await screen.findByText("Synthetic lunch")
+  click("Refresh Polls")
+  await screen.findByText("Updated poll")
+  click("Close conversation tools")
+  click("Conversation tools")
+  await screen.findByText("Reopened poll")
+  expect(mocks.polls.mock.calls.map((args) => args[1])).toEqual(["", "", ""])
+  expect(mocks.events).not.toHaveBeenCalled()
+})
+it.each(["1", "5, 15, 30"])(
+  "rejects unsupported reminder minutes %s before dispatch",
+  async (reminders) => {
+    mount()
+    click("Conversation tools")
+    click("Events")
+    await screen.findByText("Synthetic meeting")
+    click("Create event")
+    input("Title", "Synthetic reminder event")
+    input("Starts", "2026-12-01T12:00")
+    input("Reminder minutes before the event (optional)", reminders)
+    submit("Create event")
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Choose up to two reminder times in minutes"
+    )
+    expect(mocks.createEvent).not.toHaveBeenCalled()
+  }
+)

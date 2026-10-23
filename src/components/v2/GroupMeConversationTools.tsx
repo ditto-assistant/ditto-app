@@ -51,12 +51,14 @@ import {
 import type { Result } from "@/types/common"
 import { V2Icon } from "./V2Brand"
 import { addConnectorFiles } from "@/lib/connectorChat"
+import GroupMeRichContent from "./GroupMeRichContent"
 
 export type GroupMeToolRequest = (
   | GroupMeRichReference
   | { kind: "pin"; id: string }
 ) & { sessionId: string; uid: string; accountVersion: number }
 type Detail =
+  | { kind: "pin"; value: ConnectorMessage }
   | { kind: "poll"; value: GroupMePoll }
   | { kind: "event"; value: GroupMeEvent }
   | { kind: "album"; value: GroupMeAlbumDetail }
@@ -96,6 +98,7 @@ const kinds: GroupMeTab[] = ["pins", "polls", "events", "albums"]
 const localDateToISO = (value: string) =>
   value ? new Date(value).toISOString() : ""
 const fieldClass = "min-h-11 text-base"
+const reminderMinutes = new Set([0, 5, 15, 30, 60, 120, 1440, 2880, 10080])
 
 /** Explicitly opened, owner-scoped tools. It never requests transcript history. */
 export default function GroupMeConversationTools(props: {
@@ -105,12 +108,14 @@ export default function GroupMeConversationTools(props: {
   onRequestHandled?: () => void
   renderMedia?: (attachment: ConnectorAttachment) => JSX.Element
   onJumpToMessage?: (messageId: string) => void
+  canJumpToMessage?: (messageId: string) => boolean
 }) {
   const t = useT()
   const { user, accountScopedStateVersion } = useAuth()
   const [open, setOpen] = createSignal(false)
   const [tab, setTab] = createSignal<GroupMeTab>("pins")
   const [pages, setPages] = createSignal<Partial<Record<GroupMeTab, Page>>>({})
+  const staleTabs = new Set<GroupMeTab>()
   const [loading, setLoading] = createSignal(false)
   const [loadFailed, setLoadFailed] = createSignal(false)
   const [detail, setDetail] = createSignal<Detail | null>(null)
@@ -125,6 +130,7 @@ export default function GroupMeConversationTools(props: {
   const [albumFiles, setAlbumFiles] = createSignal<File[]>([])
   const [restoredFiles, setRestoredFiles] = createSignal<string[]>([])
   let generation = 0
+  let viewGeneration = 0
   onCleanup(() => {
     generation++
     readSequence++
@@ -153,6 +159,7 @@ export default function GroupMeConversationTools(props: {
     const version = generation,
       key = scopeKey(),
       accountVersion = accountScopedStateVersion()
+    const view = viewGeneration
     const sameAccount = () =>
       accountVersion === accountScopedStateVersion() && user() === principal
     return {
@@ -163,6 +170,11 @@ export default function GroupMeConversationTools(props: {
       sameAccount,
       current: () =>
         version === generation && key === scopeKey() && sameAccount(),
+      viewCurrent: () =>
+        version === generation &&
+        key === scopeKey() &&
+        sameAccount() &&
+        view === viewGeneration,
     }
   }
   const label = (kind: GroupMeTab) =>
@@ -197,6 +209,7 @@ export default function GroupMeConversationTools(props: {
     setValidation("")
   }
   function changeForm<K extends keyof FormState>(key: K, value: FormState[K]) {
+    viewGeneration++
     const updated = { ...form(), [key]: value }
     setForm(updated)
     setValidation("")
@@ -205,7 +218,7 @@ export default function GroupMeConversationTools(props: {
       setDurable(
         writeLocalDraft(scope, {
           prompt: JSON.stringify(updated),
-          updatedAt: Date.now(),
+          updatedAt: draftTime(scope),
           dirty: true,
         })
       )
@@ -213,6 +226,8 @@ export default function GroupMeConversationTools(props: {
   createEffect(
     on(scopeKey, () => {
       generation++
+      viewGeneration++
+      staleTabs.clear()
       readSequence++
       setOpen(false)
       setPages({})
@@ -266,8 +281,10 @@ export default function GroupMeConversationTools(props: {
         nextCursor: result.ok.nextCursor,
       },
     }))
+    staleTabs.delete(kind)
   }
   const showTab = (kind: GroupMeTab) => {
+    viewGeneration++
     readSequence++
     setLoading(false)
     setLoadFailed(false)
@@ -277,9 +294,10 @@ export default function GroupMeConversationTools(props: {
     setCreating(false)
     setValidation("")
     hydrateForm()
-    if (!pages()[kind]) void loadPage(kind)
+    if (!pages()[kind] || staleTabs.has(kind)) void loadPage(kind)
   }
   const showDetail = async (reference: GroupMeRichReference) => {
+    viewGeneration++
     const captured = capture()
     if (!captured) return
     const sequence = ++readSequence
@@ -328,6 +346,18 @@ export default function GroupMeConversationTools(props: {
     }
   }
 
+  const draftTime = (scope: DraftScope) =>
+    Math.max(Date.now(), (readLocalDraft(scope)?.updatedAt ?? 0) + 1)
+  const showPin = (message: ConnectorMessage) => {
+    viewGeneration++
+    readSequence++
+    setDetail({ kind: "pin", value: message })
+    setDetailReference(null)
+    setCreating(false)
+    setLoading(false)
+    setLoadFailed(false)
+  }
+
   /** A durable logical intent survives uncertainty; changing its payload creates a new operation. */
   const mutate = async <T,>(
     suffix: string,
@@ -352,9 +382,10 @@ export default function GroupMeConversationTools(props: {
         : crypto.randomUUID()
     setBusy(true)
     setValidation("")
+    const admittedAt = draftTime(scope)
     const saved = writeLocalDraft(scope, {
       prompt: prior?.prompt ?? payload,
-      updatedAt: Date.now(),
+      updatedAt: admittedAt,
       dirty: true,
       meta: { ...prior?.meta, connectorSend: { actionId, payload } },
     })
@@ -378,13 +409,42 @@ export default function GroupMeConversationTools(props: {
       }
       // Clear only this intent. A user may have edited the form or opened another chat meanwhile.
       const stored = readLocalDraft(scope)
-      if (
+      const clearOrigin =
         captured.sameAccount() &&
         stored?.meta?.connectorSend?.actionId === actionId &&
+        stored.updatedAt === admittedAt &&
         stored.prompt === (prior?.prompt ?? payload)
-      )
-        clearLocalDraft(scope)
-      if (captured.current()) success(result.ok)
+      if (clearOrigin) clearLocalDraft(scope)
+      if (captured.current()) {
+        const collection = suffix.startsWith("create:")
+          ? (suffix.slice(7) as GroupMeTab)
+          : suffix.startsWith("vote:")
+            ? "polls"
+            : suffix.startsWith("rsvp:")
+              ? "events"
+              : suffix.startsWith("media:")
+                ? "albums"
+                : "pins"
+        staleTabs.add(collection)
+        if (captured.viewCurrent()) success(result.ok)
+        else if (
+          clearOrigin &&
+          creating() &&
+          scope.agentID === draftScope(`create:${tab()}`)?.agentID &&
+          JSON.stringify(form()) === prior?.prompt
+        )
+          setForm(emptyForm())
+        else if (
+          clearOrigin &&
+          detail()?.kind === "album" &&
+          scope.agentID ===
+            draftScope(
+              `media:${(detail() as Extract<Detail, { kind: "album" }>).value.album.id}`
+            )?.agentID &&
+          !albumFiles().length
+        )
+          setRestoredFiles([])
+      }
     } catch (error) {
       if (captured.current()) report(error)
     } finally {
@@ -397,8 +457,8 @@ export default function GroupMeConversationTools(props: {
       JSON.stringify({ id, pinned }),
       (scope, actionId) => setGroupMePin(scope, id, pinned, actionId),
       () => {
-        setPages((current) => ({ ...current, pins: undefined }))
-        if (open() && tab() === "pins") void loadPage("pins")
+        if (open() && tab() === "pins" && !detail() && !creating())
+          void loadPage("pins")
       }
     )
   createEffect(
@@ -415,6 +475,7 @@ export default function GroupMeConversationTools(props: {
           return
         }
         if (request.kind === "pin") {
+          viewGeneration++
           setOpen(true)
           setTab("pins")
           setCreating(false)
@@ -468,7 +529,6 @@ export default function GroupMeConversationTools(props: {
             setCreating(false)
             setDetail({ kind: "poll", value })
             setSelectedOptions([])
-            setPages((current) => ({ ...current, polls: undefined }))
           },
           scope ?? undefined
         )
@@ -484,16 +544,20 @@ export default function GroupMeConversationTools(props: {
           setValidation(t(msg("Choose an end time after the start time.")))
           return
         }
-        const reminders = draft.reminders
+        const minutes = draft.reminders
           .split(",")
           .map((value) => value.trim())
           .filter(Boolean)
           .map(Number)
-        if (reminders.some((value) => !Number.isFinite(value) || value < 0)) {
+        const uniqueMinutes = [...new Set(minutes)]
+        if (
+          uniqueMinutes.length > 2 ||
+          uniqueMinutes.some((value) => !reminderMinutes.has(value))
+        ) {
           setValidation(
             t(
               msg(
-                "Enter reminder times as minutes before the event, separated by commas."
+                "Choose up to two reminder times in minutes: 0, 5, 15, 30, 60, 120, 1440, 2880, or 10080."
               )
             )
           )
@@ -508,7 +572,7 @@ export default function GroupMeConversationTools(props: {
           timeZone: draft.timeZone,
           isAllDay: draft.isAllDay,
           videoCall: draft.videoCall,
-          reminders,
+          reminders: uniqueMinutes.map((value) => value * 60),
         }
         await mutate(
           `create:${kind}`,
@@ -517,7 +581,6 @@ export default function GroupMeConversationTools(props: {
           (value) => {
             setCreating(false)
             setDetail({ kind: "event", value })
-            setPages((current) => ({ ...current, events: undefined }))
           },
           scope ?? undefined
         )
@@ -531,7 +594,6 @@ export default function GroupMeConversationTools(props: {
             setDetail({ kind: "album", value })
             setAlbumFiles([])
             setRestoredFiles([])
-            setPages((current) => ({ ...current, albums: undefined }))
           },
           scope ?? undefined
         )
@@ -542,6 +604,7 @@ export default function GroupMeConversationTools(props: {
   const stageAlbumFiles = (files: File[]) => {
     const selected = detail()
     if (selected?.kind !== "album") return
+    viewGeneration++
     if (files.some((file) => !file.type.startsWith("image/"))) {
       setValidation(t(msg("Choose image files for this album.")))
       return
@@ -562,7 +625,7 @@ export default function GroupMeConversationTools(props: {
       setDurable(
         writeLocalDraft(scope, {
           prompt: "",
-          updatedAt: Date.now(),
+          updatedAt: draftTime(scope),
           dirty: true,
           meta: {
             ...readLocalDraft(scope)?.meta,
@@ -604,7 +667,7 @@ export default function GroupMeConversationTools(props: {
         }))
       )
       if (
-        !captured.current() ||
+        !captured.viewCurrent() ||
         detail() !== selected ||
         !props.canWrite ||
         albumFiles() !== files
@@ -632,6 +695,7 @@ export default function GroupMeConversationTools(props: {
   const removeSelectedPhotos = () => {
     const selected = detail()
     if (selected?.kind !== "album" || busy()) return
+    viewGeneration++
     setAlbumFiles([])
     setRestoredFiles([])
     if (albumFileInput) albumFileInput.value = ""
@@ -640,7 +704,7 @@ export default function GroupMeConversationTools(props: {
       setDurable(
         writeLocalDraft(scope, {
           prompt: "",
-          updatedAt: Date.now(),
+          updatedAt: draftTime(scope),
           dirty: true,
         })
       )
@@ -712,9 +776,11 @@ export default function GroupMeConversationTools(props: {
           aria-expanded={open()}
           aria-controls="groupme-conversation-panel"
           onClick={() => {
+            viewGeneration++
             const next = !open()
             setOpen(next)
-            if (next && !pages()[tab()] && !detail()) void loadPage(tab())
+            if (next && creating()) hydrateForm()
+            else if (next && !detail()) void loadPage(tab())
           }}
         >
           <V2Icon name="sliders" size={16} aria-hidden="true" />
@@ -748,6 +814,7 @@ export default function GroupMeConversationTools(props: {
               class="ms-auto min-h-11"
               aria-label={t(msg("Close conversation tools"))}
               onClick={() => {
+                viewGeneration++
                 setOpen(false)
                 queueMicrotask(() => toolsTrigger?.focus())
               }}
@@ -793,14 +860,27 @@ export default function GroupMeConversationTools(props: {
             </div>
           </Show>
           <Show when={!creating() && !detail()}>
-            <div class="flex items-center justify-between gap-2 py-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 py-3">
               <h2 class="text-base font-semibold">{label(tab())}</h2>
+              <Button
+                variant="ghost"
+                class="min-h-11"
+                aria-label={`${t(msg("Refresh"))} ${label(tab())}`}
+                disabled={loading()}
+                onClick={() => {
+                  viewGeneration++
+                  void loadPage(tab())
+                }}
+              >
+                {t(msg("Refresh"))}
+              </Button>
               <Show when={tab() !== "pins"}>
                 <Button
                   variant="outline"
                   class="min-h-11"
                   disabled={!props.canWrite || busy()}
                   onClick={() => {
+                    viewGeneration++
                     hydrateForm()
                     setCreating(true)
                     queueMicrotask(() => titleInput?.focus())
@@ -834,9 +914,7 @@ export default function GroupMeConversationTools(props: {
                       class="min-h-11 min-w-0 flex-1 justify-start whitespace-normal text-start break-words [overflow-wrap:anywhere]"
                       onClick={() =>
                         tab() === "pins"
-                          ? props.onJumpToMessage?.(
-                              (item as ConnectorMessage).messageId
-                            )
+                          ? showPin(item as ConnectorMessage)
                           : void showDetail({
                               kind:
                                 tab() === "polls"
@@ -1009,7 +1087,7 @@ export default function GroupMeConversationTools(props: {
                 <Button
                   variant="ghost"
                   class="min-h-11"
-                  onClick={() => setCreating(false)}
+                  onClick={() => showTab(tab())}
                 >
                   {t(msg("Back"))}
                 </Button>
@@ -1027,6 +1105,84 @@ export default function GroupMeConversationTools(props: {
                   <V2Icon name="back" size={16} aria-hidden="true" />
                   {label(tab())}
                 </Button>
+                <Show
+                  when={
+                    selected().kind === "pin"
+                      ? (selected() as Extract<Detail, { kind: "pin" }>).value
+                      : null
+                  }
+                >
+                  {(message) => (
+                    <div class="space-y-3">
+                      <h2 class="text-base font-semibold">
+                        {t(msg("Pinned message"))}
+                      </h2>
+                      <p class="text-sm text-muted-foreground">
+                        {message().senderName ||
+                          message().senderId ||
+                          t(msg("GroupMe member"))}
+                        <Show when={message().sentAt}>
+                          {" "}
+                          · {displayDate(message().sentAt)}
+                        </Show>
+                      </p>
+                      <Show when={message().text}>
+                        <p class="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                          {message().text}
+                        </p>
+                      </Show>
+                      <For each={message().attachments ?? []}>
+                        {(attachment) => (
+                          <div class="min-w-0">
+                            <Show
+                              when={[
+                                "poll",
+                                "event",
+                                "album",
+                                "unsupported",
+                              ].includes(attachment.type)}
+                              fallback={
+                                props.renderMedia?.(attachment) ?? (
+                                  <p class="text-sm break-words">
+                                    {attachment.name ||
+                                      t(msg("Attachment message"))}
+                                  </p>
+                                )
+                              }
+                            >
+                              <GroupMeRichContent
+                                attachment={attachment}
+                                onOpen={(reference) =>
+                                  void showDetail(reference)
+                                }
+                              />
+                            </Show>
+                          </div>
+                        )}
+                      </For>
+                      <Show
+                        when={props.canJumpToMessage?.(message().messageId)}
+                        fallback={
+                          <p class="text-sm text-muted-foreground">
+                            {t(
+                              msg("This message is outside the loaded history.")
+                            )}
+                          </p>
+                        }
+                      >
+                        <Button
+                          variant="outline"
+                          class="min-h-11"
+                          onClick={() =>
+                            props.onJumpToMessage?.(message().messageId)
+                          }
+                        >
+                          {t(msg("Go to message"))}
+                        </Button>
+                      </Show>
+                    </div>
+                  )}
+                </Show>
                 <Show
                   when={
                     selected().kind === "poll"
