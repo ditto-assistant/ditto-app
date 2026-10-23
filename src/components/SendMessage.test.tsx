@@ -2988,6 +2988,61 @@ describe("SendMessage", () => {
       }
     )
 
+    it.each([
+      ["mcp", false],
+      ["github", false],
+      ["composio", true],
+      ["app", true],
+    ])(
+      "only offers another app page for an app policy (%s)",
+      (group, eligible) => {
+        mockActiveThreadId[1]("restricted-thread")
+        realComposerQueries.set("thread-tool-policy", () => ({
+          status: "success",
+          dataUpdatedAt: 1,
+          data: ["allowed_tool"],
+        }))
+        realComposerQueries.set("agent-tools", () => ({
+          status: "success",
+          dataUpdatedAt: 1,
+          data: {
+            tools: [{ name: "allowed_tool", group, connectionId: "later_app" }],
+          },
+        }))
+        const fetchNextPage = vi.fn(async () => undefined)
+        // The allowed app can be on a later page, outside the current matches.
+        mockUseComposioApps.mockReturnValue({
+          data: { pages: [{ apps: [] }] },
+          hasNextPage: true,
+          fetchNextPage,
+          isPending: false,
+          status: "success",
+        })
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const picker = () => mockRepoMentionPopover.mock.calls.at(-1)![0]
+        fireEvent.input(textarea, { target: { value: "Find @later" } })
+        const expand = picker().items.find(
+          (item) => item.action === "expand_apps"
+        )
+        expect(!!expand).toBe(eligible)
+        if (expand) {
+          picker().onSelect(expand)
+          const more = picker().items.find(
+            (item) => item.action === "more_apps"
+          )!
+          expect(more).toBeDefined()
+          picker().onSelect(more)
+          expect(fetchNextPage).toHaveBeenCalledTimes(1)
+        } else {
+          expect(picker().items.some((item) => item.action)).toBe(false)
+          expect(fetchNextPage).not.toHaveBeenCalled()
+        }
+        expect(textarea).toHaveValue("Find @later")
+        expect(mockPrompt).not.toHaveBeenCalled()
+      }
+    )
+
     it("loads additional connected-app pages only on request and offers retry", () => {
       const [fetching, setFetching] = createSignal(false)
       const [failed, setFailed] = createSignal(false)

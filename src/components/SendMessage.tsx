@@ -2282,12 +2282,22 @@ export default function SendMessage(props: SendMessageProps) {
       const expanded = mentionAppsExpanded()
       const apps = expanded ? matching : matching.slice(0, maxPerGroup)
       // A next page may contain eligible matches even when this page has none.
-      // Keep discovery gated while the agent's access policy is unknown.
+      // Only connected-app tools grant discovery of additional app pages;
+      // generic MCP/native connection IDs do not imply vendor app access.
       const policy = mentionPolicy()
+      const appTools =
+        agentToolCatalog.status === "success"
+          ? untrackedQueryData(agentToolCatalog)?.tools
+          : undefined
       const morePages =
         composioApps.hasNextPage &&
-        policy.kind !== "pending" &&
-        (policy.kind === "unrestricted" || policy.connections.size > 0)
+        (policy.kind === "unrestricted" ||
+          (policy.kind === "restricted" &&
+            appTools?.some(
+              (tool) =>
+                (tool.group === "composio" || tool.group === "app") &&
+                policy.connections.has(tool.connectionId)
+            )))
       if (expanded && morePages) {
         apps.push({
           key: "app-action:more",
