@@ -2542,6 +2542,75 @@ describe("V2ConnectorChatSurface message actions", () => {
     expect(mocks.threadReact).toHaveBeenLastCalledWith("500", "👍")
   })
 
+  it("renders distinct GroupMe custom reactions and adds their typed key without unliking", () => {
+    mocks.messages = [
+      {
+        ...theirMessage,
+        reactions: [
+          {
+            emoji: "",
+            customEmojiId: "groupme:emoji:1:52",
+            count: 2,
+            byMe: false,
+          },
+          {
+            emoji: "",
+            customEmojiId: "groupme:emoji:1:53",
+            count: 3,
+            byMe: false,
+          },
+          { emoji: "", customEmojiId: "opaque-id", count: 4, byMe: false },
+        ],
+      },
+    ]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const beer = screen.getByRole("button", { name: "React with Beer (2)" })
+    const other = screen.getByRole("button", {
+      name: "React with GroupMe 1:53 (3)",
+    })
+    const sprites = screen.getAllByTestId("groupme-reaction-sprite")
+    expect(sprites).toHaveLength(2)
+    expect(sprites[0].style.backgroundPosition).toBe("0px -848px")
+    expect(sprites[1].style.backgroundPosition).toBe("0px -832px")
+    expect(sprites[1].style.backgroundImage).toContain(
+      "https://powerups.s3.amazonaws.com/emoji/1/inline.xhdpi.40x40.png"
+    )
+    fireEvent.click(beer)
+    expect(mocks.threadReact).toHaveBeenLastCalledWith(
+      "500",
+      "groupme:emoji:1:52"
+    )
+    fireEvent.click(other)
+    expect(mocks.threadReact).toHaveBeenLastCalledWith(
+      "500",
+      "groupme:emoji:1:53"
+    )
+    const unsupported = screen.getByRole("button", {
+      name: "React with ⭐ opaque-id (4)",
+    })
+    expect(unsupported).toBeDisabled()
+    fireEvent.click(unsupported)
+    expect(mocks.threadReact).toHaveBeenCalledTimes(2)
+  })
+
+  it("can remove an owned custom reaction even without renderable artwork", () => {
+    mocks.messages = [
+      {
+        ...theirMessage,
+        reactions: [
+          { emoji: "", customEmojiId: "opaque-id", count: 1, byMe: true },
+        ],
+      },
+    ]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Remove your ⭐ opaque-id reaction (1)",
+      })
+    )
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
+  })
+
   it("keeps the quick reaction picker selectable through transcript scroll", () => {
     mocks.messages = [theirMessage]
     render(() => <V2ConnectorChatSurface session={session()} />)

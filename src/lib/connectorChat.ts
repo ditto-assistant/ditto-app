@@ -27,6 +27,7 @@ import {
   parseTranscriptHeader,
 } from "@/lib/connectorTranscript"
 import type { Memory } from "@/api/memories"
+import { parseGroupMeReactionKey } from "./connectorReactionIdentity"
 
 /** Imported transcript batches are context, not private prompt/response turns. */
 export function isConnectorBatchPair(
@@ -471,7 +472,9 @@ export function connectorVisibleReactions(
 
 /** The label on a reaction pill; a custom emoji has no glyph to show. */
 export function connectorReactionLabel(reaction: ConnectorReaction): string {
-  return reaction.emoji || "⭐"
+  const custom = parseGroupMeReactionKey(reaction.customEmojiId)
+  if (custom) return `GroupMe ${custom.pack}:${custom.index}`
+  return reaction.emoji || `⭐ ${reaction.customEmojiId}`
 }
 
 /**

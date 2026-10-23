@@ -41,6 +41,7 @@ import {
   type ConnectorMention,
   type ConnectorMessage,
   type ConnectorParticipant,
+  type ConnectorReaction,
   fetchConnectorAttachment,
   setConnectorTyping,
 } from "@/api/connectors"
@@ -129,6 +130,11 @@ import {
   connectorVisibleReactions,
   filterConnectorParticipants,
 } from "@/lib/connectorChat"
+import {
+  connectorReactionCanAdd,
+  connectorReactionIdentity,
+  groupMeReactionSprite,
+} from "@/lib/connectorReactionIdentity"
 import {
   type ConnectorPlatform,
   normalizePlatformMarkup,
@@ -932,6 +938,10 @@ const ReactionPills: Component<{
   const pills = createMemo(() =>
     connectorVisibleReactions(props.message.reactions)
   )
+  const label = (reaction: ConnectorReaction) =>
+    reaction.customEmojiId === "groupme:emoji:1:52"
+      ? t(msg("Beer"))
+      : connectorReactionLabel(reaction)
   return (
     <Show when={pills().length > 0}>
       <div class="v2-connector-reactions" data-testid="message-reactions">
@@ -942,22 +952,47 @@ const ReactionPills: Component<{
               class="v2-connector-reaction"
               classList={{ "is-mine": reaction.byMe }}
               aria-pressed={reaction.byMe}
+              disabled={!reaction.byMe && !connectorReactionCanAdd(reaction)}
               // The emoji alone is meaningless to a screen reader; the label
               // says what it is and what pressing it does.
               aria-label={
                 reaction.byMe
                   ? t(msg("Remove your {{emoji}} reaction ({{count}})"), {
-                      emoji: connectorReactionLabel(reaction),
+                      emoji: label(reaction),
                       count: String(reaction.count),
                     })
                   : t(msg("React with {{emoji}} ({{count}})"), {
-                      emoji: connectorReactionLabel(reaction),
+                      emoji: label(reaction),
                       count: String(reaction.count),
                     })
               }
-              onClick={() => props.onReact(reaction.byMe ? "" : reaction.emoji)}
+              onClick={() => {
+                if (reaction.byMe || connectorReactionCanAdd(reaction))
+                  props.onReact(
+                    reaction.byMe ? "" : connectorReactionIdentity(reaction)
+                  )
+              }}
             >
-              <span aria-hidden="true">{connectorReactionLabel(reaction)}</span>
+              <Show
+                when={groupMeReactionSprite(reaction)}
+                fallback={<span aria-hidden="true">{label(reaction)}</span>}
+              >
+                {(sprite) => (
+                  <span
+                    aria-hidden="true"
+                    data-testid="groupme-reaction-sprite"
+                    style={{
+                      display: "inline-block",
+                      width: "16px",
+                      height: "16px",
+                      "background-image": `url("${sprite().url}")`,
+                      "background-size": "16px auto",
+                      "background-position": `0 ${sprite().offset}px`,
+                      "background-repeat": "no-repeat",
+                    }}
+                  />
+                )}
+              </Show>
               <span class="v2-connector-reaction-count">{reaction.count}</span>
             </button>
           )}

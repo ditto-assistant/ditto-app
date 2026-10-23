@@ -1127,7 +1127,7 @@ describe("reactions", () => {
         count: 1,
         byMe: false,
       })
-    ).toBe("⭐")
+    ).toBe("⭐ 42")
     expect(
       connectorReactionLabel({
         emoji: "🎉",
