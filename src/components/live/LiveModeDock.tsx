@@ -6,6 +6,7 @@ import {
   PhoneOff,
   RotateCcw,
 } from "lucide-solid"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import {
   createEffect,
   createMemo,
@@ -15,9 +16,23 @@ import {
   Show,
 } from "solid-js"
 import type { LiveModeFaceState } from "@/components/LiveModeFace"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+import { v2ChatHeaderTitle } from "@/components/v2/v2ChatHeaderTitle"
 import { useLiveMode } from "@/contexts/LiveModeContext"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { useThreads } from "@/hooks/useThreads"
 import { msg, useT } from "@/i18n"
+import {
+  keyboardShortcut,
+  registerableKeyboardShortcut,
+  shortcutAriaKeyShortcuts,
+  shortcutDisplayParts,
+} from "@/lib/keyboardShortcuts"
 import { liveDockLift, liveDockObstacles } from "@/lib/liveDockObstacles"
 import { cn } from "@/lib/utils"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
@@ -37,6 +52,8 @@ export interface LiveOrbViewProps {
   status: string
   /** Live caption or last action, shown under the status. Not announced. */
   caption: string | null
+  /** The agent or chat live mode is talking to. */
+  agent: string | null
   onToggleMute: () => void
   onExpand: () => void
   onEnd: () => void
@@ -50,8 +67,17 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
   return (
     <div class="live-dock-orb" data-testid="live-orb" data-state={props.state}>
       <div class="live-dock-caption" data-testid="live-orb-caption">
-        <p class="live-dock-status" role="status" aria-live="polite">
-          {props.status}
+        <p class="live-dock-status">
+          <span role="status" aria-live="polite">
+            {props.status}
+          </span>
+          <Show when={props.agent}>
+            {(agent) => (
+              <span class="live-dock-agent" data-testid="live-orb-agent">
+                {t(msg("with {{agent}}"), { agent: agent() })}
+              </span>
+            )}
+          </Show>
         </p>
         <Show when={props.caption}>
           {(caption) => <p class="live-dock-caption-text">{caption()}</p>}
@@ -127,19 +153,49 @@ export function LiveModeLauncher(props: {
   disabled?: boolean
 }): JSX.Element {
   const t = useT()
+  const binding = () => keyboardShortcut("toggle-live-mode")
   return (
-    <button
-      type="button"
-      class="live-dock-launcher"
-      data-testid="live-mode-launcher"
-      onClick={props.onStart}
-      disabled={props.disabled}
-      aria-label={t(msg("Start live mode"))}
-      title={t(msg("Live mode"))}
-    >
-      <AudioLines class="h-6 w-6" aria-hidden="true" />
-    </button>
+    <Tooltip placement="left">
+      <TooltipTrigger
+        type="button"
+        class="live-dock-launcher"
+        data-testid="live-mode-launcher"
+        onClick={props.onStart}
+        disabled={props.disabled}
+        aria-label={t(msg("Start live mode"))}
+        aria-keyshortcuts={shortcutAriaKeyShortcuts(binding())}
+      >
+        <AudioLines class="h-5 w-5" aria-hidden="true" />
+        <span class="live-dock-launcher-label" aria-hidden="true">
+          {t(msg("Live"))}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>
+        <span class="inline-flex items-center gap-2">
+          {t(msg("Talk to Ditto by voice"))}
+          <kbd class="live-dock-kbd" data-testid="live-mode-shortcut-hint">
+            {shortcutDisplayParts(binding()).join(" ")}
+          </kbd>
+        </span>
+      </TooltipContent>
+    </Tooltip>
   )
+}
+
+/** The agent or chat live mode is bound to: the active thread's title. Read
+ * from the sidebar cache, which never suspends. */
+export function useLiveAgentLabel(): () => string | null {
+  const { activeThreadId, sessions, sidebarAgents } = useThreads()
+  const kgID = useActiveGraphKgID()
+  return createMemo(() => {
+    if (kgID() === undefined) return null
+    return v2ChatHeaderTitle(
+      activeThreadId(),
+      sessions(),
+      sidebarAgents(),
+      kgID()
+    )
+  })
 }
 
 function clampLevel(level: number): number {
@@ -177,6 +233,7 @@ export interface LiveDockPreview {
   level?: number
   muted?: boolean
   caption?: string | null
+  agent?: string | null
 }
 
 const [dockPreview, setDockPreview] = createSignal<LiveDockPreview | null>(null)
@@ -251,10 +308,26 @@ export function LiveModeDock(): JSX.Element {
     return live.liveView() === "orb" ? "orb" : "none"
   })
 
+  const agent = useLiveAgentLabel()
+
   const start = () => {
     if (isSimulator) return gate()
     void live.startLiveMode()
   }
+
+  // Start or end live mode from anywhere, including while typing.
+  createHotkey(
+    () => registerableKeyboardShortcut("toggle-live-mode"),
+    () => {
+      if (!auth.user()) return
+      if (live.isActive()) {
+        live.stopLiveMode()
+        return
+      }
+      start()
+    },
+    { ignoreInputs: false }
+  )
 
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let dockRef: HTMLDivElement | undefined
@@ -324,6 +397,7 @@ export function LiveModeDock(): JSX.Element {
           muted={muted()}
           status={status()}
           caption={caption()}
+          agent={preview() ? (preview()?.agent ?? null) : agent()}
           onToggleMute={() => {
             if (!preview()) live.toggleMute()
           }}

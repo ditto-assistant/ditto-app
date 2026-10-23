@@ -11,8 +11,9 @@
  * the probe fails with a structure/coverage reason rather than passing empty.
  */
 import { mkdir } from "node:fs/promises"
-import { chromium, type Page } from "playwright"
+import { chromium, devices, type Page } from "playwright"
 import { version } from "../../package.json"
+import { openMobileAppMenu } from "./simulator-agent-chats"
 
 const baseURL = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3026"
 const artifactDir = process.env.LIVE_DOCK_ARTIFACT_DIR
@@ -29,9 +30,14 @@ const LONG_CAPTION =
   "Opening Memory settings and then asking your research agent to summarise the three newest papers on retrieval"
 
 const orbVariants = [
-  { state: "connecting", level: 0, caption: null },
+  { state: "connecting", level: 0, caption: null, agent: "Codex" },
   { state: "listening", level: 0.3, caption: "open memory settings" },
-  { state: "speaking", level: 0.9, caption: LONG_CAPTION },
+  {
+    state: "speaking",
+    level: 0.9,
+    caption: LONG_CAPTION,
+    agent: "Research agent with a long name",
+  },
   { state: "tool_calling", level: 0, caption: "Opening Memory settings…" },
   { state: "resume_unavailable", level: 0, caption: null, muted: true },
 ] as const
@@ -56,6 +62,10 @@ interface Failure {
 const failures: Failure[] = []
 let measured = 0
 let orbVariantsMeasured = 0
+let peeksSeen = 0
+let composerRowsMeasured = 0
+let surfacesMeasured = 0
+let drawerMeasured = 0
 
 function fail(caseId: string, phase: string, reason: string, detail = "") {
   failures.push({ case: caseId, phase, reason, detail })
@@ -140,6 +150,7 @@ async function runCase(testCase: (typeof cases)[number]) {
       reducedMotion: testCase.reducedMotion ? "reduce" : "no-preference",
     })
     const page = await context.newPage()
+    page.setDefaultTimeout(15_000)
     await page.addInitScript(
       ({ theme, dismissedVersion }) => {
         localStorage.setItem("ditto-appearance", JSON.stringify({ theme }))
@@ -191,6 +202,14 @@ async function runCase(testCase: (typeof cases)[number]) {
         .getByTestId("live-mode-launcher")
         .getAttribute("aria-label")
       if (name !== "Start live mode") fail(caseId, phase, "label", String(name))
+      const visibleLabel = await page
+        .locator('[data-testid="live-mode-launcher"] .live-dock-launcher-label')
+        .evaluate((el) => ({
+          text: el.textContent?.trim(),
+          width: el.getBoundingClientRect().width,
+        }))
+      if (visibleLabel.text !== "Live" || visibleLabel.width <= 0)
+        fail(caseId, phase, "unlabelled-launcher", JSON.stringify(visibleLabel))
       await viewportChecks(page, caseId, phase)
       if (artifactDir) {
         await page.screenshot({ path: `${artifactDir}/${caseId}-launcher.png` })
@@ -257,6 +276,22 @@ async function runCase(testCase: (typeof cases)[number]) {
               `${key} ${JSON.stringify(b[key])}`
             )
         }
+        const peeks = await boxes(page, { peek: ".v2-top-drawer-peek" })
+        if (peeks.peek?.visible) {
+          peeksSeen++
+          for (const key of ["orb", "capsule", "caption"] as const) {
+            if (intersects(b[key]!, peeks.peek))
+              fail(caseId, phase, "toast-covers-orb", key)
+          }
+        }
+        if ("agent" in variant && variant.agent) {
+          const agentText = await page
+            .getByTestId("live-orb-agent")
+            .textContent()
+            .catch(() => null)
+          if (agentText !== `with ${variant.agent}`)
+            fail(caseId, phase, "agent-label", String(agentText))
+        }
         if (b.caption.bottom - b.capsule.top > 1)
           fail(caseId, phase, "caption-collides-capsule", JSON.stringify(b))
         const controls = await page.evaluate(() =>
@@ -307,30 +342,357 @@ async function runCase(testCase: (typeof cases)[number]) {
   }
 }
 
-if (artifactDir) await mkdir(artifactDir, { recursive: true })
-for (const testCase of cases) {
+/** Visible interactive leaves of the composer, for pairwise overlap checks. */
+async function composerControls(page: Page) {
+  return page.evaluate(() => {
+    const root = document.querySelector(".composer-shell-root")
+    if (!root) return null
+    return Array.from(
+      root.querySelectorAll<HTMLElement>(
+        "button, textarea, input, [role='button']"
+      )
+    )
+      .filter((el) => {
+        const r = el.getBoundingClientRect()
+        const style = getComputedStyle(el)
+        return (
+          r.width > 0 &&
+          r.height > 0 &&
+          style.visibility !== "hidden" &&
+          style.display !== "none" &&
+          !el.closest("[aria-hidden='true']")
+        )
+      })
+      .map((el) => {
+        const r = el.getBoundingClientRect()
+        return {
+          name:
+            el.getAttribute("aria-label") ||
+            el.getAttribute("placeholder") ||
+            el.tagName.toLowerCase(),
+          box: {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+            width: r.width,
+            height: r.height,
+            visible: true,
+          },
+        }
+      })
+  })
+}
+
+async function hitTestLauncher(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const el = document.querySelector('[data-testid="live-mode-launcher"]')
+    if (!el) return "missing"
+    const r = el.getBoundingClientRect()
+    if (r.width === 0) return "not-rendered"
+    const hit = document.elementFromPoint(
+      r.left + r.width / 2,
+      r.top + r.height / 2
+    )
+    if (!hit) return "nothing"
+    return el.contains(hit)
+      ? "ok"
+      : `covered-by ${hit.tagName}.${String(hit.className).slice(0, 60)}`
+  })
+}
+
+const narrowWidths = [375, 390, 414, 430]
+const userAgents = {
+  desktop: undefined,
+  iphone: devices["iPhone 13"].userAgent,
+} as const
+
+async function runNarrowSweep() {
+  const browser = await chromium.launch()
   try {
-    await runCase(testCase)
-  } catch (error) {
-    fail(`${testCase.width}-${testCase.theme}`, "run", "error", String(error))
+    for (const [uaName, userAgent] of Object.entries(userAgents)) {
+      for (const width of narrowWidths) {
+        const caseId = `composer-${width}-${uaName}`
+        const context = await browser.newContext({
+          viewport: { width, height: 844 },
+          userAgent,
+          colorScheme: "dark",
+        })
+        const page = await context.newPage()
+        page.setDefaultTimeout(15_000)
+        await page.addInitScript((dismissedVersion) => {
+          localStorage.setItem(
+            "whats-new-dismissed-versions",
+            JSON.stringify([dismissedVersion])
+          )
+        }, version)
+        const response = await page.goto(baseURL, {
+          waitUntil: "domcontentloaded",
+        })
+        if (!response?.ok()) throw new Error(`${caseId}: navigation failed`)
+        await page.locator(".composer-shell-root textarea").first().waitFor()
+        await page.getByTestId("live-mode-launcher").waitFor()
+        if (process.env.LIVE_DOCK_SELFTEST === "composer-overlap") {
+          // Probe self-test: drag Send onto the field; this must go red.
+          await page.addStyleTag({
+            content:
+              '.composer-shell-root [aria-label="Send message"] { transform: translateX(-80px); }',
+          })
+        }
+        await page.waitForTimeout(400)
+        const controls = await composerControls(page)
+        if (!controls || controls.length < 3) {
+          fail(
+            caseId,
+            "composer",
+            "missing-structure",
+            JSON.stringify(controls)
+          )
+          await context.close()
+          continue
+        }
+        composerRowsMeasured++
+        for (let i = 0; i < controls.length; i++) {
+          for (let j = i + 1; j < controls.length; j++) {
+            if (intersects(controls[i].box, controls[j].box))
+              fail(
+                caseId,
+                "composer",
+                "composer-overlap",
+                `${controls[i].name} x ${controls[j].name}`
+              )
+          }
+        }
+        const launcher = await boxes(page, {
+          launcher: '[data-testid="live-mode-launcher"]',
+        })
+        if (!launcher.launcher?.visible) {
+          fail(caseId, "composer", "not-rendered", "launcher")
+        } else {
+          within(caseId, "composer", "launcher", launcher.launcher, width, 844)
+          for (const control of controls) {
+            if (intersects(launcher.launcher, control.box))
+              fail(caseId, "composer", "dock-covers-control", control.name)
+          }
+        }
+        const hit = await hitTestLauncher(page)
+        if (hit !== "ok") fail(caseId, "composer", "launcher-hit", hit)
+        await viewportChecks(page, caseId, "composer")
+        if (artifactDir && width === 390) {
+          await page.screenshot({ path: `${artifactDir}/${caseId}.png` })
+        }
+        await context.close()
+      }
+    }
+  } finally {
+    await browser.close()
   }
 }
 
-const expectedMeasured = cases.length * (1 + orbVariants.length)
-if (measured !== expectedMeasured) {
-  fail(
-    "all",
-    "coverage",
-    "coverage",
-    `measured ${measured}/${expectedMeasured}`
-  )
+const surfaces = [
+  { path: "/files", expect: "Library" },
+  { path: "/memories", expect: "Memories" },
+  { path: "/settings/general", expect: "Settings" },
+  { path: "/browser", expect: null },
+] as const
+
+async function runSurfaces() {
+  const browser = await chromium.launch()
+  try {
+    for (const width of [390, 1440]) {
+      const context = await browser.newContext({
+        viewport: { width, height: width === 390 ? 844 : 900 },
+        colorScheme: "light",
+      })
+      const page = await context.newPage()
+      page.setDefaultTimeout(15_000)
+      for (const surface of surfaces) {
+        const caseId = `surface-${width}${surface.path}`
+        progress(caseId)
+        const response = await page.goto(`${baseURL}${surface.path}`, {
+          waitUntil: "domcontentloaded",
+        })
+        if (!response?.ok()) throw new Error(`${caseId}: navigation failed`)
+        progress("launcher")
+        await page.getByTestId("live-mode-launcher").waitFor()
+        await page.waitForTimeout(400)
+        progress("title")
+        const title = await page
+          .locator("[data-header-page-title]")
+          .first()
+          .textContent()
+          .catch(() => null)
+        surfaceTitles[caseId] = title?.trim() ?? null
+        if (surface.expect && !title?.includes(surface.expect))
+          fail(caseId, "surface", "wrong-surface", String(title))
+        progress("hit")
+        const hit = await hitTestLauncher(page)
+        if (hit !== "ok") fail(caseId, "surface", "launcher-hit", hit)
+        else surfacesMeasured++
+        await viewportChecks(page, caseId, "surface")
+        if (
+          artifactDir &&
+          width === 390 &&
+          surface.path === "/settings/general"
+        )
+          await page.screenshot({
+            path: `${artifactDir}/${caseId.replaceAll("/", "_")}.png`,
+          })
+      }
+      if (width === 390) {
+        // The mobile app menu (drawer) open: the launcher stays reachable.
+        progress("drawer-390")
+        await page.goto(baseURL, { waitUntil: "domcontentloaded" })
+        await page.getByTestId("live-mode-launcher").waitFor()
+        await openMobileAppMenu(page)
+        await page.waitForTimeout(400)
+        const hit = await hitTestLauncher(page)
+        if (hit !== "ok") fail("drawer-390", "drawer", "launcher-hit", hit)
+        else drawerMeasured++
+        if (artifactDir)
+          await page.screenshot({ path: `${artifactDir}/drawer-390.png` })
+      }
+      await context.close()
+    }
+  } finally {
+    await browser.close()
+  }
 }
+
+const surfaceTitles: Record<string, string | null> = {}
+
+function progress(step: string) {
+  if (process.env.LIVE_DOCK_PROGRESS) console.error(`[live-dock] ${step}`)
+}
+
+if (artifactDir) await mkdir(artifactDir, { recursive: true })
+
+// Each section runs in its own process with a hard deadline: a Chromium
+// renderer that stalls (seen on the memory map after several browsers in one
+// run) then fails that section loudly instead of wedging the whole probe.
+const sections = ["orb", "narrow-sweep", "surfaces"] as const
+type Section = (typeof sections)[number]
+const only = process.env.LIVE_DOCK_ONLY as Section | undefined
+
+interface SectionResult {
+  section: Section
+  measured: number
+  orbVariantsMeasured: number
+  peeksSeen: number
+  composerRowsMeasured: number
+  surfacesMeasured: number
+  drawerMeasured: number
+  surfaceTitles: Record<string, string | null>
+  failures: Failure[]
+}
+
+async function runSection(section: Section): Promise<SectionResult> {
+  try {
+    if (section === "orb") {
+      for (const testCase of cases) {
+        try {
+          await runCase(testCase)
+        } catch (error) {
+          fail(
+            `${testCase.width}-${testCase.theme}`,
+            "run",
+            "error",
+            String(error)
+          )
+        }
+      }
+      const expected = cases.length * (1 + orbVariants.length)
+      if (measured !== expected)
+        fail("orb", "coverage", "coverage", `measured ${measured}/${expected}`)
+      if (peeksSeen === 0)
+        fail(
+          "orb",
+          "coverage",
+          "coverage",
+          "no toast peek was present to check against"
+        )
+    } else if (section === "narrow-sweep") {
+      await runNarrowSweep()
+      const expected = narrowWidths.length * Object.keys(userAgents).length
+      if (composerRowsMeasured !== expected)
+        fail(
+          "narrow-sweep",
+          "coverage",
+          "coverage",
+          `composer rows ${composerRowsMeasured}/${expected}`
+        )
+    } else {
+      await runSurfaces()
+      if (surfacesMeasured !== surfaces.length * 2)
+        fail(
+          "surfaces",
+          "coverage",
+          "coverage",
+          `surfaces ${surfacesMeasured}/${surfaces.length * 2}`
+        )
+      if (drawerMeasured !== 1)
+        fail("surfaces", "coverage", "coverage", "drawer not measured")
+    }
+  } catch (error) {
+    fail(section, "run", "error", String(error))
+  }
+  return {
+    section,
+    measured,
+    orbVariantsMeasured,
+    peeksSeen,
+    composerRowsMeasured,
+    surfacesMeasured,
+    drawerMeasured,
+    surfaceTitles,
+    failures,
+  }
+}
+
+if (only) {
+  console.log(JSON.stringify(await runSection(only)))
+  process.exit(0)
+}
+
+const results: SectionResult[] = []
+for (const section of sections) {
+  const child = Bun.spawn(["bun", import.meta.path], {
+    env: { ...process.env, LIVE_DOCK_ONLY: section },
+    stdout: "pipe",
+    stderr: "inherit",
+  })
+  const deadline = setTimeout(() => child.kill(), 240_000)
+  const out = await new Response(child.stdout).text()
+  await child.exited
+  clearTimeout(deadline)
+  try {
+    results.push(JSON.parse(out) as SectionResult)
+  } catch {
+    failures.push({
+      case: section,
+      phase: "run",
+      reason: "section-did-not-finish",
+      detail: `exit ${child.exitCode}`,
+    })
+  }
+}
+
+const sum = (key: keyof SectionResult) =>
+  results.reduce((total, r) => total + (r[key] as number), 0)
 const result = {
-  ok: failures.length === 0,
+  ok:
+    failures.length === 0 &&
+    results.length === sections.length &&
+    results.every((r) => r.failures.length === 0),
   cases: cases.length,
-  measured,
-  orbVariantsMeasured,
-  failures,
+  measured: sum("measured"),
+  orbVariantsMeasured: sum("orbVariantsMeasured"),
+  peeksSeen: sum("peeksSeen"),
+  composerRowsMeasured: sum("composerRowsMeasured"),
+  surfacesMeasured: sum("surfacesMeasured"),
+  drawerMeasured: sum("drawerMeasured"),
+  surfaceTitles: Object.assign({}, ...results.map((r) => r.surfaceTitles)),
+  failures: [...failures, ...results.flatMap((r) => r.failures)],
 }
 console.log(JSON.stringify(result, null, 2))
 process.exit(result.ok ? 0 : 1)

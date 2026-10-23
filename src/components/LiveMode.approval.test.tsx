@@ -26,6 +26,9 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/components/LiveModeFace", () => ({ default: () => null }))
+vi.mock("@/components/live/LiveModeDock", () => ({
+  useLiveAgentLabel: () => () => "Codex",
+}))
 vi.mock("@/components/VideoPreview", () => ({ default: () => null }))
 vi.mock("@/contexts/LiveModeContext", () => ({
   useLiveMode: () => ({

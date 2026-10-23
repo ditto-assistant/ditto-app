@@ -16,9 +16,15 @@ import {
   createSignal,
   For,
   onCleanup,
+  onMount,
   Show,
 } from "solid-js"
 import LiveModeFace from "@/components/LiveModeFace"
+import {
+  installExpandedLiveKeyGuard,
+  useTopPeekClearance,
+} from "@/components/live/expandedLiveKeys"
+import { useLiveAgentLabel } from "@/components/live/LiveModeDock"
 import { LiveModeApprovalDialog } from "@/components/LiveModeApprovalDialog"
 import VideoPreview from "@/components/VideoPreview"
 import { Badge } from "@/components/ui/badge"
@@ -253,6 +259,84 @@ function MeetingModeView(props: { liveMode: ReturnType<typeof useLiveMode> }) {
   )
 }
 
+/** The expanded view's header: state, the agent live is talking to, and
+ * Minimize. Escape minimizes too, and keys never reach the app behind. */
+function ExpandedLiveHeader(props: {
+  stateLabel: string
+  stateDotClass: string
+  onMinimize: () => void
+}) {
+  const t = useT()
+  const agent = useLiveAgentLabel()
+  const peekBottom = useTopPeekClearance()
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let headerRef: HTMLDivElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let minimizeRef: HTMLButtonElement | undefined
+
+  const minimize = () => {
+    props.onMinimize()
+    // Hand focus to the orb that replaces this view.
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(".live-orb")?.focus()
+    )
+  }
+  installExpandedLiveKeyGuard({
+    overlay: () =>
+      headerRef?.closest<HTMLElement>('[data-testid="live-mode-expanded"]') ??
+      undefined,
+    onEscape: minimize,
+  })
+  onMount(() => minimizeRef?.focus())
+
+  return (
+    <div
+      ref={headerRef}
+      class="flex items-center justify-between gap-3 px-4 pb-4"
+      data-testid="live-mode-expanded-header"
+      style={{
+        "padding-top": `max(calc(env(safe-area-inset-top, 0px) + 1rem), ${
+          peekBottom() + 12
+        }px)`,
+      }}
+    >
+      <div class="flex min-w-0 items-center gap-2">
+        <div
+          class={cn("h-2.5 w-2.5 shrink-0 rounded-full", props.stateDotClass)}
+        />
+        <span
+          class="text-sm text-muted-foreground"
+          role="status"
+          aria-live="polite"
+        >
+          {props.stateLabel}
+        </span>
+        <Show when={agent()}>
+          {(name) => (
+            <span
+              class="min-w-0 truncate text-sm text-foreground"
+              data-testid="live-mode-expanded-agent"
+            >
+              {t(msg("with {{agent}}"), { agent: name() })}
+            </span>
+          )}
+        </Show>
+      </div>
+      <Button
+        ref={minimizeRef}
+        variant="ghost"
+        size="icon"
+        onClick={minimize}
+        aria-label={t(msg("Minimize live mode"))}
+        aria-keyshortcuts="Escape"
+        class="h-11 w-11 shrink-0 rounded-full"
+      >
+        <Minimize2 class="h-5 w-5" aria-hidden="true" />
+      </Button>
+    </div>
+  )
+}
+
 export default function LiveMode() {
   const t = useT()
   const liveMode = useLiveMode()
@@ -332,32 +416,15 @@ export default function LiveMode() {
         <div
           class="fixed inset-0 z-300 bg-background/95 backdrop-blur-sm flex flex-col"
           data-testid="live-mode-expanded"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t(msg("Live mode"))}
         >
-          {/* Header with state indicator */}
-          <div
-            class="flex items-center justify-between px-4 pb-4"
-            style={{
-              "padding-top": "calc(env(safe-area-inset-top, 0px) + 1rem)",
-            }}
-          >
-            <div
-              class="flex items-center gap-2"
-              role="status"
-              aria-live="polite"
-            >
-              <div class={cn("h-2.5 w-2.5 rounded-full", stateDotClass())} />
-              <span class="text-sm text-muted-foreground">{stateLabel()}</span>
-            </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => liveMode.setLiveView("orb")}
-              aria-label={t(msg("Minimize live mode"))}
-              class="h-11 w-11 rounded-full"
-            >
-              <Minimize2 class="h-5 w-5" aria-hidden="true" />
-            </Button>
-          </div>
+          <ExpandedLiveHeader
+            stateLabel={stateLabel()}
+            stateDotClass={stateDotClass()}
+            onMinimize={() => liveMode.setLiveView("orb")}
+          />
 
           <RecoveryNotice
             show={liveMode.recoveryNeedsInput()}

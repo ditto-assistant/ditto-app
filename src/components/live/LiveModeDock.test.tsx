@@ -17,6 +17,9 @@ const [toolCall, setToolCall] = createSignal<{
   name: string
   args: Record<string, unknown>
 } | null>(null)
+const [activeThreadId, setActiveThreadId] = createSignal<string | null>(
+  "t-codex"
+)
 const [transcripts, setTranscripts] = createSignal<
   { role: "user" | "assistant"; text: string; timestamp: number }[]
 >([])
@@ -32,6 +35,21 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => (signedIn() ? { uid: "u1" } : null) }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId,
+    sessions: () => [
+      { id: "t-codex", title: "Codex", type: "chat" },
+      { id: "t-cursor", title: "Cursor", type: "chat" },
+    ],
+    sidebarAgents: () => [],
+  }),
 }))
 
 vi.mock("@/simulator/useSimulatorGate", () => ({
@@ -74,6 +92,7 @@ beforeEach(() => {
   setActionCaption(null)
   setToolCall(null)
   setTranscripts([])
+  setActiveThreadId("t-codex")
   Object.values(mocks).forEach((mock) => mock.mockClear())
 })
 
@@ -92,6 +111,36 @@ describe("LiveModeDock", () => {
 
     fireEvent.click(launcher)
     expect(mocks.startLiveMode).toHaveBeenCalledOnce()
+  })
+
+  it("is a labelled pill with a discoverable shortcut", () => {
+    render(() => <LiveModeDock />)
+
+    const launcher = screen.getByRole("button", { name: "Start live mode" })
+    expect(launcher).toHaveTextContent("Live")
+    expect(launcher).toHaveAttribute("aria-keyshortcuts", "Alt+L")
+  })
+
+  it("toggles live mode with Alt+L from anywhere", () => {
+    render(() => <LiveModeDock />)
+
+    fireEvent.keyDown(document, { key: "l", code: "KeyL", altKey: true })
+    expect(mocks.startLiveMode).toHaveBeenCalledOnce()
+
+    setActive(true)
+    fireEvent.keyDown(document, { key: "l", code: "KeyL", altKey: true })
+    expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
+  })
+
+  it("names the agent live mode is talking to and follows agent switches", () => {
+    setActive(true)
+    render(() => <LiveModeDock />)
+
+    expect(screen.getByTestId("live-orb-agent")).toHaveTextContent("with Codex")
+    setActiveThreadId("t-cursor")
+    expect(screen.getByTestId("live-orb-agent")).toHaveTextContent(
+      "with Cursor"
+    )
   })
 
   it("hides the launcher when nobody is signed in", () => {

@@ -58,6 +58,10 @@ const shortcutCopy = {
     msg("Focus chat input"),
     msg("Move focus back to the message composer."),
   ],
+  "toggle-live-mode": [
+    msg("Start or end live mode"),
+    msg("Talk to Ditto by voice from anywhere in the app."),
+  ],
 } as const satisfies Record<KeyboardShortcutAction, readonly [string, string]>
 const groupLabels = {
   Navigation: msg("Navigation"),
