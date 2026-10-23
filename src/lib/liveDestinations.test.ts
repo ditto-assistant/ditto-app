@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest"
+import { NAVIGATION_SPACE_TABS } from "@/lib/navigationSpaces"
+import {
+  currentLiveSurfaceKey,
+  findLiveDestination,
+  isShellPath,
+  liveDestinations,
+  liveDestinationSummaries,
+  type LiveShellState,
+  MAX_LIVE_DESTINATION_DESCRIPTION,
+  MAX_LIVE_DESTINATION_LABEL,
+  MAX_LIVE_DESTINATIONS,
+} from "@/lib/liveDestinations"
+import { parsePathToView } from "@/lib/viewRoutes"
+
+const shellState = (path: string): LiveShellState => {
+  const view = parsePathToView(path)
+  return {
+    pathname: path,
+    surface: view.surface,
+    settingsTab: view.settingsTab ?? "general",
+    memoriesTab: view.memoriesTab ?? "map",
+    agentTasksView: view.codeView ? "code" : "tasks",
+    filesMemoryView: view.filesMemoryView ?? "closed",
+  }
+}
+
+describe("live destination registry", () => {
+  it("has unique keys and fits the client_context bounds", () => {
+    const keys = liveDestinations().map((entry) => entry.key)
+    expect(new Set(keys).size).toBe(keys.length)
+    const summaries = liveDestinationSummaries()
+    expect(summaries.length).toBeLessThanOrEqual(MAX_LIVE_DESTINATIONS)
+    expect(summaries.length).toBe(keys.length)
+    for (const summary of summaries) {
+      expect(summary.label.length).toBeLessThanOrEqual(
+        MAX_LIVE_DESTINATION_LABEL
+      )
+      expect(summary.description.length).toBeLessThanOrEqual(
+        MAX_LIVE_DESTINATION_DESCRIPTION
+      )
+      expect(summary.label.trim()).not.toBe("")
+      expect(Object.keys(summary).sort()).toEqual([
+        "aliases",
+        "description",
+        "key",
+        "label",
+      ])
+    }
+  })
+
+  it("covers every settings, AI and connections page except the staff Dev tab", () => {
+    for (const [space, tabs] of Object.entries(NAVIGATION_SPACE_TABS)) {
+      for (const tab of tabs) {
+        const entry = findLiveDestination(`${space}.${tab}`)
+        if (tab === "dev") {
+          expect(entry).toBeNull()
+          continue
+        }
+        expect(entry, `${space}.${tab}`).not.toBeNull()
+        expect(entry!.target).toEqual({
+          kind: "view",
+          path: `/${space}/${tab}`,
+        })
+      }
+    }
+  })
+
+  it("covers the primary surfaces voice users ask for", () => {
+    for (const key of [
+      "chats",
+      "chat.main",
+      "chats.archived",
+      "temporary",
+      "friends",
+      "files",
+      "tasks",
+      "code",
+      "memories.map",
+      "memories.subjects",
+      "memories.insights",
+      "memories.facts",
+      "browser",
+      "settings",
+      "ai",
+      "connections",
+      "ai.groups",
+      "connections.apps",
+      "rewards",
+    ]) {
+      expect(findLiveDestination(key), key).not.toBeNull()
+    }
+    expect(findLiveDestination("nope")).toBeNull()
+    expect(findLiveDestination(42)).toBeNull()
+  })
+
+  it("routes outside-shell pages through the router and the rest through the shell", () => {
+    for (const entry of liveDestinations()) {
+      expect(isShellPath(entry.target.path), entry.key).toBe(
+        entry.target.kind === "view"
+      )
+    }
+    expect(isShellPath("/")).toBe(true)
+    expect(isShellPath("/chat/abc")).toBe(true)
+    expect(isShellPath("/rewards")).toBe(false)
+    expect(isShellPath("/connect/oauth/google")).toBe(false)
+    // A shell path that merely starts with a route prefix's letters.
+    expect(isShellPath("/rewardsish")).toBe(true)
+  })
+
+  it("reports the surface each view destination lands on as that destination", () => {
+    // Container destinations open their first page, which has its own key.
+    const landsOn: Record<string, string> = {
+      "chat.main": "chat",
+      settings: "settings.general",
+      ai: "ai.agents",
+      connections: "connections.apps",
+    }
+    for (const entry of liveDestinations()) {
+      if (entry.target.kind !== "view") continue
+      expect(
+        currentLiveSurfaceKey(shellState(entry.target.path)),
+        entry.key
+      ).toBe(landsOn[entry.key] ?? entry.key)
+    }
+  })
+
+  it("names route pages by their key and unknown routes by path", () => {
+    expect(currentLiveSurfaceKey(shellState("/rewards"))).toBe("rewards")
+    expect(currentLiveSurfaceKey(shellState("/device"))).toBe("route:/device")
+  })
+})

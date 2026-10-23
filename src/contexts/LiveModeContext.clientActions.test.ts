@@ -1,0 +1,325 @@
+import { cleanup, render } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { createSignal } from "solid-js"
+import { createComponent } from "solid-js/web"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
+import {
+  CLIENT_CONTEXT_DEBOUNCE_MS,
+  type LiveActionDriver,
+  type LiveClientSnapshot,
+  registerLiveActionDriver,
+} from "@/lib/liveClientActions"
+import {
+  LIVE_MODE_MIN_RECONNECT_DELAY_MS,
+  LiveModeProvider,
+  useLiveMode,
+} from "./LiveModeContext"
+
+const mocks = vi.hoisted(() => ({
+  audio: {
+    startCapture: vi.fn(async () => "client_vad"),
+    stopCapture: vi.fn(),
+    playPCM: vi.fn(),
+    flushPlayback: vi.fn(),
+    amplitude: () => 0,
+    playbackAmplitude: () => 0,
+    isPlaying: () => false,
+    isMuted: () => false,
+    toggleMute: vi.fn(),
+  },
+  camera: {
+    cameraOn: () => false,
+    cameraBusy: () => false,
+    cameras: () => [],
+    selectedCameraId: () => "",
+    startCamera: vi.fn(),
+    stopCamera: vi.fn(),
+    selectCamera: vi.fn(),
+    flipCamera: vi.fn(),
+    getVideoElement: () => null,
+  },
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() },
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "user-1" }),
+    getToken: async () => "test-token",
+  }),
+}))
+vi.mock("@/hooks/useAIDataConsent", () => ({
+  useAIDataConsent: () => ({ ensureAIDataConsent: async () => true }),
+}))
+vi.mock("@/hooks/useLiveModeAudio", () => ({
+  useLiveModeAudio: () => mocks.audio,
+}))
+vi.mock("@/hooks/useLiveModeCamera", () => ({
+  useLiveModeCamera: () => mocks.camera,
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => "thread-42" }),
+}))
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({ data: undefined, isLoading: false, isPending: false }),
+}))
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+vi.mock("@/lib/platform", () => ({ isNativePlatform: () => false }))
+vi.mock("@/lib/nativeAppSettings", () => ({
+  openNativeAppSettings: vi.fn(),
+}))
+
+class MockWebSocket {
+  static CONNECTING = 0
+  static OPEN = 1
+  static CLOSING = 2
+  static CLOSED = 3
+  readyState = MockWebSocket.CONNECTING
+  onopen: (() => void) | null = null
+  onmessage: ((event: MessageEvent) => void) | null = null
+  onerror: (() => void) | null = null
+  onclose: ((event: CloseEvent) => void) | null = null
+  bufferedAmount = 0
+  send = vi.fn()
+  close = vi.fn(() => {
+    this.readyState = MockWebSocket.CLOSED
+  })
+  constructor(public readonly url: string) {
+    sockets.push(this)
+  }
+}
+
+let sockets: MockWebSocket[] = []
+let unregister: (() => void) | undefined
+
+function sent(socket: MockWebSocket, type: string): Record<string, unknown>[] {
+  return socket.send.mock.calls
+    .map(([raw]) => JSON.parse(raw as string) as Record<string, unknown>)
+    .filter((message) => message.type === type)
+}
+
+function receive(socket: MockWebSocket, data: Record<string, unknown>) {
+  socket.onmessage?.({ data: JSON.stringify(data) } as MessageEvent)
+}
+
+function start(socket: MockWebSocket, resumed = false) {
+  socket.readyState = MockWebSocket.OPEN
+  socket.onopen?.()
+  receive(socket, {
+    type: "session_started",
+    resumeToken: "resume-token",
+    resumed,
+  })
+}
+
+function renderProvider() {
+  let live!: ReturnType<typeof useLiveMode>
+  const Harness = () => {
+    live = useLiveMode()
+    return null
+  }
+  render(() =>
+    createComponent(QueryClientProvider, {
+      client: new QueryClient(),
+      get children() {
+        return createComponent(LiveModeProvider, {
+          get children() {
+            return createComponent(Harness, {})
+          },
+        })
+      },
+    })
+  )
+  return () => live
+}
+
+function installDriver() {
+  const [snapshot, setSnapshot] = createSignal<LiveClientSnapshot>({
+    route: "/",
+    surface: "chats",
+    activeAgentId: "main",
+    activeThreadId: null,
+  })
+  let finishSubmit!: (receipt: ComposeSubmitReceipt) => void
+  const driver = {
+    snapshot,
+    navigate: vi.fn(async () => {
+      setSnapshot({
+        route: "/ai/groups",
+        surface: "ai.groups",
+        activeAgentId: "main",
+        activeThreadId: null,
+      })
+      return true
+    }),
+    resolveAgent: vi.fn(() => ({
+      agentId: "main",
+      name: "Main Ditto",
+      main: true,
+    })),
+    openAgent: vi.fn(async () => true),
+    focusAgent: vi.fn(async () => ({ ok: true })),
+    watchReply: vi.fn(() => ({
+      wait: async () => ({ text: "It is done.", status: "completed" as const }),
+      cancel: () => {},
+    })),
+    submit: vi.fn(
+      () =>
+        new Promise<ComposeSubmitReceipt>((resolve) => {
+          finishSubmit = resolve
+        })
+    ),
+  } satisfies LiveActionDriver
+  unregister = registerLiveActionDriver(driver)
+  return {
+    driver,
+    setSnapshot,
+    finishSubmit: (receipt: ComposeSubmitReceipt) => finishSubmit(receipt),
+  }
+}
+
+beforeEach(() => {
+  sockets = []
+  Object.defineProperty(globalThis, "WebSocket", {
+    configurable: true,
+    value: MockWebSocket,
+  })
+  Object.defineProperty(navigator, "onLine", {
+    configurable: true,
+    value: true,
+  })
+})
+
+afterEach(() => {
+  cleanup()
+  unregister?.()
+  unregister = undefined
+  vi.useRealTimers()
+})
+
+describe("LiveModeProvider client actions", () => {
+  it("sends client_context after session_started and on later changes", async () => {
+    vi.useFakeTimers()
+    const { setSnapshot } = installDriver()
+    const live = renderProvider()
+    await live().startLiveMode()
+    const socket = sockets[0]
+    // Nothing goes out before the session exists.
+    socket.readyState = MockWebSocket.OPEN
+    setSnapshot({
+      route: "/friends",
+      surface: "friends",
+      activeAgentId: null,
+      activeThreadId: null,
+    })
+    await vi.advanceTimersByTimeAsync(CLIENT_CONTEXT_DEBOUNCE_MS)
+    expect(sent(socket, "client_context")).toHaveLength(0)
+
+    start(socket)
+    expect(sent(socket, "client_context")).toEqual([
+      expect.objectContaining({ route: "/friends", surface: "friends" }),
+    ])
+    setSnapshot({
+      route: "/chat/t-1",
+      surface: "chat",
+      activeAgentId: "agent-1",
+      activeThreadId: "t-1",
+    })
+    await vi.advanceTimersByTimeAsync(CLIENT_CONTEXT_DEBOUNCE_MS)
+    expect(sent(socket, "client_context").at(-1)).toMatchObject({
+      activeAgentId: "agent-1",
+      activeThreadId: "t-1",
+    })
+  })
+
+  it("answers a client_action on the socket that delivered it", async () => {
+    const { driver } = installDriver()
+    const live = renderProvider()
+    await live().startLiveMode()
+    const socket = sockets[0]
+    start(socket)
+    receive(socket, {
+      type: "client_action",
+      id: "a-1",
+      action: { kind: "navigate", destination: "ai.groups" },
+    })
+    await vi.waitFor(() =>
+      expect(sent(socket, "client_action_result")).toEqual([
+        {
+          type: "client_action_result",
+          id: "a-1",
+          ok: true,
+          summary: "Opened Memory settings.",
+          error: null,
+          reply: null,
+        },
+      ])
+    )
+    expect(driver.navigate).toHaveBeenCalledOnce()
+    expect(live().isActive()).toBe(true)
+  })
+
+  it("answers set_live_view as unsupported until the orb UI provides it", async () => {
+    installDriver()
+    const live = renderProvider()
+    await live().startLiveMode()
+    const socket = sockets[0]
+    start(socket)
+    receive(socket, {
+      type: "client_action",
+      id: "v-1",
+      action: { kind: "set_live_view", view: "orb" },
+    })
+    await vi.waitFor(() =>
+      expect(sent(socket, "client_action_result")).toEqual([
+        expect.objectContaining({ id: "v-1", ok: false, error: "unsupported" }),
+      ])
+    )
+  })
+
+  it("drops a result whose socket was replaced and never replays the prompt", async () => {
+    vi.useFakeTimers()
+    const { driver, finishSubmit } = installDriver()
+    const live = renderProvider()
+    await live().startLiveMode()
+    const first = sockets[0]
+    start(first)
+    const prompt = {
+      type: "client_action",
+      id: "p-1",
+      action: { kind: "prompt_agent", agentId: null, text: "Ship it" },
+    }
+    receive(first, prompt)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(driver.submit).toHaveBeenCalledOnce()
+
+    // The socket drops mid-prompt; the server times the action out.
+    first.readyState = MockWebSocket.CLOSED
+    first.onclose?.({ code: 1006 } as CloseEvent)
+    await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+    const resumed = sockets[1]
+    start(resumed, true)
+    // A server that re-sends the same action id must not send the message twice.
+    receive(resumed, prompt)
+    finishSubmit({ status: "queued", turnID: "turn-1" })
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(driver.submit).toHaveBeenCalledOnce()
+    expect(sent(first, "client_action_result")).toHaveLength(0)
+    expect(sent(resumed, "client_action_result")).toHaveLength(0)
+    // The resumed session gets fresh context.
+    expect(sent(resumed, "client_context")).toHaveLength(1)
+    // Once finished, a repeat of the id is answered from the ledger.
+    receive(resumed, prompt)
+    expect(sent(resumed, "client_action_result")).toEqual([
+      expect.objectContaining({
+        id: "p-1",
+        ok: true,
+        reply: "It is done.",
+      }),
+    ])
+    expect(driver.submit).toHaveBeenCalledOnce()
+  })
+})

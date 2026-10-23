@@ -252,6 +252,7 @@ import {
   writeChatAppRecallPreference,
 } from "@/lib/memorySourcePreferences"
 import { onGenUIResponse } from "@/lib/genUIEvents"
+import { onLivePromptRequest } from "@/lib/livePromptEvents"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
@@ -6587,26 +6588,41 @@ export default function SendMessage(props: SendMessageProps) {
   // it to draft a report (file_feedback_for_team). Same out-of-band submit as
   // card responses above: the person's draft and attachments are set aside
   // and restored, never sent or consumed.
+  const submitAside = async (
+    text: string,
+    options?: { targetThreadID?: string }
+  ): Promise<ComposeSubmitReceipt> => {
+    const draft = message()
+    const pendingImages = images()
+    const pendingDocuments = documents()
+    const pendingAudios = audios()
+    try {
+      setImages([])
+      setDocuments([])
+      setAudios([])
+      setMessage(text)
+      await Promise.resolve()
+      return await handleSubmit(undefined, options)
+    } finally {
+      setMessage(draft)
+      setImages(pendingImages)
+      setDocuments(pendingDocuments)
+      setAudios(pendingAudios)
+    }
+  }
   onMount(() => {
-    const stopListening = onErrorFeedbackRequest(async ({ prompt }) => {
-      const draft = message()
-      const pendingImages = images()
-      const pendingDocuments = documents()
-      const pendingAudios = audios()
-      try {
-        setImages([])
-        setDocuments([])
-        setAudios([])
-        setMessage(prompt)
-        await Promise.resolve()
-        return await handleSubmit()
-      } finally {
-        setMessage(draft)
-        setImages(pendingImages)
-        setDocuments(pendingDocuments)
-        setAudios(pendingAudios)
-      }
-    })
+    const stopListening = onErrorFeedbackRequest(({ prompt }) =>
+      submitAside(prompt)
+    )
+    onCleanup(stopListening)
+  })
+
+  // Live Mode prompting an agent by voice: the same out-of-band submit, so the
+  // message appears in the feed as the user's own and the draft survives.
+  onMount(() => {
+    const stopListening = onLivePromptRequest(({ text, threadId }) =>
+      submitAside(text, threadId ? { targetThreadID: threadId } : undefined)
+    )
     onCleanup(stopListening)
   })
 

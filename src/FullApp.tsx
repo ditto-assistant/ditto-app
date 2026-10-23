@@ -54,6 +54,7 @@ import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
 import ViewUrlSync from "@/components/ViewUrlSync"
+import LiveActionBridge from "@/components/LiveActionBridge"
 import { ErrorActionHost } from "@/lib/errors/ErrorActionHost"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
@@ -290,6 +291,7 @@ const FullApp = () => {
                                 component={(props) => (
                                   <RouterErrorBoundary>
                                     <GraphParamProvider>
+                                      <LiveActionBridge />
                                       {props.children}
                                     </GraphParamProvider>
                                   </RouterErrorBoundary>
