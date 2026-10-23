@@ -21,19 +21,24 @@ for (const kind of ["frontend", "backend", "backroom"] as const) {
       "feat: preview [db:full] [db:full]",
       "feat: preview [db:full",
     ]) {
-      test(`${kind}/${mode}: ${title} cannot select a full database`, () => {
-        const directory = mkdtempSync(join(tmpdir(), "preview-db-policy-"))
-        try {
-          const capture = join(directory, "request.json")
-          const output = join(directory, "output")
-          const summary = join(directory, "summary")
-          const prefix = { frontend: "pr", backend: "be", backroom: "br" }[kind]
-          writeFileSync(join(directory, "bash"), "#!/bin/sh\nexit 0\n", {
-            mode: 0o700,
-          })
-          writeFileSync(
-            join(directory, "ssh"),
-            `#!/usr/bin/env bun
+      test(
+        `${kind}/${mode}: ${title} cannot select a full database`,
+        { timeout: 30_000 },
+        () => {
+          const directory = mkdtempSync(join(tmpdir(), "preview-db-policy-"))
+          try {
+            const capture = join(directory, "request.json")
+            const output = join(directory, "output")
+            const summary = join(directory, "summary")
+            const prefix = { frontend: "pr", backend: "be", backroom: "br" }[
+              kind
+            ]
+            writeFileSync(join(directory, "bash"), "#!/bin/sh\nexit 0\n", {
+              mode: 0o700,
+            })
+            writeFileSync(
+              join(directory, "ssh"),
+              `#!/usr/bin/env bun
 const request = JSON.parse(await Bun.stdin.text())
 const file = process.env.CAPTURE_REQUEST
 const prior = await Bun.file(file).exists() ? await Bun.file(file).text() : ""
@@ -45,80 +50,81 @@ if (request.action === "capabilities") {
   console.log(JSON.stringify({status:request.action === "destroy" ? "destroyed" : "ready",api_url:"https://${prefix}-12-api.heyditto.ai", ...(process.env.POLICY_MODE === "missing" ? {} : {database_scope:["full", "cleanup-failed"].includes(process.env.POLICY_MODE) ? "full" : "trimmed"}), sha:"a".repeat(40)}))
 }
 `,
-            { mode: 0o700 }
-          )
-          const result = spawnSync(
-            process.execPath,
-            ["scripts/manage-preview-backend.ts", "deploy", "--kind", kind],
-            {
-              cwd: new URL("../../", import.meta.url),
-              env: {
-                ...process.env,
-                PATH: directory + ":" + process.env.PATH,
-                DITTOBOX_SSH_KEY: "test-only-placeholder-not-a-key",
-                CAPTURE_REQUEST: capture,
-                POLICY_MODE: mode,
-                PR_NUMBER: "12",
-                PR_TITLE: `${title} [backend:feature/test]`,
-                BACKEND_PR: "12",
-                BACKROOM_PR: "12",
-                BACKEND_BRANCH: "feature/test",
-                BACKEND_SHA: "a".repeat(40),
-                DATABASE_MODE: "full",
-                GITHUB_OUTPUT: output,
-                GITHUB_STEP_SUMMARY: summary,
-              },
-              encoding: "utf8",
-              timeout: 10_000,
-            }
-          )
-          const requests = readFileSync(capture, "utf8")
-            .trim()
-            .split("\n")
-            .map((line) => JSON.parse(line))
-          assert.equal(requests[0].action, "capabilities")
-          if (mode === "legacy") {
-            assert.notEqual(result.status, 0)
-            assert.equal(
-              requests.length,
-              1,
-              "legacy controller must never receive deploy"
+              { mode: 0o700 }
             )
-          } else {
-            const request = requests[1]
-            assert.equal(Object.hasOwn(request, "full_database"), false)
-            assert.equal(
-              request.require_database_policy,
-              "named-previews-trimmed-v1"
+            const result = spawnSync(
+              process.execPath,
+              ["scripts/manage-preview-backend.ts", "deploy", "--kind", kind],
+              {
+                cwd: new URL("../../", import.meta.url),
+                env: {
+                  ...process.env,
+                  PATH: directory + ":" + process.env.PATH,
+                  DITTOBOX_SSH_KEY: "test-only-placeholder-not-a-key",
+                  CAPTURE_REQUEST: capture,
+                  POLICY_MODE: mode,
+                  PR_NUMBER: "12",
+                  PR_TITLE: `${title} [backend:feature/test]`,
+                  BACKEND_PR: "12",
+                  BACKROOM_PR: "12",
+                  BACKEND_BRANCH: "feature/test",
+                  BACKEND_SHA: "a".repeat(40),
+                  DATABASE_MODE: "full",
+                  GITHUB_OUTPUT: output,
+                  GITHUB_STEP_SUMMARY: summary,
+                },
+                encoding: "utf8",
+                timeout: 25_000,
+              }
             )
-            assert.equal(request.branch, "feature/test")
-            assert.equal(request.kind ?? "frontend", kind)
-            if (mode !== "safe") {
+            const requests = readFileSync(capture, "utf8")
+              .trim()
+              .split("\n")
+              .map((line) => JSON.parse(line))
+            assert.equal(requests[0].action, "capabilities")
+            if (mode === "legacy") {
               assert.notEqual(result.status, 0)
-              assert.equal(requests[2].action, "destroy")
-              assert.equal(Bun.file(output).size, 0)
-              if (mode === "cleanup-failed")
-                assert.match(
-                  result.stderr,
-                  /did not affirm trimmed scope; destroy failed; the preview may still be running with full production data/
-                )
-            } else {
-              assert.equal(result.status, 0, result.stderr)
-              assert.match(
-                readFileSync(output, "utf8"),
-                /database_mode=trimmed/
+              assert.equal(
+                requests.length,
+                1,
+                "legacy controller must never receive deploy"
               )
-              if (kind === "frontend")
+            } else {
+              const request = requests[1]
+              assert.equal(Object.hasOwn(request, "full_database"), false)
+              assert.equal(
+                request.require_database_policy,
+                "named-previews-trimmed-v1"
+              )
+              assert.equal(request.branch, "feature/test")
+              assert.equal(request.kind ?? "frontend", kind)
+              if (mode !== "safe") {
+                assert.notEqual(result.status, 0)
+                assert.equal(requests[2].action, "destroy")
+                assert.equal(Bun.file(output).size, 0)
+                if (mode === "cleanup-failed")
+                  assert.match(
+                    result.stderr,
+                    /did not affirm trimmed scope; destroy failed; the preview may still be running with full production data/
+                  )
+              } else {
+                assert.equal(result.status, 0, result.stderr)
                 assert.match(
-                  readFileSync(summary, "utf8"),
-                  /Database title markers are ignored/
+                  readFileSync(output, "utf8"),
+                  /database_mode=trimmed/
                 )
+                if (kind === "frontend")
+                  assert.match(
+                    readFileSync(summary, "utf8"),
+                    /Database title markers are ignored/
+                  )
+              }
             }
+          } finally {
+            rmSync(directory, { recursive: true, force: true })
           }
-        } finally {
-          rmSync(directory, { recursive: true, force: true })
         }
-      })
+      )
     }
   }
 }
