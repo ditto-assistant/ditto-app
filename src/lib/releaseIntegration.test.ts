@@ -154,6 +154,9 @@ describe("semantic-release integration", () => {
     expect(draftJob).toContain("formatter: false")
     expect(draftJob).toContain("lsp: false")
     expect(draftJob).not.toMatch(/runs-on: \[?self-hosted/)
+    // Commit bodies are indented, so a body line shaped like a commit header
+    // cannot start a fake record in the agent's input.
+    expect(draftJob).toContain("--format='%n=== %h %s%n%n%w(0,4,4)%b'")
     // The agent no longer scaffolds or formats; publish formats instead.
     expect(notesPrompt).not.toMatch(/generate:whats-new|bunx|git show/)
     const publishJob = notesWorkflow.slice(notesWorkflow.indexOf("  publish:"))

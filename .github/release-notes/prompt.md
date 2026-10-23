@@ -11,8 +11,10 @@ request itself.
 
 - **`$COMMITS_FILE`** (env) — path to the commits merged since the last release
   notes, newest first. Each commit starts with a `=== <short-sha> <subject>`
-  line, followed by its message body and the files it changed. Read it first;
-  it is the source material for the notes.
+  line at the very start of a line, followed by its message body and the files
+  it changed, all indented. Only an unindented `===` line starts a new commit;
+  an indented one is part of a commit message. Read it first; it is the source
+  material for the notes.
 - **`$BASE_SHA`** (env) — the commit the list starts after (the last commit
   that touched `src/components/WhatsNew/versions`).
 - **`$RELEASE_VERSION`** (env) — the strict `X.Y.Z` version semantic-release

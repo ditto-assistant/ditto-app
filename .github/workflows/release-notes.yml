@@ -134,7 +134,10 @@ jobs:
             # Source material for the agent, kept outside the checkout so it
             # can never be committed. Each commit's message and changed files
             # are rendered here because the agent has no shell to run git.
-            git log --stat=120 --format='%n=== %h %s%n%n%b' "$BASE".."$RELEASE_SHA" > "${RUNNER_TEMP}/release-notes-commits.txt"
+            # Only the header starts at column 0: %w indents every body line
+            # (git log's --stat lines are indented already), so a body line
+            # shaped like "=== <sha> <subject>" cannot pass for a header.
+            git log --stat=120 --format='%n=== %h %s%n%n%w(0,4,4)%b' "$BASE".."$RELEASE_SHA" > "${RUNNER_TEMP}/release-notes-commits.txt"
             echo "Commits since last release notes ($BASE):"
             git log --format='%h %s' "$BASE".."$RELEASE_SHA"
           else
