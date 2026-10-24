@@ -43,13 +43,17 @@ export const LIVE_DOCK_GAP = 12
 /**
  * How far above the viewport bottom the dock must sit so the column it
  * occupies (`dockLeft`..viewport right) stays clear of every obstacle that
- * reaches into the bottom band. Returns 0 when nothing is in the way.
+ * reaches into the bottom band. Returns 0 when nothing is in the way, and
+ * never more than keeps the whole dock (`dockHeight` tall) on screen with
+ * LIVE_DOCK_GAP above it: an obstacle that reaches the top cannot push the
+ * controls out of the viewport.
  */
 export function liveDockLift(
   rects: readonly DockRect[],
   viewport: { width: number; height: number },
   dockLeft: number,
-  bandHeight: number
+  bandHeight: number,
+  dockHeight: number
 ): number {
   let lift = 0
   for (const rect of rects) {
@@ -59,7 +63,8 @@ export function liveDockLift(
     if (!overlapsColumn || !inBottomBand) continue
     lift = Math.max(lift, viewport.height - rect.top + LIVE_DOCK_GAP)
   }
-  return Math.max(0, Math.round(lift))
+  const maxLift = viewport.height - dockHeight - LIVE_DOCK_GAP
+  return Math.max(0, Math.round(Math.min(lift, maxLift)))
 }
 
 /**
@@ -88,8 +93,15 @@ export function registerComposerOccluder(covering: Accessor<boolean>): void {
   })
 }
 
-/** Count the calling composer's live button for its owner's lifetime. */
-export function registerComposerLiveEntry(): void {
-  setComposerLiveEntries((count) => count + 1)
-  onCleanup(() => setComposerLiveEntries((count) => Math.max(0, count - 1)))
+/**
+ * Count the calling composer's live button while `showing()` holds, not for
+ * its owner's whole lifetime: a composer kept mounted behind another surface
+ * (Settings, Files, Memories) must not hide the header's live button there.
+ */
+export function registerComposerLiveEntry(showing: Accessor<boolean>): void {
+  createEffect(() => {
+    if (!showing()) return
+    setComposerLiveEntries((count) => count + 1)
+    onCleanup(() => setComposerLiveEntries((count) => Math.max(0, count - 1)))
+  })
 }
