@@ -44,7 +44,8 @@ it("sends edits with the immutable principal rather than ambient account auth", 
     "session-a",
     "owned-message",
     "Edited text",
-    principal
+    principal,
+    "7f15bfed-e6b5-4b27-a311-c34ea1c2e518"
   )
   expect(result.err).toBeUndefined()
   expect(result.ok?.text).toBe("Edited text")
@@ -54,7 +55,10 @@ it("sends edits with the immutable principal rather than ambient account auth", 
     expect.any(Function),
     expect.objectContaining({
       method: "PATCH",
-      body: JSON.stringify({ text: "Edited text" }),
+      body: JSON.stringify({
+        text: "Edited text",
+        actionId: "7f15bfed-e6b5-4b27-a311-c34ea1c2e518",
+      }),
     })
   )
   expect(fetchForUserMock.mock.calls[0][1](principal.uid)).toContain(

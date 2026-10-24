@@ -2721,7 +2721,8 @@ describe("V2ConnectorChatSurface message actions", () => {
     submitViaEnter()
     expect(mocks.threadEdit).toHaveBeenCalledWith(
       "501",
-      "I do — assigned to me"
+      "I do — assigned to me",
+      expect.any(String)
     )
     expect(mocks.threadSend).not.toHaveBeenCalled()
     await waitFor(() => expect(field().value).toBe(""))
@@ -4702,7 +4703,8 @@ describe("V2ConnectorChatSurface reversible edits", () => {
     await waitFor(() =>
       expect(mocks.threadEdit).toHaveBeenCalledWith(
         owned.messageId,
-        "Saved legacy edit"
+        "Saved legacy edit",
+        expect.any(String)
       )
     )
   })
@@ -4750,7 +4752,8 @@ describe("V2ConnectorChatSurface reversible edits", () => {
         await waitFor(() =>
           expect(mocks.threadEdit).toHaveBeenCalledWith(
             owned.messageId,
-            "Newer deliberate edit"
+            "Newer deliberate edit",
+            expect.any(String)
           )
         )
       }
@@ -4784,7 +4787,8 @@ describe("V2ConnectorChatSurface reversible edits", () => {
     await waitFor(() =>
       expect(mocks.threadEdit).toHaveBeenCalledWith(
         owned.messageId,
-        "Paged target edit"
+        "Paged target edit",
+        expect.any(String)
       )
     )
   })
@@ -4939,6 +4943,16 @@ describe("V2ConnectorChatSurface reversible edits", () => {
     )
     expect(field().value).toBe("Edited text to retry")
     const store = await stored()
+    const firstAction = store.readLocalDraft(editorScope(active))?.meta
+      ?.connectorSend?.actionId
+    expect(firstAction).toMatch(
+      /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+    )
+    expect(mocks.threadEdit).toHaveBeenCalledWith(
+      owned.messageId,
+      "Edited text to retry",
+      firstAction
+    )
     expect(store.readLocalDraft(originalScope(active))?.prompt).toBe(
       "Original unsent draft"
     )
@@ -4956,13 +4970,23 @@ describe("V2ConnectorChatSurface reversible edits", () => {
     expect(mocks.threadEdit).toHaveBeenCalledTimes(2)
     expect(mocks.threadEdit).toHaveBeenLastCalledWith(
       owned.messageId,
-      "Edited text to retry"
+      "Edited text to retry",
+      firstAction
     )
     expect(screen.queryByTestId("composer-context")).toBeNull()
     view.unmount()
     render(() => <V2ConnectorChatSurface session={active} />)
     expect(field().value).toBe("Original unsent draft")
     expect(screen.queryByTestId("composer-context")).toBeNull()
+    startEdit()
+    type("Edited text to retry")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadEdit).toHaveBeenCalledTimes(3))
+    const nextAction = mocks.threadEdit.mock.calls[2][2]
+    expect(nextAction).toMatch(
+      /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+    )
+    expect(nextAction).not.toBe(firstAction)
   })
 
   it("does not retire newer edit text when an earlier edit succeeds", async () => {
@@ -5080,7 +5104,8 @@ describe("V2ConnectorChatSurface reversible edits", () => {
     // from the browser, then returns the canonical row through this hook.
     expect(mocks.threadEdit).toHaveBeenCalledExactlyOnceWith(
       rich.messageId,
-      "Revised \uFFFD message"
+      "Revised \uFFFD message",
+      expect.any(String)
     )
     await waitFor(() =>
       expect(

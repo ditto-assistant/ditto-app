@@ -4175,7 +4175,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       editFlight = flight
       setSavingEdit(true)
       try {
-        const message = await thread.edit(target.messageId, text)
+        const message = await thread.edit(target.messageId, text, actionId)
         if (
           !message ||
           message.messageId !== target.messageId ||

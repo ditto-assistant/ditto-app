@@ -142,10 +142,11 @@ export interface UseConnectorMessagesResult {
   /** Toggle this account's reaction on a message ("" clears it). */
   react: (messageID: string, emoji: string) => void
   reactionOptions: Accessor<ConnectorReactionOptions>
-  /** Rewrite one of the user's own messages. */
+  /** Rewrite an owned message; reuse actionId for the same edit's retry. */
   edit: (
     messageID: string,
-    text: string
+    text: string,
+    actionId?: string
   ) => Promise<ConnectorMessage | undefined>
   /** Delete a message, optionally for everyone in the conversation. */
   remove: (messageID: string, forEveryone: boolean) => void
@@ -194,6 +195,7 @@ export { optimisticConnectorReactions }
 interface ConnectorEditVariables extends ConnectorMessageOpVariables {
   text: string
   principal: User
+  actionId?: string
 }
 
 interface ConnectorDeleteVariables extends ConnectorMessageOpVariables {
@@ -675,7 +677,8 @@ export function useConnectorMessages(
         input.sessionID,
         input.messageID,
         input.text,
-        input.principal
+        input.principal,
+        input.actionId
       )
       if (result.err) throw result.err
       return result.ok
@@ -842,7 +845,7 @@ export function useConnectorMessages(
         }
       )
     },
-    edit: async (messageID: string, text: string) => {
+    edit: async (messageID: string, text: string, actionId?: string) => {
       const id = sessionID()
       const principal = user()
       const trimmed = text.trim()
@@ -853,6 +856,7 @@ export function useConnectorMessages(
         messageID,
         text: trimmed,
         principal,
+        actionId,
       })
     },
     remove: (messageID: string, forEveryone: boolean) => {

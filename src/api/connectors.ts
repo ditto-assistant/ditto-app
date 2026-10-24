@@ -654,13 +654,14 @@ export function editConnectorMessage(
   sessionID: string,
   messageID: string,
   text: string,
-  user?: User
+  user?: User,
+  actionId?: string
 ): Promise<Result<ConnectorMessage>> {
   return fetchDittoAPI(
     (uid) =>
       `${connectorThreadURL(uid, sessionID)}/messages/${encodeURIComponent(messageID)}`,
     ConnectorMessageEnvelopeSchema,
-    { method: "PATCH", body: { text }, user }
+    { method: "PATCH", body: { text, ...(actionId ? { actionId } : {}) }, user }
   ).then((r) => (r.err ? r : { ok: r.ok.message }))
 }
 

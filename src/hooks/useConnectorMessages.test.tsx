@@ -494,6 +494,28 @@ describe("useConnectorMessages canonical edits", () => {
     const hook = renderHook(() => useConnectorMessages(sessionID), { wrapper })
     return { ...hook, queryClient, setSessionID }
   }
+  it("forwards an edit action ID unchanged across retries and keeps distinct actions separate", async () => {
+    const first = "7f15bfed-e6b5-4b27-a311-c34ea1c2e518"
+    const next = "186238b4-2ba1-41a8-a644-e4013fdc2792"
+    mocks.editConnectorMessage
+      .mockResolvedValueOnce({ err: new Error("uncertain edit") })
+      .mockResolvedValue({ ok: { ...original, text: "Rewritten text" } })
+    const view = setup()
+    await waitFor(() => expect(view.result.messages()).toHaveLength(1))
+    await expect(
+      view.result.edit(original.messageId, "Rewritten text", first)
+    ).rejects.toThrow("uncertain edit")
+    await view.result.edit(original.messageId, "Rewritten text", first)
+    await view.result.edit(original.messageId, "Rewritten text", next)
+    expect(
+      mocks.editConnectorMessage.mock.calls.map((args) => args[4])
+    ).toEqual([first, first, next])
+    expect(
+      mocks.editConnectorMessage.mock.calls.every(
+        (args) => args[3] === auth.principal
+      )
+    ).toBe(true)
+  })
   it("returns the canonical edited message and updates its captured cache after navigating", async () => {
     let finish!: (value: unknown) => void
     mocks.editConnectorMessage.mockImplementation(
@@ -513,7 +535,8 @@ describe("useConnectorMessages canonical edits", () => {
       "thread-A",
       original.messageId,
       "Rewritten text",
-      auth.principal
+      auth.principal,
+      undefined
     )
     const canonical = {
       ...original,
