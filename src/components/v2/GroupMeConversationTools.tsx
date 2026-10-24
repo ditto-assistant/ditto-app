@@ -680,7 +680,7 @@ export default function GroupMeConversationTools(props: {
       setValidation(t(msg("Choose image files for this album.")))
       return
     }
-    const selection = addConnectorFiles([], files, {
+    const selection = addConnectorFiles(albumFiles(), files, {
       maxFiles: CONNECTOR_SEND_MAX_FILES,
       maxBytes: CONNECTOR_SEND_MAX_BYTES,
     })
@@ -700,7 +700,7 @@ export default function GroupMeConversationTools(props: {
           dirty: true,
           meta: {
             ...readLocalDraft(scope)?.meta,
-            attachments: files.map((file) => ({
+            attachments: selection.files.map((file) => ({
               name: file.name,
               size: file.size,
               type: file.type,
@@ -725,8 +725,14 @@ export default function GroupMeConversationTools(props: {
     // Hash before intent admission: equal names and sizes alone do not identify file bytes.
     setBusy(true)
     try {
-      const hashes = await Promise.all(
-        files.map(async (file) => ({
+      const hashes: {
+        name: string
+        size: number
+        type: string
+        sha256: string
+      }[] = []
+      for (const file of files) {
+        hashes.push({
           name: file.name,
           size: file.size,
           type: file.type,
@@ -736,8 +742,15 @@ export default function GroupMeConversationTools(props: {
             ),
             (byte) => byte.toString(16).padStart(2, "0")
           ).join(""),
-        }))
-      )
+        })
+        if (
+          !captured.viewCurrent() ||
+          detail() !== selected ||
+          !props.canWrite ||
+          albumFiles() !== files
+        )
+          return
+      }
       if (
         !captured.viewCurrent() ||
         detail() !== selected ||

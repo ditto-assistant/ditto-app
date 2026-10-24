@@ -730,6 +730,87 @@ const stagePhoto = (file: File) =>
   fireEvent.change(screen.getByLabelText("Photos to add"), {
     target: { files: [file] },
   })
+it("appends album photo batches and restores every staged reference", async () => {
+  const view = mount({ request: request("album", "album-one") })
+  await screen.findByText("No photos in this album yet.")
+  const first = imageFile([1], "first.png")
+  const second = imageFile([2], "second.png")
+  stagePhoto(first)
+  stagePhoto(second)
+  expect(screen.getByText("first.png, second.png")).toBeVisible()
+  mocks.addMedia.mockResolvedValue({ err: new Error("uncertain receipt") })
+  click("Add photos")
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+  expect(mocks.addMedia.mock.calls[0][2]).toEqual([first, second])
+  view.unmount()
+  mount({ request: request("album", "album-one") })
+  expect(
+    await screen.findByText(/Attach these photos again/)
+  ).toHaveTextContent("first.png, second.png")
+  expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
+})
+it.each(["count", "bytes"])(
+  "enforces the combined album photo %s limit without discarding the first batch",
+  async (limit) => {
+    mount({ request: request("album", "album-one") })
+    await screen.findByText("No photos in this album yet.")
+    const first = imageFile([1], "first.png")
+    if (limit === "bytes")
+      Object.defineProperty(first, "size", { value: 50 * 1024 * 1024 })
+    const files =
+      limit === "count"
+        ? Array.from({ length: 10 }, (_, i) => imageFile([i], `extra-${i}.png`))
+        : [imageFile([2], "extra.png")]
+    if (limit === "bytes")
+      Object.defineProperty(files[0], "size", { value: 50 * 1024 * 1024 })
+    stagePhoto(first)
+    fireEvent.change(screen.getByLabelText("Photos to add"), {
+      target: { files },
+    })
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      limit === "count" ? "up to 10 files" : "Files are too large"
+    )
+    expect(screen.getByText("first.png")).toBeVisible()
+    click("Add photos")
+    await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
+    expect(mocks.addMedia.mock.calls[0][2]).toEqual([first])
+  }
+)
+it("reads album photo buffers sequentially before dispatching the selected batch", async () => {
+  mount({ request: request("album", "album-one") })
+  await screen.findByText("No photos in this album yet.")
+  const first = imageFile([1], "first.png")
+  const second = imageFile([2], "second.png")
+  let finishFirst!: (value: ArrayBuffer) => void
+  let finishSecond!: (value: ArrayBuffer) => void
+  const readFirst = vi.fn(
+    () =>
+      new Promise<ArrayBuffer>((resolve) => {
+        finishFirst = resolve
+      })
+  )
+  const readSecond = vi.fn(
+    () =>
+      new Promise<ArrayBuffer>((resolve) => {
+        finishSecond = resolve
+      })
+  )
+  Object.defineProperty(first, "arrayBuffer", { value: readFirst })
+  Object.defineProperty(second, "arrayBuffer", { value: readSecond })
+  fireEvent.change(screen.getByLabelText("Photos to add"), {
+    target: { files: [first, second] },
+  })
+  click("Add photos")
+  await waitFor(() => expect(readFirst).toHaveBeenCalledOnce())
+  expect(readSecond).not.toHaveBeenCalled()
+  expect(mocks.addMedia).not.toHaveBeenCalled()
+  finishFirst(new Uint8Array([1]).buffer)
+  await waitFor(() => expect(readSecond).toHaveBeenCalledOnce())
+  expect(mocks.addMedia).not.toHaveBeenCalled()
+  finishSecond(new Uint8Array([2]).buffer)
+  await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
+  expect(mocks.addMedia.mock.calls[0][2]).toEqual([first, second])
+})
 it.each(["too-many", "too-large"])(
   "translates an album's %s file rejection using the active locale",
   async (reason) => {
