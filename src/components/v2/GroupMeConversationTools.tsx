@@ -531,6 +531,13 @@ export default function GroupMeConversationTools(props: {
         }
         if (request.kind === "pin") {
           viewGeneration++
+          readSequence++
+          setDetailReference(null)
+          setLoading(false)
+          setLoadFailed(false)
+          setValidation("")
+          setAlbumFiles([])
+          setRestoredFiles([])
           setOpen(true)
           setTab("pins")
           setCreating(false)

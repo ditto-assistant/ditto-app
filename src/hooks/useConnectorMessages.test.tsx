@@ -300,7 +300,8 @@ describe("useConnectorMessages send", () => {
       "thread-A",
       "hello from A",
       expect.any(String),
-      { files: [], replyToMessageId: "", mentions: [] }
+      { files: [], replyToMessageId: "", mentions: [] },
+      auth.principal
     )
 
     // The optimistic bubble sits on thread-A's cache entry, not thread-B's.
@@ -443,7 +444,8 @@ describe("useConnectorMessages send", () => {
       "thread-A",
       "retry me",
       "same-logical-send",
-      { files: [], replyToMessageId: "", mentions: [] }
+      { files: [], replyToMessageId: "", mentions: [] },
+      auth.principal
     )
   })
 })

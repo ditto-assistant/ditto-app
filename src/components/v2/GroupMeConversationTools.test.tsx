@@ -2058,3 +2058,91 @@ it("shows a read-only maybe-going RSVP while keeping the two verified write choi
     "true"
   )
 })
+
+it.each(
+  (["poll", "event", "album"] as const).flatMap((kind) =>
+    [false, true].flatMap((failed) =>
+      [false, true].map((navigate) => [kind, failed, navigate] as const)
+    )
+  )
+)(
+  "fences a late %s detail read when opening Pins (failed=%s, navigate=%s)",
+  async (kind, failed, navigate) => {
+    let finishRead!: (value: unknown) => void
+    let finishPin!: (value: unknown) => void
+    const value = kind === "poll" ? poll : kind === "event" ? event : album
+    const id =
+      kind === "album" ? album.album.id : kind === "poll" ? poll.id : event.id
+    const title =
+      kind === "album"
+        ? album.album.title
+        : kind === "poll"
+          ? poll.title
+          : event.title
+    const detailMock =
+      kind === "poll"
+        ? mocks.poll
+        : kind === "event"
+          ? mocks.event
+          : mocks.album
+    detailMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishRead = resolve
+        })
+    )
+    mocks.pin.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishPin = resolve
+        })
+    )
+    const [requested, setRequested] = createSignal<GroupMeToolRequest | null>(
+      request(kind, id)
+    )
+    render(() => (
+      <GroupMeConversationTools
+        sessionId="chat-a"
+        canWrite
+        request={requested()}
+      />
+    ))
+    await waitFor(() => expect(detailMock).toHaveBeenCalledOnce())
+    setRequested(request("pin", "new-pin"))
+    await waitFor(() => expect(mocks.pin).toHaveBeenCalledOnce())
+    const loadingCleared = screen.queryByText("Loading…") === null
+    if (navigate) {
+      const label = kind === "event" ? "Albums" : "Events"
+      fireEvent.click(
+        within(
+          screen.getByRole("navigation", { name: "GroupMe tools" })
+        ).getByRole("button", { name: label })
+      )
+      await screen.findByRole("button", {
+        name: kind === "event" ? album.album.title : event.title,
+      })
+    }
+    finishRead({ ok: value })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    // Exercise the actual old GET completion before checking reset cosmetics.
+    expect(screen.queryByRole("heading", { name: title })).toBeNull()
+    expect(loadingCleared).toBe(true)
+    expect(mocks.pins).not.toHaveBeenCalled()
+    finishPin(
+      failed
+        ? { err: new Error("Synthetic pin failure") }
+        : { ok: { messageId: "new-pin", pinned: true } }
+    )
+    if (navigate) {
+      await waitFor(() => expect(mocks.pin).toHaveBeenCalledOnce())
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mocks.pins).not.toHaveBeenCalled()
+    } else {
+      await screen.findByText(
+        "Pin a message from its message menu to keep it here."
+      )
+      expect(mocks.pins).toHaveBeenCalledOnce()
+    }
+    expect(screen.queryByRole("heading", { name: title })).toBeNull()
+  }
+)

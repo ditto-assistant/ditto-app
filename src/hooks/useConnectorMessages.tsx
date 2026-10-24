@@ -161,12 +161,13 @@ export interface ConnectorSendErrorAction {
 
 /**
  * One logical send, fully captured at call time. sessionID and the query key
- * ride the mutation variables (never re-read from the accessor) because
- * onMutate awaits cancelQueries — switching threads during that await would
+ * and its Firebase principal ride the mutation variables (never re-read from
+ * accessors) because onMutate awaits cancelQueries — switching threads during that await would
  * otherwise post the message to the NEW thread while the optimistic bubble
  * stayed on the old one.
  */
 interface ConnectorSendVariables {
+  principal: User
   text: string
   actionId: string
   sessionID: string
@@ -180,6 +181,7 @@ interface ConnectorSendVariables {
 }
 
 interface ConnectorMessageOpVariables {
+  principal: User
   sessionID: string
   key: ReturnType<typeof messagesQueryKey>
   messageID: string
@@ -194,7 +196,6 @@ export { optimisticConnectorReactions }
 
 interface ConnectorEditVariables extends ConnectorMessageOpVariables {
   text: string
-  principal: User
   actionId?: string
   receiptOrder: ConnectorEditReceiptOrder
   sequence: number
@@ -440,7 +441,8 @@ export function useConnectorMessages(
           files: input.files,
           replyToMessageId: input.replyToMessageId,
           mentions: input.mentions,
-        }
+        },
+        input.principal
       )
       if (result.err) throw result.err
       return result.ok
@@ -630,7 +632,8 @@ export function useConnectorMessages(
       const result = await reactToConnectorMessage(
         input.sessionID,
         input.messageID,
-        input.emoji
+        input.emoji,
+        input.principal
       )
       if (result.err) throw result.err
       return result.ok
@@ -739,7 +742,8 @@ export function useConnectorMessages(
       const result = await deleteConnectorMessage(
         input.sessionID,
         input.messageID,
-        input.forEveryone
+        input.forEveryone,
+        input.principal
       )
       if (result.err) throw result.err
       return input
@@ -851,8 +855,10 @@ export function useConnectorMessages(
       // Attachments are content: a files-only send is valid, an empty one is not.
       if (!trimmed && files.length === 0) return
       const id = sessionID()
-      if (!id) return
+      const principal = user()
+      if (!id || !principal) return
       sendMutation.mutate({
+        principal,
         text: trimmed,
         // The dedup id for this logical send; a retry of this message must
         // reuse it (see the mutation above), a NEW send mints a new one.
@@ -860,7 +866,7 @@ export function useConnectorMessages(
         // Captured HERE: the send targets the thread the user was on when
         // they hit send, no matter what they switch to afterwards.
         sessionID: id,
-        key: messagesQueryKey(user()?.uid, id),
+        key: messagesQueryKey(principal.uid, id),
         files,
         replyToMessageId: sendOpts?.replyToMessageId ?? "",
         mentions: [...(sendOpts?.mentions ?? [])],
@@ -868,10 +874,12 @@ export function useConnectorMessages(
     },
     react: (messageID: string, emoji: string) => {
       const id = sessionID()
-      if (!id || !messageID) return
+      const principal = user()
+      if (!id || !principal || !messageID) return
       reactMutation.mutate({
+        principal,
         sessionID: id,
-        key: messagesQueryKey(user()?.uid, id),
+        key: messagesQueryKey(principal.uid, id),
         messageID,
         emoji,
         requestID: crypto.randomUUID(),
@@ -910,10 +918,12 @@ export function useConnectorMessages(
     },
     remove: (messageID: string, forEveryone: boolean) => {
       const id = sessionID()
-      if (!id || !messageID) return
+      const principal = user()
+      if (!id || !principal || !messageID) return
       deleteMutation.mutate({
+        principal,
         sessionID: id,
-        key: messagesQueryKey(user()?.uid, id),
+        key: messagesQueryKey(principal.uid, id),
         messageID,
         forEveryone,
       })

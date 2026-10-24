@@ -576,7 +576,8 @@ export function sendConnectorMessage(
   sessionID: string,
   text: string,
   actionId: string,
-  opts: ConnectorSendOptions = {}
+  opts: ConnectorSendOptions = {},
+  user?: User
 ): Promise<Result<ConnectorMessage>> {
   const files = opts.files ?? []
   const mentions = opts.mentions ?? []
@@ -586,6 +587,7 @@ export function sendConnectorMessage(
     ConnectorMessageEnvelopeSchema,
     {
       method: "POST",
+      user,
       // Multipart only when there is something to upload: a plain message keeps
       // the small JSON body (and its much tighter server-side size limit).
       body:
@@ -630,13 +632,14 @@ const connectorThreadURL = (uid: string, sessionID: string) =>
 export function reactToConnectorMessage(
   sessionID: string,
   messageID: string,
-  emoji: string
+  emoji: string,
+  user?: User
 ): Promise<Result<ConnectorMessage>> {
   return fetchDittoAPI(
     (uid) =>
       `${connectorThreadURL(uid, sessionID)}/messages/${encodeURIComponent(messageID)}/reactions`,
     ConnectorMessageEnvelopeSchema,
-    { method: "POST", body: { emoji } }
+    { method: "POST", body: { emoji }, user }
   ).then((r) => (r.err ? r : { ok: r.ok.message }))
 }
 
@@ -672,14 +675,15 @@ export function editConnectorMessage(
 export function deleteConnectorMessage(
   sessionID: string,
   messageID: string,
-  forEveryone: boolean
+  forEveryone: boolean,
+  user?: User
 ): Promise<Result<void>> {
   const query = forEveryone ? "?forEveryone=true" : ""
   return fetchDittoAPI(
     (uid) =>
       `${connectorThreadURL(uid, sessionID)}/messages/${encodeURIComponent(messageID)}${query}`,
     z.unknown().transform((): void => undefined),
-    { method: "DELETE" }
+    { method: "DELETE", user }
   )
 }
 
