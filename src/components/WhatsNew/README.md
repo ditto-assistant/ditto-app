@@ -10,7 +10,7 @@ Release notes are plain JSON data files, one per version, in `versions/` (e.g. `
 
 ## Add a release
 
-semantic-release owns the version: each qualifying merge to `main` bumps `package.json` and pushes a `vX.Y.Z` tag. `.github/workflows/release-notes.yml` then opens a PR with the generated JSON for that version. To write notes by hand instead:
+semantic-release owns the version: each qualifying merge to `main` pushes a `vX.Y.Z` tag. `.github/workflows/release-notes.yml` then opens a PR with the generated JSON for that version, which also sets `package.json` to it. To write notes by hand instead:
 
 1. Run `bun run generate:whats-new`. It scaffolds `versions/<version>.json` for the version in `package.json` and refuses to overwrite an existing file.
 2. Fill the JSON (shape in `versions/schema.ts`). Write short user-facing headings and descriptions. Use `new`, `improved`, and `fixed` for the plain category labels. Do not add decorative emoji.

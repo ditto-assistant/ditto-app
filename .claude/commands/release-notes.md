@@ -46,7 +46,7 @@ You are tasked with creating release notes for a new version of HeyDitto.
 9. **Create descriptive commit**
    - If no files are staged, prompt the user
    - Do not mention Claude in the commit message
-   - Use format like: "Release v0.18.0: Read Aloud, Memory Links, and major UI improvements"
+   - Use format like: "chore(release): v0.18.0 release notes"
 
 ## Release Notes Guidelines
 
