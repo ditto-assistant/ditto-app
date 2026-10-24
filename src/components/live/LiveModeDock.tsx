@@ -283,6 +283,11 @@ export function useLiveOrbStatus(state: () => LiveOrbState): () => string {
   }
 }
 
+/** Vite env values are strings, so "false" must not read as on. */
+export function simulatorDevtoolsEnabled(): boolean {
+  return import.meta.env.VITE_SIMULATOR_DEVTOOLS === "true"
+}
+
 /** A dock preview the simulator devtools can mount without a voice socket,
  * so layout probes can measure the orb. Never reachable in production. */
 export interface LiveDockPreview {
@@ -314,10 +319,7 @@ export function LiveModeDock(): JSX.Element {
   const live = useLiveMode()
   const { gate, isSimulator } = useSimulatorGate()
 
-  if (
-    import.meta.env.VITE_SIMULATOR_DEVTOOLS &&
-    typeof window !== "undefined"
-  ) {
+  if (simulatorDevtoolsEnabled() && typeof window !== "undefined") {
     window.__dittoLiveDockPreview = setDockPreview
     onCleanup(() => {
       if (window.__dittoLiveDockPreview === setDockPreview) {
@@ -327,8 +329,7 @@ export function LiveModeDock(): JSX.Element {
     })
   }
 
-  const preview = () =>
-    import.meta.env.VITE_SIMULATOR_DEVTOOLS ? dockPreview() : null
+  const preview = () => (simulatorDevtoolsEnabled() ? dockPreview() : null)
 
   const state = createMemo<LiveOrbState>(() => preview()?.state ?? live.state())
   const muted = () => preview()?.muted ?? live.isMuted()

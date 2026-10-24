@@ -308,6 +308,25 @@ describe("LiveModeDock", () => {
   })
 })
 
+describe("simulator preview hook", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    delete window.__dittoLiveDockPreview
+  })
+
+  it('stays off when the devtools flag is the string "false"', () => {
+    vi.stubEnv("VITE_SIMULATOR_DEVTOOLS", "false")
+    render(() => <LiveModeDock />)
+    expect(window.__dittoLiveDockPreview).toBeUndefined()
+  })
+
+  it('is exposed only when the devtools flag is "true"', () => {
+    vi.stubEnv("VITE_SIMULATOR_DEVTOOLS", "true")
+    render(() => <LiveModeDock />)
+    expect(typeof window.__dittoLiveDockPreview).toBe("function")
+  })
+})
+
 describe("liveDockLift", () => {
   const viewport = { width: 375, height: 812 }
   const rect = (left: number, top: number, right: number, bottom: number) => ({
