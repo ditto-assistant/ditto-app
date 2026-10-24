@@ -16,7 +16,7 @@ const VersionNotesView: Component<{ notes: VersionNotes }> = (props) => (
 )
 
 /**
- * Wraps a `import.meta.glob` JSON loader in a lazy component so each version's
+ * Wraps a Vite JSON glob loader in a lazy component so each version's
  * notes stay a separate lazy chunk, exactly like the old per-version TSX
  * components. `lazy` suspends at the consumer's nearest `<Suspense>` boundary
  * (the per-row boundary in AboutTabContent, the modal content in WhatsNew) —
