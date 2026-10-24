@@ -21,11 +21,27 @@ export function matchesShortcut(
 ): boolean {
   const shortcut = registerableKeyboardShortcut(action)
   const key = shortcut.key.toLowerCase()
+  // Option/Alt changes event.key on macOS (Alt+L types "¬"), so fall back to
+  // the physical key for letters and digits.
+  const code = /^[a-z]$/.test(key)
+    ? `Key${key.toUpperCase()}`
+    : /^[0-9]$/.test(key)
+      ? `Digit${key}`
+      : undefined
   const keyMatches =
     event.key.toLowerCase() === key ||
-    (key.length === 1 && event.code === `Key${key.toUpperCase()}`)
+    (code !== undefined && event.code === code)
   if (!keyMatches) return false
-  if (!!shortcut.mod !== (event.metaKey || event.ctrlKey)) return false
+  // "Mod" is Command on macOS and Control elsewhere; an explicit Control or
+  // Meta binding must match that exact key.
+  if (shortcut.mod) {
+    if (!(event.metaKey || event.ctrlKey)) return false
+  } else if (
+    !!shortcut.ctrl !== event.ctrlKey ||
+    !!shortcut.meta !== event.metaKey
+  ) {
+    return false
+  }
   if (!!shortcut.alt !== event.altKey) return false
   return !!shortcut.shift === event.shiftKey
 }
@@ -54,6 +70,11 @@ export function installExpandedLiveKeyGuard(options: {
       return
     }
     const modified = event.metaKey || event.ctrlKey || event.altKey
+    if (event.key === "Tab" && !event.metaKey && !event.ctrlKey) {
+      const overlay = options.overlay()
+      if (overlay && trapTab(overlay, event.shiftKey)) event.preventDefault()
+      return
+    }
     if (!modified && OWN_KEYS.has(event.key)) return
     event.stopImmediatePropagation()
   }
@@ -62,6 +83,59 @@ export function installExpandedLiveKeyGuard(options: {
     onCleanup(() =>
       window.removeEventListener("keydown", onKeyDown, { capture: true })
     )
+  })
+}
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/**
+ * Keep Tab inside the modal: wrap from the last control to the first (and
+ * back with Shift+Tab), and pull focus back in if it has escaped. Returns
+ * true when it moved focus itself.
+ */
+export function trapTab(overlay: HTMLElement, backwards: boolean): boolean {
+  const focusables = Array.from(
+    overlay.querySelectorAll<HTMLElement>(FOCUSABLE)
+  ).filter((el) => !el.closest("[hidden], [inert], [aria-hidden='true']"))
+  if (focusables.length === 0) return true
+  const first = focusables[0]
+  const last = focusables[focusables.length - 1]
+  const active = document.activeElement
+  const inside = active instanceof Node && overlay.contains(active)
+  if (!inside) {
+    ;(backwards ? last : first).focus()
+    return true
+  }
+  if (backwards && active === first) {
+    last.focus()
+    return true
+  }
+  if (!backwards && active === last) {
+    first.focus()
+    return true
+  }
+  return false
+}
+
+/**
+ * Remember what had focus when the modal opened and hand it back when the
+ * modal goes away, however it goes away (Escape, Minimize, a voice command or
+ * the call ending). If that element is gone, fall back to `fallback()`.
+ */
+export function restoreFocusOnClose(fallback: () => HTMLElement | null): void {
+  const previous =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+  onCleanup(() => {
+    requestAnimationFrame(() => {
+      if (previous?.isConnected && previous !== document.body) {
+        previous.focus()
+        return
+      }
+      fallback()?.focus()
+    })
   })
 }
 
@@ -91,9 +165,12 @@ export function useTopPeekClearance(): Accessor<number> {
         measure()
       })
     }
-    const root = document.getElementById("modal-root") ?? document.body
+    // Peeks mount in the top-drawer portal (#v2-top-drawer-root), a lazily
+    // created sibling of #modal-root under <body>, so watch the whole body.
+    // This only runs while the expanded view is open, and each burst of
+    // mutations costs one coalesced frame that reads the peeks' rects.
     const observer = new MutationObserver(schedule)
-    observer.observe(root, { childList: true, subtree: true })
+    observer.observe(document.body, { childList: true, subtree: true })
     window.addEventListener("resize", schedule)
     onCleanup(() => {
       observer.disconnect()

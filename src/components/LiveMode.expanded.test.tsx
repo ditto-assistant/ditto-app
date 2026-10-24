@@ -1,6 +1,14 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest"
 
 const [view, setView] = createSignal<"orb" | "expanded">("expanded")
 const [agent, setAgent] = createSignal<string | null>("Codex")
@@ -51,7 +59,15 @@ vi.mock("@/contexts/LiveModeContext", () => ({
   }),
 }))
 
+import { useTopPeekClearance } from "@/components/live/expandedLiveKeys"
+import {
+  resetAllKeyboardShortcuts,
+  setKeyboardShortcut,
+} from "@/lib/keyboardShortcuts"
 import LiveMode from "./LiveMode"
+
+const nextFrame = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
 
 beforeEach(() => {
   setView("expanded")
@@ -60,7 +76,11 @@ beforeEach(() => {
   mocks.stopLiveMode.mockClear()
 })
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  resetAllKeyboardShortcuts()
+  document.getElementById("v2-top-drawer-root")?.remove()
+})
 
 describe("expanded live view", () => {
   it("is a labelled modal dialog naming the agent, with focus on Minimize", () => {
@@ -111,5 +131,132 @@ describe("expanded live view", () => {
     } finally {
       document.removeEventListener("keydown", behind)
     }
+  })
+
+  it("lets a toggle bound to an explicit Control, Command or digit key through", () => {
+    const behind = vi.fn()
+    document.addEventListener("keydown", behind)
+    try {
+      render(() => <LiveMode />)
+
+      setKeyboardShortcut("toggle-live-mode", "Control+L")
+      fireEvent.keyDown(document.body, {
+        key: "l",
+        code: "KeyL",
+        ctrlKey: true,
+      })
+      expect(behind).toHaveBeenCalledTimes(1)
+      // Bound to Control, the same letter with Command is a different chord.
+      fireEvent.keyDown(document.body, {
+        key: "l",
+        code: "KeyL",
+        metaKey: true,
+      })
+      expect(behind).toHaveBeenCalledTimes(1)
+
+      setKeyboardShortcut("toggle-live-mode", "Meta+L")
+      fireEvent.keyDown(document.body, {
+        key: "l",
+        code: "KeyL",
+        metaKey: true,
+      })
+      expect(behind).toHaveBeenCalledTimes(2)
+
+      // Shift+1 reports key "!" but code Digit1.
+      setKeyboardShortcut("toggle-live-mode", "Shift+1")
+      fireEvent.keyDown(document.body, {
+        key: "!",
+        code: "Digit1",
+        shiftKey: true,
+      })
+      expect(behind).toHaveBeenCalledTimes(3)
+    } finally {
+      document.removeEventListener("keydown", behind)
+    }
+  })
+
+  it("keeps Tab inside the dialog in both directions", () => {
+    const outside = document.createElement("button")
+    outside.textContent = "behind"
+    document.body.append(outside)
+    try {
+      render(() => <LiveMode />)
+      const dialog = screen.getByRole("dialog", { name: "Live mode" })
+      const controls = Array.from(
+        dialog.querySelectorAll<HTMLButtonElement>("button:not([disabled])")
+      )
+      const first = controls[0]
+      const last = controls[controls.length - 1]
+      expect(first).toHaveAccessibleName("Minimize live mode")
+
+      last.focus()
+      fireEvent.keyDown(last, { key: "Tab" })
+      expect(document.activeElement).toBe(first)
+
+      fireEvent.keyDown(first, { key: "Tab", shiftKey: true })
+      expect(document.activeElement).toBe(last)
+
+      // Focus that escaped is pulled back in.
+      outside.focus()
+      fireEvent.keyDown(outside, { key: "Tab" })
+      expect(document.activeElement).toBe(first)
+    } finally {
+      outside.remove()
+    }
+  })
+
+  it("hands focus back to whatever opened it when it closes", async () => {
+    const opener = document.createElement("button")
+    opener.textContent = "Show live mode"
+    document.body.append(opener)
+    try {
+      opener.focus()
+      render(() => <LiveMode />)
+      expect(document.activeElement).not.toBe(opener)
+
+      fireEvent.keyDown(document.body, { key: "Escape" })
+      await nextFrame()
+      expect(document.activeElement).toBe(opener)
+    } finally {
+      opener.remove()
+    }
+  })
+})
+
+describe("toast clearance", () => {
+  it("re-measures when a peek mounts in the top-drawer portal", async () => {
+    // The real page has both portals as <body> children.
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.append(modalRoot)
+    onTestFinished(() => modalRoot.remove())
+    let clearance!: () => number
+    render(() => {
+      clearance = useTopPeekClearance()
+      return null
+    })
+    await nextFrame()
+    expect(clearance()).toBe(0)
+
+    // The real portal is a lazily created <body> child, not #modal-root.
+    const root = document.createElement("div")
+    root.id = "v2-top-drawer-root"
+    const peek = document.createElement("section")
+    peek.className = "v2-top-drawer-peek"
+    peek.getBoundingClientRect = () =>
+      ({
+        top: 8,
+        bottom: 97,
+        height: 89,
+        left: 0,
+        right: 390,
+        width: 390,
+      }) as DOMRect
+    root.append(peek)
+    document.body.append(root)
+    await nextFrame()
+    await nextFrame()
+
+    expect(clearance()).toBe(97)
   })
 })

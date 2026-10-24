@@ -22,6 +22,7 @@ import {
 import LiveModeFace from "@/components/LiveModeFace"
 import {
   installExpandedLiveKeyGuard,
+  restoreFocusOnClose,
   useTopPeekClearance,
 } from "@/components/live/expandedLiveKeys"
 import { useLiveAgentLabel } from "@/components/live/LiveModeDock"
@@ -274,13 +275,9 @@ function ExpandedLiveHeader(props: {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let minimizeRef: HTMLButtonElement | undefined
 
-  const minimize = () => {
-    props.onMinimize()
-    // Hand focus to the orb that replaces this view.
-    requestAnimationFrame(() =>
-      document.querySelector<HTMLElement>(".live-orb")?.focus()
-    )
-  }
+  // Must run before Minimize takes focus below, so it records the opener.
+  restoreFocusOnClose(() => document.querySelector<HTMLElement>(".live-orb"))
+  const minimize = () => props.onMinimize()
   installExpandedLiveKeyGuard({
     overlay: () =>
       headerRef?.closest<HTMLElement>('[data-testid="live-mode-expanded"]') ??
