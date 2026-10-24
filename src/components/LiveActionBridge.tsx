@@ -313,6 +313,7 @@ export default function LiveActionBridge() {
     ]
     return createReplyWatcher({
       threadId: target.threadId,
+      prompt: target.text,
       subscribe: (listener) => followClientEvents(chatSocket.client, listener),
       isStreaming: () => conversation.isSessionStreaming(sessionId, graphID),
       readFinalReply: () =>

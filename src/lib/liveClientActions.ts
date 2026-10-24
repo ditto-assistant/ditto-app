@@ -838,9 +838,37 @@ export function replyFromFeed(
   return reply || null
 }
 
+/** The user prompt a `stream.start` frame says its turn answers, if any. */
+function streamStartPrompt(frame: LiveReplyFrame): string {
+  if (isRecord(frame.data) && Array.isArray(frame.data.input)) {
+    return frame.data.input
+      .filter(
+        (part): part is { type: string; content: string } =>
+          isRecord(part) &&
+          part.type === "text" &&
+          typeof part.content === "string"
+      )
+      .map((part) => part.content)
+      .join("\n")
+  }
+  if (frame.content) return frame.content
+  if (isRecord(frame.data)) {
+    for (const key of ["content", "input", "message", "prompt"]) {
+      const value = frame.data[key]
+      if (typeof value === "string") return value
+    }
+  }
+  return ""
+}
+
 export interface ReplyWatcherOptions {
   subscribe: (listener: (frame: LiveReplyFrame) => void) => () => void
   threadId?: string
+  /**
+   * The prompt that was sent. Without a turnID from the receipt, a stream is
+   * only adopted when its stream.start names this prompt.
+   */
+  prompt?: string
   /** Read the finished reply from the feed when frames carried no text. */
   readFinalReply?: () => string | null
   /** Polled fallback for sends that stream outside the socket (legacy SSE). */
@@ -851,8 +879,8 @@ export interface ReplyWatcherOptions {
 /**
  * Follow one turn on the chat socket. Frames are buffered from creation,
  * before the send, then matched to the receipt's turn: by `turnID` when the
- * queue path named it, otherwise the first `stream.start` on the target
- * thread. Text is the concatenated `chat.content` deltas.
+ * queue path named it, otherwise the `stream.start` on the target thread
+ * that names the sent prompt. Text is the concatenated `chat.content` deltas.
  */
 export function createReplyWatcher(
   options: ReplyWatcherOptions
@@ -907,6 +935,12 @@ export function createReplyWatcher(
         if (options.threadId && threads.some((id) => id !== options.threadId))
           return false
         if (frame.type === "stream.start") {
+          // Same thread is not proof: another send there (or, with no
+          // threadId, anywhere) starts streams too. Adopt only a stream that
+          // says it answers this prompt; otherwise leave it to the
+          // streaming fallback and the prompt-matched feed read.
+          const sent = options.prompt?.trim()
+          if (!sent || streamStartPrompt(frame).trim() !== sent) return false
           turnID = frameTurn || undefined
           return true
         }

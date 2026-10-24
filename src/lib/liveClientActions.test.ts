@@ -989,15 +989,27 @@ describe("createReplyWatcher", () => {
     }
   })
 
-  it("adopts the first turn that starts on the target thread when no turn id came back", async () => {
+  it("adopts the turn on the target thread that names the prompt when no turn id came back", async () => {
     const chat = socket()
     const watcher = createReplyWatcher({
       subscribe: chat.subscribe,
       threadId: "thread-1",
+      prompt: "Ship it?",
     })
     const wait = watcher.wait({ status: "started" }, 75_000)
-    chat.emit({ type: "stream.start", threadID: "thread-9", turnID: "x" })
-    chat.emit({ type: "stream.start", threadID: "thread-1", turnID: "mine" })
+    const input = { input: [{ type: "text", content: "Ship it?" }] }
+    chat.emit({
+      type: "stream.start",
+      threadID: "thread-9",
+      turnID: "x",
+      data: input,
+    })
+    chat.emit({
+      type: "stream.start",
+      threadID: "thread-1",
+      turnID: "mine",
+      data: input,
+    })
     chat.emit({
       type: "chat.content",
       threadID: "thread-1",
@@ -1024,10 +1036,17 @@ describe("createReplyWatcher", () => {
     const watcher = createReplyWatcher({
       subscribe: chat.subscribe,
       threadId: "thread-1",
+      prompt: "Same words",
     })
     const wait = watcher.wait({ status: "started" }, 75_000)
     const foreign = "thread:user-1\u0000thread-9"
-    chat.emit({ type: "stream.start", topic: foreign, turnID: "theirs" })
+    // Even the same prompt text on another thread is not this send.
+    chat.emit({
+      type: "stream.start",
+      topic: foreign,
+      turnID: "theirs",
+      content: "Same words",
+    })
     chat.emit({
       type: "chat.content",
       topic: foreign,
@@ -1035,7 +1054,12 @@ describe("createReplyWatcher", () => {
       content: "Not yours",
     })
     const mine = "thread:user-1\u0000thread-1"
-    chat.emit({ type: "stream.start", topic: mine, turnID: "mine" })
+    chat.emit({
+      type: "stream.start",
+      topic: mine,
+      turnID: "mine",
+      content: "Same words",
+    })
     chat.emit({
       type: "chat.content",
       topic: mine,
@@ -1044,6 +1068,60 @@ describe("createReplyWatcher", () => {
     })
     chat.emit({ type: "stream.done", topic: mine, turnID: "mine" })
     await expect(wait).resolves.toEqual({ text: "Yours", status: "completed" })
+  })
+
+  it("does not adopt another send on the same thread, or any thread without a threadId", async () => {
+    for (const threadId of ["thread-1", undefined]) {
+      const chat = socket()
+      let streaming = false
+      const watcher = createReplyWatcher({
+        subscribe: chat.subscribe,
+        threadId,
+        prompt: "Mine",
+        isStreaming: () => streaming,
+        readFinalReply: () => "My reply from the feed",
+        pollMs: 100,
+      })
+      const wait = watcher.wait({ status: "started" }, 75_000)
+      // Someone else's send, and one that does not say what it answers.
+      chat.emit({
+        type: "stream.start",
+        threadID: "thread-1",
+        turnID: "other",
+        content: "Theirs",
+      })
+      chat.emit({
+        type: "chat.content",
+        threadID: "thread-1",
+        turnID: "other",
+        content: "Not mine",
+      })
+      chat.emit({
+        type: "stream.start",
+        threadID: "thread-1",
+        turnID: "unknown",
+      })
+      chat.emit({
+        type: "chat.content",
+        threadID: "thread-1",
+        turnID: "unknown",
+        content: "Unknown",
+      })
+      chat.emit({ type: "stream.done", threadID: "thread-1", turnID: "other" })
+      chat.emit({
+        type: "stream.done",
+        threadID: "thread-1",
+        turnID: "unknown",
+      })
+      streaming = true
+      await vi.advanceTimersByTimeAsync(100)
+      streaming = false
+      await vi.advanceTimersByTimeAsync(100)
+      await expect(wait).resolves.toEqual({
+        text: "My reply from the feed",
+        status: "completed",
+      })
+    }
   })
 
   it("reads the feed for a legacy send that finished before its receipt", async () => {
