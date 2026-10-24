@@ -253,6 +253,71 @@ describe("cached conversation startup", () => {
     }
   )
 
+  it.each([1, 2])(
+    "preserves %s revealed page boundaries when older cached pages stay hidden",
+    async (revealedPages) => {
+      let newest = 0
+      const pair = (i: number) => ({
+        id: `visible-${i}`,
+        input: [],
+        output: [],
+        timestamp: new Date(1_800_000_000_000 - i * 1000),
+        score: 0,
+        vector_distance: 0,
+        depth: 0,
+      })
+      const key = ["conversations", "user-1", "", "main"]
+      queryClient.setQueryData(key, {
+        pages: [
+          {
+            items: Array.from({ length: 5 }, (_, i) => pair(i)),
+            nextCursor: "5",
+          },
+          {
+            items: Array.from({ length: 10 }, (_, i) => pair(i + 5)),
+            nextCursor: "15",
+          },
+          {
+            items: Array.from({ length: 5 }, (_, i) => pair(i + 15)),
+            nextCursor: "20",
+          },
+        ],
+        pageParams: ["", "5", "15"],
+      })
+      fetchMock.mockImplementation(async (url: () => string) => {
+        const cursor = new URL(url(), "https://example.test").searchParams.get(
+          "cursor"
+        )
+        const start = cursor === null ? newest : Number(cursor)
+        return {
+          items: Array.from({ length: 5 }, (_, i) => pair(start + i)),
+          nextCursor: String(start + 5),
+        }
+      })
+      const ctx = renderProvider()
+      await waitFor(() => expect(ctx().messages().length).toBe(5))
+      if (revealedPages === 2) await ctx().fetchNextPage()
+      const before = ctx()
+        .messages()
+        .map((m) => m.id)
+      expect(before).toHaveLength(revealedPages === 1 ? 5 : 15)
+      newest = -7
+      await ctx().refetch()
+      await waitFor(() => expect(ctx().messages()[0]?.id).toBe("visible--7"))
+      const after = ctx()
+        .messages()
+        .map((m) => m.id)
+      for (const id of before) expect(after).toContain(id)
+      expect(new Set(after).size).toBe(after.length)
+      // The fix must not reveal all persisted history as a shortcut.
+      expect(after).not.toContain("visible-19")
+      await ctx().fetchNextPage()
+      await waitFor(() =>
+        expect(ctx().messages().length).toBeGreaterThan(after.length)
+      )
+    }
+  )
+
   it("refreshes a single cached page through its old boundary", async () => {
     let newest = 0
     const pair = (i: number) => ({
