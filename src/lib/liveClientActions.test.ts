@@ -1019,6 +1019,33 @@ describe("createReplyWatcher", () => {
     await expect(wait).resolves.toEqual({ text: "Yes", status: "completed" })
   })
 
+  it("ignores another thread's stream named only by its thread topic", async () => {
+    const chat = socket()
+    const watcher = createReplyWatcher({
+      subscribe: chat.subscribe,
+      threadId: "thread-1",
+    })
+    const wait = watcher.wait({ status: "started" }, 75_000)
+    const foreign = "thread:user-1\u0000thread-9"
+    chat.emit({ type: "stream.start", topic: foreign, turnID: "theirs" })
+    chat.emit({
+      type: "chat.content",
+      topic: foreign,
+      turnID: "theirs",
+      content: "Not yours",
+    })
+    const mine = "thread:user-1\u0000thread-1"
+    chat.emit({ type: "stream.start", topic: mine, turnID: "mine" })
+    chat.emit({
+      type: "chat.content",
+      topic: mine,
+      turnID: "mine",
+      content: "Yours",
+    })
+    chat.emit({ type: "stream.done", topic: mine, turnID: "mine" })
+    await expect(wait).resolves.toEqual({ text: "Yours", status: "completed" })
+  })
+
   it("reads the feed for a legacy send that finished before its receipt", async () => {
     const chat = socket()
     const watcher = createReplyWatcher({

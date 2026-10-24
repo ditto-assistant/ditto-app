@@ -7,6 +7,7 @@ import {
   on,
   onCleanup,
 } from "solid-js"
+import { parseThreadTopic } from "@/api/chatSocket"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import { getMemoryText } from "@/lib/memory-utils"
 import type { Memory } from "@/types/memory"
@@ -761,6 +762,8 @@ export interface LiveReplyFrame {
   messageID?: string
   threadID?: string
   agentID?: string
+  /** `thread:<owner>\0<threadID>` frames name their thread only here. */
+  topic?: string
   status?: string
   content?: string
   data?: unknown
@@ -885,8 +888,14 @@ export function createReplyWatcher(
       const belongs = (frame: LiveReplyFrame): boolean => {
         const frameTurn = frame.turnID || frame.messageID
         if (turnID) return frameTurn === turnID
-        const thread = frame.threadID || frame.agentID
-        if (options.threadId && thread && thread !== options.threadId)
+        // Every thread identity the frame carries must be the target's: a
+        // thread-topic frame may name its thread only in the topic.
+        const threads = [
+          frame.threadID,
+          frame.agentID,
+          frame.topic ? parseThreadTopic(frame.topic)?.threadID : undefined,
+        ].filter((id): id is string => !!id)
+        if (options.threadId && threads.some((id) => id !== options.threadId))
           return false
         if (frame.type === "stream.start") {
           turnID = frameTurn || undefined
