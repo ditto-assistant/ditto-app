@@ -256,7 +256,11 @@ import {
   type LivePromptControl,
   onLivePromptRequest,
 } from "@/lib/livePromptEvents"
-import { createAsideQueue } from "@/lib/composerAside"
+import {
+  createAsideQueue,
+  restoreAsideList,
+  restoreAsideText,
+} from "@/lib/composerAside"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
@@ -6621,10 +6625,12 @@ export default function SendMessage(props: SendMessageProps) {
         await Promise.resolve()
         return await handleSubmit(undefined, options)
       } finally {
-        setMessage(draft)
-        setImages(pendingImages)
-        setDocuments(pendingDocuments)
-        setAudios(pendingAudios)
+        // The person may have kept typing or attaching while this submitted;
+        // put their draft back without discarding what they added.
+        setMessage(restoreAsideText(draft, text, message()))
+        setImages(restoreAsideList(pendingImages, images()))
+        setDocuments(restoreAsideList(pendingDocuments, documents()))
+        setAudios(restoreAsideList(pendingAudios, audios()))
       }
     })
   onMount(() => {

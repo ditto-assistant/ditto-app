@@ -39,3 +39,34 @@ export function createAsideQueue(options: {
     return run
   }
 }
+
+/**
+ * The composer text once an aside finishes. The aside put `placed` in the
+ * composer (a successful submit then clears it); anything else there now was
+ * typed while it submitted. Restore the stashed draft and keep that typing.
+ */
+export function restoreAsideText(
+  draft: string,
+  placed: string,
+  current: string
+): string {
+  const typed =
+    placed && current.startsWith(placed)
+      ? current.slice(placed.length)
+      : current
+  if (!typed) return draft
+  if (!draft) return typed
+  const joiner = /\s$/.test(draft) || /^\s/.test(typed) ? "" : " "
+  return `${draft}${joiner}${typed}`
+}
+
+/**
+ * Attachments once an aside finishes: the aside cleared the list, so anything
+ * there now was added while it submitted. Keep both, stashed ones first.
+ */
+export function restoreAsideList<T>(
+  stashed: readonly T[],
+  current: readonly T[]
+): T[] {
+  return [...stashed, ...current.filter((item) => !stashed.includes(item))]
+}
