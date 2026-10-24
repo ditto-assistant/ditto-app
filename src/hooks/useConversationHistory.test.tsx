@@ -4450,3 +4450,147 @@ describe("causal retired Router body observations", () => {
     ).toBe(false)
   })
 })
+
+describe("retired remote turn ordering", () => {
+  const session = "external:inference-retired-order"
+  const identity = (index: number) => ({
+    streamID: `order-stream-${index}`,
+    turnID: `order-turn-${index}`,
+  })
+  const ordinaryKey = ["conversations", "user-1", "", session]
+  it.each(
+    [2, 3, 4].flatMap((count) =>
+      [false, true].flatMap((native) =>
+        [false, true].map((completes) => [count, native, completes] as const)
+      )
+    )
+  )(
+    "keeps %i consecutive turns in place (native=%s, latest completes=%s)",
+    async (count, native, completes) => {
+      const clock = vi.spyOn(Date, "now").mockReturnValue(1792780000000)
+      try {
+        activeThreadIdAccessor = () => session
+        const get = renderProvider()
+        if (native) get().setConnectorPrivateHistory(session, true)
+        await waitFor(() =>
+          expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+        )
+        for (let index = 1; index <= count; index++) {
+          get().startRemoteStream(
+            session,
+            `Question ${index}`,
+            "",
+            identity(index)
+          )
+          get().appendRemoteStream(
+            session,
+            `Answer ${index}`,
+            "",
+            identity(index)
+          )
+        }
+        fetchMock.mockRejectedValue(
+          new Error("Synthetic offline after consecutive starts")
+        )
+        const expected = Array.from(
+          { length: count },
+          (_, index) => `Question ${count - index}`
+        )
+        const check = () =>
+          expect(
+            get()
+              .messages()
+              .map((row) => row.input?.[0]?.content)
+          ).toEqual(expected)
+        check()
+        if (completes) {
+          get().finishRemoteStream(
+            session,
+            `order-pair-${count}`,
+            "",
+            identity(count)
+          )
+          // Check both before and after the deferred synthetic-ID swap.
+          check()
+          await waitFor(() =>
+            expect(
+              get()
+                .messages()
+                .some((row) => row.id === `order-pair-${count}`)
+            ).toBe(true)
+          )
+          check()
+          for (let index = 1; index < count; index++) {
+            get().finishRemoteStream(
+              session,
+              `order-pair-${index}`,
+              "",
+              identity(index)
+            )
+            check()
+          }
+          await waitFor(() =>
+            expect(
+              get()
+                .messages()
+                .every((row) => row.id.startsWith("order-pair-"))
+            ).toBe(true)
+          )
+          check()
+        }
+      } finally {
+        clock.mockRestore()
+      }
+    }
+  )
+  it.each(
+    [false, true].flatMap((nativeOrigin) =>
+      [false, true].map((known) => [nativeOrigin, known] as const)
+    )
+  )(
+    "places missing older turn below its exact successor (native origin=%s, successor receipt=%s)",
+    async (nativeOrigin, known) => {
+      activeThreadIdAccessor = () => session
+      const get = renderProvider()
+      if (nativeOrigin) get().setConnectorPrivateHistory(session, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      get().startRemoteStream(session, "Question 1", "", identity(1))
+      get().appendRemoteStream(session, "Answer 1", "", identity(1))
+      get().setConnectorPrivateHistory(session, !nativeOrigin)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      get().startRemoteStream(session, "Question 2", "", identity(2))
+      get().appendRemoteStream(session, "Answer 2", "", identity(2))
+      const owner = nativeOrigin
+        ? [...ordinaryKey, "connector-private"]
+        : ordinaryKey
+      // The inactive first view can be garbage-collected. Its older snapshot
+      // still has exact identity but no cache neighbor shared with this view.
+      queryClient.removeQueries({ queryKey: owner, exact: true })
+      fetchMock.mockRejectedValue(new Error("Synthetic offline after owner GC"))
+      if (known)
+        get().finishRemoteStream(session, "order-pair-2", "", identity(2))
+      else get().confirmRemoteStreamCompletion(session, "", identity(2))
+      const check = () => {
+        const rows = get().messages()
+        expect(rows.map((row) => row.input?.[0]?.content)).toEqual([
+          "Question 2",
+          "Question 1",
+        ])
+        expect(
+          rows.find((row) => row.input?.[0]?.content === "Question 1")?.output
+        ).toEqual([{ type: "text", content: "Answer 1" }])
+      }
+      check()
+      if (known)
+        await waitFor(() => expect(get().messages()[0].id).toBe("order-pair-2"))
+      get().finishRemoteStream(session, "order-pair-1", "", identity(1))
+      check()
+      await waitFor(() => expect(get().messages()[1].id).toBe("order-pair-1"))
+      check()
+    }
+  )
+})
