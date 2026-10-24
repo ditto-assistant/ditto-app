@@ -24,15 +24,42 @@ type Detail = LivePromptRequest & {
   complete: (receipt: ComposeSubmitReceipt) => void
 }
 
+/**
+ * How long a composer that claimed a request may take to answer. Above the
+ * 75s reply cap, because the legacy send path only resolves its receipt once
+ * the whole reply has streamed; below the server's 90s prompt timeout.
+ */
+export const LIVE_PROMPT_CLAIM_TIMEOUT_MS = 80_000
+
 export function requestLivePrompt(
-  request: LivePromptRequest
+  request: LivePromptRequest,
+  claimTimeoutMs = LIVE_PROMPT_CLAIM_TIMEOUT_MS
 ): Promise<ComposeSubmitReceipt> {
   return new Promise((resolve) => {
-    const detail: Detail = { ...request, handled: false, complete: resolve }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const detail: Detail = {
+      ...request,
+      handled: false,
+      complete: (receipt) => {
+        clearTimeout(timer)
+        resolve(receipt)
+      },
+    }
     window.dispatchEvent(new CustomEvent<Detail>(LIVE_PROMPT_EVENT, { detail }))
     if (!detail.handled) {
       resolve({ status: "unavailable", reason: "The composer is not ready." })
+      return
     }
+    // A claimed request must still end: a handler that never settles would
+    // otherwise leave the voice action waiting forever.
+    timer = setTimeout(
+      () =>
+        resolve({
+          status: "failed",
+          reason: "The composer did not finish sending in time.",
+        }),
+      claimTimeoutMs
+    )
   })
 }
 

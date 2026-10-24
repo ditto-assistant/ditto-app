@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import {
   COMPOSER_RETRY_MS,
+  LIVE_PROMPT_CLAIM_TIMEOUT_MS,
   onLivePromptRequest,
+  requestLivePrompt,
   submitWhenComposerReady,
 } from "@/lib/livePromptEvents"
 
@@ -48,5 +50,34 @@ describe("submitWhenComposerReady", () => {
     const pending = submitWhenComposerReady({ text: "hi" }, { timeoutMs: 500 })
     await vi.advanceTimersByTimeAsync(1000)
     await expect(pending).resolves.toMatchObject({ status: "unavailable" })
+  })
+})
+
+describe("requestLivePrompt", () => {
+  let stop: (() => void) | undefined
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => {
+    stop?.()
+    stop = undefined
+    vi.useRealTimers()
+  })
+
+  it("ends a claimed request whose handler never settles", async () => {
+    stop = onLivePromptRequest(() => new Promise(() => {}))
+    let settled: ComposeSubmitReceipt | undefined
+    void requestLivePrompt({ text: "hi" }).then((receipt) => {
+      settled = receipt
+    })
+    await vi.advanceTimersByTimeAsync(LIVE_PROMPT_CLAIM_TIMEOUT_MS - 1)
+    expect(settled).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(settled).toMatchObject({ status: "failed" })
+  })
+
+  it("answers with the handler's receipt when it settles in time", async () => {
+    stop = onLivePromptRequest(async () => ({ status: "queued" }))
+    await expect(requestLivePrompt({ text: "hi" })).resolves.toEqual({
+      status: "queued",
+    })
   })
 })
