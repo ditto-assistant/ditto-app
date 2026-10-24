@@ -177,6 +177,11 @@ export default function LiveActionBridge() {
     return findLiveDestination(current.surface)?.label ?? "the previous page"
   }
 
+  const isMainChat = (): boolean => {
+    const threadId = threads.activeThreadId()
+    return threadId === null || threadId === mainIdentity().mainThreadId
+  }
+
   const snapshot = createMemo<LiveClientSnapshot>(() => ({
     route: location.pathname,
     surface: currentLiveSurfaceKey({
@@ -186,6 +191,7 @@ export default function LiveActionBridge() {
       memoriesTab: surfaces.memoriesTab(),
       agentTasksView: agentTasksView(),
       filesMemoryView: filesMemoryView(),
+      mainChat: isMainChat(),
     }),
     activeAgentId: activeAgentId(),
     activeThreadId: threads.activeThreadId(),
