@@ -1,6 +1,6 @@
 import { render } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal } from "solid-js"
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import LiveActionBridge, {
   HISTORY_STEP_TIMEOUT_MS,
