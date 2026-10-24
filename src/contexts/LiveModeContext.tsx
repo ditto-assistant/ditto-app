@@ -23,6 +23,7 @@ import {
   useLiveModeCamera,
 } from "@/hooks/useLiveModeCamera"
 import { useThreads } from "@/hooks/useThreads"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useUser } from "@/hooks/useUser"
 import { classifyMicrophoneError } from "@/lib/microphoneErrors"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
@@ -38,6 +39,17 @@ type LiveModeState =
   | "resume_unavailable"
 
 export type LiveSessionMode = "live" | "meeting"
+
+export interface MeetingSave {
+  status: "saving" | "saved" | "failed" | "empty" | "unconfirmed"
+  uid: string
+  threadId: string
+  kgId: string
+  graphLabel: string
+  threadLabel: string
+  title?: string
+  pairId?: string
+}
 
 interface Transcript {
   role: "user" | "assistant"
@@ -249,6 +261,8 @@ interface LiveModeContextValue {
   amplitude: Accessor<number>
   speechAmplitude: Accessor<number>
   /** True while the backend is generating a session summary after voice mode ends */
+  meetingSave: Accessor<MeetingSave | null>
+  dismissMeetingSave: () => void
   isSummarizing: Accessor<boolean>
   /** Call to dismiss the summarizing indicator (e.g. when new messages arrive) */
   clearSummarizing: () => void
@@ -293,16 +307,27 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const camera = useLiveModeCamera()
   const userQuery = useUser()
   const queryClient = useQueryClient()
-  const { activeThreadId } = useThreads()
+  const { activeThreadId, sessions } = useThreads()
+  const activeGraph = useActiveGraphState()
+  const [meetingSave, setMeetingSave] = createSignal<MeetingSave | null>(null)
+  createEffect(() => {
+    const uid = auth.user()?.uid
+    if (meetingSave()?.uid !== uid) setMeetingSave(null)
+  })
 
   // Invalidate the active thread's conversation history so the chat feed
   // re-fetches the realtime turns the backend just persisted. Called on
   // every session-end path (server-acked, ws close, error, manual stop).
-  function invalidateConversationHistory() {
-    const uid = auth.user()?.uid
+  function invalidateConversationHistory(target = currentConnection) {
+    const uid = target?.uid ?? auth.user()?.uid
     if (!uid) return
     queryClient.invalidateQueries({
-      queryKey: ["conversations", uid, activeThreadId() ?? "main"],
+      queryKey: [
+        "conversations",
+        uid,
+        target?.kgId ?? activeGraph().kgID,
+        target?.threadId ?? activeThreadId() ?? "main",
+      ],
     })
   }
 
@@ -427,6 +452,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let wakeLockRequest: object | null = null
   let currentConnection:
     | {
+        uid: string
+        kgId: string
+        graphLabel: string
+        threadLabel: string
         wsBase: string
         threadId: string
         captureMode: "client_vad" | "continuous"
@@ -694,6 +723,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     ) {
       return
     }
+    if (auth.user()?.uid !== config.uid) {
+      cleanupSession()
+      return
+    }
     connectingGeneration = generation
 
     try {
@@ -717,6 +750,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       const wsParams = new URLSearchParams({
         token,
         session_id: config.threadId,
+        kg: config.kgId,
       })
       if (config.mode === "meeting") {
         wsParams.set("mode", "meeting")
@@ -1134,6 +1168,18 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   async function startSession(nextMode: LiveSessionMode): Promise<void> {
     if (providerDisposed || isActive() || activeStartup !== null) return
+    const startingGraph = activeGraph()
+    const startingUID = auth.user()?.uid
+    if (!startingUID || !startingGraph.ready || !startingGraph.canWrite) {
+      toast.error(t(msg("Choose a writable workspace before starting.")))
+      return
+    }
+    const startingThread = activeThreadId() ?? "main"
+    const startingThreadLabel =
+      startingThread === "main"
+        ? t(msg("Main chat"))
+        : (sessions?.().find((item) => item.id === startingThread)?.title ??
+          t(msg("Starting chat")))
     const generation = ++startupGeneration
     activeStartup = generation
     const isCurrentStart = () =>
@@ -1298,8 +1344,20 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       // Build WebSocket URL — include the active thread's session ID so the
       // backend persists the voice-session memory to the correct agent thread.
       const wsBase = getAPIBaseURL().replace(/^http/, "ws")
-      const threadId = activeThreadId() ?? "main"
-      currentConnection = { wsBase, threadId, captureMode, mode: nextMode }
+      if (auth.user()?.uid !== startingUID) {
+        cleanupSession()
+        return
+      }
+      currentConnection = {
+        wsBase,
+        threadId: startingThread,
+        captureMode,
+        mode: nextMode,
+        uid: startingUID,
+        kgId: startingGraph.kgID,
+        graphLabel: startingGraph.label,
+        threadLabel: startingThreadLabel,
+      }
       await connectLiveModeWebSocket(false, token)
       if (!isCurrentStart()) return
 
@@ -1331,6 +1389,19 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   function stopLiveMode() {
     const endingSocket = ws
+    const origin = currentConnection
+    const pendingSave: MeetingSave | null =
+      origin?.mode === "meeting"
+        ? {
+            status: "saving",
+            uid: origin.uid,
+            kgId: origin.kgId,
+            graphLabel: origin.graphLabel,
+            threadId: origin.threadId,
+            threadLabel: origin.threadLabel,
+          }
+        : null
+    if (pendingSave) setMeetingSave(pendingSave)
     const waitForServer =
       endingSocket != null && endingSocket.readyState === WebSocket.OPEN
     if (waitForServer) {
@@ -1338,26 +1409,81 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
     track(mode() === "meeting" ? "Meeting Mode Ended" : "Live Mode Ended")
     cleanupSession({ preserveSocket: waitForServer })
+    if (!waitForServer && pendingSave) {
+      setMeetingSave({ ...pendingSave, status: "unconfirmed" })
+      clearSummarizing()
+    }
     if (waitForServer) {
       // Let the previous call finish independently. Its acknowledgement must
       // never occupy the socket or run live handlers for a fresh call.
       ws = null
       endingSockets.set(
         endingSocket,
-        setTimeout(
-          () => closeEndingSocket(endingSocket),
-          LIVE_MODE_STOP_ACK_TIMEOUT_MS
-        )
+        setTimeout(() => {
+          if (pendingSave && meetingSave() === pendingSave) {
+            setMeetingSave({ ...pendingSave, status: "unconfirmed" })
+            clearSummarizing()
+          }
+          closeEndingSocket(endingSocket)
+        }, LIVE_MODE_STOP_ACK_TIMEOUT_MS)
       )
       endingSocket.onopen = null
       endingSocket.onerror = null
-      endingSocket.onclose = () => closeEndingSocket(endingSocket)
+      endingSocket.onclose = () => {
+        if (pendingSave && meetingSave() === pendingSave) {
+          setMeetingSave({ ...pendingSave, status: "unconfirmed" })
+          clearSummarizing()
+        }
+        closeEndingSocket(endingSocket)
+      }
       endingSocket.onmessage = (event) => {
         try {
-          const message = JSON.parse(event.data as string) as { type?: unknown }
+          const message = JSON.parse(event.data as string) as {
+            type?: unknown
+            saveStatus?: unknown
+            savedSession?: {
+              pairId?: unknown
+              threadId?: unknown
+              kgId?: unknown
+              title?: unknown
+            }
+          }
           if (message?.type !== "session_ended") return
+          if (
+            pendingSave &&
+            meetingSave() === pendingSave &&
+            auth.user()?.uid === pendingSave.uid
+          ) {
+            const saved = message.savedSession
+            const valid =
+              message.saveStatus === "saved" &&
+              typeof saved?.pairId === "string" &&
+              saved.pairId !== "" &&
+              saved.threadId === pendingSave.threadId &&
+              saved.kgId === pendingSave.kgId
+            setMeetingSave({
+              ...pendingSave,
+              status: valid
+                ? "saved"
+                : message.saveStatus === "failed"
+                  ? "failed"
+                  : message.saveStatus === "empty"
+                    ? "empty"
+                    : "unconfirmed",
+              ...(valid
+                ? {
+                    pairId: saved!.pairId as string,
+                    title:
+                      typeof saved?.title === "string"
+                        ? saved.title
+                        : undefined,
+                  }
+                : {}),
+            })
+            clearSummarizing()
+          }
           closeEndingSocket(endingSocket)
-          invalidateConversationHistory()
+          invalidateConversationHistory(origin)
         } catch {
           // Only the final acknowledgement matters for this retired socket.
         }
@@ -1692,6 +1818,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     respondToApproval,
     amplitude: audio.amplitude,
     speechAmplitude: audio.playbackAmplitude,
+    meetingSave,
+    dismissMeetingSave: () => setMeetingSave(null),
     isSummarizing,
     clearSummarizing,
     startLiveMode,
