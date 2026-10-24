@@ -1238,7 +1238,34 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         ?.pages.flatMap((page) => page.items.map((row) => row.id)) ?? [],
     newerIDs: retired.newerIDs,
   })
-  const retiredBodyChoice = (retired: RetiredRemoteStream) => {
+  const sameRetiredPair = (
+    left: RetiredRemoteStream,
+    right: RetiredRemoteStream
+  ) =>
+    !!left.pairID &&
+    left.pairID === right.pairID &&
+    JSON.stringify(left.conversationKey.slice(0, 4)) ===
+      JSON.stringify(right.conversationKey.slice(0, 4))
+  const retiredPairStreams = (retired: RetiredRemoteStream) => [
+    retired,
+    ...new Set(
+      [...retiredRemoteStreams.values()].filter(
+        (candidate) =>
+          candidate !== retired && sameRetiredPair(retired, candidate)
+      )
+    ),
+  ]
+  const latestRetiredBody = (streams: RetiredRemoteStream[]) =>
+    streams.reduce((latest, candidate) =>
+      candidate.contentSequence > latest.contentSequence ? candidate : latest
+    )
+  const retiredBodyChoice = (
+    retired: RetiredRemoteStream,
+    aliases = retiredPairStreams(retired)
+  ) => {
+    // Process-local producers can expose the same persisted turn under distinct
+    // stream IDs. Their exact receipt joins bodies, never prompt/clock similarity.
+    retired = latestRetiredBody(aliases)
     const owner = retired.conversationKey
     const alternate =
       owner.length === 5 ? owner.slice(0, 4) : [...owner, "connector-private"]
@@ -1922,14 +1949,27 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (retiredInScope.length)
       for (const item of visibleItems)
         if (!visibleByID.has(item.id)) visibleByID.set(item.id, item)
-    const retiredSnapshots = retiredInScope.map((retired) => {
-      const choice = retiredBodyChoice(retired)
+    const retiredGroups = new Map<string, RetiredRemoteStream[]>()
+    for (const retired of retiredInScope) {
+      const key = JSON.stringify([
+        ...retired.conversationKey.slice(0, 4),
+        retired.pairID ? "pair" : "pending",
+        retired.pairID || retired.pendingID,
+      ])
+      const group = retiredGroups.get(key)
+      if (group) group.push(retired)
+      else retiredGroups.set(key, [retired])
+    }
+    const retiredSnapshots = [...retiredGroups.values()].map((aliases) => {
+      const retired = latestRetiredBody(aliases)
+      const choice = retiredBodyChoice(retired, aliases)
       const row =
         (retired.pairID ? visibleByID.get(retired.pairID) : undefined) ??
         choice.canonical ??
         retired.snapshot
       return {
         retired,
+        aliases,
         row:
           row.output === choice.output
             ? row
@@ -1938,8 +1978,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })
     const retiredByID = new Map<string, (typeof retiredSnapshots)[number]>()
     for (const snapshot of retiredSnapshots) {
-      for (const id of [snapshot.retired.pendingID, snapshot.retired.pairID])
-        if (id && !retiredByID.has(id)) retiredByID.set(id, snapshot)
+      for (const alias of snapshot.aliases)
+        for (const id of [alias.pendingID, alias.pairID])
+          if (id) retiredByID.set(id, snapshot)
     }
     const pendingId = slot?.pendingMessageId
     const placed = new Set<RetiredRemoteStream>()
@@ -1974,7 +2015,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       ? `remote-${slot.queueTurnID}`
       : ""
     const shownItems = projectedItems.filter(
-      (item) => item.id !== ownPairID && item.id !== answeredCommandID
+      (item) =>
+        item.id !== ownPairID &&
+        item.id !== answeredCommandID &&
+        !(ownPairID && retiredByID.get(item.id)?.retired.pairID === ownPairID)
     )
 
     if (shownItems.some((item) => item.id === pendingId)) return shownItems
@@ -4026,9 +4070,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         finalizedPairID
       )
     const insertion = retiredInsertion(retired)
-    forgetRetiredRemoteStream(retired)
 
     if (!finalizedPairID) {
+      forgetRetiredRemoteStream(retired)
       if (retired.queueTurnID && errorMessage)
         finalizeCommandMessage(
           retired.sessionID,
@@ -4050,9 +4094,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return true
     }
 
-    const choice = retiredBodyChoice({ ...retired, pairID: finalizedPairID })
+    const receipt = { ...retired, pairID: finalizedPairID }
+    const aliases = retiredPairStreams(receipt)
+    const latest = latestRetiredBody(aliases)
+    const choice = retiredBodyChoice(receipt, aliases)
+    // A later terminal for another producer of this exact pair must retain
+    // the body already selected here, even after its winning record retires.
+    for (const alias of aliases) {
+      alias.snapshot = { ...alias.snapshot, output: choice.output }
+      alias.contentSequence = latest.contentSequence
+    }
+    forgetRetiredRemoteStream(retired)
     const confirmed = {
-      ...(choice.canonical ?? retired.snapshot),
+      ...(choice.canonical ?? latest.snapshot),
       id: finalizedPairID,
       output: choice.output,
     }
@@ -4062,6 +4116,26 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       insertion,
     }
     const ownerReadCanceled = cancelOwnerConversationRead(queryKey)
+    // Retire every redundant synthetic alias, including those cached in the
+    // other projection. Keep each view's pages and cursor under its own key.
+    const redundantIDs = new Set(
+      aliases
+        .map((alias) => alias.pendingID)
+        .filter((id) => id !== retired.pendingID)
+    )
+    queryClient.setQueriesData<InfiniteData<ConversationResponse>>(
+      {
+        queryKey: queryKey.slice(0, 4),
+        predicate: (entry) =>
+          entry.queryKey.length === 4 ||
+          (entry.queryKey.length === 5 &&
+            entry.queryKey[4] === "connector-private"),
+      },
+      (data) => {
+        for (const id of redundantIDs) data = removeMemoryFromAllPages(data, id)
+        return data
+      }
+    )
     queryClient.setQueryData(
       queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) =>

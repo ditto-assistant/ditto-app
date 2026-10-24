@@ -5180,3 +5180,222 @@ describe("owner-cache reactivity while selected projection is pending", () => {
     )
   })
 })
+
+describe("overlapping producers of one persisted remote pair", () => {
+  const session = "external:inference-overlapping-producers"
+  const ordinary = ["conversations", "user-1", "", session]
+  const privateView = [...ordinary, "connector-private"]
+  const identity = (id: string) => ({ streamID: id, turnID: id })
+  const first = identity("overlap-first")
+  const second = identity("overlap-second")
+  const current = identity("overlap-current")
+  const start = (
+    get: () => ConversationContext,
+    id: typeof first,
+    text: string,
+    graph = ""
+  ) => {
+    get().startRemoteStream(session, "Same prompt", graph, id)
+    get().appendRemoteStream(session, text, graph, id)
+  }
+  const retiredRows = (get: () => ConversationContext) =>
+    get()
+      .messages()
+      .filter((row) => row.id !== "remote-overlap-current")
+
+  it.each(
+    [false, true].flatMap((native) =>
+      [false, true].flatMap((latePair) =>
+        [false, true].map(
+          (newestFirst) => [native, latePair, newestFirst] as const
+        )
+      )
+    )
+  )(
+    "joins exact aliases across views=%s, late pair=%s, newest terminal first=%s",
+    async (native, latePair, newestFirst) => {
+      activeThreadIdAccessor = () => session
+      const get = renderProvider()
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      start(get, first, "First process partial")
+      if (!latePair) get().setRemotePairID(session, "overlap-pair", "", first)
+      if (native) {
+        get().setConnectorPrivateHistory(session, true)
+        await waitFor(() =>
+          expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+        )
+      }
+      fetchMock.mockRejectedValue(new Error("Synthetic offline overlap"))
+      start(get, second, "Second process later")
+      get().setRemotePairID(session, "overlap-pair", "", second)
+      if (!latePair) {
+        // The separate live assistant owns this known pair while it runs.
+        expect(
+          get()
+            .messages()
+            .map((row) => row.id)
+        ).toEqual(["remote-overlap-second"])
+        expect(get().streamingAssistant()?.output?.[0]?.content).toBe(
+          "Second process later"
+        )
+      }
+      start(get, current, "Current B")
+      if (latePair) get().setRemotePairID(session, "overlap-pair", "", first)
+      const check = () => {
+        expect(retiredRows(get)).toHaveLength(1)
+        expect(retiredRows(get)[0].output?.[0]?.content).toBe(
+          "Second process later"
+        )
+        expect(get().streamingAssistant()?.pendingMessageId).toBe(
+          "remote-overlap-current"
+        )
+      }
+      check()
+      const terminals = newestFirst ? [second, first] : [first, second]
+      for (const terminal of terminals) {
+        get().finishRemoteStream(session, "overlap-pair", "", terminal)
+        check()
+        await waitFor(() => expect(retiredRows(get)[0].id).toBe("overlap-pair"))
+        check()
+      }
+      for (const key of [ordinary, privateView]) {
+        const data = queryClient.getQueryData<{
+          pages: { items: { id: string }[]; nextCursor: string }[]
+        }>(key)
+        if (!data) continue
+        const rows = data.pages.flatMap((page) => page.items)
+        expect(rows.filter((row) => row.id === "overlap-pair")).toHaveLength(1)
+        expect(
+          rows.some((row) =>
+            ["remote-overlap-first", "remote-overlap-second"].includes(row.id)
+          )
+        ).toBe(false)
+      }
+    }
+  )
+
+  it.each(["distinct", "unknown"])(
+    "keeps %s pairs separate despite the same prompt",
+    async (kind) => {
+      activeThreadIdAccessor = () => session
+      const get = renderProvider()
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      fetchMock.mockRejectedValue(
+        new Error("Synthetic offline distinct overlap")
+      )
+      start(get, first, "First process partial")
+      if (kind === "distinct")
+        get().setRemotePairID(session, "first-pair", "", first)
+      start(get, second, "Second process later")
+      if (kind === "distinct")
+        get().setRemotePairID(session, "second-pair", "", second)
+      start(get, current, "Current B")
+      expect(retiredRows(get).map((row) => row.output?.[0]?.content)).toEqual([
+        "Second process later",
+        "First process partial",
+      ])
+    }
+  )
+
+  it("retains newer canonical body and provenance when duplicate producers settle", async () => {
+    activeThreadIdAccessor = () => session
+    const get = renderProvider()
+    await waitFor(() =>
+      expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+    )
+    start(get, first, "First process partial")
+    get().setRemotePairID(session, "overlap-pair", "", first)
+    start(get, second, "Second process later")
+    get().setRemotePairID(session, "overlap-pair", "", second)
+    start(get, current, "Current B")
+    const sourceContext = JSON.stringify({
+      kind: "chat",
+      v: 1,
+      model: "server-model",
+    })
+    fetchMock.mockResolvedValue({
+      items: [
+        {
+          id: "overlap-pair",
+          input: [{ type: "text", content: "Canonical prompt" }],
+          output: [{ type: "text", content: "Later authoritative answer" }],
+          sourceContext,
+          authorUID: "canonical-author",
+          metadata: { canonical: true },
+          timestamp: new Date(),
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+        },
+      ],
+      nextCursor: "",
+    })
+    queryClient.setQueryData(privateView, {
+      pages: [{ items: [], nextCursor: "private-owned-cursor" }],
+      pageParams: [""],
+    })
+    const read = await get().refetch()
+    expect(read.status).toBe("success")
+    fetchMock.mockRejectedValue(
+      new Error("Synthetic offline canonical overlap")
+    )
+    for (const terminal of [second, first]) {
+      get().finishRemoteStream(session, "overlap-pair", "", terminal)
+      const row = retiredRows(get)[0]
+      expect(retiredRows(get)).toHaveLength(1)
+      expect(row.output?.[0]?.content).toBe("Later authoritative answer")
+      expect(row.sourceContext).toBe(sourceContext)
+      expect(row.metadata).toEqual({ canonical: true })
+      expect(row.authorUID).toBe("canonical-author")
+    }
+    expect(
+      queryClient.getQueryData<{ pages: { nextCursor: string }[] }>(ordinary)
+        ?.pages[0].nextCursor
+    ).toBe("")
+    expect(
+      queryClient.getQueryData<{ pages: { nextCursor: string }[] }>(privateView)
+        ?.pages[0].nextCursor
+    ).toBe("private-owned-cursor")
+  })
+
+  it("does not join equal pair IDs across graphs or an account reset", async () => {
+    const [graph, setGraph] = createSignal("")
+    const [version, setVersion] = createSignal(0)
+    graphMocks.graph = graph
+    authMocks.version = version
+    activeThreadIdAccessor = () => session
+    const get = renderProvider()
+    await waitFor(() =>
+      expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+    )
+    start(get, first, "Other graph answer", "other-graph")
+    get().setRemotePairID(session, "overlap-pair", "other-graph", first)
+    start(get, current, "Other graph current", "other-graph")
+    start(get, second, "Selected graph answer")
+    get().setRemotePairID(session, "overlap-pair", "", second)
+    start(get, current, "Current B")
+    expect(retiredRows(get).map((row) => row.output?.[0]?.content)).toEqual([
+      "Selected graph answer",
+    ])
+    setGraph("other-graph")
+    await waitFor(() =>
+      expect(retiredRows(get).map((row) => row.output?.[0]?.content)).toEqual([
+        "Other graph answer",
+      ])
+    )
+    setVersion(1)
+    await waitFor(() => expect(get().streamingAssistant()).toBeNull())
+    get().finishRemoteStream(session, "overlap-pair", "other-graph", first)
+    expect(
+      get()
+        .messages()
+        .some((row) =>
+          row.output?.some((part) => part.content === "Selected graph answer")
+        )
+    ).toBe(false)
+  })
+})
