@@ -1088,3 +1088,30 @@ describe("quota preservation of unresolved connector operations", () => {
     }
   )
 })
+
+it.each(["unavailable", "throw", "noop", "success"])(
+  "reports verified local-only discard durability: %s",
+  (outcome) => {
+    const current = scope({ agentID: "local-discard-result", localOnly: true })
+    writeLocalDraft(current, {
+      prompt: "Keep until removed",
+      updatedAt: Date.now(),
+    })
+    const remove = vi.spyOn(localStorage, "removeItem")
+    if (outcome === "throw")
+      remove.mockImplementation(() => {
+        throw new Error("Synthetic removal denied")
+      })
+    if (outcome === "noop") remove.mockImplementation(() => {})
+    if (outcome === "unavailable") vi.stubGlobal("localStorage", undefined)
+    try {
+      expect(discardDraft(current)).toBe(outcome === "success")
+    } finally {
+      vi.unstubAllGlobals()
+      remove.mockRestore()
+    }
+    expect(readLocalDraft(current)?.prompt).toBe(
+      outcome === "success" ? undefined : "Keep until removed"
+    )
+  }
+)

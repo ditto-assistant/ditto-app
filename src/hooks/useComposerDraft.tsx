@@ -276,7 +276,7 @@ export function useComposerDraft(
   const discard = () => {
     const current = scope()
     if (!current) return
-    discardDraft(current)
+    setDurable(discardDraft(current))
     setLocalRevision((value) => value + 1)
     queryClient.setQueryData<AgentDraft>(
       [...composerDraftKey(current), current.uid],
@@ -318,8 +318,10 @@ export function useComposerDraft(
     const reconciled = reconcileConfirmedConnectorDraft(captured, record)
     if (reconciled === record) return false
     const cleared = !reconciled.prompt && !reconciled.meta
-    if (cleared) discardDraft(captured)
-    else saveDraft(captured, reconciled)
+    const mirrored = cleared
+      ? discardDraft(captured)
+      : saveDraft(captured, reconciled)
+    if (draftStorageKey(captured) === scopeKey()) setDurable(mirrored)
     queryClient.setQueryData<AgentDraft>(
       [...composerDraftKey(captured), captured.uid],
       {
@@ -336,11 +338,26 @@ export function useComposerDraft(
 
   // Hydration already hides acknowledged content; reconcile the durable/server
   // copies only once their exact owner is active again.
+  let lastRepairObservation: string | undefined
   createEffect(() => {
     const current = scope()
     const resolved = resolvedDraft()
-    if (!current || !resolved || resolved.original === resolved.reconciled)
+    if (!current || !resolved || resolved.original === resolved.reconciled) {
+      lastRepairObservation = undefined
       return
+    }
+    // A refused mirror write leaves the same acknowledged record in storage.
+    // Our cache/local revision updates must not repeatedly repair that record.
+    // Reconciliation generates updatedAt, so only its semantic result belongs
+    // in this observation; a new draft, owner or receipt result can retry.
+    const observation = JSON.stringify([
+      draftStorageKey(current),
+      resolved.original,
+      resolved.reconciled.prompt,
+      resolved.reconciled.meta,
+    ])
+    if (observation === lastRepairObservation) return
+    lastRepairObservation = observation
     untrack(() => {
       const record = resolved.reconciled
       if (!record.prompt && !record.meta) discard()

@@ -664,3 +664,116 @@ describe("useComposerDraft Suspense safety", () => {
     expect(dataReads).toBe(0)
   })
 })
+
+describe("bounded acknowledged draft repairs", () => {
+  it.each([false, true])(
+    "does not loop on a refused receipt repair, localOnly=%s",
+    (localOnly) => {
+      const draft = mount({ agentID: () => "receipt-refusal", localOnly })
+      const captured = { ...draft().scope()! }
+      const actionId = crypto.randomUUID()
+      draft().save("Delivered", {
+        connectorSend: {
+          actionId,
+          payload: JSON.stringify(["Delivered", "", [], []]),
+        },
+      })
+      const original = readLocalDraft(captured)
+      const denied = vi
+        .spyOn(localStorage, "setItem")
+        .mockImplementation(() => {
+          throw new DOMException("QuotaExceededError")
+        })
+      const deniedRemoval = vi
+        .spyOn(localStorage, "removeItem")
+        .mockImplementation(() => {
+          throw new Error("Synthetic removal denied")
+        })
+      try {
+        expect(() => draft().discardSent(captured, actionId)).not.toThrow()
+        expect(draft().hydration()?.prompt).toBe("")
+        expect(draft().isDurable()).toBe(false)
+        expect(readLocalDraft(captured)).toEqual(original)
+        expect(
+          denied.mock.calls.length + deniedRemoval.mock.calls.length
+        ).toBeLessThan(20)
+      } finally {
+        denied.mockRestore()
+        deniedRemoval.mockRestore()
+      }
+      draft().save("New input")
+      expect(draft().isDurable()).toBe(true)
+      expect(readLocalDraft(captured)?.prompt).toBe("New input")
+    }
+  )
+  it.each([false, true])(
+    "keeps current-thread durability when repairing another captured thread, retained=%s",
+    (retained) => {
+      const [agentID, setAgentID] = createSignal("captured-receipt")
+      const draft = mount({ agentID })
+      const captured = { ...draft().scope()! }
+      const actionId = crypto.randomUUID()
+      draft().save(retained ? "Newer input" : "Delivered", {
+        connectorSend: {
+          actionId,
+          payload: JSON.stringify(["Delivered", "", [], []]),
+        },
+      })
+      const original = readLocalDraft(captured)
+      setAgentID("current-thread")
+      draft().save("Current input", {
+        connectorRetry: {
+          actionId: crypto.randomUUID(),
+          payload: "protected-current-operation",
+        },
+      })
+      const denied = vi
+        .spyOn(localStorage, "setItem")
+        .mockImplementation(() => {
+          throw new DOMException("QuotaExceededError")
+        })
+      try {
+        expect(draft().discardSent(captured, actionId)).toBe(!retained)
+        expect(draft().isDurable()).toBe(true)
+        expect(draft().hydration()?.prompt).toBe("Current input")
+        expect(readLocalDraft(captured)).toEqual(original)
+      } finally {
+        denied.mockRestore()
+      }
+    }
+  )
+})
+
+it("admits a later receipt for a new draft while the clock advances during failed repairs", () => {
+  let now = Date.now()
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now++)
+  const draft = mount({ agentID: () => "successive-receipts" })
+  const captured = { ...draft().scope()! }
+  try {
+    for (const prompt of ["First delivered", "Next delivered"]) {
+      const actionId = crypto.randomUUID()
+      draft().save(prompt, {
+        connectorSend: {
+          actionId,
+          payload: JSON.stringify([prompt, "", [], []]),
+        },
+      })
+      expect(draft().isDurable()).toBe(true)
+      const denied = vi
+        .spyOn(localStorage, "setItem")
+        .mockImplementation(() => {
+          throw new DOMException("QuotaExceededError")
+        })
+      try {
+        expect(() => draft().discardSent(captured, actionId)).not.toThrow()
+        expect(draft().hydration()?.prompt).toBe("")
+        expect(denied.mock.calls.length).toBeLessThan(20)
+        expect(draft().isDurable()).toBe(false)
+      } finally {
+        denied.mockRestore()
+      }
+    }
+  } finally {
+    clock.mockRestore()
+  }
+})

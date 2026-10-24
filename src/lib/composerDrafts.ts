@@ -810,16 +810,26 @@ export const saveDraft = (scope: DraftScope, record: DraftRecord): boolean => {
  * clear. A local-only draft has no server copy to outlive, so it is simply
  * removed.
  */
-export const discardDraft = (scope: DraftScope): void => {
+export const discardDraft = (scope: DraftScope): boolean => {
   const key = draftStorageKey(scope)
   pending.get(key)?.saver.cancel()
   pending.delete(key)
   if (scope.localOnly) {
-    clearLocalDraft(scope)
-    return
+    const store = storage()
+    if (!store) return false
+    try {
+      store.removeItem(key)
+      return store.getItem(key) === null
+    } catch {
+      return false
+    }
   }
   discardGenerations.set(key, (discardGenerations.get(key) ?? 0) + 1)
-  writeLocalDraft(scope, { prompt: "", updatedAt: Date.now(), dirty: true })
+  const mirrored = writeLocalDraft(scope, {
+    prompt: "",
+    updatedAt: Date.now(),
+    dirty: true,
+  })
   // Behind any write already in flight, so the DELETE is the last thing the
   // server applies for this key.
   void enqueueNetworkWrite(key, async () => {
@@ -827,6 +837,7 @@ export const discardDraft = (scope: DraftScope): void => {
     const result = await deleteAgentDraft(scope.agentID, scope.kgID)
     if (result.err) console.error("Error clearing draft:", result.err)
   })
+  return mirrored
 }
 
 /** Cancels pending writes for an account that is going away. */
