@@ -285,10 +285,11 @@ interface SessionStreamState {
   // A durable queue `message: completed` frame is independent from the live
   // stream transport. When it arrives before (or instead of) stream.done, keep
   // rendering this slot until a post-completion conversation refetch succeeds.
-  // The baseline prevents an already-running, pre-completion fetch from being
-  // mistaken for that authoritative hydration.
-  durableCompletionBaselineDataUpdatedAt?: number
-  durableCompletionAlternateBaselineDataUpdatedAt?: number
+  // Only a committed, non-manual head REST request started after completion
+  // can hydrate a view. Cache writes and pre-completion reads are not proof.
+  durableCompletionReadSequence?: number
+  durableCompletionStartedViews?: Record<string, number>
+  durableCompletionHydratedViews?: string[]
   durableCompletionRecoveryID?: number
   output: ContentV2[]
   pendingModerationText: string
@@ -1051,6 +1052,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }
 
   let durableCompletionRecoverySequence = 0
+  let conversationReadSequence = 0
   const retireDurablyHydratedStream = (
     key: string,
     pendingMessageID: string | null,
@@ -1072,20 +1074,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       ownerKey[2],
       ownerKey[3]
     )
-    const isOwnerView = JSON.stringify(selectedKey) === JSON.stringify(ownerKey)
     const selectedState = queryClient.getQueryState(selectedKey)
-    const baseline = isOwnerView
-      ? current.durableCompletionBaselineDataUpdatedAt
-      : current.durableCompletionAlternateBaselineDataUpdatedAt
+    const hydrated = current.durableCompletionHydratedViews?.includes(
+      JSON.stringify(selectedKey)
+    )
     // No pair ID arrived, so a row cannot be matched to this stream safely.
     // An owner read must not remove the only answer visible in another view.
     // Keep the overlay until that selected projection has its own successful
     // post-completion read; neither imports nor cursor state cross the boundary.
     if (
-      !(isOwnerView && ownerHydrated) &&
-      (selectedState?.status !== "success" ||
-        selectedState.fetchStatus !== "idle" ||
-        selectedState.dataUpdatedAt <= (baseline ?? 0))
+      !hydrated ||
+      selectedState?.status !== "success" ||
+      selectedState.fetchStatus !== "idle"
     ) {
       if (ownerHydrated) refreshOtherConversationViews(ownerKey)
       return
@@ -1231,6 +1231,49 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
   }
 
+  const unsubscribeRecoveryReads = queryClient
+    .getQueryCache()
+    .subscribe((event) => {
+      if (
+        event.type !== "updated" ||
+        event.action.type !== "success" ||
+        event.action.manual
+      )
+        return
+      const queryKey = event.query.queryKey
+      if (
+        queryKey[0] !== "conversations" ||
+        queryKey[1] !== user()?.uid ||
+        !(
+          queryKey.length === 4 ||
+          (queryKey.length === 5 && queryKey[4] === "connector-private")
+        )
+      )
+        return
+      const streamKey = getConversationStreamKey(
+        String(queryKey[3]),
+        String(queryKey[2])
+      )
+      const slot = streamingStore.bySession[streamKey]
+      const view = JSON.stringify(queryKey)
+      const started = slot?.durableCompletionStartedViews?.[view]
+      if (
+        slot?.durableCompletionRecoveryID === undefined ||
+        started === undefined ||
+        started <=
+          (slot.durableCompletionReadSequence ?? Number.POSITIVE_INFINITY) ||
+        slot.durableCompletionHydratedViews?.includes(view)
+      )
+        return
+      setStreamingStore(
+        "bySession",
+        streamKey,
+        "durableCompletionHydratedViews",
+        (views) => [...(views ?? []), view]
+      )
+    })
+  onCleanup(unsubscribeRecoveryReads)
+
   const fetchConversationPage = async (
     uid: string,
     graphID: string,
@@ -1239,12 +1282,35 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     signal?: AbortSignal,
     excludeConnectorBatches = false
   ): Promise<ConversationResponse> => {
-    const previous = queryClient.getQueryData<
-      InfiniteData<ConversationResponse>
-    >(conversationKeys.list(uid, graphID, sessionID, excludeConnectorBatches))
+    const readSequence = ++conversationReadSequence
+    const queryKey = conversationKeys.list(
+      uid,
+      graphID,
+      sessionID,
+      excludeConnectorBatches
+    )
+    const previous =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
     const param = pageParam as ConversationPageParam
     let cursor =
       typeof param === "object" && param ? param.cursor : String(param || "")
+    const streamKey = getConversationStreamKey(sessionID, graphID)
+    const recovering = streamingStore.bySession[streamKey]
+    if (
+      !cursor &&
+      uid === user()?.uid &&
+      recovering?.pendingConversationKey[1] === uid &&
+      recovering.durableCompletionRecoveryID !== undefined &&
+      readSequence >
+        (recovering.durableCompletionReadSequence ?? Number.POSITIVE_INFINITY)
+    ) {
+      setStreamingStore(
+        "bySession",
+        streamKey,
+        "durableCompletionStartedViews",
+        (views) => ({ ...views, [JSON.stringify(queryKey)]: readSequence })
+      )
+    }
     // Keep the visible head range even when older persisted pages are hidden.
     const through =
       typeof param === "object" && param
@@ -1425,34 +1491,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // A completed queue row is persisted only after PromptV2 saved its pair. The
   // terminal queue frame can outlive (or race past) stream.done, so it marks the
   // synthetic slot as awaiting durable hydration and invalidates the exact
-  // feed. Keep the slot visible through failures; retire it only after a query
-  // result newer than the completion baseline lands successfully.
+  // feed. Keep the slot visible through failures; retire it only after an
+  // actual post-completion head read commits in the selected projection.
   createEffect(() => {
     const graphID = activeConversationGraphID()
     const sessionID = currentConversationSessionId()
     const key = getConversationStreamKey(sessionID, graphID)
     const slot = streamingStore.bySession[key]
-    const selectedKey = conversationKeys.list(
-      user()?.uid ?? "",
-      graphID,
-      sessionID
-    )
-    const baseline =
-      JSON.stringify(selectedKey) ===
-      JSON.stringify(slot?.pendingConversationKey)
-        ? slot?.durableCompletionBaselineDataUpdatedAt
-        : slot?.durableCompletionAlternateBaselineDataUpdatedAt
     const recoveryID = slot?.durableCompletionRecoveryID
-    const dataUpdatedAt = query.dataUpdatedAt
-    if (
-      baseline === undefined ||
-      recoveryID === undefined ||
-      query.isFetching ||
-      query.isError ||
-      dataUpdatedAt <= baseline
-    ) {
-      return
-    }
+    void query.dataUpdatedAt
+    if (recoveryID === undefined || query.isFetching || query.isError) return
 
     retireDurablyHydratedStream(key, slot.pendingMessageId, recoveryID)
   })
@@ -1722,7 +1770,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         retired.sessionID === currentSessionId &&
         retired.graphID === activeConversationGraphID()
     )
-    const retiredSnapshots = retiredInScope.map((retired) => retired.snapshot)
+    const retiredSnapshots = retiredInScope.map(
+      (retired) =>
+        visibleItems.find(
+          (item) => !!retired.pairID && item.id === retired.pairID
+        ) ?? retired.snapshot
+    )
     const retiredIDs = new Set(
       retiredInScope.flatMap((retired) => [retired.pendingID, retired.pairID])
     )
@@ -1963,7 +2016,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingModerationText: "",
       approvedModerationText: "",
       generatedImagePartial: undefined,
-      durableCompletionBaselineDataUpdatedAt: undefined,
+      durableCompletionReadSequence: undefined,
+      durableCompletionStartedViews: undefined,
+      durableCompletionHydratedViews: undefined,
       durableCompletionRecoveryID: undefined,
     })
     setActiveStreamKey(streamKey)
@@ -3278,8 +3333,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       generatedImagePartial: existingRemote
         ? existing.generatedImagePartial
         : undefined,
-      durableCompletionBaselineDataUpdatedAt: existingRemote
-        ? existing.durableCompletionBaselineDataUpdatedAt
+      durableCompletionReadSequence: existingRemote
+        ? existing.durableCompletionReadSequence
+        : undefined,
+      durableCompletionStartedViews: existingRemote
+        ? existing.durableCompletionStartedViews
+        : undefined,
+      durableCompletionHydratedViews: existingRemote
+        ? existing.durableCompletionHydratedViews
         : undefined,
       durableCompletionRecoveryID: existingRemote
         ? existing.durableCompletionRecoveryID
@@ -4022,19 +4083,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
-    const baseline = queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0
-    const alternateKey =
-      queryKey.length === 5
-        ? queryKey.slice(0, 4)
-        : [...queryKey, "connector-private"]
-    const alternateBaseline =
-      queryClient.getQueryState(alternateKey)?.dataUpdatedAt ?? 0
     const pendingMessageID = slot.pendingMessageId
     const recoveryID = ++durableCompletionRecoverySequence
     setStreamingStore("bySession", key, (current) => ({
       ...current,
-      durableCompletionBaselineDataUpdatedAt: baseline,
-      durableCompletionAlternateBaselineDataUpdatedAt: alternateBaseline,
+      durableCompletionReadSequence: conversationReadSequence,
+      durableCompletionStartedViews: {},
+      durableCompletionHydratedViews: [],
       durableCompletionRecoveryID: recoveryID,
     }))
 
@@ -4042,10 +4097,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!uid) return
     void (async () => {
       try {
-        // `invalidateQueries` refetches only active observers by default. Mark
-        // this exact key stale without starting a competing request, then fetch
-        // it explicitly so a completed BACKGROUND thread retires too.
-        await queryClient.cancelQueries({ queryKey, exact: true })
+        // A pre-completion read in either projection must not be admitted as
+        // recovery. Abort both before starting the explicit owner head read;
+        // inactive/background threads need that explicit fetch too.
+        await queryClient.cancelQueries({
+          queryKey: queryKey.slice(0, 4),
+          predicate: (entry) =>
+            entry.queryKey.length === 4 ||
+            (entry.queryKey.length === 5 &&
+              entry.queryKey[4] === "connector-private"),
+        })
         await queryClient.invalidateQueries({
           queryKey,
           exact: true,
