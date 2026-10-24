@@ -33,17 +33,19 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 
 const authMocks = vi.hoisted(() => ({
+  version: (() => 0) as () => number,
   user: (() => ({ uid: "user-1" })) as () => { uid: string } | null,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => authMocks.user(),
-    accountScopedStateVersion: () => 0,
+    accountScopedStateVersion: () => authMocks.version(),
   }),
 }))
 
+const graphMocks = vi.hoisted(() => ({ graph: (() => "") as () => string }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useActiveGraphKgID: () => () => graphMocks.graph(),
 }))
 
 type SelectedReadState = {
@@ -124,6 +126,8 @@ function renderProvider() {
 }
 
 beforeEach(() => {
+  authMocks.version = () => 0
+  graphMocks.graph = () => ""
   authMocks.user = () => ({ uid: "user-1" })
   resetPendingCommandMessagesForTesting()
   activeThreadIdAccessor = () => null
@@ -150,6 +154,300 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+})
+
+describe("native connector private history", () => {
+  const connector = "external:groupme-owned"
+  const key = (uid = "user-1", graph = "", sessionID = connector) =>
+    ["conversations", uid, graph, sessionID] as const
+  const privateKey = (uid = "user-1", graph = "", sessionID = connector) =>
+    [...key(uid, graph, sessionID), "connector-private"] as const
+  const memory = (id: string, source = "connector_private") => ({
+    id,
+    source,
+    input: [{ type: "text", content: id }],
+    output: [],
+    timestamp: new Date("2026-10-23T12:00:00Z"),
+    score: 0,
+    vector_distance: 0,
+    depth: 0,
+  })
+  const requestURL = (arg: () => string) =>
+    new URL(arg(), "https://example.test")
+
+  it("rekeys a resolved native feed away from cached import-only pagination", async () => {
+    activeThreadIdAccessor = () => connector
+    const imported = memory("imported", "chat:groupme:group")
+    queryClient.setQueryData(key(), {
+      pages: [{ items: [imported], nextCursor: "import-cursor" }],
+      pageParams: [""],
+    })
+    fetchMock.mockImplementation(async (url) =>
+      requestURL(url).searchParams.has("excludeConnectorBatches")
+        ? { items: [], nextCursor: "" }
+        : { items: [imported], nextCursor: "import-cursor" }
+    )
+    const get = renderProvider()
+    await waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((item) => item.id)
+      ).toEqual(["imported"])
+    )
+    expect(get().hasNextPage()).toBe(true)
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() =>
+      expect(queryClient.getQueryData(privateKey())).toBeDefined()
+    )
+    await waitFor(() => expect(get().hasNextPage()).toBe(false))
+    expect(get().messages()).toEqual([])
+    expect(
+      fetchMock.mock.calls.some(
+        ([url]) =>
+          requestURL(url).searchParams.get("excludeConnectorBatches") === "true"
+      )
+    ).toBe(true)
+    expect(queryClient.getQueryData(key())).toMatchObject({
+      pages: [{ items: [{ id: "imported" }], nextCursor: "import-cursor" }],
+    })
+    // A later legacy decision returns to its own unchanged, unfiltered cache.
+    get().setConnectorPrivateHistory(connector, false)
+    await waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((item) => item.id)
+      ).toEqual(["imported"])
+    )
+    expect(get().hasNextPage()).toBe(true)
+  })
+
+  it("switches a pending ordinary read to native without adopting its late import page", async () => {
+    activeThreadIdAccessor = () => connector
+    let finishOrdinary!: (value: unknown) => void
+    let finishPrivate!: (value: unknown) => void
+    fetchMock.mockImplementation(
+      (url) =>
+        new Promise((resolve) => {
+          if (
+            requestURL(url).searchParams.get("excludeConnectorBatches") ===
+            "true"
+          )
+            finishPrivate = resolve
+          else finishOrdinary = resolve
+        })
+    )
+    const get = renderProvider()
+    await waitFor(() => expect(finishOrdinary).toBeTypeOf("function"))
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() => expect(finishPrivate).toBeTypeOf("function"))
+    expect(get().messages()).toEqual([])
+    finishPrivate({ items: [memory("private-after-decision")], nextCursor: "" })
+    await waitFor(() =>
+      expect(get().messages()[0]?.id).toBe("private-after-decision")
+    )
+    finishOrdinary({
+      items: [memory("late-import", "chat:groupme:group")],
+      nextCursor: "import-cursor",
+    })
+    await Promise.resolve()
+    expect(
+      get()
+        .messages()
+        .map((item) => item.id)
+    ).toEqual(["private-after-decision"])
+    expect(get().hasNextPage()).toBe(false)
+    expect(queryClient.getQueryData(privateKey())).toMatchObject({
+      pages: [{ items: [{ id: "private-after-decision" }], nextCursor: "" }],
+    })
+  })
+
+  it("keeps Main's existing key and request unchanged even if offered native mode", async () => {
+    const get = renderProvider()
+    get().setConnectorPrivateHistory("main", true)
+    await waitFor(() => expect(get().hasCachedFeed()).toBe(true))
+    expect(
+      queryClient.getQueryData(["conversations", "user-1", "", "main"])
+    ).toBeDefined()
+    expect(
+      queryClient.getQueryData([
+        "conversations",
+        "user-1",
+        "",
+        "main",
+        "connector-private",
+      ])
+    ).toBeUndefined()
+    expect(
+      fetchMock.mock.calls.every(
+        ([url]) => !requestURL(url).searchParams.has("excludeConnectorBatches")
+      )
+    ).toBe(true)
+  })
+
+  it("paginates genuine older private, agent, quoted-text and attachment turns", async () => {
+    activeThreadIdAccessor = () => connector
+    const privateTurn = memory("private-turn")
+    const agentTurn = {
+      ...memory("agent-turn", "agent"),
+      output: [{ type: "text", content: "Agent reply" }],
+    }
+    const quoted = {
+      ...memory("quoted-turn", ""),
+      input: [
+        {
+          type: "text",
+          content: 'GroupMe Conversation="quoted prose" 2026-10-23',
+        },
+      ],
+    }
+    const attachment = {
+      ...memory("attachment-turn"),
+      input: [{ type: "image", content: "private-image.png" }],
+    }
+    fetchMock.mockImplementation(async (url) => {
+      const params = requestURL(url).searchParams
+      if (params.get("excludeConnectorBatches") !== "true")
+        return { items: [], nextCursor: "" }
+      return params.has("cursor")
+        ? { items: [agentTurn, quoted, attachment], nextCursor: "" }
+        : { items: [privateTurn], nextCursor: "private-cursor" }
+    })
+    const get = renderProvider()
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() => expect(get().messages()).toHaveLength(1))
+    expect(get().hasNextPage()).toBe(true)
+    await get().fetchNextPage()
+    await waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((item) => item.id)
+      ).toEqual([
+        "private-turn",
+        "agent-turn",
+        "quoted-turn",
+        "attachment-turn",
+      ])
+    )
+    expect(get().hasNextPage()).toBe(false)
+    const older = fetchMock.mock.calls
+      .map(([url]) => requestURL(url))
+      .find((url) => url.searchParams.has("cursor"))!
+    expect(older.searchParams.get("excludeConnectorBatches")).toBe("true")
+    expect(older.searchParams.get("cursor")).toBe("private-cursor")
+  })
+
+  it("scopes native classification by account version, UID, graph and exact session", async () => {
+    const [thread, setThread] = createSignal<string | null>(connector)
+    const [principal, setPrincipal] = createSignal<{ uid: string }>({
+      uid: "user-1",
+    })
+    const [graph, setGraph] = createSignal("")
+    const [version, setVersion] = createSignal(0)
+    activeThreadIdAccessor = thread
+    authMocks.user = principal
+    graphMocks.graph = graph
+    authMocks.version = version
+    fetchMock.mockImplementation(async (url) => ({
+      items: [
+        memory(
+          requestURL(url).searchParams.get("excludeConnectorBatches") === "true"
+            ? "filtered"
+            : "ordinary"
+        ),
+      ],
+      nextCursor: "",
+    }))
+    const get = renderProvider()
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("filtered"))
+    for (const change of [
+      () => setThread("other-thread"),
+      () => {
+        setThread(connector)
+        setGraph("other-graph")
+      },
+      () => {
+        setGraph("")
+        setPrincipal({ uid: "user-2" })
+      },
+      () => {
+        setPrincipal({ uid: "user-1" })
+        setVersion(1)
+      },
+    ]) {
+      change()
+      await waitFor(() => expect(get().messages()[0]?.id).toBe("ordinary"))
+      expect(
+        requestURL(fetchMock.mock.calls.at(-1)![0]).searchParams.has(
+          "excludeConnectorBatches"
+        )
+      ).toBe(false)
+    }
+    // A stale component cannot register an inactive session.
+    setThread("other-thread")
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() => expect(get().hasCachedFeed()).toBe(true))
+    expect(
+      queryClient.getQueryData(privateKey("user-1", "", "other-thread"))
+    ).toBeUndefined()
+  })
+
+  it("keeps background optimistic finalization and completion hydration in the captured native cache", async () => {
+    const [thread, setThread] = createSignal<string | null>(connector)
+    activeThreadIdAccessor = thread
+    const durable = memory("canonical-reply")
+    fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+    const get = renderProvider()
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() =>
+      expect(queryClient.getQueryData(privateKey())).toBeDefined()
+    )
+    const pending = get().addOptimisticMessage(
+      [{ type: "text", content: "Private question" }],
+      connector
+    )
+    setThread("ordinary-agent")
+    get().updateOptimisticResponse("Private answer")
+    get().finalizeOptimisticMessage("final-private")
+    await waitFor(() =>
+      expect(queryClient.getQueryData(privateKey())).toMatchObject({
+        pages: [{ items: [{ id: "final-private" }] }],
+      })
+    )
+    expect(JSON.stringify(queryClient.getQueryData(key()) ?? {})).not.toContain(
+      "final-private"
+    )
+    expect(
+      JSON.stringify(
+        queryClient.getQueryData(key("user-1", "", "ordinary-agent")) ?? {}
+      )
+    ).not.toContain(pending)
+    get().startRemoteStream(connector, "Background private question", "", {
+      streamID: "background-stream",
+      turnID: "background-turn",
+    })
+    fetchMock.mockImplementation(async () => ({
+      items: [durable],
+      nextCursor: "",
+    }))
+    get().confirmRemoteStreamCompletion(connector, "", {
+      streamID: "background-stream",
+      turnID: "background-turn",
+    })
+    await waitFor(() =>
+      expect(queryClient.getQueryData(privateKey())).toMatchObject({
+        pages: [{ items: [{ id: "canonical-reply" }] }],
+      })
+    )
+    expect(
+      requestURL(fetchMock.mock.calls.at(-1)![0]).searchParams.get(
+        "excludeConnectorBatches"
+      )
+    ).toBe("true")
+  })
 })
 
 describe("cached conversation startup", () => {

@@ -100,16 +100,6 @@ export const ConversationResponseSchema = z.object({
 })
 type ConversationResponse = z.infer<typeof ConversationResponseSchema>
 
-// Query key factory for consistent cache keys. The active-graph kgID is part of
-// the key so switching workspaces re-keys and refetches the conversation feed
-// scoped to that graph (and never shows another graph's cached feed). EVERY call
-// site below must pass the same kgID, or setQueryData writes won't match the live
-// query's reads.
-const conversationKeys = {
-  list: (uid: string, kgID: string, sessionId: string) =>
-    ["conversations", uid, kgID, sessionId] as const,
-} as const
-
 // Command turns are driven by the websocket rather than the local SSE prompt
 // lifecycle. Keep their confirmed outgoing rows outside ConversationProvider so
 // an app-shell Suspense remount cannot erase them before the durable pair lands.
@@ -324,6 +314,8 @@ export interface RemoteStreamIdentity {
 }
 
 interface ConversationContextType {
+  /** Resolve only the selected connector's native/legacy view, never a pending decision. */
+  setConnectorPrivateHistory: (sessionID: string, enabled: boolean) => void
   messages: Accessor<Memory[]>
   streamingAssistant: Accessor<StreamingAssistant | null>
   /**
@@ -743,12 +735,66 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     graphID = activeConversationGraphID()
   ) => `${graphID}\x00${getConversationSessionId(sessionId)}`
   const currentConversationSessionId = () => activeThreadId() ?? "main"
+  // Native connector rows already represent imported batches. Keep their private
+  // conversation projection in a separate cache, including background stream
+  // writes after navigation. Classification belongs to one authenticated scope.
+  const [connectorPrivateScopes, setConnectorPrivateScopes] = createSignal<
+    ReadonlySet<string>
+  >(new Set())
+  const privateHistoryScope = (
+    uid: string,
+    graphID: string,
+    sessionID: string
+  ) => JSON.stringify([accountScopedStateVersion(), uid, graphID, sessionID])
+  const excludesConnectorBatches = (
+    uid: string,
+    graphID: string,
+    sessionID: string
+  ) =>
+    connectorPrivateScopes().has(privateHistoryScope(uid, graphID, sessionID))
+  const conversationKeys = {
+    list: (
+      uid: string,
+      graphID: string,
+      sessionID: string,
+      exclude = excludesConnectorBatches(uid, graphID, sessionID)
+    ) => {
+      const key = ["conversations", uid, graphID, sessionID] as const
+      return exclude ? ([...key, "connector-private"] as const) : key
+    },
+  }
+  const setConnectorPrivateHistory = (sessionID: string, enabled: boolean) => {
+    const uid = user()?.uid
+    if (
+      !uid ||
+      sessionID !== currentConversationSessionId() ||
+      sessionID === "main"
+    )
+      return
+    const scope = privateHistoryScope(
+      uid,
+      activeConversationGraphID(),
+      sessionID
+    )
+    setConnectorPrivateScopes((previous) => {
+      if (previous.has(scope) === enabled) return previous
+      const next = new Set(previous)
+      if (enabled) next.add(scope)
+      else next.delete(scope)
+      return next
+    })
+  }
   const currentConversationScopeKey = () =>
     [
       accountScopedStateVersion(),
       user()?.uid ?? "",
       activeConversationGraphID(),
       currentConversationSessionId(),
+      excludesConnectorBatches(
+        user()?.uid ?? "",
+        activeConversationGraphID(),
+        currentConversationSessionId()
+      ),
     ].join(":")
 
   // Per-graph/thread streaming state - tracks only the streaming output; the user
@@ -1110,11 +1156,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     graphID: string,
     sessionID: string,
     pageParam: unknown,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    excludeConnectorBatches = false
   ): Promise<ConversationResponse> => {
     const previous = queryClient.getQueryData<
       InfiniteData<ConversationResponse>
-    >(conversationKeys.list(uid, graphID, sessionID))
+    >(conversationKeys.list(uid, graphID, sessionID, excludeConnectorBatches))
     const param = pageParam as ConversationPageParam
     let cursor =
       typeof param === "object" && param ? param.cursor : String(param || "")
@@ -1137,6 +1184,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       if (cursor) params.set("cursor", cursor)
       if (sessionID !== "main") params.set("session_id", sessionID)
       if (graphID) params.set("kg", graphID)
+      if (excludeConnectorBatches) params.set("excludeConnectorBatches", "true")
       const page = await fetchDittoAPIOrThrow(
         () => `/api/v2/users/${uid}/conversations?${params}`,
         ConversationResponseSchema,
@@ -1168,10 +1216,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const graphID = activeConversationGraphID()
     const sessionID = currentConversationSessionId()
     const key = conversationKeys.list(uid, graphID, sessionID)
+    const excludeConnectorBatches = key[4] === "connector-private"
     return {
       queryKey: key,
       queryFn: ({ pageParam, signal }) =>
-        fetchConversationPage(uid, graphID, sessionID, pageParam, signal),
+        fetchConversationPage(
+          uid,
+          graphID,
+          sessionID,
+          pageParam,
+          signal,
+          excludeConnectorBatches
+        ),
       initialPageParam: "" as ConversationPageParam,
       getNextPageParam: (
         lastPage: ConversationResponse,
@@ -1483,7 +1539,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // it as this thread's messages; an uncached switch shows the skeleton until
     // the real page lands, a cached switch never hits this branch.
     const observerPages =
-      isPending || query.isPlaceholderData ? undefined : query.data?.pages
+      isPending ||
+      query.isPlaceholderData ||
+      (!cachePages &&
+        excludesConnectorBatches(
+          user()?.uid ?? "",
+          activeConversationGraphID(),
+          currentConversationSessionId()
+        ))
+        ? undefined
+        : query.data?.pages
     const pages = resolveVisibleMessagePages(
       isPending,
       cachePages,
@@ -3822,7 +3887,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
               graphID,
               getConversationSessionId(sessionId),
               pageParam,
-              signal
+              signal,
+              queryKey[4] === "connector-private"
             ),
           initialPageParam: "" as ConversationPageParam,
           getNextPageParam: (
@@ -3933,6 +3999,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Use accessor functions for query properties to maintain SolidJS reactivity.
   // Getters lose reactivity when destructured; accessors are safe in all contexts.
   const value = {
+    setConnectorPrivateHistory,
     messages,
     streamingAssistant,
     hasActivePendingMessage,

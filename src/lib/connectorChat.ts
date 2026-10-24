@@ -44,6 +44,17 @@ export function isConnectorBatchPair(
   )
 }
 
+/**
+ * The native view requests server-filtered private history. Retain a source-only
+ * guard for optimistic/cache updates; quoted transcript headers are user text,
+ * not proof of an imported batch. Device attribution is filtered by the server.
+ */
+export function connectorPrivateHistoryMessages<
+  T extends Pick<Memory, "source">,
+>(messages: readonly T[]): T[] {
+  return messages.filter((message) => !message.source?.startsWith("chat:"))
+}
+
 /** Same sender within this window renders as a continuation (no name/avatar). */
 export const CONNECTOR_CONTINUATION_WINDOW_MS = 5 * 60 * 1000
 
