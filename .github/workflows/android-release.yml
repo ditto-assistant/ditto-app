@@ -49,11 +49,14 @@ jobs:
   # concurrency group: GitHub keeps only one *pending* run per group, so if
   # every deploy's run entered it, a no-op merge could replace (cancel) a
   # waiting release build and that release would never reach Play.
+  # Runs whatever the deploy's conclusion: the release job can push a tag and
+  # the web build or Firebase deploy fail afterwards, and that release still
+  # belongs on Play. The tag check below is what decides whether there is
+  # anything to ship.
   gate:
     if: >-
       ${{ github.event_name == 'workflow_dispatch' ||
-          (github.event.workflow_run.conclusion == 'success' &&
-           github.event.workflow_run.head_branch == 'main') }}
+          github.event.workflow_run.head_branch == 'main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:

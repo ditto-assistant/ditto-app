@@ -74,9 +74,13 @@ def newestReleaseTag = {
         outPump.join(5000)
         if (outPump.isAlive()) return tagLookupFailed('git output not drained')
         if (proc.exitValue() != 0) return tagLookupFailed("git exited ${proc.exitValue()}")
+        // Out-of-range tags are dropped before ranking: semverRank packs each
+        // component into six digits, so a stray v2.1000001.0 would otherwise
+        // outrank a valid package.json version and then fail the bounds check.
         def versions = out.toString().readLines()*.trim()
             .findAll { it ==~ /^v\d+\.\d+\.\d+$/ }
             .collect { it.substring(1) }
+            .findAll { v -> v.tokenize('.').drop(1).every { (it as long) < 1000 } }
         return versions ? versions.max(semverRank) : null
     } catch (Exception e) {
         return tagLookupFailed(e.message)
@@ -108,9 +112,14 @@ if (derivedVersionCode > 2100000000L) {
 }
 derivedVersionCode = derivedVersionCode as int
 
-def appVersionName = findProperty('DITTO_ANDROID_VERSION_NAME') ?:
+def appVersionName = (findProperty('DITTO_ANDROID_VERSION_NAME') ?:
     System.getenv('DITTO_ANDROID_VERSION_NAME') ?:
-    packageVersion
+    packageVersion).toString()
+// printVersion's output is appended to $GITHUB_OUTPUT line by line, so a line
+// break in the override could smuggle in a second versionName= line.
+if (appVersionName =~ /[\r\n]/) {
+    throw new GradleException('versionName must not contain line breaks')
+}
 def appVersionCodeSource = (findProperty('DITTO_ANDROID_VERSION_CODE') ?:
     System.getenv('DITTO_ANDROID_VERSION_CODE') ?:
     derivedVersionCode).toString()

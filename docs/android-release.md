@@ -118,7 +118,9 @@ Override for a one-off build with `DITTO_ANDROID_VERSION_NAME` /
 ## CI
 
 [`.github/workflows/android-release.yml`](../.github/workflows/android-release.yml)
-runs after every successful "Deploy to Firebase Hosting on merge" run:
+runs after every "Deploy to Firebase Hosting on merge" run on `main`, whether
+or not the web deploy succeeded (the release job may already have tagged the
+release by the time a web build or Firebase deploy fails):
 
 - **merges that produced a new semantic-release version** → a signed AAB is
   built from exactly the tag on that merge commit (even if later releases
