@@ -24,6 +24,7 @@ const [toolCall, setToolCall] = createSignal<{
 const [activeThreadId, setActiveThreadId] = createSignal<string | null>(
   "t-codex"
 )
+const [surface, setSurface] = createSignal("chat")
 const [transcripts, setTranscripts] = createSignal<
   { role: "user" | "assistant"; text: string; timestamp: number }[]
 >([])
@@ -54,6 +55,10 @@ vi.mock("@/hooks/useThreads", () => ({
     ],
     sidebarAgents: () => [],
   }),
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  mainSurface: () => surface(),
 }))
 
 vi.mock("@/simulator/useSimulatorGate", () => ({
@@ -100,6 +105,7 @@ beforeEach(() => {
   setToolCall(null)
   setTranscripts([])
   setActiveThreadId("t-codex")
+  setSurface("chat")
   Object.values(mocks).forEach((mock) => mock.mockClear())
 })
 
@@ -128,6 +134,32 @@ describe("LiveModeDock", () => {
     fireEvent.click(running)
     expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
     expect(mocks.startLiveMode).toHaveBeenCalledOnce()
+  })
+
+  it("shows the header button on Settings, Files and Memories even with a chat composer still mounted", () => {
+    render(() => (
+      <>
+        <LiveModeHeaderButton />
+        <LiveModeButton placement="composer" />
+      </>
+    ))
+    const header = () =>
+      document.querySelector(
+        '[data-testid="live-mode-launcher"][data-placement="header"]'
+      )
+    const composer = () =>
+      document.querySelector(
+        '[data-testid="live-mode-launcher"][data-placement="composer"]'
+      )
+
+    expect(header()).not.toBeInTheDocument()
+    for (const away of ["settings", "files", "memories"]) {
+      setSurface(away)
+      expect(composer()).toBeInTheDocument()
+      expect(header()).toBeInTheDocument()
+    }
+    setSurface("new-chat")
+    expect(header()).not.toBeInTheDocument()
   })
 
   it("cannot start mid-upload but still opens a running session", () => {

@@ -732,6 +732,67 @@ async function runSurfaces() {
   }
 }
 
+/**
+ * In-app navigation from a chat (no page load), the path where a composer
+ * could stay mounted behind another surface: the header must still offer
+ * live mode on Settings, Files and Memories.
+ */
+const inAppSurfaces = [
+  { name: "settings", go: "openSettingsTab", expect: "Settings" },
+  { name: "files", go: "openFilesSurface", expect: "Library" },
+  { name: "memories", go: "openMemoriesSurface", expect: "Memories" },
+] as const
+
+async function runInAppNavigation() {
+  const browser = await chromium.launch()
+  try {
+    for (const width of [390, 1440]) {
+      const context = await browser.newContext({
+        viewport: { width, height: width === 390 ? 844 : 900 },
+      })
+      const page = await context.newPage()
+      page.setDefaultTimeout(15_000)
+      await page.goto(baseURL, { waitUntil: "domcontentloaded" })
+      for (const surface of inAppSurfaces) {
+        const caseId = `in-app-${width}-${surface.name}`
+        await page.evaluate(() => window.__dittoSimulator!.openMainThread())
+        await page.locator(COMPOSER_LIVE).waitFor()
+        await page.evaluate((go) => {
+          const sim = window.__dittoSimulator!
+          if (go === "openSettingsTab") sim.openSettingsTab("general")
+          else sim[go]()
+        }, surface.go)
+        await page.waitForTimeout(800)
+        const title = await page
+          .locator("[data-header-page-title]")
+          .first()
+          .textContent()
+          .catch(() => null)
+        if (!title?.includes(surface.expect))
+          fail(caseId, "in-app", "wrong-surface", String(title))
+        const composerMounted = await page.locator(COMPOSER_LIVE).count()
+        inAppComposerMounted[caseId] = composerMounted > 0
+        const hit = await hitTest(page, HEADER_LIVE)
+        if (hit !== "ok") fail(caseId, "in-app", "no-header-entry", hit)
+        else inAppMeasured++
+        const entry = await boxes(page, { entry: HEADER_LIVE })
+        const min = headerTargetMin(width)
+        if (
+          entry.entry &&
+          (entry.entry.width < min || entry.entry.height < min)
+        )
+          fail(caseId, "in-app", "small-target", JSON.stringify(entry.entry))
+      }
+      await context.close()
+    }
+  } finally {
+    await browser.close()
+  }
+}
+
+let inAppMeasured = 0
+const inAppComposerMounted: Record<string, boolean> = {}
+
 const surfaceTitles: Record<string, string | null> = {}
 const surfaceEntries: Record<string, string> = {}
 
@@ -744,7 +805,7 @@ if (artifactDir) await mkdir(artifactDir, { recursive: true })
 // Each section runs in its own process with a hard deadline: a Chromium
 // renderer that stalls (seen on the memory map after several browsers in one
 // run) then fails that section loudly instead of wedging the whole probe.
-const sections = ["orb", "narrow-sweep", "surfaces"] as const
+const sections = ["orb", "narrow-sweep", "surfaces", "in-app"] as const
 type Section = (typeof sections)[number]
 const only = process.env.LIVE_DOCK_ONLY as Section | undefined
 
@@ -757,6 +818,8 @@ interface SectionResult {
   composerRowsMeasured: number
   surfacesMeasured: number
   surfaceEntries: Record<string, string>
+  inAppMeasured: number
+  inAppComposerMounted: Record<string, boolean>
   surfaceTitles: Record<string, string | null>
   failures: Failure[]
 }
@@ -791,6 +854,16 @@ async function runSection(section: Section): Promise<SectionResult> {
           "coverage",
           `composer rows ${composerRowsMeasured}/${expected}`
         )
+    } else if (section === "in-app") {
+      await runInAppNavigation()
+      const expected = inAppSurfaces.length * 2
+      if (inAppMeasured !== expected)
+        fail(
+          "in-app",
+          "coverage",
+          "coverage",
+          `in-app ${inAppMeasured}/${expected}`
+        )
     } else {
       await runSurfaces()
       if (surfacesMeasured !== surfaces.length * 2)
@@ -815,6 +888,8 @@ async function runSection(section: Section): Promise<SectionResult> {
     composerRowsMeasured,
     surfacesMeasured,
     surfaceEntries,
+    inAppMeasured,
+    inAppComposerMounted,
     surfaceTitles,
     failures,
   }
@@ -863,6 +938,11 @@ const result = {
   composerRowsMeasured: sum("composerRowsMeasured"),
   surfacesMeasured: sum("surfacesMeasured"),
   surfaceEntries: Object.assign({}, ...results.map((r) => r.surfaceEntries)),
+  inAppMeasured: sum("inAppMeasured"),
+  inAppComposerMounted: Object.assign(
+    {},
+    ...results.map((r) => r.inAppComposerMounted)
+  ),
   surfaceTitles: Object.assign({}, ...results.map((r) => r.surfaceTitles)),
   failures: [...failures, ...results.flatMap((r) => r.failures)],
 }

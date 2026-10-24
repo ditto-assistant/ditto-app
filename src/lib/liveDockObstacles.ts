@@ -88,8 +88,15 @@ export function registerComposerOccluder(covering: Accessor<boolean>): void {
   })
 }
 
-/** Count the calling composer's live button for its owner's lifetime. */
-export function registerComposerLiveEntry(): void {
-  setComposerLiveEntries((count) => count + 1)
-  onCleanup(() => setComposerLiveEntries((count) => Math.max(0, count - 1)))
+/**
+ * Count the calling composer's live button while `showing()` holds, not for
+ * its owner's whole lifetime: a composer kept mounted behind another surface
+ * (Settings, Files, Memories) must not hide the header's live button there.
+ */
+export function registerComposerLiveEntry(showing: Accessor<boolean>): void {
+  createEffect(() => {
+    if (!showing()) return
+    setComposerLiveEntries((count) => count + 1)
+    onCleanup(() => setComposerLiveEntries((count) => Math.max(0, count - 1)))
+  })
 }

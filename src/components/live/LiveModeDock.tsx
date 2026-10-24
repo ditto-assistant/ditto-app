@@ -25,6 +25,7 @@ import { v2ChatHeaderTitle } from "@/components/v2/v2ChatHeaderTitle"
 import { useLiveMode, useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { mainSurface } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, useT } from "@/i18n"
 import {
@@ -172,6 +173,13 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
   )
 }
 
+/** Main surfaces whose chat composer carries the live button. */
+const COMPOSER_SURFACES: ReadonlySet<string> = new Set([
+  "chat",
+  "new-chat",
+  "temporary",
+])
+
 /**
  * The live-mode entry point: a waveform button. It sits in the composer just
  * left of Send (the ChatGPT convention), or in the header on surfaces with no
@@ -187,7 +195,9 @@ export function LiveModeButton(props: {
   const t = useT()
   const live = useLiveMode()
   const { gate, isSimulator } = useSimulatorGate()
-  if (props.placement === "composer") registerComposerLiveEntry()
+  if (props.placement === "composer") {
+    registerComposerLiveEntry(() => COMPOSER_SURFACES.has(mainSurface()))
+  }
   const binding = () => keyboardShortcut("toggle-live-mode")
   const running = () => live.isActive() && live.mode() === "live"
   // aria-disabled rather than disabled, so the tooltip can still say why.
