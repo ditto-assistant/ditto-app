@@ -1,4 +1,7 @@
 {
+  "Start a different upload": "Start a different upload",
+  "Continue with a new upload": "Continue with a new upload",
+  "The previous photos may already be in this album. Starting a new upload can add duplicates. No photos will be removed.": "The previous photos may already be in this album. Starting a new upload can add duplicates. No photos will be removed.",
   "Maybe going": "Maybe going",
   "Retry the original photos before adding more. If needed, remove the selection and attach the same photos again.": "Retry the original photos before adding more. If needed, remove the selection and attach the same photos again.",
   "{{count}} going": "{{count}} going",

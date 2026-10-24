@@ -8,7 +8,11 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { draftStorageKey } from "@/lib/composerDrafts"
+import {
+  draftStorageKey,
+  readLocalDraft,
+  writeLocalDraft,
+} from "@/lib/composerDrafts"
 import { TranslationProvider } from "solid-translate"
 import german from "@/locales/de.json"
 import GroupMeConversationTools, {
@@ -2144,5 +2148,327 @@ it.each(
       expect(mocks.pins).toHaveBeenCalledOnce()
     }
     expect(screen.queryByRole("heading", { name: title })).toBeNull()
+  }
+)
+
+const selectCatalog = (label: string) =>
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "GroupMe tools" })).getByRole(
+      "button",
+      { name: label }
+    )
+  )
+const createCatalogResource = (
+  kind: "polls" | "events" | "albums",
+  title: string
+) => {
+  const action =
+    kind === "polls"
+      ? "Create poll"
+      : kind === "events"
+        ? "Create event"
+        : "Create album"
+  click(action)
+  input("Title", title)
+  if (kind === "polls") input("Options, one per line", "A\nB")
+  if (kind === "events") input("Starts", "2026-12-01T12:00")
+  submit(action)
+}
+it.each(
+  (["polls", "events", "albums"] as const).flatMap((kind) =>
+    [false, true].map(
+      (settledBeforeCreate) => [kind, settledBeforeCreate] as const
+    )
+  )
+)(
+  "refreshes %s after creation without losing mutation freshness (initial settled=%s)",
+  async (kind, settledBeforeCreate) => {
+    let finishInitial!: (value: unknown) => void
+    const title = `Confirmed ${kind}`
+    const item =
+      kind === "polls"
+        ? { ...poll, title }
+        : kind === "events"
+          ? { ...event, title }
+          : { ...album.album, title }
+    const catalog =
+      kind === "polls"
+        ? mocks.polls
+        : kind === "events"
+          ? mocks.events
+          : mocks.albums
+    const create =
+      kind === "polls"
+        ? mocks.createPoll
+        : kind === "events"
+          ? mocks.createEvent
+          : mocks.createAlbum
+    catalog.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishInitial = resolve
+        })
+    )
+    catalog.mockResolvedValue({ ok: { items: [item], nextCursor: "" } })
+    create.mockResolvedValue({
+      ok: kind === "albums" ? { ...album, album: item } : item,
+    })
+    mount()
+    click("Conversation tools")
+    await screen.findByText(
+      "Pin a message from its message menu to keep it here."
+    )
+    const label =
+      kind === "polls" ? "Polls" : kind === "events" ? "Events" : "Albums"
+    selectCatalog(label)
+    await waitFor(() => expect(catalog).toHaveBeenCalledOnce())
+    if (settledBeforeCreate) {
+      finishInitial({ ok: { items: [], nextCursor: "" } })
+      await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull())
+    }
+    createCatalogResource(kind, title)
+    await screen.findByRole("heading", { name: title })
+    if (!settledBeforeCreate) {
+      finishInitial({ ok: { items: [], nextCursor: "" } })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    expect(catalog).toHaveBeenCalledOnce()
+    selectCatalog(label)
+    await screen.findByRole("button", { name: title })
+    expect(catalog).toHaveBeenCalledTimes(2)
+    // This successful read began with the catalog already dirty. Once it lands,
+    // another explicit visit must use its fresh cache rather than keep refetching.
+    const other = label === "Events" ? "Albums" : "Events"
+    selectCatalog(other)
+    await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull())
+    selectCatalog(label)
+    await screen.findByRole("button", { name: title })
+    expect(catalog).toHaveBeenCalledTimes(2)
+  }
+)
+it("keeps a catalog dirty across multiple writes and an already-dirty in-flight read", async () => {
+  let finishInitial!: (value: unknown) => void
+  let finishDirtyRead!: (value: unknown) => void
+  const first = {
+    ...poll,
+    id: "first-created-poll",
+    title: "First confirmed poll",
+  }
+  const second = {
+    ...poll,
+    id: "second-created-poll",
+    title: "Second confirmed poll",
+  }
+  mocks.polls
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishInitial = resolve
+        })
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishDirtyRead = resolve
+        })
+    )
+    .mockResolvedValue({ ok: { items: [first, second], nextCursor: "" } })
+  mocks.createPoll
+    .mockResolvedValueOnce({ ok: first })
+    .mockResolvedValueOnce({ ok: second })
+  mount()
+  click("Conversation tools")
+  await screen.findByText(
+    "Pin a message from its message menu to keep it here."
+  )
+  selectCatalog("Polls")
+  await waitFor(() => expect(mocks.polls).toHaveBeenCalledOnce())
+  createCatalogResource("polls", first.title)
+  await screen.findByRole("heading", { name: first.title })
+  selectCatalog("Polls")
+  await waitFor(() => expect(mocks.polls).toHaveBeenCalledTimes(2))
+  createCatalogResource("polls", second.title)
+  await screen.findByRole("heading", { name: second.title })
+  finishInitial({ ok: { items: [], nextCursor: "" } })
+  finishDirtyRead({ ok: { items: [first], nextCursor: "" } })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  selectCatalog("Polls")
+  await screen.findByRole("button", { name: second.title })
+  expect(screen.getByRole("button", { name: first.title })).toBeVisible()
+  expect(mocks.polls).toHaveBeenCalledTimes(3)
+  selectCatalog("Events")
+  await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull())
+  selectCatalog("Polls")
+  await screen.findByRole("button", { name: second.title })
+  expect(mocks.polls).toHaveBeenCalledTimes(3)
+})
+
+const albumDraftScope = (
+  id = "album-one",
+  uid = mocks.user.uid,
+  version = mocks.version
+) => ({
+  uid,
+  accountVersion: version,
+  agentID: `__groupme-tools__:chat-a:media:${id}`,
+  kgID: null,
+  localOnly: true,
+})
+it("deliberately abandons a restored uncertain upload when original bytes are unavailable", async () => {
+  mocks.addMedia.mockResolvedValueOnce({
+    err: new Error("Uncertain original upload"),
+  })
+  let view = mount({ request: request("album", "album-one") })
+  await screen.findByText("No photos in this album yet.")
+  stagePhoto(imageFile([1, 2, 3], "unavailable-original.png"))
+  click("Add photos")
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+  const actionId = mocks.addMedia.mock.calls[0][3]
+  const scope = albumDraftScope()
+  const original = readLocalDraft(scope)!
+  writeLocalDraft(scope, {
+    ...original,
+    prompt: "Preserved upload note",
+    meta: { ...original.meta, composerMode: "thread" },
+  })
+  view.unmount()
+  view = mount({ request: request("album", "album-one") })
+  await screen.findByText(/Attach these photos again/)
+  click("Start a different upload")
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The previous photos may already be in this album."
+  )
+  expect(readLocalDraft(scope)?.meta?.connectorRetry?.actionId).toBe(actionId)
+  click("Continue with a new upload")
+  expect(mocks.addMedia).toHaveBeenCalledOnce()
+  expect(screen.queryByText(/Attach these photos again/)).toBeNull()
+  expect(readLocalDraft(scope)).toMatchObject({
+    prompt: "Preserved upload note",
+    meta: { composerMode: "thread" },
+  })
+  expect(readLocalDraft(scope)?.meta?.connectorRetry).toBeUndefined()
+  expect(readLocalDraft(scope)?.meta?.connectorSend).toBeUndefined()
+  expect(readLocalDraft(scope)?.meta?.attachments).toBeUndefined()
+  const replacement = imageFile([4, 5, 6], "new-batch.png")
+  stagePhoto(replacement)
+  click("Add photos")
+  await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(2))
+  expect(mocks.addMedia.mock.calls[1][2]).toEqual([replacement])
+  expect(mocks.addMedia.mock.calls[1][3]).not.toBe(actionId)
+})
+it("cancels abandoning an uncertain upload and keeps the exact retry identity", async () => {
+  mocks.addMedia.mockResolvedValue({
+    err: new Error("Uncertain original upload"),
+  })
+  mount({ request: request("album", "album-one") })
+  await screen.findByText("No photos in this album yet.")
+  const file = imageFile()
+  stagePhoto(file)
+  click("Add photos")
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+  const original = readLocalDraft(albumDraftScope())
+  click("Start a different upload")
+  click("Cancel")
+  expect(readLocalDraft(albumDraftScope())).toEqual(original)
+  expect(screen.getByLabelText("Photos to add")).toBeDisabled()
+  click("Add photos")
+  await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(2))
+  expect(mocks.addMedia.mock.calls[1][2]).toEqual([file])
+  expect(mocks.addMedia.mock.calls[1][3]).toBe(mocks.addMedia.mock.calls[0][3])
+})
+it("preserves deliberately staged replacement photos when abandoning the prior uncertain batch", async () => {
+  mocks.addMedia.mockResolvedValueOnce({
+    err: new Error("Uncertain original upload"),
+  })
+  mount({ request: request("album", "album-one") })
+  await screen.findByText("No photos in this album yet.")
+  stagePhoto(imageFile())
+  click("Add photos")
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+  const originalId = mocks.addMedia.mock.calls[0][3]
+  click("Remove selected photos")
+  const replacement = imageFile([8, 8, 8], "deliberate-new.png")
+  stagePhoto(replacement)
+  click("Add photos")
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Add photos" })
+    ).not.toBeDisabled()
+  )
+  expect(mocks.addMedia).toHaveBeenCalledOnce()
+  click("Start a different upload")
+  click("Continue with a new upload")
+  expect(mocks.addMedia).toHaveBeenCalledOnce()
+  expect(screen.getByText("deliberate-new.png")).toBeVisible()
+  expect(
+    readLocalDraft(albumDraftScope())?.meta?.attachments?.map(
+      (file) => file.name
+    )
+  ).toEqual(["deliberate-new.png"])
+  click("Add photos")
+  await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(2))
+  expect(mocks.addMedia.mock.calls[1][2]).toEqual([replacement])
+  expect(mocks.addMedia.mock.calls[1][3]).not.toBe(originalId)
+})
+it.each(["album", "account", "intent"])(
+  "rejects stale album-abandon confirmation after %s changes",
+  async (change) => {
+    mocks.addMedia.mockResolvedValue({
+      err: new Error("Uncertain original upload"),
+    })
+    const [uid, setUID] = createSignal("tools-owner")
+    const [version, setVersion] = createSignal(1)
+    mocks.userSource = () => ({ uid: uid() })
+    mocks.versionSource = version
+    const [requested, setRequested] = createSignal<GroupMeToolRequest>(
+      request("album", "album-one")
+    )
+    mocks.album.mockImplementation((_scope, id) =>
+      Promise.resolve({ ok: { ...album, album: { ...album.album, id } } })
+    )
+    render(() => (
+      <GroupMeConversationTools
+        sessionId="chat-a"
+        canWrite
+        request={requested()}
+      />
+    ))
+    await screen.findByText("No photos in this album yet.")
+    stagePhoto(imageFile())
+    click("Add photos")
+    await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+    click("Start a different upload")
+    const staleConfirmation = screen.getByRole("button", {
+      name: "Continue with a new upload",
+    })
+    const firstScope = albumDraftScope()
+    let targetScope = firstScope
+    if (change === "album") {
+      setRequested(request("album", "album-two"))
+      await screen.findByText("No photos in this album yet.")
+      targetScope = albumDraftScope("album-two")
+    } else if (change === "account") {
+      setUID("other-owner")
+      setVersion(2)
+      targetScope = albumDraftScope("album-one", "other-owner", 2)
+    }
+    const firstBefore = readLocalDraft(firstScope)
+    writeLocalDraft(targetScope, {
+      prompt: "Newer owned draft",
+      updatedAt: Date.now() + 1,
+      dirty: true,
+      meta: {
+        connectorRetry: {
+          actionId: "different-owned-intent",
+          payload: "different-payload",
+        },
+      },
+    })
+    const targetBefore = readLocalDraft(targetScope)
+    fireEvent.click(staleConfirmation)
+    expect(readLocalDraft(targetScope)).toEqual(targetBefore)
+    if (change !== "intent")
+      expect(readLocalDraft(firstScope)).toEqual(firstBefore)
+    expect(mocks.addMedia).toHaveBeenCalledOnce()
   }
 )

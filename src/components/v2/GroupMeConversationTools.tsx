@@ -123,7 +123,7 @@ export default function GroupMeConversationTools(props: {
   const [open, setOpen] = createSignal(false)
   const [tab, setTab] = createSignal<GroupMeTab>("pins")
   const [pages, setPages] = createSignal<Partial<Record<GroupMeTab, Page>>>({})
-  const staleTabs = new Set<GroupMeTab>()
+  const staleTabs = new Map<GroupMeTab, number>()
   const [loading, setLoading] = createSignal(false)
   const [loadFailed, setLoadFailed] = createSignal(false)
   const [detail, setDetail] = createSignal<Detail | null>(null)
@@ -138,6 +138,12 @@ export default function GroupMeConversationTools(props: {
   const [albumFiles, setAlbumFiles] = createSignal<File[]>([])
   const stagedAlbumFiles = new Map<string, File[]>()
   const [restoredFiles, setRestoredFiles] = createSignal<string[]>([])
+  const [abandonAlbumIntent, setAbandonAlbumIntent] = createSignal<{
+    actionId: string
+    albumID: string
+    scope: string
+    view: number
+  } | null>(null)
   let generation = 0
   let viewGeneration = 0
   onCleanup(() => {
@@ -259,6 +265,7 @@ export default function GroupMeConversationTools(props: {
       setCreating(false)
       setBusy(false)
       stagedAlbumFiles.clear()
+      setAbandonAlbumIntent(null)
       setAlbumFiles([])
       setRestoredFiles([])
       setDurable(true)
@@ -275,6 +282,7 @@ export default function GroupMeConversationTools(props: {
     const captured = capture()
     if (!captured) return
     const sequence = ++readSequence
+    const mutationRevision = staleTabs.get(kind)
     const prior = pages()[kind]
     setLoading(true)
     setLoadFailed(false)
@@ -304,7 +312,9 @@ export default function GroupMeConversationTools(props: {
         nextCursor: result.ok.nextCursor,
       },
     }))
-    staleTabs.delete(kind)
+    // A GET started before a confirmed write cannot acknowledge that write.
+    // Keep the catalog dirty until a read admitted after it has succeeded.
+    if (staleTabs.get(kind) === mutationRevision) staleTabs.delete(kind)
   }
   const showTab = (kind: GroupMeTab) => {
     viewGeneration++
@@ -479,7 +489,7 @@ export default function GroupMeConversationTools(props: {
               : suffix.startsWith("media:")
                 ? "albums"
                 : "pins"
-        staleTabs.add(collection)
+        staleTabs.set(collection, (staleTabs.get(collection) ?? 0) + 1)
         if (captured.viewCurrent()) success(result.ok)
         else if (
           clearOrigin &&
@@ -697,6 +707,75 @@ export default function GroupMeConversationTools(props: {
     albumFiles()
     return readAlbumUploadIntent()
   })
+  const canAbandonAlbumIntent = () => {
+    const requested = abandonAlbumIntent()
+    const selected = detail()
+    return (
+      !!requested &&
+      requested.scope === scopeKey() &&
+      requested.view === viewGeneration &&
+      selected?.kind === "album" &&
+      requested.albumID === selected.value.album.id &&
+      requested.actionId === albumUploadIntent()?.actionId
+    )
+  }
+  const requestNewAlbumUpload = () => {
+    const selected = detail()
+    const intent = readAlbumUploadIntent()
+    if (selected?.kind !== "album" || !intent || busy() || !props.canWrite)
+      return
+    setAbandonAlbumIntent({
+      actionId: intent.actionId,
+      albumID: selected.value.album.id,
+      scope: scopeKey(),
+      view: viewGeneration,
+    })
+  }
+  const abandonCurrentAlbumUpload = () => {
+    const requested = abandonAlbumIntent()
+    const selected = detail()
+    // Re-read durable identity at the event boundary, including between flushes.
+    if (
+      !requested ||
+      !canAbandonAlbumIntent() ||
+      requested.actionId !== readAlbumUploadIntent()?.actionId ||
+      selected?.kind !== "album" ||
+      busy() ||
+      !props.canWrite
+    )
+      return
+    const scope = draftScope(`media:${selected.value.album.id}`)
+    const stored = scope && readLocalDraft(scope)
+    if (!scope || !stored) return
+    const meta = { ...stored.meta }
+    if (meta.connectorSend?.actionId === requested.actionId)
+      delete meta.connectorSend
+    if (meta.connectorRetry?.actionId === requested.actionId)
+      delete meta.connectorRetry
+    const files = [...albumFiles()]
+    if (files.length)
+      meta.attachments = files.map((file) => ({
+        name: file.name,
+        size: file.size,
+        type: file.type,
+      }))
+    else delete meta.attachments
+    const saved = writeLocalDraft(scope, {
+      prompt: stored.prompt,
+      updatedAt: draftTime(scope),
+      dirty: true,
+      meta,
+    })
+    setDurable(saved)
+    if (!saved) return
+    // This is a deliberate local abandonment, never a provider receipt/delete.
+    if (files.length) stagedAlbumFiles.set(selected.value.album.id, files)
+    else stagedAlbumFiles.delete(selected.value.album.id)
+    setAlbumFiles(files)
+    setRestoredFiles([])
+    setAbandonAlbumIntent(null)
+    setValidation("")
+  }
   const unresolvedAlbumMessage = () =>
     t(
       msg(
@@ -1634,9 +1713,48 @@ export default function GroupMeConversationTools(props: {
                         </p>
                       </Show>
                       <Show when={albumUploadIntent()}>
-                        <p role="status" class="text-sm">
-                          {unresolvedAlbumMessage()}
-                        </p>
+                        <div class="space-y-2">
+                          <p role="status" class="text-sm">
+                            {unresolvedAlbumMessage()}
+                          </p>
+                          <Show
+                            when={canAbandonAlbumIntent()}
+                            fallback={
+                              <Button
+                                variant="outline"
+                                class="min-h-11"
+                                disabled={busy() || !props.canWrite}
+                                onClick={requestNewAlbumUpload}
+                              >
+                                {t(msg("Start a different upload"))}
+                              </Button>
+                            }
+                          >
+                            <p role="alert" class="text-sm">
+                              {t(
+                                msg(
+                                  "The previous photos may already be in this album. Starting a new upload can add duplicates. No photos will be removed."
+                                )
+                              )}
+                            </p>
+                            <div class="flex flex-wrap gap-2">
+                              <Button
+                                class="min-h-11"
+                                disabled={busy() || !props.canWrite}
+                                onClick={abandonCurrentAlbumUpload}
+                              >
+                                {t(msg("Continue with a new upload"))}
+                              </Button>
+                              <Button
+                                variant="outline"
+                                class="min-h-11"
+                                onClick={() => setAbandonAlbumIntent(null)}
+                              >
+                                {t(msg("Cancel"))}
+                              </Button>
+                            </div>
+                          </Show>
+                        </div>
                       </Show>
                       <label class="block space-y-1 text-sm">
                         <span>{t(msg("Photos to add"))}</span>
