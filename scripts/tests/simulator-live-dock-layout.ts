@@ -13,17 +13,12 @@
 import { mkdir } from "node:fs/promises"
 import { chromium, devices, type Page } from "playwright"
 import { version } from "../../package.json"
+import { caseIdFor, liveDockCases } from "./liveDockProbeCases"
 
 const baseURL = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3026"
 const artifactDir = process.env.LIVE_DOCK_ARTIFACT_DIR
 
-const cases = [
-  { width: 375, height: 812, theme: "light", reducedMotion: false },
-  { width: 375, height: 812, theme: "dark", reducedMotion: false },
-  { width: 1440, height: 900, theme: "light", reducedMotion: false },
-  { width: 1440, height: 900, theme: "dark", reducedMotion: false },
-  { width: 375, height: 812, theme: "dark", reducedMotion: true },
-] as const
+const cases = liveDockCases
 
 const LONG_CAPTION =
   "Opening Memory settings and then asking your research agent to summarise the three newest papers on retrieval"
@@ -188,7 +183,7 @@ async function computed(page: Page, selector: string, prop: string) {
 }
 
 async function runCase(testCase: (typeof cases)[number]) {
-  const caseId = `${testCase.width}-${testCase.theme}${testCase.reducedMotion ? "-reduced-motion" : ""}`
+  const caseId = caseIdFor(testCase)
   const browser = await chromium.launch()
   try {
     const context = await browser.newContext({
@@ -773,12 +768,7 @@ async function runSection(section: Section): Promise<SectionResult> {
         try {
           await runCase(testCase)
         } catch (error) {
-          fail(
-            `${testCase.width}-${testCase.theme}`,
-            "run",
-            "error",
-            String(error)
-          )
+          fail(caseIdFor(testCase), "run", "error", String(error))
         }
       }
       const expected = cases.length * (1 + orbVariants.length)
