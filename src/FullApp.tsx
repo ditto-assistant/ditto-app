@@ -11,6 +11,9 @@ import {
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
+import WebPushNotificationsController, {
+  WebPushLaunchTap,
+} from "@/components/WebPushNotificationsController"
 import { GraphParamProvider } from "@/hooks/activeGraphParam"
 import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
@@ -20,7 +23,6 @@ import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkelet
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import PageLoader from "@/components/ui/loading/PageLoader"
-import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import LiveMode from "@/components/LiveMode"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
@@ -28,7 +30,10 @@ import { ComposeProvider } from "@/contexts/ComposeContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
-import { ImageViewerProvider } from "@/hooks/useImageViewer"
+import {
+  ImageViewerProvider,
+  MediaViewerModalScope,
+} from "@/hooks/useImageViewer"
 import {
   MemoryLinkHandler,
   MemoryNodeViewerProvider,
@@ -80,6 +85,7 @@ const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
+const CampaignReward = lazy(() => import("@/screens/CampaignReward"))
 const CompanyInviteAccept = lazy(() => import("@/screens/CompanyInviteAccept"))
 const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
@@ -154,12 +160,14 @@ const ArtifactsSkeletonModal = () => {
 const modalRegistry: ModalRegistry = {
   [ModalId.imageViewer]: {
     component: () => (
-      <LazyShow
-        load={() => import("@/components/modals/ImageViewer")}
-        fallback={<ImageViewerSkeletonModal />}
-      >
-        {(ImageViewer) => <ImageViewer />}
-      </LazyShow>
+      <MediaViewerModalScope>
+        <LazyShow
+          load={() => import("@/components/modals/ImageViewer")}
+          fallback={<ImageViewerSkeletonModal />}
+        >
+          {(ImageViewer) => <ImageViewer />}
+        </LazyShow>
+      </MediaViewerModalScope>
     ),
   },
   [ModalId.memoryNodeViewer]: {
@@ -179,9 +187,6 @@ const modalRegistry: ModalRegistry = {
         {(PersonalityOverlay) => <PersonalityOverlay />}
       </LazyShow>
     ),
-  },
-  [ModalId.whatsNew]: {
-    component: () => <WhatsNew />,
   },
   [ModalId.artifacts]: {
     component: () => (
@@ -273,6 +278,7 @@ const FullApp = () => {
                           <BookmarkProvider>
                             <SimulatorSnapshotController />
                             <NativeNotificationsController />
+                            <WebPushNotificationsController />
                             <TimezoneSync />
                             <ReferralClaimSync />
                             <MemoryLinkHandler />
@@ -308,6 +314,14 @@ const FullApp = () => {
                                       <AuthenticatedRoute signedOutPath="/signup">
                                         <OnboardingScreen />
                                       </AuthenticatedRoute>
+                                    </Suspense>
+                                  )}
+                                />
+                                <Route
+                                  path="/rewards"
+                                  component={() => (
+                                    <Suspense fallback={<PageLoader />}>
+                                      <CampaignReward />
                                     </Suspense>
                                   )}
                                 />
@@ -563,6 +577,7 @@ const FullApp = () => {
                                         >
                                           <Layout class="main-layout">
                                             <ViewUrlSync />
+                                            <WebPushLaunchTap />
                                             <ErrorActionHost />
                                             <HomeScreen />
                                           </Layout>

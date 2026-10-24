@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   acceptAgentTransfer,
   type AcceptAgentTransferInput,
@@ -102,7 +102,7 @@ const EMPTY_ARTIFACT_OWNER_AGENTS: ChatAgent[] = []
  */
 export function useArtifactOwnerAgents(
   agentIds: Accessor<readonly string[]>,
-  options: { enabled?: Accessor<boolean> } = {}
+  options: { enabled?: Accessor<boolean>; rejectLookupErrors?: boolean } = {}
 ) {
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
@@ -112,7 +112,13 @@ export function useArtifactOwnerAgents(
     const kgID = activeKgID()
     const ids = [...new Set(agentIds().filter(Boolean))].sort().slice(0, 50)
     return {
-      queryKey: ["artifact-owner-agents", kgID ?? "", uid, ids.join("|")],
+      queryKey: [
+        "artifact-owner-agents",
+        kgID ?? "",
+        uid,
+        ids.join("|"),
+        !!options.rejectLookupErrors,
+      ],
       queryFn: async () => {
         const resolved = await Promise.all(
           ids.map(async (id): Promise<ChatAgent | null> => {
@@ -145,7 +151,8 @@ export function useArtifactOwnerAgents(
                 metadata: item.metadata ?? {},
                 connections: [],
               }
-            } catch {
+            } catch (error) {
+              if (options.rejectLookupErrors) throw error
               return null
             }
           })
@@ -161,6 +168,8 @@ export function useArtifactOwnerAgents(
       initialDataUpdatedAt: 0,
       staleTime: 5 * 60 * 1000,
       retry: false,
+      // Lookup rejection becomes isError for the caller's retry UI.
+      throwOnError: false,
     }
   })
 }

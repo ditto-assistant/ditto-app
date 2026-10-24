@@ -43,7 +43,7 @@ vi.mock("@/lib/useDittoQuery", async () => {
       })),
   }
 })
-vi.mock("sonner-solid", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 let client: QueryClient
 afterEach(() => {

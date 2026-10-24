@@ -33,7 +33,7 @@ import {
   ModerationBlockedError,
   ProblemDetailError,
 } from "@/types/errors"
-import type { ContentSafety } from "@/types/memory"
+import type { ContentSafety, ToolCallResponse } from "@/types/memory"
 
 type TextCallback = (text: string) => void
 
@@ -86,7 +86,15 @@ export interface PromptV2Content {
 }
 
 export interface PromptContextMention {
-  type: "app" | "mcp_server" | "github_repo" | "artifact" | "memory"
+  // "workflow" is one of the user's saved workflows, picked to run now: the
+  // pick is the go-ahead, so the turn starts it (backend chatv2-workflow-run).
+  type:
+    | "app"
+    | "mcp_server"
+    | "github_repo"
+    | "artifact"
+    | "memory"
+    | "workflow"
   id: string
   token: string
 }
@@ -743,7 +751,7 @@ export async function prompt(opts: {
   onToolCalls?: (toolCalls: ToolCallInfo[]) => void
   onToolCallProgress?: (toolCallData: any) => void
   onToolCallCompleted?: (id: string, name: string) => void
-  onToolResult?: (toolResult: { id: string; output: string }) => void
+  onToolResult?: (toolResult: ToolCallResponse) => void
   onArtifactPresented?: (data: ArtifactPresentedEventData) => void
   onReasoningContent?: (content: string) => void
   onReasoningComplete?: () => void
@@ -1236,7 +1244,15 @@ export async function prompt(opts: {
                 // the tool call spinning forever in the UI.
                 if (id) {
                   devLog("✅ [LLM] Tool result received", { id })
-                  opts.onToolResult({ id, output })
+                  const originToolName = firstString(
+                    toolResultData.originToolName,
+                    toolResultData.OriginToolName
+                  )
+                  opts.onToolResult({
+                    id,
+                    output,
+                    ...(originToolName ? { originToolName } : {}),
+                  })
                 }
               }
               break

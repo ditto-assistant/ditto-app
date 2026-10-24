@@ -239,7 +239,7 @@ describe("ComposeProvider graph-scoped drafts", () => {
     )
   })
 
-  it("preserves an existing draft and consumes the queued starter", async () => {
+  it("preserves an existing draft and defers the queued starter until an empty destination, consuming it once", async () => {
     promptStorageMock.hydration = {
       prompt: "My unfinished request",
       updatedAt: 1,
@@ -255,10 +255,81 @@ describe("ComposeProvider graph-scoped drafts", () => {
       "Template starter"
     )
 
+    expect(
+      sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
+    ).toBe("Template starter")
+
     cleanup()
     promptStorageMock.hydration = { prompt: "", updatedAt: 1, source: "local" }
-    const remounted = renderComposeProvider()
-    await waitFor(() => expect(remounted().message()).toBe(""))
+    const emptyDestination = renderComposeProvider()
+    await waitFor(() =>
+      expect(emptyDestination().message()).toBe("Template starter")
+    )
+    expect(
+      promptStorageMock.savePrompt.mock.calls.filter(
+        ([prompt]) => prompt === "Template starter"
+      )
+    ).toHaveLength(1)
+    expect(
+      sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
+    ).toBeNull()
+
+    cleanup()
+    promptStorageMock.hydration = { prompt: "", updatedAt: 1, source: "local" }
+    const consumedDestination = renderComposeProvider()
+    await waitFor(() => expect(consumedDestination().message()).toBe(""))
+    expect(
+      promptStorageMock.savePrompt.mock.calls.filter(
+        ([prompt]) => prompt === "Template starter"
+      )
+    ).toHaveLength(1)
+    expect(
+      sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
+    ).toBeNull()
+  })
+
+  it("keeps an existing draft and discards a blocked report starter", async () => {
+    promptStorageMock.hydration = {
+      prompt: "My unfinished request",
+      updatedAt: 1,
+      source: "local",
+    }
+    queueComposerPrefill("user-a", "main", "Report starter", {
+      onBlocked: "discard",
+    })
+    const compose = renderComposeProvider()
+
+    await waitFor(() =>
+      expect(compose().message()).toBe("My unfinished request")
+    )
+    expect(promptStorageMock.savePrompt).not.toHaveBeenCalledWith(
+      "Report starter"
+    )
+    expect(
+      sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
+    ).toBeNull()
+
+    cleanup()
+    promptStorageMock.hydration = { prompt: "", updatedAt: 1, source: "local" }
+    const emptyDestination = renderComposeProvider()
+    await waitFor(() => expect(emptyDestination().message()).toBe(""))
+    expect(promptStorageMock.savePrompt).not.toHaveBeenCalledWith(
+      "Report starter"
+    )
+  })
+
+  it("uses a report starter once when the destination draft is empty", async () => {
+    promptStorageMock.hydration = { prompt: "", updatedAt: 1, source: "local" }
+    queueComposerPrefill("user-a", "main", "Report starter", {
+      onBlocked: "discard",
+    })
+    const compose = renderComposeProvider()
+
+    await waitFor(() => expect(compose().message()).toBe("Report starter"))
+    expect(promptStorageMock.savePrompt).toHaveBeenCalledWith("Report starter")
+    expect(
+      sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
+    ).toBeNull()
   })
 
   it("replaces a same-agent draft when the canonical graph changes", async () => {

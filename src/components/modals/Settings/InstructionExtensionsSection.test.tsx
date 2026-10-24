@@ -79,6 +79,11 @@ const mount = () =>
       <InstructionExtensionsSection />
     </QueryClientProvider>
   ))
+const press = (element: HTMLElement) => {
+  fireEvent.pointerDown(element, { button: 0, pointerType: "mouse" })
+  fireEvent.pointerUp(element, { button: 0, pointerType: "mouse" })
+  fireEvent.click(element)
+}
 beforeEach(() => {
   localStorage.clear()
   mocks.save.mockReset()
@@ -193,25 +198,41 @@ it("restores an agent draft when selecting an already cached scope", async () =>
   mocks.scopeData = (scope) => (scope === "main" ? agent : account)
   mount()
   await screen.findByRole("textbox", { name: "Style" })
-  fireEvent.change(screen.getByLabelText("Apply to"), {
-    target: { value: "main" },
+  const scopeTrigger = screen.getByRole("button", {
+    name: "Apply to",
   })
-  expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
-    "Cached agent draft"
+  expect(scopeTrigger.getAttribute("aria-labelledby")).toBe(
+    screen.getByText("Apply to", { selector: "label" }).id
+  )
+  press(scopeTrigger)
+  const mainAgent = await screen.findByRole("menuitemradio", {
+    name: "Main Agent",
+  })
+  press(mainAgent)
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "Style" })).toHaveValue(
+      "Cached agent draft"
+    )
   )
 })
 
 it("saves a named user-defined preference topic without rewriting its instruction", async () => {
   mount()
+  fireEvent.click(screen.getByText("Topic maintenance and sources"))
   fireEvent.input(screen.getByLabelText("Extension name"), {
     target: { value: "Recipe style" },
   })
   fireEvent.input(screen.getByLabelText("Keep a topic in sync (optional)"), {
     target: { value: "Recipe measurements and formatting" },
   })
-  fireEvent.change(screen.getByLabelText("Maintain as"), {
-    target: { value: "preference" },
+  const maintainTrigger = await screen.findByRole("button", {
+    name: "Maintain as (Recipe style)",
   })
+  press(maintainTrigger)
+  const preferenceOption = await screen.findByRole("menuitemradio", {
+    name: "Response preferences",
+  })
+  press(preferenceOption)
   mocks.save.mockImplementation(async (_url, settings) => ({
     ok: { ...initial(), revision: 2, settings },
   }))
@@ -223,4 +244,49 @@ it("saves a named user-defined preference topic without rewriting its instructio
     syncKind: "preference",
     syncQuery: "Recipe measurements and formatting",
   })
+})
+
+it("gives instructions with the same title unique control names", async () => {
+  const data = initial()
+  data.settings.extensions = [
+    { title: "", key: "custom.untitled" },
+    { title: "Custom instruction", key: "custom.added" },
+  ].map((entry) => ({
+    ...data.settings.extensions[0],
+    ...entry,
+    syncQuery: "Family projects",
+  }))
+  mocks.data = data
+  mount()
+  for (const n of [1, 2]) {
+    expect(
+      await screen.findByRole("switch", {
+        name: `Enable Custom instruction ${n}`,
+      })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("textbox", { name: `Custom instruction ${n}` })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", {
+        name: `Maintain as (Custom instruction ${n})`,
+      })
+    ).toBeInTheDocument()
+  }
+})
+
+it("numbers instructions added with the default title", async () => {
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  const add = screen.getByRole("button", { name: "Add instruction" })
+  fireEvent.click(add)
+  fireEvent.click(add)
+  const added = await screen.findAllByRole("switch", {
+    name: /^Enable Custom instruction/,
+  })
+  expect(added.map((element) => element.getAttribute("aria-label"))).toEqual([
+    "Enable Custom instruction 2",
+    "Enable Custom instruction 3",
+  ])
+  expect(screen.getByRole("textbox", { name: "Style" })).toBeInTheDocument()
 })

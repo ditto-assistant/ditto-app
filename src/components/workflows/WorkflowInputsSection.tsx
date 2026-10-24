@@ -9,10 +9,13 @@ import {
 import {
   type EditorInput,
   humanizeInputName,
-  inputKind,
   type InputProblem,
+  type InputShape,
+  inputShape,
+  shapeFromValue,
+  shapeHasChoices,
+  shapeValue,
 } from "./workflowInputs"
-import type { InputType } from "@/api/recipes"
 import { Input } from "@/components/ui/input"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -33,11 +36,15 @@ import {
 // The kinds of value the simple editor offers. "Structured data" (an object)
 // is kept intact when a workflow already has one, but is not offered for new
 // inputs: there is no plain control for it.
-const KIND_OPTIONS: [InputType, string][] = [
-  ["string", msg("Text")],
+const KIND_OPTIONS: [InputShape, string][] = [
+  ["text", msg("Text")],
+  ["longtext", msg("Long text")],
+  ["choice", msg("One of a list")],
+  ["choices", msg("Several of a list")],
+  ["date", msg("Date")],
   ["number", msg("Number")],
-  ["boolean", msg("Yes or no")],
-  ["array", msg("List")],
+  ["yesno", msg("Yes or no")],
+  ["list", msg("List")],
 ]
 
 /**
@@ -60,7 +67,10 @@ export const WorkflowInputsSection: Component<{
   onLabel: (id: number, label: string) => void
   // The person left the name field: a new input's machine name is fixed.
   onLabelDone: (id: number) => void
-  onType: (id: number, type: InputType) => void
+  onShape: (id: number, shape: InputShape) => void
+  // The choices of a "one of a list" or "several of a list" input.
+  onOptions: (id: number, text: string) => void
+  onAllowOther: (id: number, allow: boolean) => void
   onDefault: (id: number, text: string) => void
   onRequired: (id: number, required: boolean) => void
   onRemove: (id: number) => void
@@ -111,13 +121,19 @@ export const WorkflowInputsSection: Component<{
     props.problems.find((p) => p.index === index && p.kind === kind)
 
   const defaultMessage = (i: EditorInput) => {
-    switch (inputKind(i.type)) {
+    switch (inputShape(i)) {
       case "number":
         return t(msg("Use a number here, like 10 or 2.5."))
       case "yesno":
         return t(msg("Pick yes or no."))
       case "list":
         return t(msg("Separate items with commas."))
+      case "choice":
+        return t(msg("Use one of the choices."))
+      case "choices":
+        return t(msg("Use the choices, separated by commas."))
+      case "date":
+        return t(msg("Pick a day."))
       default:
         return ""
     }
@@ -158,7 +174,10 @@ export const WorkflowInputsSection: Component<{
               const usualHintId = `${id}-usual-hint`
               const nameErrorId = `${id}-name-error`
               const requiredHintId = `${id}-required-hint`
-              const kind = () => inputKind(input.type)
+              const kind = () => inputShape(input)
+              const optionsId = `${id}-options`
+              const optionsHintId = `${id}-options-hint`
+              const noChoices = () => problemFor(index(), "noChoices")
               const used = () => props.usedBy(input)
               const unnamed = () => problemFor(index(), "unnamed")
               const duplicate = () => problemFor(index(), "duplicate")
@@ -221,12 +240,12 @@ export const WorkflowInputsSection: Component<{
                           data-slot="input"
                           id={kindId}
                           class={fieldControl}
-                          value={input.type}
+                          value={shapeValue(kind())}
                           disabled={kind() === "structured"}
                           onChange={(e) =>
-                            props.onType(
+                            props.onShape(
                               input.id,
-                              e.currentTarget.value as InputType
+                              shapeFromValue(e.currentTarget.value)
                             )
                           }
                         >
@@ -234,7 +253,7 @@ export const WorkflowInputsSection: Component<{
                             {([value, label]) => (
                               <option
                                 class="bg-background text-foreground"
-                                value={value}
+                                value={shapeValue(value)}
                               >
                                 {t(label)}
                               </option>
@@ -271,6 +290,7 @@ export const WorkflowInputsSection: Component<{
                             fallback={
                               <Input
                                 id={usualId}
+                                type={kind() === "date" ? "date" : "text"}
                                 value={input.defaultText}
                                 inputMode={
                                   kind() === "number" ? "decimal" : undefined
@@ -345,6 +365,54 @@ export const WorkflowInputsSection: Component<{
                         </Show>
                       </div>
                     </div>
+
+                    <Show when={shapeHasChoices(kind())}>
+                      <div class={fieldStack}>
+                        <label for={optionsId} class={fieldLabel}>
+                          <T>Choices</T>
+                        </label>
+                        <Input
+                          id={optionsId}
+                          value={input.optionsText}
+                          placeholder={t(msg("e.g. Warm, Brief, Formal"))}
+                          class="min-h-11 md:min-h-9"
+                          aria-invalid={!!noChoices() || undefined}
+                          aria-describedby={optionsHintId}
+                          onInput={(e) =>
+                            props.onOptions(input.id, e.currentTarget.value)
+                          }
+                        />
+                        <p
+                          id={optionsHintId}
+                          class="text-xs"
+                          classList={{
+                            "text-destructive": !!noChoices(),
+                            "text-muted-foreground": !noChoices(),
+                          }}
+                        >
+                          <Show
+                            when={noChoices()}
+                            fallback={<T>Separate choices with commas.</T>}
+                          >
+                            <T>Add at least one choice, separated by commas.</T>
+                          </Show>
+                        </p>
+                        <label class="flex min-h-11 items-center gap-2 text-sm md:min-h-9">
+                          <input
+                            type="checkbox"
+                            class="size-4"
+                            checked={input.allowOther}
+                            onChange={(e) =>
+                              props.onAllowOther(
+                                input.id,
+                                e.currentTarget.checked
+                              )
+                            }
+                          />
+                          <T>Allow an answer that isn't listed</T>
+                        </label>
+                      </div>
+                    </Show>
 
                     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
                       <label class="flex min-h-11 items-center gap-2 text-sm md:min-h-9">

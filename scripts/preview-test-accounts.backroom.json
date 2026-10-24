@@ -1,5 +1,5 @@
 {
-  "_comment": "Default QA accounts minted on every Backroom-only (br-N) preview. staff-admin and staff-viewer receive an active @omniaura company membership on the preview backend so they can sign in to Backroom; member stays an ordinary user to prove the denial path. Override per PR with a <!-- preview-accounts {json} --> block in the Backroom PR body. See scripts/preview-test-accounts.ts.",
+  "_comment": "Default QA accounts minted on every Backroom-only (br-N) preview. staff-admin and staff-viewer receive an active @omniaura company membership on the preview backend so they can sign in to Backroom; member stays an ordinary user to prove the denial path. Override per PR with a <!-- preview-accounts {json} --> block in the Backroom PR body. An app (pr-N) preview that links Backroom with [backroom:<branch>] also adds staff-admin and staff-viewer from here to its own roster. See scripts/preview-test-accounts.ts.",
   "accounts": [
     {
       "handle": "staff-admin",

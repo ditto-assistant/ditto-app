@@ -99,6 +99,50 @@ afterEach(() => {
 })
 
 describe("document formatting toolbar", () => {
+  it("keeps a mounted zero-width toolbar in its narrow layout", () => {
+    mount("A document", 0)
+    expect(screen.getByRole("toolbar")).toHaveAttribute("data-narrow", "true")
+  })
+
+  it("shows the document's supported keyboard shortcuts", async () => {
+    const { editor } = mount("A document")
+    select(editor, "document")
+
+    fireEvent.keyDown(editor.view.dom, { key: "b", ctrlKey: true })
+    expect(editor.isActive("bold")).toBe(true)
+    fireEvent.keyDown(editor.view.dom, { key: "u", ctrlKey: true })
+    expect(editor.isActive("underline")).toBe(true)
+
+    press(screen.getByRole("button", { name: "Keyboard shortcuts" }))
+    const help = await screen.findByRole("dialog", {
+      name: "Keyboard shortcuts",
+    })
+    for (const shortcut of [
+      "Save document",
+      "Find in document",
+      "Insert or edit link",
+      "Bold",
+      "Italic",
+      "Underline",
+      "Undo",
+      "Redo",
+      "Heading 1–6",
+      "Numbered list",
+      "Bulleted list",
+    ])
+      expect(within(help).getByText(shortcut)).toBeInTheDocument()
+  })
+
+  it("hides the keyboard shortcuts control from the compact phone toolbar", async () => {
+    mount("A document", true)
+    await waitFor(() =>
+      expect(screen.getByRole("toolbar")).toHaveAttribute("data-narrow", "true")
+    )
+    expect(
+      screen.queryByRole("button", { name: "Keyboard shortcuts" })
+    ).not.toBeInTheDocument()
+  })
+
   it("labels H4–H6 accurately and exposes the selected menu style to assistive technology", async () => {
     const { editor } = mount("##### Fifth heading")
     select(editor, "Fifth")
@@ -128,24 +172,39 @@ describe("document formatting toolbar", () => {
       "mixed"
     )
   })
-  it("keeps core text tools visible on phones and puts advanced tools in a labelled panel", async () => {
+  it("keeps all formatting tools in one phone toolbar that scrolls sideways", async () => {
     const { editor } = mount("A document", true)
     select(editor, "document")
     const toolbar = screen.getByRole("toolbar")
-    expect(
-      within(toolbar)
-        .getAllByRole("button")
-        .map((button) => button.getAttribute("aria-label"))
-    ).toEqual([
+    expect(toolbar).toHaveAttribute("data-narrow", "true")
+    for (const name of [
       "Undo",
       "Redo",
       "Paragraph style",
+      "Font family",
       "Bold",
       "Italic",
+      "Underline",
+      "Insert or edit link",
+      "Text alignment",
       "Bulleted list",
       "Numbered list",
-      "Format document",
+      "Line spacing",
+      "Strikethrough",
+      "Clear formatting",
+      "Insert table",
+      "Quote",
+      "Divider",
+      "Find in document",
+      "Page appearance",
     ])
+      expect(within(toolbar).getByRole("button", { name })).toBeInTheDocument()
+    expect(
+      within(toolbar).queryByRole("button", { name: "More formatting" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Format document" })
+    ).not.toBeInTheDocument()
     press(within(toolbar).getByRole("button", { name: "Paragraph style" }))
     fireEvent.keyDown(
       await screen.findByRole("menuitemradio", { name: "Heading 2" }),
@@ -154,20 +213,7 @@ describe("document formatting toolbar", () => {
     expect(editor.isActive("heading", { level: 2 })).toBe(true)
     press(within(toolbar).getByRole("button", { name: "Bulleted list" }))
     expect(editor.isActive("bulletList")).toBe(true)
-    press(screen.getByRole("button", { name: "Format document" }))
-    const dialog = await screen.findByRole("dialog", {
-      name: "Document formatting",
-    })
-    expect(
-      within(dialog).getByRole("button", { name: "Font family" })
-    ).toBeInTheDocument()
-    expect(
-      within(dialog).getByRole("button", { name: "Find in document" })
-    ).toBeInTheDocument()
-    expect(
-      within(dialog).getByRole("button", { name: "Page appearance" })
-    ).toBeInTheDocument()
-    press(within(dialog).getByRole("button", { name: "Underline" }))
+    press(screen.getByRole("button", { name: "Underline" }))
     expect(editor.isActive("underline")).toBe(true)
     expect(
       editor.state.doc.textBetween(
@@ -175,25 +221,9 @@ describe("document formatting toolbar", () => {
         editor.state.selection.to
       )
     ).toBe("document")
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("dialog", { name: "Document formatting" })
-      ).not.toBeInTheDocument()
-    )
   })
-  it("returns phone panel focus on cancel and opens Find without mutating the document", async () => {
+  it("opens Find from the phone toolbar without mutating the document", async () => {
     const { editor, onFind } = mount("A document", true)
-    const trigger = screen.getByRole("button", { name: "Format document" })
-    trigger.focus()
-    press(trigger)
-    const dialog = await screen.findByRole("dialog", {
-      name: "Document formatting",
-    })
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Close formatting" })
-    )
-    await waitFor(() => expect(trigger).toHaveFocus())
-    press(trigger)
     const source = editor.getJSON()
     const findInput = document.createElement("input")
     document.body.append(findInput)
@@ -237,7 +267,7 @@ describe("document formatting toolbar", () => {
     )
     expect(zoom()).toBe(125)
   })
-  it("opens the phone link shortcut from a closed panel and applies to the retained selection", async () => {
+  it("opens the phone link shortcut from the toolbar and applies to the retained selection", async () => {
     const { editor } = mount("A document", true)
     select(editor, "document")
     fireEvent.keyDown(editor.view.dom, { key: "k", ctrlKey: true })
@@ -261,31 +291,39 @@ describe("document formatting toolbar", () => {
     )
   })
 
-  it("preserves keyboard navigation between the visible phone controls", () => {
+  it("preserves keyboard navigation and scrolls the phone toolbar to focused tools", () => {
     mount("A document", true)
+    const toolbar = screen.getByRole("toolbar")
     for (const button of screen.getAllByRole("button"))
       vi.spyOn(button, "getClientRects").mockReturnValue([
         { width: 44, height: 44 },
       ] as unknown as DOMRectList)
+    vi.spyOn(toolbar, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      right: 200,
+    } as DOMRect)
+    expect(
+      screen.queryByRole("button", { name: "Keyboard shortcuts" })
+    ).not.toBeInTheDocument()
+    const lastTool = screen.getByRole("button", { name: "Page appearance" })
+    vi.spyOn(lastTool, "getBoundingClientRect").mockReturnValue({
+      left: 550,
+      right: 600,
+    } as DOMRect)
     const bold = screen.getByRole("button", { name: "Bold" })
     bold.focus()
     fireEvent.keyDown(bold, { key: "ArrowRight" })
     expect(screen.getByRole("button", { name: "Italic" })).toHaveFocus()
     fireEvent.keyDown(document.activeElement!, { key: "End" })
-    expect(
-      screen.getByRole("button", { name: "Format document" })
-    ).toHaveFocus()
+    expect(lastTool).toHaveFocus()
+    expect(toolbar.scrollLeft).toBe(400)
   })
-  it("adapts to a tablet pane independently of viewport width and responds to pane resizing", async () => {
+  it("keeps the scrollable toolbar as a pane resizes around tablet width", async () => {
     const { editor, resize } = mount("A document", 768)
     select(editor, "document")
     expect(window.innerWidth).toBeGreaterThan(767)
     expect(screen.getByRole("toolbar")).toHaveAttribute("data-narrow", "true")
-    const trigger = screen.getByRole("button", { name: "Format document" })
-    press(trigger)
-    expect(
-      await screen.findByRole("dialog", { name: "Document formatting" })
-    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Font family" })).toBeVisible()
     resize(1100)
     await waitFor(() =>
       expect(
@@ -305,8 +343,6 @@ describe("document formatting toolbar", () => {
       )
     ).toBe("document")
     resize(899)
-    expect(
-      screen.getByRole("button", { name: "Format document" })
-    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Font family" })).toBeVisible()
   })
 })

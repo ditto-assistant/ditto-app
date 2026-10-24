@@ -80,7 +80,7 @@ import { msg, Plural, T, useT, Var } from "@/i18n"
 import type { GoogleAccount } from "@/api/apps"
 import { FLAG_CHAT_CONNECTORS } from "@/api/features"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import { useFeature } from "@/hooks/useFeatures"
+import { useFeature, useFeatures } from "@/hooks/useFeatures"
 import { type ChatApp, ChatAppDialog, chatAppStatus } from "./ChatAppDialog"
 import { GoogleWorkspacePanel } from "./GoogleWorkspacePanel"
 import {
@@ -265,8 +265,9 @@ const DiscoverApps: Component = () => {
  */
 const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const t = useT()
+  const features = useFeatures()
   const chatAppsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
-  const chat = useChatApps()
+  const chat = useChatApps({ openBillingOnPaidPlanRequired: true })
   const githubStatus = useGitHubStatus()
   const googleStatus = useGoogleStatus()
 
@@ -506,7 +507,18 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       <AppCatalog
         connectionDirectory
         nativeApps={nativeApps()}
+        onManageChatApp={setOpenAppId}
+        openNativeAppId={openAppId() ?? undefined}
+        onCloseNativeApp={() => setOpenAppId(null)}
+        onRetryNative={() => {
+          void features.refetch()
+          if (chatAppsEnabled()) chat.retryLists()
+          void githubStatus.refetch()
+          void googleStatus.refetch()
+          workspace.refetch()
+        }}
         nativePending={
+          features.isPending ||
           (chatAppsEnabled() && chat.loading()) ||
           (githubStatus.isPending && githubStatusData() === undefined) ||
           (googleStatus.isPending && googleStatusData() === undefined) ||
@@ -544,6 +556,12 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
 
       <ChatAppDialog
         app={openChatApp()}
+        paidPlanRequired={chat.requiresPaidPlan?.()}
+        billingChecking={
+          chat.billingReady?.() === false && !chat.billingError?.()
+        }
+        billingError={chat.billingError?.()}
+        onRetryBilling={() => void chat.retryBilling?.()}
         onRefresh={chat.refreshConnections}
         onOpenChange={(open) => {
           if (!open) setOpenAppId(null)
@@ -1892,11 +1910,18 @@ const SlackMCPGuide: Component = () => {
  * history-sync section), so the dialog owns the heading and the feature gate.
  * See ChatAppDialog.
  */
-export const DiscordBotPanel: Component = () => {
+export const DiscordBotPanel: Component<{
+  paidPlanRequired?: boolean
+  billingChecking?: boolean
+}> = (props) => {
   const t = useT()
   const status = useDiscordStatus()
   const { connect, disconnect, isConnecting } = useDiscordOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
+
+  const handleConnect = () => {
+    if (!props.paidPlanRequired && !props.billingChecking) connect()
+  }
 
   const installs = createMemo(() =>
     status.isLoading || status.isPending ? [] : (status.data?.installs ?? [])
@@ -1959,8 +1984,12 @@ export const DiscordBotPanel: Component = () => {
               }
             >
               <Button
-                onClick={connect}
-                disabled={isConnecting()}
+                onClick={handleConnect}
+                disabled={
+                  props.paidPlanRequired ||
+                  props.billingChecking ||
+                  isConnecting()
+                }
                 variant="outline"
                 class="gap-2"
               >
@@ -2002,8 +2031,12 @@ export const DiscordBotPanel: Component = () => {
               </For>
             </ul>
             <Button
-              onClick={connect}
-              disabled={isConnecting()}
+              onClick={handleConnect}
+              disabled={
+                props.paidPlanRequired ||
+                props.billingChecking ||
+                isConnecting()
+              }
               variant="outline"
               size="sm"
               class="gap-2"
@@ -2032,11 +2065,18 @@ export const DiscordBotPanel: Component = () => {
  * Panel, not card — see DiscordBotPanel. The two long guides sit behind
  * disclosures so the dialog opens on the controls, not on a wall of prose.
  */
-export const SlackBotPanel: Component = () => {
+export const SlackBotPanel: Component<{
+  paidPlanRequired?: boolean
+  billingChecking?: boolean
+}> = (props) => {
   const t = useT()
   const status = useSlackStatus()
   const { connect, disconnect, isConnecting } = useSlackOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
+
+  const handleConnect = () => {
+    if (!props.paidPlanRequired && !props.billingChecking) connect()
+  }
 
   const installs = createMemo(() =>
     status.isLoading || status.isPending ? [] : (status.data?.installs ?? [])
@@ -2095,8 +2135,12 @@ export const SlackBotPanel: Component = () => {
             >
               <div class="space-y-3">
                 <Button
-                  onClick={connect}
-                  disabled={isConnecting()}
+                  onClick={handleConnect}
+                  disabled={
+                    props.paidPlanRequired ||
+                    props.billingChecking ||
+                    isConnecting()
+                  }
                   variant="outline"
                   class="gap-2"
                 >
@@ -2124,8 +2168,12 @@ export const SlackBotPanel: Component = () => {
               )}
             </For>
             <Button
-              onClick={connect}
-              disabled={isConnecting()}
+              onClick={handleConnect}
+              disabled={
+                props.paidPlanRequired ||
+                props.billingChecking ||
+                isConnecting()
+              }
               variant="outline"
               size="sm"
               class="gap-2"

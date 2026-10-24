@@ -1,0 +1,202 @@
+/// <reference lib="dom" />
+import { render, screen, within } from "@solidjs/testing-library"
+import type { JSX } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { Recipe } from "@/api/recipes"
+import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
+
+// A guide's page reads as a guide because the workflow IS one (runsInChat),
+// not because its instructions happen to be loaded.
+
+const mocks = vi.hoisted(() => ({
+  detail: undefined as unknown,
+  detailFailed: false,
+  runs: [] as unknown[],
+  runsState: "success" as "success" | "pending" | "error",
+}))
+
+vi.mock("@/i18n", () => ({
+  msg: (text: string) => text,
+  useT: () => (text: string) => text,
+  T: (props: { children: JSX.Element }) => props.children,
+  Var: (props: { children: JSX.Element }) => props.children,
+  Plural: () => null,
+}))
+vi.mock("@/hooks/useRecipes", () => ({
+  useRecipe: () => ({
+    get isSuccess() {
+      return mocks.detail !== undefined
+    },
+    get isPending() {
+      return mocks.detail === undefined && !mocks.detailFailed
+    },
+    get isError() {
+      return mocks.detailFailed
+    },
+    get data() {
+      return mocks.detail
+    },
+  }),
+  useRecipeRuns: () => ({
+    get isSuccess() {
+      return mocks.runsState === "success"
+    },
+    get isPending() {
+      return mocks.runsState === "pending"
+    },
+    get isError() {
+      return mocks.runsState === "error"
+    },
+    get data() {
+      return { runs: mocks.runs }
+    },
+  }),
+  useRunRecipeNow: () => ({ isPending: false, mutate: vi.fn() }),
+  useDeleteRecipe: () => ({ isPending: false, mutate: vi.fn() }),
+  usePreauthorizeRecipeStep: () => ({ isPending: false, mutate: vi.fn() }),
+}))
+vi.mock("@/components/workflows/startGuide", () => ({
+  useStartGuide: () => vi.fn(),
+}))
+vi.mock("@/components/MarkdownRenderer", () => ({
+  default: (props: { children: string }) => <div>{props.children}</div>,
+}))
+vi.mock("./RecipeForm", () => ({ RecipeForm: () => null }))
+vi.mock("./RecipeIssues", () => ({ RecipeIssues: () => null }))
+vi.mock("./RecipeCanvas", () => ({
+  RecipeCanvas: () => null,
+  recipeToCanvasEdges: () => [],
+  recipeToCanvasNodes: () => [],
+}))
+
+import { RecipeDetail } from "./RecipeDetail"
+
+const at = { createdAt: "2026-10-06", updatedAt: "2026-10-06" }
+// What the list hands the page: the workflow without its steps.
+const row = (over: Record<string, unknown> = {}) =>
+  ({
+    id: "r1",
+    name: "Plan a trip",
+    description: "",
+    status: "active",
+    runsInChat: true,
+    inputSchema: [],
+    ...at,
+    ...over,
+  }) as unknown as Recipe
+const loaded = (goal: string) => ({
+  ...row(),
+  edges: [],
+  steps: [
+    {
+      id: "s1",
+      recipeId: "r1",
+      position: 0,
+      name: "Guide",
+      kind: "agentic",
+      goal,
+      ...at,
+    },
+  ],
+})
+const run = {
+  id: "run-1",
+  recipeId: "r1",
+  status: "completed",
+  trigger: "manual",
+  startedAt: "2026-10-01T10:00:00Z",
+  ...at,
+}
+
+const show = (recipe = row()) =>
+  render(() => (
+    <ConfirmationDialogProvider>
+      <RecipeDetail
+        recipe={recipe}
+        onBack={() => {}}
+        onSelectRun={() => {}}
+        onDeleted={() => {}}
+      />
+    </ConfirmationDialogProvider>
+  ))
+const section = (title: string) =>
+  screen.getByText(title).closest("section") as HTMLElement
+
+describe("a guide's page", () => {
+  beforeEach(() => {
+    mocks.detail = undefined
+    mocks.detailFailed = false
+    mocks.runs = []
+    mocks.runsState = "success"
+  })
+
+  it("reads as a guide while only the list row is loaded", () => {
+    show()
+    expect(screen.getByTestId("guide-instructions")).toBeTruthy()
+    expect(section("Steps").classList.contains("hidden")).toBe(true)
+    expect(section("Run history").classList.contains("hidden")).toBe(true)
+  })
+
+  it("shows the instructions once loaded, and says there are no runs to list", () => {
+    mocks.detail = loaded("Ask where they want to go.")
+    show()
+    expect(
+      within(screen.getByTestId("guide-instructions")).getByText(
+        "Ask where they want to go."
+      )
+    ).toBeTruthy()
+    expect(screen.getByText(/no runs to list here/)).toBeTruthy()
+    expect(section("Run history").classList.contains("hidden")).toBe(true)
+  })
+
+  it("stays a guide's page when its instructions are empty", () => {
+    mocks.detail = loaded("")
+    show()
+    expect(section("Steps").classList.contains("hidden")).toBe(true)
+  })
+
+  // It was an ordinary workflow before: those runs are still its history.
+  it("keeps the run history it already had", () => {
+    mocks.detail = loaded("Ask where they want to go.")
+    mocks.runs = [run]
+    show()
+    expect(section("Run history").classList.contains("hidden")).toBe(false)
+    expect(screen.queryByText(/no runs to list here/)).toBeNull()
+    expect(screen.getByText(/It runs as a conversation\./)).toBeTruthy()
+  })
+
+  // An empty list while the runs load is not "no runs".
+  it("does not say there are no runs before that is known", () => {
+    mocks.detail = loaded("Ask where they want to go.")
+    mocks.runsState = "pending"
+    show()
+    expect(screen.queryByText(/no runs to list here/)).toBeNull()
+    expect(screen.getByText(/It runs as a conversation\./)).toBeTruthy()
+    expect(section("Run history").classList.contains("hidden")).toBe(true)
+  })
+
+  it("says so when the run history could not be loaded", () => {
+    mocks.detail = loaded("Ask where they want to go.")
+    mocks.runsState = "error"
+    show()
+    expect(screen.queryByText(/no runs to list here/)).toBeNull()
+    expect(section("Run history").classList.contains("hidden")).toBe(false)
+    expect(screen.getByText("Couldn't load run history.")).toBeTruthy()
+  })
+
+  it("says so when the instructions could not be loaded", () => {
+    mocks.detailFailed = true
+    show()
+    expect(
+      screen.getByText("Couldn't load this guide's instructions.")
+    ).toBeTruthy()
+    expect(screen.queryByText("Loading…")).toBeNull()
+  })
+
+  it("leaves an ordinary workflow's page as it was", () => {
+    show(row({ runsInChat: false }))
+    expect(screen.queryByTestId("guide-instructions")).toBeNull()
+    expect(section("Steps").classList.contains("hidden")).toBe(false)
+    expect(section("Run history").classList.contains("hidden")).toBe(false)
+  })
+})

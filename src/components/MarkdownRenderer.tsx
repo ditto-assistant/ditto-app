@@ -8,7 +8,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
@@ -169,6 +169,14 @@ const safeFontFamilies = new Map([
   ["arial", "Arial"],
   ["georgia", "Georgia"],
   ["courier new", '"Courier New"'],
+  ["inter", "Inter"],
+  ["open sans", '"Open Sans"'],
+  ["nunito", "Nunito"],
+  ["lora", "Lora"],
+  ["playfair display", '"Playfair Display"'],
+  ["source serif 4", '"Source Serif 4"'],
+  ["jetbrains mono", '"JetBrains Mono"'],
+  ["ditto brand local", '"Ditto Brand Local"'],
   ["system-ui", "system-ui"],
   ["serif", "serif"],
   ["sans-serif", "sans-serif"],
@@ -646,7 +654,7 @@ marked.use({
       text: string
     }) {
       const contextMention = href.match(
-        /^ditto-context:\/\/(app|mcp_server|github_repo|artifact|memory)\/(.+)$/
+        /^ditto-context:\/\/(app|mcp_server|github_repo|artifact|memory|workflow)\/(.+)$/
       )
       if (contextMention) {
         const kind = contextMention[1] as ContextMentionKind

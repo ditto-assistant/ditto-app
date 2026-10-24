@@ -93,15 +93,22 @@ describe("readSharedSession", () => {
     expect(init.credentials).toBe("include")
   })
 
-  it("is null when nothing is signed in", async () => {
+  it("is an empty roster when nothing is signed in", async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({ error: "unauthorized" }, 401)
     )
-    expect(await readSharedSession()).toBeNull()
+    expect(await readSharedSession()).toEqual({
+      userID: "",
+      email: "",
+      emailVerified: false,
+      accounts: [],
+    })
   })
 
-  it("is null when the network fails", async () => {
-    fetchMock.mockRejectedValueOnce(new Error("offline"))
+  it("is null when the roster could not be read", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: "unavailable" }, 503))
+    expect(await readSharedSession()).toBeNull()
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"))
     expect(await readSharedSession()).toBeNull()
   })
 })
@@ -121,15 +128,47 @@ describe("mirrorSignIn", () => {
 
   it("enrolls an old sign-in without the recency gate", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(undefined, 204))
-    const ok = await enrollAccount(
+    const outcome = await enrollAccount(
       fakeUser(new Date(Date.now() - 30 * 24 * 60 * 60_000).toISOString())
     )
-    expect(ok).toBe(true)
+    expect(outcome).toBe("enrolled")
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe("https://api.heyditto.ai/api/v5/auth/session/enroll")
     expect(new Headers(init.headers).get("Authorization")).toBe(
       "Bearer id-token-a"
     )
+  })
+
+  it("reports a full roster apart from other enroll failures", async () => {
+    const user = fakeUser(new Date().toISOString())
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ error: "too many accounts" }, 409)
+    )
+    expect(await enrollAccount(user)).toBe("rosterFull")
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ error: "unauthorized" }, 401)
+    )
+    expect(await enrollAccount(user)).toBe("failed")
+    // A request that never got an answer is not about this account.
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    expect(await enrollAccount(user)).toBe("unreachable")
+    // A token that cannot be refreshed is, and sends nothing.
+    fetchMock.mockClear()
+    vi.mocked(user.getIdToken).mockRejectedValueOnce(new Error("revoked"))
+    expect(await enrollAccount(user)).toBe("failed")
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("reports answers that would refuse every account as refused", async () => {
+    // An untrusted origin, a rate limit, a readable 431 for the cookie jar and
+    // the session service being down say nothing about this one account.
+    const user = fakeUser(new Date().toISOString())
+    for (const status of [403, 429, 431, 500, 503]) {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({ error: "refused" }, status)
+      )
+      expect(await enrollAccount(user), String(status)).toBe("refused")
+    }
   })
 
   it("skips stale sign-ins so reloads never fail the exchange", async () => {

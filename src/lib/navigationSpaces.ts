@@ -6,7 +6,6 @@ export type NavigationSpace = "settings" | "ai" | "connections"
 export const NAVIGATION_SPACE_TABS = {
   settings: [
     "general",
-    "companies",
     "preferences",
     "keyboard",
     "voice",
@@ -16,12 +15,12 @@ export const NAVIGATION_SPACE_TABS = {
     "import",
     "passport",
     "danger",
-    "developer",
+    "consoles",
     "dev",
     "feedback",
     "about",
   ],
-  ai: ["agents", "groups", "workflows", "models", "endpoints"],
+  ai: ["agents", "groups", "workflows", "models", "instructions"],
   connections: ["apps", "mcp", "ditto-code", "teleport", "storage", "secrets"],
 } as const satisfies Record<NavigationSpace, readonly SettingsSurfaceTab[]>
 
@@ -62,5 +61,5 @@ export function navigationSpaceTitle(space: NavigationSpace): string {
 export function navigationPathForTab(tab: SettingsSurfaceTab): string {
   if (tab === "friends") return "/friends"
   if (tab === "archived") return "/chat/archive"
-  return `/${getSettingsTabSpace(tab)}/${tab === "endpoints" ? "router" : tab}`
+  return `/${getSettingsTabSpace(tab)}/${tab}`
 }

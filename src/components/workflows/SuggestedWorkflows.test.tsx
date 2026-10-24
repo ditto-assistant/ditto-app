@@ -33,7 +33,7 @@ vi.mock(
   async () => (await import("@/test/featureFlags")).featuresMock
 )
 vi.mock("@/lib/analytics", () => ({ track: state.track }))
-vi.mock("sonner-solid", () => ({ toast: { error: state.toastError } }))
+vi.mock("@/lib/toast", () => ({ toast: { error: state.toastError } }))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),

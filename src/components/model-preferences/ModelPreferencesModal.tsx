@@ -6,6 +6,7 @@ import {
   List,
   RefreshCw,
   SlidersHorizontal,
+  X,
 } from "lucide-solid"
 import {
   Component,
@@ -18,6 +19,21 @@ import {
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { Button } from "@/components/ui/button"
+import { manualModelAccess } from "@/api/billingResources"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import { useAutoModel } from "@/hooks/useAutoModel"
+import { DEFAULT_AUTO_LEVEL } from "@/lib/autoModel"
+import { ThemedSelect } from "@/components/ui/themed-select"
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,9 +43,10 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { serviceURL } from "@/lib/previewEnvironment"
 import { V2DirectorySearch } from "@/components/v2/V2DirectorySearch"
 import { useFusionModels } from "@/hooks/useFusionModels"
-import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { useSavedKeys, useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useModelCuration } from "@/hooks/useModelCuration"
 import type { LLMModel } from "@/api/services"
@@ -50,10 +67,13 @@ import {
 import type { ProviderCatalogID } from "@/lib/provider-catalogs"
 import {
   PROVIDER_CATALOG_ORDER,
+  providerCatalogHasOwnKey,
   providerCatalogLabel,
   userEnabledProviderCatalogs,
 } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
+import { track } from "@/lib/analytics"
+import { AutoModelControl } from "./AutoModelControl"
 import { FusionModeControl } from "./FusionModeControl"
 import { ModelFilters } from "./ModelFilters"
 import { ModelBillingSource } from "./ModelBillingSource"
@@ -74,6 +94,153 @@ const MAX_COLLECTION_AUTO_PAGES = 3
 
 /** @public - Used by Settings modal Models tab */
 export const ModelPreferencesModal: Component = () => {
+  const activeGraph = useActiveGraphState()
+  const billingKGID = () =>
+    activeGraph().companyID ? activeGraph().kgID : undefined
+  const billing = useResourceBilling(() => activeGraph().companyID)
+  const savedKeys = useSavedKeys()
+  const modelAccess = () => manualModelAccess(billing.snapshot(), savedKeys())
+  const { user, isLoading } = useAuth()
+  return (
+    <Show
+      when={!isLoading()}
+      fallback={
+        <p class="p-4" role="status">
+          <T>Loading your account…</T>
+        </p>
+      }
+    >
+      <Show
+        when={user()}
+        fallback={
+          <div class="space-y-3 p-4" role="status">
+            <p>
+              <T>Sign in to view your model options.</T>
+            </p>
+            <Button as="a" href="/login?redirect=%2Fai%2Fmodels">
+              <T>Sign in</T>
+            </Button>
+          </div>
+        }
+      >
+        <Show
+          when={activeGraph().ready && billing.snapshot()}
+          fallback={
+            <div class="space-y-3 p-4" role="status">
+              <Show
+                when={activeGraph().status === "missing"}
+                fallback={
+                  <Show
+                    when={
+                      activeGraph().ready &&
+                      !billing.query.isPending &&
+                      !billing.query.isFetching
+                    }
+                    fallback={<T>Checking model access…</T>}
+                  >
+                    <p>
+                      <T>Could not check model access. Please try again.</T>
+                    </p>
+                    <Button
+                      variant="outline"
+                      onClick={() => void billing.query.refetch()}
+                    >
+                      <T>Retry</T>
+                    </Button>
+                  </Show>
+                }
+              >
+                <T>This workspace is unavailable. Choose another workspace.</T>
+              </Show>
+            </div>
+          }
+        >
+          <Show
+            when={modelAccess() !== "auto"}
+            fallback={
+              <AutoOnlyModelPreferences
+                billingKGID={billingKGID()}
+                canWrite={() => activeGraph().canWrite}
+              />
+            }
+          >
+            <ManualModelPreferences
+              billingKGID={billingKGID()}
+              readOnly={() => activeGraph().ready && !activeGraph().canWrite}
+              canWrite={() =>
+                activeGraph().ready &&
+                activeGraph().canWrite &&
+                billing.snapshot() !== undefined &&
+                modelAccess() !== "auto"
+              }
+              ownKeysOnly={() => modelAccess() === "own_keys"}
+            />
+          </Show>
+        </Show>
+      </Show>
+    </Show>
+  )
+}
+
+const AutoOnlyModelPreferences: Component<{
+  billingKGID?: string
+  canWrite: () => boolean
+}> = (props) => {
+  const auto = useAutoModel(
+    () => props.billingKGID,
+    () => true
+  )
+  return (
+    <section class="space-y-4 p-4" data-model-preferences="true">
+      <Show
+        when={!auto.isLoading && !auto.isError}
+        fallback={
+          <Show
+            when={auto.isError && !auto.isLoading}
+            fallback={
+              <p role="status">
+                <T>Loading your model preference…</T>
+              </p>
+            }
+          >
+            <p role="alert">
+              <T>Your model preference could not be loaded.</T>
+            </p>
+            <Button variant="outline" onClick={() => void auto.refetch()}>
+              <T>Retry</T>
+            </Button>
+          </Show>
+        }
+      >
+        <AutoModelControl
+          level={auto.level() ?? DEFAULT_AUTO_LEVEL}
+          lockedToAuto
+          disabled={!props.canWrite()}
+          onChange={(level) => {
+            if (props.canWrite() && level) auto.setLevel(level)
+          }}
+        />
+      </Show>
+      <p class="text-sm text-muted-foreground">
+        <T>
+          Auto chooses the model for you. Add your own provider key to pick its
+          models, or upgrade to Pro to pick any model and use Fusion.
+        </T>
+      </p>
+      <Button variant="outline" onClick={() => setSettingsSurfaceTab("usage")}>
+        <T>Compare plans</T>
+      </Button>
+    </section>
+  )
+}
+
+const ManualModelPreferences: Component<{
+  billingKGID?: string
+  readOnly: () => boolean
+  canWrite: () => boolean
+  /** Only the models the caller's own keys run; no Fusion. */
+  ownKeysOnly: () => boolean
+}> = (props) => {
   const t = useT()
   const [viewMode, setViewMode] = createSignal<"grid" | "list">("list")
   const isDesktop = useMediaQuery("(min-width: 1024px)")
@@ -85,11 +252,25 @@ export const ModelPreferencesModal: Component = () => {
   const [comparisonOpen, setComparisonOpen] = createSignal(false)
   let comparisonTrigger: HTMLButtonElement | undefined
   let optionsTrigger: HTMLButtonElement | undefined
+  let filtersTrigger: HTMLButtonElement | undefined
   const [setupOpen, setSetupOpen] = createSignal(false)
   const [catalogOpen, setCatalogOpen] = createSignal(false)
   const catalogLabelId = createUniqueId()
   const region = useRegionStatus()
-  const fusion = useFusionModels()
+  const autoModel = useAutoModel(() => props.billingKGID)
+  const storedFusion = useFusionModels(
+    () => props.billingKGID,
+    () => props.canWrite() && !props.ownKeysOnly()
+  )
+  // Fusion is Pro (and legacy) only: an own-keys payer who still has it stored
+  // on sees it off, so model clicks pick models instead of toggling Fusion.
+  const fusion = {
+    ...storedFusion,
+    get isPending() {
+      return storedFusion.isPending
+    },
+    enabled: () => !props.ownKeysOnly() && storedFusion.enabled(),
+  }
   const curation = useModelCuration({ fallbackOnError: false })
 
   const {
@@ -266,7 +447,11 @@ export const ModelPreferencesModal: Component = () => {
         .filter((status) => status.enabled)
         .map((status) => status.id)
     )
-    return PROVIDER_CATALOG_ORDER.filter((id) => enabled.has(id)).map((id) => ({
+    return PROVIDER_CATALOG_ORDER.filter(
+      (id) =>
+        enabled.has(id) &&
+        (!props.ownKeysOnly() || providerCatalogHasOwnKey(keys, id))
+    ).map((id) => ({
       id,
       label: providerCatalogLabel(id),
     }))
@@ -275,7 +460,9 @@ export const ModelPreferencesModal: Component = () => {
   createEffect(() => {
     const active = filters().catalogProvider || "openrouter"
     if (catalogOptions().some((option) => option.id === active)) return
-    setFilters({ ...filters(), catalogProvider: "openrouter", vendor: null })
+    const fallback = catalogOptions()[0]?.id ?? "openrouter"
+    if (fallback === active) return
+    setFilters({ ...filters(), catalogProvider: fallback, vendor: null })
   })
 
   createEffect(() => {
@@ -336,9 +523,17 @@ export const ModelPreferencesModal: Component = () => {
         class="shrink-0 border-b px-4 py-2 md:px-6"
         aria-label={t(msg("Current model setup"))}
       >
+        <Show when={props.ownKeysOnly()}>
+          <p class="pb-1 text-xs text-muted-foreground">
+            <T>
+              Showing the models your own provider keys run, free of credits.
+              Pro unlocks every model and Fusion.
+            </T>
+          </p>
+        </Show>
         <div class="flex min-w-0 items-center gap-2 lg:flex-1">
           <div class="min-w-0 flex-1">
-            <SelectedModel compact />
+            <SelectedModel compact manualModelsAllowed={props.canWrite()} />
           </div>
           <Button
             type="button"
@@ -358,6 +553,16 @@ export const ModelPreferencesModal: Component = () => {
             </span>
           </Button>
         </div>
+        <AutoModelControl
+          class="mt-2"
+          level={autoModel.level()}
+          disabled={!props.canWrite()}
+          onChange={(level) => {
+            if (!props.canWrite()) return
+            track("settings", { action: "update", context: "model" })
+            autoModel.setLevel(level)
+          }}
+        />
         <div
           id="model-setup-options"
           hidden={!setupOpen()}
@@ -369,6 +574,16 @@ export const ModelPreferencesModal: Component = () => {
             when={(filters().catalogProvider || "openrouter") === "openrouter"}
           >
             <FusionModeControl
+              disabled={!props.canWrite() || props.ownKeysOnly()}
+              disabledReason={
+                props.readOnly()
+                  ? t(msg("Read-only workspace"))
+                  : !props.canWrite()
+                    ? t(msg("Checking model access…"))
+                    : props.ownKeysOnly()
+                      ? t(msg("Fusion requires Pro"))
+                      : undefined
+              }
               compact
               enabled={fusion.enabled()}
               count={fusion.count()}
@@ -376,14 +591,18 @@ export const ModelPreferencesModal: Component = () => {
               class="w-full min-w-0 shrink-0 sm:w-64"
             />
           </Show>
+          {/* Ditto Router endpoints are managed in the Developer console. */}
           <Button
-            type="button"
+            as="a"
             variant="ghost"
+            href={serviceURL("platform", "/endpoints")}
+            target="_blank"
+            rel="noopener noreferrer"
             class="inline-flex h-11 min-h-11 gap-2 rounded-full"
-            onClick={() => setSettingsSurfaceTab("endpoints")}
           >
             <V2Icon name="connections-settings" size={18} />
             <T>Model routing</T>
+            <V2Icon name="forward" size={14} />
           </Button>
           <div class="w-full">
             <ModelBillingSource
@@ -391,13 +610,32 @@ export const ModelPreferencesModal: Component = () => {
               provider={filters().catalogProvider || "openrouter"}
             />
           </div>
+          <label class="model-browser-mobile-view w-full text-sm">
+            <span>
+              <T>Model view</T>
+            </span>
+            <ThemedSelect
+              aria-label={t(msg("Model view"))}
+              class="mt-1 min-h-11"
+              value={viewMode()}
+              options={
+                fusion.enabled()
+                  ? [{ value: "list", label: t(msg("List")) }]
+                  : [
+                      { value: "list", label: t(msg("List")) },
+                      { value: "grid", label: t(msg("Cards")) },
+                    ]
+              }
+              onChange={(value) => setViewMode(value)}
+            />
+          </label>
           <p class="w-full text-sm text-muted-foreground">
             <T>Changes apply to future messages in your chats.</T>
           </p>
         </div>
       </section>
-      <div class="flex shrink-0 flex-col gap-2 border-b px-4 py-2 md:px-6 lg:flex-row lg:items-center">
-        <div class="flex min-w-0 items-center gap-2 lg:flex-1">
+      <div class="model-browser-toolbar flex shrink-0 flex-col gap-2 border-b px-4 py-2 md:px-6 lg:flex-row lg:items-center">
+        <div class="model-browser-search-controls flex min-w-0 items-center gap-2 lg:flex-1">
           <V2DirectorySearch
             value={filters().search || ""}
             onInput={(search) => setFilters({ ...filters(), search })}
@@ -407,22 +645,29 @@ export const ModelPreferencesModal: Component = () => {
           <Button
             type="button"
             variant="outline"
-            class="h-11 shrink-0 gap-2 rounded-lg px-3"
+            class="model-browser-filter-trigger h-11 shrink-0 gap-2 rounded-lg px-3"
+            ref={(element) => {
+              filtersTrigger = element
+            }}
+            aria-label={t(msg("Filters: filter and sort models"))}
+            aria-haspopup={!isDesktop() ? "dialog" : undefined}
             aria-expanded={filtersOpen()}
-            aria-controls="model-filter-panel"
+            aria-controls={filtersOpen() ? "model-filter-panel" : undefined}
             onClick={() => {
               setFiltersOpen(!filtersOpen())
               if (!isDesktop()) setSetupOpen(false)
             }}
           >
             <SlidersHorizontal class="size-4" aria-hidden="true" />
-            <T>Filters</T>
+            <span class="model-browser-filter-label">
+              <T>Filters</T>
+            </span>
             <Show when={activeFilterCount() > 0}>
               <span class="text-xs tabular-nums">{activeFilterCount()}</span>
             </Show>
           </Button>
         </div>
-        <div class="flex min-w-0 flex-wrap items-center justify-between gap-2 lg:shrink-0 lg:flex-nowrap">
+        <div class="model-browser-catalog-controls flex min-w-0 flex-wrap items-center justify-between gap-2 lg:shrink-0 lg:flex-nowrap">
           <Show when={catalogOptions().length > 0}>
             <DropdownMenu
               modal={false}
@@ -434,7 +679,10 @@ export const ModelPreferencesModal: Component = () => {
               <DropdownMenuTrigger
                 aria-label={t(msg("Model catalog"))}
                 aria-describedby={catalogLabelId}
-                class="flex h-11 min-w-0 max-w-60 items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent data-[expanded]:bg-accent"
+                class="model-browser-catalog-trigger flex h-11 min-w-0 max-w-60 items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent data-[expanded]:bg-accent"
+                title={providerCatalogLabel(
+                  filters().catalogProvider || "openrouter"
+                )}
                 onKeyDown={(event) => {
                   if (event.key !== "Escape" || !catalogOpen()) return
                   event.preventDefault()
@@ -453,13 +701,16 @@ export const ModelPreferencesModal: Component = () => {
                 <span class="sr-only">
                   <T>Catalog</T>
                 </span>
-                <span id={catalogLabelId} class="truncate">
+                <span
+                  id={catalogLabelId}
+                  class="model-browser-catalog-name truncate"
+                >
                   {providerCatalogLabel(
                     filters().catalogProvider || "openrouter"
                   )}
                 </span>
                 <ChevronDown
-                  class="size-4 shrink-0 text-muted-foreground"
+                  class="model-browser-catalog-chevron size-4 shrink-0 text-muted-foreground"
                   aria-hidden="true"
                 />
               </DropdownMenuTrigger>
@@ -519,7 +770,7 @@ export const ModelPreferencesModal: Component = () => {
               </DropdownMenuContent>
             </DropdownMenu>
           </Show>
-          <div class="flex items-center gap-2">
+          <div class="model-browser-view-controls flex items-center gap-2">
             <div
               class="flex shrink-0 items-center rounded-lg border"
               role="group"
@@ -691,11 +942,11 @@ export const ModelPreferencesModal: Component = () => {
         </div>
       </Show>
       <div class="flex min-h-64 flex-1 shrink-0 flex-col lg:min-h-0 lg:shrink lg:flex-row">
-        <Show when={filtersOpen()}>
+        <Show when={filtersOpen() && isDesktop()}>
           <aside
             id="model-filter-panel"
             aria-label={t(msg("Model filters"))}
-            class="min-h-11 max-h-[min(24dvh,180px)] overflow-y-auto overscroll-contain border-b bg-muted/15 lg:flex lg:max-h-none lg:w-56 lg:shrink-0 lg:flex-col lg:overflow-hidden lg:border-r lg:border-b-0"
+            class="flex min-h-0 w-56 shrink-0 flex-col overflow-hidden border-r bg-muted/15"
           >
             <div class="flex shrink-0 items-center justify-between gap-1 px-4 pt-3">
               <h2 class="whitespace-nowrap text-sm font-semibold">
@@ -717,11 +968,13 @@ export const ModelPreferencesModal: Component = () => {
               filterType="prompt"
               groupedModels={groupedModels()}
               filterOptions={filterOptions()}
-              orientation={isDesktop() ? "vertical" : "panel"}
+              orientation="vertical"
             />
           </aside>
         </Show>
-        <div class="relative min-h-0 min-w-0 flex-1">
+        {/* Reserve a usable list viewport on phones; the filter panel can
+            shrink and scroll when the setup controls need more room. */}
+        <div class="relative min-h-32 min-w-0 flex-1 lg:min-h-0">
           <Show
             when={!isErrorPromptModels() && !collectionLoadError()}
             fallback={
@@ -754,6 +1007,8 @@ export const ModelPreferencesModal: Component = () => {
             }
           >
             <ModelList
+              canWrite={props.canWrite()}
+              billingKGID={props.billingKGID}
               models={filteredModels()}
               activeTab="main"
               groupedModels={groupedModels()}
@@ -789,6 +1044,73 @@ export const ModelPreferencesModal: Component = () => {
           </Show>
         </div>
       </div>
+      <Dialog
+        open={filtersOpen() && !isDesktop()}
+        onOpenChange={setFiltersOpen}
+      >
+        <DialogContent
+          id={!isDesktop() ? "model-filter-panel" : undefined}
+          class="model-filter-sheet"
+          hideCloseButton
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            restoreFocusAfterModalClose(filtersTrigger)
+          }}
+        >
+          <header class="flex shrink-0 items-center justify-between gap-3 border-b px-6 py-3">
+            <DialogTitle>
+              <T>Filter and sort models</T>
+            </DialogTitle>
+            <DialogClose
+              class="flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+              aria-label={t(msg("Close model filters"))}
+            >
+              <X class="size-5" aria-hidden="true" />
+            </DialogClose>
+          </header>
+          <DialogDescription class="sr-only">
+            <T>
+              Choose filters, then show the matching models. Your choices apply
+              as you change them.
+            </T>
+          </DialogDescription>
+          <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <label class="block px-6 pt-4 text-sm">
+              <span>
+                <T>Sort models</T>
+              </span>
+              <ThemedSelect
+                aria-label={t(msg("Sort models"))}
+                class="mt-1 min-h-11"
+                value={filters().releaseSort}
+                options={[
+                  { value: "release_desc", label: t(msg("Newest first")) },
+                  { value: "release_asc", label: t(msg("Oldest first")) },
+                ]}
+                onChange={(value) =>
+                  setFilters({ ...filters(), releaseSort: value })
+                }
+              />
+            </label>
+            <ModelFilters
+              activeFilters={filters()}
+              setActiveFilters={setFilters}
+              filterType="prompt"
+              groupedModels={groupedModels()}
+              filterOptions={filterOptions()}
+              orientation="panel"
+            />
+          </div>
+          <footer class="flex shrink-0 items-center justify-between gap-3 border-t px-6 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
+            <Button variant="ghost" class="min-h-11" onClick={resetFilters}>
+              <T>Reset filters</T>
+            </Button>
+            <Button class="min-h-11" onClick={() => setFiltersOpen(false)}>
+              <T>Show models</T>
+            </Button>
+          </footer>
+        </DialogContent>
+      </Dialog>
       <ModelComparison
         models={comparison()}
         open={comparisonOpen()}

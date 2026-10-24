@@ -47,6 +47,7 @@ export type V2IconName =
   | "down"
   | "edit"
   | "expand"
+  | "external"
   | "eye"
   | "export-backup-settings"
   | "flag"

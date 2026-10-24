@@ -15,6 +15,7 @@ import App from "./App"
 import { getBuildAPIBaseURL } from "./lib/apiBase"
 import { canonicalPreviewAppURL } from "./lib/previewEnvironment"
 import { clearLegacyAppShellPreference } from "./lib/v2Shell"
+import { captureWebPushLaunchTap } from "./lib/webPush"
 
 const canonicalPreviewURL = canonicalPreviewAppURL(
   new URL(window.location.href),
@@ -26,6 +27,8 @@ if (canonicalPreviewURL) {
 } else {
   // One-time housekeeping for anyone still carrying the retired `?shell=` pin.
   clearLegacyAppShellPreference()
+  // Before the router reads the URL: a tapped alert's text must not linger in it.
+  captureWebPushLaunchTap()
 
   const root = document.getElementById("root")
 

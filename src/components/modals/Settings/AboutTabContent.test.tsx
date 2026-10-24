@@ -63,6 +63,9 @@ describe("AboutTabContent", () => {
     expect(screen.getByText("Ditto version")).toBeInTheDocument()
     expect(screen.getByText(`v${appVersion}`)).toBeInTheDocument()
     expect(screen.queryByText("App version")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "What's new" })
+    ).not.toBeInTheDocument()
     expect(mocks.getInfo).not.toHaveBeenCalled()
   })
 

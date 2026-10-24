@@ -1,5 +1,14 @@
 # Ditto App - Development Guide
 
+## Temporary CI cost pause (DITTO-843)
+
+Automatic validation is paused; retained workflows have `.yml.disabled`
+extensions. Run the affected lint/tests locally and record their scope/results
+in the PR. Keep Ditto Review and user-visible manual QA. Do not routinely
+substitute Depot preflights for the paused jobs. See
+[the canonical cost audit and pause policy](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md).
+Keep preview, release, migration-numbering and cleanup workflows active.
+
 ## Graphs & Companies — GLOSSARY (read this first)
 
 The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
@@ -28,14 +37,18 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
   `src/api/accessibleKnowledgeGraphs.ts`, `src/api/knowledgeGraphs.ts` (sharing
   settings + friend shares).
 - Hooks: `src/hooks/useCompanies.ts`, `src/hooks/useAppStore.ts`
-  (`useGraphs`/`useCompanyGraphs`/`useProvisionCompanyGraph`/`useMintGraphKey`/
+  (`useCreateSpace`/`useProvisionCompanyGraph`/`useMintGraphKey`/
   `useGraphShares`/`useShareGraph`), `src/hooks/useAccessibleKnowledgeGraphs.ts`,
   `src/hooks/useActiveGraph.ts` (`useActiveGraphKgID`).
-- UI: `src/components/modals/Settings/CompaniesTabContent.tsx` (members, invite
-  links, **Graphs** subsection, transfers), `DedicatedGraphsSection.tsx` (create/
-  keys/threads/transfer/promote), `KnowledgeGraphsTabContent.tsx`
-  (`GraphSharingPanel` + `CompanyAccessManager`), `GraphKeyThreadEditor.tsx`,
-  `CompanyInviteAccept.tsx` (`/companies/join/:token`).
+- UI: company/org administration (members, invite links, company graphs,
+  transfers, org billing) and developer tooling (dedicated graphs, graph keys,
+  apps, Ditto Router endpoints) live in the console repo
+  (`ditto-assistant/console`, served at admin.heyditto.ai and
+  developer.heyditto.ai). The app only links out to them from Settings →
+  Admin & developer (`ConsolesTabContent.tsx`, URLs via `serviceURL`).
+  In-app: `KnowledgeGraphsTabContent.tsx` (`GraphSharingPanel`),
+  `GraphKeyThreadEditor.tsx`, `CompanyInviteAccept.tsx`
+  (`/companies/join/:token`).
 
 ## Essential Commands
 
@@ -49,6 +62,29 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
   (including `scripts/tests/`), so a bun script with a missing import or wrong
   signature fails CI instead of throwing at runtime.
 - Create release notes: Use the `/release-notes` slash command
+
+## Versioning & Releases
+
+- **semantic-release**: every merge to main runs the `release` job in
+  `.github/workflows/firebase-hosting-merge.yml`, which calculates the next
+  version from conventional-commit headers (feat → minor, fix/perf → patch,
+  `!`/BREAKING CHANGE → major) and publishes the `vX.Y.Z` tag + GitHub
+  Release. It never pushes to main (the org ruleset requires reviewed PRs).
+  The deploy build gets the newest tag injected as `VITE_APP_VERSION`, read by
+  `src/lib/appVersion.ts`.
+- **The newest `v*` tag is the released version.** `package.json` follows it:
+  the automated release-notes PR (`chore(release): vX.Y.Z release notes`)
+  sets `package.json` to the tagged version alongside the What's New JSON.
+  Dev/preview/simulator builds read `package.json` directly.
+- **Deliberate version jumps** (e.g. a new major line): raise `package.json`
+  in a reviewed PR. When `package.json` is ahead of the newest tag, the
+  release job tags that commit as the new baseline instead of running
+  semantic-release.
+- **PR-title convention**: PR titles become the squash-merge commit headers,
+  so `.github/workflows/pr-title.yml` checks
+  `<type>(<scope>)?: <subject>` with an optional leading `[backend:...]`
+  marker. The shared pattern lives in `scripts/release/commit-parser.mjs`.
+  Non-conventional titles still merge but never cut a release.
 
 ## PR Preview Backend Pinning
 
@@ -130,15 +166,18 @@ client-side fallback is `INFERENCE_BASE_URL_FALLBACK` in
 
 ### Preview database contents
 
-A branch preview's database is by default **trimmed**: the production snapshot
-reduced to the allowlisted tester accounts (every `@omniaura.ai` user plus the
-addresses staff list in Backroom) and all of their data. Ordinary users' data
-never reaches a preview host, and the smaller template provisions faster. Add
-`[db:full]` (or `[database:full]`) to the PR title when a test genuinely needs
-the complete production clone — rehearsing a migration against real data is the
-canonical case. Compatibility lanes (`staging-api*.heyditto.ai`, including the
-default QA lane) always carry the full clone. The job summary and the sticky
-test-account comment state which database the preview received.
+Named `pr-N`, `be-N` and `br-N` previews always use a **trimmed** production
+snapshot: only allowlisted tester accounts (every `@omniaura.ai` user plus the
+addresses staff list in Backroom) and their data. `[db:full]` / `[database:full]`
+and `DATABASE_MODE=full` no longer select full clones. Stale database title
+markers are ignored and noted in the summary and sticky account comment.
+For full production data, use the backend's **Migration rehearsal** workflow
+(`.github/workflows/migration-rehearsal.yml` / `previewctl rehearse`), which
+uses the newest certified production-replica snapshot without a preview login.
+Compatibility QA lanes (`staging-api`) intentionally retain their full clone;
+summary and comment provenance still report that fact. Trusted coordinator
+enforcement requires separately authorized infra `preview-controller.yml`
+reinstallation on prod-2 (ditto-preview-1); merging app code alone is not enforcement.
 
 ### Preview test accounts
 
@@ -192,7 +231,16 @@ block stops requesting it but does not turn the flag off for an account that
 already has it; the override lasts until the preview database is reset.
 
 Accounts are deleted from
-Firebase when the PR closes. The backend refuses this email domain on
+Firebase when the PR closes: `destroy` removes every login Firebase holds for
+the scope, not only the handles in today's roster, and the lane reapers
+(`preview-cleanup.yml`'s nightly reconcile, `scheduled-preview-cleanup.yml`)
+delete the scope's logins when they retire a closed lane. Anything that still
+slips through is caught by the nightly `preview-account-sweep.yml`, which
+deletes logins whose PR is CLOSED or MERGED (read live from GitHub; unknown is
+spared) and `local-*` logins older than 30 days. It is a dry run unless the
+repository variable `PREVIEW_ACCOUNT_SWEEP_APPLY` is `true` or a manual run
+checks `apply`; locally, `bun scripts/preview-account-sweep.ts` prints the same
+report and `--apply` deletes. The backend refuses this email domain on
 production, and the endpoint is a 404 outside preview-mode runtimes, so a
 backend branch without the endpoint still gets Firebase logins but reports
 "backend lacks endpoint" in the comment.
@@ -203,6 +251,16 @@ balance and seeded memories and leaves plain free users behind. Edit the PR
 title to retrigger the preview and they are provisioned again — minting is
 idempotent. The sticky comment names the lane and the backend commit it was
 serving, so you can tell what you actually tested against.
+
+An app PR whose title links Backroom (`[backroom:<branch>]`, branch previews
+only) also gets `staff-admin` and `staff-viewer` from
+`scripts/preview-test-accounts.backroom.json` (`backroomRole` admin / viewer)
+on top of whichever roster won, e.g. `pr<N>-staff-admin@preview-test.heyditto.ai`,
+so `https://pr-N-backroom.heyditto.ai` has accounts that pass the staff gate.
+The mint step reads the link from `PREVIEW_SERVICES_FILE`, the manifest
+`resolve-preview-services.ts` wrote earlier in the same job. A handle the
+roster already defines is kept as is, an empty roster (`none`) stays empty, and
+the 12-account cap still applies.
 
 `PLAYWRIGHT_BASE_URL=<preview url> VITE_TEST_EMAIL=... VITE_TEST_PASSWORD=...
 bun run test:login` drives a real browser login against a preview.
@@ -240,7 +298,7 @@ origin's localStorage and keeps talking to `be-N` until you open the staging
 frontend with `?apiBase=prod` (or another backend). `app.heyditto.ai` is a
 separate origin, so a preview override never leaks into it.
 
-Provision from this repository (self-hosted runner, same `DITTOBOX_*` SSH
+Provision from this repository (GitHub dispatch relay to Depot, same `DITTOBOX_*` SSH
 secrets as the PR preview flow):
 
     gh workflow run backend-preview.yml -R ditto-assistant/ditto-app \
@@ -273,18 +331,27 @@ A `ditto-assistant/backroom` PR gets a `br-<Backroom PR>` lane on prod-2 and
 its own first-party hostname without any ditto-app PR: the coordinator builds
 the backend (`main` unless the Backroom PR title pins `[backend:<branch>]`),
 restores a trimmed snapshot, and `link` routes that PR's immutable Cloudflare
-Worker version at `https://br-N-backroom.heyditto.ai` (cookie `__session_br_N`,
-API `https://br-N-api.heyditto.ai`). No app is linked; `APP_BASE_URL` stays the
+Worker version at `https://br-N-backroom.heyditto.ai` (API
+`https://br-N-api.heyditto.ai`). No app is linked; `APP_BASE_URL` stays the
 staging app, exactly as for `be-N`.
 
-Sign-in happens on the Backroom login page itself with `br<N>-*` test accounts.
-The default roster is `scripts/preview-test-accounts.backroom.json`: accounts
+Backroom previews (`br-N`, and `pr-N` with `[backroom:<branch>]`) sign in with
+Sign in with Ditto through the lane's own public PKCE client
+`preview-backroom-<kind>-<N>` (DITTO-703): the lane backend mints it at boot
+and publishes it at `<lane api>/.well-known/ditto-preview-backroom`, its only
+redirect is `https://<kind>-<N>-backroom.heyditto.ai/auth/callback`, and
+Backroom calls the lane's admin API with the person's bearer and no app key.
+There is no email/password form on Backroom; the `br<N>-*` test accounts sign in
+on the Ditto sign-in and consent screens the lane sends them to. The default
+roster is `scripts/preview-test-accounts.backroom.json`: accounts
 may carry `backroomRole: "viewer" | "admin"`, which the preview backend turns
 into an active `@omniaura` company membership (read-only / write Backroom). A
 requested role the backend does not echo back fails the mint — a Backroom
 preview nobody can sign in to is worse than a red step. The `member` account
-proves the denial path. `scripts/tests/backroom-preview-smoke.ts` then signs
-in as `staff-admin` through the real form and expects the Feature access page.
+proves the denial path. `scripts/tests/backroom-preview-smoke.ts` then checks
+discovery, the redirect allowlist and the three accounts through Continue with
+Ditto and consent (shared helpers in `scripts/tests/backroomPreviewOAuth.ts`;
+a missing prerequisite is reported as skipped).
 
 The backroom repository's preview workflow dispatches
 `.github/workflows/backroom-preview.yml` here (needs its own
@@ -902,7 +969,7 @@ profile.data // Profile | undefined — check isLoading before use
 - **Imports**: Group imports by external libs first, then internal modules
 - **Components**: Keep components focused on a single responsibility
 - **Icons**: Use Lucide React for icons (`import { Icon } from "lucide-react"`)
-- **Toasts**: Use Sonner for toast notifications (`import { toast } from "sonner"`)
+- **Notifications and prompts**: Import `toast` from `@/lib/toast` for action feedback. It routes into the V2 notification store and header drawer; do not add Sonner imports or a separate toast renderer. Use the shared `Dialog`/`DialogContent` or `useConfirmationDialog` for app prompts so they share drawer geometry, queuing, and focus behavior. Use plain category labels without decorative emoji in release notes. Run `bun run check:notification-surfaces` after adding feedback surfaces.
 
 ## User-facing errors
 

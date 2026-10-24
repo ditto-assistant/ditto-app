@@ -38,7 +38,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: (...args: unknown[]) => mocks.fetchSession(...args),
 }))
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { error: vi.fn() },
 }))
 

@@ -2,6 +2,7 @@ import { activeCodeThreadId } from "@/lib/codeThreads"
 import { agentTasksView, type MainSurface } from "@/hooks/useHomeScreen"
 import { msg } from "@/i18n"
 import type { PrimarySurfaceDestination } from "@/hooks/useSurfaceCoordinator"
+import { studioPreviewEnabled } from "@/lib/studioPreview"
 
 export type V2PrimaryDestination = PrimarySurfaceDestination
 
@@ -18,6 +19,7 @@ export interface V2DestinationDefinition {
     | "/code"
     | "/friends"
     | "/files/recents"
+    | "/studio"
     | "/ai/agents"
     | "/connections/apps"
     | "/temporary"
@@ -52,6 +54,12 @@ export const V2_CODE_DESTINATION: V2DestinationDefinition = {
   path: "/code",
 }
 
+export const V2_STUDIO_DESTINATION: V2DestinationDefinition = {
+  id: "studio",
+  label: msg("Studio"),
+  path: "/studio",
+}
+
 export const V2_ALL_DESTINATIONS: readonly V2DestinationDefinition[] = [
   V2_DOCK_DESTINATIONS[0],
   V2_DOCK_DESTINATIONS[1],
@@ -60,6 +68,7 @@ export const V2_ALL_DESTINATIONS: readonly V2DestinationDefinition[] = [
   V2_DOCK_DESTINATIONS[2],
   V2_TEMPORARY_DESTINATION,
   V2_CODE_DESTINATION,
+  ...(studioPreviewEnabled ? [V2_STUDIO_DESTINATION] : []),
 ]
 
 /**
@@ -70,6 +79,7 @@ export const V2_ALL_DESTINATIONS: readonly V2DestinationDefinition[] = [
 export const V2_PRIMARY_DESTINATIONS: readonly V2DestinationDefinition[] = [
   V2_DOCK_DESTINATIONS[0],
   V2_CODE_DESTINATION,
+  ...(studioPreviewEnabled ? [V2_STUDIO_DESTINATION] : []),
   V2_DOCK_DESTINATIONS[1],
   V2_ALL_DESTINATIONS[2],
 ]
@@ -109,6 +119,8 @@ export function v2DestinationForSurface(
     case "files":
     case "memories":
       return "files"
+    case "studio":
+      return studioPreviewEnabled ? "studio" : null
     case "temporary":
       return "temporary"
     case "ai":
@@ -132,6 +144,7 @@ export function v2PanelShowsChats(surface: MainSurface): boolean {
   const destination = v2DestinationForSurface(surface)
   return (
     destination !== "files" &&
+    destination !== "studio" &&
     destination !== "code" &&
     destination !== "ai" &&
     destination !== "connections"
@@ -180,6 +193,7 @@ export function shouldShowV2Composer(
     case "temporary":
       return true
     case "files":
+    case "studio":
     case "settings":
     case "ai":
     case "connections":

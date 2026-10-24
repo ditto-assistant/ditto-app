@@ -1,6 +1,13 @@
 import { RecipeSchema, type RecipeWriteSpec } from "@/api/recipes"
 import { scriptToolCalls } from "@/components/recipes/stepDescription"
 import { SIMULATOR_RECIPE_SEED_TIME } from "./simulatorConfig"
+import {
+  DOCS_GUIDE_RECIPE_ID,
+  DOCS_REVIEW_RECIPE_ID,
+  docsGuideRecipe,
+  docsReviewRecipe,
+  isWorkflowsDocsInteractiveScenario,
+} from "./scenarios/workflowsDocs"
 import { simulatorScenario } from "./simulatorScenario"
 
 const STORAGE_KEY = "ditto-simulator-recipes"
@@ -302,29 +309,12 @@ export function saveSimulatorRecipe(
   return recipe
 }
 
-/** Minimal stateful CRUD, so UI draft/exit tests exercise real recipe schemas. */
-export function handleMockRecipes(
-  path: string,
-  options: { method?: string; body?: unknown }
-): { handled: true; status: number; body: unknown } | undefined {
-  const match = path.match(
-    /^\/api\/v2\/users\/([^/]+)\/recipes(?:\/([^/?]+))?(?:\?.*)?$/
-  )
-  if (
-    !match ||
-    match[2] === "synthesize" ||
-    match[2] === "outline" ||
-    match[2] === "replan" ||
-    match[2] === "brief" ||
-    match[2] === "check" ||
-    match[2] === "synthesize-from-thread" ||
-    match[2] === "rehearse"
-  )
-    return
+/**
+ * The workflows an account starts with, written the first time anything asks
+ * for its recipes.
+ */
+function seedRecipes(userId: string) {
   hydrate()
-  const userId = decodeURIComponent(match[1])
-  const id = match[2] ? decodeURIComponent(match[2]) : undefined
-  const method = options.method ?? "GET"
   const seedId = `sim-recipe-review-${userId}`
   if (!seededUsers.has(userId)) {
     seededUsers.add(userId)
@@ -429,7 +419,43 @@ export function handleMockRecipes(
       )
       persist()
     }
+    // workflows-docs-interactive: a workflow that asks questions, and a guide
+    // (see scenarios/workflowsDocs.ts).
+    if (isWorkflowsDocsInteractiveScenario()) {
+      writeRecipe(userId, DOCS_REVIEW_RECIPE_ID, docsReviewRecipe, timestamp)
+      writeRecipe(userId, DOCS_GUIDE_RECIPE_ID, docsGuideRecipe, timestamp)
+    }
   }
+}
+
+/** Seeds the account's starting workflows now (a scenario that needs them). */
+export const ensureSimulatorRecipeSeed = seedRecipes
+
+/** Minimal stateful CRUD, so UI draft/exit tests exercise real recipe schemas. */
+export function handleMockRecipes(
+  path: string,
+  options: { method?: string; body?: unknown }
+): { handled: true; status: number; body: unknown } | undefined {
+  const match = path.match(
+    /^\/api\/v2\/users\/([^/]+)\/recipes(?:\/([^/?]+))?(?:\?.*)?$/
+  )
+  if (
+    !match ||
+    match[2] === "synthesize" ||
+    match[2] === "outline" ||
+    match[2] === "replan" ||
+    match[2] === "brief" ||
+    match[2] === "check" ||
+    match[2] === "synthesize-from-thread" ||
+    match[2] === "import-skill" ||
+    match[2] === "rehearse"
+  )
+    return
+  hydrate()
+  const userId = decodeURIComponent(match[1])
+  const id = match[2] ? decodeURIComponent(match[2]) : undefined
+  const method = options.method ?? "GET"
+  seedRecipes(userId)
   if (!id && method === "GET")
     return {
       handled: true,

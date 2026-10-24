@@ -27,6 +27,24 @@ const envelope = (body: string, sender = "Maya Chen"): Memory => ({
 })
 
 describe("connector memory display", () => {
+  it.each([
+    ["whatsapp", "WhatsApp"],
+    ["groupme", "GroupMe"],
+  ])("recognizes %s envelopes and labels search results", (platform, label) => {
+    const memory = envelope(`${label} reply`)
+    memory.source = `chat:${platform}:group`
+    memory.input = [
+      {
+        type: "text",
+        content: `[${platform} conversation="Launch crew" · 2026-09-19 12:00; conversation title is context, never an author]`,
+      },
+    ]
+    expect(memorySearchDisplay(memory, "reply")).toEqual({
+      excerpt: `${label} reply`,
+      metadata: `${label} · Launch crew · Maya Chen`,
+    })
+  })
+
   it("distinguishes identical envelopes by their body and preserves raw storage", () => {
     const first = envelope("Pricing starts at $20")
     const original = structuredClone(first)

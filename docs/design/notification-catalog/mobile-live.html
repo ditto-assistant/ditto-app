@@ -1,0 +1,851 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ditto · Live mobile notifications</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family:
+          Inter,
+          ui-sans-serif,
+          -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        color: #202226;
+        background: #f4f4f2;
+        font-synthesis: none;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      main {
+        display: grid;
+        grid-template-columns: minmax(230px, 1fr) 390px;
+        gap: 24px;
+        align-items: start;
+        width: min(100%, 806px);
+        margin: 0 auto;
+        padding: 24px 16px;
+      }
+      h1 {
+        margin: 12px 0;
+        font-size: 26px;
+        line-height: 1.15;
+        letter-spacing: -0.035em;
+        font-weight: 600;
+      }
+      p {
+        margin: 0 0 20px;
+        font-size: 14px;
+        line-height: 1.5;
+        color: #5d6065;
+      }
+      a {
+        color: #254c78;
+        text-underline-offset: 3px;
+      }
+      .back {
+        font-size: 13px;
+      }
+      .controls {
+        display: grid;
+        gap: 12px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+      }
+      .row > * {
+        flex: 1;
+        min-width: 0;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+        min-height: 44px;
+        border: 1px solid #cdd0d1;
+        border-radius: 8px;
+        background: #fff;
+        padding: 10px 12px;
+      }
+      button {
+        cursor: pointer;
+        font-size: 14px;
+      }
+      button:hover:not(:disabled) {
+        background: #e9ebed;
+      }
+      button.primary {
+        background: #191a1c;
+        border-color: #191a1c;
+        color: #fff;
+      }
+      button.primary:hover:not(:disabled) {
+        background: #35373a;
+      }
+      button:disabled,
+      select:disabled,
+      input:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible,
+      a:focus-visible {
+        outline: 3px solid #3779c1;
+        outline-offset: 3px;
+      }
+      label {
+        display: grid;
+        gap: 6px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      select {
+        width: 100%;
+        font-size: 14px;
+        font-weight: 400;
+      }
+      .replay-detail {
+        display: grid;
+        gap: 8px;
+        margin-top: 14px;
+      }
+      .replay-detail[hidden] {
+        display: none;
+      }
+      .replay-detail p {
+        margin: 0;
+        font-size: 12px;
+        overflow-wrap: anywhere;
+      }
+      .replay-detail progress {
+        width: 100%;
+        height: 7px;
+        accent-color: #35373a;
+      }
+      .replay-detail .row {
+        align-items: end;
+      }
+      .replay-detail input {
+        width: 100%;
+        font-size: 14px;
+        font-weight: 400;
+      }
+      .status {
+        border-top: 1px solid #d6d8d9;
+        margin-top: 20px;
+        padding-top: 16px;
+      }
+      .status strong {
+        display: block;
+        font-size: 15px;
+        margin-bottom: 6px;
+      }
+      .status p {
+        margin-bottom: 10px;
+      }
+      .note {
+        font-size: 12px;
+        color: #686b71;
+        margin: 12px 0 0;
+      }
+      iframe {
+        display: block;
+        width: 390px;
+        max-width: 100%;
+        height: 844px;
+        border: 0;
+        outline: 1px solid #d6d8d9;
+        background: #fff;
+      }
+      .app {
+        min-width: 0;
+      }
+      .app p {
+        font-size: 12px;
+        margin-top: 10px;
+      }
+      @media (max-width: 680px) {
+        main {
+          display: flex;
+          flex-direction: column;
+          gap: 12px;
+          max-width: 414px;
+          padding: 16px 12px;
+        }
+        section[aria-labelledby="title"],
+        .controls {
+          display: contents;
+        }
+        .back {
+          order: 0;
+        }
+        h1 {
+          order: 1;
+          margin: 0;
+          font-size: 23px;
+        }
+        .intro {
+          display: none;
+        }
+        #every {
+          order: 2;
+        }
+        .status {
+          order: 3;
+          margin: 0;
+          padding-top: 10px;
+        }
+        .status strong {
+          display: -webkit-box;
+          -webkit-box-orient: vertical;
+          -webkit-line-clamp: 2;
+          overflow: hidden;
+          line-height: 1.3;
+        }
+        .status p {
+          margin: 0;
+          font-size: 12px;
+        }
+        .app {
+          order: 4;
+        }
+        .app p {
+          margin-bottom: 0;
+        }
+        .controls > :not(#every) {
+          order: 5;
+        }
+        #replay-summary {
+          order: 6;
+        }
+        #rapid-progress {
+          order: 7;
+          margin-top: 0;
+        }
+        .note {
+          order: 8;
+          margin: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section aria-labelledby="title">
+        <a class="back" href="mobile-compare.html">← Mobile picture catalog</a>
+        <h1 id="title">See notifications in Ditto</h1>
+        <p>
+          <a href="mobile-compare.html"
+            >Compare catalogued mobile drawers side by side →</a
+          >
+        </p>
+        <p class="intro">
+          Watch the top drawer appear and close in the real mobile app.
+        </p>
+        <div class="controls">
+          <button id="every" class="primary" disabled>
+            Play source replay · 2s each
+          </button>
+          <button id="updates" class="primary" disabled>
+            Replay toast + updates
+          </button>
+          <button id="all" disabled>Play all drawer types</button>
+          <label for="scenario"
+            >Individual scenario
+            <select id="scenario" disabled></select>
+          </label>
+          <button id="show" disabled>Show selected</button>
+          <button id="finish-import" hidden>Finish sample import</button>
+          <div class="row">
+            <button id="next" disabled>Next</button>
+            <button id="stop" disabled>Stop</button>
+          </div>
+          <label for="theme"
+            >App theme
+            <select id="theme">
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+        </div>
+        <div class="status" role="status" aria-live="polite" aria-atomic="true">
+          <strong id="current">Loading Ditto…</strong>
+          <p id="lifetime">
+            Waiting for the real app and its sample-event controls.
+          </p>
+        </div>
+        <p id="replay-summary" class="note">Loading the source replay…</p>
+        <div id="rapid-progress" class="replay-detail" hidden>
+          <label for="progress">Full replay progress</label>
+          <progress id="progress" value="0" max="1"></progress>
+          <p id="progress-text"></p>
+          <p id="source"></p>
+          <p id="sample"></p>
+          <div class="row">
+            <label for="jump-number"
+              >Jump to entry
+              <input
+                id="jump-number"
+                type="number"
+                min="1"
+                step="1"
+                value="1"
+                inputmode="numeric"
+                disabled
+              />
+            </label>
+            <button id="jump" disabled>Go</button>
+          </div>
+        </div>
+        <p class="note">Real Ditto components · sample events</p>
+        <p class="note">
+          Replay controls show examples and may run local fixture callbacks to
+          reveal pending or failure states. They never invoke real update,
+          approval, or delete operations. Use Next to leave a held example.
+        </p>
+        <p id="origin-help" class="note" hidden>
+          Serve this page from the Ditto simulator. See the
+          <a href="README.md">catalog setup instructions</a>.
+        </p>
+      </section>
+      <section class="app" aria-label="Live mobile Ditto app">
+        <iframe
+          id="ditto"
+          title="Real Ditto app at mobile width"
+          width="390"
+          height="844"
+        ></iframe>
+        <p>Mobile layout · interactive app</p>
+      </section>
+    </main>
+    <script src="review-cases.js"></script>
+    <script id="replay-data" src="replay-data.js" defer></script>
+    <script>
+      // Local review page only. Every surface comes from the actual app iframe.
+      const appOrigin = location.origin
+      const states = window.DITTO_FEEDBACK_REVIEW_CASES
+      const byId = new Map(states.map((state) => [state.id, state]))
+      const updateSequence = [
+        "receipt",
+        ...states
+          .filter((state) => state.group === "updates")
+          .map((state) => state.id),
+      ]
+      const frame = document.getElementById("ditto")
+      const scenario = document.getElementById("scenario")
+      const theme = document.getElementById("theme")
+      const current = document.getElementById("current")
+      const lifetime = document.getElementById("lifetime")
+      const every = document.getElementById("every")
+      const replaySummary = document.getElementById("replay-summary")
+      const rapidProgress = document.getElementById("rapid-progress")
+      const progress = document.getElementById("progress")
+      const progressText = document.getElementById("progress-text")
+      const source = document.getElementById("source")
+      const sample = document.getElementById("sample")
+      const jumpNumber = document.getElementById("jump-number")
+      const jump = document.getElementById("jump")
+      const next = document.getElementById("next")
+      const stop = document.getElementById("stop")
+      const finishImport = document.getElementById("finish-import")
+      const starters = ["updates", "all", "show", "scenario"].map((id) =>
+        document.getElementById(id)
+      )
+      const rapidStepMs = 2000
+      let replayData
+      let rapidPlan = []
+      let mode = "idle"
+      let api
+      let plan = []
+      let position = -1
+      let revision = 0
+      let loadingRevision = 0
+      let observer
+      let transition
+      let preparation
+      let autoplay =
+        new URLSearchParams(location.search).get("play") === "updates"
+
+      for (const state of states) {
+        const option = document.createElement("option")
+        option.value = state.id
+        option.textContent = state.label
+        scenario.append(option)
+      }
+
+      function caption(title, detail) {
+        current.textContent = title
+        lifetime.textContent = detail
+      }
+
+      function formatDuration(milliseconds) {
+        const seconds = Math.round(milliseconds / 1000)
+        const minutes = Math.floor(seconds / 60)
+        return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`
+      }
+
+      function refreshReplayData() {
+        const data = window.DITTO_NOTIFICATION_REPLAY
+        if (!data || !Array.isArray(data.entries)) return
+        replayData = data
+        // The queue fixture has three notifications. Flatten them so each gets
+        // its own full two seconds instead of hiding two behind the first.
+        const queueEntries = [
+          { title: "Link copied", status: "success", line: 256 },
+          { title: "Changes saved", status: "success", line: 260 },
+          {
+            title: "GitHub needs your attention",
+            status: "warning",
+            line: 264,
+          },
+        ].map((entry, index) => ({
+          entry: {
+            id: `catalog-queue-${index + 1}`,
+            title: entry.title,
+            status: entry.status,
+            kind: "toast",
+            label: `Queue example ${index + 1} of 3 · ${entry.title}`,
+            source: {
+              file: "src/simulator/feedbackReview.ts",
+              line: entry.line,
+            },
+            dynamic: false,
+          },
+          queueExample: true,
+        }))
+        rapidPlan = [
+          ...states
+            .filter((state) => state.id !== "queue")
+            .map((state) => ({ state })),
+          ...queueEntries,
+          ...data.entries
+            .filter((entry) => entry.featured)
+            .map((entry) => ({ entry })),
+          ...data.entries
+            .filter((entry) => !entry.featured)
+            .map((entry) => ({ entry })),
+        ]
+        progress.max = rapidPlan.length
+        jumpNumber.max = String(rapidPlan.length)
+        replaySummary.textContent = `${rapidPlan.length.toLocaleString()} steps · ${formatDuration(rapidPlan.length * rapidStepMs)} at 2 seconds each. All ${states.length} presentation states (queue shown as 3 separate examples), then every source replay entry. ${data.totalSourceCalls.toLocaleString()} source calls across toast, error, direct producer, helper and confirmation APIs; ${data.emittedEntries.toLocaleString()} source replay entries; ${data.closeOnlyCalls.toLocaleString()} dismissal-only calls; ${data.dynamicEntries.toLocaleString()} entries use labeled sample values.`
+        every.disabled = !api || typeof api.showCatalogEntry !== "function"
+      }
+
+      function cancelTimers() {
+        revision += 1
+        finishImport.hidden = true
+        clearInterval(observer)
+        clearTimeout(transition)
+        clearTimeout(preparation)
+        preparation = undefined
+        observer = undefined
+        transition = undefined
+      }
+
+      function prepareFixture(state, run) {
+        if (!state.prepare) return
+        const activeApi = api
+        const appDocument = frame.contentDocument
+        const deadline = Date.now() + 5000
+        const isVisible = (element) =>
+          element?.isConnected &&
+          !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
+          element.getClientRects().length > 0
+        const prepare = () => {
+          preparation = undefined
+          if (
+            run !== revision ||
+            api !== activeApi ||
+            !appDocument ||
+            frame.contentDocument !== appDocument ||
+            frame.contentWindow.__dittoFeedbackReview !== activeApi
+          )
+            return
+          let target
+          if (state.prepare === "confirmation") {
+            const dialog = [
+              ...appDocument.querySelectorAll(
+                "#v2-top-drawer-root .v2-confirmation-drawer"
+              ),
+            ].find(
+              (element) =>
+                isVisible(element) &&
+                element
+                  .querySelector('[data-slot="dialog-title"]')
+                  ?.textContent.trim() === "Delete this memory?"
+            )
+            target =
+              dialog &&
+              [
+                ...dialog.querySelectorAll(".v2-confirmation-actions button"),
+              ].find(
+                (button) =>
+                  !button.disabled &&
+                  isVisible(button) &&
+                  button.textContent.trim() === "Delete memory"
+              )
+          } else if (
+            state.prepare === "history" &&
+            activeApi
+              .snapshot()
+              .rows.some((entry) =>
+                entry.id.startsWith("review:expanded-error:")
+              )
+          ) {
+            const row = [
+              ...appDocument.querySelectorAll(
+                '#v2-top-drawer-root .v2-top-drawer-history .v2-notification-row[data-kind="error"]'
+              ),
+            ].find(
+              (element) =>
+                isVisible(element) &&
+                element
+                  .querySelector(".v2-notification-copy strong")
+                  ?.textContent.trim() === "Couldn't save your changes"
+            )
+            if (row?.getAttribute("aria-expanded") === "true") return
+            if (row?.getAttribute("aria-expanded") === "false" && !row.disabled)
+              target = row
+          }
+          if (target) {
+            // These explicitly selected fixtures own local-only callbacks.
+            // Never search for or activate update or approval controls.
+            target.click()
+            return
+          }
+          if (Date.now() < deadline) preparation = setTimeout(prepare, 60)
+        }
+        prepare()
+      }
+
+      function finish(message = "Stopped") {
+        cancelTimers()
+        api?.clear()
+        plan = []
+        position = -1
+        mode = "idle"
+        jump.disabled = true
+        jumpNumber.disabled = true
+        next.disabled = true
+        stop.disabled = true
+        caption(message, "Choose a replay or an individual scenario.")
+      }
+
+      function showStep(index, gap = 0) {
+        cancelTimers()
+        api.clear()
+        if (index >= plan.length) {
+          finish("Replay complete")
+          return
+        }
+        position = index
+        next.disabled = false
+        stop.disabled = false
+        const state = byId.get(plan[index])
+        const run = revision
+        scenario.value = state.id
+        if (gap) caption("Drawer closed", `Next: ${state.label}.`)
+        transition = setTimeout(() => {
+          if (run !== revision) return
+          // Timed steps use the real production defaults; held review states
+          // explicitly use Infinity. Updates retain their own service durations.
+          api.show(state.id, state.hold ? { duration: Infinity } : undefined)
+          prepareFixture(state, run)
+          finishImport.hidden = state.id !== "loading"
+          caption(
+            `${index + 1} / ${plan.length} · ${state.label}`,
+            state.timing
+          )
+          let appeared = Boolean(api.snapshot().activeId)
+          if (!state.timed && state.id !== "queue") return
+          observer = setInterval(() => {
+            if (run !== revision) return
+            const snapshot = api.snapshot()
+            appeared ||= Boolean(snapshot.activeId)
+            if (state.id === "queue") {
+              if (snapshot.activeId?.endsWith("review:queue-3")) {
+                api.pause(true)
+                clearInterval(observer)
+                caption(
+                  `${index + 1} / ${plan.length} · Queued warning`,
+                  "Both receipts have finished. This warning is held for Next."
+                )
+              }
+              return
+            }
+            // Advance only after Ditto reports that its actual peek closed.
+            // No external timeout dismisses a notification or presses an action.
+            if (appeared && !snapshot.activeId && snapshot.queue.length === 0) {
+              clearInterval(observer)
+              if (index + 1 < plan.length) showStep(index + 1, 900)
+              else {
+                next.disabled = true
+                caption(
+                  "Replay complete",
+                  `${state.label} closed. Replay it or choose another scenario.`
+                )
+              }
+            }
+          }, 120)
+        }, gap)
+      }
+
+      async function showRapidStep(index) {
+        cancelTimers()
+        const presentationRun = revision
+        api.clear()
+        if (index >= rapidPlan.length) {
+          progress.value = rapidPlan.length
+          progressText.textContent = `${rapidPlan.length.toLocaleString()} / ${rapidPlan.length.toLocaleString()} steps complete · ${formatDuration(rapidPlan.length * rapidStepMs)} total playback`
+          finish("Full replay complete")
+          return
+        }
+        position = index
+        next.disabled = false
+        stop.disabled = false
+        jump.disabled = false
+        jumpNumber.disabled = false
+        if (document.activeElement !== jumpNumber)
+          jumpNumber.value = String(index + 1)
+        rapidProgress.hidden = false
+        progress.value = index + 1
+        progressText.textContent = `${(index + 1).toLocaleString()} / ${rapidPlan.length.toLocaleString()} · ${formatDuration(rapidPlan.length * rapidStepMs)} total · ${formatDuration((rapidPlan.length - index) * rapidStepMs)} remaining including this step`
+        const step = rapidPlan[index]
+        if (step.state) {
+          const state = step.state
+          scenario.value = state.id
+          api.show(state.id, { duration: Infinity })
+          await api.whenReady()
+          if (presentationRun !== revision) return
+          if (api.snapshot().preparationError) {
+            caption("Preview could not settle", api.snapshot().preparationError)
+            return
+          }
+          caption(
+            `${index + 1} / ${rapidPlan.length} · ${state.label}`,
+            "2 seconds · automatically advances in this full replay, including held drawers."
+          )
+          source.textContent = `Presentation fixture · ${state.id} · src/simulator/feedbackReview.ts`
+          sample.textContent =
+            state.localAction || state.prepare
+              ? "Local fixture callbacks reveal this sample state. No real update, approval, or deletion is performed."
+              : "Sample event using Ditto’s real components and local simulator responses. No real update or decision is performed."
+        } else {
+          const entry = step.entry
+          api.showCatalogEntry(entry, { duration: Infinity })
+          caption(
+            `${index + 1} / ${rapidPlan.length} · ${entry.title || "Dismiss notification"}`,
+            entry.kind === "dismiss"
+              ? "2 seconds · dismissal-only source call. The drawer is intentionally clear for this step."
+              : "2 seconds · sample content rendered through Ditto’s shared notification system."
+          )
+          source.textContent = step.queueExample
+            ? "Presentation fixture · queue · src/simulator/feedbackReview.ts"
+            : entry.source
+              ? `${entry.source.file}:${entry.source.line}`
+              : "Presentation fixture"
+          sample.textContent = step.queueExample
+            ? "Queue presentation · each of its three notifications gets a separate 2-second step."
+            : entry.dynamic
+              ? "Dynamic source text · this is a labeled sample value, not a captured backend result."
+              : "Source text sample · this replay does not run the original operation or its actions."
+        }
+        const run = revision
+        // Only this explicit play mode overrides normal lifetimes. No gap and
+        // no held-state observer: each fully prepared step is visible for 2000 ms.
+        transition = setTimeout(() => {
+          if (run === revision && mode === "rapid") showRapidStep(index + 1)
+        }, rapidStepMs)
+      }
+
+      function startRapid() {
+        if (!api || typeof api.showCatalogEntry !== "function" || !replayData)
+          return
+        revealApp()
+        mode = "rapid"
+        plan = []
+        showRapidStep(0)
+      }
+
+      function start(sequence) {
+        if (!api) return
+        revealApp()
+        mode = "manual"
+        rapidProgress.hidden = true
+        jump.disabled = true
+        jumpNumber.disabled = true
+        plan = sequence
+        showStep(0)
+      }
+
+      function revealApp() {
+        if (matchMedia("(max-width: 680px)").matches)
+          frame.scrollIntoView({ block: "start", behavior: "auto" })
+      }
+
+      async function connect() {
+        const attempt = ++loadingRevision
+        const deadline = Date.now() + 30000
+        while (attempt === loadingRevision && Date.now() < deadline) {
+          try {
+            const appWindow = frame.contentWindow
+            if (
+              typeof appWindow.__dittoFeedbackReview?.showCatalogEntry ===
+                "function" &&
+              appWindow.document.getElementById("main-content") &&
+              appWindow.document.documentElement.dataset.snapshotReady ===
+                "true"
+            ) {
+              // Let the mounted shell finish attaching update listeners.
+              await new Promise((resolve) => setTimeout(resolve, 600))
+              if (attempt !== loadingRevision) return
+              api = appWindow.__dittoFeedbackReview
+              api.clear()
+              starters.forEach((control) => {
+                control.disabled = false
+              })
+              refreshReplayData()
+              caption(
+                "Ready",
+                `Replay a toast and the update drawers, or choose any of the ${states.length} scenarios.`
+              )
+              if (autoplay) {
+                autoplay = false
+                start(updateSequence)
+              }
+              return
+            }
+          } catch {
+            // The iframe may still be navigating to the local app.
+          }
+          await new Promise((resolve) => setTimeout(resolve, 150))
+        }
+        if (attempt === loadingRevision)
+          caption(
+            "Ditto is still loading",
+            "Serve this page from the running Ditto simulator, then reload once it is ready."
+          )
+      }
+
+      function loadApp() {
+        cancelTimers()
+        api?.clear()
+        api = undefined
+        mode = "idle"
+        every.disabled = true
+        jump.disabled = true
+        jumpNumber.disabled = true
+        rapidProgress.hidden = true
+        position = -1
+        plan = []
+        starters.forEach((control) => {
+          control.disabled = true
+        })
+        next.disabled = true
+        stop.disabled = true
+        loadingRevision += 1
+        caption(
+          "Loading Ditto…",
+          "Waiting for the real app and its sample-event controls."
+        )
+        const appUrl = new URL("/", appOrigin)
+        appUrl.searchParams.set("snapshot", "chat")
+        appUrl.searchParams.set(
+          "snapshotTheme",
+          theme.value === "dark" ? "dark" : "light"
+        )
+        frame.src = appUrl.href
+      }
+
+      document
+        .getElementById("replay-data")
+        .addEventListener("load", refreshReplayData)
+      document.getElementById("replay-data").addEventListener("error", () => {
+        every.disabled = true
+        replaySummary.textContent =
+          "The source replay data could not load. The existing individual and drawer-type replays are still available."
+      })
+      refreshReplayData()
+      every.addEventListener("click", startRapid)
+      function jumpToEntry() {
+        if (mode !== "rapid") return
+        const value = Number(jumpNumber.value)
+        if (!Number.isInteger(value) || value < 1 || value > rapidPlan.length) {
+          jumpNumber.reportValidity()
+          return
+        }
+        showRapidStep(value - 1)
+      }
+      jump.addEventListener("click", jumpToEntry)
+      jumpNumber.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault()
+          jumpToEntry()
+        }
+      })
+      document
+        .getElementById("updates")
+        .addEventListener("click", () => start(updateSequence))
+      document
+        .getElementById("all")
+        .addEventListener("click", () => start(states.map((state) => state.id)))
+      document
+        .getElementById("show")
+        .addEventListener("click", () => start([scenario.value]))
+      finishImport.addEventListener("click", () => {
+        if (mode !== "manual" || plan[position] !== "loading") return
+        revealApp()
+        api.resolveLoading()
+        finishImport.hidden = true
+        caption(
+          "Import complete",
+          "The same drawer changes from progress to success. Choose Next to continue."
+        )
+      })
+      next.addEventListener("click", () => {
+        revealApp()
+        if (mode === "rapid") showRapidStep(position + 1)
+        else showStep(position + 1, 900)
+      })
+      stop.addEventListener("click", () => finish())
+      theme.addEventListener("change", loadApp)
+      frame.addEventListener("load", () => {
+        cancelTimers()
+        api = undefined
+        mode = "idle"
+        every.disabled = true
+        jump.disabled = true
+        jumpNumber.disabled = true
+        rapidProgress.hidden = true
+        starters.forEach((control) => {
+          control.disabled = true
+        })
+        next.disabled = true
+        stop.disabled = true
+        connect()
+      })
+      window.addEventListener("pagehide", cancelTimers)
+      if (location.protocol === "http:" || location.protocol === "https:")
+        loadApp()
+      else {
+        caption(
+          "Open the simulator replay",
+          "This local page must share the app’s origin to control its sample events."
+        )
+        document.getElementById("origin-help").hidden = false
+        theme.disabled = true
+      }
+    </script>
+  </body>
+</html>

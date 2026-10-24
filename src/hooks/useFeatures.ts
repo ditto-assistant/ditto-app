@@ -17,7 +17,33 @@ export function useFeatures() {
   })
 }
 
+/**
+ * Whether the flags have really answered. `useFeatures` resolves to an empty
+ * map when the request fails (its fallback), and that still reads as success,
+ * so "the flag is off" and "the flags never loaded" look the same to
+ * `useFeature`. The backend's answer always carries at least one flag that is
+ * on for everyone, so an empty map means the request did not get through.
+ * Read `data` only after `isSuccess`: before that it would suspend.
+ */
+export const featuresLoaded = (query: {
+  isSuccess: boolean
+  data?: FeaturesResponse
+}): boolean =>
+  query.isSuccess && Object.keys(query.data?.features ?? {}).length > 0
+
+/** Explicit access UI needs to distinguish a disabled flag from a fetch failure. */
+export function useFeatureAccess() {
+  return useDittoQuery({
+    queryKey: FEATURE_ACCESS_QUERY_KEY,
+    url: "/api/v5/features",
+    schema: FeaturesResponseSchema,
+    staleTime: 30 * 1000,
+    retry: false,
+  })
+}
+
 export const FEATURES_QUERY_KEY = "features"
+export const FEATURE_ACCESS_QUERY_KEY = "feature-access"
 
 /**
  * The EXACT cache key for a uid's feature map, mirroring `useDittoQuery`'s own

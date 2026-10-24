@@ -1,6 +1,7 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import { useQuery } from "@tanstack/solid-query"
 import { CheckCircle, ShieldCheck, ShieldX, TriangleAlert } from "lucide-solid"
+import { isPartnerGuideScope } from "@/lib/partnerOAuth"
 import {
   createEffect,
   createMemo,
@@ -9,6 +10,7 @@ import {
   Show,
   untrack,
 } from "solid-js"
+import { FeaturesResponseSchema } from "@/api/features"
 import {
   ChatAgentsResponseSchema,
   type ConnectionDuration,
@@ -37,7 +39,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
-import { msg, T, useT, Var } from "@/i18n"
+import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
 import { trustedLinkAPIBaseURL } from "@/lib/apiBase"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -112,6 +114,8 @@ export function skipsConsent(
     context.trusted &&
     context.member &&
     !context.external &&
+    !consentScopes(scope).includes("partner:guide") &&
+    !consentScopes(scope).some((value) => value.startsWith("partner:crm:")) &&
     !usesAgentConnection(scope) &&
     !requestsSpending(scope)
   )
@@ -122,6 +126,23 @@ export function oauthClientDisplayName(
   id: string,
   redirectUri?: string
 ): string {
+  // ChatGPT's URL client IDs identify the app, not a person. Match the
+  // canonical metadata route without mistaking lookalike origins for ChatGPT.
+  try {
+    const client = new URL(id)
+    if (
+      client.origin === "https://chatgpt.com" &&
+      !client.username &&
+      !client.password &&
+      !client.search &&
+      !client.hash &&
+      /^\/oauth\/codex\/[A-Za-z0-9_-]+\/client\.json$/.test(client.pathname)
+    ) {
+      return "ChatGPT (Codex)"
+    }
+  } catch {
+    // Opaque registered client IDs retain the existing fallback.
+  }
   if (id.endsWith("mcp-oauth-client-metadata") || id.includes("claude.ai")) {
     return "Claude"
   }
@@ -148,40 +169,102 @@ export function oauthClientDisplayName(
 }
 
 /**
- * Plain-language label for a requested scope on the consent screen. The app's
- * own rationale (from its consent profile) is shown under it when present.
+ * Plain-language label for every scope the backend can grant (its
+ * grantableScopes, mirrored in consent-scopes.json and checked by the consent
+ * tests). The app's own rationale (from its consent profile) is shown under it
+ * when present.
  */
-export function consentScopeLabel(scope: string): string {
-  switch (scope) {
-    case "openid":
-      return msg("Confirm who you are (your Ditto account id)")
-    case "email":
-      return msg("See your email address")
-    case "profile":
-      return msg("See your name and profile picture")
-    case "credits:spend":
-      return msg("Spend your Ditto credits (up to a daily limit you set)")
-    case "memory:read":
-    case "mcp:read":
-      return msg("Read your memories")
-    case "memory:write":
-    case "mcp:write":
-      return msg("Save and edit memories")
-    case "memory:delete":
-      return msg("Delete memories")
-    case "memory:publish":
-      return msg("Publish memories")
-    case "offline_access":
-      return msg("Stay connected while you're away")
-    case "operator":
-      return msg("Act as you in Ditto's admin tools, with your own permissions")
-    case "org":
-      return msg(
-        "See which Ditto organizations you're in and your role in each"
-      )
-    default:
-      return scope
-  }
+const CONSENT_SCOPE_LABELS: Record<string, string> = {
+  "partner:crm:read": msg(
+    "Read the partner leads, pipeline and commission you have access to"
+  ),
+  "partner:crm:write": msg(
+    "Create and update partner deals using your program permissions"
+  ),
+  "partner:guide": msg(
+    "Use your Ditto account to access partner guides and workflows"
+  ),
+  openid: msg("Confirm who you are (your Ditto account id)"),
+  email: msg("See your email address"),
+  profile: msg("See your name and profile picture"),
+  "credits:spend": msg(
+    "Spend your Ditto credits (up to a daily limit you set)"
+  ),
+  "memory:read": msg("Read your memories"),
+  "mcp:read": msg("Read your memories"),
+  "memory:write": msg("Save and edit memories"),
+  "mcp:write": msg("Save and edit memories"),
+  "memory:delete": msg("Delete memories"),
+  "memory:publish": msg("Publish memories"),
+  offline_access: msg("Stay connected while you're away"),
+  operator: msg("Act as you in Ditto's admin tools, with your own permissions"),
+  // The did_orgs claim: each active organization's name, id and your role.
+  org: msg("See which Ditto organizations you're in and your role in each"),
+}
+
+/**
+ * The label for a requested scope, or null when the screen has none. Callers
+ * must never show the bare id in its place (see `consentScopeLine`).
+ */
+export function consentScopeLabel(scope: string): string | null {
+  return Object.hasOwn(CONSENT_SCOPE_LABELS, scope)
+    ? CONSENT_SCOPE_LABELS[scope]
+    : null
+}
+
+/**
+ * The consent line for one scope. A scope without a label is shown as
+ * unrecognized access, never as a bare id that reads like a permission, and
+ * is logged so the gap is noticed.
+ */
+export function consentScopeLine(scope: string, t: TranslateFn): string {
+  const label = consentScopeLabel(scope)
+  if (label) return t(label)
+  console.warn("[oauth consent] no label for requested scope", scope)
+  return t(msg("Other access this app asked for ({{scope}})"), { scope })
+}
+
+/**
+ * Scopes a client that is not a registered app (an MCP connector's dynamic
+ * registration or a client-metadata URL) is never granted. Authorize drops
+ * the app-only ones (backend appOnlyScopes in pkg/oauth/scopes.go: sign-in
+ * identity, organization membership, acting as the member) and refuses
+ * credits:spend unless the client is an enabled registered app.
+ */
+const NOT_FOR_BARE_CLIENTS = [
+  "openid",
+  "email",
+  "profile",
+  "org",
+  "operator",
+  "credits:spend",
+]
+
+/**
+ * The scopes to list on the consent screen: what the client will actually be
+ * granted, one line per distinct permission (the legacy mcp:* scopes read the
+ * same as memory:*). A bare client (`bareClient`) asks for everything
+ * discovery advertises, but authorize grants it only memory access, so listing
+ * the rest would promise access it never gets. A bare client asking for
+ * nothing else is refused by the backend; its request is shown unfiltered.
+ */
+export function grantedConsentScopes(
+  scope: string | undefined,
+  bareClient: boolean
+): string[] {
+  const requested = consentScopes(scope)
+  const kept = bareClient
+    ? requested.filter((s) => !NOT_FOR_BARE_CLIENTS.includes(s))
+    : requested
+  const granted = kept.some((s) => s !== "offline_access") ? kept : requested
+  const labels = new Set<string>()
+  return granted.filter((s) => {
+    const label = consentScopeLabel(s)
+    if (label === null) return true
+    if (labels.has(label)) return false
+    labels.add(label)
+    return true
+  })
 }
 
 /**
@@ -201,6 +284,9 @@ export function orgScopeNarrowedTo(
 /** Requested scopes in a stable, user-meaningful order. */
 export function consentScopes(scope?: string): string[] {
   const order = [
+    "partner:guide",
+    "partner:crm:read",
+    "partner:crm:write",
     "openid",
     "email",
     "profile",
@@ -251,8 +337,22 @@ export function usesAgentConnection(scope?: string): boolean {
           "org",
           "operator",
           "credits:spend",
+          "partner:guide",
+          "partner:crm:read",
+          "partner:crm:write",
         ].includes(value)
     )
+  )
+}
+
+/** Match backend oauth.ScopeSatisfied without changing the requested scopes. */
+function hasMemoryReadWriteScopes(scope: string): boolean {
+  const scopes = consentScopes(scope)
+  // Legacy mcp:write includes both memory:read and memory:write.
+  return (
+    scopes.includes("mcp:write") ||
+    ((scopes.includes("memory:read") || scopes.includes("mcp:read")) &&
+      scopes.includes("memory:write"))
   )
 }
 
@@ -276,10 +376,11 @@ export function buildConsentRequest(
   connection: AgentConnectionValue,
   spendingEnabled = false,
   dailySpendTokens = DEFAULT_DAILY_SPEND_TOKENS,
-  selectedAgentIds?: readonly string[]
+  selectedAgentIds?: readonly string[],
+  automaticRouting = false
 ): OAuthAuthorizeRequest | null {
   const seconds = connectionDurationSeconds(connection.duration)
-  const withAgent = usesAgentConnection(params.scope)
+  const withAgent = usesAgentConnection(params.scope) && !automaticRouting
   if (seconds === null || (withAgent && !agentConnectionValueValid(connection)))
     return null
   const spending = spendingConsentFields(
@@ -369,6 +470,7 @@ export default function OAuthConsent() {
   // nothing else, so the client decides what its users see by the scopes it
   // requests.
   const signInOnly = () => !usesAgentConnection(scope())
+  const partnerConsent = () => isPartnerGuideScope(scope())
 
   // Whether this account may sign in to the app at all, is signing in from
   // outside the organization that owns it, or skips consent because that
@@ -387,6 +489,12 @@ export default function OAuthConsent() {
   }))
   const consentContext = () =>
     contextQuery.isSuccess ? contextQuery.data : null
+  // Not a registered app: a client-metadata URL never is, and the context
+  // says so for anything else. Unknown (still loading, or an older backend)
+  // keeps every requested scope on screen.
+  const bareClient = () =>
+    /^https?:\/\//i.test(clientId()) || consentContext()?.isApp === false
+  const listedScopes = () => grantedConsentScopes(scope(), bareClient())
   // A registered app's audience is unknown until this answers: never let the
   // person authorize before they can see whether they are inside it.
   const contextLoading = () => contextQuery.isLoading
@@ -442,6 +550,38 @@ export default function OAuthConsent() {
       ),
     })
   )
+  // A dynamically registered client's name comes from its consent profile,
+  // which loads after the form is built; until then the name above is the
+  // generated client id. Adopt the registered name unless the person has
+  // already typed their own (DITTO-1057).
+  const fallbackConnectionName = untrack(() => connection().name)
+  createEffect(() => {
+    const registered = profile()?.name?.trim()
+    if (!registered) return
+    setConnection((current) =>
+      current.name === fallbackConnectionName
+        ? { ...current, name: registered }
+        : current
+    )
+  })
+  const routingFeatures = useDittoQuery({
+    queryKey: () => ["oauth-consent-features", apiBase() ?? ""],
+    url: () => consentAPIURL("/api/v5/features", apiBase()),
+    schema: FeaturesResponseSchema,
+    enabled: () => usesAgentConnection(scope()),
+    retry: false,
+  })
+  const autoRoutingEnabled = () =>
+    !contextQuery.isError &&
+    consentContext()?.isApp !== true &&
+    hasMemoryReadWriteScopes(scope()) &&
+    routingFeatures.isSuccess &&
+    routingFeatures.data?.features?.mcp_auto_routing === true
+  const [preferAutomaticRouting, setPreferAutomaticRouting] = createSignal(true)
+  const automaticRouting = () =>
+    autoRoutingEnabled() &&
+    preferAutomaticRouting() &&
+    usesAgentConnection(scope())
   const creatingAgent = () => connection().agentId === NEW_AGENT_ID
   const selectedOptions = () =>
     agentOptions().filter((agent) => selectedAgentIds().includes(agent.id))
@@ -451,6 +591,7 @@ export default function OAuthConsent() {
       (id) => !agentOptions().some((agent) => agent.id === id)
     )
   const setAgentSelected = (id: string, checked: boolean) => {
+    setPreferAutomaticRouting(false)
     const next = checked
       ? [...selectedAgentIds(), id]
       : selectedAgentIds().filter((selected) => selected !== id)
@@ -467,6 +608,7 @@ export default function OAuthConsent() {
   }
   const selectionReady = () =>
     !usesAgentConnection(scope()) ||
+    automaticRouting() ||
     creatingAgent() ||
     (agents() !== undefined && !hasUnavailableSelection())
   const request = createMemo(() =>
@@ -485,10 +627,13 @@ export default function OAuthConsent() {
       // A sign-in renews its own tokens: it always takes the longest grant,
       // whatever the connection form last held, so a scope change while
       // mounted cannot submit a stale duration.
-      signInOnly() ? { ...connection(), duration: "1mo" } : connection(),
+      signInOnly() && !partnerConsent()
+        ? { ...connection(), duration: "1mo" }
+        : connection(),
       spendingEnabled(),
       dailySpendTokens(),
-      creatingAgent() ? undefined : selectedAgentIds()
+      creatingAgent() ? undefined : selectedAgentIds(),
+      automaticRouting()
     )
   )
 
@@ -524,8 +669,10 @@ export default function OAuthConsent() {
   let cancelRequested = false
   const handleAllow = async () => {
     const body = request()
+    const actingUser = user()
     if (
       !hasValidParams() ||
+      !actingUser ||
       !body ||
       !selectionReady() ||
       busy() ||
@@ -536,7 +683,7 @@ export default function OAuthConsent() {
     setConsentState("authorizing")
     setErrorMessage("")
 
-    const result = await createOAuthAuthorize(body, apiBase())
+    const result = await createOAuthAuthorize(body, apiBase(), actingUser)
     // Cancel was pressed while this was in flight: the decline wins.
     if (cancelRequested) return
 
@@ -643,12 +790,19 @@ export default function OAuthConsent() {
           </div>
           <CardTitle class="text-2xl [overflow-wrap:anywhere]">
             <Show
-              when={profile() || signInOnly()}
-              fallback={<T>Authorize Application</T>}
+              when={partnerConsent()}
+              fallback={
+                <Show
+                  when={profile() || signInOnly()}
+                  fallback={<T>Authorize Application</T>}
+                >
+                  <T>
+                    Sign in to <Var>{appName()}</Var> with Ditto
+                  </T>
+                </Show>
+              }
             >
-              <T>
-                Sign in to <Var>{appName()}</Var> with Ditto
-              </T>
+              <T>Connect to Ditto Partners</T>
             </Show>
           </CardTitle>
           <p class="text-sm text-muted-foreground mt-2 [overflow-wrap:anywhere]">
@@ -671,6 +825,15 @@ export default function OAuthConsent() {
               </Show>
             </Show>
           </p>
+          <Show when={partnerConsent()}>
+            <p class="mt-2 text-sm text-muted-foreground">
+              <T>
+                Access the partner playbook and guided sales flows. This does
+                not grant access to your memories, spend credits or enroll you
+                as an approved partner.
+              </T>
+            </p>
+          </Show>
           <Show when={profile()?.ownerName || profile()?.description}>
             <p class="mt-1 text-xs text-muted-foreground">
               <Show when={profile()?.ownerName}>
@@ -837,14 +1000,14 @@ export default function OAuthConsent() {
                     <Show
                       when={
                         (profile() !== null || signInOnly()) &&
-                        consentScopes(scope()).length > 0
+                        listedScopes().length > 0
                       }
                     >
                       <ul
                         class="space-y-2 rounded-lg border border-border p-3 text-sm"
                         aria-label={t(msg("Requested permissions"))}
                       >
-                        <For each={consentScopes(scope())}>
+                        <For each={listedScopes()}>
                           {(s) => (
                             <li>
                               <p class="font-medium">
@@ -866,7 +1029,7 @@ export default function OAuthConsent() {
                                           ),
                                       }
                                     )
-                                  : t(consentScopeLabel(s))}
+                                  : consentScopeLine(s, t)}
                               </p>
                               <Show
                                 when={
@@ -898,7 +1061,7 @@ export default function OAuthConsent() {
                     <Show
                       when={
                         (profile() !== null || signInOnly()) &&
-                        requestsSpending(scope())
+                        listedScopes().includes("credits:spend")
                       }
                     >
                       <fieldset
@@ -968,7 +1131,40 @@ export default function OAuthConsent() {
                         </Show>
                       </fieldset>
                     </Show>
-                    <Show when={usesAgentConnection(scope())}>
+                    <Show
+                      when={
+                        usesAgentConnection(scope()) && autoRoutingEnabled()
+                      }
+                    >
+                      <label class="flex items-start gap-3 rounded-lg border border-border p-3">
+                        <input
+                          type="checkbox"
+                          class="mt-1"
+                          checked={preferAutomaticRouting()}
+                          onChange={(event) =>
+                            setPreferAutomaticRouting(
+                              event.currentTarget.checked
+                            )
+                          }
+                          disabled={busy()}
+                        />
+                        <span class="space-y-1 text-sm">
+                          <span class="block font-medium">
+                            <T>Organize MCP memories automatically</T>
+                          </span>
+                          <span class="block text-xs text-muted-foreground">
+                            <T>
+                              Ditto chooses the right agent and session within
+                              the permissions listed above. Turn this off to
+                              select a fixed destination.
+                            </T>
+                          </span>
+                        </span>
+                      </label>
+                    </Show>
+                    <Show
+                      when={usesAgentConnection(scope()) && !automaticRouting()}
+                    >
                       <fieldset
                         class="space-y-3 rounded-lg border border-border p-3"
                         disabled={busy()}
@@ -999,7 +1195,8 @@ export default function OAuthConsent() {
                             class="min-h-11 w-full rounded-md border border-input bg-background px-3 text-foreground"
                             value={creatingAgent() ? "new" : "existing"}
                             disabled={busy()}
-                            onChange={(event) =>
+                            onChange={(event) => {
+                              setPreferAutomaticRouting(false)
                               setConnection((current) => ({
                                 ...current,
                                 agentId:
@@ -1007,7 +1204,7 @@ export default function OAuthConsent() {
                                     ? NEW_AGENT_ID
                                     : (selectedAgentIds()[0] ?? ""),
                               }))
-                            }
+                            }}
                           >
                             <option value="existing">
                               {t(msg("Existing agents"))}
@@ -1104,6 +1301,7 @@ export default function OAuthConsent() {
                                     variant="outline"
                                     class="min-h-11"
                                     onClick={() => {
+                                      setPreferAutomaticRouting(false)
                                       setSelectedAgentIds([MAIN_AGENT_ID])
                                       setConnection((current) => ({
                                         ...current,
@@ -1193,7 +1391,7 @@ export default function OAuthConsent() {
                         </Show>
                       </fieldset>
                     </Show>
-                    <Show when={!signInOnly()}>
+                    <Show when={!signInOnly() || partnerConsent()}>
                       <fieldset disabled={busy()}>
                         <AgentConnectionForm
                           idPrefix="oauth-consent"
@@ -1201,7 +1399,9 @@ export default function OAuthConsent() {
                           onChange={setConnection}
                           agents={agents()}
                           showAgent={false}
-                          showCooldown={usesAgentConnection(scope())}
+                          showCooldown={
+                            usesAgentConnection(scope()) && !automaticRouting()
+                          }
                           durations={CONSENT_DURATIONS}
                           namePlaceholder={appName()}
                           disabled={busy()}
@@ -1213,9 +1413,20 @@ export default function OAuthConsent() {
                       <Show
                         when={usesAgentConnection(scope())}
                         fallback={
-                          <T>
-                            You can revoke access any time from Settings → Apps.
-                          </T>
+                          <Show
+                            when={partnerConsent()}
+                            fallback={
+                              <T>
+                                You can revoke access any time from Settings →
+                                Apps.
+                              </T>
+                            }
+                          >
+                            <T>
+                              You can revoke access any time from Settings →
+                              Agents.
+                            </T>
+                          </Show>
                         }
                       >
                         <T>

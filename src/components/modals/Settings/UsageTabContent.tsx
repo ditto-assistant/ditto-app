@@ -5,7 +5,6 @@ import {
   V2SettingsIntro,
   V2SettingsPage,
 } from "@/components/v2/V2SettingsPrimitives"
-import OrgUsageSection from "@/components/modals/Settings/OrgUsageSection"
 import ReceiptsSection from "@/components/modals/Settings/ReceiptsSection"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useUser } from "@/hooks/useUser"
@@ -66,18 +65,19 @@ const UsageTabContent: Component = () => {
 
       {/* The native billing surface renders its own balance. */}
       <BillingTabContent embedded showBalance={false} />
-      <OrgUsageSection />
       <ReceiptsSection />
       <details class="v2-usage-provider-disclosure" open={!!setup()}>
-        <summary class="cursor-pointer py-3 text-sm font-medium">
+        <summary class="v2-billing-disclosure">
           <T>Your provider keys</T>
         </summary>
         <Show when={!setup()}>
           <p class="mb-3 text-sm text-muted-foreground">
             <T>
-              Operations handled by Ditto, including available fallbacks, use
-              your balance at the listed price with the standard 15% service
-              markup.
+              Anything that runs on your own key is free in Ditto: no credits
+              and no markup. On Free, Flex and Plus, a model key also lets you
+              pick that key's models instead of Auto. Operations Ditto runs for
+              you, including fallbacks, use your balance at the listed price
+              with the standard 15% service markup.
             </T>
           </p>
         </Show>

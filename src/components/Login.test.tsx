@@ -1,17 +1,21 @@
 import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import {
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Login from "@/components/Login"
+import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const authStyles = readFileSync(
-  resolve("src/components/v2/v2-auth.css"),
+  resolve(repoRoot, "src/components/v2/v2-auth.css"),
   "utf8"
 )
 
@@ -309,6 +313,32 @@ describe("Login", () => {
     expect(mocks.switchAccount).toHaveBeenCalledWith("work")
   })
 
+  it("hands an account whose session ended back to the sign-in form", async () => {
+    const work = {
+      id: "work",
+      uid: "work-uid",
+      email: "work@example.com",
+      displayName: "Work User",
+      photoURL: null,
+      lastActiveAt: 1,
+    }
+    mocks.activeAccountID = "adding"
+    mocks.accountSessions = [work]
+    mocks.switchAccount.mockRejectedValueOnce(
+      new AccountSessionEndedError(work)
+    )
+    vi.spyOn(console, "error").mockImplementationOnce(() => {})
+    render(() => <Login />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "work@example.com was signed out on this device. Sign in again."
+    )
+    expect(screen.getByLabelText(/^Email$/i)).toHaveValue("work@example.com")
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
+
   it("hides the signed-in account list when none are saved", () => {
     render(() => <Login />)
 
@@ -538,6 +568,23 @@ describe("Login", () => {
     expect(
       screen.getByRole("button", { name: "Try again in a minute" })
     ).toBeDisabled()
+    const inboxNav = screen.getByRole("navigation", { name: "Open your inbox" })
+    expect(
+      within(inboxNav)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("aria-label"))
+    ).toEqual([
+      "Open Gmail",
+      "Open Outlook",
+      "Open Yahoo Mail",
+      "Open iCloud Mail",
+    ])
+    expect(
+      within(inboxNav).getByRole("link", { name: "Open Gmail" })
+    ).toHaveAttribute(
+      "href",
+      "https://mail.google.com/mail/u/?authuser=new%40example.com"
+    )
     expect(
       screen.queryByRole("dialog", { name: "Terms of Service" })
     ).not.toBeInTheDocument()
@@ -568,6 +615,28 @@ describe("Login", () => {
     expect(scrollRoot).toHaveClass("overflow-y-auto")
     expect(scrollRoot).toHaveClass("[-webkit-overflow-scrolling:touch]")
     expect(scrollRoot).toHaveClass("[touch-action:pan-y]")
+  })
+
+  it("loads the portal semantic colors without the full application shell", () => {
+    const loadCSS = (filename: string): string => {
+      const absolute = resolve(repoRoot, filename)
+      return readFileSync(absolute, "utf8").replace(
+        /@import "([^"]+)";/g,
+        (_, imported: string) => loadCSS(resolve(dirname(absolute), imported))
+      )
+    }
+    const standalone = loadCSS("src/components/v2/v2-auth.css")
+    const application = loadCSS("src/components/v2/v2.css")
+    const portalColors = (css: string) =>
+      /\.v2-product-shell,\s*\.v2-portal-scope\s*\{([^}]+)\}/.exec(css)?.[1]
+    expect(portalColors(standalone)).toBeDefined()
+    expect(portalColors(standalone)).toBe(portalColors(application))
+    expect(portalColors(standalone)).toContain("--input: var(--v2-line)")
+    expect(standalone).toContain("--v2-line:")
+    render(() => <Login />)
+    expect(document.querySelector("[data-login-scroll-root]")).toHaveClass(
+      "v2-portal-scope"
+    )
   })
 
   it("keeps login content below native safe areas", () => {

@@ -1,11 +1,6 @@
 import {
   Camera,
   CameraOff,
-  Check,
-  CheckCircle2,
-  CircleAlert,
-  Loader2,
-  Megaphone,
   Mic,
   MicOff,
   NotebookPen,
@@ -13,8 +8,6 @@ import {
   RotateCcw,
   Square,
   WifiOff,
-  X,
-  XCircle,
 } from "lucide-solid"
 import {
   createEffect,
@@ -25,81 +18,13 @@ import {
   Show,
 } from "solid-js"
 import LiveModeFace from "@/components/LiveModeFace"
+import { LiveModeApprovalDialog } from "@/components/LiveModeApprovalDialog"
 import VideoPreview from "@/components/VideoPreview"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  type ApprovalResolution,
-  type PendingApproval,
-  useLiveMode,
-} from "@/contexts/LiveModeContext"
+import { useLiveMode } from "@/contexts/LiveModeContext"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
-
-function approvalHeading(
-  approval: PendingApproval,
-  t: ReturnType<typeof useT>
-): string {
-  if (approval.name === "file_feedback_for_team") {
-    return t(msg("Send feedback to the Ditto team?"))
-  }
-  return t(msg("Allow {{name}}?"), { name: approval.name })
-}
-
-function approvalArgString(
-  approval: PendingApproval,
-  key: string
-): string | null {
-  const value = approval.args[key]
-  return typeof value === "string" && value.trim() !== "" ? value : null
-}
-
-function approvalTitle(approval: PendingApproval): string | null {
-  return approvalArgString(approval, "title")
-}
-
-function approvalSummary(approval: PendingApproval): string | null {
-  return approvalArgString(approval, "summary")
-}
-
-function resolutionHeading(
-  resolution: ApprovalResolution,
-  t: ReturnType<typeof useT>
-): string {
-  switch (resolution.status) {
-    case "sending":
-      return t(msg("Sending feedback…"))
-    case "declining":
-      return t(msg("Declining feedback…"))
-    case "sent":
-      return t(msg("Feedback sent to the Ditto team"))
-    case "declined":
-      return t(msg("Feedback wasn’t sent"))
-    case "expired":
-      return t(msg("Approval expired — feedback wasn’t sent"))
-    case "failed":
-      return t(msg("Feedback couldn’t be sent"))
-  }
-}
-
-function resolutionDescription(
-  resolution: ApprovalResolution,
-  t: ReturnType<typeof useT>
-): string {
-  switch (resolution.status) {
-    case "sending":
-    case "declining":
-      return t(msg("Waiting for the server to confirm the result."))
-    case "sent":
-      return t(msg("Your report was filed successfully."))
-    case "declined":
-      return t(msg("You declined the request."))
-    case "expired":
-      return t(msg("No approval was received before the request timed out."))
-    case "failed":
-      return t(msg("The server confirmed that filing the report failed."))
-  }
-}
 
 function formatMeetingTime(elapsedSeconds: number): string {
   const hours = Math.floor(elapsedSeconds / 3600)
@@ -109,6 +34,60 @@ function formatMeetingTime(elapsedSeconds: number): string {
     .toString()
     .padStart(2, "0")}`
   return hours > 0 ? `${hours.toString().padStart(2, "0")}:${clock}` : clock
+}
+
+function TranscriptNotice(props: { show: boolean }) {
+  return (
+    <Show when={props.show}>
+      <p
+        role="status"
+        aria-live="polite"
+        class="mx-auto w-full max-w-prose px-4 py-2 text-sm leading-5 text-muted-foreground"
+      >
+        <T>
+          Your call can continue, but some speech may be missing from the
+          transcript.
+        </T>
+      </p>
+    </Show>
+  )
+}
+
+function CallControlNotice(props: { show: boolean }) {
+  return (
+    <Show when={props.show}>
+      <p
+        role="status"
+        aria-live="polite"
+        class="mx-auto w-full max-w-prose px-4 py-2 text-sm leading-5 text-muted-foreground"
+      >
+        <T>Call is still active. You can ask a new question or end the call.</T>
+      </p>
+    </Show>
+  )
+}
+
+function RecoveryNotice(props: { show: boolean; unmute: boolean }) {
+  return (
+    <Show when={props.show || props.unmute}>
+      <p
+        role="status"
+        aria-live="polite"
+        class="mx-auto w-full max-w-prose px-4 py-2 text-sm leading-5 text-muted-foreground"
+      >
+        <Show
+          when={props.unmute}
+          fallback={
+            <T>
+              Connection recovered. Please tell me what you’d like to do next.
+            </T>
+          }
+        >
+          <T>Connection recovered. Unmute to continue.</T>
+        </Show>
+      </p>
+    </Show>
+  )
 }
 
 function MeetingModeView(props: { liveMode: ReturnType<typeof useLiveMode> }) {
@@ -171,6 +150,11 @@ function MeetingModeView(props: { liveMode: ReturnType<typeof useLiveMode> }) {
           </div>
         </div>
       </header>
+      <RecoveryNotice
+        show={props.liveMode.recoveryNeedsInput()}
+        unmute={props.liveMode.recoveryNeedsUnmute()}
+      />
+      <TranscriptNotice show={props.liveMode.transcriptMayBeIncomplete()} />
 
       <main class="mx-auto grid min-h-0 w-full max-w-6xl flex-1 grid-cols-1 grid-rows-2 md:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)] md:grid-rows-1">
         <section class="flex min-h-0 flex-col border-b border-border md:border-r md:border-b-0">
@@ -344,13 +328,37 @@ export default function LiveMode() {
           </div>
         </div>
 
+        <RecoveryNotice
+          show={liveMode.recoveryNeedsInput()}
+          unmute={liveMode.recoveryNeedsUnmute()}
+        />
+        <TranscriptNotice show={liveMode.transcriptMayBeIncomplete()} />
+        <CallControlNotice show={liveMode.callControlNotice()} />
+
         {/* Paper Ditto reflects the live voice state in the center. */}
-        <div class="flex-1 flex items-center justify-center">
+        <div
+          class={cn(
+            "min-h-0 flex-1 flex items-center justify-center overflow-hidden",
+            liveMode.cameraOn() && "[@media(max-height:500px)]:hidden"
+          )}
+        >
           <LiveModeFace
             state={liveMode.state()}
             amplitude={liveMode.speechAmplitude()}
           />
         </div>
+
+        {/* The preview occupies its own row so it cannot cover the transcript or controls. */}
+        <VideoPreview
+          cameraOn={liveMode.cameraOn()}
+          cameraBusy={liveMode.cameraBusy()}
+          cameraAvailable={liveMode.cameraAvailable()}
+          cameras={liveMode.cameras()}
+          selectedCameraId={liveMode.selectedCameraId()}
+          getVideoElement={liveMode.getVideoElement}
+          selectCamera={liveMode.selectCamera}
+          flipCamera={liveMode.flipCamera}
+        />
 
         {/* Transcripts - scrolling at bottom */}
         <div
@@ -380,55 +388,10 @@ export default function LiveMode() {
           user taps Approve/Decline (or it times out as a denial). */}
         <Show when={liveMode.pendingApproval()}>
           {(approval) => (
-            <div class="flex justify-center px-4 pb-2">
-              <div
-                role="alertdialog"
-                aria-label={approvalHeading(approval(), t)}
-                class="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-lg"
-              >
-                <div class="flex items-start gap-3">
-                  <Megaphone size={18} class="mt-0.5 text-muted-foreground" />
-                  <div class="min-w-0 flex-1">
-                    <h3 class="font-medium">
-                      {approvalHeading(approval(), t)}
-                    </h3>
-                    <Show when={approvalTitle(approval())}>
-                      <p class="mt-1 text-sm font-medium">
-                        {approvalTitle(approval())}
-                      </p>
-                    </Show>
-                    <Show when={approvalSummary(approval())}>
-                      <p class="mt-0.5 text-sm text-muted-foreground">
-                        {approvalSummary(approval())}
-                      </p>
-                    </Show>
-                    <p class="mt-2 text-xs text-muted-foreground">
-                      <T>
-                        Only tapping Approve sends this. Voice commands cannot
-                        approve it.
-                      </T>
-                    </p>
-                    <div class="mt-3 flex gap-2">
-                      <Button
-                        size="sm"
-                        class="min-h-11 flex-1"
-                        onClick={() => liveMode.respondToApproval(true)}
-                      >
-                        <Check size={16} /> <T>Approve</T>
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        class="min-h-11 flex-1"
-                        onClick={() => liveMode.respondToApproval(false)}
-                      >
-                        <X size={16} /> <T>Decline</T>
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <LiveModeApprovalDialog
+              approval={approval()}
+              onDecision={liveMode.respondToApproval}
+            />
           )}
         </Show>
 
@@ -463,72 +426,6 @@ export default function LiveMode() {
           </div>
         </Show>
 
-        {/* Terminal approval state. The backend reaches this only after a card
-          button response and confirmation of the actual outcome. */}
-        <Show when={liveMode.approvalResolution()}>
-          {(resolution) => (
-            <div class="flex justify-center px-4 pb-2">
-              <div
-                role={resolution().status === "failed" ? "alert" : "status"}
-                aria-live="polite"
-                class={cn(
-                  "w-full max-w-md rounded-lg border bg-card p-4 shadow-lg",
-                  resolution().status === "sent"
-                    ? "border-emerald-500/40"
-                    : resolution().status === "failed"
-                      ? "border-destructive/40"
-                      : "border-border"
-                )}
-              >
-                <div class="flex items-start gap-3">
-                  <Show
-                    when={
-                      resolution().status !== "sending" &&
-                      resolution().status !== "declining"
-                    }
-                    fallback={
-                      <Loader2
-                        size={18}
-                        class="mt-0.5 animate-spin text-muted-foreground"
-                      />
-                    }
-                  >
-                    <Show
-                      when={resolution().status === "sent"}
-                      fallback={
-                        <Show
-                          when={resolution().status === "failed"}
-                          fallback={
-                            <XCircle
-                              size={18}
-                              class="mt-0.5 text-muted-foreground"
-                            />
-                          }
-                        >
-                          <CircleAlert
-                            size={18}
-                            class="mt-0.5 text-destructive"
-                          />
-                        </Show>
-                      }
-                    >
-                      <CheckCircle2 size={18} class="mt-0.5 text-emerald-500" />
-                    </Show>
-                  </Show>
-                  <div class="min-w-0 flex-1">
-                    <h3 class="font-medium">
-                      {resolutionHeading(resolution(), t)}
-                    </h3>
-                    <p class="mt-1 text-sm text-muted-foreground">
-                      {resolutionDescription(resolution(), t)}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-        </Show>
-
         {/* Tool call badge (hidden while the approval card is up) */}
         <Show
           when={
@@ -546,14 +443,8 @@ export default function LiveMode() {
           </div>
         </Show>
 
-        {/* Video preview */}
-        <VideoPreview
-          cameraOn={liveMode.cameraOn()}
-          getVideoElement={liveMode.getVideoElement}
-        />
-
         {/* Controls */}
-        <div class="flex items-center justify-center gap-4 p-6 pb-safe">
+        <div class="mt-auto flex shrink-0 items-center justify-center gap-4 p-6 pb-safe">
           <Button
             variant="ghost"
             size="icon"
@@ -585,7 +476,9 @@ export default function LiveMode() {
             variant="ghost"
             size="icon"
             onClick={liveMode.toggleCamera}
-            disabled={liveMode.state() === "resume_unavailable"}
+            disabled={!liveMode.cameraOn() && !liveMode.cameraAvailable()}
+            aria-pressed={liveMode.cameraOn()}
+            aria-busy={liveMode.cameraBusy()}
             aria-label={
               liveMode.cameraOn()
                 ? t(msg("Turn off camera"))

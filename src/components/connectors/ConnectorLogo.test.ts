@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest"
-import { presentationalSvg } from "./ConnectorLogo"
+import { cleanup, render } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it } from "vitest"
+import ConnectorLogo, { presentationalSvg } from "./ConnectorLogo"
 
 describe("presentationalSvg", () => {
   it("drops the vendored role=img so the glyph is not a second unnamed image", () => {
@@ -39,3 +40,49 @@ describe("presentationalSvg", () => {
     expect(out).toContain('<g role="presentation">')
   })
 })
+
+afterEach(cleanup)
+it.each(["constructor", "__proto__", "toString"])(
+  "uses a neutral glyph for unsupported brand %s",
+  (provider) => {
+    const { container } = render(() => ConnectorLogo({ provider }))
+    expect(container.querySelector("svg.text-muted-foreground")).not.toBeNull()
+  }
+)
+
+it.each([
+  "codex",
+  "claude",
+  "cursor",
+  "openai",
+  "gemini",
+  "opencode",
+  "antigravity",
+])("keeps %s client marks opt-in", (logoKey) => {
+  const legacy = render(() => ConnectorLogo({ logoKey }))
+  expect(
+    legacy.container.querySelector("svg.text-muted-foreground")
+  ).not.toBeNull()
+  const enabled = render(() =>
+    ConnectorLogo({ logoKey, mcpClient: true, decorative: true })
+  )
+  expect(
+    enabled.container.querySelector("svg.text-muted-foreground")
+  ).toBeNull()
+  expect(
+    enabled.container.querySelector("span[aria-hidden='true'] svg")
+  ).not.toBeNull()
+  expect(enabled.container.querySelector('[role="img"]')).toBeNull()
+})
+
+it.each(["", " ", "unknown-brand"])(
+  "uses the provider image when logoKey is %s",
+  (logoKey) => {
+    const { container } = render(() =>
+      ConnectorLogo({ logoKey, provider: "groupme" })
+    )
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(
+      "/assets/integrations/groupme.png"
+    )
+  }
+)

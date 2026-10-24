@@ -5,8 +5,6 @@ import {
   Bell,
   BrainCircuit,
   CalendarClock,
-  CompaniesSettings,
-  ConnectionsSettings,
   DangerZoneSettings,
   DeveloperSettings,
   DevSettings,
@@ -28,13 +26,7 @@ import {
   Users,
   VoiceSettings,
 } from "@/components/v2/V2AppIcons"
-import {
-  FLAG_APPS,
-  FLAG_CHAT_CONNECTORS,
-  FLAG_COMPANIES,
-  FLAG_NOTIFICATIONS,
-  FLAG_REFERRALS,
-} from "@/api/features"
+import { SETTINGS_TAB_FEATURE_FLAGS } from "@/lib/settingsFeatureFlags"
 import { JSX } from "solid-js"
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
@@ -74,17 +66,6 @@ export interface SettingsNavItem {
   aliases?: string[]
 }
 
-const SETTINGS_TAB_FEATURE_FLAGS: Partial<
-  Record<SettingsSurfaceTab, readonly string[]>
-> = {
-  companies: [FLAG_COMPANIES],
-  apps: [FLAG_APPS, FLAG_CHAT_CONNECTORS],
-  developer: [FLAG_APPS],
-  endpoints: [FLAG_APPS],
-  notifications: [FLAG_NOTIFICATIONS],
-  referrals: [FLAG_REFERRALS],
-}
-
 export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "general",
@@ -116,6 +97,20 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "density",
       "ui",
       "look",
+    ],
+  },
+  {
+    id: "instructions",
+    label: msg("Instructions"),
+    pageTitle: msg("Instructions"),
+    icon: <BrainCircuit size={16} />,
+    section: "Agents & AI",
+    aliases: [
+      "custom instructions",
+      "response preferences",
+      "instruction keeper",
+      "personality",
+      "writing style",
     ],
   },
   {
@@ -278,14 +273,6 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     ],
   },
   {
-    id: "companies",
-    label: msg("Companies"),
-    pageTitle: msg("Companies"),
-    icon: <CompaniesSettings size={16} />,
-    section: "Account",
-    aliases: ["company", "team", "organization", "org", "members", "invite"],
-  },
-  {
     id: "archived",
     label: msg("Archived"),
     icon: <ArchivedSettings size={16} />,
@@ -388,14 +375,36 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     ],
   },
   {
-    id: "endpoints",
-    label: msg("Model routing"),
-    pageTitle: msg("Model routing"),
-    icon: <ConnectionsSettings size={16} />,
-    section: "Agents & AI",
+    // Organization administration and developer tooling live in the consoles
+    // (admin.heyditto.ai, developer.heyditto.ai). This page only links out;
+    // the aliases keep Quick Search finding what used to live here.
+    id: "consoles",
+    label: msg("Admin & developer"),
+    pageTitle: msg("Admin & developer consoles"),
+    icon: <DeveloperSettings size={16} />,
+    section: "Advanced",
     aliases: [
+      "console",
+      "consoles",
+      "admin",
+      "admin console",
+      "developer",
+      "developer console",
+      "company",
+      "companies",
+      "team",
+      "organization",
+      "org",
+      "members",
+      "invite",
+      "app development",
+      "apps",
+      "publish",
+      "api keys",
+      "admin keys",
       "router",
       "ditto router",
+      "model routing",
       "endpoints",
       "inference",
       "inference endpoints",
@@ -403,14 +412,6 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "cost savings",
       "savings",
     ],
-  },
-  {
-    id: "developer",
-    label: msg("App development"),
-    pageTitle: msg("App development"),
-    icon: <DeveloperSettings size={16} />,
-    section: "Advanced",
-    aliases: ["api keys", "apps", "publish", "developer"],
   },
   {
     id: "import",

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
-/** Real touch-input regression for the summary dialog. Requires simulator :3001. */
+/** Real touch-input regression for the summary drawer. Requires simulator :3001. */
 import { type CDPSession, chromium } from "playwright"
+import { SIMULATOR_USER_ID } from "../../src/simulator/simulatorConfig"
 
 const browser = await chromium.launch({ headless: true })
 const url = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/"
@@ -55,28 +56,9 @@ try {
       isMobile: true,
       reducedMotion: width === 768 ? "reduce" : "no-preference",
     })
-    // Fixtures only: the real component, routing, query schema and modal run unchanged.
-    await context.route(
-      "**/src/simulator/mockFetchDittoAPI.ts*",
-      async (route) => {
-        const response = await route.fetch()
-        const source = await response.text()
-        const pattern =
-          /body: \{\s*threadID: decodeURIComponent\(historyMatch\[1\]\),\s*items: \[\]\s*\}/
-        if (!pattern.test(source))
-          throw new Error("Compaction fixture insertion point changed")
-        await route.fulfill({
-          response,
-          body: source.replace(
-            pattern,
-            `body: { threadID: decodeURIComponent(historyMatch[1]), items: ${JSON.stringify(fixtures)} }`
-          ),
-        })
-      }
-    )
     const page = await context.newPage()
     page.setDefaultTimeout(20_000)
-    console.log(`Checking ${width}px summary dialog`)
+    console.log(`Checking ${width}px summary drawer`)
     await page.addInitScript(
       (theme) => {
         localStorage.setItem(
@@ -101,11 +83,40 @@ try {
       window.__dittoSimulator!.openThread("sim-history-long")
     )
     console.log("Opened simulator thread")
-    const marker = page.locator('[data-compaction-key="compaction:3"] button')
-    await marker.waitFor({ state: "attached" })
-    await marker.scrollIntoViewIfNeeded()
-    await marker.click()
-    const dialog = page.getByTestId("compaction-summary-dialog")
+    await page.evaluate(
+      ({ items, userID }) => {
+        window.__dittoSimulator!.setEndpointOverride(
+          "/api/v5/threads/sim-history-long/compactions",
+          { status: 200, body: { threadID: "sim-history-long", items } }
+        )
+        const latest = items[0]!
+        window.__dittoSimulator!.emitChatFrame({
+          type: "compaction.status",
+          topic: `user:${userID}`,
+          graphID: "",
+          threadID: "sim-history-long",
+          agentID: "sim-history-long",
+          status: "completed",
+          data: {
+            sessionID: "sim-history-long",
+            status: "completed",
+            compactionID: latest.id,
+            lastCompactedAt: latest.createdAt,
+            foldedPairs: latest.foldedPairs,
+            anchorPairID: latest.anchorPairID,
+            anchorTimestamp: latest.anchorTimestamp,
+            compactedState: latest.compactedState,
+          },
+        })
+      },
+      { items: fixtures, userID: SIMULATOR_USER_ID }
+    )
+    const trigger = page.locator(
+      '[data-testid="compaction-drawer-trigger"]:visible'
+    )
+    await trigger.waitFor({ state: "visible" })
+    await trigger.tap()
+    const dialog = page.getByTestId("compaction-summary-drawer")
     const body = page.getByTestId("compaction-summary-body")
     const counter = page.getByTestId("compaction-index")
     await dialog.waitFor()
@@ -120,10 +131,51 @@ try {
       )
     }
     await assertPage(3)
+    // Wait for the attached footer expansion before capturing touch coordinates.
+    await page.waitForTimeout(350)
     const cdp = await context.newCDPSession(page)
-    const box = (await body.boundingBox())!
+    const box = await body.evaluate((node) => {
+      const rect = node.getBoundingClientRect()
+      let top = rect.top
+      let bottom = rect.bottom
+      for (
+        let parent = node.parentElement;
+        parent;
+        parent = parent.parentElement
+      ) {
+        const style = getComputedStyle(parent)
+        if (["auto", "scroll", "hidden", "clip"].includes(style.overflowY)) {
+          const clip = parent.getBoundingClientRect()
+          top = Math.max(top, clip.top)
+          bottom = Math.min(bottom, clip.bottom)
+        }
+      }
+      return {
+        x: rect.left,
+        width: rect.width,
+        top,
+        bottom,
+        fullTop: rect.top,
+        fullHeight: rect.height,
+      }
+    })
+    if (box.bottom - box.top < 20)
+      throw new Error(
+        `Summary has no visible touch area: ${JSON.stringify(box)}`
+      )
     const x = box.x + box.width / 2
-    const y = box.y + Math.min(110, box.height / 2)
+    const y = box.top + (box.bottom - box.top) / 2
+    const hitsBody = await page.evaluate(
+      ({ x, y }) =>
+        document
+          .querySelector('[data-testid="compaction-summary-body"]')
+          ?.contains(document.elementFromPoint(x, y)),
+      { x, y }
+    )
+    if (!hitsBody)
+      throw new Error(
+        `Summary touch coordinates hit another control: ${JSON.stringify(box)}`
+      )
     await drag(cdp, x, y, 95, 0, async () => {
       const track = page.getByTestId("compaction-summary-track")
       const translation = await track.evaluate(
@@ -164,9 +216,11 @@ try {
     const close = dialog.getByRole("button", { name: "Close", exact: true })
     const geometry = await close.evaluate((el) => {
       const button = el.getBoundingClientRect()
-      const modal = el.closest('[role="dialog"]')!.getBoundingClientRect()
+      const modal = el
+        .closest('[data-testid="compaction-summary-drawer"]')!
+        .getBoundingClientRect()
       const title = el
-        .parentElement!.querySelector('[data-slot="dialog-title"]')!
+        .parentElement!.querySelector("h2")!
         .getBoundingClientRect()
       return {
         width: button.width,

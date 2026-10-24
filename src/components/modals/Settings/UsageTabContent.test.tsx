@@ -37,10 +37,6 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "main",
 }))
 
-vi.mock("@/components/modals/Settings/OrgUsageSection", () => ({
-  default: () => <div>Org usage content</div>,
-}))
-
 vi.mock("@/components/modals/Settings/ReceiptsSection", () => ({
   default: () => <div>Receipts content</div>,
 }))
@@ -65,7 +61,6 @@ describe("UsageTabContent", () => {
       "data-show-balance",
       "false"
     )
-    expect(screen.getByText("Org usage content")).toBeInTheDocument()
     const disclosure = screen.getByText("Your provider keys").closest("details")
     expect(disclosure).not.toHaveAttribute("open")
     expect(disclosure).toContainElement(screen.getByText("API keys content"))
@@ -75,7 +70,7 @@ describe("UsageTabContent", () => {
         .compareDocumentPosition(disclosure!) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
     expect(
-      screen.getByText(/available fallbacks.*standard 15% service markup/i)
+      screen.getByText(/own key is free in Ditto: no credits\s+and no markup/i)
     ).toBeInTheDocument()
   })
 

@@ -41,7 +41,9 @@ export const splitSerializedContextMentions = (text: string): Segment[] => {
           ? "artifact"
           : match[2] === "app"
             ? "app"
-            : "mcp_server"
+            : match[2] === "workflow"
+              ? "workflow"
+              : "mcp_server"
     const id = memoryShareId || repo || match[3] || ""
     segments.push({
       text: token,

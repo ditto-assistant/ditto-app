@@ -19,6 +19,7 @@ const firebaseMocks = vi.hoisted(() => {
     currentUser: unknown
     signOut: ReturnType<typeof vi.fn>
     onAuthStateChanged: ReturnType<typeof vi.fn>
+    authStateReady: ReturnType<typeof vi.fn>
   }
 
   const apps = new Map<string, MockApp>()
@@ -43,6 +44,7 @@ const firebaseMocks = vi.hoisted(() => {
           auth!.currentUser = null
         }),
         onAuthStateChanged: vi.fn(() => vi.fn()),
+        authStateReady: vi.fn(async () => {}),
       }
       auths.set(app.name, auth)
     }
@@ -248,5 +250,106 @@ describe("Firebase account session registry", () => {
       "stale-session",
     ])
     expect(activeAuthChanges).toEqual(["music-session"])
+  })
+})
+
+describe("restoreAccountSessionUser", () => {
+  beforeEach(() => {
+    localStorage.clear()
+    firebaseMocks.apps.clear()
+    firebaseMocks.auths.clear()
+  })
+
+  const slotAuth = (accountID: string) =>
+    firebaseMocks.getOrCreateAuth(firebaseMocks.getOrCreateApp(accountID))
+
+  it("returns the user once the slot restored it and its credential refreshes", async () => {
+    const { restoreAccountSessionUser } = await importFreshFirebaseModule()
+    const user = { uid: "work", getIdToken: vi.fn(async () => "token") }
+    slotAuth("work-session").currentUser = user
+
+    await expect(restoreAccountSessionUser("work-session")).resolves.toBe(user)
+    expect(slotAuth("work-session").authStateReady).toHaveBeenCalled()
+    expect(user.getIdToken).toHaveBeenCalledWith(true)
+  })
+
+  it("returns null when the slot holds nobody", async () => {
+    const { restoreAccountSessionUser } = await importFreshFirebaseModule()
+
+    await expect(restoreAccountSessionUser("empty-session")).resolves.toBe(null)
+  })
+
+  it("treats a revoked credential as an ended session", async () => {
+    const { restoreAccountSessionUser } = await importFreshFirebaseModule()
+    slotAuth("work-session").currentUser = {
+      uid: "work",
+      getIdToken: vi.fn(async () => {
+        throw Object.assign(new Error("revoked"), {
+          code: "auth/user-token-expired",
+        })
+      }),
+    }
+
+    await expect(restoreAccountSessionUser("work-session")).resolves.toBe(null)
+  })
+
+  it("treats an invalid refresh token as an ended session", async () => {
+    const { restoreAccountSessionUser } = await importFreshFirebaseModule()
+    slotAuth("work-session").currentUser = {
+      uid: "work",
+      getIdToken: vi.fn(async () => {
+        throw Object.assign(new Error("invalid refresh token"), {
+          code: "auth/invalid-refresh-token",
+        })
+      }),
+    }
+
+    await expect(restoreAccountSessionUser("work-session")).resolves.toBe(null)
+  })
+
+  it("does not report a user other than the one whose credential it checked", async () => {
+    const { restoreAccountSessionUser } = await importFreshFirebaseModule()
+    const auth = slotAuth("work-session")
+    auth.currentUser = {
+      uid: "work",
+      getIdToken: vi.fn(async () => {
+        auth.currentUser = { uid: "someone-else" }
+        return "token"
+      }),
+    }
+
+    await expect(restoreAccountSessionUser("work-session")).resolves.toBe(null)
+  })
+
+  it("accepts a fresh User object for the same account", async () => {
+    const { restoreAccountSessionUser } = await importFreshFirebaseModule()
+    const auth = slotAuth("work-session")
+    const synced = { uid: "work" }
+    auth.currentUser = {
+      uid: "work",
+      getIdToken: vi.fn(async () => {
+        auth.currentUser = synced
+        return "token"
+      }),
+    }
+
+    await expect(restoreAccountSessionUser("work-session")).resolves.toBe(
+      synced
+    )
+  })
+
+  it("keeps the user when the refresh fails for an unrelated reason", async () => {
+    const { restoreAccountSessionUser } = await importFreshFirebaseModule()
+    const user = {
+      uid: "work",
+      getIdToken: vi.fn(async () => {
+        throw Object.assign(new Error("offline"), {
+          code: "auth/network-request-failed",
+        })
+      }),
+    }
+    slotAuth("work-session").currentUser = user
+
+    await expect(restoreAccountSessionUser("work-session")).resolves.toBe(user)
   })
 })

@@ -65,6 +65,8 @@ const RecipeEdgeSpecSchema = z.object({
 export const RecipeWriteSpecSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
+  // Saves the workflow as a guide (one AI step, run as a conversation).
+  runsInChat: z.boolean().optional(),
   enabled: z.boolean().nullable().optional(),
   steps: z
     .array(RecipeStepSpecSchema)

@@ -95,9 +95,9 @@ describe("V2 notification drawer: error entries", () => {
     expect(panel.getByText("Workflows › approvals")).toBeInTheDocument()
     expect(panel.getByText("d3k1q8a0p8m2")).toBeInTheDocument()
     expect(panel.getByText("approval_failed")).toBeInTheDocument()
-    expect(
-      (detail as HTMLElement).querySelector("time")?.getAttribute("datetime")
-    ).toBe(new Date(AT).toISOString())
+    expect(row.querySelector("time")?.getAttribute("datetime")).toBe(
+      new Date(AT).toISOString()
+    )
 
     // Tapping again closes it.
     await fireEvent.click(row)

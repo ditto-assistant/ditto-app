@@ -71,22 +71,99 @@ jobs:
           fetch-depth: 0
           clean: true
 
+      # A run that waited behind an earlier one in the concurrency group may
+      # start after its head was replaced; the newer head's own run deploys
+      # it. A draft marked ready keeps the preview it already built for the
+      # same head. Both skips save a full deploy on the preview host (DITTO-518).
+      - name: Skip superseded heads and already-built ready events
+        id: dedupe
+        uses: actions/github-script@v7
+        env:
+          PREVIEW_PROVIDER: ${{ needs.route.outputs.provider }}
+        with:
+          result-encoding: string
+          script: |
+            const pr = context.payload.pull_request;
+            const short = (sha) => sha.slice(0, 7);
+            const { data: live } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: pr.number,
+            });
+            if (live.state !== 'open' || live.head.sha !== pr.head.sha) {
+              core.notice(`Skipping preview: this run is for ${short(pr.head.sha)} but the PR head is ${short(live.head.sha)} (${live.state}).`);
+              return 'superseded';
+            }
+            if (context.payload.action !== 'ready_for_review') return '';
+            // Only this provider's own build counts: the other provider's
+            // success says nothing about the preview this workflow owns.
+            const ownBuild = process.env.PREVIEW_PROVIDER === 'depot'
+              ? (run) => run.app?.slug === 'depot-code-access' && run.name.endsWith(' / build_and_preview')
+              : (run) => run.app?.slug === 'github-actions' && run.name === 'build_and_preview';
+            try {
+              const runs = await github.paginate(github.rest.checks.listForRef, {
+                ...context.repo,
+                ref: pr.head.sha,
+                per_page: 100,
+              });
+              // Skipped and cancelled runs built nothing; the newest one that
+              // finished decides whether this head already has a preview.
+              const [latest] = runs
+                .filter(ownBuild)
+                .filter((run) => run.completed_at && !['skipped', 'cancelled', 'neutral'].includes(run.conclusion))
+                .sort((a, b) => Date.parse(b.completed_at) - Date.parse(a.completed_at));
+              if (latest?.conclusion !== 'success') return '';
+              // A retarget changes the Hosting site and config, and a check run
+              // does not record which base it built for, so a PR that was ever
+              // retargeted always rebuilds.
+              const events = await github.paginate(github.rest.issues.listEventsForTimeline, {
+                ...context.repo,
+                issue_number: pr.number,
+                per_page: 100,
+              });
+              if (events.some((event) => event.event === 'base_ref_changed')) return '';
+              core.notice(`Skipping preview: ${short(pr.head.sha)} already has a successful preview build (${latest.html_url}).`);
+              return 'already-built';
+            } catch (error) {
+              core.warning(`Could not check for an existing preview build, deploying: ${error.message}`);
+              return '';
+            }
+
+      - name: Exercise event commit comparison
+        run: bash scripts/ci/comparison-files.test.sh
+
       - name: Detect preview-impacting changes
         id: changed
         shell: bash
         env:
           PR_ACTION: ${{ github.event.action }}
+          DEDUPE: ${{ steps.dedupe.outputs.result }}
           PREVIOUS_PR_TITLE: ${{ github.event.changes.title.from }}
           CURRENT_PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           set -euo pipefail
 
           # Account-switching surfaces get the two-account consent QA below.
-          account_files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
+          if ! changed_files="$(bash scripts/ci/comparison-files.sh "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"; then
+            echo "account_switcher=true" >> "$GITHUB_OUTPUT"
+            if [[ -n "$DEDUPE" ]]; then
+              echo "preview=false" >> "$GITHUB_OUTPUT"
+            elif [[ "$PR_ACTION" == "edited" && -z "$PREVIOUS_PR_TITLE" ]]; then
+              echo "preview=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "preview=true" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          account_files="$changed_files"
           if grep -Eq '^(src/components/(ActingAccountChooser|AccountIdentity|Login)\.tsx|src/screens/(OAuthConsent|AgentClaim|SlackLinkScreen|DiscordLinkScreen)\.tsx|src/hooks/useAuth\.tsx|src/lib/(firebase|sharedSession)\.ts|scripts/tests/account-switcher-preview-smoke\.ts)$' <<< "$account_files"; then
             echo "account_switcher=true" >> "$GITHUB_OUTPUT"
           else
             echo "account_switcher=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [[ -n "$DEDUPE" ]]; then
+            echo "preview=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
 
           if [[ "$PR_ACTION" == "edited" ]]; then
@@ -100,8 +177,6 @@ jobs:
             exit 0
           fi
 
-          changed_files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
-
           if grep -Eq '^(src/|public/|index\.html|package\.json|bun\.lock|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|firebase(\.v2)?\.json|\.firebaserc|scripts/.*\.ts|scripts/preview-test-accounts\.json|\.(github|depot)/workflows/firebase-hosting-pull-request\.yml|\.github/preview-deployer\.json)' <<< "$changed_files"; then
             echo "preview=true" >> "$GITHUB_OUTPUT"
           else
@@ -111,12 +186,28 @@ jobs:
   build_and_preview:
     needs: [route, changes]
     if: ${{ needs.route.outputs.provider == 'depot' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.preview == 'true' }}
-    runs-on: depot-ubuntu-24.04-4
+    # 2 vCPU: the job spends most of its time waiting on the preview host
+    # (p50 2% CPU on 4 vCPU); the Vite build and smoke tests fit (DITTO-518).
+    runs-on: depot-ubuntu-24.04
     timeout-minutes: 90
     steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22.23.4
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.14
+
+      # The current trusted default branch owns transport for old PR events and
+      # v2 targets too. Install outside the candidate checkout (DITTO-417).
+      - name: Checkout trusted preview transport
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: .preview-control
+          persist-credentials: false
+      - name: Install job-local preview SSH route and host pin
+        run: python3 .preview-control/scripts/ci/install-preview-transport.py --output "$RUNNER_TEMP/preview-ssh"
 
       - uses: actions/checkout@v4
         with:
@@ -261,15 +352,21 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
           API_URL: ${{ steps.backend_alias.outputs.api_url }}
           BACKEND_BRANCH: ${{ steps.backend_alias.outputs.backend_label }}
           BACKEND_SHA: ${{ steps.backend_alias.outputs.backend_sha }}
+          # Coordinator provenance for the sticky comment, not a clone selector.
           DATABASE_MODE: ${{ steps.backend_alias.outputs.database_mode }}
           PREVIEW_URL: ${{ steps.backend_alias.outputs.kind == 'branch' && format('https://pr-{0}-app.heyditto.ai', github.event.pull_request.number) || steps.firebase_deploy.outputs.details_url }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
           PREVIEW_ROSTER_OUT: ${{ runner.temp }}/preview-roster.json
+          # Written by "Resolve exact service preview builds" earlier in this
+          # job (branch lanes only). A linked [backroom:<ref>] adds the
+          # Backroom staff accounts to this lane's roster.
+          PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: bun scripts/manage-preview-test-accounts.ts seed
@@ -285,7 +382,10 @@ jobs:
           FIREBASE_PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          # Signs a second account in for the session-cookie scope check.
+          FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
           PREVIEW_ROSTER_FILE: ${{ runner.temp }}/preview-roster.json
         run: bun scripts/tests/unified-preview-smoke.ts
@@ -306,6 +406,7 @@ jobs:
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
           PREVIEW_URL: ${{ steps.backend_alias.outputs.kind == 'branch' && format('https://pr-{0}-app.heyditto.ai', github.event.pull_request.number) || steps.firebase_deploy.outputs.details_url }}
           API_URL: ${{ steps.backend_alias.outputs.api_url }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}

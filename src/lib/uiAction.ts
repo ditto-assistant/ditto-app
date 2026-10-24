@@ -41,9 +41,10 @@ const SETTINGS_TAB_BY_TARGET: Record<string, SettingsSurfaceTab> = {
   "models.main": "models",
   "voice.read-aloud": "voice",
   "ditto-code.model": "ditto-code",
+  "memory.controls": "groups",
   "usage.billing": "usage",
   "mcp.keys": "mcp",
-  "developer.graph-transfers": "developer",
+  "developer.graph-transfers": "consoles",
 }
 
 export function settingsTabForUIActionTarget(

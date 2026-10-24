@@ -580,7 +580,7 @@ describe("AccountTabContent", () => {
     async (allowed) => {
       const { registerSurfaceLeaveGuard } =
         await import("@/lib/surfaceLeaveGuard")
-      const { toast } = await import("sonner-solid")
+      const { toast } = await import("@/lib/toast")
       mocks.accountSessions = [
         ...mocks.accountSessions,
         {
@@ -619,4 +619,18 @@ describe("AccountTabContent", () => {
       }
     }
   )
+
+  it("hides both embedded profile avatar and initials while keeping controls", () => {
+    const { container } = render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    expect(
+      container.querySelector(
+        ".v2-studio-profile-form > div:first-child > span"
+      )
+    ).toHaveAttribute("hidden")
+    expect(screen.getByRole("button", { name: /Upload/ })).toBeInTheDocument()
+  })
 })

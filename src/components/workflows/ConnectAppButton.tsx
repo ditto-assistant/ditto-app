@@ -1,11 +1,14 @@
 import { Component, createEffect, createSignal, on, onCleanup } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { TemplateRequirement } from "@/api/workflowTemplates"
+import { nativeAppConnectAccess } from "@/api/nativeApps"
 import { type GoogleSettingsUpdate, updateGoogleSettings } from "@/api/apps"
 import { Button } from "@/components/ui/button"
 import { Loader2, Plug } from "@/components/v2/V2AppIcons"
 import { useAuth } from "@/hooks/useAuth"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
+import { useConnectNativeApp, useNativeApps } from "@/hooks/useNativeApps"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { releaseComposioAuthorization } from "@/hooks/useComposioConnectionCompletion"
 import { useGitHubOAuth } from "@/hooks/useGitHub"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
@@ -46,6 +49,10 @@ export const ConnectAppButton: Component<{
   const { user } = useAuth()
   const refresh = useRefreshConnections()
   const composio = useConnectComposioApp()
+  const native = useConnectNativeApp()
+  const nativeApps = useNativeApps(
+    () => props.requirement.connect?.kind === "native"
+  )
   const google = useGoogleOAuth()
   const googleStatus = useGoogleStatus()
   const github = useGitHubOAuth()
@@ -150,6 +157,25 @@ export const ConnectAppButton: Component<{
     setBusy(true)
     try {
       switch (c.kind) {
+        case "native": {
+          const app = untrackedQueryData(nativeApps)?.apps.find(
+            (app) => app.id === c.appId && app.enabled
+          )
+          const provider = app?.providers.find(
+            (provider) =>
+              provider.canConnect && (!c.provider || c.provider === provider.id)
+          )
+          setBusy(false)
+          if (app && provider) {
+            await native.connect(
+              app.id,
+              provider.id,
+              nativeAppConnectAccess(provider)
+            )
+          } else
+            toast.error(t(msg("This app is not available for your account.")))
+          return
+        }
         case "composio":
           if (c.toolkit) connectComposio(c.toolkit)
           else setBusy(false)
@@ -182,6 +208,8 @@ export const ConnectAppButton: Component<{
   }
 
   const working = () =>
+    (props.requirement.connect?.kind === "native" && nativeApps.isPending) ||
+    !!native.busyApp() ||
     busy() ||
     composio.isPending ||
     google.isConnecting() ||
@@ -192,9 +220,12 @@ export const ConnectAppButton: Component<{
     props.requirement.connect?.kind === "google" && googleConnected()
 
   const label = () =>
-    turnOn()
-      ? t(msg("Turn on {{app}}"), { app: props.requirement.app })
-      : t(msg("Connect {{app}}"), { app: props.requirement.app })
+    props.requirement.connect?.kind === "native" &&
+    native.checkApp() === props.requirement.connect.appId
+      ? t(msg("Check connection"))
+      : turnOn()
+        ? t(msg("Turn on {{app}}"), { app: props.requirement.app })
+        : t(msg("Connect {{app}}"), { app: props.requirement.app })
 
   if (props.look === "text")
     return (

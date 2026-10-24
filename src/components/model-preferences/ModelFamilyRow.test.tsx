@@ -135,6 +135,32 @@ describe("ModelFamilyRow", () => {
     }
   })
 
+  it("disables selection and reasoning without mislabeling tier access", () => {
+    const selected = model("GPT-5.6 Luna", 1, 6)
+    const select = vi.fn(),
+      reason = vi.fn()
+    render(() => (
+      <ModelFamilyRow
+        {...rowProps}
+        family={groupIntoFamilies([selected])[0]}
+        currentModelName={selected.name}
+        disabled
+        onSelectPill={select}
+        onReasoningChange={reason}
+      />
+    ))
+    const family = screen.getByRole("button", { name: "Select GPT-5.6 Luna" })
+    expect(family).toBeDisabled()
+    fireEvent.click(family)
+    const effort = within(
+      screen.getByRole("group", { name: "Reasoning effort" })
+    )
+    expect(effort.getByRole("button", { name: "Med" })).toBeDisabled()
+    fireEvent.click(effort.getByRole("button", { name: "Med" }))
+    expect(select).not.toHaveBeenCalled()
+    expect(reason).not.toHaveBeenCalled()
+  })
+
   it("offers explicit Auto reasoning without clearing a repeated effort selection", () => {
     const selected = model("GPT-5.6 Luna", 1, 6)
     const [effort, setEffort] = createSignal("medium")

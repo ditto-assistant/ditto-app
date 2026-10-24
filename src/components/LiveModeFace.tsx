@@ -107,7 +107,7 @@ export default function LiveModeFace(props: LiveModeFaceProps) {
     <div
       ref={host}
       data-testid="live-mode-face"
-      class="size-[min(64vw,20rem)] shrink-0 [&>svg]:block [&>svg]:size-full"
+      class="aspect-square h-[min(64vw,20rem)] w-auto max-h-full max-w-full shrink-0 [&>svg]:block [&>svg]:size-full"
       aria-hidden="true"
     />
   )

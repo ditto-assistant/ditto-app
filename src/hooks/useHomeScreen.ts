@@ -2,6 +2,7 @@ import type { V2FileCategory } from "@/components/v2/v2FilesState"
 import { batch, createSignal } from "solid-js"
 import { rememberChatSurfaceDeparture } from "@/lib/chat-scroll"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import {
   getNavigationSpaceDefaultTab,
@@ -17,6 +18,7 @@ export type MainSurface =
   | "friends"
   | "browser"
   | "files"
+  | "studio"
   | "temporary"
   | "settings"
   | "ai"
@@ -118,6 +120,8 @@ const isHomeVisible = () => mainSurface() === "new-chat"
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
 const requestFriends = () => setMainSurface("friends")
+const requestStudio = () =>
+  studioPreviewEnabled ? setMainSurface("studio") : mainSurface()
 const requestTemporaryChats = () => setMainSurface("temporary")
 const requestBrowser = () => {
   setBrowserAutoOpenSuppressed(false)
@@ -236,7 +240,15 @@ const returnFromAgentTasks = () => {
 const requestAutomations = () => {
   requestAI("workflows")
 }
-const requestMemories = () => setMainSurface("memories")
+// Entering Memories from another primary surface starts at its requested tab.
+// In-surface tab changes and Settings return preserve the subject being read.
+const requestMemories = () => {
+  if (deferSurfaceLeave(requestMemories)) return
+  batch(() => {
+    if (mainSurface() !== "memories") setActiveSubjectData(null)
+    setMainSurface("memories")
+  })
+}
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
 
@@ -309,6 +321,7 @@ export { activeSubjectData }
 export type SettingsSurfaceTab =
   | "general"
   | "preferences"
+  | "instructions"
   | "keyboard"
   | "notifications"
   | "friends"
@@ -327,9 +340,7 @@ export type SettingsSurfaceTab =
   | "teleport"
   | "mcp"
   | "secrets"
-  | "endpoints"
-  | "developer"
-  | "companies"
+  | "consoles"
   | "import"
   | "passport"
   | "dev"
@@ -342,6 +353,7 @@ export const normalizeSettingsSurfaceTab = (
   switch (value) {
     case "general":
     case "preferences":
+    case "instructions":
     case "keyboard":
     case "notifications":
     case "friends":
@@ -360,9 +372,7 @@ export const normalizeSettingsSurfaceTab = (
     case "teleport":
     case "mcp":
     case "secrets":
-    case "endpoints":
-    case "developer":
-    case "companies":
+    case "consoles":
     case "import":
     case "passport":
     case "dev":
@@ -379,13 +389,14 @@ export const normalizeSettingsSurfaceTab = (
     // Old deep links and the stored last-tab value still resolve.
     case "connections":
       return "apps"
-    // The inference-endpoints tab is branded "Router". Its canonical URL is
-    // /settings/router (see buildViewPath), while the internal tab id stays
-    // "endpoints". Resolve the new segment, and keep the legacy
-    // /settings/endpoints deep links/bookmarks working by canonicalizing them
-    // to the same tab.
+    // Companies, App development and Model routing (the "router"/"endpoints"
+    // tab) moved to admin.heyditto.ai and developer.heyditto.ai. Old deep
+    // links, CLI links and stored tab values land on the page linking there.
+    case "companies":
+    case "developer":
+    case "endpoints":
     case "router":
-      return "endpoints"
+      return "consoles"
     // The Graphs settings tab was renamed to Groups. Keep old deep links and
     // stored tab values working while canonicalizing them to the new URL.
     case "dittos":
@@ -461,12 +472,17 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
 }
 
 // --- Memories surface subtabs ("Map" graph + "Subjects" browser + "Insights") ---
-export type MemoriesTab = "map" | "subjects" | "insights"
+export type MemoriesTab = "map" | "subjects" | "insights" | "facts"
 
 const normalizeMemoriesTab = (
   value: string | null | undefined
 ): MemoriesTab | null =>
-  value === "map" || value === "subjects" || value === "insights" ? value : null
+  value === "map" ||
+  value === "subjects" ||
+  value === "insights" ||
+  value === "facts"
+    ? value
+    : null
 
 const readMemoriesTab = (): MemoriesTab => {
   if (typeof window === "undefined") return "map"
@@ -542,6 +558,7 @@ export {
   requestFileSuggestionReview,
   clearFileSuggestionReviewRequest,
   requestFriends,
+  requestStudio,
   requestHome,
   requestMainAgent,
   requestMemories,

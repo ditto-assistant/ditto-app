@@ -14,6 +14,8 @@ interface FusionModeControlProps {
   enabled: boolean
   count: number
   onToggle: () => void
+  disabled?: boolean
+  disabledReason?: string
   compact?: boolean
   class?: string
 }
@@ -22,13 +24,15 @@ interface FusionModeControlProps {
 export const FusionModeControl: Component<FusionModeControlProps> = (props) => {
   const t = useT()
   return (
-    <div class={cn("flex items-center gap-1.5", props.class)}>
+    <div class={cn("flex flex-wrap items-center gap-1.5", props.class)}>
       <button
         type="button"
         role="switch"
+        aria-disabled={props.disabled ? "true" : undefined}
         aria-checked={props.enabled}
         aria-label={t(msg("Toggle Fusion mode"))}
         onClick={() => {
+          if (props.disabled) return
           triggerHaptic(VibrationPatterns.Success)
           props.onToggle()
         }}
@@ -119,6 +123,11 @@ export const FusionModeControl: Component<FusionModeControlProps> = (props) => {
           </T>
         </TooltipContent>
       </Tooltip>
+      <Show when={props.disabledReason}>
+        <p class="basis-full text-xs text-muted-foreground" role="status">
+          {props.disabledReason}
+        </p>
+      </Show>
     </div>
   )
 }

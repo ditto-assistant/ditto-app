@@ -41,6 +41,7 @@ const BACKEND_PROVIDERS = new Set([
   "whatsapp",
   "slack",
   "discord",
+  "groupme",
 ])
 /**
  * Legacy mixed search retains its fixed page size. The agent directory has

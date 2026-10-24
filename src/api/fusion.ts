@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { User } from "firebase/auth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /** Maximum number of models that can be blended together in Fusion mode. */
@@ -24,14 +25,17 @@ export type FusionSelection = z.infer<typeof FusionSelectionSchema>
  * {@link MAX_FUSION_MODELS}; the UI also enforces the cap client-side.
  */
 export async function updateFusionSelection(
-  selection: FusionSelection
+  selection: FusionSelection,
+  kgId?: string,
+  user?: User
 ): Promise<FusionSelection> {
   return await fetchDittoAPIOrThrow(
-    "/api/v5/models/fusion",
+    `/api/v5/models/fusion${kgId ? `?kgId=${encodeURIComponent(kgId)}` : ""}`,
     FusionSelectionSchema,
     {
       method: "PUT",
       body: selection,
+      ...(user ? { user } : {}),
     }
   )
 }

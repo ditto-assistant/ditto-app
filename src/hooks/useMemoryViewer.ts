@@ -1,5 +1,5 @@
 import { createStore } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   fetchMemoryByPairID,
   fetchMemoryBySourcePairID,
@@ -46,8 +46,11 @@ export function useMemoryViewer() {
   // the active graph. "" = main KG (no graph param sent).
   const activeKgID = useActiveGraphKgID()
 
-  const viewMemory = async (pairID: string) => {
-    const kg = activeKgID()
+  // `graph` names the graph the memory is in when that is known and is not
+  // the one being viewed ("" = the person's main memory, where their facts
+  // come from); left out, the active graph is used.
+  const viewMemory = async (pairID: string, graph?: string) => {
+    const kg = graph ?? activeKgID()
     if (kg === undefined) {
       toast.error(t(msg("Wait for the workspace to finish loading.")))
       return

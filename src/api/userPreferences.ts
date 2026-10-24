@@ -1,3 +1,4 @@
+import type { User as FirebaseUser } from "firebase/auth"
 import { APPEARANCE_THEME_VALUES } from "@/lib/appearance"
 import { z } from "zod"
 import type { AppearancePatch } from "@/lib/appearance"
@@ -117,13 +118,19 @@ export type ReasoningEffort =
  * @param preferences The preferences to update
  * @returns Result<User> - caller can check for "HTTP 402" in error for payment required
  */
-export function updateUserPreferences(preferences: UserPreferencesUpdate) {
+export function updateUserPreferences(
+  preferences: UserPreferencesUpdate,
+  kgId?: string,
+  user?: FirebaseUser
+) {
   return fetchDittoAPIOrThrow(
-    (userId) => `/api/v2/users/${userId}`,
+    (userId) =>
+      `/api/v2/users/${userId}${kgId ? `?kgId=${encodeURIComponent(kgId)}` : ""}`,
     UserSchema,
     {
       method: "PATCH",
       body: preferences,
+      ...(user ? { user } : {}),
     }
   )
 }

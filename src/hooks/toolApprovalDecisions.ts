@@ -1,4 +1,5 @@
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
+import { getV2NotificationScopeRevision } from "@/components/v2/v2Notifications"
 import {
   approveToolApproval,
   rejectToolApproval,
@@ -18,7 +19,8 @@ import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
  * invalidate, and `refreshNotificationInbox` does the invalidate through the
  * module-level client.
  *
- * Neither function throws. A decision that failed has already been reported to
+ * Both return whether the server accepted the decision and never throw.
+ * A decision that failed has already been reported to
  * the user and re-read from the server, and there is nothing a caller could
  * usefully do with the error that this has not already done.
  */
@@ -34,26 +36,38 @@ import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
  * The server claims the row before executing, so a second click cannot send the
  * side effect twice — it answers 409 instead.
  */
-export async function allowToolApproval(id: string): Promise<void> {
+export async function allowToolApproval(id: string): Promise<boolean> {
+  const revision = getV2NotificationScopeRevision()
   try {
     const approval = await approveToolApproval(id)
+    if (revision !== getV2NotificationScopeRevision()) return false
     reportDecision(approval)
+    return true
   } catch (error) {
-    toast.error(errorText(error, "Could not run that tool"))
+    if (revision === getV2NotificationScopeRevision())
+      toast.error(errorText(error, "Could not run that tool"))
+    return false
   } finally {
-    refreshNotificationInbox()
+    if (revision === getV2NotificationScopeRevision())
+      refreshNotificationInbox()
   }
 }
 
 /** Decline: the tool never runs. */
-export async function declineToolApproval(id: string): Promise<void> {
+export async function declineToolApproval(id: string): Promise<boolean> {
+  const revision = getV2NotificationScopeRevision()
   try {
     const approval = await rejectToolApproval(id)
+    if (revision !== getV2NotificationScopeRevision()) return false
     toast.success(`${label(approval)} was not run`)
+    return true
   } catch (error) {
-    toast.error(errorText(error, "Could not decline that tool"))
+    if (revision === getV2NotificationScopeRevision())
+      toast.error(errorText(error, "Could not decline that tool"))
+    return false
   } finally {
-    refreshNotificationInbox()
+    if (revision === getV2NotificationScopeRevision())
+      refreshNotificationInbox()
   }
 }
 

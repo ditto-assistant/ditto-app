@@ -32,6 +32,12 @@
  * https://br-N-backroom.heyditto.ai/login, and the comment goes to the Backroom
  * PR through COMMENT_REPO/COMMENT_PR/COMMENT_TOKEN as above.
  *
+ * An app preview (`pr<N>`) that links a Backroom build with `[backroom:<ref>]`
+ * adds that file's staff-admin and staff-viewer to its own roster, so the lane's
+ * https://pr-N-backroom.heyditto.ai has accounts that pass the staff gate. The
+ * link is read from PREVIEW_SERVICES_FILE (written by resolve-preview-services.ts);
+ * without that variable, PR_TITLE's marker is used instead.
+ *
  *   bun run test-accounts:local      # == seed --local
  *
  * `--local` mints accounts scoped to this developer (`local-<user>`) against a
@@ -69,6 +75,8 @@ import {
 } from "./preview-backend"
 import {
   accountScope,
+  appLaneLinksBackroom,
+  type BackroomLinkEvidence,
   COMMENT_MARKER,
   confirmedPreviewFixture,
   decodeCommentState,
@@ -76,6 +84,7 @@ import {
   deriveAccounts,
   type DerivedAccount,
   featuresNotGrantedMessage,
+  isAppPreviewScope,
   isBackendPreviewScope,
   isBackroomPreviewScope,
   loadRoster,
@@ -92,6 +101,8 @@ import {
   unknownFeaturesFromRejection,
   unknownFeaturesMessage,
 } from "./preview-test-accounts"
+import { listFirebaseUsers } from "./firebase-auth-users"
+import { scopeLogins, scopePR } from "./preview-account-sweep-core"
 import {
   provisionConcurrently,
   revalidateReadyAccounts,
@@ -760,24 +771,59 @@ function isAccessDenied(error: unknown): boolean {
   )
 }
 
+const BACKROOM_ROSTER_FILE = "./preview-test-accounts.backroom.json"
+
 /**
  * Backroom-only previews mint staff-capable accounts by default; every other
  * scope gets the app roster. A PR-body block still overrides either.
  */
 function loadDefaultRoster(scope: string): unknown {
-  const file = isBackroomPreviewScope(scope)
-    ? "./preview-test-accounts.backroom.json"
-    : "./preview-test-accounts.json"
+  return readRosterFile(
+    isBackroomPreviewScope(scope)
+      ? BACKROOM_ROSTER_FILE
+      : "./preview-test-accounts.json"
+  )
+}
+
+function readRosterFile(file: string): unknown {
   return JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8"))
 }
 
-/** Everything the shared roster precedence reads from this environment. */
-function rosterLookup(apiURL: string, scope: string): RosterLookup {
+/**
+ * What this run knows about the services linked into the lane: the manifest
+ * resolve-preview-services.ts wrote to PREVIEW_SERVICES_FILE in the same job
+ * (absent when the lane is not a branch preview, since that step only runs for
+ * one), else the PR title's `[backroom:<ref>]` marker for a run with no path.
+ */
+function backroomLinkEvidence(): BackroomLinkEvidence {
+  const file = process.env.PREVIEW_SERVICES_FILE
+  if (file)
+    return {
+      services: existsSync(file)
+        ? (JSON.parse(readFileSync(file, "utf8")) as unknown)
+        : null,
+    }
+  return { prTitle: process.env.PR_TITLE }
+}
+
+/**
+ * Everything the shared roster precedence reads from this environment.
+ * `withBackroomStaff` adds the Backroom staff accounts (an app lane that links
+ * Backroom); it has no effect outside a `pr<N>` scope.
+ */
+function rosterLookup(
+  apiURL: string,
+  scope: string,
+  withBackroomStaff = false
+): RosterLookup {
   return {
     scope,
     apiURL,
     prBody: process.env.PR_BODY,
     defaultRoster: () => loadDefaultRoster(scope),
+    backroomStaffRoster: withBackroomStaff
+      ? () => readRosterFile(BACKROOM_ROSTER_FILE)
+      : undefined,
   }
 }
 
@@ -821,8 +867,13 @@ async function seed() {
   // Before anything talks to the preview: a name this runner cannot resolve
   // fails every account identically and says nothing about why.
   await awaitPreviewDNS(apiURL)
+  const linksBackroom = appLaneLinksBackroom(scope, backroomLinkEvidence())
+  if (linksBackroom)
+    log(
+      "preview-accounts: this app lane links Backroom; adding the staff accounts"
+    )
   const { roster, source: rosterSource } = await loadRoster(
-    rosterLookup(apiURL, scope)
+    rosterLookup(apiURL, scope, linksBackroom)
   )
   log("preview-accounts: roster source " + rosterSource)
   // Hand the effective roster to later steps (the unified smoke) so they judge
@@ -1089,6 +1140,7 @@ async function seed() {
     loginURL,
     rosterSource,
     databaseMode,
+    prTitle: process.env.PR_TITLE,
   })
   if (!target) {
     writeCommentFallback(comment, "no token for the target PR")
@@ -1158,8 +1210,11 @@ async function destroy() {
   const secret =
     process.env.PREVIEW_TEST_ACCOUNT_SECRET ??
     "0123456789abcdef0123456789abcdef"
+  // The closing PR's cleanup job has no services manifest, so an app lane
+  // always sweeps the Backroom staff handles too; a uid that was never minted
+  // is simply not found.
   const cleanup = await rosterCleanupUIDs(
-    rosterLookup(teardownAPIURL(scope), scope),
+    rosterLookup(teardownAPIURL(scope), scope, isAppPreviewScope(scope)),
     secret
   )
   if (cleanup.error) {
@@ -1170,6 +1225,20 @@ async function destroy() {
     )
   }
   for (const uid of cleanup.uids) uids.add(uid)
+  // The comment and roster only name handles that exist today. A handle that
+  // was minted earlier and then dropped from the roster would otherwise outlive
+  // the preview (DITTO-1051), so also delete every login Firebase holds for
+  // this scope. `local-*` scopes are excluded: their prefixes can overlap.
+  let listingError: unknown
+  if (scopePR(scope)) {
+    try {
+      for (const user of scopeLogins(await listFirebaseUsers(admin), scope))
+        uids.add(user.uid)
+    } catch (error) {
+      listingError = error
+      log("preview-accounts: cannot list Firebase users (" + error + ")")
+    }
+  }
   let removed = 0
   for (const uid of uids) {
     if (!uid.startsWith("preview-" + scope + "-")) continue
@@ -1181,6 +1250,9 @@ async function destroy() {
       " Firebase user(s) for scope " +
       scope
   )
+  // The known uids are gone; fail the step so the scope is not reported clean
+  // while logins the roster no longer names may remain.
+  if (listingError) throw listingError
 }
 
 applyLocalDefaults()

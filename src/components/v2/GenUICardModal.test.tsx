@@ -41,7 +41,7 @@ afterEach(() => {
 })
 
 describe("GenUICardModal", () => {
-  it("renders inside the chat stage and restores focus after closing", async () => {
+  it("renders in the shared top drawer and restores focus after closing", async () => {
     render(() => (
       <div data-testid="chat-stage">
         <button type="button" onClick={() => openV2CardModal(card.id)}>
@@ -69,14 +69,15 @@ describe("GenUICardModal", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "A few focused questions",
     })
-    expect(dialog.closest("[data-testid='chat-stage']")).not.toBeNull()
+    // Card modals share the top drawer with every other dialog.
+    expect(dialog.closest("#v2-top-drawer-root")).not.toBeNull()
     expect(dialog).toHaveAttribute("data-modal-root", "true")
     expect(dialog).toHaveAttribute("data-size", "huge")
 
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Close card" })).toHaveFocus()
-    )
-    await fireEvent.keyDown(window, { key: "Escape" })
+    const closeCard = screen.getByRole("button", { name: "Close card" })
+    await waitFor(() => expect(closeCard).toHaveFocus())
+    // A real keypress starts at the focused element and bubbles to document.
+    await fireEvent.keyDown(closeCard, { key: "Escape" })
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     await waitFor(() => expect(trigger).toHaveFocus())

@@ -27,7 +27,9 @@ import {
   transferBrowserClipboard,
 } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
+import { getV2NotificationScopeRevision } from "@/components/v2/v2Notifications"
 import { closeBrowser } from "@/hooks/useHomeScreen"
+import { toast } from "@/lib/toast"
 
 // A floating window earns its separation from the page with elevation, not a
 // frame: one hairline ring plus a soft drop, both mixed from the theme's own
@@ -50,7 +52,6 @@ export default function BrowserSurface() {
   const [switchingTab, setSwitchingTab] = createSignal(false)
   const [minimized, setMinimized] = createSignal(false)
   const [maximized, setMaximized] = createSignal(false)
-  const [clipboardStatus, setClipboardStatus] = createSignal("")
   const [position, setPosition] = createSignal<{ x: number; y: number }>()
   const [session] = createResource(generation, async () => {
     setConnectionError(false)
@@ -140,7 +141,28 @@ export default function BrowserSurface() {
     setGeneration((value) => value + 1)
   }
 
+  const clipboardNotice = (
+    message: string,
+    scope: number,
+    options: {
+      status?: "info" | "success" | "error"
+      description?: string
+    } = {}
+  ): void => {
+    if (disposed || scope !== getV2NotificationScopeRevision()) return
+    const receipt = {
+      id: "remote-browser-clipboard",
+      description: options.description,
+      duration: options.description ? 6000 : 3000,
+      retention: "transient" as const,
+    }
+    if (options.status === "error") toast.error(message, receipt)
+    else if (options.status === "success") toast.success(message, receipt)
+    else toast.info(message, receipt)
+  }
+
   const pasteClipboard = async () => {
+    const scope = getV2NotificationScopeRevision()
     try {
       if (!navigator.clipboard?.readText)
         throw new Error("Clipboard access unavailable")
@@ -148,35 +170,46 @@ export default function BrowserSurface() {
       // page. The value is never placed in app state, logs, or chat history.
       const text = await navigator.clipboard.readText()
       if (!text) {
-        setClipboardStatus("Clipboard is empty")
+        clipboardNotice("Clipboard is empty", scope)
         return
       }
       // The toolbar takes focus away from the cross-origin view. Restore it
       // before inserting so the remote page's focused field receives the text.
       liveViewFrame()?.focus()
       await transferBrowserClipboard("paste", text)
-      setClipboardStatus("Pasted into remote browser")
+      clipboardNotice("Pasted into remote browser", scope, {
+        status: "success",
+      })
     } catch {
-      setClipboardStatus(
-        "Couldn’t paste. Check clipboard permission and focus a field first."
-      )
+      clipboardNotice("Couldn’t paste", scope, {
+        status: "error",
+        description: "Check clipboard permission and focus a field first.",
+      })
     }
   }
 
   const copySelection = async () => {
+    const scope = getV2NotificationScopeRevision()
     try {
       if (!navigator.clipboard?.writeText)
         throw new Error("Clipboard access unavailable")
       const { text } = await transferBrowserClipboard("copy")
       if (!text) {
-        setClipboardStatus("Select text in the remote browser first")
+        clipboardNotice("No text selected", scope, {
+          description: "Select text in the remote browser, then copy again.",
+        })
         return
       }
       await navigator.clipboard.writeText(text)
       liveViewFrame()?.focus()
-      setClipboardStatus("Copied from remote browser")
+      clipboardNotice("Copied from remote browser", scope, {
+        status: "success",
+      })
     } catch {
-      setClipboardStatus("Couldn’t copy. Check clipboard permission.")
+      clipboardNotice("Couldn’t copy", scope, {
+        status: "error",
+        description: "Check clipboard permission.",
+      })
     }
   }
 
@@ -403,15 +436,6 @@ export default function BrowserSurface() {
             </div>
           </div>
           <Button onClick={retry}>Try again</Button>
-        </div>
-      </Show>
-
-      <Show when={!minimized() && clipboardStatus()}>
-        <div
-          role="status"
-          class="absolute bottom-2 left-2 z-10 rounded-md bg-background/95 px-2 py-1 text-xs shadow"
-        >
-          {clipboardStatus()}
         </div>
       </Show>
 

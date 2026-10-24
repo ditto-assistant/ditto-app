@@ -8,7 +8,7 @@ import StepFrame from "@/components/onboarding/StepFrame"
 import { msg, T, useT } from "@/i18n"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 
-/** Native apps only: let finished work and shared files reach you. */
+/** Native apps and installed web apps: let finished work and shared files reach you. */
 export default function NotificationsStep(props: {
   eyebrow: JSX.Element
   onDone: (granted: boolean) => void
@@ -21,7 +21,16 @@ export default function NotificationsStep(props: {
 
   const enable = async () => {
     if (denied()) {
-      await openNativeAppSettings()
+      // A web app cannot open its own settings; say where the switch is.
+      if (!(await openNativeAppSettings())) {
+        setStatus(
+          t(
+            msg(
+              "Notifications are blocked. Allow them for Ditto in your browser or system settings."
+            )
+          )
+        )
+      }
       return
     }
     const permission = await requestNativeNotificationPermission()

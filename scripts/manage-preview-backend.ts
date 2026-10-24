@@ -42,9 +42,9 @@ import {
   backroomPreviewShareURL,
   type DatabaseMode,
   describeDatabaseMode,
+  ignoredDatabaseMarkerNote,
   isValidBackendBranch,
   parseBackendSelection,
-  parseDatabaseSelection,
   previewAPIURL,
   type PreviewKind,
   probeLane,
@@ -99,33 +99,25 @@ interface Manifest {
   branch?: string
   snapshot?: unknown
   /** Reported by coordinators that support trimmed templates. */
+  database_scope?: string
   database_mode?: string
   [key: string]: unknown
 }
 
-/**
- * The database the coordinator should clone for a branch preview. The
- * request only carries `full_database: true` when a full clone was asked for,
- * so older coordinators (which ignore unknown keys) keep working unchanged.
- */
-function databaseRequest(mode: DatabaseMode): Record<string, unknown> {
-  return mode === "full" ? { full_database: true } : {}
-}
-
 function reportedDatabaseMode(
   manifest: Manifest,
-  requested: DatabaseMode
+  _requested: DatabaseMode
 ): string {
-  const reported = manifest.database_mode
-  return typeof reported === "string" && reported ? reported : requested
+  const reported = manifest.database_scope ?? manifest.database_mode
+  return typeof reported === "string" && reported ? reported : "unknown"
 }
 
 /**
- * ditto-prod-2's tailnet address first. Depot jobs join the omniaura tailnet
+ * ditto-preview-1's tailnet address first. Depot jobs join the omniaura tailnet
  * as tag:depot, whose only grant is port 22 on this host (infra
- * tailscale/policy.hujson). A runner off the tailnet uses the public address.
+ * tailscale/policy.hujson). There is no public SSH fallback.
  */
-const PREVIEW_HOSTS = ["100.119.209.6", "88.99.56.60"] as const
+const PREVIEW_HOSTS = ["100.95.18.117"] as const
 let previewAddress: string | undefined
 
 function previewHostAddress(): string {
@@ -135,11 +127,13 @@ function previewHostAddress(): string {
     ["-c", 'exec 3<>"/dev/tcp/$0/22"', PREVIEW_HOSTS[0]],
     { stdio: "ignore", timeout: 5_000 }
   )
-  const tailnet = probe.status === 0
-  previewAddress = tailnet ? PREVIEW_HOSTS[0] : PREVIEW_HOSTS[1]
-  console.error(
-    `Preview host: ${previewAddress} (${tailnet ? "tailnet" : "public"})`
-  )
+  if (probe.status !== 0) {
+    throw new Error(
+      "Preview SSH requires the omniaura Tailscale network; public SSH is closed"
+    )
+  }
+  previewAddress = PREVIEW_HOSTS[0]
+  console.error(`Preview host: ${previewAddress} (tailnet)`)
   return previewAddress
 }
 
@@ -148,7 +142,51 @@ function previewHostAddress(): string {
  * interpolated into a remote shell command, because PR titles and branch
  * names are attacker-controlled text.
  */
+const REQUIRED_DATABASE_POLICY = "named-previews-trimmed-v1"
+
 function callPreviewHost(request: Record<string, unknown>): Manifest {
+  if (request.action === "deploy" && request.pr) {
+    // Check before provisioning: unknown/older controllers must never see deploy.
+    const capabilities = previewHostTransport({ action: "capabilities" })
+    if (capabilities.database_policy !== REQUIRED_DATABASE_POLICY)
+      throw new Error(
+        "Preview coordinator lacks trimmed-only enforcement; reinstall it before deploying"
+      )
+    const manifest = previewHostTransport({
+      ...request,
+      require_database_policy: REQUIRED_DATABASE_POLICY,
+    })
+    if (manifest.database_scope !== "trimmed") {
+      // A policy-advertising controller violated its contract. Do not publish or
+      // mint logins; retire the unexpected generation before reporting failure.
+      let cleanupStatus = "preview destroyed"
+      try {
+        const cleanup = previewHostTransport({
+          action: "destroy",
+          pr: request.pr,
+          ...(request.kind ? { kind: request.kind } : {}),
+        })
+        if (cleanup.status !== "destroyed")
+          cleanupStatus =
+            "cleanup not confirmed; the preview may still be running with full production data"
+      } catch (cleanupError) {
+        cleanupStatus =
+          "destroy failed (" +
+          (cleanupError instanceof Error
+            ? cleanupError.message
+            : String(cleanupError)) +
+          "); the preview may still be running with full production data"
+      }
+      throw new Error(
+        "Preview coordinator did not affirm trimmed scope; " + cleanupStatus
+      )
+    }
+    return manifest
+  }
+  return previewHostTransport(request)
+}
+
+function previewHostTransport(request: Record<string, unknown>): Manifest {
   if (!process.env.DITTOBOX_SSH_KEY)
     throw new Error("DITTOBOX_SSH_KEY is required")
   const temp = mkdtempSync(join(tmpdir(), "ditto-preview-"))
@@ -211,12 +249,7 @@ function runBackendPreview() {
   const expected = backendPreviewAPIURL(pr)
   const branch = process.env.BACKEND_BRANCH ?? ""
   const sha = process.env.BACKEND_SHA ?? ""
-  // Backend-only previews have no PR title to carry a marker; the dispatching
-  // workflow passes DATABASE_MODE=full (e.g. from a `preview-full-db` label).
-  const databaseMode: DatabaseMode =
-    (process.env.DATABASE_MODE ?? "trimmed").toLowerCase() === "full"
-      ? "full"
-      : "trimmed"
+  const databaseMode: DatabaseMode = "trimmed"
   if (action === "deploy") {
     if (!isValidBackendBranch(branch))
       throw new Error(
@@ -229,9 +262,7 @@ function runBackendPreview() {
     action,
     kind: "backend",
     pr,
-    ...(action === "deploy"
-      ? { branch, ...(sha ? { sha } : {}), ...databaseRequest(databaseMode) }
-      : {}),
+    ...(action === "deploy" ? { branch, ...(sha ? { sha } : {}) } : {}),
   })
   if (action === "deploy") {
     if (manifest.status !== "ready" || manifest.api_url !== expected)
@@ -271,7 +302,7 @@ function runBackendPreview() {
         "\n\nOpen: " +
         outputs.login_url +
         "\n\nDatabase: " +
-        describeDatabaseMode(outputs.database_mode as DatabaseMode) +
+        describeDatabaseMode(outputs.database_mode) +
         "\n\nSnapshot: " +
         JSON.stringify(manifest.snapshot)
     )
@@ -300,12 +331,7 @@ function runBackroomPreview() {
   const expected = backroomPreviewAPIURL(pr)
   const branch = process.env.BACKEND_BRANCH || "main"
   const sha = process.env.BACKEND_SHA ?? ""
-  // Like be-N, a Backroom lane carries no title marker into this script; the
-  // dispatching workflow passes DATABASE_MODE=full for a full production clone.
-  const databaseMode: DatabaseMode =
-    (process.env.DATABASE_MODE ?? "trimmed").toLowerCase() === "full"
-      ? "full"
-      : "trimmed"
+  const databaseMode: DatabaseMode = "trimmed"
   let artifact: ServiceArtifact | undefined
   if (action === "deploy") {
     if (!isValidBackendBranch(branch))
@@ -337,9 +363,7 @@ function runBackroomPreview() {
     action,
     kind: "backroom",
     pr,
-    ...(action === "deploy"
-      ? { branch, ...(sha ? { sha } : {}), ...databaseRequest(databaseMode) }
-      : {}),
+    ...(action === "deploy" ? { branch, ...(sha ? { sha } : {}) } : {}),
     ...(action === "link" ? { services: { backroom: artifact } } : {}),
   })
   if (action === "deploy") {
@@ -411,7 +435,9 @@ if (previewKind === "backroom") {
 const pr = Number(process.env.PR_NUMBER)
 previewAPIURL(pr)
 const selection = parseBackendSelection(process.env.PR_TITLE ?? "")
-const databaseMode = parseDatabaseSelection(process.env.PR_TITLE ?? "")
+const databaseMode: DatabaseMode = "trimmed"
+const ignoredMarker = ignoredDatabaseMarkerNote(process.env.PR_TITLE ?? "")
+if (ignoredMarker) summarize(ignoredMarker)
 
 const PRODUCTION_OUTPUTS = {
   backend_alias: "prod",
@@ -468,9 +494,7 @@ if (action === "deploy" && selection.kind === "alias") {
       label +
       " at " +
       aliasAPIURL(selection.value) +
-      (databaseMode === "full"
-        ? ""
-        : " (compatibility lanes always use the full production clone; [db:full] is implied)")
+      " (compatibility lanes always use the full production clone)"
   )
   process.exit(0)
 }
@@ -502,9 +526,7 @@ const request = {
   ...(action === "link" && selection.kind === "alias"
     ? { lane: aliasLane(selection.value) }
     : { pr }),
-  ...(action === "deploy"
-    ? { branch: selection.value, ...databaseRequest(databaseMode) }
-    : {}),
+  ...(action === "deploy" ? { branch: selection.value } : {}),
   ...(action === "link" ? { url: process.env.PREVIEW_URL } : {}),
   ...(serviceArtifacts
     ? {
@@ -545,7 +567,7 @@ if (action === "deploy") {
         "\n\nBackend commit: " +
         manifest.sha +
         "\n\nDatabase: " +
-        describeDatabaseMode(reportedMode as DatabaseMode) +
+        describeDatabaseMode(reportedMode) +
         "\n\nSnapshot: " +
         JSON.stringify(manifest.snapshot) +
         "\n"

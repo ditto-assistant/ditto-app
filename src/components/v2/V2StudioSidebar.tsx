@@ -1,3 +1,5 @@
+import { FLAG_MCP_AUTO_ROUTING } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { LogOut, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
@@ -18,10 +20,11 @@ import {
 } from "solid-js"
 import { Portal } from "solid-js/web"
 import { dedupeAgents, dedupeSessions } from "@/api/chatSidebar"
-import { isMCPSession, type Session } from "@/api/sessions"
+import type { Session } from "@/api/sessions"
 import type { V2ChatContact } from "./v2ChatContacts"
 import type { ChatSection } from "@/api/chatSections"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { V2GroupMeAvatar } from "./V2GroupMeAvatar"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { V2AppMark, V2Icon, V2Wordmark } from "./V2Brand"
 import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
@@ -233,6 +236,11 @@ export default function V2StudioSidebar(props: {
             <V2FilesSidebarDirectory />
           </Suspense>
         </Show>
+        <Show when={mainSurface() === "studio"}>
+          <p class="v2-studio-sidebar-status">
+            Documents created in Studio open in the Library editor.
+          </p>
+        </Show>
         <div hidden={!showChatHistory()}>
           <Suspense
             fallback={
@@ -318,6 +326,7 @@ function V2StudioRailedSidebar(props: {
   const customizeActive = () =>
     destination() === "ai" || destination() === "connections"
   const filesActive = () => destination() === "files"
+  const studioActive = () => destination() === "studio"
   const codeActive = () => destination() === "code"
   const [chatOptionsSlot, setChatOptionsSlot] = createSignal<HTMLElement>()
   const panelTitle = () =>
@@ -329,9 +338,11 @@ function V2StudioRailedSidebar(props: {
           ? t(msg("Code"))
           : filesActive()
             ? t(msg("Library"))
-            : destination() === "friends"
-              ? t(msg("Friends"))
-              : t(msg("Chats"))
+            : studioActive()
+              ? t(msg("Studio"))
+              : destination() === "friends"
+                ? t(msg("Friends"))
+                : t(msg("Chats"))
   const navigate = (action: () => void) => {
     action()
     props.onNavigate?.()
@@ -432,9 +443,19 @@ function V2StudioRailedSidebar(props: {
             <V2CodeSidebarPanel onNavigate={props.onNavigate} hideHeading />
           </div>
         </Show>
+        <Show when={studioActive()}>
+          <p class="v2-studio-sidebar-status">
+            Documents created here open in the Library editor.
+          </p>
+        </Show>
         <div
           class="v2-studio-panel-home"
-          hidden={settingsActive() || customizeActive() || codeActive()}
+          hidden={
+            settingsActive() ||
+            customizeActive() ||
+            codeActive() ||
+            studioActive()
+          }
         >
           {/* Like Code's "New task": the list's organize menu sits beside
               New chat, always visible, rather than on a hover-only header. */}
@@ -797,6 +818,19 @@ function V2StudioRecentChats(props: {
   const [expandedAgents, setExpandedAgents] = createSignal<ReadonlySet<string>>(
     new Set(["ditto:main"])
   )
+  const mcpBrandingEnabled = useFeature(FLAG_MCP_AUTO_ROUTING)
+  const kgID = useActiveGraphKgID()
+  // Branded clients are peers of Ditto, so discover them even while Ditto is
+  // collapsed. The directory retains its existing account/Space isolation.
+  const directory = useChatAgentDirectory(
+    () =>
+      view() === "apps" &&
+      (mcpBrandingEnabled() || expandedApps().has("ditto")),
+    () => ""
+  )
+  const agents = createMemo(() =>
+    dedupeAgents([...directory.agents(), ...(threads.sidebarAgents?.() ?? [])])
+  )
   const pendingThread = () =>
     mainSurface() === "new-chat" ? pendingAgentThread() : null
   // Run once for each new draft (also when the mobile drawer remounts).
@@ -814,11 +848,22 @@ function V2StudioRecentChats(props: {
         (session) =>
           session.status !== "archived" &&
           session.status !== "deleted" &&
-          !isMCPSession(session) &&
           !isDittoCodeSession(session)
       )
   )
   const pinned = createMemo(() => rows().filter((session) => session.pinned))
+  const contactsForDitto = (sessions: readonly Session[]) =>
+    buildV2ChatContacts(
+      sessions,
+      [],
+      undefined,
+      agents(),
+      kgID(),
+      mcpBrandingEnabled()
+    ).filter((contact) => contact.kind === "ditto" || contact.kind === "agent")
+  const clientContacts = createMemo(() =>
+    contactsForDitto(rows()).filter((contact) => !!contact.logoKey)
+  )
   // One list means ONE list: Ditto chats and connected conversations share a
   // single order, the way Codex and Claude present Recents.
   const recent = createMemo(() =>
@@ -1023,6 +1068,9 @@ function V2StudioRecentChats(props: {
   const Section = (section: {
     id: string
     label: string
+    /** Renders the head as a rail row (icon, label, chevron at the right
+     * edge) matching the app groups below it, instead of a quiet heading. */
+    icon?: JSX.Element
     actions?: JSX.Element
     children: JSX.Element
     renaming?: boolean
@@ -1036,32 +1084,52 @@ function V2StudioRecentChats(props: {
         aria-label={section.label}
         data-section-id={section.id}
       >
-        <div class="v2-studio-section-head">
-          <Show
-            when={section.renaming}
-            fallback={
-              <button
-                type="button"
-                class="v2-studio-section-toggle"
-                aria-label={`${collapsed() ? "Expand" : "Collapse"} ${section.label}`}
-                aria-expanded={!collapsed()}
-                aria-controls={bodyId}
-                onClick={() => toggleSection(section.id)}
+        <Show
+          when={section.icon}
+          fallback={
+            <div class="v2-studio-section-head">
+              <Show
+                when={section.renaming}
+                fallback={
+                  <button
+                    type="button"
+                    class="v2-studio-section-toggle"
+                    aria-label={`${collapsed() ? "Expand" : "Collapse"} ${section.label}`}
+                    aria-expanded={!collapsed()}
+                    aria-controls={bodyId}
+                    onClick={() => toggleSection(section.id)}
+                  >
+                    <span>{section.label}</span>
+                    <V2Icon name="down" size={12} />
+                  </button>
+                }
               >
-                <span>{section.label}</span>
-                <V2Icon name="down" size={12} />
-              </button>
-            }
-          >
-            <SectionNameInput
-              value={section.label}
-              onDone={(name) => section.onRename?.(name)}
-            />
-          </Show>
-          <Show when={section.actions}>
-            <span class="v2-studio-section-actions">{section.actions}</span>
-          </Show>
-        </div>
+                <SectionNameInput
+                  value={section.label}
+                  onDone={(name) => section.onRename?.(name)}
+                />
+              </Show>
+              <Show when={section.actions}>
+                <span class="v2-studio-section-actions">{section.actions}</span>
+              </Show>
+            </div>
+          }
+        >
+          <div class="v2-studio-group-label">
+            <button
+              type="button"
+              class="v2-studio-group-name v2-studio-app-group-toggle"
+              aria-label={`${collapsed() ? "Expand" : "Collapse"} ${section.label}`}
+              aria-expanded={!collapsed()}
+              aria-controls={bodyId}
+              onClick={() => toggleSection(section.id)}
+            >
+              {section.icon}
+              <span class="v2-studio-group-title">{section.label}</span>
+              <V2Icon name="down" size={14} />
+            </button>
+          </div>
+        </Show>
         <div id={bodyId} class="v2-studio-section-body" hidden={collapsed()}>
           {section.children}
         </div>
@@ -1241,11 +1309,25 @@ function V2StudioRecentChats(props: {
                     ) === "whatsapp"
                   }
                   fallback={
-                    <ConnectorLogo
-                      provider={row.session().metadata?.provider}
-                      logoKey={row.session().metadata?.logoKey}
-                      size={17}
-                    />
+                    <Show
+                      when={
+                        row.session().metadata?.provider?.toLowerCase() ===
+                        "groupme"
+                      }
+                      fallback={
+                        <ConnectorLogo
+                          provider={row.session().metadata?.provider}
+                          logoKey={row.session().metadata?.logoKey}
+                          size={17}
+                        />
+                      }
+                    >
+                      <V2GroupMeAvatar
+                        source={row.session().metadata?.avatarUrl}
+                        title={displayTitle()}
+                        enabled={!!row.avatarEnabled}
+                      />
+                    </Show>
                   }
                 >
                   <V2WhatsAppConversationAvatar
@@ -1285,7 +1367,10 @@ function V2StudioRecentChats(props: {
       </div>
     )
   }
-  const DittoAgent = (props: { contact: Accessor<V2ChatContact> }) => {
+  const DittoAgent = (props: {
+    contact: Accessor<V2ChatContact>
+    topLevel?: boolean
+  }) => {
     const expanded = () => expandedAgents().has(props.contact().id)
     const ownsPendingThread = () =>
       !!pendingThread() && pendingThread()?.agentId === props.contact().agentId
@@ -1309,11 +1394,15 @@ function V2StudioRecentChats(props: {
       agentId: () => props.contact().agentId ?? "",
       search: () => "",
       enabled: () =>
-        view() === "apps" && expandedApps().has("ditto") && expanded(),
+        view() === "apps" &&
+        (props.topLevel || expandedApps().has("ditto")) &&
+        expanded(),
     })
     const threadsForAgent = createMemo(() => {
       const contact = props.contact()
-      const loaded = (contact.threads ?? [])
+      // The contact's native-chat rail omits MCP data sessions. The studio
+      // tree must include all saved conversations under their owning agent.
+      const loaded = contact.conversations
         .map((conversation) => conversation.session)
         .filter((session): session is Session => !!session)
       const mainThreadId = contact.threads?.[0]?.id
@@ -1324,7 +1413,6 @@ function V2StudioRecentChats(props: {
         (session) =>
           session.status !== "archived" &&
           session.status !== "deleted" &&
-          !isMCPSession(session) &&
           !isDittoCodeSession(session) &&
           !(
             contact.kind === "ditto" &&
@@ -1336,7 +1424,8 @@ function V2StudioRecentChats(props: {
         (left, right) =>
           Number(right.id === mainThreadId) -
             Number(left.id === mainThreadId) ||
-          Date.parse(right.updatedAt) - Date.parse(left.updatedAt)
+          activityAt(right) - activityAt(left) ||
+          left.id.localeCompare(right.id)
       )
     })
     const listId = () =>
@@ -1344,6 +1433,7 @@ function V2StudioRecentChats(props: {
     return (
       <section
         class="v2-studio-agent-group"
+        classList={{ "is-client-root": !!props.topLevel }}
         aria-label={`${props.contact().name} threads`}
         data-chat-agent-id={props.contact().agentId}
       >
@@ -1361,7 +1451,17 @@ function V2StudioRecentChats(props: {
               size={13}
               class={expanded() ? "" : "is-collapsed"}
             />
-            <span>{props.contact().name}</span>
+            <Show when={props.contact().logoKey}>
+              {(logoKey) => (
+                <ConnectorLogo
+                  logoKey={logoKey()}
+                  size={props.topLevel ? 16 : 18}
+                  decorative
+                  mcpClient
+                />
+              )}
+            </Show>
+            <span class="v2-studio-agent-name">{props.contact().name}</span>
           </button>
           <Show when={props.contact().agentId}>
             {(agentId) => (
@@ -1436,7 +1536,7 @@ function V2StudioRecentChats(props: {
             isFetching={agentLane.isFetching}
             isError={agentLane.isError}
             fetchNext={() => void agentLane.fetchNextPage()}
-            label={`older ${props.contact().name} chats`}
+            label={`${props.contact().name} chats`}
             quiet
           />
         </div>
@@ -1444,27 +1544,8 @@ function V2StudioRecentChats(props: {
     )
   }
   const DittoAgents = (props: { sessions: Accessor<Session[]> }) => {
-    const kgID = useActiveGraphKgID()
-    const directory = useChatAgentDirectory(
-      () => view() === "apps" && expandedApps().has("ditto"),
-      () => ""
-    )
-    const agents = createMemo(() =>
-      dedupeAgents([
-        ...directory.agents(),
-        ...(threads.sidebarAgents?.() ?? []),
-      ])
-    )
     const contacts = createMemo(() =>
-      buildV2ChatContacts(
-        props.sessions(),
-        [],
-        undefined,
-        agents(),
-        kgID()
-      ).filter(
-        (contact) => contact.kind === "ditto" || contact.kind === "agent"
-      )
+      contactsForDitto(props.sessions()).filter((contact) => !contact.logoKey)
     )
     return (
       <div class="v2-studio-agents" aria-label="Ditto agents and threads">
@@ -1651,7 +1732,7 @@ function V2StudioRecentChats(props: {
                 isFetching={lane.isFetching}
                 isError={lane.isError}
                 fetchNext={() => void lane.fetchNextPage()}
-                label={`older ${group.label} chats`}
+                label={`${group.label} chats`}
                 quiet
               />
             </Show>
@@ -1664,7 +1745,11 @@ function V2StudioRecentChats(props: {
   return (
     <>
       <Show when={pinned().length > 0}>
-        <Section id="pinned" label="Pinned">
+        <Section
+          id="pinned"
+          label="Pinned"
+          icon={<V2Icon name="pin" size={16} />}
+        >
           <Key each={sortRows(pinned())} by="id">
             {(session) => <ThreadRow session={session} />}
           </Key>
@@ -1767,15 +1852,22 @@ function V2StudioRecentChats(props: {
           <Match when={view() === "apps"}>
             <Key each={appGroups()} by="id">
               {(group) => (
-                <Group
-                  label={group().label}
-                  rows={group().rows}
-                  provider={group().provider}
-                  id={group().id}
-                  collapsible
-                  scoped
-                  total={group().total}
-                />
+                <>
+                  <Group
+                    label={group().label}
+                    rows={group().rows}
+                    provider={group().provider}
+                    id={group().id}
+                    collapsible
+                    scoped
+                    total={group().total}
+                  />
+                  <Show when={group().id === "ditto"}>
+                    <Key each={clientContacts()} by="id">
+                      {(contact) => <DittoAgent contact={contact} topLevel />}
+                    </Key>
+                  </Show>
+                </>
               )}
             </Key>
           </Match>
@@ -1794,7 +1886,7 @@ function V2StudioRecentChats(props: {
             isFetching={threads.isFetchingNextPage}
             isError={threads.isError}
             fetchNext={() => void threads.fetchNextPage()}
-            label="older chats"
+            label="chats"
             quiet
           />
         </Show>
@@ -1812,6 +1904,7 @@ function appLabel(provider: string): string {
     slack: "Slack",
     telegram: "Telegram",
     whatsapp: "WhatsApp",
+    groupme: "GroupMe",
   }
   return (
     known[provider.replace(/[^a-z0-9]/g, "")] ||

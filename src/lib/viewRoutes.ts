@@ -1,4 +1,5 @@
 import type { V2FileCategory } from "@/components/v2/v2FilesState"
+import { studioPreviewEnabled } from "@/lib/studioPreview"
 import {
   type FilesMemoryView,
   type MainSurface,
@@ -28,9 +29,11 @@ import {
  *   /friends             friends
  *   /browser             persistent remote browser
  *   /files               files
+ *   /studio              Studio internal preview (when enabled)
  *   /files/memories      Memories folder and graph files
  *   /files/graph         memory graph
  *   /files/insights      memory insights
+ *   /files/about-you     what Ditto knows about you
  *   /temporary           temporary chats (legacy /search redirects here)
  *   /settings[/:tab]     settings
  *   /memories[/:tab]     memories
@@ -133,6 +136,14 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
           memoriesTab: "insights",
         }
       }
+      if (sub === "about-you") {
+        return {
+          surface: "memories",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: "facts",
+        }
+      }
       return {
         surface: "files",
         filesCategory: normalizeFilesCategory(sub),
@@ -145,6 +156,13 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
     case "friends":
       return {
         surface: "friends",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+      }
+    case "studio":
+      return {
+        surface: studioPreviewEnabled ? "studio" : "new-chat",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
@@ -168,6 +186,15 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
     case "ai":
     case "connections": {
       const tab = normalizeSettingsSurfaceTab(sub)
+      // Model routing used to live at /ai/router; it moved to the developer
+      // console, so old links land on the Settings page that links there.
+      if (tab === "consoles")
+        return {
+          surface: "settings",
+          threadId: null,
+          settingsTab: "consoles",
+          memoriesTab: null,
+        }
       return {
         surface: head,
         threadId: null,
@@ -277,6 +304,8 @@ export function buildViewPath(args: {
         : "/files"
     case "friends":
       return "/friends"
+    case "studio":
+      return studioPreviewEnabled ? "/studio" : "/"
     case "browser":
       return "/browser"
     case "temporary":
@@ -304,6 +333,8 @@ export function buildViewPath(args: {
           return "/files/memories"
         case "insights":
           return "/files/insights"
+        case "facts":
+          return "/files/about-you"
         case "map":
         default:
           return "/files/graph"

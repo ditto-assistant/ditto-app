@@ -29,6 +29,7 @@ export const ToolApprovalSchema = z.object({
   toolTitle: z.string().nullish(),
   summary: z.string().nullish(),
   arguments: z.record(z.string(), z.unknown()).nullish(),
+  result: z.unknown().optional(),
   error: z.string().nullish(),
   expiresAt: z.string().nullish(),
 })

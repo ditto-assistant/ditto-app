@@ -1,12 +1,13 @@
 import {
   fireEvent,
-  render,
+  render as testingRender,
   screen,
   waitFor,
   within,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createSignal, Show } from "solid-js"
+import { createSignal, Show, type JSX } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   clearPendingAgentThread,
   startNewAgentThread,
@@ -15,6 +16,23 @@ import { AgentConnectionSchema, type ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
 import type { MobileChatNavigationRequest } from "./v2MobileChatNavigation"
+
+function render(component: () => JSX.Element) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return testingRender(() => (
+    <QueryClientProvider client={client}>{component()}</QueryClientProvider>
+  ))
+}
+
+vi.mock("@/api/connectors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/connectors")>()),
+  listConnectorMessages: vi.fn().mockResolvedValue({
+    ok: { messages: [], hasMore: false },
+    err: null,
+  }),
+}))
 
 const sessions: Session[] = [
   {
@@ -142,7 +160,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPI: (...args: unknown[]) => mocks.fetchSession(...args),
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { error: (...args: unknown[]) => mocks.settingsError(...args) },
 }))
 

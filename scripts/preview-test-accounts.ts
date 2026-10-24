@@ -1,5 +1,7 @@
 import { createHmac } from "node:crypto"
 import { AI_DATA_CONSENT_VERSION } from "../src/api/aiDataConsentPolicy"
+import { ignoredDatabaseMarkerNote } from "./preview-backend"
+import { parseServiceSelection } from "./preview-services"
 
 /** Reserved non-deliverable domain; the backend refuses it on production. */
 export const PREVIEW_TEST_EMAIL_DOMAIN = "preview-test.heyditto.ai"
@@ -480,6 +482,13 @@ export interface RosterLookup {
   prBody?: string | null
   /** The checked-in roster for the scope, read only if it is needed. */
   defaultRoster: () => unknown
+  /**
+   * The Backroom staff roster (`preview-test-accounts.backroom.json`), given
+   * only when an app (`pr<N>`) lane links a Backroom build: its staff entries
+   * are added to whichever roster the lane resolved. See
+   * `withBackroomStaffAccounts`.
+   */
+  backroomStaffRoster?: () => unknown
   fetchImpl?: RosterFetch
 }
 
@@ -490,10 +499,29 @@ export interface RosterLookup {
  * personas, while a Backroom lane exists to sign staff in, so it takes the
  * checked-in staff roster unless the PR body overrides it.
  *
+ * An app (`pr<N>`) lane that also links a Backroom build
+ * (`[backroom:<branch>]`) gets the staff accounts on top of whichever roster
+ * won, so someone can pass Backroom's staff gate at `pr-N-backroom`.
+ *
  * Both minting and cleanup resolve the roster through here, so teardown looks
  * for the accounts minting actually created.
  */
 export async function loadRoster(
+  lookup: RosterLookup
+): Promise<{ roster: Roster; source: RosterSource }> {
+  const resolved = await loadBaseRoster(lookup)
+  if (!lookup.backroomStaffRoster || !isAppPreviewScope(lookup.scope))
+    return resolved
+  return {
+    roster: withBackroomStaffAccounts(
+      resolved.roster,
+      parseRoster(lookup.backroomStaffRoster())
+    ),
+    source: resolved.source,
+  }
+}
+
+async function loadBaseRoster(
   lookup: RosterLookup
 ): Promise<{ roster: Roster; source: RosterSource }> {
   const override = rosterFromPRBody(lookup.prBody)
@@ -502,10 +530,14 @@ export async function loadRoster(
     const served = await fetchServerRoster(lookup.apiURL, lookup.fetchImpl)
     if (served) {
       // Staff's routine personas remain intact; reserve an explicit fresh
-      // onboarding fixture when the maintained roster has room for one.
+      // onboarding fixture when the maintained roster has room for one. Staff
+      // accounts for a linked Backroom take precedence over that fixture.
+      const reserved = lookup.backroomStaffRoster
+        ? BACKROOM_STAFF_HANDLES.length
+        : 0
       if (
         served.accounts.length &&
-        served.accounts.length < PREVIEW_ACCOUNTS_MAX &&
+        served.accounts.length < PREVIEW_ACCOUNTS_MAX - reserved &&
         !served.accounts.some((account) => account.fixtureState === "fresh") &&
         !served.accounts.some(
           (account) => account.handle === "onboarding-fresh"
@@ -521,6 +553,78 @@ export async function loadRoster(
     }
   }
   return { roster: parseRoster(lookup.defaultRoster()), source: "repo" }
+}
+
+/** Handles an app lane borrows from the Backroom staff roster. */
+const BACKROOM_STAFF_HANDLES = ["staff-admin", "staff-viewer"] as const
+
+/**
+ * Add the Backroom staff accounts (`staff-admin`, `staff-viewer`) to an app
+ * lane's roster. A handle the roster already defines keeps its own entry, an
+ * empty roster (`<!-- preview-accounts none -->`, or a served roster with no
+ * accounts) stays empty because it means "mint nothing", and the
+ * `PREVIEW_ACCOUNTS_MAX` cap still holds: a staff account that does not fit is
+ * left out rather than failing the mint.
+ */
+export function withBackroomStaffAccounts(
+  roster: Roster,
+  staffRoster: Roster
+): Roster {
+  if (roster.accounts.length === 0) return roster
+  const accounts = [...roster.accounts]
+  const handles = new Set(accounts.map((account) => account.handle))
+  for (const handle of BACKROOM_STAFF_HANDLES) {
+    if (handles.has(handle) || accounts.length >= PREVIEW_ACCOUNTS_MAX) continue
+    const staff = staffRoster.accounts.find(
+      (account) => account.handle === handle
+    )
+    if (!staff) continue
+    accounts.push({ ...staff })
+    handles.add(handle)
+  }
+  return { accounts }
+}
+
+/** What the mint step knows about the services linked into an app lane. */
+export interface BackroomLinkEvidence {
+  /**
+   * The parsed `PREVIEW_SERVICES_FILE` that `resolve-preview-services.ts`
+   * wrote (`{"<service>": {"url", "sha"}}`), or null when a path was given but
+   * nothing was written there: the resolve step only runs for branch lanes,
+   * and nothing else links Backroom. Leave it undefined when no path was given.
+   */
+  services?: unknown
+  /** PR title, consulted only when no services file path was given at all. */
+  prTitle?: string
+}
+
+/**
+ * Whether an app (`pr<N>`) lane links a Backroom build. The resolved services
+ * file is authoritative; the `[backroom:<ref>]` title marker is a fallback for
+ * runs that have no services file path (a manual seed). Any other scope —
+ * including `br<N>`, which always takes the staff roster — answers false.
+ */
+export function appLaneLinksBackroom(
+  scope: string,
+  evidence: BackroomLinkEvidence
+): boolean {
+  if (!isAppPreviewScope(scope)) return false
+  if (evidence.services !== undefined) {
+    const services = evidence.services
+    if (typeof services !== "object" || services === null) return false
+    const backroom = (services as Record<string, unknown>).backroom
+    return (
+      typeof backroom === "object" &&
+      backroom !== null &&
+      typeof (backroom as { url?: unknown }).url === "string"
+    )
+  }
+  if (!evidence.prTitle) return false
+  try {
+    return parseServiceSelection(evidence.prTitle).backroom !== undefined
+  } catch {
+    return false
+  }
 }
 
 export interface RosterCleanup {
@@ -543,8 +647,25 @@ export async function rosterCleanupUIDs(
 ): Promise<RosterCleanup> {
   try {
     const { roster, source } = await loadRoster(lookup)
-    const accounts = deriveAccounts(roster, lookup.scope, secret)
-    return { uids: accounts.map((account) => account.uid), source }
+    const uids = new Set(
+      deriveAccounts(roster, lookup.scope, secret).map((account) => account.uid)
+    )
+    // Teardown cannot tell whether minting linked Backroom, and that changes
+    // the roster (staff accounts, and the onboarding fixture they displace),
+    // so sweep the roster resolved both ways.
+    if (lookup.backroomStaffRoster) {
+      const unlinked = await loadRoster({
+        ...lookup,
+        backroomStaffRoster: undefined,
+      })
+      for (const account of deriveAccounts(
+        unlinked.roster,
+        lookup.scope,
+        secret
+      ))
+        uids.add(account.uid)
+    }
+    return { uids: [...uids], source }
   } catch (error) {
     return {
       uids: [],
@@ -570,6 +691,11 @@ export function accountScope(raw: string): string {
 export function prScope(pr: number): string {
   if (!Number.isSafeInteger(pr) || pr <= 0) fail("invalid PR number")
   return "pr" + pr
+}
+
+/** An app PR preview's scope, `pr<N>`. */
+export function isAppPreviewScope(scope: string): boolean {
+  return /^pr\d+$/.test(scope)
 }
 
 /**
@@ -926,6 +1052,7 @@ export interface CommentInput {
   rosterSource?: RosterSource
   /** `trimmed` or `full`, when the workflow knows which database the preview got. */
   databaseMode?: string
+  prTitle?: string
 }
 
 function rosterSourceNote(
@@ -948,12 +1075,16 @@ function rosterSourceNote(
 
 function databaseModeNote(mode: string | undefined): string | null {
   if (!mode) return null
+  if (mode === "full-fallback")
+    return "Database: full production clone from a legacy coordinator fallback — not a trimmed preview. Reinstall the trusted coordinator and recreate this preview before QA."
   if (mode === "full")
-    return "Database: full production clone (`[db:full]` or a compatibility lane)."
+    return "Database: full production clone (compatibility lane only)."
+  if (mode !== "trimmed")
+    return "Database: unknown coordinator provenance (" + mode + ")."
   return (
     "Database: trimmed to allowlisted testers — only @omniaura.ai and the " +
-    "Backroom-listed accounts keep their data. Add `[db:full]` to the PR title " +
-    "when a test needs the complete production clone."
+    "Backroom-listed accounts keep their data. Use migration rehearsal " +
+    "for full production-data testing; named previews cannot request a full clone."
   )
 }
 
@@ -1038,6 +1169,7 @@ export function renderComment(input: CommentInput): string {
   const laneNote = sharedLaneNote(input.apiURL)
   const provenance = [
     databaseModeNote(input.databaseMode),
+    ignoredDatabaseMarkerNote(input.prTitle ?? ""),
     rosterSourceNote(input.rosterSource, input.scope),
   ].filter((line): line is string => line !== null)
   const lines = [

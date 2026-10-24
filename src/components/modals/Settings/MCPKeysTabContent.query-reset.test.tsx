@@ -69,6 +69,7 @@ vi.mock("@/lib/brand-icons", () => {
     SiOpencode: Icon,
   }
 })
+vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => kgID,
 }))

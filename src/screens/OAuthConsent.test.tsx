@@ -11,13 +11,18 @@ import { type JSX, Suspense } from "solid-js"
 import { connectionDurationSeconds } from "@/api/chatAgents"
 import OAuthConsent, {
   consentScopeLabel,
+  consentScopeLine,
   consentScopes,
+  grantedConsentScopes,
   isAccountAgentID,
   oauthClientDisplayName,
   orgScopeNarrowedTo,
   skipsConsent,
   usesAgentConnection,
 } from "./OAuthConsent"
+// Copy of backend pkg/oauth/testdata/consent_scopes.json (its
+// TestConsentScopesFixture fails when the backend's scope lists change).
+import backendScopes from "./consent-scopes.json"
 
 const withQuery = (
   ui: () => JSX.Element,
@@ -33,6 +38,9 @@ const withQuery = (
 }
 
 const mocks = vi.hoisted(() => ({
+  autoRouting: false,
+  featureFetch: vi.fn(),
+  featureGate: null as Promise<void> | null,
   authorize: vi.fn(),
   deny: vi.fn(),
   profile: null as null | {
@@ -43,6 +51,7 @@ const mocks = vi.hoisted(() => ({
     endpoints: never[]
   },
   agentsFetch: vi.fn(),
+  profileGate: null as Promise<void> | null,
   contextGate: null as Promise<void> | null,
   context: null as null | {
     isApp: boolean
@@ -118,13 +127,22 @@ vi.mock("@/hooks/useChatAgents", () => ({
   useChatAgents: () => ({ isSuccess: true, data: { agents: [] } }),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
-  fetchDittoAPIOrThrow: (...args: unknown[]) => mocks.agentsFetch(...args),
+  fetchDittoAPIOrThrow: (...args: unknown[]) => {
+    if (String(args[0]).endsWith("/api/v5/features")) {
+      mocks.featureFetch(...args)
+      return (mocks.featureGate ?? Promise.resolve()).then(() => ({
+        features: { mcp_auto_routing: mocks.autoRouting },
+      }))
+    }
+    return mocks.agentsFetch(...args)
+  },
 }))
 vi.mock("@/api/oauth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/oauth")>()),
   createOAuthAuthorize: (...args: unknown[]) => mocks.authorize(...args),
   denyOAuthAuthorize: (...args: unknown[]) => mocks.deny(...args),
-  getConsentProfile: () => Promise.resolve(mocks.profile),
+  getConsentProfile: () =>
+    (mocks.profileGate ?? Promise.resolve()).then(() => mocks.profile),
   getConsentContext: () =>
     (mocks.contextGate ?? Promise.resolve()).then(() => mocks.context),
 }))
@@ -147,6 +165,10 @@ const consentAgents = {
 
 describe("OAuth multi-agent consent UI", () => {
   beforeEach(() => {
+    mocks.featureGate = null
+    mocks.autoRouting = false
+    mocks.context = null
+    mocks.featureFetch.mockReset()
     mocks.authorize.mockReset()
     mocks.authorize.mockResolvedValue({
       err: new Error("Stop before redirect"),
@@ -154,9 +176,285 @@ describe("OAuth multi-agent consent UI", () => {
     mocks.agentsFetch.mockReset()
     mocks.agentsFetch.mockResolvedValue(consentAgents)
     mocks.params.scope = "memory:read memory:write offline_access"
+    mocks.params.client_id = "example-app"
+    mocks.params.redirect_uri = "https://example.com/callback"
     mocks.params._api_base = ""
   })
   afterEach(cleanup)
+
+  it("connects to partner guidance without agents, memory access or spending", async () => {
+    mocks.params.scope = "partner:guide offline_access"
+    mocks.params.resource = "https://api.heyditto.ai/mcp/partners"
+    render(withQuery(() => <OAuthConsent />))
+    expect(await screen.findByText("Connect to Ditto Partners")).toBeVisible()
+    expect(
+      screen.getByText(
+        "Use your Ditto account to access partner guides and workflows"
+      )
+    ).toBeVisible()
+    expect(screen.queryByText("Connect agents")).toBeNull()
+    expect(screen.queryByText("Read your memories")).toBeNull()
+    expect(screen.queryByText("Spend your Ditto credits")).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: /^1 week$/ }))
+    await clickContinue()
+    const body = mocks.authorize.mock.calls[0][0]
+    expect(body.scope).toBe("partner:guide offline_access")
+    expect(body.resource).toBe("https://api.heyditto.ai/mcp/partners")
+    expect(body.agent_id).toBeUndefined()
+    expect(body.agent_ids).toBeUndefined()
+    expect(body.new_agent_name).toBeUndefined()
+    expect(body.spend_limit_tokens).toBeUndefined()
+    expect(body.authorization_duration_seconds).toBe(7 * 24 * 60 * 60)
+    expect(mocks.agentsFetch).not.toHaveBeenCalled()
+    expect(mocks.featureFetch).not.toHaveBeenCalled()
+    mocks.params.resource = ""
+  })
+
+  it("does not describe mixed memory scopes as partner-only access", async () => {
+    mocks.params.scope = "partner:guide memory:read"
+    render(withQuery(() => <OAuthConsent />))
+    expect(screen.queryByText("Connect to Ditto Partners")).toBeNull()
+    expect(await screen.findByText("Connect agents")).toBeVisible()
+    expect(screen.queryByText(/does not grant memory access/)).toBeNull()
+  })
+
+  it("never auto-approves partner guidance even for a trusted app", () => {
+    expect(usesAgentConnection("partner:guide offline_access")).toBe(false)
+    expect(usesAgentConnection("partner:guide memory:read")).toBe(true)
+    expect(
+      skipsConsent(
+        {
+          isApp: true,
+          allowed: true,
+          trusted: true,
+          member: true,
+          external: false,
+        },
+        "partner:guide"
+      )
+    ).toBe(false)
+  })
+
+  it.each([false, true])(
+    "names a new Codex connection and preserves its client ID (edited=%s)",
+    async (edited) => {
+      const clientId =
+        "https://chatgpt.com/oauth/codex/C9fcT1FZX9p0/client.json"
+      mocks.params.client_id = clientId
+      mocks.params.redirect_uri = "http://127.0.0.1:49152/callback/C9fcT1FZX9p0"
+      render(withQuery(() => <OAuthConsent />))
+      expect(
+        screen.getByText("ChatGPT (Codex)", { selector: "strong" })
+      ).toBeVisible()
+      const name = screen.getByRole("textbox", { name: "Connection name" })
+      expect(name).toHaveValue("ChatGPT (Codex)")
+      if (edited) {
+        fireEvent.input(name, { target: { value: "My coding connection" } })
+      }
+      await clickContinue()
+      await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+      expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+        client_id: clientId,
+        connection_name: edited ? "My coding connection" : "ChatGPT (Codex)",
+      })
+    }
+  )
+
+  it("automatic consent omits fixed agent selections and reads flags from the selected backend", async () => {
+    mocks.autoRouting = true
+    mocks.params._api_base = "https://staging-api.heyditto.ai"
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByRole("checkbox", {
+      name: /Organize MCP memories automatically/,
+    })
+    await waitFor(() =>
+      expect(screen.queryByRole("checkbox", { name: "Research" })).toBeNull()
+    )
+    await clickContinue()
+    const body = mocks.authorize.mock.calls[0][0]
+    expect(body.agent_id).toBeUndefined()
+    expect(body.agent_ids).toBeUndefined()
+    expect(body.new_agent_name).toBeUndefined()
+    expect(mocks.featureFetch.mock.calls[0][0]).toBe(
+      "https://staging-api.heyditto.ai/api/v5/features"
+    )
+  })
+
+  it("automatically routes Codex's advertised MCP scope request without changing its scopes", async () => {
+    mocks.autoRouting = true
+    mocks.params.client_id =
+      "https://chatgpt.com/oauth/codex/test-client/client.json"
+    mocks.params.redirect_uri = "http://127.0.0.1:62440/callback/test-client"
+    mocks.params.scope = "mcp:read mcp:write offline_access"
+    mocks.params.resource = "https://api.heyditto.ai/mcp"
+    try {
+      render(withQuery(() => <OAuthConsent />))
+      expect(
+        await screen.findByRole("checkbox", {
+          name: /Organize MCP memories automatically/,
+        })
+      ).toBeChecked()
+      expect(screen.queryByText("Connect agents")).toBeNull()
+      await clickContinue()
+      await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+      const body = mocks.authorize.mock.calls[0][0]
+      expect(body).toMatchObject({
+        client_id: mocks.params.client_id,
+        redirect_uri: mocks.params.redirect_uri,
+        scope: "mcp:read mcp:write offline_access",
+        resource: "https://api.heyditto.ai/mcp",
+      })
+      expect(body.agent_id).toBeUndefined()
+      expect(body.agent_ids).toBeUndefined()
+      expect(body.new_agent_name).toBeUndefined()
+    } finally {
+      mocks.params.resource = ""
+    }
+  })
+
+  it.each([
+    "mcp:read memory:write offline_access",
+    "memory:read mcp:write offline_access",
+    "mcp:write offline_access",
+  ])(
+    "offers automatic routing for equivalent permissions: %s",
+    async (scope) => {
+      mocks.autoRouting = true
+      mocks.params.scope = scope
+      render(withQuery(() => <OAuthConsent />))
+      expect(
+        await screen.findByRole("checkbox", {
+          name: /Organize MCP memories automatically/,
+        })
+      ).toBeChecked()
+    }
+  )
+
+  it.each([
+    "mcp:read offline_access",
+    "memory:read offline_access",
+    "memory:write offline_access",
+    "memory:delete memory:publish offline_access",
+    "offline_access",
+    "",
+  ])(
+    "requires both read and write authority for automatic routing: %s",
+    async (scope) => {
+      mocks.autoRouting = true
+      mocks.params.scope = scope
+      render(withQuery(() => <OAuthConsent />))
+      await clickContinue()
+      expect(
+        screen.queryByRole("checkbox", {
+          name: /Organize MCP memories automatically/,
+        })
+      ).toBeNull()
+      expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+        agent_id: "main",
+        agent_ids: ["main"],
+      })
+    }
+  )
+
+  it("keeps Codex's fixed destination when the automatic-routing flag is off", async () => {
+    mocks.params.scope = "mcp:read mcp:write offline_access"
+    render(withQuery(() => <OAuthConsent />))
+    await clickContinue()
+    expect(
+      screen.queryByRole("checkbox", {
+        name: /Organize MCP memories automatically/,
+      })
+    ).toBeNull()
+    expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+      scope: "mcp:read mcp:write offline_access",
+      agent_id: "main",
+      agent_ids: ["main"],
+    })
+  })
+
+  it.each([
+    "memory:read memory:write offline_access",
+    "mcp:read mcp:write offline_access",
+  ])(
+    "organization app consent keeps explicit agent grants: %s",
+    async (scope) => {
+      mocks.autoRouting = true
+      mocks.params.scope = scope
+      mocks.context = {
+        isApp: true,
+        allowed: true,
+        member: true,
+        external: false,
+        trusted: false,
+      }
+      render(withQuery(() => <OAuthConsent />))
+      await screen.findByRole("checkbox", { name: "Research" })
+      await clickContinue()
+      expect(
+        screen.queryByRole("checkbox", {
+          name: /Organize MCP memories automatically/,
+        })
+      ).toBeNull()
+      expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+        agent_id: "main",
+        agent_ids: ["main"],
+      })
+    }
+  )
+
+  it("preserves a manual selection made before routing features finish loading", async () => {
+    let resolveFeatures!: () => void
+    mocks.autoRouting = true
+    mocks.featureGate = new Promise<void>((resolve) => {
+      resolveFeatures = resolve
+    })
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Research" }))
+    resolveFeatures()
+    const auto = await screen.findByRole("checkbox", {
+      name: /Organize MCP memories automatically/,
+    })
+    expect(auto).not.toBeChecked()
+    await clickContinue()
+    expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+      agent_ids: ["main", "research"],
+    })
+  })
+
+  it("turning automatic consent off preserves the manual destination", async () => {
+    mocks.autoRouting = true
+    render(withQuery(() => <OAuthConsent />))
+    const auto = await screen.findByRole("checkbox", {
+      name: /Organize MCP memories automatically/,
+    })
+    fireEvent.click(auto)
+    await screen.findByRole("checkbox", { name: "Research" })
+    await clickContinue()
+    expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+      agent_id: "main",
+      agent_ids: ["main"],
+    })
+  })
+
+  it("keeps explicit agent grants when consent context fails", async () => {
+    mocks.autoRouting = true
+    mocks.contextGate = Promise.reject(new Error("Context unavailable"))
+    try {
+      render(withQuery(() => <OAuthConsent />))
+      await clickContinue()
+      expect(
+        screen.queryByRole("checkbox", {
+          name: /Organize MCP memories automatically/,
+        })
+      ).toBeNull()
+      expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+        agent_id: "main",
+        agent_ids: ["main"],
+      })
+    } finally {
+      mocks.contextGate = null
+    }
+  })
 
   it("defaults to Main and submits selected agents with one explicit write destination", async () => {
     render(withQuery(() => <OAuthConsent />))
@@ -334,6 +632,8 @@ describe("OAuth spending consent UI", () => {
       err: new Error("Test stops before redirect"),
     })
     mocks.params.scope = "credits:spend"
+    mocks.params.client_id = "example-app"
+    mocks.params.redirect_uri = "https://example.com/callback"
     mocks.params.resource = ""
     mocks.profile = null
     mocks.params._api_base = ""
@@ -423,6 +723,34 @@ describe("OAuth spending consent UI", () => {
         "https://claude.ai/oauth/mcp-oauth-client-metadata"
       )
     ).toBe("Claude")
+  })
+  it("recognizes canonical ChatGPT Codex metadata URLs", () => {
+    for (const token of ["C9fcT1FZX9p0", "another-client_123"]) {
+      expect(
+        oauthClientDisplayName(
+          `https://chatgpt.com/oauth/codex/${token}/client.json`,
+          "http://localhost:53123/callback"
+        )
+      ).toBe("ChatGPT (Codex)")
+    }
+  })
+  it.each([
+    "http://chatgpt.com/oauth/codex/token/client.json",
+    "https://chatgpt.com.evil.example/oauth/codex/token/client.json",
+    "https://evil.example/chatgpt.com/oauth/codex/token/client.json",
+    "https://chatgpt.com@evil.example/oauth/codex/token/client.json",
+    "https://user@chatgpt.com/oauth/codex/token/client.json",
+    "https://chatgpt.com:8443/oauth/codex/token/client.json",
+    "https://chatgpt.com/oauth/codex/client.json",
+    "https://chatgpt.com/oauth/codex/token/other.json",
+    "https://chatgpt.com/oauth/other/token/client.json",
+    "https://chatgpt.com/oauth/codex/token/client.json?user=someone",
+    "https://chatgpt.com/oauth/codex/token/client.json#someone",
+    "not a URL",
+  ])("keeps unrecognized client IDs unchanged: %s", (id) => {
+    expect(oauthClientDisplayName(id, "http://localhost:53123/callback")).toBe(
+      id
+    )
   })
   it("classifies scopes into sign-ins and agent connections", () => {
     expect(usesAgentConnection("openid email profile org offline_access")).toBe(
@@ -844,5 +1172,246 @@ describe("OAuth consent for an organization's app", () => {
     expect(skipsConsent({ ...member, trusted: false }, "openid")).toBe(false)
     expect(skipsConsent({ ...member, allowed: false }, "openid")).toBe(false)
     expect(skipsConsent(null, "openid")).toBe(false)
+  })
+})
+
+describe("OAuth consent scope labels", () => {
+  it("keeps CRM consent explicit and separate from memory agent selection", () => {
+    const scope = "partner:crm:read partner:crm:write offline_access"
+    expect(usesAgentConnection(scope)).toBe(false)
+    expect(consentScopes(scope)).toEqual([
+      "partner:crm:read",
+      "partner:crm:write",
+      "offline_access",
+    ])
+    expect(
+      skipsConsent(
+        {
+          isApp: true,
+          allowed: true,
+          trusted: true,
+          member: true,
+          external: false,
+        },
+        scope
+      )
+    ).toBe(false)
+    expect(consentScopeLabel("partner:crm:read")).toContain("partner leads")
+    expect(consentScopeLabel("partner:crm:write")).toContain(
+      "program permissions"
+    )
+  })
+  const advertised = backendScopes.advertised.join(" ")
+  beforeEach(() => {
+    mocks.authorize.mockReset()
+    mocks.agentsFetch.mockReset()
+    mocks.agentsFetch.mockResolvedValue(consentAgents)
+    mocks.params.client_id = "ditto-3f2a9c"
+    mocks.params.redirect_uri = "http://localhost:6274/oauth/callback"
+    mocks.params.resource = ""
+    mocks.params._api_base = ""
+    mocks.params.scope = advertised
+    mocks.profile = {
+      appID: "ditto-3f2a9c",
+      name: "MCP Inspector",
+      enabled: true,
+      rationale: {},
+      endpoints: [],
+    }
+    mocks.context = null
+    mocks.contextGate = null
+  })
+  afterEach(() => {
+    mocks.profile = null
+    mocks.context = null
+    cleanup()
+  })
+
+  it.each([
+    ...new Set([...backendScopes.advertised, ...backendScopes.grantable]),
+  ])("has a human label for backend scope %s", (scope) => {
+    const label = consentScopeLabel(scope)
+    expect(label).toBeTruthy()
+    expect(label).not.toBe(scope)
+  })
+
+  it.each(["apps:read", "apps:write"])(
+    "does not offer retired connected-app MCP scope %s",
+    (scope) => {
+      expect(backendScopes.advertised).not.toContain(scope)
+      expect(backendScopes.grantable).not.toContain(scope)
+      expect(consentScopeLabel(scope)).toBeNull()
+    }
+  )
+
+  it("never shows an unlabeled scope as a bare id", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const t = (key: string, params?: Record<string, string | number>) =>
+      key.replace(/\{\{(\w+)\}\}/g, (_, name: string) =>
+        String(params?.[name] ?? "")
+      )
+    expect(consentScopeLine("org", t)).toBe(
+      "See which Ditto organizations you're in and your role in each"
+    )
+    expect(consentScopeLabel("constructor")).toBeNull()
+    expect(consentScopeLine("files:read", t)).toBe(
+      "Other access this app asked for (files:read)"
+    )
+    expect(warn).toHaveBeenCalledWith(
+      "[oauth consent] no label for requested scope",
+      "files:read"
+    )
+    warn.mockRestore()
+  })
+
+  it("lists only what a bare client is granted, once per permission", () => {
+    expect(grantedConsentScopes(advertised, true)).toEqual([
+      "partner:crm:read",
+      "partner:crm:write",
+      "memory:read",
+      "memory:write",
+      "memory:delete",
+      "memory:publish",
+      "offline_access",
+    ])
+    // A registered app, or an audience not yet known, keeps the identity and
+    // spending lines; the legacy mcp:* scopes still read as one line each.
+    expect(grantedConsentScopes(advertised, false)).toEqual([
+      "partner:crm:read",
+      "partner:crm:write",
+      "openid",
+      "email",
+      "profile",
+      "org",
+      "credits:spend",
+      "memory:read",
+      "memory:write",
+      "memory:delete",
+      "memory:publish",
+      "offline_access",
+    ])
+    expect(grantedConsentScopes("mcp:read mcp:write", true)).toEqual([
+      "mcp:read",
+      "mcp:write",
+    ])
+    // The backend refuses a bare client asking only for identity; show what
+    // it asked for rather than an empty list.
+    expect(grantedConsentScopes("openid org offline_access", true)).toEqual([
+      "openid",
+      "org",
+      "offline_access",
+    ])
+  })
+
+  it("shows an MCP connector every scope it requested by name, never by id", async () => {
+    // The scope string MCP Inspector sends after reading discovery.
+    mocks.context = {
+      isApp: false,
+      allowed: true,
+      member: false,
+      external: false,
+      trusted: false,
+    }
+    render(withQuery(() => <OAuthConsent />))
+    const list = await screen.findByRole("list", {
+      name: "Requested permissions",
+    })
+    await waitFor(() =>
+      expect(list.textContent).not.toContain("Confirm who you are")
+    )
+    expect(list.textContent).toContain("Read your memories")
+    expect(list.textContent).toContain("Publish memories")
+    expect(list.textContent).toContain("Stay connected while you're away")
+    // authorize drops identity and organization scopes for a DCR client and
+    // refuses it spending, so neither is listed or offered.
+    expect(list.textContent).not.toContain("organizations")
+    expect(list.textContent).not.toContain("email address")
+    expect(list.textContent).not.toContain("credits")
+    expect(list.textContent).not.toContain("apps you connect to Ditto")
+    expect(screen.queryByLabelText("Spend your Ditto credits")).toBeNull()
+    const lines = [...list.querySelectorAll("li > p:first-child")].map(
+      (p) => p.textContent?.trim() ?? ""
+    )
+    expect(lines.length).toBeGreaterThan(0)
+    expect(new Set(lines).size).toBe(lines.length)
+    for (const line of lines) {
+      expect(backendScopes.grantable).not.toContain(line)
+    }
+  })
+
+  it("labels the org scope for a registered app", async () => {
+    mocks.params.client_id = "example-app"
+    mocks.context = {
+      isApp: true,
+      visibility: "public",
+      allowed: true,
+      member: false,
+      external: false,
+      trusted: false,
+    }
+    render(withQuery(() => <OAuthConsent />))
+    expect(
+      await screen.findByText(
+        "See which Ditto organizations you're in and your role in each"
+      )
+    ).toBeVisible()
+    expect(screen.queryByText("org", { exact: true })).toBeNull()
+  })
+})
+
+describe("OAuth consent connection name", () => {
+  const dcrClient = "ditto-3f2a9c0e8b7d"
+  beforeEach(() => {
+    mocks.authorize.mockReset()
+    mocks.agentsFetch.mockReset()
+    mocks.agentsFetch.mockResolvedValue(consentAgents)
+    mocks.params.client_id = dcrClient
+    mocks.params.redirect_uri = "http://localhost:6274/oauth/callback"
+    mocks.params.scope = "memory:read memory:write offline_access"
+    mocks.params.resource = ""
+    mocks.params._api_base = ""
+    mocks.profile = {
+      appID: dcrClient,
+      name: "MCP Inspector",
+      enabled: true,
+      rationale: {},
+      endpoints: [],
+    }
+    mocks.profileGate = null
+    mocks.context = null
+  })
+  afterEach(() => {
+    mocks.profile = null
+    mocks.profileGate = null
+    cleanup()
+  })
+
+  it("names a registered client's connection after the client, not its id", async () => {
+    render(withQuery(() => <OAuthConsent />))
+    const name = (await screen.findByLabelText(
+      "Connection name"
+    )) as HTMLInputElement
+    await waitFor(() => expect(name.value).toBe("MCP Inspector"))
+    expect(name.value).not.toContain(dcrClient)
+  })
+
+  it("keeps a name the person typed before the client's name loaded", async () => {
+    let release = () => {}
+    mocks.profileGate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    render(withQuery(() => <OAuthConsent />))
+    const name = (await screen.findByLabelText(
+      "Connection name"
+    )) as HTMLInputElement
+    expect(name.value).toBe(dcrClient)
+    fireEvent.input(name, { target: { value: "Laptop inspector" } })
+    release()
+    // The profile has arrived once the heading names the client.
+    await waitFor(() =>
+      expect(document.body.textContent).toContain("MCP Inspector")
+    )
+    await Promise.resolve()
+    expect(name.value).toBe("Laptop inspector")
   })
 })

@@ -12,6 +12,43 @@ vi.mock("@/lib/haptics", () => ({
 afterEach(cleanup)
 
 describe("AutoModelControl", () => {
+  it("keeps the selected disabled radio focusable without permitting writes", () => {
+    const onChange = vi.fn()
+    render(() => (
+      <AutoModelControl level="quick" disabled onChange={onChange} />
+    ))
+    const selected = screen.getByRole("radio", { name: "Quick" })
+    expect(selected).toHaveAttribute("aria-disabled", "true")
+    expect(selected).not.toBeDisabled()
+    expect(selected).toHaveAttribute("tabindex", "0")
+    selected.focus()
+    expect(selected).toHaveFocus()
+    const arrow = new KeyboardEvent("keydown", {
+      key: "ArrowDown",
+      bubbles: true,
+      cancelable: true,
+    })
+    selected.dispatchEvent(arrow)
+    expect(arrow.defaultPrevented).toBe(true)
+    fireEvent.click(screen.getByRole("radio", { name: "Thorough" }))
+    expect(onChange).not.toHaveBeenCalled()
+    expect(selected).toHaveFocus()
+  })
+  it("disables writes while access is pending without claiming a plan lock", () => {
+    const change = vi.fn()
+    render(() => <AutoModelControl level="quick" disabled onChange={change} />)
+    const toggle = screen.getByRole("switch", { name: "Auto" })
+    expect(toggle).toHaveAttribute("aria-disabled", "true")
+    expect(screen.queryByText("Auto stays enabled on your plan.")).toBeNull()
+    const balanced = screen.getByRole("radio", { name: "Balanced" })
+    expect(balanced).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(toggle)
+    fireEvent.click(balanced)
+    fireEvent.keyDown(screen.getByRole("radio", { name: "Quick" }), {
+      key: "ArrowRight",
+    })
+    expect(change).not.toHaveBeenCalled()
+  })
   it("turns on at the quick level, the fastest and cheapest", () => {
     const onChange = vi.fn()
     render(() => <AutoModelControl level={undefined} onChange={onChange} />)

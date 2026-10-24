@@ -48,6 +48,16 @@ import {
 } from "@/components/workflows/WorkflowActions"
 import { WorkflowCard, type WorkflowCardData } from "./WorkflowCard"
 import { inputToText, parseInput } from "./workflowInputs"
+import { GenUIField } from "./GenUIFields"
+import {
+  isTypedInput,
+  liveTypedDraft,
+  toGenUIInput,
+  typedAnswer,
+  type TypedDraft,
+  typedDraftFrom,
+  typedProblem,
+} from "@/components/workflows/typedInputs"
 
 export { parseInput }
 import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
@@ -493,19 +503,53 @@ export const RecipeApprovalCard: Component<{
   const [inputText, setInputText] = createSignal<Record<string, string>>({})
   const textFor = (p: InputParam) =>
     inputText()[p.name] ?? inputToText(p.default)
+  // An input that says how it is answered (a choice, a date, long text) is
+  // asked with the form field a card asks with: a plain box cannot show the
+  // choices, and text that is not one of them would be dropped unseen. Only
+  // an answer the person changed is held; the rest follow the input's default.
+  const [drafts, setDrafts] = createSignal<Record<string, TypedDraft>>({})
+  const draftFor = (p: InputParam): TypedDraft =>
+    liveTypedDraft(p, drafts()[p.name] ?? typedDraftFrom(p, p.default))
+  const setDraft = (p: InputParam, patch: Partial<TypedDraft>) =>
+    setDrafts((d) => ({ ...d, [p.name]: { ...draftFor(p), ...patch } }))
+  const typedError = (p: InputParam): string | undefined => {
+    switch (typedProblem(p, draftFor(p), p.required)) {
+      case "otherEmpty":
+        return t(msg("Say what the other answer is, or pick a listed one."))
+      case "tooLow":
+        return t(msg("Use {{min}} or more."), { min: p.min ?? 0 })
+      case "tooHigh":
+        return t(msg("Use {{max}} or less."), { max: p.max ?? 0 })
+      default:
+        // Nothing given yet: the field already shows it is required.
+        return undefined
+    }
+  }
   const inputValues = createMemo<Record<string, unknown>>(() => {
     const out: Record<string, unknown> = {}
     for (const p of baseSpec().inputSchema ?? []) {
-      const v = parseInput(p, textFor(p))
+      const v = isTypedInput(p)
+        ? typedProblem(p, draftFor(p), p.required)
+          ? undefined
+          : typedAnswer(p, draftFor(p))
+        : parseInput(p, textFor(p))
       if (v !== undefined) out[p.name] = v
     }
     return out
   })
+  // An answer that cannot be used (a number out of range, "Other" left blank)
+  // stops the save even when the input is optional: saving would quietly keep
+  // the old default instead of what the field shows.
+  const invalidInputs = () =>
+    (baseSpec().inputSchema ?? []).some(
+      (p) => isTypedInput(p) && typedError(p) !== undefined
+    )
   const missingInputs = () =>
     (baseSpec().inputSchema ?? []).filter(
       (p) => p.required && inputValues()[p.name] === undefined
     )
-  const blocked = () => missing().length > 0 || missingInputs().length > 0
+  const blocked = () =>
+    missing().length > 0 || missingInputs().length > 0 || invalidInputs()
 
   const spec = () => {
     const base = baseSpec()
@@ -1005,41 +1049,60 @@ export const RecipeApprovalCard: Component<{
               <div class="mt-3 grid gap-3 sm:grid-cols-2">
                 <For each={inputs()}>
                   {(p) => (
-                    <label class={fieldStack}>
-                      <span class={cn(fieldLabel, "text-foreground")}>
-                        {inputLabel(p)}
-                        <Show when={p.required}>
-                          <span
-                            class="text-destructive"
-                            aria-label={t(msg("required"))}
-                          >
-                            {" "}
-                            *
-                          </span>
-                        </Show>
-                      </span>
-                      <Input
-                        class="min-h-11 md:min-h-9"
-                        value={textFor(p)}
-                        placeholder={p.description || undefined}
-                        disabled={state() === "applying"}
-                        onInput={(e) =>
-                          setInputText((prev) => ({
-                            ...prev,
-                            [p.name]: e.currentTarget.value,
-                          }))
-                        }
-                      />
-                      <Show when={p.description}>
-                        <span class={helperText}>
-                          {p.description}
-                          <Show when={p.type === "array"}>
-                            {" "}
-                            <T>(separate with commas)</T>
+                    <Show
+                      when={!isTypedInput(p)}
+                      fallback={
+                        <div class="sm:col-span-2">
+                          <GenUIField
+                            input={toGenUIInput(p)}
+                            values={draftFor(p).values}
+                            otherText={draftFor(p).otherText}
+                            error={typedError(p)}
+                            disabled={state() === "applying"}
+                            onChange={(values) => setDraft(p, { values })}
+                            onOtherChange={(otherText) =>
+                              setDraft(p, { otherText })
+                            }
+                          />
+                        </div>
+                      }
+                    >
+                      <label class={fieldStack}>
+                        <span class={cn(fieldLabel, "text-foreground")}>
+                          {inputLabel(p)}
+                          <Show when={p.required}>
+                            <span
+                              class="text-destructive"
+                              aria-label={t(msg("required"))}
+                            >
+                              {" "}
+                              *
+                            </span>
                           </Show>
                         </span>
-                      </Show>
-                    </label>
+                        <Input
+                          class="min-h-11 md:min-h-9"
+                          value={textFor(p)}
+                          placeholder={p.description || undefined}
+                          disabled={state() === "applying"}
+                          onInput={(e) =>
+                            setInputText((prev) => ({
+                              ...prev,
+                              [p.name]: e.currentTarget.value,
+                            }))
+                          }
+                        />
+                        <Show when={p.description}>
+                          <span class={helperText}>
+                            {p.description}
+                            <Show when={p.type === "array"}>
+                              {" "}
+                              <T>(separate with commas)</T>
+                            </Show>
+                          </span>
+                        </Show>
+                      </label>
+                    </Show>
                   )}
                 </For>
               </div>

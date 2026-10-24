@@ -646,7 +646,7 @@ export function AgentToolPicker(props: {
                                   onClick={() =>
                                     setGroupEnabled(group.tools, !allSelected())
                                   }
-                                  class="text-[11px] font-medium text-primary hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
+                                  class="text-[11px] font-medium text-primary underline hover:decoration-2 disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
                                 >
                                   <Show
                                     when={allSelected()}

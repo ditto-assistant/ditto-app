@@ -1,6 +1,6 @@
 import { Check, Loader2 } from "lucide-solid"
 import { createEffect, createMemo, createSignal, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { type HandleResponse, validateDittoHandle } from "@/api/handle"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"

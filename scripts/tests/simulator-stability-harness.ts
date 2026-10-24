@@ -1641,6 +1641,61 @@ async function runSettingsFriendsQueryStability(page: Page) {
   }
 }
 
+/** This transfer-layout scenario exercises an existing legacy org wallet. */
+async function withLegacyOrgBilling<T>(page: Page, scenario: () => Promise<T>) {
+  const cleanup = () =>
+    page.evaluate(async () => {
+      window.__dittoSimulator!.clearEndpointOverride(
+        /^\/api\/v5\/billing\/resources\?companyId=/
+      )
+      await window.__dittoSimulator!.refetchUsage()
+    })
+  try {
+    await page.evaluate(async () => {
+      window.__dittoSimulator!.setEndpointOverride(
+        /^\/api\/v5\/billing\/resources\?companyId=/,
+        {
+          method: "GET",
+          status: 200,
+          body: {
+            enabled: false,
+            status: "legacy",
+            creditUnitsPerUSD: 1_000_000_000,
+            payerScope: "company",
+            payerId: "sim-company",
+            planVersion: "",
+            planKey: "",
+            planName: "",
+            paidSeats: 0,
+            periodStart: "",
+            periodEnd: "",
+            resources: [],
+            capacities: [],
+            ownerFunded: false,
+            wallet: {
+              balance: 0,
+              reserved: 0,
+              available: 0,
+              debt: 0,
+              overageEnabled: false,
+              spendingBudgetCreditUnits: 0,
+            },
+            features: {
+              review: false,
+              customDomains: false,
+              remoteControl: false,
+            },
+          },
+        }
+      )
+      await window.__dittoSimulator!.refetchUsage()
+    })
+    return await scenario()
+  } finally {
+    await cleanup()
+  }
+}
+
 async function runSettingsUsageQueryStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("usage"))
   // Usage nests the whole settings surface inside its own `.v2-usage-page`
@@ -2053,733 +2108,6 @@ async function runSettingsKeyboardRecorderStability(page: Page) {
   return { before, recording, canceled }
 }
 
-// The scenario originally exercised Settings -> Admin feature-flag rollout
-// inputs; #2001 moved staff admin controls out of Settings entirely, so it now
-// targets the Developer tab's query-backed app-creation form — same invariant:
-// a background refetch of a query observed by the always-mounted Settings
-// shell must not reset scroll, steal focus, drop the input draft, or remount
-// #main-content.
-async function openSettingsDeveloper(page: Page) {
-  await page.evaluate(() =>
-    window.__dittoSimulator!.openSettingsTab("developer")
-  )
-  await page.getByText("My apps").first().waitFor({
-    state: "visible",
-    timeout: 30_000,
-  })
-  await page.locator(".settings-surface-scroll").waitFor({
-    state: "visible",
-    timeout: 30_000,
-  })
-}
-
-// InferenceEndpointsSection (the endpoint list, editor, savings card, and
-// traces) moved out of the Developer tab into its own top-level "Endpoints"
-// tab. The expanded-endpoint retention scenarios below open it here; the shell
-// invariant is identical — a background reset of a query the always-mounted
-// Settings shell observes must not reset scroll, steal focus, drop the draft,
-// or remount #main-content.
-async function openSettingsEndpoints(page: Page) {
-  await page.evaluate(() =>
-    window.__dittoSimulator!.openSettingsTab("endpoints")
-  )
-  await page.getByText("Router", { exact: true }).first().waitFor({
-    state: "visible",
-    timeout: 30_000,
-  })
-  await page.locator(".settings-surface-scroll").waitFor({
-    state: "visible",
-    timeout: 30_000,
-  })
-}
-
-async function runSettingsDeveloperStability(page: Page) {
-  await openSettingsDeveloper(page)
-
-  const panel = page.locator(".settings-surface-scroll")
-  const keyNameInput = panel.locator("input[placeholder='New app name']")
-  await keyNameInput.waitFor({ state: "visible", timeout: 30_000 })
-
-  await keyNameInput.scrollIntoViewIfNeeded()
-  await panel.evaluate((element) => {
-    element.dispatchEvent(new Event("scroll", { bubbles: true }))
-  })
-  await keyNameInput.fill("37")
-  await keyNameInput.focus()
-  const beforeTop = await panel.evaluate((element) => element.scrollTop)
-  await page.evaluate(() => window.__dittoSimulator!.refetchDeveloperApps())
-  await page.waitForTimeout(900)
-
-  const afterTop = await panel.evaluate((element) => element.scrollTop)
-  const value = await keyNameInput.inputValue()
-  const activeElementStable = await keyNameInput.evaluate(
-    (element) => document.activeElement === element
-  )
-  const snapshot = await stabilitySnapshot(page)
-  const delta = Math.abs(afterTop - beforeTop)
-
-  if (snapshot.mainContentRemovals > 0) {
-    throw new Error(
-      `#main-content was removed ${snapshot.mainContentRemovals} time(s); pending queries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(snapshot.mainContentRemovalEvents)}`
-    )
-  }
-  if (delta > 120) {
-    throw new Error(
-      `settings scroll moved ${delta.toFixed(1)}px (${beforeTop.toFixed(1)} -> ${afterTop.toFixed(1)})`
-    )
-  }
-  if (!activeElementStable) {
-    throw new Error("focused app name input lost focus during refetch")
-  }
-  if (value !== "37") {
-    throw new Error(`app name draft value changed to ${value}`)
-  }
-
-  return {
-    beforeTop,
-    afterTop,
-    scrollDelta: delta,
-    mainContentRemovals: snapshot.mainContentRemovals,
-  }
-}
-
-// A transient reset of any query observed by an expanded endpoint used to
-// replace the Developer card, sending the settings scroller to its top. Keep
-// these sources separate: endpoint metadata and organization permissions own
-// the card; savings, observed models and keys are descendants that must not
-// disturb an open editor either.
-async function runExpandedEndpointResetStability(page: Page) {
-  await openSettingsEndpoints(page)
-
-  const panel = page.locator(".settings-surface-scroll")
-  const card = panel.locator("[data-endpoint-slug='coding']")
-  await card.waitFor({ state: "visible", timeout: 30_000 })
-  await card.getByRole("button", { name: "Settings", exact: true }).click()
-
-  const name = card.locator("#name-sim-endpoint-coding")
-  const pickerSearch = card.locator("input[placeholder='Search models…']")
-  await name.waitFor({ state: "visible", timeout: 15_000 })
-  await card.getByRole("button", { name: "Change", exact: true }).click()
-  await pickerSearch.waitFor({ state: "visible", timeout: 15_000 })
-  // The picker is mounted before its catalog settles. Wait for its normal
-  // simulator response to paint so that initial catalog growth cannot be
-  // mistaken for a reset-induced scroll movement.
-  await page.waitForTimeout(1_000)
-  await card.getByTestId("inference-savings").waitFor({
-    state: "visible",
-    timeout: 15_000,
-  })
-  await card.getByText("Activity on this endpoint", { exact: true }).waitFor({
-    state: "visible",
-    timeout: 15_000,
-  })
-  await name.fill("Company endpoint draft survives reset")
-  await name.focus()
-  const before = await panel.evaluate((element) => {
-    element.dataset.endpointStabilityProbe = "true"
-    element.scrollTop = Math.max(
-      120,
-      Math.floor((element.scrollHeight - element.clientHeight) * 0.62)
-    )
-    element.dispatchEvent(new Event("scroll", { bubbles: true }))
-    return {
-      top: element.scrollTop,
-      samePanel: element.dataset.endpointStabilityProbe === "true",
-      max: element.scrollHeight - element.clientHeight,
-    }
-  })
-  if (before.top < 100 || before.max < 200) {
-    throw new Error(
-      `expanded endpoint did not establish a meaningful scroll position: ${JSON.stringify(before)}`
-    )
-  }
-
-  await panel.evaluate((element) => {
-    const card = element.querySelector("[data-endpoint-slug='coding']")
-    const name = element.querySelector("#name-sim-endpoint-coding")
-    const picker = element.querySelector("input[placeholder='Search models…']")
-    if (!card || !name || !picker) {
-      throw new Error("expanded endpoint probe targets are not mounted")
-    }
-    const scrollEvents = [element.scrollTop]
-    const removals: Record<string, number> = {
-      panel: 0,
-      card: 0,
-      name: 0,
-      picker: 0,
-    }
-    let panelRemovalPendingQueries: unknown[] = []
-    const panelRemovalEvents: Array<Record<string, unknown>> = []
-    const settingsSkeletonEvents: Array<Record<string, unknown>> = []
-    const queryStateSnapshot = () =>
-      window.__dittoSimulator
-        ?.queryStates()
-        .filter((query) => query.observerCount > 0)
-        .map((query) => ({
-          queryKey: query.queryKey,
-          status: query.status,
-          fetchStatus: query.fetchStatus,
-          hasData: query.hasData,
-        }))
-    const targets = { card, name, picker }
-    const removedTarget = (node: Node, target: Element) =>
-      node === target ||
-      (node.nodeType === Node.ELEMENT_NODE &&
-        (node as Element).contains(target))
-    const onScroll = () => scrollEvents.push(element.scrollTop)
-    const observer = new MutationObserver((mutations) => {
-      for (const mutation of mutations) {
-        for (const node of mutation.addedNodes) {
-          if (
-            node instanceof Element &&
-            (node.matches('[role="status"][aria-label="Loading settings"]') ||
-              !!node.querySelector(
-                '[role="status"][aria-label="Loading settings"]'
-              ))
-          ) {
-            settingsSkeletonEvents.push({
-              queryStates: queryStateSnapshot(),
-            })
-          }
-        }
-        for (const node of mutation.removedNodes) {
-          if (removedTarget(node, element)) {
-            removals.panel += 1
-            panelRemovalPendingQueries =
-              window.__dittoSimulator
-                ?.queryStates()
-                .filter(
-                  (query) =>
-                    query.status === "pending" &&
-                    !query.hasData &&
-                    query.observerCount > 0
-                )
-                .map((query) => query.queryKey) ?? []
-            panelRemovalEvents.push({
-              removedNode:
-                node instanceof HTMLElement
-                  ? {
-                      tag: node.tagName,
-                      id: node.id,
-                      className: node.className,
-                    }
-                  : { nodeType: node.nodeType },
-              parent:
-                mutation.target instanceof HTMLElement
-                  ? {
-                      tag: mutation.target.tagName,
-                      id: mutation.target.id,
-                      className: mutation.target.className,
-                    }
-                  : { nodeType: mutation.target.nodeType },
-              queryStates: window.__dittoSimulator
-                ?.queryStates()
-                .filter(
-                  (query) =>
-                    query.observerCount > 0 &&
-                    (query.status === "pending" || query.status === "error")
-                )
-                .map((query) => ({
-                  queryKey: query.queryKey,
-                  status: query.status,
-                  hasData: query.hasData,
-                })),
-            })
-          }
-          for (const [targetName, target] of Object.entries(targets)) {
-            if (removedTarget(node, target)) removals[targetName] += 1
-          }
-        }
-      }
-    })
-    observer.observe(document.body, { childList: true, subtree: true })
-    element.addEventListener("scroll", onScroll)
-    window.__dittoEndpointStabilityProbe = {
-      scrollEvents,
-      removals,
-      panelRemovalPendingQueries,
-      panelRemovalEvents,
-      settingsSkeletonEvents,
-      dispose: () => {
-        observer.disconnect()
-        element.removeEventListener("scroll", onScroll)
-      },
-    }
-  })
-
-  const endpointId = "sim-endpoint-coding"
-  const sources = [
-    {
-      id: "endpoints",
-      query: "endpoints",
-    },
-    { id: "companies", query: "companies" },
-    {
-      id: "savings",
-      query: "savings",
-    },
-    {
-      id: "models-seen",
-      query: "modelsSeen",
-    },
-    { id: "tools", query: "tools" },
-    {
-      id: "keys",
-      query: "keys",
-    },
-  ] as const
-  const subcases: Array<Record<string, unknown>> = []
-
-  for (const source of sources) {
-    // Each source is an independent browser lifecycle. Keep the draft focused
-    // without scrolling it back into view, so a prior source's asynchronous
-    // browser focus bookkeeping cannot become this source's baseline.
-    await name.evaluate((element) => element.focus({ preventScroll: true }))
-    await page.evaluate(
-      ({ query, endpointId }) => {
-        // The targeted simulator control reuses its cached success payload and
-        // delays only the next request, giving reset → pending → success.
-        void window.__dittoSimulator!.resetExpandedEndpointQuery(
-          endpointId,
-          query as
-            | "endpoints"
-            | "companies"
-            | "savings"
-            | "modelsSeen"
-            | "tools"
-            | "keys",
-          900
-        )
-      },
-      { ...source, endpointId }
-    )
-    await page.waitForTimeout(120)
-
-    const pending = await panel.evaluate((element) => ({
-      top: element.scrollTop,
-      samePanel: element.dataset.endpointStabilityProbe === "true",
-      sameCard: element.querySelector("[data-endpoint-slug='coding']") !== null,
-      sameName: element.querySelector("#name-sim-endpoint-coding") !== null,
-      samePicker:
-        element.querySelector("input[placeholder='Search models…']") !== null,
-      focusedDraft:
-        document.activeElement ===
-        element.querySelector("#name-sim-endpoint-coding"),
-      activeElement:
-        document.activeElement instanceof HTMLElement
-          ? {
-              tag: document.activeElement.tagName,
-              id: document.activeElement.id,
-              placeholder: document.activeElement.getAttribute("placeholder"),
-            }
-          : null,
-      draft: (
-        element.querySelector(
-          "#name-sim-endpoint-coding"
-        ) as HTMLInputElement | null
-      )?.value,
-      max: element.scrollHeight - element.clientHeight,
-      blocks: Array.from(element.firstElementChild?.children ?? []).map(
-        (node) => ({
-          text: node.textContent?.trim().slice(0, 32),
-          height: (node as HTMLElement).offsetHeight,
-          children: Array.from(node.children).map((child) => ({
-            tag: child.tagName,
-            text: child.textContent?.trim().slice(0, 20),
-            height: (child as HTMLElement).offsetHeight,
-          })),
-        })
-      ),
-      nameDisabled: (
-        element.querySelector(
-          "#name-sim-endpoint-coding"
-        ) as HTMLInputElement | null
-      )?.disabled,
-      removals: window.__dittoEndpointStabilityProbe?.removals,
-      panelRemovalPendingQueries:
-        window.__dittoEndpointStabilityProbe?.panelRemovalPendingQueries,
-      panelRemovalEvents:
-        window.__dittoEndpointStabilityProbe?.panelRemovalEvents,
-      settingsSkeletonEvents:
-        window.__dittoEndpointStabilityProbe?.settingsSkeletonEvents,
-    }))
-    if (
-      pending.top < 100 ||
-      Math.abs(pending.top - before.top) > 2 ||
-      !pending.samePanel ||
-      !pending.sameCard ||
-      !pending.sameName ||
-      !pending.samePicker ||
-      !pending.focusedDraft ||
-      pending.draft !== "Company endpoint draft survives reset"
-    ) {
-      throw new Error(
-        `expanded endpoint lost state while ${source.id} was pending: ${JSON.stringify(pending)}`
-      )
-    }
-
-    await page.waitForFunction(
-      ({ query, endpointId }) => {
-        const target =
-          query === "endpoints"
-            ? "inferenceEndpoints"
-            : query === "companies"
-              ? "companies"
-              : query === "savings"
-                ? "inferenceSavings"
-                : query === "modelsSeen"
-                  ? "inferenceModelsSeen"
-                  : query === "tools"
-                    ? "inferenceTools"
-                    : "inferenceEndpointKeys"
-        return window
-          .__dittoSimulator!.queryStates()
-          .some(
-            (state) =>
-              (Array.isArray(state.queryKey)
-                ? state.queryKey
-                : [state.queryKey])[0] === target &&
-              (target === "inferenceEndpoints" ||
-                target === "companies" ||
-                target === "inferenceTools" ||
-                (Array.isArray(state.queryKey)
-                  ? state.queryKey
-                  : [state.queryKey])[1] === endpointId) &&
-              state.status === "success" &&
-              state.hasData
-          )
-      },
-      { query: source.query, endpointId },
-      { timeout: 10_000 }
-    )
-    const settled = await panel.evaluate((element) => ({
-      top: element.scrollTop,
-      samePanel: element.dataset.endpointStabilityProbe === "true",
-      sameCard: element.querySelector("[data-endpoint-slug='coding']") !== null,
-      sameName: element.querySelector("#name-sim-endpoint-coding") !== null,
-      samePicker:
-        element.querySelector("input[placeholder='Search models…']") !== null,
-      focusedDraft:
-        document.activeElement ===
-        element.querySelector("#name-sim-endpoint-coding"),
-      activeElement:
-        document.activeElement instanceof HTMLElement
-          ? {
-              tag: document.activeElement.tagName,
-              id: document.activeElement.id,
-              placeholder: document.activeElement.getAttribute("placeholder"),
-            }
-          : null,
-      draft: (
-        element.querySelector(
-          "#name-sim-endpoint-coding"
-        ) as HTMLInputElement | null
-      )?.value,
-      nameDisabled: (
-        element.querySelector(
-          "#name-sim-endpoint-coding"
-        ) as HTMLInputElement | null
-      )?.disabled,
-      removals: window.__dittoEndpointStabilityProbe?.removals,
-      panelRemovalPendingQueries:
-        window.__dittoEndpointStabilityProbe?.panelRemovalPendingQueries,
-      panelRemovalEvents:
-        window.__dittoEndpointStabilityProbe?.panelRemovalEvents,
-      settingsSkeletonEvents:
-        window.__dittoEndpointStabilityProbe?.settingsSkeletonEvents,
-    }))
-    if (
-      settled.top < 100 ||
-      Math.abs(settled.top - before.top) > 2 ||
-      !settled.samePanel ||
-      !settled.sameCard ||
-      !settled.sameName ||
-      !settled.samePicker ||
-      !settled.focusedDraft ||
-      settled.draft !== "Company endpoint draft survives reset"
-    ) {
-      throw new Error(
-        `expanded endpoint lost state after ${source.id} succeeded: ${JSON.stringify(settled)}`
-      )
-    }
-    subcases.push({ source: source.id, pending, settled })
-  }
-
-  const probe = await page.evaluate(() => ({
-    scrollEvents: window.__dittoEndpointStabilityProbe!.scrollEvents,
-    removals: window.__dittoEndpointStabilityProbe!.removals,
-    panelRemovalPendingQueries:
-      window.__dittoEndpointStabilityProbe!.panelRemovalPendingQueries,
-    panelRemovalEvents:
-      window.__dittoEndpointStabilityProbe!.panelRemovalEvents,
-    settingsSkeletonEvents:
-      window.__dittoEndpointStabilityProbe!.settingsSkeletonEvents,
-  }))
-  await page.evaluate(() => window.__dittoEndpointStabilityProbe!.dispose())
-  const minimumObservedScrollTop = Math.min(...probe.scrollEvents)
-  if (minimumObservedScrollTop < 100) {
-    throw new Error(
-      `expanded endpoint visibly hit the top: min=${minimumObservedScrollTop}; events=${probe.scrollEvents.join(",")}`
-    )
-  }
-  if (Object.values(probe.removals).some((count) => count > 0)) {
-    throw new Error(
-      `expanded endpoint DOM was replaced: ${JSON.stringify(probe.removals)}`
-    )
-  }
-
-  return {
-    beforeTop: before.top,
-    minimumObservedScrollTop,
-    ...probe,
-    subcases,
-  }
-}
-
-async function runExpandedEndpointTracesResetStability(page: Page) {
-  await page.evaluate(() => {
-    window.__dittoSimulator!.setEndpointOverride(
-      "/api/v5/inference/endpoints/sim-endpoint-coding/sessions",
-      {
-        method: "GET",
-        status: 200,
-        body: {
-          sessions: [
-            {
-              id: "trace-session-1",
-              endpointId: "sim-endpoint-coding",
-              sessionKey: "QA session",
-              model: "qa",
-              turnCount: 4,
-              firstSeenAt: "2026-09-01T00:00:00Z",
-              lastSeenAt: "2026-09-02T00:00:00Z",
-              traceBytes: 2048,
-            },
-          ],
-        },
-      }
-    )
-    window.__dittoSimulator!.setEndpointOverride(
-      "/api/v5/inference/sessions/trace-session-1/traces",
-      {
-        method: "GET",
-        status: 200,
-        body: {
-          session: {
-            id: "trace-session-1",
-            endpointId: "sim-endpoint-coding",
-            sessionKey: "QA session",
-            model: "qa",
-            turnCount: 4,
-            firstSeenAt: "2026-09-01T00:00:00Z",
-            lastSeenAt: "2026-09-02T00:00:00Z",
-            traceBytes: 2048,
-          },
-          // Seed a long trace list so the standalone Endpoints tab's scroller
-          // overflows (the old Developer tab added Admin UI above the section
-          // for height; the Endpoints-only panel has to earn it from content).
-          traces: Array.from({ length: 40 }, (_, index) => ({
-            id: `trace-${index + 1}`,
-            sessionId: "trace-session-1",
-            model: "qa-trace-model",
-            turnIndex: index + 1,
-            promptTokens: 10,
-            completionTokens: 20,
-            toolCalls: 1,
-            bytes: 100,
-            createdAt: "2026-09-02T00:00:00Z",
-          })),
-        },
-      }
-    )
-  })
-  await openSettingsEndpoints(page)
-  const panel = page.locator("#settings-surface-panel")
-  await panel
-    .locator("[data-endpoint-slug='coding']")
-    .getByRole("button", { name: "Traces" })
-    .click()
-  const session = panel.getByRole("button", { name: /session/i }).first()
-  await session.click()
-  const trace = panel.getByRole("button", { name: "Download trace" }).first()
-  await trace.waitFor()
-  await page.evaluate(() => window.__dittoSimulator!.clearEndpointOverrides())
-  await trace.focus()
-  const before = await panel.evaluate((element) => {
-    element.scrollTop = Math.max(
-      120,
-      Math.floor((element.scrollHeight - element.clientHeight) * 0.62)
-    )
-    const session = element.querySelector<HTMLButtonElement>(
-      "[aria-expanded='true']"
-    )!
-    const trace = Array.from(
-      element.querySelectorAll<HTMLButtonElement>("button")
-    ).find((button) => button.getAttribute("aria-label") === "Download trace")!
-    const roots = [element, session, trace]
-    const removals: number[] = [],
-      scrolls = [element.scrollTop]
-    // Keep the evidence the sibling endpoint scenario records: which node was
-    // detached, from where, and which observed queries were pending or in
-    // error at that moment, so a CI-only remount names its suspending query.
-    const removalEvents: Array<Record<string, unknown>> = []
-    const describe = (node: Node) =>
-      node instanceof HTMLElement
-        ? { tag: node.tagName, id: node.id, className: node.className }
-        : { nodeType: node.nodeType }
-    const observer = new MutationObserver((mutations) =>
-      mutations.forEach((mutation) =>
-        mutation.removedNodes.forEach((node) => {
-          let hit = false
-          roots.forEach((root, index) => {
-            if (node === root || node.contains(root)) {
-              removals.push(index)
-              hit = true
-            }
-          })
-          if (hit)
-            removalEvents.push({
-              removedNode: describe(node),
-              parent: describe(mutation.target),
-              skeleton: !!document.querySelector(
-                '[role="status"][aria-label="Loading settings"]'
-              ),
-              queryStates: window.__dittoSimulator
-                ?.queryStates()
-                .filter(
-                  (query) =>
-                    query.observerCount > 0 &&
-                    (query.status === "pending" || query.status === "error")
-                )
-                .map((query) => ({
-                  queryKey: query.queryKey,
-                  status: query.status,
-                  fetchStatus: query.fetchStatus,
-                  hasData: query.hasData,
-                })),
-            })
-        })
-      )
-    )
-    observer.observe(document.body, { childList: true, subtree: true })
-    element.addEventListener("scroll", () => scrolls.push(element.scrollTop))
-    ;(
-      window as Window & { __endpointTraceProbe?: unknown }
-    ).__endpointTraceProbe = {
-      snapshot: () => ({
-        top: element.scrollTop,
-        focus: document.activeElement === trace,
-        connected: roots.every((root) => root.isConnected),
-        removals: [...removals],
-        removalEvents: [...removalEvents],
-        scrolls: [...scrolls],
-      }),
-      dispose: () => observer.disconnect(),
-    }
-    return (
-      window as typeof window & {
-        __endpointTraceProbe: { snapshot: () => { top: number } }
-      }
-    ).__endpointTraceProbe.snapshot()
-  })
-  if (before.top < 100)
-    throw new Error(`trace fixture did not scroll: ${before.top}`)
-  const sessionId = await page.evaluate(() => {
-    const query = window
-      .__dittoSimulator!.queryStates()
-      .find(
-        (state) =>
-          state.queryKey[0] === "inferenceTraces" &&
-          !!state.queryKey[1] &&
-          state.hasData
-      )
-    return String(query?.queryKey[1] ?? "")
-  })
-  await page.waitForFunction(
-    (sessionId) =>
-      window
-        .__dittoSimulator!.queryStates()
-        .some(
-          (state) =>
-            state.queryKey[0] === "inferenceTraces" &&
-            state.queryKey[1] === sessionId &&
-            state.status === "success" &&
-            state.hasData
-        ),
-    sessionId
-  )
-  const checks: Array<Record<string, unknown>> = []
-  for (const query of ["sessions", "traces"] as const) {
-    const reset = page.evaluate(
-      ({ query, sessionId }) =>
-        query === "sessions"
-          ? window.__dittoSimulator!.resetExpandedEndpointQuery(
-              "sim-endpoint-coding",
-              "sessions",
-              700
-            )
-          : window.__dittoSimulator!.resetEndpointTraces(sessionId, 700),
-      { query, sessionId }
-    )
-    void reset.catch(() => undefined)
-    for (const phase of ["pending", "settled"] as const) {
-      if (phase === "pending") await page.waitForTimeout(120)
-      else await reset
-      const state = await panel.evaluate(
-        (_element, { query, sessionId }) => ({
-          ...(
-            window as typeof window & {
-              __endpointTraceProbe: {
-                snapshot: () => {
-                  top: number
-                  focus: boolean
-                  connected: boolean
-                  removals: number[]
-                  scrolls: number[]
-                }
-              }
-            }
-          ).__endpointTraceProbe.snapshot(),
-          query: window
-            .__dittoSimulator!.queryStates()
-            .find(
-              (state) =>
-                state.queryKey[0] ===
-                  (query === "sessions"
-                    ? "inferenceSessions"
-                    : "inferenceTraces") &&
-                state.queryKey[1] ===
-                  (query === "sessions" ? "sim-endpoint-coding" : sessionId)
-            ),
-        }),
-        { query, sessionId }
-      )
-      if (
-        !state.connected ||
-        !state.focus ||
-        state.removals.length ||
-        Math.abs(state.top - before.top) > 2 ||
-        state.scrolls.some((top) => Math.abs(top - before.top) > 2) ||
-        state.query?.status !== (phase === "pending" ? "pending" : "success") ||
-        state.query?.fetchStatus !== (phase === "pending" ? "fetching" : "idle")
-      ) {
-        throw new Error(
-          `trace ${query} ${phase} lost state: ${JSON.stringify(state)}`
-        )
-      }
-      checks.push({ phase, ...state })
-    }
-  }
-  await page.evaluate(() =>
-    (
-      window as typeof window & {
-        __endpointTraceProbe: { dispose: () => void }
-      }
-    ).__endpointTraceProbe.dispose()
-  )
-  return { before, checks }
-}
-
 async function runSettingsImportPasteStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("import"))
   const panel = page.locator("#settings-surface-panel")
@@ -2918,6 +2246,8 @@ async function runSettingsPassportResetStability(page: Page) {
   })
   await verify.waitFor()
   await panel.getByText("Memories", { exact: true }).waitFor()
+  await panel.getByText("Show technical details", { exact: true }).click()
+  await panel.getByRole("list", { name: "Passport contents" }).waitFor()
   await verify.focus()
   await page.waitForTimeout(500)
   await page.evaluate(async () => {
@@ -3694,13 +3024,13 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
 }
 
 type MobileSettingsTab = {
-  id: "apps" | "companies" | "models" | "preferences"
-  label: "Apps & services" | "Companies" | "Models" | "Appearance"
-  section: "Account" | "Connections" | "Preferences" | "Agents & AI"
+  id: "apps" | "consoles" | "models" | "preferences"
+  label: "Apps & services" | "Admin & developer" | "Models" | "Appearance"
+  section: "Advanced" | "Connections" | "Preferences" | "Agents & AI"
 }
 
 const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
-  { id: "companies", label: "Companies", section: "Account" },
+  { id: "consoles", label: "Admin & developer", section: "Advanced" },
   { id: "models", label: "Models", section: "Agents & AI" },
   { id: "apps", label: "Apps & services", section: "Connections" },
 ]
@@ -4146,6 +3476,354 @@ async function openSimulatorConnectorThread(page: Page) {
   }
   await thread.click()
   await composer.waitFor({ state: "visible", timeout: 30_000 })
+}
+
+/** Hovering an action rail must not resize a row or move the reader's anchor. */
+async function runV2ConnectorHoverGeometry(page: Page) {
+  const coverage = new Set<string>()
+  const checks: Array<Record<string, unknown>> = []
+  let historyChecks = 0
+  let latestChecks = 0
+  let adjacentTransitions = 0
+  let replyClicks = 0
+  let flippedRails = 0
+
+  for (const [platform, sessionId] of [
+    ["telegram", "external:telegram-sim-1"],
+    ["slack", "external:slack-sim-frontend"],
+    ["discord", "external:discord-sim-general"],
+  ] as const) {
+    // This scenario measures the renderer; the simulator control avoids
+    // coupling it to whether a provider folder starts expanded.
+    await page.evaluate(
+      (id) => window.__dittoSimulator!.openThread(id),
+      sessionId
+    )
+    const stream = page.locator(
+      `.v2-connector-chat-stream[data-platform="${platform}"]`
+    )
+    await stream.waitFor({ state: "visible", timeout: 10_000 })
+    if (platform === "telegram") {
+      // The hand-written fixture has no long outgoing text. Send one synthetic
+      // simulator message so the same renderer is measured with wrapped text.
+      const composer = page.locator(
+        "[data-testid=v2-connector-composer] textarea"
+      )
+      await composer.fill(
+        "Hover geometry fixture: this outgoing message deliberately wraps across several lines so its bubble, the action row underneath it, and the messages nearby can be measured while the pointer moves between them."
+      )
+      await composer.press("Enter")
+      await stream
+        .getByText("Hover geometry fixture:", { exact: false })
+        .waitFor()
+    }
+    // The surface follows the bottom on cold open. A real upward wheel gesture
+    // releases that latch before the history rows are measured.
+    const scrollBox = await page
+      .locator(".v2-connector-chat-scroll")
+      .boundingBox()
+    if (!scrollBox) throw new Error(`${platform}: missing transcript scroller`)
+    await page.mouse.move(
+      scrollBox.x + scrollBox.width / 2,
+      scrollBox.y + scrollBox.height / 2
+    )
+    await page.mouse.wheel(0, -10_000)
+    await page.waitForTimeout(160)
+    const rows = await stream
+      .locator(".connector-message")
+      .evaluateAll((elements) =>
+        elements
+          .map((row) => {
+            const bubble = row.querySelector(".connector-bubble")
+            const markdown = bubble?.querySelector(".markdown-content")
+            const lineHeight = markdown
+              ? Number.parseFloat(getComputedStyle(markdown).lineHeight)
+              : 0
+            return {
+              id: row.getAttribute("data-message-id") ?? "",
+              own: row.classList.contains("is-own"),
+              grouped: row.classList.contains("is-continuation"),
+              multiline:
+                !!markdown &&
+                lineHeight > 0 &&
+                markdown.getBoundingClientRect().height > lineHeight * 1.5,
+              hasActions: !!row.querySelector(".v2-connector-message-actions"),
+              hasBubble: !!bubble,
+            }
+          })
+          .filter((row) => row.id && row.hasActions && row.hasBubble)
+      )
+    if (rows.length < 4) throw new Error(`${platform}: too few action rows`)
+    const targets = new Map<string, (typeof rows)[number]>()
+    for (const row of rows) {
+      const direction = row.own ? "outgoing" : "incoming"
+      const length = row.multiline ? "multiline" : "single-line"
+      coverage.add(`${direction}-${length}`)
+      if (row.grouped) coverage.add(`${direction}-grouped`)
+      const category = `${direction}-${length}${row.grouped ? "-grouped" : ""}`
+      if (
+        ![...targets.values()].some(
+          (target) =>
+            `${target.own ? "outgoing" : "incoming"}-${target.multiline ? "multiline" : "single-line"}${target.grouped ? "-grouped" : ""}` ===
+            category
+        )
+      )
+        targets.set(row.id, row)
+    }
+    targets.set(
+      rows[Math.floor(rows.length / 2)].id,
+      rows[Math.floor(rows.length / 2)]
+    )
+    targets.set(rows[rows.length - 1].id, rows[rows.length - 1])
+
+    for (const rowInfo of targets.values()) {
+      const row = stream.locator(
+        `.connector-message[data-message-id=${JSON.stringify(rowInfo.id)}]`
+      )
+      await row.scrollIntoViewIfNeeded()
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(160)
+      const snapshot = () =>
+        page.evaluate((id) => {
+          const scroller = document.querySelector<HTMLElement>(
+            ".v2-connector-chat-scroll"
+          )!
+          const rows = [
+            ...scroller.querySelectorAll<HTMLElement>(
+              ".connector-message[data-message-id]"
+            ),
+          ]
+          const target = rows.find(
+            (candidate) => candidate.getAttribute("data-message-id") === id
+          )!
+          const bubble = target.querySelector<HTMLElement>(".connector-bubble")!
+          const bar = target.querySelector<HTMLElement>(
+            ".v2-connector-message-actions"
+          )!
+          const bubbleRect = bubble.getBoundingClientRect()
+          return {
+            scrollTop: scroller.scrollTop,
+            scrollHeight: scroller.scrollHeight,
+            clientHeight: scroller.clientHeight,
+            rowHeight: target.getBoundingClientRect().height,
+            bubbleTop: bubbleRect.top,
+            barHeight: bar.getBoundingClientRect().height,
+            barOpacity: Number.parseFloat(getComputedStyle(bar).opacity),
+            barFlipped: bar.classList.contains("is-above"),
+            rowTops: rows.map(
+              (candidate) => candidate.getBoundingClientRect().top
+            ),
+            bubblePoint: {
+              x: bubbleRect.left + bubbleRect.width / 2,
+              y: bubbleRect.top + bubbleRect.height / 2,
+            },
+          }
+        }, rowInfo.id)
+      const before = await snapshot()
+      // An invisible rail must consume no resting transcript space. This
+      // compares the rendered row to the same row with its rail removed, so a
+      // permanent 32px blank slot fails even when hover itself is stable.
+      const restingRailSpace = await row.evaluate((element) => {
+        const rail = element.querySelector<HTMLElement>(
+          ".v2-connector-message-actions"
+        )!
+        const scroller = element.closest<HTMLElement>(
+          ".v2-connector-chat-scroll"
+        )!
+        const rowHeight = element.getBoundingClientRect().height
+        const scrollHeight = scroller.scrollHeight
+        const display = rail.style.display
+        rail.style.display = "none"
+        const difference = Math.max(
+          Math.abs(element.getBoundingClientRect().height - rowHeight),
+          Math.abs(scroller.scrollHeight - scrollHeight)
+        )
+        rail.style.display = display
+        return difference
+      })
+      if (restingRailSpace > 1)
+        throw new Error(
+          `${platform} ${rowInfo.id}: invisible actions reserve ${restingRailSpace}px`
+        )
+      const fromBottom =
+        before.scrollHeight - before.scrollTop - before.clientHeight
+      if (fromBottom > 100) historyChecks += 1
+      if (fromBottom < 40) latestChecks += 1
+      await page.mouse.move(before.bubblePoint.x, before.bubblePoint.y)
+      await page.waitForTimeout(160)
+      const hovered = await snapshot()
+      if (hovered.barFlipped) flippedRails += 1
+      if (
+        platform === "telegram" &&
+        rowInfo.id === rows[0].id &&
+        process.env.CONNECTOR_HOVER_SCREENSHOT
+      ) {
+        await page.screenshot({ path: process.env.CONNECTOR_HOVER_SCREENSHOT })
+      }
+      const movement = Math.max(
+        Math.abs(hovered.scrollTop - before.scrollTop),
+        Math.abs(hovered.scrollHeight - before.scrollHeight),
+        Math.abs(hovered.rowHeight - before.rowHeight),
+        Math.abs(hovered.bubbleTop - before.bubbleTop),
+        ...hovered.rowTops.map((top, index) =>
+          Math.abs(top - before.rowTops[index])
+        )
+      )
+      if (movement > 1 || hovered.barOpacity < 0.95) {
+        throw new Error(
+          `${platform} ${rowInfo.id}: hover moved geometry ${movement}px; ` +
+            JSON.stringify({ before, hovered })
+        )
+      }
+      const action = row.getByTestId("action-reply")
+      const box = await action.boundingBox()
+      if (!box || !box.width || !box.height) {
+        throw new Error(`${platform} ${rowInfo.id}: reply action has no target`)
+      }
+      const railBox = await row
+        .locator(".v2-connector-message-actions")
+        .boundingBox()
+      if (
+        !railBox ||
+        railBox.x < scrollBox.x - 1 ||
+        railBox.x + railBox.width > scrollBox.x + scrollBox.width + 1
+      )
+        throw new Error(
+          `${platform} ${rowInfo.id}: action rail is clipped horizontally`
+        )
+      const hit = await page.evaluate(
+        ({ x, y }) =>
+          document
+            .elementFromPoint(x, y)
+            ?.closest("[data-testid=action-reply]")
+            ?.getAttribute("aria-label") ?? null,
+        { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+      )
+      if (!hit)
+        throw new Error(
+          `${platform} ${rowInfo.id}: reply action is obscured ${JSON.stringify(
+            {
+              box,
+              scrollBox,
+              blocker: await page.evaluate(
+                ({ x, y }) => {
+                  const element = document.elementFromPoint(x, y)
+                  return element
+                    ? {
+                        tag: element.tagName,
+                        className: String(element.className).slice(0, 120),
+                      }
+                    : null
+                },
+                { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+              ),
+            }
+          )}`
+        )
+      const next =
+        rows[rows.findIndex((candidate) => candidate.id === rowInfo.id) + 1]
+      if (next) {
+        const nextBox = await stream
+          .locator(
+            `.connector-message[data-message-id=${JSON.stringify(next.id)}] .connector-bubble`
+          )
+          .boundingBox()
+        if (
+          nextBox &&
+          nextBox.y + nextBox.height / 2 > scrollBox.y &&
+          nextBox.y + nextBox.height / 2 < scrollBox.y + scrollBox.height
+        ) {
+          await page.mouse.move(
+            nextBox.x + nextBox.width / 2,
+            nextBox.y + nextBox.height / 2
+          )
+          await page.waitForTimeout(160)
+          const crossed = await snapshot()
+          if (
+            Math.abs(crossed.scrollHeight - before.scrollHeight) > 1 ||
+            Math.abs(crossed.rowHeight - before.rowHeight) > 1 ||
+            Math.abs(crossed.scrollTop - before.scrollTop) > 1
+          )
+            throw new Error(
+              `${platform} ${rowInfo.id}: crossing to adjacent row moved the transcript`
+            )
+          adjacentTransitions += 1
+        }
+      }
+      await page.mouse.move(0, 0)
+      await page.waitForTimeout(160)
+      const left = await snapshot()
+      if (
+        Math.abs(left.scrollHeight - before.scrollHeight) > 1 ||
+        Math.abs(left.rowHeight - before.rowHeight) > 1 ||
+        Math.abs(left.scrollTop - before.scrollTop) > 1
+      )
+        throw new Error(
+          `${platform} ${rowInfo.id}: leaving the row moved the transcript`
+        )
+      await action.focus()
+      const focused = await snapshot()
+      if (
+        Math.abs(focused.rowHeight - before.rowHeight) > 1 ||
+        Math.abs(focused.scrollHeight - before.scrollHeight) > 1
+      )
+        throw new Error(
+          `${platform} ${rowInfo.id}: keyboard focus changed geometry`
+        )
+      await action.evaluate((element) => (element as HTMLElement).blur())
+      checks.push({
+        platform,
+        id: rowInfo.id,
+        movement,
+        restingRailSpace,
+        hit,
+        fromBottom,
+      })
+    }
+    if (platform === "telegram") {
+      const latest = stream.locator(".connector-message").last()
+      await latest.hover()
+      await latest.getByTestId("action-reply").click()
+      await page.getByTestId("composer-context").waitFor({ state: "visible" })
+      replyClicks += 1
+    }
+  }
+  for (const category of [
+    "incoming-single-line",
+    "incoming-multiline",
+    "incoming-grouped",
+    "outgoing-single-line",
+    "outgoing-multiline",
+    "outgoing-grouped",
+  ]) {
+    if (!coverage.has(category))
+      throw new Error(`Missing hover fixture: ${category}`)
+  }
+  if (
+    !historyChecks ||
+    !latestChecks ||
+    !adjacentTransitions ||
+    !replyClicks ||
+    !flippedRails
+  ) {
+    throw new Error(
+      `Missing reading positions or action checks: ${JSON.stringify({ historyChecks, latestChecks, adjacentTransitions, replyClicks, flippedRails })}`
+    )
+  }
+  return {
+    coverage: [...coverage],
+    checkedRows: checks.length,
+    platforms: [...new Set(checks.map((check) => check.platform))],
+    maxMovement: Math.max(...checks.map((check) => Number(check.movement))),
+    maxRestingRailSpace: Math.max(
+      ...checks.map((check) => Number(check.restingRailSpace))
+    ),
+    historyChecks,
+    latestChecks,
+    adjacentTransitions,
+    replyClicks,
+    flippedRails,
+  }
 }
 
 /**
@@ -5482,6 +5160,89 @@ async function runV2NewTaskTouchTargets(page: Page) {
   }
 }
 
+/** Layout scenarios require explicit Pro access; unavailable access must stay closed. */
+async function withProModelAccess<T>(
+  page: Page,
+  run: () => Promise<T>
+): Promise<T> {
+  const cleanup = () =>
+    page.evaluate(async () => {
+      window.__dittoSimulator!.clearEndpointOverride(
+        /^\/api\/v5\/billing\/resources(?:\?|$)/
+      )
+      await window.__dittoSimulator!.refetchUsage()
+    })
+  try {
+    await page.evaluate(async () => {
+      window.__dittoSimulator!.setEndpointOverride(
+        /^\/api\/v5\/billing\/resources(?:\?|$)/,
+        {
+          method: "GET",
+          status: 200,
+          body: {
+            enabled: true,
+            status: "active",
+            billingModel: "flexible_credits",
+            creditUnitsPerUSD: 1_000_000_000,
+            payerScope: "personal",
+            payerId: "demo-user",
+            planVersion: "2026_10_actual_usage_v5",
+            planKey: "pro",
+            planName: "Pro layout fixture",
+            paidSeats: 4,
+            periodStart: "",
+            periodEnd: "",
+            resources: [],
+            capacities: [],
+            wallet: {
+              balance: 0,
+              reserved: 0,
+              available: 0,
+              debt: 0,
+              overageEnabled: false,
+              spendingBudgetCreditUnits: 0,
+            },
+            features: {
+              review: false,
+              customDomains: false,
+              remoteControl: false,
+              manualModels: true,
+              paidChatConnections: false,
+            },
+          },
+        }
+      )
+      await window.__dittoSimulator!.refetchUsage()
+    })
+  } catch (setupError) {
+    try {
+      await cleanup()
+    } catch (cleanupError) {
+      console.warn(
+        "Model access cleanup failed after setup failure",
+        cleanupError
+      )
+    }
+    throw setupError
+  }
+  let result: T
+  try {
+    result = await run()
+  } catch (scenarioError) {
+    try {
+      await cleanup()
+    } catch (cleanupError) {
+      console.warn(
+        "Model access cleanup failed after scenario failure",
+        cleanupError
+      )
+    }
+    throw scenarioError
+  }
+  await cleanup()
+  return result
+}
+
 /** A catalog reset must retain the independently-scrolling Models list. */
 async function runSettingsModelsResetPreservesScroll(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("models"))
@@ -5554,6 +5315,9 @@ async function runSettingsModelsResetPreservesScroll(page: Page) {
 /** Mobile filters must share the available height with the model list. */
 async function runMobileModelsFiltersPreserveListHeight(page: Page) {
   const originalViewport = page.viewportSize()
+  const originalDirection = await page.evaluate(() =>
+    document.documentElement.getAttribute("dir")
+  )
   const checks: Record<string, unknown>[] = []
   try {
     await page.evaluate(() =>
@@ -5561,7 +5325,7 @@ async function runMobileModelsFiltersPreserveListHeight(page: Page) {
     )
     const list = page.locator("[data-model-list-scroll='true']")
     const search = page.getByPlaceholder("Search models", { exact: true })
-    const filters = page.getByRole("button", { name: /^Filters(?:\s|$)/ })
+    const filters = page.getByRole("button", { name: "Filter and sort models" })
     const panel = page.locator("#model-filter-panel")
     await list.waitFor({ state: "visible", timeout: 30_000 })
     await list.locator("button[aria-label^='Select ']").first().waitFor({
@@ -5606,58 +5370,87 @@ async function runMobileModelsFiltersPreserveListHeight(page: Page) {
       { width: 320, height: 740 },
     ]) {
       await page.setViewportSize(viewport)
-      if ((await filters.getAttribute("aria-expanded")) === "true")
+      for (const direction of ["ltr", "rtl"]) {
+        await page.evaluate(
+          (dir) => document.documentElement.setAttribute("dir", dir),
+          direction
+        )
+        if ((await filters.getAttribute("aria-expanded")) === "true")
+          await page
+            .getByRole("button", { name: "Show models", exact: true })
+            .click()
+        await panel.waitFor({ state: "hidden" })
+        await settleLayout()
+        for (const locator of [list, search])
+          await locator.evaluate((element) =>
+            element.setAttribute("data-mobile-models-height-probe", "true")
+          )
+        const before = await snapshot()
+
         await filters.click()
-      await panel.waitFor({ state: "hidden" })
-      await settleLayout()
-      for (const locator of [list, search])
-        await locator.evaluate((element) =>
-          element.setAttribute("data-mobile-models-height-probe", "true")
+        await panel.waitFor({ state: "visible" })
+        await settleLayout()
+        const opened = await snapshot()
+        const filterBox = await panel.evaluate((element) => {
+          const rect = element
+            .closest("[data-slot=dialog-content]")!
+            .getBoundingClientRect()
+          return {
+            left: rect.left,
+            right: rect.right,
+            height: element.getBoundingClientRect().height,
+          }
+        })
+        const filterHeight = filterBox.height
+        if (
+          opened.visibleHeight < 127.5 ||
+          opened.top < -0.5 ||
+          opened.bottom > viewport.height + 0.5 ||
+          opened.horizontalOverflow ||
+          !opened.sameList ||
+          !opened.sameSearch ||
+          opened.search !== "gpt" ||
+          filterHeight < 44 ||
+          filterBox.left < -0.5 ||
+          filterBox.right > viewport.width + 0.5 ||
+          Math.abs(
+            (filterBox.left + filterBox.right) / 2 - viewport.width / 2
+          ) > 1
         )
-      const before = await snapshot()
+          throw new Error(
+            `Opening mobile Models filters clipped or replaced the list/search: ${JSON.stringify({ viewport, direction, before, opened, filterBox })}`
+          )
 
-      await filters.click()
-      await panel.waitFor({ state: "visible" })
-      await settleLayout()
-      const opened = await snapshot()
-      const filterHeight = await panel.evaluate(
-        (element) => element.getBoundingClientRect().height
-      )
-      if (
-        opened.visibleHeight < 127.5 ||
-        opened.top < -0.5 ||
-        opened.bottom > viewport.height + 0.5 ||
-        opened.horizontalOverflow ||
-        !opened.sameList ||
-        !opened.sameSearch ||
-        opened.search !== "gpt" ||
-        filterHeight < 44
-      )
-        throw new Error(
-          `Opening mobile Models filters clipped or replaced the list/search: ${JSON.stringify({ viewport, before, opened, filterHeight })}`
+        await page
+          .getByRole("button", { name: "Show models", exact: true })
+          .click()
+        await panel.waitFor({ state: "hidden" })
+        await settleLayout()
+        const closed = await snapshot()
+        if (
+          Math.abs(closed.height - before.height) > 2 ||
+          closed.bottom > viewport.height + 0.5 ||
+          closed.horizontalOverflow ||
+          !closed.sameList ||
+          !closed.sameSearch ||
+          closed.search !== "gpt"
         )
-
-      await filters.click()
-      await panel.waitFor({ state: "hidden" })
-      await settleLayout()
-      const closed = await snapshot()
-      if (
-        Math.abs(closed.height - before.height) > 2 ||
-        closed.height <= opened.height ||
-        closed.bottom > viewport.height + 0.5 ||
-        closed.horizontalOverflow ||
-        !closed.sameList ||
-        !closed.sameSearch ||
-        closed.search !== "gpt"
-      )
-        throw new Error(
-          `Closing mobile Models filters did not restore the list: ${JSON.stringify({ viewport, before, opened, closed })}`
-        )
-      checks.push({ viewport, before, opened, closed, filterHeight })
+          throw new Error(
+            `Closing mobile Models filters did not restore the list: ${JSON.stringify({ viewport, before, opened, closed })}`
+          )
+        checks.push({ viewport, direction, before, opened, closed, filterBox })
+      }
     }
     return { checks }
   } finally {
-    if (originalViewport) await page.setViewportSize(originalViewport)
+    try {
+      await page.evaluate((dir) => {
+        if (dir === null) document.documentElement.removeAttribute("dir")
+        else document.documentElement.setAttribute("dir", dir)
+      }, originalDirection)
+    } finally {
+      if (originalViewport) await page.setViewportSize(originalViewport)
+    }
   }
 }
 
@@ -6572,355 +6365,6 @@ async function runSettingsArchivedResetPreservesRows(page: Page) {
   return { before, checks, final }
 }
 
-async function runSettingsCompaniesResetPreservesPanel(page: Page) {
-  await page.evaluate(() =>
-    window.__dittoSimulator!.openSettingsTab("companies")
-  )
-  const panel = page.locator(".settings-surface-scroll")
-  await panel.waitFor({ state: "visible", timeout: 30_000 })
-  const company = panel.getByRole("button", {
-    name: /Omni Aura @omniaura owner/,
-  })
-  await company.waitFor()
-  if ((await company.getAttribute("aria-expanded")) !== "true")
-    await company.click()
-
-  const marked = [
-    company,
-    panel.getByText("Northstar Labs", { exact: true }),
-    panel.getByText("Example Team", { exact: true }),
-    panel.getByRole("combobox", { name: "Role for Maya Chen", exact: true }),
-    panel.getByRole("button", {
-      name: "Revoke invite for pending@example.com",
-      exact: true,
-    }),
-    panel.getByText("Company Search", { exact: true }),
-    panel.getByText(/^Omni Aura graph/),
-    panel.getByRole("button", { name: "Copy invite link", exact: true }),
-    panel.getByRole("button", { name: "Remove example.com", exact: true }),
-  ]
-  for (const [index, locator] of marked.entries()) {
-    await locator.waitFor()
-    await locator.evaluate(
-      (element, index) =>
-        element.setAttribute("data-companies-probe", String(index)),
-      index
-    )
-  }
-  const draft = "scroll-audit@example.invalid"
-  await panel
-    .getByRole("textbox", { name: "Invite by email", exact: true })
-    .fill(draft)
-  const before = await panel.evaluate(async (element) => {
-    await document.fonts.ready
-    const input = element.querySelector<HTMLInputElement>(
-      'input[id^="email-"]'
-    )!
-    input.setAttribute("data-companies-probe", "input")
-    input.focus({ preventScroll: true })
-    element.scrollTop = Math.min(
-      650,
-      element.scrollHeight - element.clientHeight
-    )
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
-    )
-    const targets = [
-      document.querySelector("#main-content")!,
-      element,
-      ...element.querySelectorAll("[data-companies-probe]"),
-    ]
-    const removals: number[] = []
-    // See the apps-catalog probe: an index alone cannot separate a real remount
-    // from a re-parent, and this scenario fails in CI the same way.
-    const removalDetail: string[] = []
-    const describe = (node: Node) => {
-      const el = node instanceof Element ? node : null
-      if (!el) return node.nodeName
-      const cls =
-        typeof el.className === "string" && el.className.trim()
-          ? "." + el.className.trim().split(/\s+/).slice(0, 3).join(".")
-          : ""
-      return `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}${cls}`
-    }
-    const scrolls = [element.scrollTop]
-    const observer = new MutationObserver((mutations) => {
-      for (const mutation of mutations)
-        for (const node of mutation.removedNodes)
-          targets.forEach((target, index) => {
-            if (node === target || node.contains(target)) {
-              removals.push(index)
-              if (removalDetail.length < 8)
-                removalDetail.push(
-                  `${index}:${describe(node)}|self=${node === target}|reconnected=${target.isConnected}`
-                )
-            }
-          })
-    })
-    const onScroll = () => scrolls.push(element.scrollTop)
-    observer.observe(document.body, { childList: true, subtree: true })
-    element.addEventListener("scroll", onScroll)
-    const snapshot = () => ({
-      // The sample's own position on THIS page's clock, so the failure payload
-      // carries the measurement window instead of leaving it to be inferred.
-      //
-      // Every count we tried as a discriminator came out anti-correlated —
-      // eviction count, eviction/skeleton coincidences, evictions after the
-      // scenario's first action — because each measures how much boot-and-reset
-      // churn happened, and the churn is background on passing runs too. What
-      // separates a failure is CONTAINMENT: whether a feed eviction falls
-      // strictly between `before.t` and a phase's snapshot `t`, which is a much
-      // narrower interval than "after the scenario started". These timestamps
-      // share a clock with the eviction trace, so that question is answerable
-      // from the payload alone.
-      //
-      // Correlating these against a per-page trace matches on VIEWPORT plus
-      // this clock, not a load id, and that is exact only because the runner
-      // loop is sequential (`for (const scenario of scenarios) { await
-      // runScenario(...) }`) — no second load of the same viewport is ever
-      // live at once. If that loop is ever parallelised, the correlation
-      // weakens silently rather than failing, so change this comment with it.
-      //
-      // `t` must be read in the SAME synchronous evaluate that reads the DOM
-      // below it. If anything ever puts an await between them, or hoists this
-      // timestamp out of the snapshot, the window is wrong and the correlation
-      // still looks clean — this is the only field here whose breakage is
-      // silent and biased toward a false negative (an in-window eviction
-      // attributed outside the window). Keep it first and keep it inline.
-      t: Math.round(performance.now()),
-      top: element.scrollTop,
-      marked: element.querySelectorAll("[data-companies-probe]").length,
-      connected: targets.every((target) => target.isConnected),
-      focused: document.activeElement === input,
-      draft: input.value,
-      removals: [...removals],
-      removalDetail: [...removalDetail],
-      scrolls: [...scrolls],
-    })
-    ;(window as Window & { __companiesProbe?: unknown }).__companiesProbe = {
-      snapshot,
-      dispose: () => {
-        observer.disconnect()
-        element.removeEventListener("scroll", onScroll)
-      },
-    }
-    return snapshot()
-  })
-  if (before.top < 100 || before.marked !== marked.length + 1)
-    throw new Error(
-      `Companies fixture was not populated and scrollable: ${JSON.stringify(before)}`
-    )
-
-  const checks: Record<string, unknown>[] = []
-  // The sample immediately preceding the one under test, so a failure can name
-  // its own one-phase window without borrowing timings from another run.
-  let prev = before
-  const sources = [
-    "companies",
-    "invitations",
-    "joinOptions",
-    "members",
-    "domains",
-    "invites",
-    "mcpRequests",
-    "graphs",
-    "inviteLinks",
-    "metrics",
-    "user",
-    "entitlements",
-  ] as const
-  for (const source of sources) {
-    const reset = page
-      .evaluate(
-        (source) =>
-          window.__dittoSimulator!.resetCompaniesQuery(
-            source,
-            "sim-company",
-            600
-          ),
-        source
-      )
-      .then(
-        () => null,
-        (error: unknown) => error
-      )
-    for (const phase of ["pending", "settled"] as const) {
-      if (phase === "pending") await page.waitForTimeout(100)
-      else {
-        const error = await reset
-        if (error) throw error
-      }
-      const snapshot = await page.evaluate(() =>
-        (
-          window as typeof window & {
-            __companiesProbe: {
-              snapshot: () => {
-                t: number
-                top: number
-                marked: number
-                connected: boolean
-                focused: boolean
-                draft: string
-                removals: number[]
-                removalDetail: string[]
-                scrolls: number[]
-              }
-            }
-          }
-        ).__companiesProbe.snapshot()
-      )
-      if (
-        !snapshot.connected ||
-        !snapshot.focused ||
-        snapshot.draft !== draft ||
-        snapshot.marked !== before.marked ||
-        snapshot.removals.length ||
-        Math.abs(snapshot.top - before.top) > 2 ||
-        snapshot.scrolls.some((top) => Math.abs(top - before.top) > 2)
-      )
-        throw new Error(
-          // `prev` is the point of this: removals are CUMULATIVE from `before`,
-          // so the assertion fires at the first phase that OBSERVES an
-          // eviction, and the eviction itself happened between the previous
-          // sample and this one. Reporting only {before, snapshot} makes the
-          // window look like the whole scenario — 2226->8318 in one CI failure,
-          // which I misread as a six-second stall when it was before->phase-10.
-          // Recovering the real window then required a median phase gap from a
-          // PASSING run, i.e. a cross-run join, which is not evidence. With
-          // `prev` the window is exact, self-contained, and immune to phase
-          // cost changing on a loaded runner.
-          `Companies lost its expanded form during ${source} ${phase}: ${JSON.stringify({ before, prev, snapshot })}`
-        )
-      checks.push({ source, phase, ...snapshot })
-      prev = snapshot
-    }
-  }
-  await page.evaluate(() =>
-    (
-      window as typeof window & { __companiesProbe: { dispose: () => void } }
-    ).__companiesProbe.dispose()
-  )
-  await panel
-    .getByRole("button", { name: "Delete company", exact: true })
-    .click()
-  const dialog = page.getByRole("dialog", {
-    name: "Delete Omni Aura?",
-    exact: true,
-  })
-  await dialog.waitFor()
-  await dialog.evaluate(async (element) => {
-    await Promise.all(
-      element
-        .getAnimations()
-        .map((animation) => animation.finished.catch(() => {}))
-    )
-  })
-  const confirmation = dialog.getByRole("textbox")
-  await confirmation.fill("scroll audit draft")
-  const summary = dialog.getByText(/^\d+ Spaces.*apps.*API keys/)
-  await summary.waitFor()
-  await summary.evaluate((element) =>
-    element.setAttribute("data-company-impact", "true")
-  )
-  const dialogBefore = await dialog.evaluate(async (element) => {
-    await document.fonts.ready
-    const input = element.querySelector("input")!
-    const summary = element.querySelector("[data-company-impact]")!
-    const targets = [
-      document.querySelector("#main-content")!,
-      element,
-      input,
-      summary,
-    ]
-    let removals = 0
-    const observer = new MutationObserver((mutations) => {
-      for (const mutation of mutations)
-        for (const node of mutation.removedNodes)
-          if (
-            targets.some((target) => node === target || node.contains(target))
-          )
-            removals++
-    })
-    observer.observe(document.body, { childList: true, subtree: true })
-    const snapshot = () => ({
-      top: element.getBoundingClientRect().top,
-      height: element.getBoundingClientRect().height,
-      focused: document.activeElement === input,
-      draft: input.value,
-      connected: targets.every((target) => target.isConnected),
-      summary: summary.textContent,
-      removals,
-    })
-    ;(
-      window as Window & { __companyDialogProbe?: unknown }
-    ).__companyDialogProbe = { snapshot, dispose: () => observer.disconnect() }
-    return snapshot()
-  })
-  const dialogChecks: Record<string, unknown>[] = []
-  for (const source of ["lifecycle", "companies"] as const) {
-    const reset = page
-      .evaluate(
-        (source) =>
-          window.__dittoSimulator!.resetCompaniesQuery(
-            source,
-            "sim-company",
-            600
-          ),
-        source
-      )
-      .then(
-        () => null,
-        (error: unknown) => error
-      )
-    for (const phase of ["pending", "settled"] as const) {
-      if (phase === "pending") await page.waitForTimeout(100)
-      else {
-        const error = await reset
-        if (error) throw error
-      }
-      const snapshot = await page.evaluate(() =>
-        (
-          window as typeof window & {
-            __companyDialogProbe: {
-              snapshot: () => {
-                top: number
-                height: number
-                focused: boolean
-                draft: string
-                connected: boolean
-                summary: string | null
-                removals: number
-              }
-            }
-          }
-        ).__companyDialogProbe.snapshot()
-      )
-      if (
-        !snapshot.connected ||
-        !snapshot.focused ||
-        snapshot.draft !== "scroll audit draft" ||
-        snapshot.removals ||
-        snapshot.summary !== dialogBefore.summary ||
-        Math.abs(snapshot.top - dialogBefore.top) > 2 ||
-        Math.abs(snapshot.height - dialogBefore.height) > 2
-      )
-        throw new Error(
-          `Companies confirmation shifted during ${source} ${phase}: ${JSON.stringify({ dialogBefore, snapshot })}`
-        )
-      dialogChecks.push({ source, phase, ...snapshot })
-    }
-  }
-  await page.evaluate(() =>
-    (
-      window as typeof window & {
-        __companyDialogProbe: { dispose: () => void }
-      }
-    ).__companyDialogProbe.dispose()
-  )
-  await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
-  return { before, checks, dialogBefore, dialogChecks }
-}
-
 async function runSettingsWorkflowsResetPreservesRows(page: Page) {
   await page.evaluate(() =>
     window.__dittoSimulator!.openSettingsTab("workflows")
@@ -7669,6 +7113,18 @@ async function main() {
   const connectorParityPage = await browser.newPage({
     viewport: { width: 1440, height: 900 },
   })
+  const connectorHoverVideoDir = process.env.CONNECTOR_HOVER_VIDEO_DIR
+  const connectorHoverPage = await browser.newPage({
+    viewport: { width: 650, height: 620 },
+    ...(connectorHoverVideoDir
+      ? {
+          recordVideo: {
+            dir: connectorHoverVideoDir,
+            size: { width: 650, height: 620 },
+          },
+        }
+      : {}),
+  })
   // Expanding without ever opening Details must fetch its own bounded lane.
   // Separate contexts prevent earlier detail tests/registered rows masking it.
   const inlineDesktopPage = await browser.newPage({
@@ -7875,7 +7331,10 @@ async function main() {
     {
       id: "settings-usage-reset-refetch-preserves-drafts-selection-layout",
       page: friendsPage,
-      run: () => runSettingsUsageQueryStability(friendsPage),
+      run: () =>
+        withLegacyOrgBilling(friendsPage, () =>
+          runSettingsUsageQueryStability(friendsPage)
+        ),
     },
     {
       id: "settings-interface-user-reset-preserves-radio-focus-scroll",
@@ -7886,18 +7345,6 @@ async function main() {
       id: "settings-keyboard-recorder-cancel-preserves-scroll-focus",
       page: friendsPage,
       run: () => runSettingsKeyboardRecorderStability(friendsPage),
-    },
-    {
-      id: "settings-developer-refetch-preserves-shell-scroll-focus",
-      run: () => runSettingsDeveloperStability(page),
-    },
-    {
-      id: "settings-endpoints-expanded-endpoint-reset-preserves-scroll-draft-picker",
-      run: () => runExpandedEndpointResetStability(page),
-    },
-    {
-      id: "settings-endpoints-expanded-traces-reset-preserves-session-detail",
-      run: () => runExpandedEndpointTracesResetStability(page),
     },
     {
       id: "settings-import-paste-refetch-preserves-focus-scroll",
@@ -7913,13 +7360,19 @@ async function main() {
     },
     {
       id: "settings-models-reset-preserves-nested-scroll",
-      run: () => runSettingsModelsResetPreservesScroll(page),
+      run: () =>
+        withProModelAccess(page, () =>
+          runSettingsModelsResetPreservesScroll(page)
+        ),
     },
     {
       id: "v2-mobile-models-filters-preserve-list-height",
       page: mobilePage,
       shell: "v2" as const,
-      run: () => runMobileModelsFiltersPreserveListHeight(mobilePage),
+      run: () =>
+        withProModelAccess(mobilePage, () =>
+          runMobileModelsFiltersPreserveListHeight(mobilePage)
+        ),
     },
     {
       id: "settings-voice-reset-refetch-preserves-selection-focus-scroll",
@@ -7940,11 +7393,6 @@ async function main() {
       id: "settings-archived-reset-preserves-filtered-rows-focus-scroll",
       page: friendsPage,
       run: () => runSettingsArchivedResetPreservesRows(friendsPage),
-    },
-    {
-      id: "settings-companies-reset-preserves-expanded-form-focus-scroll",
-      page: friendsPage,
-      run: () => runSettingsCompaniesResetPreservesPanel(friendsPage),
     },
     {
       id: "settings-workflows-reset-preserves-rows-focus-scroll",
@@ -8023,6 +7471,12 @@ async function main() {
       page: connectorParityPage,
       shell: "v2" as const,
       run: () => runV2ConnectorMessageParity(connectorParityPage),
+    },
+    {
+      id: "v2-connector-hover-geometry",
+      page: connectorHoverPage,
+      shell: "v2" as const,
+      run: () => runV2ConnectorHoverGeometry(connectorHoverPage),
     },
     {
       /**
@@ -8142,6 +7596,12 @@ async function main() {
   await deepLinkDesktopPage.close().catch(() => undefined)
   await deepLinkMobilePage.close().catch(() => undefined)
   await connectorParityPage.close().catch(() => undefined)
+  await connectorHoverPage.close().catch(() => undefined)
+  if (connectorHoverVideoDir && connectorHoverPage.video()) {
+    console.log(
+      `Connector hover recording: ${await connectorHoverPage.video()!.path()}`
+    )
+  }
   await inlineDesktopPage.close().catch(() => undefined)
   await inlineMobilePage.close().catch(() => undefined)
   await agentSettingsDesktopPage.close().catch(() => undefined)

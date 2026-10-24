@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import {
   canOwnAttentionDeckSlot,
@@ -11,6 +11,10 @@ import {
   renderGenerativeCard,
   shouldQueueGenerativeCard,
 } from "./GenerativeCardRuntime"
+
+vi.mock("./GenUIBillingControl", () => ({
+  GenUIBillingControl: () => "Trusted local billing controls",
+}))
 
 const longSection = (index: number) => ({
   type: "facts" as const,
@@ -80,8 +84,31 @@ const genUICard = (placement?: "inline" | "attention") => ({
 })
 
 describe("GenerativeCardRuntime", () => {
+  it("requires actual manage_billing provenance and keeps billing inline without a generic deck slot", () => {
+    const value = {
+      ...genUICard(),
+      kind: "billing_control",
+      actions: [],
+      billingControl: { kind: "billing", view: "overview" },
+    }
+    const match = matchGenerativeCard(value)!
+    expect(canOwnAttentionDeckSlot(match)).toBe(false)
+    expect(shouldQueueGenerativeCard(match)).toBe(false)
+    expect(renderGenerativeCard(value)).toBeNull()
+    expect(
+      renderGenerativeCard(value, { originToolName: "ask_user" })
+    ).toBeNull()
+    render(() =>
+      renderGenerativeCard(value, {
+        originToolName: "manage_billing",
+        attentionDeckEnabled: false,
+      })
+    )
+    expect(screen.getByText("Trusted local billing controls")).toBeTruthy()
+  })
   it("owns the complete supported card-kind registry", () => {
     expect(GENERATIVE_CARD_KINDS).toEqual([
+      "billing_control",
       // backend#2125's general-purpose card, rendered through the A2UI catalog.
       "gen_ui",
       "ui_action",
@@ -93,12 +120,14 @@ describe("GenerativeCardRuntime", () => {
       "feedback_proposal",
       "workflow_template_list",
       "recipe_run_proposal",
+      "workflow_guide",
       "workflow_action_proposal",
       "workflow_card",
       "recipe_update_proposal",
       "artifact_delete_proposal",
-      "capability_walkthrough",
       "composio_action_proposal",
+      // show_<kind> answers, drawn through the A2UI catalog by viewBridge.
+      "view",
     ])
   })
 
@@ -115,6 +144,26 @@ describe("GenerativeCardRuntime", () => {
   it("leaves unknown tool results to the generic renderer", () => {
     expect(matchGenerativeCard({ kind: "future_card" })).toBeNull()
   })
+
+  it.each(["capability_walkthrough", "capability_discovery"])(
+    "keeps %s reference data out of answer cards and the attention deck",
+    (kind) => {
+      const value = {
+        kind,
+        capabilities: [
+          {
+            title: "Plans & pricing",
+            summary: "Public plan facts",
+            category: "about",
+            how_to: ["Use these facts to explain a suitable plan."],
+          },
+        ],
+      }
+      expect(matchGenerativeCard(value)).toBeNull()
+      expect(matchGenerativeCard({ result: { output: value } })).toBeNull()
+      expect(renderGenerativeCard(value)).toBeNull()
+    }
+  )
 
   it("marks every rendered card with the shared chat-card boundary", () => {
     render(() =>
@@ -440,5 +489,19 @@ describe("minimized copy matches what the card wants", () => {
       })
     )
     expect(document.body).toHaveTextContent("Needs you")
+  })
+})
+
+it("does not treat a status-less billing control as an unresolved user task", () => {
+  expect(
+    generativeCardMetadata({
+      kind: "billing_control",
+      record: { title: "Ditto billing" },
+    })
+  ).toEqual({
+    eyebrow: "BILLING",
+    title: "Ditto billing",
+    status: "Ready",
+    complete: true,
   })
 })

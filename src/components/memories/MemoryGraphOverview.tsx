@@ -6,14 +6,16 @@ import {
   createSignal,
   For,
   lazy,
+  on,
   Show,
 } from "solid-js"
-import { ArrowLeft } from "lucide-solid"
+import { ArrowLeft, ArrowRight, List, Network, Search } from "lucide-solid"
 import { getKGGraphOverview, type KGGraphOverview } from "@/api/kg"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
-import { msg, T, useT, Var } from "@/i18n"
+import { msg, Plural, T, useT } from "@/i18n"
 import { DittoHTTPError, ResponseValidationError } from "@/types/errors"
 import { clusterColor } from "./map/colors"
+import { useMemoryViewMode } from "./useMemoryViewMode"
 
 const MemoryMapView = lazy(() => import("./MemoryMapView"))
 
@@ -33,6 +35,9 @@ const MemoryGraphOverview: Component<{
   const t = useT()
   const activeKgID = useActiveGraphKgID()
   const [selected, setSelected] = createSignal<Selection | null>(null)
+  const [topicView, setTopicView] = useMemoryViewMode("ditto:memory-topic-view")
+  const [topicSearch, setTopicSearch] = createSignal("")
+  createEffect(on(activeKgID, () => setTopicSearch(""), { defer: true }))
   const [staleGraph, setStaleGraph] = createSignal<string | null>(null)
   const clusterButtons = new Map<number, HTMLButtonElement>()
   let backButton: HTMLButtonElement | undefined = undefined
@@ -74,8 +79,26 @@ const MemoryGraphOverview: Component<{
       ? (result() as Extract<OverviewResult, { kind: "clusters" }>).graph
           .clusters
       : []
-  const largest = () =>
+  const clusterLabel = (cluster: Selection["cluster"]) =>
+    cluster.label || t(msg("Unnamed topic"))
+  const visibleClusters = createMemo(() => {
+    const search = topicSearch().trim().toLocaleLowerCase()
+    return clusters().filter(
+      (cluster) =>
+        !search || clusterLabel(cluster).toLocaleLowerCase().includes(search)
+    )
+  })
+  const largest = createMemo(() =>
     Math.max(1, ...clusters().map((cluster) => cluster.size))
+  )
+  const clusterRanks = createMemo(() => {
+    const ranks = new Map<number, number>()
+    clusters().forEach((cluster, index) => {
+      // Preserve the original first-match rank even if a response repeats an ID.
+      if (!ranks.has(cluster.id)) ranks.set(cluster.id, index)
+    })
+    return ranks
+  })
   const refreshOverview = () => {
     setSelected(null)
     void refetch("no-cache")
@@ -104,7 +127,9 @@ const MemoryGraphOverview: Component<{
     const id = selected()?.cluster.id
     setSelected(null)
     queueMicrotask(() => {
-      if (id !== undefined) clusterButtons.get(id)?.focus()
+      const button = id !== undefined ? clusterButtons.get(id) : undefined
+      if (button?.isConnected) button.focus()
+      else topicsHeading?.focus()
     })
   }
 
@@ -126,9 +151,6 @@ const MemoryGraphOverview: Component<{
                 >
                   <T>Memory topics</T>
                 </h2>
-                <p class="text-xs text-muted-foreground">
-                  <T>Choose a topic to explore its subjects.</T>
-                </p>
                 <Show
                   when={
                     staleGraph() === activeKgID() &&
@@ -147,9 +169,11 @@ const MemoryGraphOverview: Component<{
               </div>
               <Show when={result()?.kind === "clusters"}>
                 <span class="text-xs text-muted-foreground">
-                  <T>
-                    <Var>{clusters().length}</Var> topics
-                  </T>
+                  <Plural
+                    n={visibleClusters().length}
+                    one="1 topic"
+                    other="{n} topics"
+                  />
                 </span>
               </Show>
             </div>
@@ -197,25 +221,86 @@ const MemoryGraphOverview: Component<{
             </Show>
             <Show when={result()?.kind === "clusters"}>
               <div class="min-h-0 flex-1 overflow-y-auto">
-                <div class="mx-auto flex max-w-5xl flex-col items-center gap-5 px-4 py-8 sm:px-8">
-                  <p class="max-w-md text-center text-sm text-muted-foreground">
-                    <T>
-                      A snapshot of your strongest topics. Open one to see its
-                      leading subjects.
-                    </T>
-                  </p>
+                <div class="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4 sm:px-6">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <label class="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
+                      <Search
+                        class="h-4 w-4 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        value={topicSearch()}
+                        onInput={(event) =>
+                          setTopicSearch(event.currentTarget.value)
+                        }
+                        placeholder={t(msg("Find a topic"))}
+                        aria-label={t(msg("Find a memory topic"))}
+                        class="h-11 w-full min-w-0 bg-transparent text-base text-foreground outline-none sm:text-sm"
+                      />
+                    </label>
+                    <div
+                      class="flex shrink-0 rounded-lg border border-border p-0.5"
+                      role="group"
+                      aria-label={t(msg("Topic view"))}
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={topicView() === "list"}
+                        aria-label={t(msg("List view"))}
+                        onClick={() => setTopicView("list")}
+                        class="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted aria-pressed:bg-muted aria-pressed:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <List class="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={topicView() === "map"}
+                        aria-label={t(msg("Map view"))}
+                        onClick={() => setTopicView("map")}
+                        class="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted aria-pressed:bg-muted aria-pressed:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Network class="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <Show when={visibleClusters().length === 0}>
+                    <div class="flex flex-col items-center gap-3 py-8 text-center">
+                      <p class="text-sm text-muted-foreground">
+                        {t(msg("No matching topics"))}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setTopicSearch("")}
+                        class="min-h-11 rounded-lg border border-border px-4 text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {t(msg("Clear search"))}
+                      </button>
+                    </div>
+                  </Show>
                   <ul
-                    class="flex max-w-4xl flex-wrap items-center justify-center gap-3 sm:gap-5"
+                    class={
+                      topicView() === "list"
+                        ? "m-0 flex w-full list-none flex-col p-0"
+                        : "m-0 flex w-full list-none flex-wrap items-center justify-center gap-3 p-4 sm:gap-5"
+                    }
                     aria-label={t(msg("Memory topics"))}
                   >
-                    <For each={clusters()}>
-                      {(cluster, index) => {
+                    <For each={visibleClusters()}>
+                      {(cluster) => {
                         const diameter = () =>
                           104 +
                           Math.round(48 * Math.sqrt(cluster.size / largest()))
-                        const color = () => clusterColor(index())
+                        const color = () =>
+                          clusterColor(clusterRanks().get(cluster.id) ?? 0)
                         return (
-                          <li>
+                          <li
+                            class={
+                              topicView() === "list"
+                                ? "w-full border-b border-border/60 last:border-b-0"
+                                : ""
+                            }
+                          >
                             <button
                               ref={(element) =>
                                 clusterButtons.set(cluster.id, element)
@@ -223,28 +308,59 @@ const MemoryGraphOverview: Component<{
                               type="button"
                               onClick={() => openCluster(cluster)}
                               aria-label={t(
-                                msg("Explore {{label}}, {{count}} subjects"),
+                                cluster.size === 1
+                                  ? msg("Explore {{label}}, {{count}} subject")
+                                  : msg(
+                                      "Explore {{label}}, {{count}} subjects"
+                                    ),
                                 {
-                                  label:
-                                    cluster.label || t(msg("Unnamed topic")),
+                                  label: clusterLabel(cluster),
                                   count: cluster.size,
                                 }
                               )}
-                              class="flex flex-col items-center justify-center gap-1 rounded-full border border-border bg-muted/50 p-3 text-center text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                              style={{
-                                width: `${diameter()}px`,
-                                height: `${diameter()}px`,
-                                "border-color": color(),
-                              }}
+                              class={
+                                topicView() === "list"
+                                  ? "flex min-h-16 w-full items-center gap-3 rounded-lg px-3 py-3 text-left text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                  : "flex flex-col items-center justify-center gap-1 rounded-full border border-border bg-muted/50 p-3 text-center text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                              }
+                              style={
+                                topicView() === "map"
+                                  ? {
+                                      width: `${diameter()}px`,
+                                      height: `${diameter()}px`,
+                                      "border-color": color(),
+                                    }
+                                  : undefined
+                              }
                             >
-                              <span class="line-clamp-3 max-w-[13ch] break-words text-xs font-semibold leading-snug sm:text-sm">
-                                {cluster.label || <T>Unnamed topic</T>}
+                              <Show when={topicView() === "list"}>
+                                <Network
+                                  class="h-5 w-5 shrink-0 text-muted-foreground"
+                                  aria-hidden="true"
+                                />
+                              </Show>
+                              <span
+                                class={
+                                  topicView() === "list"
+                                    ? "min-w-0 flex-1 break-words text-sm font-medium leading-snug"
+                                    : "line-clamp-3 max-w-[13ch] break-words text-sm font-semibold leading-snug"
+                                }
+                              >
+                                {clusterLabel(cluster)}
                               </span>
-                              <span class="text-[11px] tabular-nums text-muted-foreground">
-                                <T>
-                                  <Var>{cluster.size}</Var> subjects
-                                </T>
+                              <span class="shrink-0 text-xs tabular-nums text-muted-foreground">
+                                <Plural
+                                  n={cluster.size}
+                                  one="1 subject"
+                                  other="{n} subjects"
+                                />
                               </span>
+                              <Show when={topicView() === "list"}>
+                                <ArrowRight
+                                  class="h-4 w-4 shrink-0 text-muted-foreground"
+                                  aria-hidden="true"
+                                />
+                              </Show>
                             </button>
                           </li>
                         )
@@ -280,13 +396,13 @@ const MemoryGraphOverview: Component<{
                 }}
                 type="button"
                 onClick={closeCluster}
-                class="flex min-h-10 items-center gap-1.5 rounded-md px-2 text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                class="flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <ArrowLeft class="h-4 w-4" aria-hidden="true" />
                 <T>All topics</T>
               </button>
-              <span class="min-w-0 truncate text-sm font-semibold text-foreground">
-                {selection.cluster.label || <T>Unnamed topic</T>}
+              <span class="min-w-0 break-words text-sm font-semibold text-foreground">
+                {clusterLabel(selection.cluster)}
               </span>
             </div>
             <div class="min-h-0 flex-1">

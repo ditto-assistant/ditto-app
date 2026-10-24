@@ -14,7 +14,7 @@ import {
   type TemporaryChatMessage,
   updateTemporaryChatOutput,
 } from "@/lib/temporaryChats"
-import type { ContentV2 } from "@/types/memory"
+import type { ContentV2, ToolCallResponse } from "@/types/memory"
 
 /** How many prior exchanges ride along with a follow-up. */
 const TRANSCRIPT_CONTEXT_TURNS = 8
@@ -106,14 +106,11 @@ function addToolCalls(output: ContentV2[], calls: ToolCallInfo[]): void {
   }
 }
 
-function addToolResult(
-  output: ContentV2[],
-  result: { id: string; output: string }
-): void {
+function addToolResult(output: ContentV2[], result: ToolCallResponse): void {
   output.push({
     type: "tool_result",
     content: "",
-    toolCallResponse: { id: result.id, output: result.output },
+    toolCallResponse: { ...result },
   })
   const call = output.find(
     (part) => part.type === "tool_call" && part.toolCall?.id === result.id

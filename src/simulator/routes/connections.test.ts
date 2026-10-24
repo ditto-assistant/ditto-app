@@ -304,6 +304,29 @@ describe("simulator app connections", () => {
     const gmail = catalog.ok?.apps.find((app) => app.slug === "gmail")
     expect(gmail?.connections[0].alias).toBe("Studio inbox")
   })
+
+  it("sets a Composio default only for a connection the app has", async () => {
+    const catalog = await fetchDittoAPI(
+      `/api/v2/users/${USER}/composio/apps`,
+      ComposioAppsResponseSchema
+    )
+    const gmail = catalog.ok?.apps.find((app) => app.slug === "gmail")
+    expect(gmail?.connections[0].isDefault).toBe(true)
+    const success = z.object({ success: z.literal(true) })
+    const accepted = await fetchDittoAPI(
+      `/api/v2/users/${USER}/composio/apps/gmail/connections/sim-gmail/default`,
+      success,
+      { method: "PUT", body: {} }
+    )
+    expect(accepted.ok?.success).toBe(true)
+    const rejected = await fetchDittoAPI(
+      `/api/v2/users/${USER}/composio/apps/gmail/connections/sim-unknown/default`,
+      success,
+      { method: "PUT", body: {} }
+    )
+    expect(rejected.ok).toBeUndefined()
+    expect(rejected.err).toBeDefined()
+  })
 })
 
 describe("simulator secrets vault", () => {

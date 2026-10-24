@@ -23,6 +23,7 @@ vi.mock("@/api/userDrafts", () => ({
 
 import {
   cancelDraftWrites,
+  clearAllLocalDrafts,
   DRAFT_TOMBSTONE_TTL_MS,
   clearLocalDraft,
   discardDraft,
@@ -32,6 +33,8 @@ import {
   hasPendingDraftWrites,
   pruneDraftsOutsideAccount,
   readLocalDraft,
+  rememberConfirmedConnectorIntent,
+  reconcileConfirmedConnectorDraft,
   resolveDraftHydration,
   saveDraft,
   setDraftWriteGuard,
@@ -47,11 +50,243 @@ const scope = (overrides: Partial<DraftScope> = {}): DraftScope => ({
 })
 
 beforeEach(() => {
+  clearAllLocalDrafts()
   localStorage.clear()
   api.save.mockClear()
   api.remove.mockClear()
   cancelDraftWrites()
   setDraftWriteGuard(null)
+})
+
+describe("confirmed connector receipts", () => {
+  it("keeps a refreshed old-position receipt when storage is denied and expired entries fill the cache", () => {
+    const clock = vi.spyOn(Date, "now")
+    const denied = vi.fn(() => {
+      throw new Error("Synthetic storage denial")
+    })
+    vi.stubGlobal("localStorage", { getItem: denied, setItem: denied })
+    const started = 1_800_000_000_000
+    try {
+      clock.mockReturnValue(started)
+      rememberConfirmedConnectorIntent(scope(), "refreshed-front")
+      for (let index = 0; index < 1023; index++)
+        rememberConfirmedConnectorIntent(scope(), `expired-${index}`)
+      clock.mockReturnValue(started + DRAFT_TOMBSTONE_TTL_MS / 2)
+      rememberConfirmedConnectorIntent(scope(), "refreshed-front")
+      clock.mockReturnValue(started + DRAFT_TOMBSTONE_TTL_MS + 1)
+      rememberConfirmedConnectorIntent(scope(), "new-after-expiry")
+      const result = reconcileConfirmedConnectorDraft(scope(), {
+        prompt: "Already delivered",
+        updatedAt: 1,
+        meta: {
+          connectorSend: {
+            actionId: "refreshed-front",
+            payload: "opaque-legacy",
+          },
+        },
+      })
+      expect(denied).toHaveBeenCalled()
+      expect(result.prompt).toBe("")
+      expect(result.meta?.connectorSend).toBeUndefined()
+    } finally {
+      vi.unstubAllGlobals()
+      clock.mockRestore()
+    }
+  })
+
+  it("sweeps expired unused receipts with bounded work that advances across reloads", async () => {
+    const now = Date.now()
+    for (let i = 0; i < 140; i++) localStorage.setItem(`unrelated-${i}`, "keep")
+    for (let i = 0; i < 130; i++)
+      localStorage.setItem(
+        `ditto:composer-confirmed:v1:unused-${i}`,
+        String(now - DRAFT_TOMBSTONE_TTL_MS - 1)
+      )
+    localStorage.setItem("ditto:composer-confirmed:v1:invalid", "Infinity")
+    localStorage.setItem("ditto:composer-confirmed:v1:recent", String(now))
+    const inspected = vi.spyOn(Storage.prototype, "key")
+    try {
+      for (let run = 0; run < 8; run++) {
+        vi.resetModules()
+        const reloaded = await import("./composerDrafts")
+        inspected.mockClear()
+        reloaded.rememberConfirmedConnectorIntent(scope(), `new-${run}`)
+        expect(inspected.mock.calls.length).toBeLessThanOrEqual(64)
+      }
+    } finally {
+      inspected.mockRestore()
+    }
+    for (let i = 0; i < 130; i++)
+      expect(
+        localStorage.getItem(`ditto:composer-confirmed:v1:unused-${i}`)
+      ).toBeNull()
+    expect(
+      localStorage.getItem("ditto:composer-confirmed:v1:invalid")
+    ).toBeNull()
+    expect(localStorage.getItem("ditto:composer-confirmed:v1:recent")).toBe(
+      String(now)
+    )
+    expect(localStorage.getItem("unrelated-139")).toBe("keep")
+  })
+  it("still persists the new receipt when the bounded sweep fails", async () => {
+    localStorage.setItem("unrelated", "keep")
+    const inspected = vi
+      .spyOn(Storage.prototype, "key")
+      .mockImplementation(() => {
+        throw new Error("Synthetic storage enumeration refusal")
+      })
+    try {
+      rememberConfirmedConnectorIntent(scope(), "after-sweep-refusal")
+    } finally {
+      inspected.mockRestore()
+    }
+    vi.resetModules()
+    const reloaded = await import("./composerDrafts")
+    expect(
+      reloaded.reconcileConfirmedConnectorDraft(scope(), {
+        prompt: "Delivered",
+        updatedAt: 1,
+        meta: {
+          connectorSend: {
+            actionId: "after-sweep-refusal",
+            payload: "opaque-legacy",
+          },
+        },
+      }).prompt
+    ).toBe("")
+  })
+  it.each(["Sent text", "Newer text"])(
+    "consumes only acknowledged content and preserves newer metadata, text=%s",
+    (prompt) => {
+      const sent = {
+        actionId: "partial-receipt",
+        payload: JSON.stringify([
+          "Sent text",
+          "sent-parent",
+          [{ userId: "sent-user", label: "@Sent" }],
+          [["same.png", "image/png", 3, "old-sha"]],
+        ]),
+      }
+      rememberConfirmedConnectorIntent(scope(), sent.actionId)
+      const result = reconcileConfirmedConnectorDraft(scope(), {
+        prompt,
+        updatedAt: 1,
+        meta: {
+          composerMode: "thread" as const,
+          connectorSend: sent,
+          connectorRetry: sent,
+          replyTo: { messageId: "new-parent", preview: "Keep new target" },
+          mentions: [
+            { userId: "sent-user", label: "@Sent" },
+            { userId: "new-user", label: "@New" },
+          ],
+          attachments: [
+            { name: "same.png", type: "image/png", size: 3, sha256: "old-sha" },
+            { name: "same.png", type: "image/png", size: 3, sha256: "new-sha" },
+          ],
+        },
+      })
+      expect(result.prompt).toBe(prompt === "Sent text" ? "" : "Newer text")
+      expect(result.meta).toEqual({
+        composerMode: "thread",
+        replyTo: { messageId: "new-parent", preview: "Keep new target" },
+        mentions: [{ userId: "new-user", label: "@New" }],
+        attachments: [
+          { name: "same.png", type: "image/png", size: 3, sha256: "new-sha" },
+        ],
+      })
+    }
+  )
+  it("keeps unverifiable legacy file references and opaque sibling content", () => {
+    const sent = {
+      actionId: "opaque-siblings",
+      payload: "legacy opaque payload",
+    }
+    rememberConfirmedConnectorIntent(scope(), sent.actionId)
+    const meta = {
+      connectorSend: sent,
+      replyTo: { messageId: "new-target", preview: "Keep" },
+      attachments: [{ name: "unknown.png", type: "image/png", size: 3 }],
+    }
+    const result = reconcileConfirmedConnectorDraft(scope(), {
+      prompt: "Newer input",
+      updatedAt: 1,
+      meta,
+    })
+    expect(result.prompt).toBe("Newer input")
+    expect(result.meta?.replyTo).toEqual(meta.replyTo)
+    expect(result.meta?.attachments).toEqual(meta.attachments)
+    expect(result.meta?.connectorSend).toBeUndefined()
+  })
+  it("preserves newer text and context in an independently owned editor", () => {
+    const editor = scope({ localOnly: true })
+    const sent = {
+      actionId: "edit-receipt",
+      payload: JSON.stringify(["edited-message", "First edit"]),
+    }
+    rememberConfirmedConnectorIntent(editor, sent.actionId)
+    const result = reconcileConfirmedConnectorDraft(editor, {
+      prompt: "Newer edit",
+      updatedAt: 1,
+      meta: { connectorSend: sent, editingMessageId: "edited-message" },
+    })
+    expect(result.prompt).toBe("Newer edit")
+    expect(result.meta?.editingMessageId).toBe("edited-message")
+    expect(result.meta?.connectorSend).toBeUndefined()
+  })
+  it("reads a receipt after reloading the state module with no in-memory receipt", async () => {
+    const record = {
+      prompt: "Delivered before reload",
+      updatedAt: 1,
+      meta: {
+        connectorSend: { actionId: "reload-receipt", payload: "payload" },
+      },
+    }
+    rememberConfirmedConnectorIntent(scope(), "reload-receipt")
+    vi.resetModules()
+    const reloaded = await import("./composerDrafts")
+    expect(
+      reloaded.reconcileConfirmedConnectorDraft(
+        scope({ accountVersion: 5 }),
+        record
+      ).prompt
+    ).toBe("")
+  })
+  it("qualifies a receipt by account, thread, graph and local-only scope", () => {
+    const original = scope()
+    const record = {
+      prompt: "Delivered once",
+      updatedAt: 1,
+      meta: {
+        connectorSend: { actionId: "unique-receipt", payload: "payload" },
+      },
+    }
+    rememberConfirmedConnectorIntent(original, "unique-receipt")
+    expect(
+      reconcileConfirmedConnectorDraft(scope({ accountVersion: 9 }), record)
+        .prompt
+    ).toBe("")
+    for (const changed of [
+      scope({ uid: "user-b" }),
+      scope({ agentID: "other" }),
+      scope({ kgID: "other" }),
+      scope({ localOnly: true }),
+    ])
+      expect(reconcileConfirmedConnectorDraft(changed, record)).toBe(record)
+  })
+  it("expires receipt tombstones without dropping an unrelated new draft", () => {
+    vi.useFakeTimers()
+    const record = {
+      prompt: "Uncertain",
+      updatedAt: 1,
+      meta: {
+        connectorSend: { actionId: "expired-receipt", payload: "payload" },
+      },
+    }
+    rememberConfirmedConnectorIntent(scope(), "expired-receipt")
+    vi.advanceTimersByTime(DRAFT_TOMBSTONE_TTL_MS + 1)
+    expect(reconcileConfirmedConnectorDraft(scope(), record)).toBe(record)
+  })
 })
 
 afterEach(() => {

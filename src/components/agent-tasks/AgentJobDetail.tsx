@@ -21,7 +21,7 @@ import {
 import { TaskRecoveryStatus } from "@/components/code/TaskRecoveryStatus"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   type AgentJob,
   pauseAgentJob,

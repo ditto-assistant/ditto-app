@@ -1,23 +1,29 @@
 # Depot CI
 
-These workflows run on Depot CI, not Depot GitHub Actions runners.
-The GitHub CI workflow remains available through manual dispatch for rollback.
-Depot is the default owner for PR preview deployment and stack cleanup.
-The shared owner switch and rollback procedure are described below.
+Automatic app validation and its GitHub dispatch-only mirror are paused under
+DITTO-843; both definitions are retained as `ci.yml.disabled`.
+The cost audit and pause policy live in one place:
+[backend/docs/ci-cost-pause.md](https://github.com/ditto-assistant/backend/blob/main/docs/ci-cost-pause.md).
+Depot owns PR preview deployment and stack cleanup. The obsolete GitHub Actions
+preview workflow is removed, so it no longer starts a runner just to route to
+Depot. The owner switch and historical migration procedure are described below.
+The pause also covers overnight validation. Preview, release,
+migration-numbering, and cleanup workflows remain active where present.
+Use a focused preflight only for an active workflow changed by the task, after
+inspecting its side effects; it does not prove a published-head check or deploy.
 
-Run the same checks against an uncommitted working tree:
+Run affected checks locally against the working tree:
 
 ```sh
-depot ci run --workflow .depot/workflows/ci.yml
+bun run lint
+bun run lint:copy
+bun run typecheck
 ```
 
-Use `--job <job-id>` for a targeted iteration. Small jobs use 2 CPU / 8 GB;
-medium jobs use 4 CPU / 16 GB; backend Go-heavy jobs use 8 CPU / 32 GB.
-Existing scripts and check behavior are retained. No production secrets are
-needed for these validation workflows.
-
-Required GitHub check: `Depot CI / app-required`, posted by Depot Code Access
-(App 219785). It retains the same fail-closed dependency gate as GitHub CI.
+Existing test scripts remain available for targeted local runs.
+`Depot CI / app-required` (App 219785) has been removed from required checks
+for the pause; restore it only after the retained workflow is re-enabled and
+emits a successful result.
 
 ## Firebase PR previews
 
@@ -28,7 +34,38 @@ backend selection/linking, deterministic test accounts, and shared-session QA.
 2 CPU / 8 GB. Fresh Linux workers install Chromium's system dependencies.
 Production deploys and the daily orphan sweep remain on GitHub.
 
-### Deployment owner
+### Deployment gate
+
+Depot reads `.github/preview-deployer.json` from the trusted default branch.
+Keep `provider: depot` for normal operation and use `paused` to stop deployment
+and cleanup. The `github` value and `depot-preview` label remain understood for
+older PR heads; they are migration compatibility, not a working rollback after
+the GitHub workflow's removal. Fork and superseded-head guards, exact-head
+builds, test-account minting, and Depot cleanup remain unchanged.
+
+The retired GitHub workflow is also disabled in repository Actions settings,
+which stops older PR heads from starting its `route` job. A legacy PR head
+without the Depot workflow must rebase onto current main before its next preview
+deployment. Depot's trusted default-branch cleanup handles closed legacy heads.
+
+Restoring GitHub preview deployment requires restoring its workflow from Git
+history and re-enabling it in Actions settings. Pause and drain both providers
+before any ownership change; their concurrency locks do not span providers.
+
+### Native mobile cost pause
+
+`.github/workflows/native-mobile.yml` now accepts only manual dispatch. The
+workflow is disabled in Actions settings as an immediate pause for old PR heads
+too. Re-enable it explicitly before requesting manual iOS/Android diagnostics;
+normal PR updates no longer launch the macOS `ios-native` job. Test scripts and
+both native jobs remain available for deliberate use. Automatic Depot validation
+stays paused under DITTO-843.
+
+### Historical migration and acceptance
+
+The sections below record the original dual-provider cutover. The GitHub preview
+workflow has since been removed; these instructions are not the current
+activation or rollback procedure.
 
 Both preview workflows read `.github/preview-deployer.json` **from the repository's
 default branch through the GitHub API**, not the PR checkout. The allowed values
@@ -130,7 +167,7 @@ Local contract validation (no infrastructure mutations):
 
 ```sh
 bun test ./scripts/ci/preview-deployment-contract.test.ts
-depot ci run --workflow .depot/workflows/ci.yml --job lint
+bun run lint
 ```
 
 Do not run the deployment job as a preflight: it provisions remote backends and
@@ -165,3 +202,33 @@ no active preview deployment jobs on either provider. Deployment events for
 #2874 and cleanup for #2873 were intentionally skipped during the pause; replay
 that closed PR cleanup and verify an unlabeled preview after activation.
 These are dated acceptance results, not a substitute for checking current runs.
+
+## Backend-only and Backroom-only previews (DITTO-1326)
+
+Provisioning for `be-N` and `br-N` lives in `.depot/workflows/backend-preview.yml`
+and `backroom-preview.yml`. Both use the existing omniaura Depot connection
+(`tag:depot`) and the job-local pinned SSH transport to `100.95.18.117:22`.
+No new Tailscale trust credential or public SSH fallback is needed.
+
+The corresponding `.github/workflows/` files are compatibility relays only:
+callers keep `workflow_dispatch` against `main`, the existing input names and
+the existing Actions-write dispatch token. Each relay runs trusted inline code
+without checking out a branch or using repository secrets, then sends one
+`backend-preview-depot` or `backroom-preview-depot` repository event to its own
+repository with a short-lived `GITHUB_TOKEN`. GitHub requires Contents-write
+for that event. The Depot listener subscribes only to the suffixed event;
+legacy repository events and manual requests therefore cannot deploy twice.
+The caller's GitHub run proves forwarding only; follow the Depot run for
+provisioning, account minting, Backroom linking/QA and cleanup.
+
+Both Depot workflows also run the relay/transport tests on matching PRs. The
+provisioning job is guarded to repository events, so PR checks cannot deploy.
+Before pushing a change to this active workflow, run the focused, non-mutating
+preflight `depot ci run --workflow .depot/workflows/backend-preview.yml --job test`.
+Normal app validation remains paused under DITTO-843.
+
+Depot currently lacks the optional `BACKEND_REPO_COMMENT_TOKEN` and
+`BACKROOM_REPO_COMMENT_TOKEN` secrets (name-only audit, 2026-10-23). Until those
+are separately configured, the existing artifact fallback carries minted
+credentials; a successful deploy need not have a sticky cross-repository comment.
+Never print or paste those credentials into another tracker.

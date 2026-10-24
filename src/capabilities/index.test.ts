@@ -18,6 +18,28 @@ describe("capability manifest", () => {
     expect(result.success).toBe(true)
   })
 
+  it("preserves qualification availability and real Settings gates", () => {
+    expect(getCapability("settings.dev")?.availability).toBe("internal")
+    expect(getCapability("integration.calendar")?.availability).toBe(
+      "conditional"
+    )
+    expect(getCapability("integration.calendar")?.requires).toContain(
+      "calendar-connected"
+    )
+    expect(getCapability("settings.apps")?.requiresAny).toEqual([
+      "feature:apps",
+      "feature:chat_connectors",
+    ])
+    expect(getCapability("settings.apps")?.availability).toBe("conditional")
+    expect(getCapability("settings.developer")).toBeUndefined()
+    expect(getCapability("settings.consoles")?.summary).toContain(
+      "admin.heyditto.ai"
+    )
+    expect(getCapability("action.workflow-from-chat")?.requires).toContain(
+      "feature:workflow_from_chat"
+    )
+  })
+
   it("has unique ids", () => {
     const ids = allCapabilities().map((c) => c.id)
     expect(new Set(ids).size).toBe(ids.length)
@@ -164,5 +186,19 @@ describe("parseCapabilityDeepLink", () => {
     expect(
       searchCapabilities("why is my workflow waiting").map((c) => c.id)
     ).toContain("about.workflow-approvals")
+  })
+
+  it("answers questions, running from a chat, guides and skill import", () => {
+    const ids = (query: string) => searchCapabilities(query).map((c) => c.id)
+    expect(ids("can a workflow ask me a question")).toContain(
+      "action.workflow-questions"
+    )
+    expect(ids("how do I run a workflow from a chat")).toContain(
+      "action.workflow-run-in-chat"
+    )
+    expect(ids("what is a guide")).toContain("about.workflow-guides")
+    expect(ids("can I import a Claude skill")).toContain(
+      "action.workflow-import-skill"
+    )
   })
 })

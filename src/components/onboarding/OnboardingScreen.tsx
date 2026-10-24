@@ -55,6 +55,7 @@ import {
 import { parseOnboardingAcquisition } from "@/lib/onboardingIntent"
 import { clearOnboardingReturn } from "@/lib/onboardingReturn"
 import { isNativePlatform } from "@/lib/platform"
+import { isWebPushSupported } from "@/lib/webPush"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { cn } from "@/lib/utils"
@@ -151,6 +152,13 @@ export default function OnboardingScreen() {
   })()
 
   const tosAccepted = () => hasAcceptedCurrentTOS(tos.status, tos.tos, uid())
+  // The signup email choices belong to an account's first acceptance, wherever
+  // it happens: a new account also reaches the terms-only flow, from a deep
+  // link or an app sign-in. The backend refuses them from an account that
+  // accepted an earlier version, so that account only re-accepts. A backend
+  // that predates ever_accepted keeps the old rule.
+  const termsUpdateOnly = () =>
+    tos.status?.ever_accepted ?? mode() === "terms-only"
   const handle = () =>
     userQuery.isPending
       ? ""
@@ -167,7 +175,8 @@ export default function OnboardingScreen() {
       mode: mode(),
       template: templateMode(),
       codingAgent: codingAgent(),
-      native: isNativePlatform(),
+      // Device notifications: the native apps or an installed web app.
+      native: isNativePlatform() || isWebPushSupported(),
     })
   )
 
@@ -618,7 +627,7 @@ export default function OnboardingScreen() {
                       <Match when={step() === "terms"}>
                         <TermsStep
                           eyebrow={eyebrow()}
-                          updateOnly={mode() === "terms-only"}
+                          updateOnly={termsUpdateOnly()}
                           accepted={tosAccepted()}
                           onAccepted={onTermsAccepted}
                         />
@@ -669,7 +678,7 @@ export default function OnboardingScreen() {
                             <div class="mt-8 flex justify-end">
                               <button
                                 type="button"
-                                class="min-h-11 rounded-md px-4 text-sm font-medium underline-offset-4 hover:underline"
+                                class="min-h-11 rounded-md px-4 text-sm font-medium underline-offset-4 underline hover:decoration-2"
                                 onClick={() => answer("template", "completed")}
                               >
                                 <T>Continue</T>

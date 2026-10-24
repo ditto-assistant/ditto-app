@@ -1,7 +1,7 @@
 import { Capacitor } from "@capacitor/core"
 import { useQueryClient } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { exchangeGoogleCode, getGoogleAuthURL } from "@/api/apps"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"

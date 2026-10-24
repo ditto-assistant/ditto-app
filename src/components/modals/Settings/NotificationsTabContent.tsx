@@ -23,18 +23,14 @@ import {
   useNotificationPreferences,
 } from "@/hooks/useNotificationInbox"
 import { msg, useT } from "@/i18n"
-import {
-  enqueueActivityIslandNotification,
-  liquidActivityIslandAlertsEnabled,
-  setLiquidActivityIslandAlertsEnabled,
-} from "@/lib/activityIslandNotifications"
-import { activityIslandPresentationMode } from "@/lib/activityIslandDevice"
+import { toast } from "@/lib/toast"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import {
   isNativeAndroidPlatform,
   isNativeIOSPlatform,
   isNativePlatform,
 } from "@/lib/platform"
+import { isWebPushSupported } from "@/lib/webPush"
 
 const notificationCopy = {
   turn_completed: {
@@ -56,6 +52,14 @@ const notificationCopy = {
   workflow_run_finished: {
     label: msg("Workflow runs"),
     hint: msg("A scheduled workflow finished a run."),
+  },
+  connector_reconnect_required: {
+    label: msg("App reconnections"),
+    hint: msg("When an app needs you to reconnect."),
+  },
+  workflow_needs_you: {
+    label: msg("Workflows waiting on you"),
+    hint: msg("A workflow stopped to ask you a question or for your approval."),
   },
   workflow_draft_ready: {
     label: msg("Workflow drafts"),
@@ -99,6 +103,33 @@ const notificationCopy = {
   },
 } as const
 
+const notificationGroups = [
+  { title: msg("Chat"), kinds: ["turn_completed"] },
+  {
+    title: msg("Tasks and workflows"),
+    kinds: [
+      "agent_job_awaiting_approval",
+      "agent_job_completed",
+      "agent_job_failed",
+      "workflow_run_finished",
+      "workflow_needs_you",
+      "workflow_draft_ready",
+      "tool_approval_requested",
+    ],
+  },
+  { title: msg("People"), kinds: ["friend_request", "friend_accepted"] },
+  {
+    title: msg("Files and memory"),
+    kinds: ["file_shared", "folder_merge_suggested", "memory_merge_pending"],
+  },
+  {
+    title: msg("Workspace access"),
+    kinds: ["graph_transfer_requested", "agent_transfer_requested"],
+  },
+  { title: msg("Apps"), kinds: ["connector_reconnect_required"] },
+  { title: msg("Errors"), kinds: ["error"] },
+]
+
 function nativeDeviceName(t: ReturnType<typeof useT>): string {
   if (isNativeIOSPlatform()) return t(msg("iPhone"))
   if (isNativeAndroidPlatform()) return t(msg("Android device"))
@@ -110,6 +141,13 @@ function statusLabel(t: ReturnType<typeof useT>): string {
     case "granted":
       return t(msg("Allowed"))
     case "denied":
+      if (!isNativePlatform()) {
+        return t(
+          msg(
+            "Blocked. Allow notifications for Ditto in your browser or system settings."
+          )
+        )
+      }
       return t(msg("Blocked in {{device}} settings"), {
         device: nativeDeviceName(t),
       })
@@ -133,9 +171,11 @@ const NotificationsTabContent: Component = () => {
   const { query, isEnabled, update } = useNotificationPreferences()
   const nativeIOS = isNativeIOSPlatform()
   const nativeApp = isNativePlatform()
+  // The native apps, or an installed web app that supports push.
+  const deviceNotifications = nativeApp || isWebPushSupported()
 
   onMount(() => {
-    if (nativeApp) void refreshNativeNotificationPermission()
+    if (deviceNotifications) void refreshNativeNotificationPermission()
     if (nativeIOS) void refreshDittoLiveActivityCapabilities()
   })
 
@@ -150,13 +190,15 @@ const NotificationsTabContent: Component = () => {
     if (permission === "denied") void openNativeAppSettings()
   }
 
-  const previewLiquidAlert = (): void => {
-    enqueueActivityIslandNotification({
-      id: `notification-preview-${Date.now()}`,
-      kind: "preview",
-      eyebrow: "Ditto",
-      title: "Your island is ready",
-      body: "Important updates will flow from the top of your iPhone.",
+  const previewDrawerNotification = (): void => {
+    toast.info(t(msg("Notifications appear here")), {
+      id: "notification-preview",
+      description: t(
+        msg(
+          "Important updates stay in Notifications so you can return to them."
+        )
+      ),
+      duration: 6000,
     })
   }
 
@@ -170,6 +212,26 @@ const NotificationsTabContent: Component = () => {
           )
         )}
       />
+      <V2SettingsGroup title={t(msg("In-app notifications"))}>
+        <V2SettingsRow
+          icon={<Info aria-hidden="true" />}
+          title={t(msg("Top drawer"))}
+          description={t(
+            msg(
+              "Messages, updates, and confirmations appear below the app header."
+            )
+          )}
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={previewDrawerNotification}
+            >
+              {t(msg("Preview notification"))}
+            </Button>
+          }
+        />
+      </V2SettingsGroup>
       <Show
         when={enabled()}
         fallback={
@@ -185,34 +247,25 @@ const NotificationsTabContent: Component = () => {
       >
         <V2SettingsGroup
           title={t(msg("Native delivery"))}
-          description={t(
-            msg(
-              "Control alerts delivered by the native iPhone and Android apps."
-            )
-          )}
-          action={
-            <Show
-              when={
-                nativeIOS &&
-                activityIslandPresentationMode() === "physical" &&
-                liquidActivityIslandAlertsEnabled()
-              }
-            >
-              <Button size="sm" variant="outline" onClick={previewLiquidAlert}>
-                {t(msg("Preview liquid alert"))}
-              </Button>
-            </Show>
+          description={
+            nativeApp || !deviceNotifications
+              ? t(
+                  msg(
+                    "Control alerts delivered by the native iPhone and Android apps."
+                  )
+                )
+              : t(msg("Control alerts delivered to this installed app."))
           }
         >
           <Show
-            when={nativeApp}
+            when={deviceNotifications}
             fallback={
               <V2SettingsRow
                 icon={<Bell aria-hidden="true" />}
                 title={t(msg("Push notifications"))}
                 description={t(
                   msg(
-                    "Push alerts are available in the Ditto iPhone and Android apps. In this browser, updates stay in the in-app notification bell."
+                    "Push alerts are available in the Ditto iPhone and Android apps, and when you install Ditto from your browser. In this browser, updates stay in the in-app notification bell."
                   )
                 )}
               />
@@ -223,23 +276,30 @@ const NotificationsTabContent: Component = () => {
               title={t(msg("Device notifications"))}
               description={statusLabel(t)}
               action={
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    if (nativeNotificationPermission() === "denied") {
-                      void openNativeAppSettings()
-                    } else {
-                      void enableNotifications()
-                    }
-                  }}
+                <Show
+                  when={
+                    nativeApp || nativeNotificationPermission() !== "denied"
+                  }
                 >
-                  {nativeNotificationPermission() === "denied"
-                    ? t(msg("Open Settings"))
-                    : nativeNotificationPermission() === "granted"
-                      ? t(msg("Allowed"))
-                      : t(msg("Enable"))}
-                </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={nativeNotificationPermission() === "granted"}
+                    onClick={() => {
+                      if (nativeNotificationPermission() === "denied") {
+                        void openNativeAppSettings()
+                      } else {
+                        void enableNotifications()
+                      }
+                    }}
+                  >
+                    {nativeNotificationPermission() === "denied"
+                      ? t(msg("Open Settings"))
+                      : nativeNotificationPermission() === "granted"
+                        ? t(msg("Allowed"))
+                        : t(msg("Enable"))}
+                  </Button>
+                </Show>
               }
             />
           </Show>
@@ -276,26 +336,6 @@ const NotificationsTabContent: Component = () => {
               }
             />
           </Show>
-          <Show
-            when={nativeIOS && activityIslandPresentationMode() === "physical"}
-          >
-            <V2SettingsRow
-              icon={<Info aria-hidden="true" />}
-              title={t(msg("Liquid in-app alerts"))}
-              description={t(
-                msg(
-                  "Grow alerts below the physical Dynamic Island while the app is open."
-                )
-              )}
-              action={
-                <SettingsSwitch
-                  checked={liquidActivityIslandAlertsEnabled()}
-                  aria-label={t(msg("Liquid in-app alerts"))}
-                  onChange={setLiquidActivityIslandAlertsEnabled}
-                />
-              }
-            />
-          </Show>
         </V2SettingsGroup>
 
         <V2SettingsGroup title={t(msg("What to notify me about"))}>
@@ -329,20 +369,34 @@ const NotificationsTabContent: Component = () => {
               />
             </Match>
             <Match when={true}>
-              <For each={NOTIFICATION_KINDS}>
-                {(item) => (
-                  <V2SettingsRow
-                    title={t(notificationCopy[item.kind].label)}
-                    description={t(notificationCopy[item.kind].hint)}
-                    action={
-                      <SettingsSwitch
-                        checked={isEnabled(item.kind)}
-                        aria-label={t(notificationCopy[item.kind].label)}
-                        onChange={(next) => toggle(item.kind, next)}
-                        disabled={update.isPending}
-                      />
-                    }
-                  />
+              <For each={notificationGroups}>
+                {(group) => (
+                  <section
+                    class="v2-notification-category"
+                    aria-label={t(group.title)}
+                  >
+                    <h3>{t(group.title)}</h3>
+                    <For
+                      each={NOTIFICATION_KINDS.filter((item) =>
+                        group.kinds.includes(item.kind)
+                      )}
+                    >
+                      {(item) => (
+                        <V2SettingsRow
+                          title={t(notificationCopy[item.kind].label)}
+                          description={t(notificationCopy[item.kind].hint)}
+                          action={
+                            <SettingsSwitch
+                              checked={isEnabled(item.kind)}
+                              aria-label={t(notificationCopy[item.kind].label)}
+                              onChange={(next) => toggle(item.kind, next)}
+                              disabled={update.isPending}
+                            />
+                          }
+                        />
+                      )}
+                    </For>
+                  </section>
                 )}
               </For>
             </Match>

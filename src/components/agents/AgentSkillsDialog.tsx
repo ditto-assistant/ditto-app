@@ -1,0 +1,447 @@
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import {
+  createEffect,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+  untrack,
+} from "solid-js"
+import { createStore, unwrap } from "solid-js/store"
+import {
+  type AgentSkill,
+  AgentSkillsSchema,
+  agentSkillsUrl,
+  type AgentSkillsView,
+  importAgentSkill,
+  saveAgentSkills,
+} from "@/api/agentSkills"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { T } from "@/i18n"
+import { downloadSkill } from "@/lib/skillMarkdown"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+/** Mounted only after opening an agent's Skills menu; no per-row requests. */
+export function AgentSkillsDialog(props: {
+  agentId: string
+  agentName: string
+  onClose: () => void
+}) {
+  const auth = useAuth()
+  const { requestConfirmation } = useConfirmationDialog()
+  const kg = useActiveGraphKgID()
+  const queryClient = useQueryClient()
+  const principal = auth.user()
+  const initialGraph = kg() ?? ""
+  const initialAgent = props.agentId
+  const accountVersion = auth.accountScopedStateVersion()
+  const [draft, setDraft] = createStore<{ view: AgentSkillsView | null }>({
+    view: null,
+  })
+  const [selected, setSelected] = createSignal(-1)
+  const [dirty, setDirty] = createSignal(false)
+  const [message, setMessage] = createSignal("")
+  const [source, setSource] = createSignal("")
+  const [reloading, setReloading] = createSignal(false)
+  const [requiredAppsText, setRequiredAppsText] = createSignal("")
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
+  const sameScope = () =>
+    !disposed &&
+    auth.user()?.uid === principal?.uid &&
+    auth.accountScopedStateVersion() === accountVersion &&
+    (kg() ?? "") === initialGraph &&
+    props.agentId === initialAgent
+  createEffect(() => {
+    if (!sameScope()) props.onClose()
+  })
+  const query = useDittoQuery({
+    queryKey: () => ["agentSkills", initialAgent, initialGraph],
+    url: () => agentSkillsUrl(initialAgent, initialGraph),
+    schema: AgentSkillsSchema,
+    enabled: () => kg() !== undefined && sameScope(),
+    retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: 0,
+  })
+  createEffect(() => {
+    if (!query.isSuccess || !sameScope() || untrack(() => draft.view !== null))
+      return
+    const view = query.data
+    if (!view) return
+    setDraft("view", structuredClone(unwrap(view)))
+    setSelected(view.skills.length ? 0 : -1)
+  })
+  const requirePrincipal = () => {
+    if (!sameScope() || !principal)
+      throw new Error("Account or workspace changed. Reopen Skills.")
+    return principal
+  }
+  const save = useMutation(() => ({
+    mutationFn: () => {
+      const user = requirePrincipal()
+      if (!draft.view) throw new Error("Skills have not loaded")
+      const view = JSON.parse(JSON.stringify(draft.view)) as AgentSkillsView
+      if (
+        new Set(view.skills.map((skill) => skill.name)).size !==
+        view.skills.length
+      )
+        throw new Error(
+          "Each skill must have a unique name. Rename the duplicate before saving."
+        )
+      return saveAgentSkills(initialAgent, initialGraph, view, user)
+    },
+    onSuccess: (view) => {
+      if (!sameScope()) return
+      setDraft("view", view)
+      setDirty(false)
+      setMessage("Saved. Available to this Ditto in all its chats.")
+      void queryClient.invalidateQueries({
+        queryKey: ["agentSkills", initialAgent, initialGraph],
+      })
+    },
+    onError: (err: Error) => {
+      if (sameScope()) setMessage(err.message)
+    },
+  }))
+  const imported = useMutation(() => ({
+    mutationFn: () =>
+      importAgentSkill(
+        initialAgent,
+        initialGraph,
+        source(),
+        requirePrincipal()
+      ),
+    onSuccess: (skill) => {
+      if (!sameScope() || !draft.view) return
+      if (draft.view.skills.some((s) => s.name === skill.name)) {
+        setMessage(
+          "A skill with this name already exists. Edit it or choose another name."
+        )
+        return
+      }
+      setDraft("view", "skills", draft.view.skills.length, skill)
+      setSelected(draft.view.skills.length - 1)
+      setDirty(true)
+      setSource("")
+      setMessage(
+        "Imported as a draft. Review it and save to add it to this Ditto."
+      )
+    },
+    onError: (err: Error) => {
+      if (sameScope()) setMessage(err.message)
+    },
+  }))
+  const busy = () => save.isPending || imported.isPending || reloading()
+  const current = () => draft.view?.skills[selected()]
+  createEffect(() => {
+    void selected()
+    setRequiredAppsText(untrack(() => current()?.requiredApps.join(", ") ?? ""))
+  })
+  function change<K extends keyof AgentSkill>(key: K, value: AgentSkill[K]) {
+    if (!current()) return
+    setDraft("view", "skills", selected(), key, value as never)
+    setDirty(true)
+    setMessage("")
+  }
+  const newSkill = () => {
+    if (!draft.view) return
+    let name = "new-skill"
+    let n = 2
+    while (draft.view.skills.some((s) => s.name === name))
+      name = `new-skill-${n++}`
+    setDraft("view", "skills", draft.view.skills.length, {
+      name,
+      description: "",
+      markdown: "",
+      requiredApps: [],
+      enabled: true,
+    })
+    setSelected(draft.view.skills.length - 1)
+    setDirty(true)
+  }
+  const loadFile = async (file?: File) => {
+    if (!file) return
+    if (!file.name.toLowerCase().endsWith(".md") || file.size > 65536) {
+      setMessage("Choose a Markdown (.md) file of at most 64 KiB.")
+      return
+    }
+    try {
+      const text = await file.text()
+      if (sameScope()) setSource(text)
+    } catch {
+      if (sameScope()) setMessage("Couldn't read this file.")
+    }
+  }
+  let confirmingDiscard = false
+  const discardAllowed = async () => {
+    if (!dirty()) return true
+    if (confirmingDiscard) return false
+    confirmingDiscard = true
+    try {
+      return await requestConfirmation({
+        drawerPriority: true,
+        title: "Discard skill changes?",
+        content: "Your unsaved changes to these skills will be discarded.",
+        confirmLabel: "Discard changes",
+        cancelLabel: "Keep editing",
+        variant: "destructive",
+      })
+    } finally {
+      confirmingDiscard = false
+    }
+  }
+  const requestClose = async () => {
+    if ((await discardAllowed()) && sameScope()) props.onClose()
+  }
+  const reload = async () => {
+    if (busy() || !(await discardAllowed()) || !sameScope() || busy()) return
+    setReloading(true)
+    try {
+      const result = await query.refetch()
+      if (!sameScope()) return
+      if (!result.data || result.isError) {
+        setMessage("Couldn't load the saved skills. Try again.")
+        return
+      }
+      setDraft("view", structuredClone(unwrap(result.data)))
+      setDirty(false)
+      setSelected(result.data.skills.length ? 0 : -1)
+      setRequiredAppsText(result.data.skills[0]?.requiredApps.join(", ") ?? "")
+      setMessage("Loaded the latest saved skills.")
+    } finally {
+      setReloading(false)
+    }
+  }
+  return (
+    <Dialog open onOpenChange={(open) => !open && requestClose()}>
+      <DialogContent
+        class="max-h-[90dvh] overflow-y-auto sm:max-w-3xl"
+        data-testid="agent-skills-dialog"
+      >
+        <DialogHeader>
+          <DialogTitle>
+            <T>Skills</T> · {props.agentName}
+          </DialogTitle>
+          <DialogDescription>
+            <T>
+              Reusable instructions for this Ditto. It loads the full skill when
+              needed and uses its connected apps. Type / in chat to choose a
+              saved skill, or ask: “Save this as a skill.”
+            </T>
+          </DialogDescription>
+        </DialogHeader>
+        <Show when={query.isError && !draft.view}>
+          <p role="alert">
+            <T>Couldn't load skills.</T>
+          </p>
+          <Button onClick={() => void query.refetch()}>
+            <T>Retry</T>
+          </Button>
+        </Show>
+        <Show when={query.isPending && !draft.view}>
+          <p role="status">
+            <T>Loading skills…</T>
+          </p>
+        </Show>
+        <Show when={draft.view}>
+          <fieldset disabled={busy()} class="space-y-4">
+            <div class="flex flex-wrap gap-2" aria-label="Saved skills">
+              <For each={draft.view?.skills}>
+                {(skill, index) => (
+                  <Button
+                    variant={selected() === index() ? "default" : "outline"}
+                    onClick={() => setSelected(index())}
+                  >
+                    {skill.name}
+                    {!skill.enabled && " (disabled)"}
+                  </Button>
+                )}
+              </For>
+              <Button
+                variant="outline"
+                disabled={(draft.view?.skills.length ?? 0) >= 32}
+                onClick={newSkill}
+              >
+                <T>New skill</T>
+              </Button>
+            </div>
+            <Show when={current()}>
+              <div class="grid gap-3">
+                <label class="grid gap-1 text-sm">
+                  <T>Name</T>
+                  <input
+                    class="rounded-md border bg-background p-2"
+                    value={current()?.name ?? ""}
+                    maxLength={64}
+                    onInput={(e) => change("name", e.currentTarget.value)}
+                  />
+                </label>
+                <label class="grid gap-1 text-sm">
+                  <T>When to use it</T>
+                  <input
+                    class="rounded-md border bg-background p-2"
+                    value={current()?.description ?? ""}
+                    maxLength={400}
+                    onInput={(e) =>
+                      change("description", e.currentTarget.value)
+                    }
+                  />
+                </label>
+                <label class="grid gap-1 text-sm">
+                  <T>Markdown instructions</T>
+                  <textarea
+                    class="min-h-48 rounded-md border bg-background p-2 font-mono text-sm"
+                    value={current()?.markdown ?? ""}
+                    onInput={(e) => change("markdown", e.currentTarget.value)}
+                  />
+                </label>
+                <label class="grid gap-1 text-sm">
+                  <T>Required apps (comma separated)</T>
+                  <input
+                    class="rounded-md border bg-background p-2"
+                    value={requiredAppsText()}
+                    onInput={(e) => {
+                      const raw = e.currentTarget.value
+                      change(
+                        "requiredApps",
+                        raw
+                          .split(",")
+                          .map((s) => s.trim())
+                          .filter(Boolean)
+                      )
+                      setRequiredAppsText(raw)
+                    }}
+                  />
+                </label>
+                <label class="flex min-h-11 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={current()?.enabled ?? false}
+                    onChange={(e) => change("enabled", e.currentTarget.checked)}
+                  />
+                  <T>Available to this Ditto</T>
+                </label>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setDraft("view", "skills", (skills) =>
+                      skills.filter((_, i) => i !== selected())
+                    )
+                    setSelected(-1)
+                    setDirty(true)
+                  }}
+                >
+                  <T>Remove skill</T>
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    const skill = current()
+                    if (!skill || !sameScope()) return
+                    try {
+                      downloadSkill(unwrap(skill))
+                      setMessage(
+                        "Downloaded SKILL.md with the current editor contents."
+                      )
+                    } catch (error) {
+                      setMessage(
+                        error instanceof Error
+                          ? error.message
+                          : "Couldn’t download the skill."
+                      )
+                    }
+                  }}
+                >
+                  <T>Download SKILL.md</T>
+                </Button>
+              </div>
+            </Show>
+            <details class="rounded-md border p-3">
+              <summary class="cursor-pointer text-sm font-medium">
+                <T>Import a SKILL.md</T>
+              </summary>
+              <div class="mt-3 grid gap-3">
+                <p class="text-sm text-muted-foreground">
+                  <T>
+                    Keep the Markdown as reusable instructions for this Ditto.
+                    To turn a skill into saved steps or a guided conversation,
+                    use Import a skill in Workflows instead.
+                  </T>
+                </p>
+                <label class="grid gap-1 text-sm">
+                  <T>Choose Markdown file</T>
+                  <input
+                    type="file"
+                    accept=".md,text/markdown"
+                    onChange={(e) => void loadFile(e.currentTarget.files?.[0])}
+                  />
+                </label>
+                <label class="grid gap-1 text-sm">
+                  <T>Or paste a skill</T>
+                  <textarea
+                    class="min-h-28 rounded-md border bg-background p-2 font-mono text-sm"
+                    value={source()}
+                    onInput={(e) => setSource(e.currentTarget.value)}
+                  />
+                </label>
+                <Button
+                  variant="outline"
+                  disabled={
+                    !source().trim() || (draft.view?.skills.length ?? 0) >= 32
+                  }
+                  onClick={() => imported.mutate()}
+                >
+                  <T>Import as draft</T>
+                </Button>
+              </div>
+            </details>
+            <p class="text-xs text-muted-foreground">
+              <T>
+                Markdown only. Scripts and companion files aren't imported or
+                run. App requirements don't connect apps or grant permissions.
+              </T>
+            </p>
+          </fieldset>
+        </Show>
+        <Show when={message()}>
+          <p role="status" class="text-sm">
+            {message()}
+          </p>
+        </Show>
+        <DialogFooter class="gap-2">
+          <Button
+            variant="outline"
+            disabled={busy()}
+            onClick={() => void reload()}
+          >
+            <T>Reload saved skills</T>
+          </Button>
+          <Button variant="outline" onClick={requestClose}>
+            <T>Close</T>
+          </Button>
+          <Button
+            disabled={!draft.view || !dirty() || busy()}
+            aria-busy={save.isPending}
+            onClick={() => save.mutate()}
+          >
+            <T>Save skills</T>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

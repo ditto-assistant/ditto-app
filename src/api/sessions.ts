@@ -19,6 +19,7 @@ export const SessionMetadataSchema = z
     connectionId: z.string().optional(),
     connectionID: z.string().optional(),
     logoKey: z.string().optional(),
+    avatarUrl: z.string().optional(),
     connector: z.string().optional(),
     source: z.string().optional(),
     chat: z.string().optional(),

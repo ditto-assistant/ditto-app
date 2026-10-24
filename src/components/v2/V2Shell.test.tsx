@@ -431,6 +431,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => false,
   useFeatures: () => ({ dataUpdatedAt: 0 }),
 }))
 vi.mock("@tanstack/solid-query", async (importOriginal) => ({
@@ -3290,3 +3291,28 @@ describe("V2Shell desktop sidebar", () => {
     }
   )
 })
+
+it.each(["groupme", "GroupMe"])(
+  "renders a %s photo identity in the shared header",
+  (provider) => {
+    mocks.mainSurface = "chat"
+    mocks.activeThreadID = "external:groupme-photo"
+    mocks.sessions = [
+      {
+        id: "external:groupme-photo",
+        type: "external",
+        title: "Synthetic group",
+        metadata: { provider },
+      },
+    ]
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    const title = screen.getByRole("heading", {
+      name: "Synthetic group",
+      level: 1,
+    })
+    expect(
+      within(title).getByTestId("groupme-conversation-avatar")
+    ).toBeTruthy()
+    expect(within(title).queryByTestId("connector-logo")).toBeNull()
+  }
+)

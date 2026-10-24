@@ -1,5 +1,9 @@
 import type { SettingsSurfaceTab } from "../hooks/useHomeScreen"
-import type { CapabilityCategory, Platform } from "./schema"
+import type {
+  CapabilityAvailability,
+  CapabilityCategory,
+  Platform,
+} from "./schema"
 
 /**
  * Authored capability content. This is the ONLY file a human edits to describe
@@ -26,6 +30,8 @@ export type AuthoredSettingsTab = {
   keywords?: string[]
   requires?: string[]
   platforms?: Platform[]
+  availability?: CapabilityAvailability
+  constraints?: string[]
 }
 
 export type AuthoredCapability = {
@@ -39,7 +45,10 @@ export type AuthoredCapability = {
   howTo?: string[]
   keywords?: string[]
   requires?: string[]
+  requiresAny?: string[]
   platforms?: Platform[]
+  availability?: CapabilityAvailability
+  constraints?: string[]
 }
 
 /**
@@ -76,6 +85,28 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "Choose your app language and a theme: System, Light, Dark, Sepia, High Contrast, Midnight, or Custom",
       "Adjust text size and spacing, interface density, corner shape, and Enter key behavior",
       "Open Settings → Voice & audio or Agents & AI → Models for those preferences",
+    ],
+  },
+  {
+    tab: "instructions",
+    category: "chat",
+    summary:
+      "Write scoped instructions for your account or a Ditto agent. Save response preferences, retain local drafts, and manage evidence-based Instruction keeper updates.",
+    exampleQueries: [
+      "change how Ditto responds",
+      "edit my custom instructions",
+      "give one agent a writing style",
+    ],
+    howTo: [
+      "Open Agents & AI → Instructions",
+      "Choose your account or an agent",
+      "Edit instructions and save; optionally configure Instruction keeper",
+    ],
+    keywords: [
+      "custom instructions",
+      "response preferences",
+      "instruction keeper",
+      "personality",
     ],
   },
   {
@@ -450,43 +481,37 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
   },
   {
-    tab: "endpoints",
-    category: "integrations",
+    tab: "consoles",
+    category: "account",
     summary:
-      "Ditto Router: configure the OpenAI/Anthropic-compatible API endpoints your coding tools use, and see how much Ditto saved on inference.",
+      "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents and API/MCP keys. These consoles replaced the app's Companies, App development and Model routing pages.",
     exampleQueries: [
+      "create a company",
+      "invite someone to my team",
       "create an inference endpoint",
-      "how much has Ditto saved me on inference",
-      "what's my endpoint base URL",
+      "publish an app",
+      "where did Companies go",
     ],
     howTo: [
-      "Open Agents & AI → Model routing",
-      "Create or pick an endpoint, then copy its base URL and key into your tool",
-      "Open an endpoint's settings to see the cost-savings breakdown",
+      "Open Settings → Admin & developer",
+      "Choose Admin console for organizations and members, or Developer console for Router endpoints, apps and keys",
+      "The console opens in a new tab, signed in with the same account",
     ],
     keywords: [
+      "admin console",
+      "developer console",
+      "company",
+      "team",
+      "organization",
+      "org",
+      "members",
       "router",
       "ditto router",
       "endpoint",
       "inference",
-      "base url",
+      "publish",
       "api key",
-      "savings",
-      "cost",
-      "openai compatible",
-      "anthropic compatible",
     ],
-  },
-  {
-    tab: "developer",
-    category: "integrations",
-    summary: "Developer tools — API keys, app publishing, and admin controls.",
-    exampleQueries: [
-      "create an API key",
-      "publish an app",
-      "developer settings",
-    ],
-    howTo: ["Open Settings → Developer", "Manage keys and apps"],
   },
   {
     tab: "import",
@@ -526,6 +551,10 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
   },
   {
     tab: "dev",
+    availability: "internal",
+    constraints: [
+      "Environment switching is for development and testing, not a customer product capability.",
+    ],
     category: "account",
     summary:
       "Developer-only: switch the API base for testing against different environments.",
@@ -547,24 +576,6 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     exampleQueries: ["delete my account", "close my account"],
     howTo: ["Open Settings → Danger Zone", "Follow the deletion flow"],
   },
-  {
-    tab: "companies",
-    category: "account",
-    summary:
-      "Create and manage companies (teams/organizations) — members and their roles, verified email domains, and invites to bring people onto your team's shared workspace.",
-    exampleQueries: [
-      "create a company",
-      "invite someone to my team",
-      "manage company members",
-      "add a company domain",
-    ],
-    howTo: [
-      "Open Settings → Companies",
-      "Create a company, then invite members or add a verified domain for auto-join",
-      "Assign each member a role (owner, admin, member, or viewer)",
-    ],
-    keywords: ["company", "team", "organization", "org", "members", "invite"],
-  },
 ]
 
 /**
@@ -574,6 +585,35 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
  */
 export const curatedCapabilities: AuthoredCapability[] = [
   // --- Agent abilities (things Ditto does in chat) ---
+  {
+    id: "agent.manage-billing",
+    title: "Review billing in chat",
+    summary:
+      "Ditto can show current usage, compare account plans, and open credit purchase or auto-top-up controls in chat. You review current prices and authorize payments yourself.",
+    category: "account",
+    kind: "agent-tool",
+    deepLink: "/settings/usage",
+    exampleQueries: [
+      "show my usage and remaining credits",
+      "compare plans for my account",
+      "help me buy credits",
+      "help me set an auto-top-up budget",
+    ],
+    howTo: [
+      "Ask Ditto to show billing for your current personal or org workspace",
+      "Review the refreshed account usage, prices and billing permissions",
+      "Choose a plan or credit amount and confirm its terms in the local billing controls",
+    ],
+    keywords: [
+      "manage_billing",
+      "billing",
+      "credits",
+      "plans",
+      "auto-top-up",
+      "usage",
+    ],
+    requires: ["authenticated"],
+  },
   {
     id: "agent.image-generation",
     title: "Generate images",
@@ -779,6 +819,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
   },
   {
     id: "action.workflow-from-chat",
+    requires: ["feature:workflow_from_chat"],
     title: "Save a chat as a workflow",
     summary:
       "When Ditto has just done a task you will want again, you can turn that chat into a workflow. Ditto offers it under longer answers, and Save as workflow is also on the row above any reply. The draft opens for you to review, try and create.",
@@ -844,6 +885,135 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "Full guide: https://heyditto.ai/docs/workflow-schedules-and-runs",
     ],
     keywords: ["run history", "runs", "results", "failed", "run now", "cost"],
+  },
+  {
+    id: "action.workflow-questions",
+    title: "A workflow that asks you questions",
+    summary:
+      "A workflow can stop partway and ask you something before it carries on: a short answer, a few sentences, a choice from a list, yes or no, a date or a number. The questions come as one form. The run waits, marked Waiting for your answer, and continues from the next step as soon as you send your answers, which the later steps then use.",
+    category: "code",
+    kind: "action",
+    deepLink: "/ai/workflows",
+    exampleQueries: [
+      "can a workflow ask me a question",
+      "make the workflow ask me before it writes",
+      "my workflow is waiting for my answer",
+      "where do I answer a workflow's question",
+      "ask me how my week went, then write my review",
+    ],
+    howTo: [
+      "Say what it should ask when you describe the workflow, for example 'ask me what went well this week, then write my review', or start from a ready-made one such as Weekly review, with a few questions",
+      "When a run reaches the question, answer in the form: on the run's card in the chat you started it from, on the run's page, or from the alert under the bell",
+      "Questions marked with * need an answer before Send answer works; the others can be left blank",
+      "Until you answer, the run stays paused. Alerts for this are under Notifications → Workflows waiting on you",
+      "Full guide: https://heyditto.ai/docs/workflow-questions",
+    ],
+    keywords: [
+      "question",
+      "questions",
+      "ask me",
+      "form",
+      "answer",
+      "waiting for your answer",
+      "interview",
+    ],
+  },
+  {
+    id: "action.workflow-run-in-chat",
+    title: "Run a workflow from a chat",
+    summary:
+      "Start any saved workflow without leaving the conversation: type @ in the message box, pick it under Run a workflow, and send. Picking it is your go-ahead, so it starts straight away. Ditto's reply carries a card that follows the run: the step it is on, any question it asks, and the result when it finishes.",
+    category: "code",
+    kind: "action",
+    deepLink: "/ai/workflows",
+    exampleQueries: [
+      "how do I run a workflow from a chat",
+      "start my workflow here",
+      "run my weekly review in this chat",
+      "what does typing @ do",
+      "mention a workflow in a message",
+    ],
+    howTo: [
+      "Type @ in the message box; saved workflows are listed first, under Run a workflow. Keep typing to narrow the list",
+      "Pick one and send the message. You can add a line of context in the same message",
+      "The card in the reply shows the run as it goes and asks its questions right there; Open run goes to the full run page",
+      "You can also just ask, 'run my morning brief': Ditto then shows the workflow with a Run now button instead of starting it for you",
+      "Drafts are not listed, and the list has no workflows in Code mode or a temporary chat",
+      "Full guide: https://heyditto.ai/docs/workflows-in-chat",
+    ],
+    keywords: [
+      "@",
+      "mention",
+      "at sign",
+      "run in chat",
+      "start a workflow",
+      "run card",
+      "picker",
+    ],
+  },
+  {
+    id: "about.workflow-guides",
+    title: "What a guide is",
+    summary:
+      "A guide is a workflow that runs as a conversation instead of as fixed steps. It holds one set of instructions, and when you start it Ditto follows them with you in a chat, asking as it goes. Use one for work that depends on your answers along the way, such as planning a trip or preparing for a meeting.",
+    category: "about",
+    kind: "concept",
+    deepLink: "/ai/workflows",
+    exampleQueries: [
+      "what is a guide",
+      "what's the difference between a guide and a workflow",
+      "start a guide",
+      "make this workflow a conversation",
+      "why does my guide have no runs",
+    ],
+    howTo: [
+      "Start a guide from its page with Start in a chat, or from any chat by typing @ and its name",
+      "The chat shows a Guide started marker; from there Ditto follows the guide's instructions until the task is done",
+      "A guide's page shows its instructions under What Ditto follows. It has no run history, because the conversation is the run",
+      "To make one, set When it runs to In a chat, as a conversation in the workflow editor (offered for a workflow with a single step where Ditto thinks), or import a skill",
+      "A guide does not run on a schedule. Anything that sends, posts or deletes still asks you first",
+      "Full guide: https://heyditto.ai/docs/workflows-in-chat",
+    ],
+    keywords: [
+      "guide",
+      "guides",
+      "conversation",
+      "start in a chat",
+      "instructions",
+      "coach",
+    ],
+  },
+  {
+    id: "action.workflow-import-skill",
+    title: "Import a skill as a workflow",
+    summary:
+      "Have a skill written for Claude or another AI agent (a SKILL.md file)? Ditto turns it into a workflow that does the same job. Where the job fits fixed steps it becomes an ordinary workflow, with what the skill asks as a form; where it is a conversation it becomes a guide you start in a chat. Ditto tells you which, and what was not brought over, before anything is saved.",
+    category: "code",
+    kind: "action",
+    deepLink: "/ai/workflows",
+    exampleQueries: [
+      "can I import a Claude skill",
+      "import a SKILL.md",
+      "use my agent skill in Ditto",
+      "turn a skill into a workflow",
+      "bring my skills over from Claude",
+    ],
+    howTo: [
+      "Open Workflows, press New workflow, and find Or import a skill below the ready-made workflows",
+      "Press Import a skill, then paste the contents of the skill's SKILL.md or use Choose a file (text or Markdown, up to 64 KB), and press Import",
+      "Read the result: it is either ready as a workflow, with a What changes list, or will run as a guide in chat",
+      "Not brought over lists what the import leaves behind: files the skill refers to, and code it tells the agent to run",
+      "Press Review it to open it in the editor, then try it and create it like any other draft. A skill that became a workflow can be kept as a guide instead",
+      "Full guide: https://heyditto.ai/docs/importing-skills",
+    ],
+    keywords: [
+      "skill",
+      "skills",
+      "SKILL.md",
+      "import",
+      "Claude skill",
+      "agent skill",
+    ],
   },
   {
     id: "about.workflows",
