@@ -760,18 +760,19 @@ export function useConnectorMessages(
     },
     // Removed only once the provider confirms: an optimistic removal that
     // failed would take a message out of a conversation it is still in.
-    onSuccess: (input) => {
-      if (input.deleteIntent) retireConnectorDeleteIntent(input.deleteIntent)
+    onSuccess: async (input) => {
+      if (input.deleteIntent)
+        await retireConnectorDeleteIntent(input.deleteIntent)
       removeMessage(input.key, input.messageID)
     },
-    onError: (error, input) => {
+    onError: async (error, input) => {
       // Ordinary auth/provider errors can precede replay of an uncertain action.
       // Only this explicit ledger-backed terminal result permits a new gesture.
       if (
         input.deleteIntent &&
         getErrorCode(error) === "connector_delete_rejected"
       )
-        retireConnectorDeleteIntent(input.deleteIntent)
+        await retireConnectorDeleteIntent(input.deleteIntent)
       toast.error(connectorSendErrorMessage(error))
     },
   }))
@@ -938,14 +939,15 @@ export function useConnectorMessages(
         receipt.release()
       }
     },
-    remove: (messageID: string, forEveryone: boolean) => {
+    remove: async (messageID: string, forEveryone: boolean) => {
       const id = sessionID()
       const principal = user()
       if (!id || !principal || !messageID) return
+      const key = messagesQueryKey(principal.uid, id)
       let deleteIntent: ConnectorDeleteIntent | undefined
       try {
         if (id.startsWith("external:groupme-"))
-          deleteIntent = beginConnectorDeleteIntent({
+          deleteIntent = await beginConnectorDeleteIntent({
             uid: principal.uid,
             sessionID: id,
             messageID,
@@ -964,7 +966,7 @@ export function useConnectorMessages(
       deleteMutation.mutate({
         principal,
         sessionID: id,
-        key: messagesQueryKey(principal.uid, id),
+        key,
         messageID,
         forEveryone,
         deleteIntent,

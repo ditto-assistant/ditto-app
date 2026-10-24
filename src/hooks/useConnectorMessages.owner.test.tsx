@@ -3,6 +3,8 @@ import { cleanup, renderHook, waitFor } from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { User } from "firebase/auth"
+import { IDBObjectStore as FakeObjectStore, IDBFactory } from "fake-indexeddb"
+import { toast } from "@/lib/toast"
 import type { ConnectorMessagesPage } from "@/api/connectors"
 import type { InfiniteData } from "@tanstack/solid-query"
 
@@ -82,6 +84,8 @@ const boot = (
 beforeEach(() => {
   requests.length = 0
   localStorage.clear()
+  vi.stubGlobal("indexedDB", new IDBFactory())
+  vi.mocked(toast.error).mockClear()
   resetConnectorReactionReconciliationForTests()
   vi.stubGlobal(
     "fetch",
@@ -414,24 +418,46 @@ it.each(["owner", "session", "message", "visibility"] as const)(
     expect(actionOf(2)).toBe(original)
   }
 )
-it.each(["storage denied", "storage ignored", "corrupt identity"])(
+it.each(["storage denied", "transaction abort", "corrupt identity"])(
   "blocks GroupMe delete admission before mutation when %s",
   async (failure) => {
     const api = boot()
+    if (failure === "storage denied") vi.stubGlobal("indexedDB", undefined)
+    if (failure === "transaction abort") {
+      const add = FakeObjectStore.prototype.add
+      vi.spyOn(FakeObjectStore.prototype, "add").mockImplementationOnce(
+        function (this: IDBObjectStore, ...args) {
+          const request = add.apply(this, args)
+          request.addEventListener("success", () => this.transaction.abort())
+          return request
+        }
+      )
+    }
+    if (failure === "corrupt identity") {
+      interceptDeletes(async () => {
+        throw new TypeError("synthetic lost response")
+      })
+      api.remove("provider-one", true)
+      await waitFor(() => expect(writes()).toHaveLength(1))
+      await waitFor(() => expect(api.isMutating()).toBe(false))
+      const get = FakeObjectStore.prototype.get
+      vi.spyOn(FakeObjectStore.prototype, "get").mockImplementationOnce(
+        function (this: IDBObjectStore, key) {
+          const request = get.call(this, key)
+          request.addEventListener("success", () => {
+            Object.defineProperty(request, "result", {
+              value: { actionId: "corrupt" },
+            })
+          })
+          return request
+        }
+      )
+      vi.mocked(toast.error).mockClear()
+    }
+    const count = writes().length
     api.remove("provider-one", true)
-    await waitFor(() => expect(writes()).toHaveLength(1))
-    await waitFor(() => expect(api.isMutating()).toBe(false))
-    const backing = localStorage
-    vi.stubGlobal("localStorage", {
-      getItem: (key: string) => {
-        if (failure === "storage denied") throw new Error("synthetic denied")
-        return failure === "corrupt identity" ? "corrupt" : backing.getItem(key)
-      },
-      setItem: () => {},
-    })
-    api.remove("provider-one", true)
-    await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(writes()).toHaveLength(1)
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(writes()).toHaveLength(count)
     expect(api.isMutating()).toBe(false)
   }
 )
@@ -460,14 +486,35 @@ it("retires confirmed deletes but does not let an older same-target receipt reti
 })
 it("leaves non-GroupMe deletion independent of the GroupMe durable intent store", async () => {
   const api = boot(first, () => "external:telegram-private")
-  vi.stubGlobal("localStorage", {
-    getItem: () => {
-      throw new Error("synthetic storage denied")
-    },
-  })
+  vi.stubGlobal("indexedDB", undefined)
   api.remove("provider-one", true)
   await waitFor(() => expect(writes()).toHaveLength(1))
   expect(actionOf(0)).toBeNull()
   expect(writes()[0].url).toContain("forEveryone=true")
   expect(writes()[0].options.body).toBeUndefined()
+})
+
+it("shares one durable delete identity across separate hooks entering during minting", async () => {
+  const firstAPI = boot()
+  const firstClient = client
+  const secondAPI = boot()
+  interceptDeletes(async () => {
+    throw new TypeError("synthetic lost response")
+  })
+  const mint = crypto.randomUUID.bind(crypto)
+  vi.spyOn(crypto, "randomUUID").mockImplementationOnce(() => {
+    secondAPI.remove("provider-one", true)
+    return mint()
+  })
+  firstAPI.remove("provider-one", true)
+  await waitFor(() => expect(writes()).toHaveLength(2))
+  await waitFor(() =>
+    expect(firstAPI.isMutating() || secondAPI.isMutating()).toBe(false)
+  )
+  expect(actionOf(0)).not.toBeNull()
+  expect(actionOf(1)).toBe(actionOf(0))
+  secondAPI.remove("provider-one", true)
+  await waitFor(() => expect(writes()).toHaveLength(3))
+  expect(actionOf(2)).toBe(actionOf(0))
+  firstClient.clear()
 })

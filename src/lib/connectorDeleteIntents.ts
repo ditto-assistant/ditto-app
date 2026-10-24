@@ -1,4 +1,6 @@
 /** Unresolved delete gestures contain IDs only and never expire or evict one another. */
+const DATABASE = "ditto-connector-delete-intents"
+const STORE = "intents"
 const PREFIX = "ditto:connector-delete-intent:v1:"
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -20,8 +22,7 @@ const intentKey = (scope: ConnectorDeleteScope) =>
     scope.messageID,
     scope.forEveryone,
   ])
-const parseIntent = (raw: string): { actionId: string } => {
-  const value: unknown = JSON.parse(raw)
+const parseIntent = (value: unknown): { actionId: string } => {
   if (
     !value ||
     typeof value !== "object" ||
@@ -32,32 +33,91 @@ const parseIntent = (raw: string): { actionId: string } => {
     throw new Error("Unresolved delete identity could not be read")
   return { actionId: value.actionId }
 }
+const openDatabase = (): Promise<IDBDatabase> =>
+  new Promise((resolve, reject) => {
+    const request = indexedDB.open(DATABASE, 1)
+    let failed = false
+    request.onerror = () => {
+      failed = true
+      reject(request.error)
+    }
+    request.onblocked = () => {
+      failed = true
+      reject(new Error("Delete identity storage is blocked"))
+    }
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(STORE))
+        request.result.createObjectStore(STORE)
+    }
+    request.onsuccess = () => {
+      if (failed) request.result.close()
+      else resolve(request.result)
+    }
+  })
 
-/** Persist before dispatch; an unreadable or unwritable identity must not rotate. */
-export function beginConnectorDeleteIntent(
+/** One readwrite transaction serializes admission and retirement across tabs. */
+const transact = async <T>(
+  key: string,
+  change: (stored: unknown, store: IDBObjectStore) => T
+): Promise<T> => {
+  const db = await openDatabase()
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const transaction = db.transaction(STORE, "readwrite")
+      const store = transaction.objectStore(STORE)
+      const request = store.get(key)
+      let result: T
+      let failure: unknown
+      transaction.oncomplete = () => resolve(result)
+      transaction.onabort = () =>
+        reject(
+          failure ??
+            transaction.error ??
+            new Error("Delete identity transaction aborted")
+        )
+      request.onsuccess = () => {
+        try {
+          result = change(request.result, store)
+        } catch (error) {
+          failure = error
+          transaction.abort()
+        }
+      }
+    })
+  } finally {
+    db.close()
+  }
+}
+
+/** Resolve only after atomic, durable admission; request success alone is insufficient. */
+export const beginConnectorDeleteIntent = (
   scope: ConnectorDeleteScope
-): ConnectorDeleteIntent {
+): Promise<ConnectorDeleteIntent> => {
   const key = intentKey(scope)
-  const stored = localStorage.getItem(key)
-  if (stored !== null) return { key, ...parseIntent(stored) }
-  const value = { actionId: crypto.randomUUID() }
-  localStorage.setItem(key, JSON.stringify(value))
-  const saved = localStorage.getItem(key)
-  if (saved === null || parseIntent(saved).actionId !== value.actionId)
-    throw new Error("Delete identity could not be saved")
-  return { key, ...value }
+  return transact(key, (stored, store) => {
+    const value =
+      stored === undefined
+        ? { actionId: crypto.randomUUID() }
+        : parseIntent(stored)
+    if (stored === undefined) store.add(value, key)
+    return { key, ...value }
+  })
 }
 
 /** Only an authoritative outcome can retire this exact admitted gesture. */
-export function retireConnectorDeleteIntent(
+export const retireConnectorDeleteIntent = async (
   intent: ConnectorDeleteIntent
-): boolean {
+): Promise<boolean> => {
   try {
-    const stored = localStorage.getItem(intent.key)
-    if (stored === null || parseIntent(stored).actionId !== intent.actionId)
-      return false
-    localStorage.removeItem(intent.key)
-    return localStorage.getItem(intent.key) === null
+    return await transact(intent.key, (stored, store) => {
+      if (
+        stored === undefined ||
+        parseIntent(stored).actionId !== intent.actionId
+      )
+        return false
+      store.delete(intent.key)
+      return true
+    })
   } catch {
     // A retained identity is safer than rotating it after a storage failure.
     return false
