@@ -30,7 +30,6 @@ import {
   isRemoteControlled,
   useSessionControl,
 } from "@/hooks/useSessionControl"
-import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import {
@@ -50,7 +49,6 @@ export default function HomeScreen() {
   const location = useLocation()
   const t = useT()
   const modal = useModal()
-  const shellSurfaces = useSurfaceCoordinator()
   // Keep unresolved access distinct from read-only access. Writes stay blocked
   // until the workspace resolves, but the UI must not claim it is read-only
   // while the authoritative permissions query is still pending.
