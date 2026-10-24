@@ -85,6 +85,6 @@ export const VersionSection = (props: Section) => {
  *    "new" | "improved" | "fixed". Keep headings and descriptions plain text;
  *    do not add decorative emoji.
  *
- * versionsList.ts discovers JSON files automatically via import.meta.glob and
+ * versionsList.ts discovers JSON files automatically via Vite glob imports and
  * renders them with VersionNotesView + this file.
  */
