@@ -130,6 +130,26 @@ describe("LiveModeDock", () => {
     expect(mocks.startLiveMode).toHaveBeenCalledOnce()
   })
 
+  it("cannot start mid-upload but still opens a running session", () => {
+    render(() => (
+      <LiveModeButton
+        placement="composer"
+        disabledReason="Uploading files..."
+      />
+    ))
+
+    const button = screen.getByRole("button", { name: "Start live mode" })
+    expect(button).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(button)
+    expect(mocks.startLiveMode).not.toHaveBeenCalled()
+
+    setActive(true)
+    const running = screen.getByRole("button", { name: "Show live mode" })
+    expect(running).not.toHaveAttribute("aria-disabled")
+    fireEvent.click(running)
+    expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
+  })
+
   it("shows the header button only where no composer carries one", () => {
     const [composer, setComposer] = createSignal(false)
     render(() => (
@@ -305,6 +325,25 @@ describe("LiveModeDock", () => {
     ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Start new call" }))
     expect(mocks.restartLiveMode).toHaveBeenCalledOnce()
+  })
+})
+
+describe("simulator preview hook", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    delete window.__dittoLiveDockPreview
+  })
+
+  it('stays off when the devtools flag is the string "false"', () => {
+    vi.stubEnv("VITE_SIMULATOR_DEVTOOLS", "false")
+    render(() => <LiveModeDock />)
+    expect(window.__dittoLiveDockPreview).toBeUndefined()
+  })
+
+  it('is exposed only when the devtools flag is "true"', () => {
+    vi.stubEnv("VITE_SIMULATOR_DEVTOOLS", "true")
+    render(() => <LiveModeDock />)
+    expect(typeof window.__dittoLiveDockPreview).toBe("function")
   })
 })
 

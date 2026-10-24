@@ -181,6 +181,8 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
 export function LiveModeButton(props: {
   placement: "composer" | "header"
   class?: string
+  /** Why live mode cannot start right now; shown in place of the tooltip. */
+  disabledReason?: string
 }): JSX.Element {
   const t = useT()
   const live = useLiveMode()
@@ -188,12 +190,14 @@ export function LiveModeButton(props: {
   if (props.placement === "composer") registerComposerLiveEntry()
   const binding = () => keyboardShortcut("toggle-live-mode")
   const running = () => live.isActive() && live.mode() === "live"
+  // aria-disabled rather than disabled, so the tooltip can still say why.
+  const blocked = () => !running() && !!props.disabledReason
   const activate = () => {
     if (running()) {
       live.setLiveView("expanded")
       return
     }
-    if (live.isActive()) return
+    if (blocked() || live.isActive()) return
     if (isSimulator) return gate()
     void live.startLiveMode()
   }
@@ -206,6 +210,7 @@ export function LiveModeButton(props: {
         data-placement={props.placement}
         data-active={running() ? "true" : undefined}
         aria-pressed={running()}
+        aria-disabled={blocked() ? "true" : undefined}
         onClick={activate}
         aria-label={
           running() ? t(msg("Show live mode")) : t(msg("Start live mode"))
@@ -216,7 +221,7 @@ export function LiveModeButton(props: {
       </TooltipTrigger>
       <TooltipContent>
         <span class="inline-flex items-center gap-2">
-          {t(msg("Talk to Ditto by voice"))}
+          {blocked() ? props.disabledReason : t(msg("Talk to Ditto by voice"))}
           <kbd class="live-dock-kbd" data-testid="live-mode-shortcut-hint">
             {shortcutDisplayParts(binding()).join(" ")}
           </kbd>
@@ -283,6 +288,11 @@ export function useLiveOrbStatus(state: () => LiveOrbState): () => string {
   }
 }
 
+/** Vite env values are strings, so "false" must not read as on. */
+export function simulatorDevtoolsEnabled(): boolean {
+  return import.meta.env.VITE_SIMULATOR_DEVTOOLS === "true"
+}
+
 /** A dock preview the simulator devtools can mount without a voice socket,
  * so layout probes can measure the orb. Never reachable in production. */
 export interface LiveDockPreview {
@@ -314,10 +324,7 @@ export function LiveModeDock(): JSX.Element {
   const live = useLiveMode()
   const { gate, isSimulator } = useSimulatorGate()
 
-  if (
-    import.meta.env.VITE_SIMULATOR_DEVTOOLS &&
-    typeof window !== "undefined"
-  ) {
+  if (simulatorDevtoolsEnabled() && typeof window !== "undefined") {
     window.__dittoLiveDockPreview = setDockPreview
     onCleanup(() => {
       if (window.__dittoLiveDockPreview === setDockPreview) {
@@ -327,8 +334,7 @@ export function LiveModeDock(): JSX.Element {
     })
   }
 
-  const preview = () =>
-    import.meta.env.VITE_SIMULATOR_DEVTOOLS ? dockPreview() : null
+  const preview = () => (simulatorDevtoolsEnabled() ? dockPreview() : null)
 
   const state = createMemo<LiveOrbState>(() => preview()?.state ?? live.state())
   const muted = () => preview()?.muted ?? live.isMuted()

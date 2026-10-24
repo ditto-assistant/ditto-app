@@ -48,6 +48,10 @@
   height: 22px;
 }
 
+.live-mode-button[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
 /* In the send slot it must not borrow Send's state colours (muted when the
    field is empty, red while streaming): repeat the class to outrank them. */
 .v2-product-shell
@@ -56,6 +60,12 @@
   background: var(--v2-raised) !important;
   color: var(--v2-ink) !important;
   opacity: 1 !important;
+}
+
+.v2-product-shell
+  .v2-composer-send-slot
+  .live-mode-button.live-mode-button.live-mode-button[aria-disabled="true"] {
+  opacity: 0.5 !important;
 }
 
 .v2-product-shell
@@ -324,9 +334,13 @@
       transparent 230deg
     )
     border-box;
+  /* Legacy WebKit (Safari/iOS) rejects the standard "exclude" keyword in the
+     prefixed shorthand, which would drop the mask and paint a filled disc;
+     it takes the composite separately as "xor". */
   -webkit-mask:
-    linear-gradient(#000 0 0) padding-box exclude,
+    linear-gradient(#000 0 0) padding-box,
     linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
   mask:
     linear-gradient(#000 0 0) padding-box exclude,
     linear-gradient(#000 0 0);
