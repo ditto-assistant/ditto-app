@@ -16,7 +16,7 @@ import {
   untrack,
   useContext,
 } from "solid-js"
-import { createStore, produce } from "solid-js/store"
+import { createStore, produce, unwrap } from "solid-js/store"
 import { z } from "zod"
 import { chatSocketConnected } from "@/api/chatSocket"
 import { ContentV2 } from "@/api/getMemories"
@@ -288,6 +288,7 @@ interface SessionStreamState {
   // The baseline prevents an already-running, pre-completion fetch from being
   // mistaken for that authoritative hydration.
   durableCompletionBaselineDataUpdatedAt?: number
+  durableCompletionAlternateBaselineDataUpdatedAt?: number
   durableCompletionRecoveryID?: number
   output: ContentV2[]
   pendingModerationText: string
@@ -1046,7 +1047,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const retireDurablyHydratedStream = (
     key: string,
     pendingMessageID: string | null,
-    recoveryID: number
+    recoveryID: number,
+    ownerHydrated = false
   ) => {
     const current = streamingStore.bySession[key]
     if (
@@ -1057,12 +1059,36 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
+    const ownerKey = current.pendingConversationKey
+    const selectedKey = conversationKeys.list(
+      ownerKey[1],
+      ownerKey[2],
+      ownerKey[3]
+    )
+    const isOwnerView = JSON.stringify(selectedKey) === JSON.stringify(ownerKey)
+    const selectedState = queryClient.getQueryState(selectedKey)
+    const baseline = isOwnerView
+      ? current.durableCompletionBaselineDataUpdatedAt
+      : current.durableCompletionAlternateBaselineDataUpdatedAt
+    // No pair ID arrived, so a row cannot be matched to this stream safely.
+    // An owner read must not remove the only answer visible in another view.
+    // Keep the overlay until that selected projection has its own successful
+    // post-completion read; neither imports nor cursor state cross the boundary.
+    if (
+      !(isOwnerView && ownerHydrated) &&
+      (selectedState?.status !== "success" ||
+        selectedState.fetchStatus !== "idle" ||
+        selectedState.dataUpdatedAt <= (baseline ?? 0))
+    ) {
+      if (ownerHydrated) refreshOtherConversationViews(ownerKey)
+      return
+    }
+
     const activeKey = getConversationStreamKey(
       currentConversationSessionId(),
       activeConversationGraphID()
     )
     const scrollSnapshot = key === activeKey ? captureChatScrollState() : null
-    const ownerKey = current.pendingConversationKey
     clearRemoteStreamingArgs(key)
     clearSessionStream(key)
     refreshOtherConversationViews(ownerKey)
@@ -1124,6 +1150,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     pairID: string
     queueTurnID?: string
     conversationKey: readonly string[]
+    snapshot: Memory
   }
   const retiredRemoteStreams = new Map<string, RetiredRemoteStream>()
   onCleanup(() => retiredRemoteStreams.clear())
@@ -1398,7 +1425,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const sessionID = currentConversationSessionId()
     const key = getConversationStreamKey(sessionID, graphID)
     const slot = streamingStore.bySession[key]
-    const baseline = slot?.durableCompletionBaselineDataUpdatedAt
+    const selectedKey = conversationKeys.list(
+      user()?.uid ?? "",
+      graphID,
+      sessionID
+    )
+    const baseline =
+      JSON.stringify(selectedKey) ===
+      JSON.stringify(slot?.pendingConversationKey)
+        ? slot?.durableCompletionBaselineDataUpdatedAt
+        : slot?.durableCompletionAlternateBaselineDataUpdatedAt
     const recoveryID = slot?.durableCompletionRecoveryID
     const dataUpdatedAt = query.dataUpdatedAt
     if (
@@ -1670,10 +1706,31 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         )
         .map((retired) => `remote-${retired.queueTurnID}`)
     )
-    const projectedItems = visibleItems.filter(
-      (item) => !retiredCommandIDs.has(item.id)
+    // Retiring A for B must not hide A when the selected projection differs
+    // from the one A started in. This is an exact local stream snapshot, not a
+    // durable receipt or a copied history page. Its identity is retired below
+    // only by that stream's matching terminal event.
+    const retiredInScope = [...new Set(retiredRemoteStreams.values())].filter(
+      (retired) =>
+        retired.sessionID === currentSessionId &&
+        retired.graphID === activeConversationGraphID()
+    )
+    const retiredSnapshots = retiredInScope.map((retired) => retired.snapshot)
+    const retiredIDs = new Set(
+      retiredInScope.flatMap((retired) => [retired.pendingID, retired.pairID])
     )
     const pendingId = slot?.pendingMessageId
+    const currentPending = visibleItems.find((item) => item.id === pendingId)
+    const projectedItems = [
+      ...(currentPending ? [currentPending] : []),
+      ...retiredSnapshots,
+      ...visibleItems.filter(
+        (item) =>
+          item.id !== pendingId &&
+          !retiredCommandIDs.has(item.id) &&
+          !retiredIDs.has(item.id)
+      ),
+    ]
     if (!pendingId) return projectedItems
 
     // A refetch while a Router turn runs (a socket reconnect, a focus) loads
@@ -2913,23 +2970,26 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       getConversationSessionId(sessionID),
       graphID
     )
-    const message: Memory = {
-      id: slot.pendingMessageId,
-      sourceContext: slot.sourceContext,
-      input: slot.pendingInput,
-      output: slot.output,
-      timestamp: new Date(),
-      score: 0,
-      vector_distance: 0,
-      depth: 0,
-      ...optimisticMessageMetadata(slot),
-    }
+    const message: Memory = structuredClone(
+      unwrap({
+        id: slot.pendingMessageId,
+        sourceContext: slot.sourceContext,
+        input: slot.pendingInput,
+        output: slot.output,
+        timestamp: new Date(),
+        score: 0,
+        vector_distance: 0,
+        depth: 0,
+        ...optimisticMessageMetadata(slot),
+      })
+    )
     queryClient.setQueryData(
       queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) =>
         finalizePendingPairOutput(oldData, slot.pendingMessageId!, message)
     )
     notifyConversationCacheMutation()
+    return message
   }
   const retireRemoteStream = (
     slot: SessionStreamState,
@@ -2937,7 +2997,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     graphID: string
   ) => {
     if (!slot.pendingMessageId?.startsWith("remote-")) return
-    cacheRemoteStreamSnapshot(slot, sessionID, graphID)
+    const snapshot = cacheRemoteStreamSnapshot(slot, sessionID, graphID)
+    if (!snapshot) return
     rememberRetiredRemoteStream({
       pendingID: slot.pendingMessageId,
       sessionID,
@@ -2947,6 +3008,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pairID: slot.finalizedPairID ?? "",
       queueTurnID: slot.queueTurnID,
       conversationKey: slot.pendingConversationKey,
+      snapshot,
     })
   }
 
@@ -3656,6 +3718,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const retired = findRetiredRemoteStream(identity)
       if (retired) {
         retired.pairID = pairID
+        setPendingCommandRevision((revision) => revision + 1)
         if (retired.queueTurnID)
           discardCommandMessage(
             retired.sessionID,
@@ -3715,6 +3778,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       queryClient.invalidateQueries({ queryKey })
       return true
     }
+
+    const confirmed = { ...retired.snapshot, id: finalizedPairID }
+    queryClient.setQueryData(
+      queryKey,
+      (oldData: InfiniteData<ConversationResponse> | undefined) =>
+        reconcileConfirmedPair(oldData, retired.pendingID, confirmed)
+    )
+    reconcileOtherConversationViews(queryKey, retired.pendingID, confirmed)
+    notifyConversationCacheMutation()
 
     afterLayoutSettles(() => {
       queryClient.setQueryData(
@@ -3925,11 +3997,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
 
     const baseline = queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0
+    const alternateKey =
+      queryKey.length === 5
+        ? queryKey.slice(0, 4)
+        : [...queryKey, "connector-private"]
+    const alternateBaseline =
+      queryClient.getQueryState(alternateKey)?.dataUpdatedAt ?? 0
     const pendingMessageID = slot.pendingMessageId
     const recoveryID = ++durableCompletionRecoverySequence
     setStreamingStore("bySession", key, (current) => ({
       ...current,
       durableCompletionBaselineDataUpdatedAt: baseline,
+      durableCompletionAlternateBaselineDataUpdatedAt: alternateBaseline,
       durableCompletionRecoveryID: recoveryID,
     }))
 
@@ -3968,7 +4047,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
               queryClient.getQueryData(queryKey)
             ),
         })
-        retireDurablyHydratedStream(key, pendingMessageID, recoveryID)
+        retireDurablyHydratedStream(key, pendingMessageID, recoveryID, true)
       } catch (error) {
         // Keep the recovery placeholder for a later focus/reconnect or for
         // when the user opens this thread. It no longer counts as streaming,
