@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   user: { uid: "tools-owner" },
   userSource: undefined as (() => { uid: string }) | undefined,
   version: 1,
+  versionSource: undefined as (() => number) | undefined,
   pins: vi.fn(),
   polls: vi.fn(),
   events: vi.fn(),
@@ -37,7 +38,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => mocks.userSource?.() ?? mocks.user,
-    accountScopedStateVersion: () => mocks.version,
+    accountScopedStateVersion: () => mocks.versionSource?.() ?? mocks.version,
   }),
 }))
 vi.mock("@/lib/errors", () => ({
@@ -112,6 +113,7 @@ const request = (
   accountVersion: 1,
 })
 beforeEach(() => {
+  mocks.versionSource = undefined
   localStorage.clear()
   mocks.user = { uid: "tools-owner" }
   mocks.userSource = undefined
@@ -1243,11 +1245,19 @@ it.each(["staged", "restored"])(
     click("Albums")
     await screen.findByText("Synthetic photos")
     click("Synthetic photos")
-    expect(
-      await screen.findByText(/Attach these photos again/)
-    ).toHaveTextContent("synthetic.png")
-    expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
-    stagePhoto(imageFile())
+    await screen.findByText("No photos in this album yet.")
+    if (state === "restored") {
+      expect(
+        await screen.findByText(/Attach these photos again/)
+      ).toHaveTextContent("synthetic.png")
+      expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
+      stagePhoto(imageFile())
+    } else {
+      expect(screen.queryByText(/Attach these photos again/)).toBeNull()
+      expect(
+        screen.getByRole("button", { name: "Add photos" })
+      ).not.toBeDisabled()
+    }
     click("Add photos")
     await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
     expect(mocks.addMedia.mock.calls[0][1]).toBe("album-one")
@@ -1774,3 +1784,176 @@ it("does not load a failed pin's cold collection after leaving its view", async 
   expect(mocks.pins).not.toHaveBeenCalled()
   expect(screen.getByText("Synthetic lunch")).toBeVisible()
 })
+
+const openAlbumList = () =>
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "GroupMe tools" })).getByRole(
+      "button",
+      { name: "Albums" }
+    )
+  )
+it.each([false, true])(
+  "keeps exact live album files when returning through the collection (uncertain=%s)",
+  async (uncertain) => {
+    if (uncertain)
+      mocks.addMedia.mockResolvedValue({
+        err: new Error("uncertain album receipt"),
+      })
+    mount({ request: request("album", "album-one") })
+    await screen.findByText("No photos in this album yet.")
+    const file = imageFile([1, 2, 3], "kept-live.png")
+    stagePhoto(file)
+    let actionId: string | undefined
+    if (uncertain) {
+      click("Add photos")
+      await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(1))
+      actionId = mocks.addMedia.mock.calls[0][3]
+    }
+    openAlbumList()
+    await screen.findByRole("button", { name: "Synthetic photos" })
+    click("Synthetic photos")
+    await screen.findByText("No photos in this album yet.")
+    expect(
+      screen.getByRole("button", { name: "Add photos" })
+    ).not.toBeDisabled()
+    expect(screen.queryByText(/Attach these photos again/)).toBeNull()
+    click("Add photos")
+    await waitFor(() =>
+      expect(mocks.addMedia).toHaveBeenCalledTimes(uncertain ? 2 : 1)
+    )
+    const call = mocks.addMedia.mock.calls.at(-1)!
+    expect(call[2]).toEqual([file])
+    expect(call[2][0]).toBe(file)
+    if (uncertain) expect(call[3]).toBe(actionId)
+  }
+)
+it("keeps per-album selections and retires only the origin selection after a late known receipt", async () => {
+  const other = {
+    ...album,
+    album: { ...album.album, id: "album-two", title: "Other album" },
+  }
+  mocks.albums.mockResolvedValue({
+    ok: { items: [album.album, other.album], nextCursor: "" },
+  })
+  mocks.album.mockImplementation((_scope, id) =>
+    Promise.resolve({ ok: id === "album-one" ? album : other })
+  )
+  let finish!: (value: unknown) => void
+  mocks.addMedia.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  mount({ request: request("album", "album-one") })
+  await screen.findByText("No photos in this album yet.")
+  const first = imageFile([1, 2, 3], "first.png"),
+    second = imageFile([4, 5, 6], "second.png")
+  stagePhoto(first)
+  openAlbumList()
+  await screen.findByRole("button", { name: "Other album" })
+  click("Other album")
+  await screen.findByText("No photos in this album yet.")
+  expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
+  stagePhoto(second)
+  openAlbumList()
+  await screen.findByRole("button", { name: "Synthetic photos" })
+  click("Synthetic photos")
+  await screen.findByText("No photos in this album yet.")
+  click("Add photos")
+  await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(1))
+  expect(mocks.addMedia.mock.calls[0][2]).toEqual([first])
+  openAlbumList()
+  await screen.findByRole("button", { name: "Other album" })
+  click("Other album")
+  await screen.findByText("No photos in this album yet.")
+  finish({ ok: album })
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Add photos" })
+    ).not.toBeDisabled()
+  )
+  click("Add photos")
+  await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(2))
+  expect(mocks.addMedia.mock.calls[1][2]).toEqual([second])
+  openAlbumList()
+  await screen.findByRole("button", { name: "Synthetic photos" })
+  click("Synthetic photos")
+  await screen.findByText("No photos in this album yet.")
+  expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
+})
+
+it.each(["uid", "version", "session"])(
+  "does not carry live album files across a %s scope change",
+  async (change) => {
+    const [scope, setScope] = createSignal({
+      uid: "tools-owner",
+      version: 1,
+      sessionId: "chat-a",
+    })
+    mocks.userSource = () => ({ uid: scope().uid })
+    mocks.versionSource = () => scope().version
+    const [selectedRequest, setSelectedRequest] = createSignal(
+      request("album", "album-one")
+    )
+    render(() => (
+      <GroupMeConversationTools
+        sessionId={scope().sessionId}
+        canWrite={true}
+        request={selectedRequest()}
+      />
+    ))
+    await screen.findByText("No photos in this album yet.")
+    stagePhoto(imageFile())
+    expect(
+      screen.getByRole("button", { name: "Add photos" })
+    ).not.toBeDisabled()
+    const next = {
+      uid: change === "uid" ? "other-owner" : "tools-owner",
+      version: change === "version" ? 2 : 1,
+      sessionId: change === "session" ? "chat-b" : "chat-a",
+    }
+    setScope(next)
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Add photos" })).toBeNull()
+    )
+    setSelectedRequest({
+      ...request("album", "album-one"),
+      uid: next.uid,
+      accountVersion: next.version,
+      sessionId: next.sessionId,
+    })
+    await screen.findByText("No photos in this album yet.")
+    expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
+    expect(mocks.addMedia).not.toHaveBeenCalled()
+  }
+)
+
+it.each(["count", "bytes"])(
+  "retains the album %s limit across detail navigation",
+  async (limit) => {
+    mount({ request: request("album", "album-one") })
+    await screen.findByText("No photos in this album yet.")
+    if (limit === "count") {
+      for (let index = 0; index < 10; index++)
+        stagePhoto(imageFile([index], `photo-${index}.png`))
+    } else {
+      const large = imageFile([1], "large-first.png")
+      Object.defineProperty(large, "size", { value: 46 * 1024 * 1024 })
+      stagePhoto(large)
+    }
+    openAlbumList()
+    await screen.findByRole("button", { name: "Synthetic photos" })
+    click("Synthetic photos")
+    await screen.findByText("No photos in this album yet.")
+    const extra = imageFile([42], "extra.png")
+    if (limit === "bytes")
+      Object.defineProperty(extra, "size", { value: 46 * 1024 * 1024 })
+    stagePhoto(extra)
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      limit === "count" ? "10" : "90"
+    )
+    expect(mocks.addMedia).not.toHaveBeenCalled()
+  }
+)

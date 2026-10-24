@@ -478,13 +478,15 @@ describe("useConnectorMessages canonical edits", () => {
       })
     )
   })
-  const setup = () => {
-    const queryClient = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false },
-        mutations: { retry: false },
-      },
-    })
+  const setup = (existingClient?: QueryClient) => {
+    const queryClient =
+      existingClient ??
+      new QueryClient({
+        defaultOptions: {
+          queries: { retry: false },
+          mutations: { retry: false },
+        },
+      })
     const [sessionID, setSessionID] = createSignal<string | null>("thread-A")
     const wrapper = (props: { children: JSX.Element }) => (
       <QueryClientProvider client={queryClient}>
@@ -592,6 +594,142 @@ describe("useConnectorMessages canonical edits", () => {
       view.cleanup()
     }
   )
+
+  it.each(["same-view", "remount", "query-recreate", "switch-away"])(
+    "keeps the newer accepted edit when the older receipt arrives last (%s)",
+    async (topology) => {
+      let older!: (value: unknown) => void, newer!: (value: unknown) => void
+      mocks.editConnectorMessage
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              older = resolve
+            })
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              newer = resolve
+            })
+        )
+      let view = setup()
+      await waitFor(() => expect(view.result.messages()).toHaveLength(1))
+      const oldPromise = view.result.edit(original.messageId, "Earlier edit")
+      await waitFor(() =>
+        expect(mocks.editConnectorMessage).toHaveBeenCalledTimes(1)
+      )
+      const client = view.queryClient
+      if (topology === "remount" || topology === "query-recreate") {
+        view.cleanup()
+        if (topology === "query-recreate")
+          client.removeQueries({
+            queryKey: ["connector-messages", "u1", "thread-A"],
+            exact: true,
+          })
+        view = setup(client)
+        await waitFor(() => expect(view.result.messages()).toHaveLength(1))
+      }
+      const newPromise = view.result.edit(
+        original.messageId,
+        "Latest accepted edit"
+      )
+      await waitFor(() =>
+        expect(mocks.editConnectorMessage).toHaveBeenCalledTimes(2)
+      )
+      if (topology === "switch-away") view.setSessionID("thread-B")
+      const editedAt = "2026-10-23T12:01:00Z" // Native receipt precision may be one second.
+      newer({ ok: { ...original, text: "Latest accepted edit", editedAt } })
+      await newPromise
+      older({ ok: { ...original, text: "Earlier edit", editedAt } })
+      await oldPromise
+      expect(
+        client.getQueryData<InfiniteData<ConnectorMessagesPage>>([
+          "connector-messages",
+          "u1",
+          "thread-A",
+        ])?.pages[0].messages[0].text
+      ).toBe("Latest accepted edit")
+      if (topology === "switch-away")
+        await waitFor(() => expect(view.result.messages()).toEqual([]))
+      view.cleanup()
+    }
+  )
+  it("applies an older confirmed edit when a newer attempt fails, then admits another edit", async () => {
+    let older!: (value: unknown) => void
+    mocks.editConnectorMessage
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            older = resolve
+          })
+      )
+      .mockResolvedValueOnce({ err: new Error("Newer attempt failed") })
+    const view = setup()
+    await waitFor(() => expect(view.result.messages()).toHaveLength(1))
+    const oldPromise = view.result.edit(
+      original.messageId,
+      "Earlier confirmed edit"
+    )
+    await waitFor(() =>
+      expect(mocks.editConnectorMessage).toHaveBeenCalledTimes(1)
+    )
+    await expect(
+      view.result.edit(original.messageId, "Failed newer edit")
+    ).rejects.toThrow("Newer attempt failed")
+    older({ ok: { ...original, text: "Earlier confirmed edit" } })
+    await oldPromise
+    expect(view.result.messages()[0].text).toBe("Earlier confirmed edit")
+    mocks.editConnectorMessage.mockResolvedValueOnce({
+      ok: { ...original, text: "Next edit" },
+    })
+    await view.result.edit(original.messageId, "Next edit")
+    await waitFor(() =>
+      expect(view.result.messages()[0].text).toBe("Next edit")
+    )
+    view.cleanup()
+  })
+  it("does not suppress a receipt for another message in the same query", async () => {
+    const peer = { ...original, id: "other-row", messageId: "other-message" }
+    mocks.listConnectorMessages.mockResolvedValue({
+      ok: { ...emptyPage, messages: [original, peer] },
+    })
+    let older!: (value: unknown) => void
+    mocks.editConnectorMessage
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            older = resolve
+          })
+      )
+      .mockResolvedValueOnce({
+        ok: { ...peer, text: "Other message accepted" },
+      })
+    const view = setup()
+    await waitFor(() => expect(view.result.messages()).toHaveLength(2))
+    const oldPromise = view.result.edit(
+      original.messageId,
+      "First message accepted"
+    )
+    await waitFor(() =>
+      expect(mocks.editConnectorMessage).toHaveBeenCalledTimes(1)
+    )
+    await view.result.edit(peer.messageId, "Other message accepted")
+    older({ ok: { ...original, text: "First message accepted" } })
+    await oldPromise
+    await waitFor(() =>
+      expect(
+        Object.fromEntries(
+          view.result
+            .messages()
+            .map((message) => [message.messageId, message.text])
+        )
+      ).toEqual({
+        [original.messageId]: "First message accepted",
+        [peer.messageId]: "Other message accepted",
+      })
+    )
+    view.cleanup()
+  })
 })
 
 describe("useConnectorMessages reactions", () => {

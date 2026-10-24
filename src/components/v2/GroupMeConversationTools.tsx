@@ -136,12 +136,14 @@ export default function GroupMeConversationTools(props: {
   const [durable, setDurable] = createSignal(true)
   const [selectedOptions, setSelectedOptions] = createSignal<string[]>([])
   const [albumFiles, setAlbumFiles] = createSignal<File[]>([])
+  const stagedAlbumFiles = new Map<string, File[]>()
   const [restoredFiles, setRestoredFiles] = createSignal<string[]>([])
   let generation = 0
   let viewGeneration = 0
   onCleanup(() => {
     generation++
     readSequence++
+    stagedAlbumFiles.clear()
   })
   let readSequence = 0
   let titleInput: HTMLInputElement | undefined
@@ -256,6 +258,7 @@ export default function GroupMeConversationTools(props: {
       setLoadFailed(false)
       setCreating(false)
       setBusy(false)
+      stagedAlbumFiles.clear()
       setAlbumFiles([])
       setRestoredFiles([])
       setDurable(true)
@@ -313,6 +316,8 @@ export default function GroupMeConversationTools(props: {
     setDetailReference(null)
     setCreating(false)
     setValidation("")
+    setAlbumFiles([])
+    setRestoredFiles([])
     hydrateForm()
     if (!pages()[kind] || staleTabs.has(kind)) void loadPage(kind)
   }
@@ -328,7 +333,11 @@ export default function GroupMeConversationTools(props: {
     setDetailReference(reference)
     setLoading(true)
     setLoadFailed(false)
-    setAlbumFiles([])
+    setAlbumFiles(
+      reference.kind === "album"
+        ? (stagedAlbumFiles.get(reference.id) ?? [])
+        : []
+    )
     setRestoredFiles([])
     const result =
       reference.kind === "poll"
@@ -357,7 +366,7 @@ export default function GroupMeConversationTools(props: {
       setDetail({ kind: "album", value: result.ok as GroupMeAlbumDetail })
       const scope = draftScope(`media:${reference.id}`)
       setRestoredFiles(
-        scope
+        scope && !stagedAlbumFiles.get(reference.id)?.length
           ? (readLocalDraft(scope)?.meta?.attachments?.map(
               (file) => file.name
             ) ?? [])
@@ -689,6 +698,7 @@ export default function GroupMeConversationTools(props: {
       return
     }
     setValidation("")
+    stagedAlbumFiles.set(selected.value.album.id, selection.files)
     setAlbumFiles(selection.files)
     setRestoredFiles([])
     const scope = draftScope(`media:${selected.value.album.id}`)
@@ -770,19 +780,26 @@ export default function GroupMeConversationTools(props: {
       )
       // A view change cannot make provider-committed files available to send
       // again. Retire only the exact selection owned by this request.
-      const current = detail()
-      if (
-        receipt &&
-        captured.current() &&
-        current?.kind === "album" &&
-        current.value.album.id === selected.value.album.id
-      ) {
-        const staged = albumFiles()
+      const current = detail(),
+        reference = detailReference()
+      const sameAlbumView =
+        (current?.kind === "album" &&
+          current.value.album.id === selected.value.album.id) ||
+        (!current &&
+          reference?.kind === "album" &&
+          reference.id === selected.value.album.id)
+      if (receipt && captured.current()) {
+        const staged = stagedAlbumFiles.get(selected.value.album.id) ?? []
         const remaining = staged.filter((file) => !files.includes(file))
         if (remaining.length === staged.length) return
-        setAlbumFiles(remaining)
-        if (staged === files) setRestoredFiles([])
-        if (!remaining.length && albumFileInput) albumFileInput.value = ""
+        if (remaining.length)
+          stagedAlbumFiles.set(selected.value.album.id, remaining)
+        else stagedAlbumFiles.delete(selected.value.album.id)
+        if (sameAlbumView) {
+          setAlbumFiles(remaining)
+          if (staged === files) setRestoredFiles([])
+          if (!remaining.length && albumFileInput) albumFileInput.value = ""
+        }
         const scope = draftScope(`media:${selected.value.album.id}`)
         const stored = scope && readLocalDraft(scope)
         if (scope && stored) {
@@ -816,6 +833,7 @@ export default function GroupMeConversationTools(props: {
     const selected = detail()
     if (selected?.kind !== "album" || busy()) return
     viewGeneration++
+    stagedAlbumFiles.delete(selected.value.album.id)
     setAlbumFiles([])
     setRestoredFiles([])
     if (albumFileInput) albumFileInput.value = ""

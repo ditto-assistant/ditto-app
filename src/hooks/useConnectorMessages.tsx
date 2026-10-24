@@ -196,6 +196,43 @@ interface ConnectorEditVariables extends ConnectorMessageOpVariables {
   text: string
   principal: User
   actionId?: string
+  receiptOrder: ConnectorEditReceiptOrder
+  sequence: number
+}
+
+interface ConnectorEditReceiptOrder {
+  next: number
+  accepted: number
+  pending: number
+}
+// Entries exist only while edits are in flight. QueryClient ownership keeps
+// remounted observers and recreated queries on the same receipt order.
+const connectorEditReceiptOrders = new WeakMap<
+  object,
+  Map<string, ConnectorEditReceiptOrder>
+>()
+const beginConnectorEditReceipt = (
+  owner: object,
+  key: ReturnType<typeof messagesQueryKey>,
+  messageID: string
+) => {
+  let orders = connectorEditReceiptOrders.get(owner)
+  if (!orders) connectorEditReceiptOrders.set(owner, (orders = new Map()))
+  const scope = JSON.stringify([key, messageID])
+  let order = orders.get(scope)
+  if (!order) orders.set(scope, (order = { next: 0, accepted: 0, pending: 0 }))
+  const currentOrder = order,
+    currentOrders = orders
+  currentOrder.pending++
+  const sequence = ++currentOrder.next
+  return {
+    order: currentOrder,
+    sequence,
+    release: () => {
+      if (--currentOrder.pending === 0) currentOrders.delete(scope)
+      if (!currentOrders.size) connectorEditReceiptOrders.delete(owner)
+    },
+  }
 }
 
 interface ConnectorDeleteVariables extends ConnectorMessageOpVariables {
@@ -683,7 +720,11 @@ export function useConnectorMessages(
       if (result.err) throw result.err
       return result.ok
     },
-    onSuccess: (message, input) => replaceMessage(input.key, message),
+    onSuccess: (message, input) => {
+      if (input.sequence < input.receiptOrder.accepted) return
+      input.receiptOrder.accepted = input.sequence
+      replaceMessage(input.key, message)
+    },
     onError: (error, input) => {
       if (
         input.principal.uid === user()?.uid &&
@@ -850,14 +891,22 @@ export function useConnectorMessages(
       const principal = user()
       const trimmed = text.trim()
       if (!id || !principal || !messageID || !trimmed) return
-      return editMutation.mutateAsync({
-        sessionID: id,
-        key: messagesQueryKey(principal.uid, id),
-        messageID,
-        text: trimmed,
-        principal,
-        actionId,
-      })
+      const key = messagesQueryKey(principal.uid, id)
+      const receipt = beginConnectorEditReceipt(queryClient, key, messageID)
+      try {
+        return await editMutation.mutateAsync({
+          sessionID: id,
+          key,
+          messageID,
+          text: trimmed,
+          principal,
+          actionId,
+          receiptOrder: receipt.order,
+          sequence: receipt.sequence,
+        })
+      } finally {
+        receipt.release()
+      }
     },
     remove: (messageID: string, forEveryone: boolean) => {
       const id = sessionID()
