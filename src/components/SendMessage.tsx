@@ -6606,6 +6606,9 @@ export default function SendMessage(props: SendMessageProps) {
   const asideComposer = {
     message,
     setMessage,
+    mentions: composerMentions,
+    setMentions: (value: ComposerContextMention[]) =>
+      setComposerMentions(value),
     images,
     setImages,
     documents,

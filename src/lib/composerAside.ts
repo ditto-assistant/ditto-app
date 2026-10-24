@@ -75,9 +75,12 @@ export function restoreAsideList<T>(
 }
 
 /** The slice of the chat composer an aside reads and writes. */
-export interface AsideComposer<Image, Doc, Audio> {
+export interface AsideComposer<Image, Doc, Audio, Mention = unknown> {
   message: () => string
   setMessage: (value: string) => void
+  /** Mentions belong to the draft text; the submit path serializes them. */
+  mentions: () => Mention[]
+  setMentions: (value: Mention[]) => void
   images: () => Image[]
   setImages: (value: Image[]) => void
   documents: () => Doc[]
@@ -97,8 +100,8 @@ export interface AsideComposer<Image, Doc, Audio> {
  * message: while an edit is open, submitting would take the edit path and
  * replace (delete) the message being edited, so it is refused instead.
  */
-export async function runAside<Image, Doc, Audio>(
-  composer: AsideComposer<Image, Doc, Audio>,
+export async function runAside<Image, Doc, Audio, Mention>(
+  composer: AsideComposer<Image, Doc, Audio, Mention>,
   text: string,
   options?: { targetThreadID?: string },
   control?: LivePromptControl
@@ -110,6 +113,7 @@ export async function runAside<Image, Doc, Audio>(
     return { status: "blocked", reason: "Finish the message edit first." }
   control?.accept()
   const draft = composer.message()
+  const draftMentions = composer.mentions()
   const pendingImages = composer.images()
   const pendingDocuments = composer.documents()
   const pendingAudios = composer.audios()
@@ -117,6 +121,8 @@ export async function runAside<Image, Doc, Audio>(
     composer.setImages([])
     composer.setDocuments([])
     composer.setAudios([])
+    // The aside's text has no mentions; the draft's must not ride along.
+    composer.setMentions([])
     composer.setMessage(text)
     await Promise.resolve()
     return await composer.submit(options)
@@ -124,6 +130,7 @@ export async function runAside<Image, Doc, Audio>(
     // The person may have kept typing or attaching while this submitted;
     // put their draft back without discarding what they added.
     composer.setMessage(restoreAsideText(draft, text, composer.message()))
+    composer.setMentions(restoreAsideList(draftMentions, composer.mentions()))
     composer.setImages(restoreAsideList(pendingImages, composer.images()))
     composer.setDocuments(
       restoreAsideList(pendingDocuments, composer.documents())

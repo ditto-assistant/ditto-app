@@ -108,15 +108,22 @@ describe("restoring the composer after an aside", () => {
   })
 })
 
-function fakeComposer(initial: { message?: string; editing?: boolean } = {}) {
+function fakeComposer(
+  initial: { message?: string; editing?: boolean; mentions?: string[] } = {}
+) {
   const state = {
     message: initial.message ?? "",
     images: [] as string[],
     documents: [] as string[],
     audios: [] as string[],
     editing: initial.editing ?? false,
+    mentions: (initial.mentions ?? []) as string[],
   }
-  const seenAtSubmit: Array<{ message: string; editing: boolean }> = []
+  const seenAtSubmit: Array<{
+    message: string
+    editing: boolean
+    mentions: string[]
+  }> = []
   const composer = {
     message: () => state.message,
     setMessage: (value: string) => {
@@ -134,9 +141,17 @@ function fakeComposer(initial: { message?: string; editing?: boolean } = {}) {
     setAudios: (value: string[]) => {
       state.audios = value
     },
+    mentions: () => state.mentions,
+    setMentions: (value: string[]) => {
+      state.mentions = value
+    },
     isEditing: () => state.editing,
     submit: vi.fn(async (): Promise<ComposeSubmitReceipt> => {
-      seenAtSubmit.push({ message: state.message, editing: state.editing })
+      seenAtSubmit.push({
+        message: state.message,
+        editing: state.editing,
+        mentions: state.mentions,
+      })
       state.message = ""
       return { status: "queued" }
     }),
@@ -169,7 +184,20 @@ describe("runAside", () => {
     await expect(runAside(composer, "voice prompt")).resolves.toEqual({
       status: "queued",
     })
-    expect(seenAtSubmit).toEqual([{ message: "voice prompt", editing: false }])
+    expect(seenAtSubmit).toEqual([
+      { message: "voice prompt", editing: false, mentions: [] },
+    ])
     expect(state.message).toBe("my draft")
+  })
+
+  it("sends without the draft's mentions and gives them back afterwards", async () => {
+    const { composer, state, seenAtSubmit } = fakeComposer({
+      message: "ask @Research about it",
+      mentions: ["mention:research"],
+    })
+    await runAside(composer, "voice prompt")
+    expect(seenAtSubmit[0]?.mentions).toEqual([])
+    expect(state.message).toBe("ask @Research about it")
+    expect(state.mentions).toEqual(["mention:research"])
   })
 })
