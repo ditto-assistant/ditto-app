@@ -24,16 +24,85 @@ type Detail = LivePromptRequest & {
   complete: (receipt: ComposeSubmitReceipt) => void
 }
 
+/**
+ * How long a composer that claimed a request may take to answer. Above the
+ * 75s reply cap, because the legacy send path only resolves its receipt once
+ * the whole reply has streamed; below the server's 90s prompt timeout.
+ */
+export const LIVE_PROMPT_CLAIM_TIMEOUT_MS = 80_000
+
 export function requestLivePrompt(
-  request: LivePromptRequest
+  request: LivePromptRequest,
+  claimTimeoutMs = LIVE_PROMPT_CLAIM_TIMEOUT_MS
 ): Promise<ComposeSubmitReceipt> {
   return new Promise((resolve) => {
-    const detail: Detail = { ...request, handled: false, complete: resolve }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const detail: Detail = {
+      ...request,
+      handled: false,
+      complete: (receipt) => {
+        clearTimeout(timer)
+        resolve(receipt)
+      },
+    }
     window.dispatchEvent(new CustomEvent<Detail>(LIVE_PROMPT_EVENT, { detail }))
     if (!detail.handled) {
       resolve({ status: "unavailable", reason: "The composer is not ready." })
+      return
     }
+    // A claimed request must still end: a handler that never settles would
+    // otherwise leave the voice action waiting forever.
+    timer = setTimeout(
+      () =>
+        resolve({
+          status: "failed",
+          reason: "The composer did not finish sending in time.",
+        }),
+      claimTimeoutMs
+    )
   })
+}
+
+export const COMPOSER_READY_TIMEOUT_MS = 3000
+export const COMPOSER_RETRY_MS = 120
+
+/**
+ * Send once a composer is mounted to take the request: it remounts with the
+ * surface it belongs to, so right after a navigation there may be none for a
+ * moment. Stops as soon as `signal` aborts (Live Mode ended), so an abandoned
+ * spoken message is never submitted by a composer that mounts afterwards.
+ */
+export async function submitWhenComposerReady(
+  request: LivePromptRequest,
+  options: {
+    signal?: AbortSignal
+    timeoutMs?: number
+    retryMs?: number
+  } = {}
+): Promise<ComposeSubmitReceipt> {
+  const cancelled: ComposeSubmitReceipt = {
+    status: "cancelled",
+    reason: "Live Mode ended.",
+  }
+  const deadline = Date.now() + (options.timeoutMs ?? COMPOSER_READY_TIMEOUT_MS)
+  for (;;) {
+    if (options.signal?.aborted) return cancelled
+    const receipt = await requestLivePrompt(request)
+    if (receipt.status !== "unavailable" || Date.now() >= deadline)
+      return receipt
+    const resumed = await new Promise<boolean>((resolve) => {
+      const onAbort = () => {
+        clearTimeout(timer)
+        resolve(false)
+      }
+      const timer = setTimeout(() => {
+        options.signal?.removeEventListener("abort", onAbort)
+        resolve(true)
+      }, options.retryMs ?? COMPOSER_RETRY_MS)
+      options.signal?.addEventListener("abort", onAbort, { once: true })
+    })
+    if (!resumed) return cancelled
+  }
 }
 
 /** Registered by the chat composer. Returns an unsubscribe function. */

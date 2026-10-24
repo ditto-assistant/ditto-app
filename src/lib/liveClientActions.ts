@@ -1,12 +1,16 @@
 import {
   type Accessor,
+  createComputed,
   createEffect,
+  createRoot,
   createSignal,
   on,
   onCleanup,
 } from "solid-js"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import type { LiveView } from "@/contexts/LiveModeContext"
+import { getMemoryText } from "@/lib/memory-utils"
+import type { Memory } from "@/types/memory"
 import {
   findLiveDestination,
   type LiveDestination,
@@ -120,13 +124,20 @@ export interface LiveClientContextMessage {
   destinations: LiveDestinationSummary[]
 }
 
+export const MAX_ACTION_ID_CHARS = 200
 export const MAX_ACTION_SUMMARY_CHARS = 500
 export const MAX_ACTION_REPLY_CHARS = 4000
 export const PROMPT_REPLY_CAP_MS = 75_000
 /** How long an unknown agent id may wait on a refetch of the agent list. */
 export const AGENT_REFRESH_TIMEOUT_MS = 3000
 export const CLIENT_CONTEXT_DEBOUNCE_MS = 250
-const MAX_LEDGER_ENTRIES = 256
+/**
+ * How long a finished action id stays remembered. Idempotency must hold for
+ * every redelivery the protocol allows: the server waits at most 90s for an
+ * action and resolves it as `timeout` when its socket drops, so it never
+ * re-sends an id this late. Running actions are never forgotten.
+ */
+export const LEDGER_RETENTION_MS = 15 * 60_000
 
 declare global {
   interface Window {
@@ -204,8 +215,13 @@ export interface LiveActionDriver {
     agent: LiveAgentRef
   ) => Promise<{ ok: boolean; threadId?: string }>
   /** Starts observing before the send so no early frame is missed. */
-  watchReply: (target: { threadId?: string }) => LiveReplyWatcher
-  submit: (text: string, threadId?: string) => Promise<ComposeSubmitReceipt>
+  watchReply: (target: { threadId?: string; text: string }) => LiveReplyWatcher
+  /** Must stop retrying, and never submit, once `signal` aborts. */
+  submit: (
+    text: string,
+    threadId: string | undefined,
+    signal: AbortSignal
+  ) => Promise<ComposeSubmitReceipt>
 }
 
 const [activeDriver, setActiveDriver] = createSignal<LiveActionDriver | null>(
@@ -243,13 +259,16 @@ const optionalId = (value: unknown): string | null | undefined =>
 export function parseClientAction(data: unknown): ParsedClientAction | null {
   if (!isRecord(data)) return null
   const id = data.id
-  if (typeof id !== "string" || id.trim() === "" || id.length > 200) return null
+  if (typeof id !== "string" || id.trim() === "") return null
   const unsupported = (summary: string): ParsedClientAction => ({
     ok: false,
     id,
     error: "unsupported",
     summary,
   })
+  // A correlatable id always gets an answer, even one this client refuses.
+  if (id.length > MAX_ACTION_ID_CHARS)
+    return unsupported("That action's id was too long.")
   const action = data.action
   if (!isRecord(action)) return unsupported("That action was malformed.")
   switch (action.kind) {
@@ -329,7 +348,8 @@ export function actionResult(
     summary: clip(outcome.summary, MAX_ACTION_SUMMARY_CHARS),
     error: outcome.ok ? null : outcome.error,
     reply:
-      outcome.ok && typeof outcome.reply === "string"
+      // No captured text is no reply, not an empty one.
+      outcome.ok && typeof outcome.reply === "string" && outcome.reply.trim()
         ? clip(outcome.reply, MAX_ACTION_REPLY_CHARS)
         : null,
   }
@@ -337,6 +357,9 @@ export function actionResult(
 
 const failure = (error: LiveActionErrorCode, summary: string) =>
   ({ ok: false, error, summary }) as const
+
+/** The session this action belonged to is over; its socket is gone too. */
+const sessionEnded = () => failure("timeout", "Live Mode ended first.")
 
 // ---------------------------------------------------------------------------
 // Execution.
@@ -375,7 +398,9 @@ async function resolveAgentFresh(
 export async function executeLiveAction(
   action: LiveClientAction,
   env: LiveActionEnvironment,
-  state: { promptInFlight: boolean }
+  state: { promptInFlight: boolean },
+  /** Aborts when the Live session ends; nothing more is sent after that. */
+  signal: AbortSignal = new AbortController().signal
 ): Promise<Outcome> {
   if (action.kind === "set_live_view") {
     const setLiveView = env.setLiveView?.()
@@ -453,19 +478,31 @@ export async function executeLiveAction(
           "busy",
           "I'm still waiting on the last message I sent for you."
         )
-      const agent = await resolveAgentFresh(driver, action.agentId)
-      if (!agent) return failure("unknown_agent", "I couldn't find that agent.")
+      // Claim the composer before the first await: resolving the agent
+      // yields, and a second prompt arriving then must see it taken.
       state.promptInFlight = true
       let watcher: LiveReplyWatcher | null = null
       try {
+        const agent = await resolveAgentFresh(driver, action.agentId)
+        if (!agent)
+          return failure("unknown_agent", "I couldn't find that agent.")
         const target = await driver.focusAgent(agent)
         if (!target.ok)
           return failure(
             "busy",
             "Something on screen needs an answer before I can send that."
           )
-        watcher = action.awaitReply ? driver.watchReply(target) : null
-        const receipt = await driver.submit(action.text, target.threadId)
+        if (signal.aborted) return sessionEnded()
+        watcher = action.awaitReply
+          ? driver.watchReply({ threadId: target.threadId, text: action.text })
+          : null
+        const receipt = await driver.submit(
+          action.text,
+          target.threadId,
+          signal
+        )
+        if (signal.aborted && receipt.status === "cancelled")
+          return sessionEnded()
         if (
           receipt.status !== "started" &&
           receipt.status !== "queued" &&
@@ -478,10 +515,16 @@ export async function executeLiveAction(
         }
         if (!watcher)
           return { ok: true, summary: `Sent your message to ${agent.name}.` }
-        const reply = await watcher.wait(
-          receipt,
-          env.promptCapMs ?? PROMPT_REPLY_CAP_MS
-        )
+        const reply = await Promise.race([
+          watcher.wait(receipt, env.promptCapMs ?? PROMPT_REPLY_CAP_MS),
+          new Promise<null>((resolve) => {
+            if (signal.aborted) resolve(null)
+            signal.addEventListener("abort", () => resolve(null), {
+              once: true,
+            })
+          }),
+        ])
+        if (reply === null) return sessionEnded()
         watcher = null
         if (reply.status === "failed")
           return failure(
@@ -520,6 +563,11 @@ export interface LiveClientActionsOptions extends LiveActionEnvironment {
 export interface LiveClientActions {
   /** Call on every `session_started`, including resumed sessions. */
   sessionStarted: () => void
+  /**
+   * Call when the Live session ends (End, end_call, failure): running actions
+   * stop, and a prompt not yet submitted is never sent.
+   */
+  sessionEnded: () => void
   /** Handle a `client_action` frame; `reply` is bound to its socket. */
   handle: (data: unknown, reply: LiveActionReply) => void
 }
@@ -541,8 +589,18 @@ export function buildClientContext(
 export function createLiveClientActions(
   options: LiveClientActionsOptions
 ): LiveClientActions {
-  const ledger = new Map<string, LiveClientActionResult | null>()
+  // Every id seen, with each delivery's reply callback while it runs: a
+  // replay on a reconnected socket must be answered there too.
+  const ledger = new Map<
+    string,
+    {
+      result: LiveClientActionResult | null
+      replies: LiveActionReply[]
+      finishedAt: number
+    }
+  >()
   const state = { promptInFlight: false }
+  let sessionSignal = new AbortController()
   let contextTimer: ReturnType<typeof setTimeout> | null = null
   let lastSentContext = ""
 
@@ -601,32 +659,35 @@ export function createLiveClientActions(
       window.removeEventListener("popstate", onPopState)
   })
 
-  const remember = (id: string, result: LiveClientActionResult | null) => {
-    ledger.delete(id)
-    ledger.set(id, result)
-    while (ledger.size > MAX_LEDGER_ENTRIES) {
-      const oldest = ledger.keys().next().value
-      if (oldest === undefined) break
-      ledger.delete(oldest)
+  const pruneLedger = (): void => {
+    const cutoff = Date.now() - LEDGER_RETENTION_MS
+    for (const [id, entry] of ledger) {
+      if (entry.result && entry.finishedAt < cutoff) ledger.delete(id)
     }
   }
 
   // Contract v1.1: a fresh, undebounced client_context goes out right before
   // every result, so the location the server attaches to the tool result is
   // where the action left the user, not where it started.
-  const answer = (reply: LiveActionReply, result: LiveClientActionResult) => {
+  const answer = (
+    replies: readonly LiveActionReply[],
+    result: LiveClientActionResult
+  ) => {
     flushContext(true)
-    reply(result)
+    for (const reply of replies) reply(result)
   }
 
   const handle = (data: unknown, reply: LiveActionReply): void => {
     const parsed = parseClientAction(data)
     if (!parsed) return
-    if (ledger.has(parsed.id)) {
+    pruneLedger()
+    const seen = ledger.get(parsed.id)
+    if (seen) {
       // Never run an action twice. A finished one is answered again from the
-      // ledger; a running one answers when it finishes.
-      const cached = ledger.get(parsed.id)
-      if (cached) answer(reply, cached)
+      // ledger; a running one answers every delivery when it finishes (each
+      // reply is bound to its own socket, so a dead one drops it).
+      if (seen.result) answer([reply], seen.result)
+      else seen.replies.push(reply)
       return
     }
     if (!parsed.ok) {
@@ -634,20 +695,26 @@ export function createLiveClientActions(
         parsed.id,
         failure(parsed.error, parsed.summary)
       )
-      remember(parsed.id, result)
-      answer(reply, result)
+      ledger.set(parsed.id, { result, replies: [], finishedAt: Date.now() })
+      answer([reply], result)
       return
     }
-    remember(parsed.id, null)
-    void executeLiveAction(parsed.action, options, state)
+    const entry = {
+      result: null as LiveClientActionResult | null,
+      replies: [reply],
+      finishedAt: 0,
+    }
+    ledger.set(parsed.id, entry)
+    void executeLiveAction(parsed.action, options, state, sessionSignal.signal)
       .catch(
         (): Outcome =>
           failure("send_failed", "Something went wrong doing that.")
       )
       .then((outcome) => {
         const result = actionResult(parsed.id, outcome)
-        remember(parsed.id, result)
-        answer(reply, result)
+        entry.result = result
+        entry.finishedAt = Date.now()
+        answer(entry.replies.splice(0), result)
       })
   }
 
@@ -668,6 +735,10 @@ export function createLiveClientActions(
     sessionStarted: () => {
       lastSentContext = ""
       flushContext(true)
+    },
+    sessionEnded: () => {
+      sessionSignal.abort()
+      sessionSignal = new AbortController()
     },
     handle,
   }
@@ -698,6 +769,52 @@ function frameText(frame: LiveReplyFrame): string {
     }
   }
   return ""
+}
+
+/**
+ * Listen to whichever chat-socket client is current: attach when one
+ * appears (signed in late, or reconnecting), rebind when it is replaced, and
+ * detach everything when the returned function is called. Reading the client
+ * once would leave a watcher created without one deaf for its whole life.
+ */
+export function followClientEvents<Frame>(
+  client: Accessor<{
+    onEvent: (listener: (frame: Frame) => void) => () => void
+  } | null>,
+  listener: (frame: Frame) => void
+): () => void {
+  return createRoot((dispose) => {
+    createComputed(() => {
+      const current = client()
+      if (!current) return
+      onCleanup(current.onEvent(listener))
+    })
+    return dispose
+  })
+}
+
+/**
+ * The reply to `prompt` in a thread's cached feed (the pages of
+ * `["conversations", uid, kgID, sessionId]`), read from the cache so it works
+ * for a thread that is no longer on screen. Prefers the newest pair whose
+ * prompt is the one sent; null when there is no reply text yet.
+ */
+export function replyFromFeed(
+  feed: { pages?: ReadonlyArray<{ items?: readonly Memory[] }> } | undefined,
+  prompt: string
+): string | null {
+  const items = feed?.pages?.flatMap((page) => page.items ?? []) ?? []
+  const time = (memory: Memory) => new Date(memory.timestamp).getTime() || 0
+  const sent = prompt.trim()
+  const matching = items.filter(
+    (memory) => getMemoryText(memory).prompt.trim() === sent
+  )
+  const newest = (matching.length ? matching : items).reduce<Memory | null>(
+    (best, memory) => (!best || time(memory) >= time(best) ? memory : best),
+    null
+  )
+  const reply = newest ? getMemoryText(newest).response.trim() : ""
+  return reply || null
 }
 
 export interface ReplyWatcherOptions {

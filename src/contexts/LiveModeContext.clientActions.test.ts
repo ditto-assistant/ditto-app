@@ -168,7 +168,7 @@ function installDriver() {
       wait: async () => ({ text: "It is done.", status: "completed" as const }),
       cancel: () => {},
     })),
-    submit: vi.fn(
+    submit: vi.fn<LiveActionDriver["submit"]>(
       () =>
         new Promise<ComposeSubmitReceipt>((resolve) => {
           finishSubmit = resolve
@@ -294,7 +294,7 @@ describe("LiveModeProvider client actions", () => {
     expect(sockets).toHaveLength(1)
   })
 
-  it("drops a result whose socket was replaced and never replays the prompt", async () => {
+  it("answers a re-delivered running prompt on the new socket without re-sending it", async () => {
     vi.useFakeTimers()
     const { driver, finishSubmit } = installDriver()
     const live = renderProvider()
@@ -322,20 +322,16 @@ describe("LiveModeProvider client actions", () => {
     await vi.advanceTimersByTimeAsync(0)
 
     expect(driver.submit).toHaveBeenCalledOnce()
+    // The dead socket gets nothing; the socket that re-delivered the id gets
+    // the one result, preceded by the post-action context.
     expect(sent(first, "client_action_result")).toHaveLength(0)
-    expect(sent(resumed, "client_action_result")).toHaveLength(0)
-    // The resumed session gets fresh context on start and again when the
-    // prompt finished; only the result itself stays with its dead socket.
+    expect(sent(resumed, "client_action_result")).toEqual([
+      expect.objectContaining({ id: "p-1", ok: true, reply: "It is done." }),
+    ])
     expect(sent(resumed, "client_context")).toHaveLength(2)
     // Once finished, a repeat of the id is answered from the ledger.
     receive(resumed, prompt)
-    expect(sent(resumed, "client_action_result")).toEqual([
-      expect.objectContaining({
-        id: "p-1",
-        ok: true,
-        reply: "It is done.",
-      }),
-    ])
+    expect(sent(resumed, "client_action_result")).toHaveLength(2)
     expect(driver.submit).toHaveBeenCalledOnce()
   })
 
@@ -423,5 +419,26 @@ describe("LiveModeProvider client actions", () => {
     live().stopLiveMode()
     expect(live().isActive()).toBe(false)
     expect(unload()).toBe(false)
+  })
+
+  it("cancels a pending voice prompt when Live Mode is stopped", async () => {
+    const { driver } = installDriver()
+    let submitSignal: AbortSignal | undefined
+    driver.submit.mockImplementation((_text, _thread, signal) => {
+      submitSignal = signal
+      return new Promise<ComposeSubmitReceipt>(() => {})
+    })
+    const live = renderProvider()
+    await live().startLiveMode()
+    start(sockets[0])
+    receive(sockets[0], {
+      type: "client_action",
+      id: "p-stop",
+      action: { kind: "prompt_agent", agentId: null, text: "never send" },
+    })
+    await vi.waitFor(() => expect(submitSignal).toBeDefined())
+    expect(submitSignal!.aborted).toBe(false)
+    live().stopLiveMode()
+    expect(submitSignal!.aborted).toBe(true)
   })
 })

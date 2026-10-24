@@ -1,6 +1,7 @@
 import { createRoot, createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
+import type { Memory } from "@/types/memory"
 import {
   actionResult,
   AGENT_REFRESH_TIMEOUT_MS,
@@ -10,6 +11,8 @@ import {
   createLiveClientActions,
   createReplyWatcher,
   executeLiveAction,
+  followClientEvents,
+  LEDGER_RETENTION_MS,
   type LiveActionDriver,
   type LiveAgentRef,
   type LiveClientActionResult,
@@ -17,9 +20,11 @@ import {
   type LiveClientSnapshot,
   type LiveReplyFrame,
   type LiveReplyOutcome,
+  MAX_ACTION_ID_CHARS,
   MAX_ACTION_REPLY_CHARS,
   MAX_ACTION_SUMMARY_CHARS,
   parseClientAction,
+  replyFromFeed,
 } from "@/lib/liveClientActions"
 
 const RESEARCH: LiveAgentRef = {
@@ -129,6 +134,22 @@ describe("parseClientAction", () => {
         action: { kind: "set_live_view", view: "expanded" },
       })
     ).toMatchObject({ ok: true, action: { view: "expanded" } })
+  })
+
+  it("answers an over-long id as unsupported instead of dropping it", () => {
+    const id = "x".repeat(MAX_ACTION_ID_CHARS + 1)
+    expect(
+      parseClientAction({
+        id,
+        action: { kind: "navigate", destination: "friends" },
+      })
+    ).toMatchObject({ ok: false, id, error: "unsupported" })
+    expect(
+      parseClientAction({
+        id: "y".repeat(MAX_ACTION_ID_CHARS),
+        action: { kind: "navigate", destination: "friends" },
+      })
+    ).toMatchObject({ ok: true })
   })
 
   it("answers malformed actions as unsupported and drops frames without an id", () => {
@@ -405,7 +426,11 @@ describe("executeLiveAction", () => {
     expect(driver.watchReply.mock.invocationCallOrder[0]).toBeLessThan(
       driver.submit.mock.invocationCallOrder[0]
     )
-    expect(driver.submit).toHaveBeenCalledWith("Summarize the plan", "thread-1")
+    expect(driver.submit).toHaveBeenCalledWith(
+      "Summarize the plan",
+      "thread-1",
+      expect.any(AbortSignal)
+    )
     expect(watcher.wait).toHaveBeenCalledWith(
       { status: "queued", turnID: "turn-1" },
       75_000
@@ -456,6 +481,20 @@ describe("executeLiveAction", () => {
     expect(watcher.cancel).toHaveBeenCalled()
   })
 
+  it.each(["", "   \n"])(
+    "reports an uncaptured reply (%j) as null",
+    async (text) => {
+      const { driver, setReply } = fakeDriver()
+      setReply({ text, status: "partial" })
+      const outcome = await run(
+        { kind: "prompt_agent", agentId: null, text: "go", awaitReply: true },
+        driver
+      )
+      expect(actionResult("p", outcome).reply).toBeNull()
+      expect(actionResult("p", outcome).ok).toBe(true)
+    }
+  )
+
   it("maps a failed reply to send_failed", async () => {
     const { driver, setReply } = fakeDriver()
     setReply({ text: "", status: "failed" })
@@ -465,6 +504,39 @@ describe("executeLiveAction", () => {
         driver
       )
     ).toMatchObject({ ok: false, error: "send_failed" })
+  })
+
+  it("lets only one of two concurrent prompts through", async () => {
+    const { driver } = fakeDriver()
+    const state = { promptInFlight: false }
+    const prompt = (text: string) =>
+      executeLiveAction(
+        { kind: "prompt_agent", agentId: null, text, awaitReply: false },
+        { driver: () => driver },
+        state
+      )
+    // Both start before either has resolved its agent.
+    const [first, second] = await Promise.all([prompt("one"), prompt("two")])
+    expect(first).toMatchObject({ ok: true })
+    expect(second).toMatchObject({ ok: false, error: "busy" })
+    expect(driver.submit).toHaveBeenCalledOnce()
+    expect(driver.submit).toHaveBeenCalledWith(
+      "one",
+      "thread-1",
+      expect.any(AbortSignal)
+    )
+    expect(state.promptInFlight).toBe(false)
+  })
+
+  it("releases the prompt guard when the agent is unknown", async () => {
+    const { driver } = fakeDriver()
+    const state = { promptInFlight: false }
+    await executeLiveAction(
+      { kind: "prompt_agent", agentId: "ghost", text: "x", awaitReply: false },
+      { driver: () => driver },
+      state
+    )
+    expect(state.promptInFlight).toBe(false)
   })
 
   it("refuses a second prompt while one is in flight", async () => {
@@ -600,12 +672,14 @@ describe("createLiveClientActions", () => {
     expect(replies).toEqual([])
     resolveSubmit({ status: "queued", turnID: "turn-1" })
     await vi.advanceTimersByTimeAsync(0)
-    expect(replies).toHaveLength(1)
+    // One answer per delivery, from the one execution.
+    expect(replies).toHaveLength(2)
     expect(replies[0]).toMatchObject({ id: "prompt-1", ok: true })
+    expect(replies[1]).toEqual(replies[0])
     // After it finished, a replay is answered from the ledger, not re-sent.
     actions.handle(frame, (result) => replies.push(result))
-    expect(replies).toHaveLength(2)
-    expect(replies[1]).toEqual(replies[0])
+    expect(replies).toHaveLength(3)
+    expect(replies[2]).toEqual(replies[0])
     expect(driver.submit).toHaveBeenCalledOnce()
   })
 
@@ -654,6 +728,122 @@ describe("createLiveClientActions", () => {
       "context:ai.groups",
       "result:bad",
     ])
+  })
+
+  it("answers every delivery of a running action, including a replay", async () => {
+    const { driver } = fakeDriver()
+    let finish!: (receipt: ComposeSubmitReceipt) => void
+    driver.submit.mockImplementation(
+      () =>
+        new Promise<ComposeSubmitReceipt>((resolve) => {
+          finish = resolve
+        })
+    )
+    const { actions } = session(driver)
+    const first: LiveClientActionResult[] = []
+    const replayed: LiveClientActionResult[] = []
+    const frame = {
+      id: "p-replay",
+      action: { kind: "prompt_agent", agentId: null, text: "go" },
+    }
+    actions.handle(frame, (result) => first.push(result))
+    await vi.advanceTimersByTimeAsync(0)
+    // The reconnected socket delivers the same id while it is still running.
+    actions.handle(frame, (result) => replayed.push(result))
+    finish({ status: "queued", turnID: "t" })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(driver.submit).toHaveBeenCalledOnce()
+    expect(first).toHaveLength(1)
+    expect(replayed).toEqual(first)
+  })
+
+  it("keeps ids through hundreds of later actions and the protocol window", async () => {
+    const { driver } = fakeDriver()
+    const { actions } = session(driver)
+    const navigate = (id: string) =>
+      actions.handle(
+        { id, action: { kind: "navigate", destination: "friends" } },
+        () => {}
+      )
+    for (let index = 0; index < 400; index++) navigate(`n-${index}`)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(driver.navigate).toHaveBeenCalledTimes(400)
+    await vi.advanceTimersByTimeAsync(LEDGER_RETENTION_MS - 1000)
+    const replies: LiveClientActionResult[] = []
+    actions.handle(
+      { id: "n-0", action: { kind: "navigate", destination: "friends" } },
+      (result) => replies.push(result)
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(driver.navigate).toHaveBeenCalledTimes(400)
+    expect(replies).toEqual([expect.objectContaining({ id: "n-0", ok: true })])
+  })
+
+  it("stops a running prompt when the Live session ends", async () => {
+    const { driver } = fakeDriver()
+    let submitSignal: AbortSignal | undefined
+    driver.submit.mockImplementation(async (_text, _thread, signal) => {
+      submitSignal = signal
+      return new Promise<ComposeSubmitReceipt>((resolve) =>
+        signal.addEventListener("abort", () =>
+          resolve({ status: "cancelled", reason: "Live Mode ended." })
+        )
+      )
+    })
+    const { actions } = session(driver)
+    const replies: LiveClientActionResult[] = []
+    actions.handle(
+      {
+        id: "p-end",
+        action: { kind: "prompt_agent", agentId: null, text: "x" },
+      },
+      (result) => replies.push(result)
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(submitSignal?.aborted).toBe(false)
+    actions.sessionEnded()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(submitSignal?.aborted).toBe(true)
+    expect(replies).toEqual([
+      expect.objectContaining({ id: "p-end", ok: false, error: "timeout" }),
+    ])
+    // The next session's actions run normally.
+    driver.submit.mockImplementation(async () => ({ status: "queued" }))
+    actions.handle(
+      {
+        id: "p-next",
+        action: {
+          kind: "prompt_agent",
+          agentId: null,
+          text: "y",
+          awaitReply: false,
+        },
+      },
+      (result) => replies.push(result)
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(replies.at(-1)).toMatchObject({ id: "p-next", ok: true })
+  })
+
+  it("stops waiting on a reply when the Live session ends", async () => {
+    const { driver, watcher } = fakeDriver()
+    watcher.wait.mockImplementation(() => new Promise(() => {}))
+    const { actions } = session(driver)
+    const replies: LiveClientActionResult[] = []
+    actions.handle(
+      {
+        id: "p-wait",
+        action: { kind: "prompt_agent", agentId: null, text: "x" },
+      },
+      (result) => replies.push(result)
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    actions.sessionEnded()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(replies).toEqual([
+      expect.objectContaining({ id: "p-wait", error: "timeout" }),
+    ])
+    expect(watcher.cancel).toHaveBeenCalled()
   })
 
   it("answers an invalid action with its error and remembers it", () => {
@@ -885,5 +1075,126 @@ describe("canStepWithinDocument", () => {
     expect(canStepWithinDocument("forward", at(5))).toBe(true)
     expect(canStepWithinDocument("forward", at(6))).toBe(false)
     expect(canStepWithinDocument("back", none)).toBe(false)
+  })
+})
+
+describe("followClientEvents", () => {
+  function fakeClient() {
+    const listeners = new Set<(frame: LiveReplyFrame) => void>()
+    return {
+      onEvent: (listener: (frame: LiveReplyFrame) => void) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+      emit: (frame: LiveReplyFrame) => listeners.forEach((l) => l(frame)),
+      listeners,
+    }
+  }
+
+  it("attaches to a client that appears after the watcher started", async () => {
+    vi.useFakeTimers()
+    try {
+      const [client, setClient] = createSignal<ReturnType<
+        typeof fakeClient
+      > | null>(null)
+      const watcher = createReplyWatcher({
+        subscribe: (listener) => followClientEvents(client, listener),
+      })
+      const wait = watcher.wait({ status: "queued", turnID: "t" }, 75_000)
+      const late = fakeClient()
+      setClient(late)
+      late.emit({ type: "chat.content", turnID: "t", content: "Hello" })
+      late.emit({ type: "stream.done", turnID: "t" })
+      await expect(wait).resolves.toEqual({
+        text: "Hello",
+        status: "completed",
+      })
+      expect(late.listeners.size).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("rebinds when the client is replaced and detaches on dispose", () => {
+    const first = fakeClient()
+    const second = fakeClient()
+    const [client, setClient] = createSignal<ReturnType<
+      typeof fakeClient
+    > | null>(first)
+    const seen: string[] = []
+    const stop = followClientEvents(client, (frame: LiveReplyFrame) =>
+      seen.push(frame.type)
+    )
+    first.emit({ type: "a" })
+    setClient(second)
+    first.emit({ type: "lost" })
+    second.emit({ type: "b" })
+    setClient(null)
+    second.emit({ type: "lost" })
+    setClient(second)
+    second.emit({ type: "c" })
+    stop()
+    second.emit({ type: "lost" })
+    expect(seen).toEqual(["a", "b", "c"])
+    expect(first.listeners.size + second.listeners.size).toBe(0)
+  })
+})
+
+describe("replyFromFeed", () => {
+  const pair = (prompt: string, reply: string, at: string): Memory => ({
+    id: `${prompt}-${at}`,
+    timestamp: new Date(at),
+    input: [{ type: "text", content: prompt }],
+    output: reply ? [{ type: "text", content: reply }] : [],
+  })
+
+  it("reads the reply to the sent prompt from any page of the target feed", () => {
+    const feed = {
+      pages: [
+        {
+          items: [
+            pair("other question", "newer, unrelated", "2026-10-23T10:05:00Z"),
+          ],
+        },
+        {
+          items: [
+            pair("Summarize the plan", "older answer", "2026-10-23T09:00:00Z"),
+            pair(
+              "Summarize the plan",
+              "The plan is ready.",
+              "2026-10-23T10:00:00Z"
+            ),
+          ],
+        },
+      ],
+    }
+    expect(replyFromFeed(feed, " Summarize the plan ")).toBe(
+      "The plan is ready."
+    )
+  })
+
+  it("falls back to the newest pair, and is null without reply text", () => {
+    expect(
+      replyFromFeed(
+        {
+          pages: [
+            {
+              items: [
+                pair("a", "first", "2026-10-23T09:00:00Z"),
+                pair("b", "second", "2026-10-23T10:00:00Z"),
+              ],
+            },
+          ],
+        },
+        "edited prompt"
+      )
+    ).toBe("second")
+    expect(
+      replyFromFeed(
+        { pages: [{ items: [pair("go", "", "2026-10-23T10:00:00Z")] }] },
+        "go"
+      )
+    ).toBeNull()
+    expect(replyFromFeed(undefined, "go")).toBeNull()
   })
 })

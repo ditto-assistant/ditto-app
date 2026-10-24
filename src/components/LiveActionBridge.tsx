@@ -5,6 +5,7 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
 import { CHAT_AGENTS_QUERY_KEY, useChatAgents } from "@/hooks/useChatAgents"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
@@ -18,24 +19,22 @@ import { useThreads } from "@/hooks/useThreads"
 import {
   canStepWithinDocument,
   createReplyWatcher,
+  followClientEvents,
   type LiveActionDriver,
   type LiveAgentRef,
   type LiveClientSnapshot,
   type LiveNavigationLike,
   registerLiveActionDriver,
+  replyFromFeed,
 } from "@/lib/liveClientActions"
 import {
   currentLiveSurfaceKey,
   findLiveDestination,
   isShellPath,
 } from "@/lib/liveDestinations"
-import { requestLivePrompt } from "@/lib/livePromptEvents"
+import { submitWhenComposerReady } from "@/lib/livePromptEvents"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
-import { getMemoryText } from "@/lib/memory-utils"
 import { buildViewPath, parsePathToView } from "@/lib/viewRoutes"
-
-const COMPOSER_READY_TIMEOUT_MS = 3000
-const COMPOSER_RETRY_MS = 120
 
 /**
  * Let Solid flush and the browser lay out the surface we just opened. Frames
@@ -55,7 +54,17 @@ function settle(): Promise<void> {
   })
 }
 
-const HISTORY_STEP_TIMEOUT_MS = 1500
+/** Inside the server's 10s budget for a non-prompt action. */
+export const HISTORY_STEP_TIMEOUT_MS = 5000
+
+/** Identity of the current history entry, to tell whether a step happened. */
+function historyEntryKey(): string {
+  const nav = (window as { navigation?: { currentEntry?: { key?: string } } })
+    .navigation
+  return (
+    nav?.currentEntry?.key ?? `${historyDepth() ?? "?"}|${window.location.href}`
+  )
+}
 
 /** The router's per-entry depth (`history.state._depth`), or null. */
 function historyDepth(): number | null {
@@ -81,8 +90,6 @@ function nextPopState(timeoutMs: number): Promise<boolean> {
   })
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
 function lastActivity(session: Session): number {
   const value = session.lastActivityAt ?? session.updatedAt
   const time = value ? new Date(value).getTime() : 0
@@ -107,6 +114,7 @@ export default function LiveActionBridge() {
   const activeKgID = useActiveGraphKgID()
   const chatSocket = useChatSocket()
   const queryClient = useQueryClient()
+  const auth = useAuth()
   const conversation = useConversationHistory()
 
   /** Every agent the app has loaded. Read in commands only, never in render. */
@@ -177,6 +185,11 @@ export default function LiveActionBridge() {
     return findLiveDestination(current.surface)?.label ?? "the previous page"
   }
 
+  const isMainChat = (): boolean => {
+    const threadId = threads.activeThreadId()
+    return threadId === null || threadId === mainIdentity().mainThreadId
+  }
+
   const snapshot = createMemo<LiveClientSnapshot>(() => ({
     route: location.pathname,
     surface: currentLiveSurfaceKey({
@@ -186,6 +199,7 @@ export default function LiveActionBridge() {
       memoriesTab: surfaces.memoriesTab(),
       agentTasksView: agentTasksView(),
       filesMemoryView: filesMemoryView(),
+      mainChat: isMainChat(),
     }),
     activeAgentId: activeAgentId(),
     activeThreadId: threads.activeThreadId(),
@@ -279,32 +293,25 @@ export default function LiveActionBridge() {
     return { ok: true, threadId: threads.activeThreadId() ?? undefined }
   }
 
-  const submit: LiveActionDriver["submit"] = async (text, threadId) => {
-    // The composer remounts with the surface it belongs to; wait for it.
-    const deadline = Date.now() + COMPOSER_READY_TIMEOUT_MS
-    for (;;) {
-      const receipt = await requestLivePrompt({ text, threadId })
-      if (receipt.status !== "unavailable" || Date.now() >= deadline)
-        return receipt
-      await sleep(COMPOSER_RETRY_MS)
-    }
-  }
+  const submit: LiveActionDriver["submit"] = (text, threadId, signal) =>
+    submitWhenComposerReady({ text, threadId }, { signal })
 
   const watchReply: LiveActionDriver["watchReply"] = (target) => {
     const sessionId = target.threadId ?? "main"
+    // The feed key the send landed in, captured now: the user may move to
+    // another thread or surface before the reply finishes.
+    const feedKey = [
+      "conversations",
+      auth.user()?.uid ?? "",
+      activeKgID() ?? "",
+      sessionId,
+    ]
     return createReplyWatcher({
       threadId: target.threadId,
-      subscribe: (listener) => {
-        const client = untrack(chatSocket.client)
-        return client ? client.onEvent(listener) : () => {}
-      },
+      subscribe: (listener) => followClientEvents(chatSocket.client, listener),
       isStreaming: () => conversation.isSessionStreaming(sessionId),
-      readFinalReply: () => {
-        if ((threads.activeThreadId() ?? undefined) !== target.threadId)
-          return null
-        const latest = conversation.messages().at(-1)
-        return latest ? getMemoryText(latest).response : null
-      },
+      readFinalReply: () =>
+        replyFromFeed(queryClient.getQueryData(feedKey), target.text),
     })
   }
 
@@ -326,9 +333,13 @@ export default function LiveActionBridge() {
     },
     history: async (direction) => {
       if (!canStep(direction)) return null
-      const moved = nextPopState(HISTORY_STEP_TIMEOUT_MS)
+      const before = historyEntryKey()
+      const popped = nextPopState(HISTORY_STEP_TIMEOUT_MS)
       navigate(direction === "back" ? -1 : 1)
-      if (!(await moved)) return null
+      // A missing popstate is not proof the traversal did not happen: judge
+      // by the entry itself. One that lands later still reaches the server
+      // through the popstate context resend.
+      if (!(await popped) && historyEntryKey() === before) return null
       await settle()
       return currentLabel()
     },

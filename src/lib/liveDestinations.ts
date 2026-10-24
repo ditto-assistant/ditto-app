@@ -421,6 +421,8 @@ export interface LiveShellState {
   memoriesTab: MemoriesTab
   agentTasksView: AgentTasksView
   filesMemoryView: FilesMemoryView
+  /** The open chat is Main's own conversation (not another agent's). */
+  mainChat?: boolean
 }
 
 /**
@@ -456,8 +458,12 @@ export function currentLiveSurfaceKey(state: LiveShellState): string {
       if (state.settingsTab === "friends") return "friends"
       if (state.settingsTab === "archived") return "chats.archived"
       return `${getSettingsTabSpace(state.settingsTab)}.${state.settingsTab}`
+    case "chat":
+      // Main's chat has a registry key. Another agent's chat has none (agents
+      // are opened with open_agent); `activeAgentId` names it.
+      return state.mainChat ? "chat.main" : "chat"
     default:
-      // chat, friends, temporary, browser, studio
+      // friends, temporary, browser, studio
       return state.surface
   }
 }

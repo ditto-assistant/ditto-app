@@ -22,6 +22,7 @@ const shellState = (path: string): LiveShellState => {
     memoriesTab: view.memoriesTab ?? "map",
     agentTasksView: view.codeView ? "code" : "tasks",
     filesMemoryView: view.filesMemoryView ?? "closed",
+    mainChat: view.surface === "chat" && !view.threadId,
   }
 }
 
@@ -111,7 +112,6 @@ describe("live destination registry", () => {
   it("reports the surface each view destination lands on as that destination", () => {
     // Container destinations open their first page, which has its own key.
     const landsOn: Record<string, string> = {
-      "chat.main": "chat",
       settings: "settings.general",
       ai: "ai.agents",
       connections: "connections.apps",
@@ -123,6 +123,12 @@ describe("live destination registry", () => {
         entry.key
       ).toBe(landsOn[entry.key] ?? entry.key)
     }
+  })
+
+  it("reports another agent's chat as chat, not Main's key", () => {
+    expect(
+      currentLiveSurfaceKey({ ...shellState("/chat/t-ops"), mainChat: false })
+    ).toBe("chat")
   })
 
   it("names route pages by their key and unknown routes by path", () => {

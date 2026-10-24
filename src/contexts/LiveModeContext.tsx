@@ -1539,6 +1539,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function cleanupSession(options: { preserveSocket?: boolean } = {}) {
+    clientActions.sessionEnded()
     startupGeneration += 1
     activeStartup = null
     wakeLockRequest = null
