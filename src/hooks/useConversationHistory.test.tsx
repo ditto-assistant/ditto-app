@@ -4594,3 +4594,119 @@ describe("retired remote turn ordering", () => {
     }
   )
 })
+
+describe("thread-wide conversation invalidation", () => {
+  const session = "external:groupme-invalidation"
+  const ordinary = ["conversations", "user-1", "", session]
+  const filtered = [...ordinary, "connector-private"]
+  const row = (id: string) => ({
+    id,
+    input: [{ type: "text", content: id }],
+    output: [],
+    timestamp: new Date(0),
+    score: 0,
+    vector_distance: 0,
+    depth: 0,
+  })
+  const cache = (id: string) => ({
+    pages: [{ items: [row(id)], nextCursor: "" }],
+    pageParams: [""],
+  })
+  it.each([false, true])(
+    "refreshes the other projection after a thread event (native selected=%s)",
+    async (native) => {
+      activeThreadIdAccessor = () => session
+      let rows = [row("old")]
+      fetchMock.mockImplementation(async () => ({
+        items: rows,
+        nextCursor: "",
+      }))
+      const get = renderProvider()
+      const ids = () =>
+        get()
+          .messages()
+          .map((message) => message.id)
+      await waitFor(() => expect(ids()).toEqual(["old"]))
+      get().setConnectorPrivateHistory(session, true)
+      await waitFor(() =>
+        expect(queryClient.getQueryState(filtered)?.fetchStatus).toBe("idle")
+      )
+      await waitFor(() => expect(ids()).toEqual(["old"]))
+      if (!native) get().setConnectorPrivateHistory(session, false)
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      const unrelated = [
+        ["conversations", "user-1-other", "", session],
+        ["conversations", "user-1", "other-graph", session],
+        ["conversations", "user-1", "", `${session}-other`],
+      ]
+      for (const key of unrelated)
+        for (const variant of [key, [...key, "connector-private"]])
+          queryClient.setQueryData(variant, cache("untouched"))
+      rows = [row("new"), row("old")]
+      const before = fetchMock.mock.calls.length
+      await get().invalidateConversation(session, "")
+      await waitFor(() => expect(ids()).toEqual(["new", "old"]))
+      expect(fetchMock.mock.calls.length).toBe(before + 1)
+      const inactive = native ? ordinary : filtered
+      expect(queryClient.getQueryState(inactive)?.isInvalidated).toBe(true)
+      for (const key of unrelated)
+        for (const variant of [key, [...key, "connector-private"]]) {
+          expect(queryClient.getQueryState(variant)?.isInvalidated).toBe(false)
+          expect(queryClient.getQueryData(variant)).toEqual(cache("untouched"))
+        }
+      get().setConnectorPrivateHistory(session, !native)
+      await waitFor(() => expect(ids()).toEqual(["new", "old"]))
+      await waitFor(() =>
+        expect(queryClient.getQueryState(inactive)?.fetchStatus).toBe("idle")
+      )
+      expect(fetchMock.mock.calls.length).toBe(before + 2)
+      const request = new URL(
+        (fetchMock.mock.calls.at(-1)![0] as () => string)(),
+        "https://example.test"
+      )
+      expect(request.searchParams.get("excludeConnectorBatches")).toBe(
+        native ? null : "true"
+      )
+    }
+  )
+  it("limits an explicit background-graph invalidation to its exact UID, graph and session", async () => {
+    activeThreadIdAccessor = () => session
+    const get = renderProvider()
+    await waitFor(() =>
+      expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+    )
+    const target = [
+      "conversations",
+      "user-1",
+      "background-graph",
+      "background-session",
+    ]
+    const unrelated = [
+      ordinary,
+      ["conversations", "user-2", "background-graph", "background-session"],
+      [
+        "conversations",
+        "user-1",
+        "background-graph-other",
+        "background-session",
+      ],
+      [
+        "conversations",
+        "user-1",
+        "background-graph",
+        "background-session-other",
+      ],
+    ]
+    for (const key of [target, ...unrelated])
+      for (const variant of [key, [...key, "connector-private"]])
+        queryClient.setQueryData(variant, cache("seed"))
+    const before = fetchMock.mock.calls.length
+    await get().invalidateConversation("background-session", "background-graph")
+    for (const key of [target, [...target, "connector-private"]])
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+    for (const key of unrelated)
+      for (const variant of [key, [...key, "connector-private"]])
+        expect(queryClient.getQueryState(variant)?.isInvalidated).toBe(false)
+    expect(fetchMock.mock.calls.length).toBe(before)
+  })
+})

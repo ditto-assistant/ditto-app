@@ -3091,9 +3091,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
   }
 
-  // Refetch a single conversation feed (by resolved session id, "main" for the
-  // default thread) in the active graph. Used to rehydrate a durable pair after
-  // a background stream completes without a local optimistic finalize.
+  // Stale both projections of this thread. A later classification change must
+  // rehydrate too, rather than restoring an untouched pre-event cache.
   const invalidateConversation = (
     sessionId: string,
     graphID = activeConversationGraphID()
@@ -3102,7 +3101,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       queryKey: conversationKeys.list(
         user()?.uid ?? "",
         graphID,
-        getConversationSessionId(sessionId)
+        getConversationSessionId(sessionId),
+        false
       ),
     })
 
