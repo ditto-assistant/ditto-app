@@ -119,6 +119,7 @@ export interface LiveClientContextMessage {
   destinations: LiveDestinationSummary[]
 }
 
+export const MAX_ACTION_ID_CHARS = 200
 export const MAX_ACTION_SUMMARY_CHARS = 500
 export const MAX_ACTION_REPLY_CHARS = 4000
 export const PROMPT_REPLY_CAP_MS = 75_000
@@ -248,13 +249,16 @@ const optionalId = (value: unknown): string | null | undefined =>
 export function parseClientAction(data: unknown): ParsedClientAction | null {
   if (!isRecord(data)) return null
   const id = data.id
-  if (typeof id !== "string" || id.trim() === "" || id.length > 200) return null
+  if (typeof id !== "string" || id.trim() === "") return null
   const unsupported = (summary: string): ParsedClientAction => ({
     ok: false,
     id,
     error: "unsupported",
     summary,
   })
+  // A correlatable id always gets an answer, even one this client refuses.
+  if (id.length > MAX_ACTION_ID_CHARS)
+    return unsupported("That action's id was too long.")
   const action = data.action
   if (!isRecord(action)) return unsupported("That action was malformed.")
   switch (action.kind) {

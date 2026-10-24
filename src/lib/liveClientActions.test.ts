@@ -18,6 +18,7 @@ import {
   type LiveClientSnapshot,
   type LiveReplyFrame,
   type LiveReplyOutcome,
+  MAX_ACTION_ID_CHARS,
   MAX_ACTION_REPLY_CHARS,
   MAX_ACTION_SUMMARY_CHARS,
   parseClientAction,
@@ -130,6 +131,22 @@ describe("parseClientAction", () => {
         action: { kind: "set_live_view", view: "expanded" },
       })
     ).toMatchObject({ ok: true, action: { view: "expanded" } })
+  })
+
+  it("answers an over-long id as unsupported instead of dropping it", () => {
+    const id = "x".repeat(MAX_ACTION_ID_CHARS + 1)
+    expect(
+      parseClientAction({
+        id,
+        action: { kind: "navigate", destination: "friends" },
+      })
+    ).toMatchObject({ ok: false, id, error: "unsupported" })
+    expect(
+      parseClientAction({
+        id: "y".repeat(MAX_ACTION_ID_CHARS),
+        action: { kind: "navigate", destination: "friends" },
+      })
+    ).toMatchObject({ ok: true })
   })
 
   it("answers malformed actions as unsupported and drops frames without an id", () => {
