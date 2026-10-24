@@ -3286,3 +3286,67 @@ it("refreshes a reopened newly-created detail without needing its original refer
   await screen.findByText("4 votes")
   expect(mocks.poll).toHaveBeenCalledOnce()
 })
+
+it.each(["type", "count", "bytes", "empty", "accepted"] as const)(
+  "changes an armed album abandonment only for an accepted file selection: %s",
+  async (selection) => {
+    mocks.addMedia.mockResolvedValueOnce({
+      err: new Error("synthetic uncertain upload"),
+    })
+    mount({ request: request("album", album.album.id) })
+    await screen.findByText("No photos in this album yet.")
+    stagePhoto(imageFile([1, 2, 3], "original-uncertain.png"))
+    click("Add photos")
+    await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+    const originalID = mocks.addMedia.mock.calls[0][3]
+    click("Remove selected photos")
+    const original = readLocalDraft(albumDraftScope())
+    click("Start a different upload")
+    expect(
+      screen.getByRole("button", { name: "Continue with a new upload" })
+    ).toBeVisible()
+    const incoming =
+      selection === "type"
+        ? [new File(["synthetic"], "rejected.txt", { type: "text/plain" })]
+        : selection === "count"
+          ? Array.from({ length: 11 }, (_, i) =>
+              imageFile([i], `rejected-${i}.png`)
+            )
+          : selection === "empty"
+            ? []
+            : [imageFile([8, 8, 8], "replacement.png")]
+    if (selection === "bytes")
+      Object.defineProperty(incoming[0], "size", { value: 91 * 1024 * 1024 })
+    fireEvent.change(screen.getByLabelText("Photos to add"), {
+      target: { files: incoming },
+    })
+    expect(mocks.addMedia).toHaveBeenCalledOnce()
+    expect(readLocalDraft(albumDraftScope())).toEqual(original)
+    if (selection === "accepted") {
+      expect(
+        screen.queryByRole("button", { name: "Continue with a new upload" })
+      ).toBeNull()
+      expect(
+        screen.getByRole("button", { name: "Start a different upload" })
+      ).toBeVisible()
+      expect(screen.getByText("replacement.png")).toBeVisible()
+      click("Start a different upload")
+    } else
+      expect(
+        screen.getByRole("button", { name: "Continue with a new upload" })
+      ).toBeVisible()
+    click("Continue with a new upload")
+    expect(
+      readLocalDraft(albumDraftScope())?.meta?.connectorRetry
+    ).toBeUndefined()
+    expect(mocks.addMedia).toHaveBeenCalledOnce()
+    if (selection !== "accepted")
+      stagePhoto(imageFile([8, 8, 8], "replacement.png"))
+    click("Add photos")
+    await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(2))
+    expect(mocks.addMedia.mock.calls[1][3]).not.toBe(originalID)
+    expect(
+      mocks.addMedia.mock.calls[1][2].map((file: File) => file.name)
+    ).toEqual(["replacement.png"])
+  }
+)

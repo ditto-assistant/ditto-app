@@ -843,12 +843,11 @@ export default function GroupMeConversationTools(props: {
     )
   const stageAlbumFiles = (files: File[]) => {
     const selected = detail()
-    if (selected?.kind !== "album") return
+    if (selected?.kind !== "album" || files.length === 0) return
     if (readAlbumUploadIntent() && albumFiles().length) {
       setValidation(unresolvedAlbumMessage())
       return
     }
-    viewGeneration++
     if (
       files.some((file) =>
         file.type
@@ -869,6 +868,7 @@ export default function GroupMeConversationTools(props: {
       setValidation(connectorFileRejectionMessage(selection, t))
       return
     }
+    viewGeneration++
     setValidation("")
     stagedAlbumFiles.set(selected.value.album.id, selection.files)
     setAlbumFiles(selection.files)

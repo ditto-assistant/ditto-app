@@ -1400,6 +1400,121 @@ describe("native connector private history", () => {
 
   it.each(
     [false, true].flatMap((native) =>
+      (["sse", "remote", "retired"] as const).map((terminal) => ({
+        native,
+        terminal,
+      }))
+    )
+  )(
+    "keeps newer manual cache writes when canceling a receipt's owner read (native=$native, terminal=$terminal)",
+    async ({ native, terminal }) => {
+      activeThreadIdAccessor = () => connector
+      fetchMock.mockResolvedValue({
+        items: [memory("existing-head")],
+        nextCursor: "existing-cursor",
+      })
+      const get = renderProvider()
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      if (native) {
+        get().setConnectorPrivateHistory(connector, true)
+        await waitFor(() =>
+          expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+        )
+      }
+      const owner = native ? privateKey() : key()
+      const identity = {
+        streamID: "manual-write-stream",
+        turnID: "manual-write-turn",
+      }
+      if (terminal === "sse") {
+        get().addOptimisticMessage(
+          [{ type: "text", content: "Owned question" }],
+          connector
+        )
+        get().updateOptimisticResponse("Owned completed answer")
+      } else {
+        get().startRemoteStream(connector, "Owned question", "", identity)
+        get().appendRemoteStream(
+          connector,
+          "Owned completed answer",
+          "",
+          identity
+        )
+        if (terminal === "retired")
+          get().startRemoteStream(connector, "Next question", "", {
+            streamID: "newer-live",
+            turnID: "newer-live",
+          })
+      }
+      const reads: {
+        signal: AbortSignal
+        reject: (error: Error) => void
+        resolve: (value: unknown) => void
+      }[] = []
+      fetchMock.mockImplementation(
+        (_url, _schema, options) =>
+          new Promise((resolve, reject) => {
+            reads.push({ signal: options.signal, resolve, reject })
+          })
+      )
+      void get().refetch()
+      await waitFor(() => expect(reads).toHaveLength(1))
+      // An independent optimistic/WebSocket cache projection arrives AFTER the
+      // GET starts. This uses TanStack's actual public manual-write API.
+      type Cache = {
+        pages: { items: ReturnType<typeof memory>[]; nextCursor: string }[]
+        pageParams: string[]
+      }
+      queryClient.setQueryData<Cache>(owner, (data) => ({
+        ...data!,
+        pages: data!.pages.map((page, index) =>
+          index === 0
+            ? {
+                ...page,
+                items: [memory("newer-independent-write"), ...page.items],
+              }
+            : page
+        ),
+      }))
+      const cachedIDs = () =>
+        queryClient
+          .getQueryData<Cache>(owner)
+          ?.pages.flatMap((page) => page.items.map((item) => item.id))
+      expect(cachedIDs()).toContain("newer-independent-write")
+      expect(reads[0].signal.aborted).toBe(false)
+      if (terminal === "sse")
+        get().finalizeOptimisticMessage("confirmed-owned-pair")
+      else
+        get().finishRemoteStream(
+          connector,
+          "confirmed-owned-pair",
+          "",
+          identity
+        )
+      expect(reads[0].signal.aborted).toBe(true)
+      expect(cachedIDs()).toContain("newer-independent-write")
+      await waitFor(() => expect(reads).toHaveLength(2))
+      expect(get().isError()).toBe(false)
+      reads[0].resolve({ items: [], nextCursor: "" })
+      reads[1].reject(new Error("Synthetic post-cancellation offline read"))
+      await waitFor(() => expect(get().isError()).toBe(true))
+      expect(cachedIDs()).toContain("newer-independent-write")
+      expect(cachedIDs()).toContain("confirmed-owned-pair")
+      expect(queryClient.getQueryData<Cache>(owner)?.pages[0].nextCursor).toBe(
+        "existing-cursor"
+      )
+      expect(
+        get()
+          .messages()
+          .find((item) => item.id === "newer-independent-write")?.input
+      ).toEqual([{ type: "text", content: "newer-independent-write" }])
+    }
+  )
+
+  it.each(
+    [false, true].flatMap((native) =>
       [false, true].flatMap((hydrated) =>
         (["remote", "sse", "retired"] as const).map((terminal) => ({
           native,
