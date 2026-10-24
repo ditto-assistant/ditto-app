@@ -5,7 +5,9 @@ import {
   createAsideQueue,
   restoreAsideList,
   restoreAsideText,
+  runAside,
 } from "@/lib/composerAside"
+import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -103,5 +105,71 @@ describe("restoring the composer after an aside", () => {
       "a.png",
       "b.png",
     ])
+  })
+})
+
+function fakeComposer(initial: { message?: string; editing?: boolean } = {}) {
+  const state = {
+    message: initial.message ?? "",
+    images: [] as string[],
+    documents: [] as string[],
+    audios: [] as string[],
+    editing: initial.editing ?? false,
+  }
+  const seenAtSubmit: Array<{ message: string; editing: boolean }> = []
+  const composer = {
+    message: () => state.message,
+    setMessage: (value: string) => {
+      state.message = value
+    },
+    images: () => state.images,
+    setImages: (value: string[]) => {
+      state.images = value
+    },
+    documents: () => state.documents,
+    setDocuments: (value: string[]) => {
+      state.documents = value
+    },
+    audios: () => state.audios,
+    setAudios: (value: string[]) => {
+      state.audios = value
+    },
+    isEditing: () => state.editing,
+    submit: vi.fn(async (): Promise<ComposeSubmitReceipt> => {
+      seenAtSubmit.push({ message: state.message, editing: state.editing })
+      state.message = ""
+      return { status: "queued" }
+    }),
+  }
+  return { composer, state, seenAtSubmit }
+}
+
+describe("runAside", () => {
+  it("refuses while a message edit is open, leaving the edit untouched", async () => {
+    const { composer, state } = fakeComposer({
+      message: "edited text",
+      editing: true,
+    })
+    const accept = vi.fn()
+    await expect(
+      runAside(composer, "voice prompt", undefined, {
+        signal: new AbortController().signal,
+        accept,
+      })
+    ).resolves.toMatchObject({ status: "blocked" })
+    expect(composer.submit).not.toHaveBeenCalled()
+    expect(accept).not.toHaveBeenCalled()
+    expect(state.message).toBe("edited text")
+  })
+
+  it("sends the aside text as a new message and restores the draft", async () => {
+    const { composer, state, seenAtSubmit } = fakeComposer({
+      message: "my draft",
+    })
+    await expect(runAside(composer, "voice prompt")).resolves.toEqual({
+      status: "queued",
+    })
+    expect(seenAtSubmit).toEqual([{ message: "voice prompt", editing: false }])
+    expect(state.message).toBe("my draft")
   })
 })
