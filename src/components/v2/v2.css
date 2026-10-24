@@ -13122,6 +13122,20 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog button {
   margin: 0 !important;
 }
 
+/* The edit banner is a direct child of the composer grid. Unplaced, it
+   auto-flows into the next free cell — the narrow Add-button column — and
+   collapses to a pencil with "Cancel" spilling out of it. Give it the whole
+   row under the field, above the ::before surface like the field itself. */
+.v2-product-shell .composer-form-body > .message-edit-status {
+  position: relative;
+  z-index: 2;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  margin: 0 !important;
+  border-radius: 22px;
+}
+
 .v2-product-shell .composer-message-box-row textarea {
   width: 100%;
   min-height: var(--v2-composer-control) !important;
@@ -13245,6 +13259,50 @@ html:not(.dark)
 .v2-product-shell .v2-composer-send-slot[data-composer-mode="stop"] button {
   background: var(--v2-danger) !important;
   color: var(--v2-danger-ink) !important;
+}
+
+/* Recording an audio message takes over the whole pill. The body is a
+   three-column grid (Add | field | Send) and the recorder replaces the action
+   row that owns Add and Send, so unplaced it was auto-flowed into a cell beside
+   the text field and both were squeezed. Span every column and hide the field
+   (not unmount it) so the draft is still there when recording ends. */
+.v2-product-shell
+  .composer-form-body[data-voice-recording="true"]
+  .composer-message-box-row {
+  display: none !important;
+}
+
+.v2-product-shell .composer-form-body [data-testid="inline-voice-recorder"] {
+  z-index: 2;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  min-height: var(--v2-composer-control);
+  border: 0;
+  border-radius: calc(var(--v2-composer-control) / 2);
+  padding: 0 4px;
+  background: transparent;
+}
+
+/* The icon-button reset clears every icon button's background, which left
+   Stop as the destructive variant's dark foreground on a dark surface. Paint
+   it like the composer's own stop control. */
+.v2-product-shell
+  [data-testid="inline-voice-recorder"]
+  button.inline-voice-stop {
+  background: var(--v2-danger) !important;
+  /* The ink is only defined under brand-kit themes; the base tokens set the
+     danger fill alone. */
+  color: var(--v2-danger-ink, var(--v2-surface)) !important;
+}
+
+.v2-product-shell
+  [data-testid="inline-voice-recorder"]
+  button.inline-voice-stop:hover {
+  background: color-mix(
+    in oklch,
+    var(--v2-danger) 88%,
+    var(--v2-ink)
+  ) !important;
 }
 
 .v2-product-shell .v2-composer-plus-slot button > .v2-icon .v2-chat-plus-mark {
@@ -14637,6 +14695,27 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
       .v2-composer-send-slot
     ) {
     grid-row: 2;
+  }
+
+  /* Row 1 belongs to the context deck and row 2 to the field, so the edit
+     banner takes a row of its own below them. */
+  .v2-product-shell
+    .v2-mobile-command-region
+    .composer-form-body
+    > .message-edit-status {
+    grid-row: 3;
+    margin-top: 8px !important;
+  }
+
+  /* Row 1 is the context deck on phones; the recorder takes the input row and
+     wears the field's raised fill so it reads as the field, not a new card. */
+  .v2-product-shell
+    .v2-mobile-command-region
+    .composer-form-body
+    [data-testid="inline-voice-recorder"] {
+    grid-row: 2;
+    min-height: 48px;
+    background: var(--v2-raised);
   }
 
   /* The @ mention popover is positioned above this row (bottom-full), so the

@@ -46,7 +46,10 @@ jobs:
     # conventional-commit headers merged to main. It never pushes to main (the
     # org ruleset requires reviewed PRs), and tags created with GITHUB_TOKEN do
     # not retrigger workflows, so this is loop-safe. See release.config.js.
-    runs-on: [self-hosted]
+    # GitHub-hosted: the repository has no self-hosted runners (#3423), so a
+    # self-hosted label queues forever, and build_and_deploy, which needs this
+    # job, never starts.
+    runs-on: ubuntu-24.04
     # Bounded so a hang anywhere in release setup cannot hold the live-deploy
     # slot; build_and_deploy proceeds even if this job fails or times out.
     # Baseline (5) + install (5) + semantic-release (15) leave headroom for

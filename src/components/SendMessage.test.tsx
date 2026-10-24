@@ -5264,6 +5264,9 @@ describe("SendMessage", () => {
 
       const voiceRecorder = screen.getByTestId("inline-voice-recorder")
       expect(voiceRecorder).toBeInTheDocument()
+      // The frame flag is what lets the recorder take the text field's place.
+      const composerFrame = voiceRecorder.closest(".composer-form-body")
+      expect(composerFrame).toHaveAttribute("data-voice-recording", "true")
       fireEvent.click(
         screen.getByRole("button", {
           name: "Mock transcribe voice recording",
@@ -5273,6 +5276,7 @@ describe("SendMessage", () => {
       expect(mockAppendToMessage).toHaveBeenCalledWith(
         "Transcribed voice message"
       )
+      expect(composerFrame).not.toHaveAttribute("data-voice-recording")
       expect(mockTrack).toHaveBeenCalledWith("media", {
         action: "view",
         context: "audio_message",
