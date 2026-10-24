@@ -539,6 +539,45 @@ describe("executeLiveAction", () => {
     expect(state.promptInFlight).toBe(false)
   })
 
+  it.each([
+    [
+      "resolves",
+      () => Promise.resolve({ text: "Done.", status: "completed" as const }),
+    ],
+    ["rejects", () => Promise.reject(new Error("watcher broke"))],
+  ])(
+    "detaches from the session signal when the reply %s",
+    async (_how, wait) => {
+      const { driver, watcher } = fakeDriver()
+      watcher.wait.mockImplementation(wait)
+      const session = new AbortController()
+      const listeners = new Set<EventListenerOrEventListenerObject>()
+      const add = session.signal.addEventListener.bind(session.signal)
+      const remove = session.signal.removeEventListener.bind(session.signal)
+      vi.spyOn(session.signal, "addEventListener").mockImplementation(
+        (type, listener, options) => {
+          if (type === "abort" && listener) listeners.add(listener)
+          add(type, listener, options)
+        }
+      )
+      vi.spyOn(session.signal, "removeEventListener").mockImplementation(
+        (type, listener, options) => {
+          if (type === "abort" && listener) listeners.delete(listener)
+          remove(type, listener, options)
+        }
+      )
+      for (let index = 0; index < 3; index++) {
+        await executeLiveAction(
+          { kind: "prompt_agent", agentId: null, text: "go", awaitReply: true },
+          { driver: () => driver },
+          { promptInFlight: false },
+          session.signal
+        ).catch(() => undefined)
+      }
+      expect(listeners.size).toBe(0)
+    }
+  )
+
   it("refuses a second prompt while one is in flight", async () => {
     const { driver } = fakeDriver()
     const state = { promptInFlight: true }
@@ -980,6 +1019,33 @@ describe("createReplyWatcher", () => {
     await expect(wait).resolves.toEqual({ text: "Yes", status: "completed" })
   })
 
+  it("ignores another thread's stream named only by its thread topic", async () => {
+    const chat = socket()
+    const watcher = createReplyWatcher({
+      subscribe: chat.subscribe,
+      threadId: "thread-1",
+    })
+    const wait = watcher.wait({ status: "started" }, 75_000)
+    const foreign = "thread:user-1\u0000thread-9"
+    chat.emit({ type: "stream.start", topic: foreign, turnID: "theirs" })
+    chat.emit({
+      type: "chat.content",
+      topic: foreign,
+      turnID: "theirs",
+      content: "Not yours",
+    })
+    const mine = "thread:user-1\u0000thread-1"
+    chat.emit({ type: "stream.start", topic: mine, turnID: "mine" })
+    chat.emit({
+      type: "chat.content",
+      topic: mine,
+      turnID: "mine",
+      content: "Yours",
+    })
+    chat.emit({ type: "stream.done", topic: mine, turnID: "mine" })
+    await expect(wait).resolves.toEqual({ text: "Yours", status: "completed" })
+  })
+
   it("reads the feed for a legacy send that finished before its receipt", async () => {
     const chat = socket()
     const watcher = createReplyWatcher({
@@ -1173,7 +1239,7 @@ describe("replyFromFeed", () => {
     )
   })
 
-  it("falls back to the newest pair, and is null without reply text", () => {
+  it("is null when no pair has the sent prompt, or it has no reply text", () => {
     expect(
       replyFromFeed(
         {
@@ -1188,7 +1254,7 @@ describe("replyFromFeed", () => {
         },
         "edited prompt"
       )
-    ).toBe("second")
+    ).toBeNull()
     expect(
       replyFromFeed(
         { pages: [{ items: [pair("go", "", "2026-10-23T10:00:00Z")] }] },
@@ -1196,5 +1262,41 @@ describe("replyFromFeed", () => {
       )
     ).toBeNull()
     expect(replyFromFeed(undefined, "go")).toBeNull()
+  })
+})
+
+describe("simulator hooks", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    delete window.__dittoLiveActions
+  })
+
+  function provider() {
+    let dispose!: () => void
+    createRoot((d) => {
+      dispose = d
+      createLiveClientActions({
+        driver: () => null,
+        sessionReady: () => false,
+        sendContext: () => {},
+      })
+    })
+    return dispose
+  }
+
+  it("clears its hooks on unmount without erasing a newer provider's", () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const disposeOld = provider()
+    const oldHandle = window.__dittoLiveActions?.handle
+    expect(oldHandle).toBeTypeOf("function")
+    const disposeNew = provider()
+    const newHandle = window.__dittoLiveActions?.handle
+    expect(newHandle).not.toBe(oldHandle)
+    disposeOld()
+    expect(window.__dittoLiveActions?.handle).toBe(newHandle)
+    disposeNew()
+    expect(window.__dittoLiveActions?.handle).toBeUndefined()
+    expect(window.__dittoLiveActions?.context).toBeUndefined()
+    expect(window.__dittoLiveActions?.providers).toBe(2)
   })
 })

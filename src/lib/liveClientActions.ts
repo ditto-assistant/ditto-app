@@ -7,6 +7,7 @@ import {
   on,
   onCleanup,
 } from "solid-js"
+import { parseThreadTopic } from "@/api/chatSocket"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import type { LiveView } from "@/contexts/LiveModeContext"
 import { getMemoryText } from "@/lib/memory-utils"
@@ -515,15 +516,23 @@ export async function executeLiveAction(
         }
         if (!watcher)
           return { ok: true, summary: `Sent your message to ${agent.name}.` }
-        const reply = await Promise.race([
-          watcher.wait(receipt, env.promptCapMs ?? PROMPT_REPLY_CAP_MS),
-          new Promise<null>((resolve) => {
-            if (signal.aborted) resolve(null)
-            signal.addEventListener("abort", () => resolve(null), {
-              once: true,
-            })
-          }),
-        ])
+        // The session signal lives as long as the session; detach from it
+        // once this race settles, however it settles.
+        let onAbort: (() => void) | undefined
+        const ended = new Promise<null>((resolve) => {
+          if (signal.aborted) return resolve(null)
+          onAbort = () => resolve(null)
+          signal.addEventListener("abort", onAbort, { once: true })
+        })
+        let reply: LiveReplyOutcome | null
+        try {
+          reply = await Promise.race([
+            watcher.wait(receipt, env.promptCapMs ?? PROMPT_REPLY_CAP_MS),
+            ended,
+          ])
+        } finally {
+          if (onAbort) signal.removeEventListener("abort", onAbort)
+        }
         if (reply === null) return sessionEnded()
         watcher = null
         if (reply.status === "failed")
@@ -724,11 +733,20 @@ export function createLiveClientActions(
   if (import.meta.env.VITE_SIMULATOR && typeof window !== "undefined") {
     const debug = (window.__dittoLiveActions ??= { providers: 0 })
     debug.providers += 1
-    debug.handle = (frame) => new Promise((resolve) => handle(frame, resolve))
-    debug.context = () => {
+    const debugHandle = (frame: unknown): Promise<LiveClientActionResult> =>
+      new Promise((resolve) => handle(frame, resolve))
+    const debugContext = (): LiveClientContextMessage | null => {
       const current = snapshot()
       return current ? buildClientContext(current) : null
     }
+    debug.handle = debugHandle
+    debug.context = debugContext
+    // A disposed provider must stop taking frames. Only clear hooks that are
+    // still this provider's, so an old provider cannot erase a newer one's.
+    onCleanup(() => {
+      if (debug.handle === debugHandle) debug.handle = undefined
+      if (debug.context === debugContext) debug.context = undefined
+    })
   }
 
   return {
@@ -754,6 +772,8 @@ export interface LiveReplyFrame {
   messageID?: string
   threadID?: string
   agentID?: string
+  /** `thread:<owner>\0<threadID>` frames name their thread only here. */
+  topic?: string
   status?: string
   content?: string
   data?: unknown
@@ -796,8 +816,8 @@ export function followClientEvents<Frame>(
 /**
  * The reply to `prompt` in a thread's cached feed (the pages of
  * `["conversations", uid, kgID, sessionId]`), read from the cache so it works
- * for a thread that is no longer on screen. Prefers the newest pair whose
- * prompt is the one sent; null when there is no reply text yet.
+ * for a thread that is no longer on screen. The newest pair whose prompt is
+ * the one sent; null when there is none, or it has no reply text yet.
  */
 export function replyFromFeed(
   feed: { pages?: ReadonlyArray<{ items?: readonly Memory[] }> } | undefined,
@@ -809,7 +829,9 @@ export function replyFromFeed(
   const matching = items.filter(
     (memory) => getMemoryText(memory).prompt.trim() === sent
   )
-  const newest = (matching.length ? matching : items).reduce<Memory | null>(
+  // Another exchange's answer is never this prompt's reply: without a match
+  // (stale feed, or stored text that differs), report no reply.
+  const newest = matching.reduce<Memory | null>(
     (best, memory) => (!best || time(memory) >= time(best) ? memory : best),
     null
   )
@@ -876,8 +898,14 @@ export function createReplyWatcher(
       const belongs = (frame: LiveReplyFrame): boolean => {
         const frameTurn = frame.turnID || frame.messageID
         if (turnID) return frameTurn === turnID
-        const thread = frame.threadID || frame.agentID
-        if (options.threadId && thread && thread !== options.threadId)
+        // Every thread identity the frame carries must be the target's: a
+        // thread-topic frame may name its thread only in the topic.
+        const threads = [
+          frame.threadID,
+          frame.agentID,
+          frame.topic ? parseThreadTopic(frame.topic)?.threadID : undefined,
+        ].filter((id): id is string => !!id)
+        if (options.threadId && threads.some((id) => id !== options.threadId))
           return false
         if (frame.type === "stream.start") {
           turnID = frameTurn || undefined

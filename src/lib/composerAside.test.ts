@@ -3,6 +3,8 @@ import {
   ASIDE_BUSY_POLL_MS,
   ASIDE_BUSY_WAIT_MS,
   createAsideQueue,
+  restoreAsideList,
+  restoreAsideText,
 } from "@/lib/composerAside"
 
 function deferred<T>() {
@@ -72,5 +74,34 @@ describe("createAsideQueue", () => {
     const next = enqueue(async () => "ok")
     await expect(failed).rejects.toThrow("nope")
     await expect(next).resolves.toBe("ok")
+  })
+})
+
+describe("restoring the composer after an aside", () => {
+  it("puts the draft back when nothing changed during the submit", () => {
+    // Sent: the composer cleared. Refused: the aside text is still there.
+    expect(restoreAsideText("my draft", "voice prompt", "")).toBe("my draft")
+    expect(restoreAsideText("my draft", "voice prompt", "voice prompt")).toBe(
+      "my draft"
+    )
+  })
+
+  it("keeps text typed while the aside was submitting", () => {
+    expect(restoreAsideText("my draft", "voice prompt", "and more")).toBe(
+      "my draft and more"
+    )
+    expect(
+      restoreAsideText("my draft", "voice prompt", "voice prompt and more")
+    ).toBe("my draft and more")
+    expect(restoreAsideText("", "voice prompt", "new words")).toBe("new words")
+  })
+
+  it("keeps attachments added while the aside was submitting", () => {
+    expect(restoreAsideList(["a.png"], [])).toEqual(["a.png"])
+    expect(restoreAsideList(["a.png"], ["b.png"])).toEqual(["a.png", "b.png"])
+    expect(restoreAsideList(["a.png"], ["a.png", "b.png"])).toEqual([
+      "a.png",
+      "b.png",
+    ])
   })
 })

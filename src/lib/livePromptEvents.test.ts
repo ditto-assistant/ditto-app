@@ -3,6 +3,7 @@ import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import {
   COMPOSER_RETRY_MS,
   LIVE_PROMPT_CLAIM_TIMEOUT_MS,
+  type LivePromptControl,
   onLivePromptRequest,
   requestLivePrompt,
   submitWhenComposerReady,
@@ -63,7 +64,11 @@ describe("requestLivePrompt", () => {
   })
 
   it("ends a claimed request whose handler never settles", async () => {
-    stop = onLivePromptRequest(() => new Promise(() => {}))
+    let control: LivePromptControl | undefined
+    stop = onLivePromptRequest((_request, given) => {
+      control = given
+      return new Promise(() => {})
+    })
     let settled: ComposeSubmitReceipt | undefined
     void requestLivePrompt({ text: "hi" }).then((receipt) => {
       settled = receipt
@@ -72,6 +77,38 @@ describe("requestLivePrompt", () => {
     expect(settled).toBeUndefined()
     await vi.advanceTimersByTimeAsync(1)
     expect(settled).toMatchObject({ status: "failed" })
+    // Withdrawn, so the composer cannot send it after the failure.
+    expect(control?.signal.aborted).toBe(true)
+  })
+
+  it("reports a taken but unfinished send as started, not failed", async () => {
+    let control: LivePromptControl | undefined
+    stop = onLivePromptRequest((_request, given) => {
+      control = given
+      given.accept()
+      return new Promise(() => {})
+    })
+    const pending = requestLivePrompt({ text: "hi" })
+    await vi.advanceTimersByTimeAsync(LIVE_PROMPT_CLAIM_TIMEOUT_MS)
+    await expect(pending).resolves.toMatchObject({ status: "started" })
+    expect(control?.signal.aborted).toBe(false)
+  })
+
+  it("lets a composer still waiting its turn see the request was withdrawn", async () => {
+    const submit = vi.fn()
+    stop = onLivePromptRequest(async (_request, control) => {
+      await new Promise((resolve) =>
+        setTimeout(resolve, LIVE_PROMPT_CLAIM_TIMEOUT_MS + 1000)
+      )
+      if (control.signal.aborted) return { status: "cancelled" }
+      control.accept()
+      submit()
+      return { status: "queued" }
+    })
+    const pending = requestLivePrompt({ text: "hi" })
+    await vi.advanceTimersByTimeAsync(LIVE_PROMPT_CLAIM_TIMEOUT_MS + 2000)
+    await expect(pending).resolves.toMatchObject({ status: "failed" })
+    expect(submit).not.toHaveBeenCalled()
   })
 
   it("answers with the handler's receipt when it settles in time", async () => {

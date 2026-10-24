@@ -298,18 +298,19 @@ export default function LiveActionBridge() {
 
   const watchReply: LiveActionDriver["watchReply"] = (target) => {
     const sessionId = target.threadId ?? "main"
-    // The feed key the send landed in, captured now: the user may move to
-    // another thread or surface before the reply finishes.
+    // The graph and feed the send landed in, captured now: the user may move
+    // to another thread, surface or graph before the reply finishes.
+    const graphID = activeKgID()
     const feedKey = [
       "conversations",
       auth.user()?.uid ?? "",
-      activeKgID() ?? "",
+      graphID ?? "",
       sessionId,
     ]
     return createReplyWatcher({
       threadId: target.threadId,
       subscribe: (listener) => followClientEvents(chatSocket.client, listener),
-      isStreaming: () => conversation.isSessionStreaming(sessionId),
+      isStreaming: () => conversation.isSessionStreaming(sessionId, graphID),
       readFinalReply: () =>
         replyFromFeed(queryClient.getQueryData(feedKey), target.text),
     })
