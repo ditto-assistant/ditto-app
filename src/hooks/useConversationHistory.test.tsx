@@ -450,6 +450,202 @@ describe("native connector private history", () => {
     }
   )
 
+  it.each([false, true])(
+    "rejects a pre-completion alternate read as recovery proof (native origin=%s)",
+    async (nativeOrigin) => {
+      activeThreadIdAccessor = () => connector
+      const get = renderProvider()
+      if (nativeOrigin) get().setConnectorPrivateHistory(connector, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const identity = {
+        streamID: "stale-read-stream",
+        turnID: "stale-read-turn",
+      }
+      get().startRemoteStream(connector, "Question", "", identity)
+      get().appendRemoteStream(connector, "Answer must remain", "", identity)
+      let resolveOld!: (data: unknown) => void
+      let ownerStarted = false
+      fetchMock.mockImplementation((url) =>
+        requestURL(url).searchParams.has("excludeConnectorBatches") !==
+        nativeOrigin
+          ? new Promise((resolve) => {
+              resolveOld = resolve
+            })
+          : new Promise(() => {
+              ownerStarted = true
+            })
+      )
+      get().setConnectorPrivateHistory(connector, !nativeOrigin)
+      await waitFor(() => expect(resolveOld).toBeTypeOf("function"))
+      get().confirmRemoteStreamCompletion(connector, "", identity)
+      await waitFor(() => expect(ownerStarted).toBe(true))
+      resolveOld({ items: [], nextCursor: "" })
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Answer must remain" },
+      ])
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "remote-stale-read-turn")
+      ).toBe(true)
+    }
+  )
+
+  it.each([false, true])(
+    "retires unknown-ID recovery after a fresh read with a fixed clock (native origin=%s)",
+    async (nativeOrigin) => {
+      const clock = vi.spyOn(Date, "now").mockReturnValue(1792780000000)
+      try {
+        activeThreadIdAccessor = () => connector
+        const get = renderProvider()
+        if (nativeOrigin) get().setConnectorPrivateHistory(connector, true)
+        await waitFor(() =>
+          expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+        )
+        const identity = {
+          streamID: "fixed-clock-stream",
+          turnID: "fixed-clock-turn",
+        }
+        get().startRemoteStream(connector, "Question", "", identity)
+        get().appendRemoteStream(connector, "Streamed answer", "", identity)
+        get().setConnectorPrivateHistory(connector, !nativeOrigin)
+        await waitFor(() =>
+          expect(
+            queryClient.getQueryData(nativeOrigin ? key() : privateKey())
+          ).toBeDefined()
+        )
+        await waitFor(() => expect(get().isLoading()).toBe(false))
+        const canonical = {
+          ...memory("fixed-clock-canonical"),
+          output: [{ type: "text", content: "Actual saved answer" }],
+        }
+        fetchMock.mockResolvedValue({ items: [canonical], nextCursor: "" })
+        get().confirmRemoteStreamCompletion(connector, "", identity)
+        await waitFor(() => expect(get().streamingAssistant()).toBeNull())
+        expect(
+          get()
+            .messages()
+            .find((message) => message.id === canonical.id)?.output
+        ).toEqual(canonical.output)
+        expect(
+          get()
+            .messages()
+            .some((message) => message.id === "remote-fixed-clock-turn")
+        ).toBe(false)
+      } finally {
+        clock.mockRestore()
+      }
+    }
+  )
+
+  it.each([false, true])(
+    "does not mistake a local cache write for recovery hydration (native origin=%s)",
+    async (nativeOrigin) => {
+      activeThreadIdAccessor = () => connector
+      const get = renderProvider()
+      if (nativeOrigin) get().setConnectorPrivateHistory(connector, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const identity = {
+        streamID: "cache-write-stream",
+        turnID: "cache-write-turn",
+      }
+      get().startRemoteStream(connector, "Question", "", identity)
+      get().appendRemoteStream(connector, "Owned streamed answer", "", identity)
+      get().setConnectorPrivateHistory(connector, !nativeOrigin)
+      const selected = nativeOrigin ? key() : privateKey()
+      await waitFor(() =>
+        expect(queryClient.getQueryData(selected)).toBeDefined()
+      )
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      let resolveOwner!: (data: unknown) => void
+      let resolveSelected!: (data: unknown) => void
+      fetchMock.mockImplementation((url) =>
+        requestURL(url).searchParams.has("excludeConnectorBatches") ===
+        nativeOrigin
+          ? new Promise((resolve) => {
+              resolveOwner = resolve
+            })
+          : new Promise((resolve) => {
+              resolveSelected = resolve
+            })
+      )
+      get().confirmRemoteStreamCompletion(connector, "", identity)
+      await waitFor(() => expect(resolveOwner).toBeTypeOf("function"))
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      queryClient.setQueryData(selected, {
+        pages: [{ items: [], nextCursor: "" }],
+        pageParams: [""],
+      })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Owned streamed answer" },
+      ])
+      const canonical = {
+        ...memory("cache-write-canonical"),
+        output: [{ type: "text", content: "Actual saved answer" }],
+      }
+      resolveOwner({ items: [canonical], nextCursor: "" })
+      await waitFor(() => expect(resolveSelected).toBeTypeOf("function"))
+      expect(get().streamingAssistant()).not.toBeNull()
+      resolveSelected({ items: [canonical], nextCursor: "" })
+      await waitFor(() => expect(get().streamingAssistant()).toBeNull())
+      expect(
+        get()
+          .messages()
+          .find((message) => message.id === canonical.id)?.output
+      ).toEqual(canonical.output)
+    }
+  )
+
+  it.each([false, true])(
+    "shows a hydrated retired canonical pair before its delayed terminal (native origin=%s)",
+    async (nativeOrigin) => {
+      activeThreadIdAccessor = () => connector
+      const get = renderProvider()
+      if (nativeOrigin) get().setConnectorPrivateHistory(connector, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const first = { streamID: "early-A-stream", turnID: "early-A-turn" }
+      const second = { streamID: "current-B-stream", turnID: "current-B-turn" }
+      get().startRemoteStream(connector, "Question A", "", first)
+      get().appendRemoteStream(connector, "Earlier partial answer", "", first)
+      get().startRemoteStream(connector, "Question B", "", second)
+      get().appendRemoteStream(connector, "Current B answer", "", second)
+      get().setRemotePairID(connector, "early-canonical-A", "", first)
+      const canonical = {
+        ...memory("early-canonical-A"),
+        output: [{ type: "text", content: "Full durable A answer" }],
+      }
+      fetchMock.mockResolvedValue({ items: [canonical], nextCursor: "" })
+      get().setConnectorPrivateHistory(connector, !nativeOrigin)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const rows = get().messages()
+      expect(
+        rows.find((message) => message.id === canonical.id)?.output
+      ).toEqual(canonical.output)
+      expect(
+        rows.filter((message) => message.id === canonical.id)
+      ).toHaveLength(1)
+      expect(rows.some((message) => message.id === "remote-early-A-turn")).toBe(
+        false
+      )
+      expect(get().streamingAssistant()?.pendingMessageId).toBe(
+        "remote-current-B-turn"
+      )
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Current B answer" },
+      ])
+    }
+  )
+
   const connector = "external:groupme-owned"
   const key = (uid = "user-1", graph = "", sessionID = connector) =>
     ["conversations", uid, graph, sessionID] as const
