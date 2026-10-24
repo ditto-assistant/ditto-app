@@ -12,6 +12,8 @@ import {
 import type { Memory } from "@/types/memory"
 
 const mocks = vi.hoisted(() => ({
+  kgID: vi.fn((): string | undefined => ""),
+  isSessionStreaming: vi.fn((_session: string, _graph?: string) => false),
   navigate: vi.fn(),
   activeThreadId: vi.fn((): string | null => null),
 }))
@@ -47,7 +49,7 @@ vi.mock("@/hooks/useChatAgents", () => ({
   useChatAgents: () => ({ isSuccess: false, data: undefined }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useActiveGraphKgID: () => () => mocks.kgID(),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
@@ -57,7 +59,8 @@ vi.mock("@/contexts/ChatSocketContext", () => ({
 }))
 vi.mock("@/hooks/useConversationHistory", () => ({
   useConversationHistory: () => ({
-    isSessionStreaming: () => false,
+    isSessionStreaming: (session: string, graph?: string) =>
+      mocks.isSessionStreaming(session, graph),
     messages: () => [],
   }),
 }))
@@ -86,6 +89,9 @@ beforeEach(() => {
   queryClient = new QueryClient()
   mocks.navigate.mockReset()
   mocks.activeThreadId.mockReturnValue(null)
+  mocks.kgID.mockReturnValue("")
+  mocks.isSessionStreaming.mockReset()
+  mocks.isSessionStreaming.mockReturnValue(false)
   history.replaceState({ _depth: 0 }, "", "/")
 })
 
@@ -110,6 +116,28 @@ describe("LiveActionBridge reply reading", () => {
     await expect(
       watcher.wait({ status: "completed" }, 75_000)
     ).resolves.toEqual({ text: "The plan is ready.", status: "completed" })
+  })
+})
+
+describe("LiveActionBridge streaming fallback", () => {
+  afterEach(() => vi.useRealTimers())
+
+  it("checks streaming in the graph the send landed in after the user switches graphs", async () => {
+    vi.useFakeTimers()
+    mocks.kgID.mockReturnValue("graph-a")
+    const driver = mountBridge()
+    const watcher = driver.watchReply({ threadId: "thread-1", text: "hi" })
+    const wait = watcher.wait({ status: "started" }, 75_000)
+    // The user moves to another graph while the reply streams.
+    mocks.kgID.mockReturnValue("graph-b")
+    mocks.isSessionStreaming.mockImplementation(
+      (_session, graph) => graph === "graph-a"
+    )
+    await vi.advanceTimersByTimeAsync(1000)
+    mocks.isSessionStreaming.mockReturnValue(false)
+    await vi.advanceTimersByTimeAsync(1000)
+    await expect(wait).resolves.toMatchObject({ status: "completed" })
+    expect(mocks.isSessionStreaming).toHaveBeenCalledWith("thread-1", "graph-a")
   })
 })
 
