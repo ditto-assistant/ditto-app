@@ -19,9 +19,18 @@ export type LivePromptRequest = {
   threadId?: string
 }
 
+/** What the composer gets alongside a request. */
+export interface LivePromptControl {
+  /** Aborts if Live Mode gave up first; check it before taking the message. */
+  signal: AbortSignal
+  /** Call the moment the message is handed to the submit path. */
+  accept: () => void
+}
+
 type Detail = LivePromptRequest & {
   handled: boolean
   complete: (receipt: ComposeSubmitReceipt) => void
+  control: LivePromptControl
 }
 
 /**
@@ -37,6 +46,8 @@ export function requestLivePrompt(
 ): Promise<ComposeSubmitReceipt> {
   return new Promise((resolve) => {
     let timer: ReturnType<typeof setTimeout> | undefined
+    let accepted = false
+    const cancel = new AbortController()
     const detail: Detail = {
       ...request,
       handled: false,
@@ -44,22 +55,36 @@ export function requestLivePrompt(
         clearTimeout(timer)
         resolve(receipt)
       },
+      control: {
+        signal: cancel.signal,
+        accept: () => {
+          accepted = true
+        },
+      },
     }
     window.dispatchEvent(new CustomEvent<Detail>(LIVE_PROMPT_EVENT, { detail }))
     if (!detail.handled) {
       resolve({ status: "unavailable", reason: "The composer is not ready." })
       return
     }
-    // A claimed request must still end: a handler that never settles would
-    // otherwise leave the voice action waiting forever.
-    timer = setTimeout(
-      () =>
+    // A claimed request must still end, but "not sent" and "sent, still
+    // finishing" are different answers: reporting a sent message as failed
+    // invites a duplicate resend. A message never taken is withdrawn, so the
+    // composer cannot send it after this has said it failed.
+    timer = setTimeout(() => {
+      if (accepted) {
         resolve({
-          status: "failed",
-          reason: "The composer did not finish sending in time.",
-        }),
-      claimTimeoutMs
-    )
+          status: "started",
+          reason: "Sent; the composer has not finished confirming it.",
+        })
+        return
+      }
+      cancel.abort()
+      resolve({
+        status: "failed",
+        reason: "The composer did not take the message in time.",
+      })
+    }, claimTimeoutMs)
   })
 }
 
@@ -107,14 +132,17 @@ export async function submitWhenComposerReady(
 
 /** Registered by the chat composer. Returns an unsubscribe function. */
 export function onLivePromptRequest(
-  handler: (request: LivePromptRequest) => Promise<ComposeSubmitReceipt>
+  handler: (
+    request: LivePromptRequest,
+    control: LivePromptControl
+  ) => Promise<ComposeSubmitReceipt>
 ): () => void {
   const listener = (event: Event): void => {
     const detail = (event as CustomEvent<Detail>).detail
     if (!detail || detail.handled) return
     detail.handled = true
     void Promise.resolve()
-      .then(() => handler(detail))
+      .then(() => handler(detail, detail.control))
       .then(detail.complete)
       .catch(() => {
         detail.complete({ status: "failed", reason: "Could not reach Ditto." })

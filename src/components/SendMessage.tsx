@@ -252,7 +252,10 @@ import {
   writeChatAppRecallPreference,
 } from "@/lib/memorySourcePreferences"
 import { onGenUIResponse } from "@/lib/genUIEvents"
-import { onLivePromptRequest } from "@/lib/livePromptEvents"
+import {
+  type LivePromptControl,
+  onLivePromptRequest,
+} from "@/lib/livePromptEvents"
 import { createAsideQueue } from "@/lib/composerAside"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
@@ -6598,9 +6601,14 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const submitAside = (
     text: string,
-    options?: { targetThreadID?: string }
+    options?: { targetThreadID?: string },
+    control?: LivePromptControl
   ): Promise<ComposeSubmitReceipt> =>
     enqueueAside(async () => {
+      // Live Mode may have given up while this waited its turn.
+      if (control?.signal.aborted)
+        return { status: "cancelled", reason: "Live Mode withdrew it." }
+      control?.accept()
       const draft = message()
       const pendingImages = images()
       const pendingDocuments = documents()
@@ -6629,8 +6637,12 @@ export default function SendMessage(props: SendMessageProps) {
   // Live Mode prompting an agent by voice: the same out-of-band submit, so the
   // message appears in the feed as the user's own and the draft survives.
   onMount(() => {
-    const stopListening = onLivePromptRequest(({ text, threadId }) =>
-      submitAside(text, threadId ? { targetThreadID: threadId } : undefined)
+    const stopListening = onLivePromptRequest(({ text, threadId }, control) =>
+      submitAside(
+        text,
+        threadId ? { targetThreadID: threadId } : undefined,
+        control
+      )
     )
     onCleanup(stopListening)
   })
