@@ -61,7 +61,10 @@ export function installExpandedLiveKeyGuard(options: {
     const target = event.target instanceof Element ? event.target : null
     const dialog = target?.closest('[role="dialog"], [role="alertdialog"]')
     if (dialog && dialog !== options.overlay()) return
-    if (document.querySelector('[role="alertdialog"]')) return
+    // Any other open dialog keeps the keyboard, even when focus has
+    // wandered outside it: swallowing keys or pulling Tab back into this
+    // view would strand that dialog.
+    if (otherDialogOpen(options.overlay())) return
     if (matchesShortcut(event, "toggle-live-mode")) return
     if (event.key === "Escape") {
       event.preventDefault()
@@ -84,6 +87,18 @@ export function installExpandedLiveKeyGuard(options: {
       window.removeEventListener("keydown", onKeyDown, { capture: true })
     )
   })
+}
+
+function otherDialogOpen(overlay: HTMLElement | undefined): boolean {
+  for (const dialog of document.querySelectorAll<HTMLElement>(
+    '[role="dialog"], [role="alertdialog"]'
+  )) {
+    if (dialog === overlay) continue
+    if (dialog.closest("[hidden], [aria-hidden='true']")) continue
+    if (dialog.checkVisibility && !dialog.checkVisibility()) continue
+    return true
+  }
+  return false
 }
 
 const FOCUSABLE =

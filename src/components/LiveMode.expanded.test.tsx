@@ -205,6 +205,31 @@ describe("expanded live view", () => {
     }
   })
 
+  it("stands down while another dialog is open, even with focus outside it", () => {
+    const other = document.createElement("div")
+    other.setAttribute("role", "dialog")
+    other.setAttribute("aria-label", "Settings")
+    other.append(document.createElement("button"))
+    document.body.append(other)
+    const behind = vi.fn()
+    document.addEventListener("keydown", behind)
+    try {
+      render(() => <LiveMode />)
+      ;(document.activeElement as HTMLElement | null)?.blur()
+
+      fireEvent.keyDown(document.body, { key: "k", metaKey: true })
+      expect(behind).toHaveBeenCalledTimes(1)
+
+      // Tab is not pulled into the live view while the other dialog is up.
+      fireEvent.keyDown(document.body, { key: "Tab" })
+      const dialog = screen.getByRole("dialog", { name: "Live mode" })
+      expect(dialog.contains(document.activeElement)).toBe(false)
+    } finally {
+      document.removeEventListener("keydown", behind)
+      other.remove()
+    }
+  })
+
   it("hands focus back to whatever opened it when it closes", async () => {
     const opener = document.createElement("button")
     opener.textContent = "Show live mode"
