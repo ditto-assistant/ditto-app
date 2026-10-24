@@ -395,6 +395,135 @@ describe("native connector private history", () => {
     ).toBeUndefined()
   })
 
+  it.each(
+    ["native", "legacy"].flatMap((origin) =>
+      ["sse", "rollback", "remote", "durable-remote"].map((outcome) => [
+        origin,
+        outcome,
+      ])
+    )
+  )(
+    "%s source keeps a settled %s lifecycle correct through projection switches",
+    async (origin, outcome) => {
+      activeThreadIdAccessor = () => connector
+      const imported = memory("imported-context", "chat:whatsapp:group")
+      const reply = {
+        ...memory("confirmed-private-pair"),
+        input: [{ type: "text", content: "Private question" }],
+        output: [{ type: "text", content: "Confirmed private answer" }],
+      }
+      fetchMock.mockImplementation(async (url) =>
+        requestURL(url).searchParams.get("excludeConnectorBatches") === "true"
+          ? { items: [], nextCursor: "" }
+          : { items: [imported], nextCursor: "import-cursor" }
+      )
+      const get = renderProvider()
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const native = origin === "native"
+      get().setConnectorPrivateHistory(connector, native)
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(native ? privateKey() : key())
+        ).toBeDefined()
+      )
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      let pending: string
+      const identity = {
+        streamID: "mode-flip-stream",
+        turnID: "mode-flip-turn",
+      }
+      if (outcome === "remote" || outcome === "durable-remote") {
+        get().startRemoteStream(connector, "Private question", "", identity)
+        get().appendRemoteStream(
+          connector,
+          "Confirmed private answer",
+          "",
+          identity
+        )
+        pending = "remote-mode-flip-turn"
+      } else {
+        pending = get().addOptimisticMessage(
+          [{ type: "text", content: "Private question" }],
+          connector
+        )
+        get().updateOptimisticResponse("Confirmed private answer")
+      }
+      get().setConnectorPrivateHistory(connector, !native)
+      const visibleKey = native ? key() : privateKey()
+      await waitFor(() =>
+        expect(queryClient.getQueryData(visibleKey)).toBeDefined()
+      )
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      if (outcome !== "rollback") {
+        // This view may have loaded the canonical user pair before its
+        // answer finished. Completion must replace that stale partial row.
+        queryClient.setQueryData(visibleKey, {
+          pages: [
+            {
+              items: [{ ...reply, output: [] }, ...(!native ? [] : [imported])],
+              nextCursor: native ? "import-cursor" : "",
+            },
+          ],
+          pageParams: [""],
+        })
+      }
+      fetchMock.mockImplementation(async (url) => ({
+        items: [
+          ...(outcome === "rollback" ? [] : [reply]),
+          ...(requestURL(url).searchParams.get("excludeConnectorBatches") ===
+          "true"
+            ? []
+            : [imported]),
+        ],
+        nextCursor:
+          requestURL(url).searchParams.get("excludeConnectorBatches") === "true"
+            ? ""
+            : "import-cursor",
+      }))
+      if (outcome === "rollback") get().rollbackOptimisticMessage()
+      else if (outcome === "sse") get().finalizeOptimisticMessage(reply.id)
+      else if (outcome === "remote")
+        get().finishRemoteStream(connector, reply.id, "", identity)
+      else get().confirmRemoteStreamCompletion(connector, "", identity)
+      const checkSettled = async () => {
+        await waitFor(() => {
+          const messages = get().messages()
+          expect(messages.some((message) => message.id === pending)).toBe(false)
+          const confirmed = messages.filter(
+            (message) => message.id === reply.id
+          )
+          expect(confirmed.length).toBe(outcome === "rollback" ? 0 : 1)
+          if (outcome !== "rollback")
+            expect(JSON.stringify(confirmed[0].output)).toBe(
+              JSON.stringify(reply.output)
+            )
+        })
+      }
+      await checkSettled()
+      get().setConnectorPrivateHistory(connector, native)
+      await checkSettled()
+      for (const cacheKey of [key(), privateKey()]) {
+        const data = queryClient.getQueryData<{
+          pages: Array<{ items: Array<{ id: string }> }>
+        }>(cacheKey)
+        expect(
+          data?.pages
+            .flatMap((page) => page.items)
+            .some((item) => item.id === pending)
+        ).toBe(false)
+      }
+      // A filtered view's rows and cursor never inherit the imported page.
+      expect(queryClient.getQueryData(privateKey())).toMatchObject({
+        pages: [{ nextCursor: "" }],
+      })
+      expect(
+        JSON.stringify(queryClient.getQueryData(privateKey()))
+      ).not.toContain("imported-context")
+    }
+  )
+
   it("keeps background optimistic finalization and completion hydration in the captured native cache", async () => {
     const [thread, setThread] = createSignal<string | null>(connector)
     activeThreadIdAccessor = thread
