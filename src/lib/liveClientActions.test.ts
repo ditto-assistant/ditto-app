@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import {
   actionResult,
+  AGENT_REFRESH_TIMEOUT_MS,
   buildClientContext,
   canStepWithinDocument,
   CLIENT_CONTEXT_DEBOUNCE_MS,
@@ -56,6 +57,7 @@ function fakeDriver(
           ? RESEARCH
           : null
     ),
+    refreshAgents: vi.fn(async () => {}),
     openAgent: vi.fn(async () => true),
     focusAgent: vi.fn(async () => ({ ok: true, threadId: "thread-1" })),
     watchReply: vi.fn(() => watcher),
@@ -270,7 +272,7 @@ describe("executeLiveAction", () => {
     expect(driver.openAgent).toHaveBeenCalledWith(MAIN, { newChat: true })
   })
 
-  it("rejects an agent the app does not know", async () => {
+  it("rejects an agent still unknown after refetching the agent list", async () => {
     const { driver } = fakeDriver()
     for (const action of [
       { kind: "open_agent", agentId: "ghost", newChat: false },
@@ -284,6 +286,102 @@ describe("executeLiveAction", () => {
     }
     expect(driver.openAgent).not.toHaveBeenCalled()
     expect(driver.submit).not.toHaveBeenCalled()
+    // Each action refetched once before giving up.
+    expect(driver.refreshAgents).toHaveBeenCalledTimes(3)
+  })
+
+  it.each([
+    [
+      "open_agent",
+      { kind: "open_agent", agentId: "agent-new", newChat: true },
+      "Started a new chat with Fresh agent.",
+    ],
+    [
+      "new_chat",
+      { kind: "new_chat", agentId: "agent-new" },
+      "Started a new chat with Fresh agent.",
+    ],
+    [
+      "prompt_agent",
+      {
+        kind: "prompt_agent",
+        agentId: "agent-new",
+        text: "Say hi",
+        awaitReply: true,
+      },
+      "Fresh agent replied.",
+    ],
+  ] as const)(
+    "%s finds an agent the server just created after a refetch",
+    async (_kind, action, summary) => {
+      const { driver } = fakeDriver()
+      const created: LiveAgentRef = {
+        agentId: "agent-new",
+        name: "Fresh agent",
+        main: false,
+      }
+      let listed = false
+      const resolve = driver.resolveAgent.getMockImplementation()!
+      driver.resolveAgent.mockImplementation((id) =>
+        id === created.agentId ? (listed ? created : null) : resolve(id)
+      )
+      driver.refreshAgents.mockImplementation(async () => {
+        listed = true
+      })
+      expect(await run(action, driver)).toMatchObject({ ok: true, summary })
+      expect(driver.refreshAgents).toHaveBeenCalledOnce()
+      if (action.kind === "prompt_agent")
+        expect(driver.focusAgent).toHaveBeenCalledWith(created)
+      else
+        expect(driver.openAgent).toHaveBeenCalledWith(created, {
+          newChat: true,
+        })
+    }
+  )
+
+  it("bounds the agent refetch at 3s", async () => {
+    vi.useFakeTimers()
+    try {
+      const { driver } = fakeDriver()
+      driver.refreshAgents.mockImplementation(() => new Promise(() => {}))
+      const outcome = run(
+        { kind: "open_agent", agentId: "ghost", newChat: false },
+        driver
+      )
+      await vi.advanceTimersByTimeAsync(AGENT_REFRESH_TIMEOUT_MS - 1)
+      let settled = false
+      void outcome.then(() => {
+        settled = true
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await expect(outcome).resolves.toMatchObject({ error: "unknown_agent" })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("never refetches for the active agent or a known one", async () => {
+    const { driver } = fakeDriver()
+    await run({ kind: "new_chat", agentId: null }, driver)
+    await run({ kind: "open_agent", agentId: "main", newChat: false }, driver)
+    expect(driver.refreshAgents).not.toHaveBeenCalled()
+  })
+
+  it("prompts Main's chat when asked for main from another agent", async () => {
+    const { driver, setSnapshot } = fakeDriver()
+    setSnapshot({
+      route: "/chat/t-ops",
+      surface: "chat",
+      activeAgentId: RESEARCH.agentId,
+      activeThreadId: "t-ops",
+    })
+    await run(
+      { kind: "prompt_agent", agentId: "main", text: "hi", awaitReply: false },
+      driver
+    )
+    expect(driver.focusAgent).toHaveBeenCalledWith(MAIN)
   })
 
   it("prompts an agent through the composer and returns its reply", async () => {

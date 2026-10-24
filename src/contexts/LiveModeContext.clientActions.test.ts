@@ -161,6 +161,7 @@ function installDriver() {
       name: "Main Ditto",
       main: true,
     })),
+    refreshAgents: vi.fn(async () => {}),
     openAgent: vi.fn(async () => true),
     focusAgent: vi.fn(async () => ({ ok: true })),
     watchReply: vi.fn(() => ({

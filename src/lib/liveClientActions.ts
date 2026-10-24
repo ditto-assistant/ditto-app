@@ -123,6 +123,8 @@ export interface LiveClientContextMessage {
 export const MAX_ACTION_SUMMARY_CHARS = 500
 export const MAX_ACTION_REPLY_CHARS = 4000
 export const PROMPT_REPLY_CAP_MS = 75_000
+/** How long an unknown agent id may wait on a refetch of the agent list. */
+export const AGENT_REFRESH_TIMEOUT_MS = 3000
 export const CLIENT_CONTEXT_DEBOUNCE_MS = 250
 const MAX_LEDGER_ENTRIES = 256
 
@@ -184,6 +186,12 @@ export interface LiveActionDriver {
   history: (direction: LiveHistoryDirection) => Promise<string | null>
   /** `null` agent id means the active agent. */
   resolveAgent: (agentId: string | null) => LiveAgentRef | null
+  /**
+   * Refetch the agent list (and the sidebar that shows it). The server may
+   * name an agent it just created — `create_agent` then `open_agent` — before
+   * this client's cached list has it.
+   */
+  refreshAgents: () => Promise<void>
   openAgent: (
     agent: LiveAgentRef,
     options: { newChat: boolean }
@@ -342,6 +350,27 @@ export interface LiveActionEnvironment {
 
 type Outcome = Parameters<typeof actionResult>[1]
 
+/**
+ * Resolve an agent, refetching the agent list once (bounded) when an explicit
+ * id is unknown. `null` (the active agent) never needs a refetch.
+ */
+async function resolveAgentFresh(
+  driver: LiveActionDriver,
+  agentId: string | null
+): Promise<LiveAgentRef | null> {
+  const known = driver.resolveAgent(agentId)
+  if (known || agentId === null) return known
+  let timer: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    driver.refreshAgents().catch(() => {}),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, AGENT_REFRESH_TIMEOUT_MS)
+    }),
+  ])
+  clearTimeout(timer)
+  return driver.resolveAgent(agentId)
+}
+
 /** Run one action. Exported for tests; production goes through the session. */
 export async function executeLiveAction(
   action: LiveClientAction,
@@ -402,7 +431,7 @@ export async function executeLiveAction(
     }
     case "open_agent":
     case "new_chat": {
-      const agent = driver.resolveAgent(action.agentId)
+      const agent = await resolveAgentFresh(driver, action.agentId)
       if (!agent) return failure("unknown_agent", "I couldn't find that agent.")
       const newChat = action.kind === "new_chat" || action.newChat
       const opened = await driver.openAgent(agent, { newChat })
@@ -424,7 +453,7 @@ export async function executeLiveAction(
           "busy",
           "I'm still waiting on the last message I sent for you."
         )
-      const agent = driver.resolveAgent(action.agentId)
+      const agent = await resolveAgentFresh(driver, action.agentId)
       if (!agent) return failure("unknown_agent", "I couldn't find that agent.")
       state.promptInFlight = true
       let watcher: LiveReplyWatcher | null = null
