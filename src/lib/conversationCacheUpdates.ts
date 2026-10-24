@@ -186,7 +186,10 @@ export function reconcileConfirmedPair(
   oldData: ConversationInfiniteData | undefined,
   pendingId: string,
   confirmed: Memory,
-  options: { preserveCanonical?: boolean } = {}
+  options: {
+    preserveCanonical?: boolean
+    canonicalBody?: Pick<Memory, "output">
+  } = {}
 ): ConversationInfiniteData {
   if (!oldData) return insertPendingPair(undefined, confirmed)
   // A retired stream snapshot stops receiving content when its successor
@@ -206,7 +209,12 @@ export function reconcileConfirmedPair(
       if (item.id !== pendingId && item.id !== confirmed.id) return [item]
       if (adopted) return []
       adopted = true
-      if (canonical) return [canonical]
+      if (canonical)
+        return [
+          options.canonicalBody
+            ? { ...canonical, ...options.canonicalBody }
+            : canonical,
+        ]
       return [
         {
           ...item,

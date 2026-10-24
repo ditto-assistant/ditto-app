@@ -827,6 +827,33 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     rollbackData: null,
   })
 
+  type BodyEvidence = { kind: "read"; sequence: number } | { kind: "manual" }
+  let bodyEvidence = new WeakMap<object, WeakMap<object, BodyEvidence>>()
+  let pageReadAttempts = new WeakMap<object, Map<string, number>>()
+  let contentObservations = new WeakMap<
+    object,
+    { scope: string; output: string; sequence: number }
+  >()
+  // Observe exact buffer changes only at read/snapshot boundaries, not per token.
+  // Pair-created, provenance and replay bookkeeping do not change this clock.
+  const observeStreamContent = (slot: SessionStreamState) => {
+    const scope = JSON.stringify([
+      accountScopedStateVersion(),
+      ...slot.pendingConversationKey.slice(0, 4),
+      slot.pendingMessageId,
+      slot.remoteStreamID,
+      slot.remoteTurnID,
+    ])
+    const output = JSON.stringify(unwrap(slot.output))
+    const raw = unwrap(slot)
+    const previous = contentObservations.get(raw)
+    if (previous?.scope === scope && previous.output === output)
+      return previous.sequence
+    const sequence = ++conversationReadSequence
+    contentObservations.set(raw, { scope, output, sequence })
+    return sequence
+  }
+
   const streamConversationKey = (
     slot: SessionStreamState | undefined,
     sessionID: string,
@@ -848,7 +875,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     ownerKey: readonly string[],
     pendingID: string,
     confirmed: Memory,
-    options: { preserveCanonical?: boolean } = {}
+    options: {
+      preserveCanonical?: boolean
+      canonicalBody?: Pick<Memory, "output">
+    } = {}
   ) => {
     const views = {
       queryKey: ownerKey.slice(0, 4),
@@ -1158,14 +1188,46 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     queueTurnID?: string
     conversationKey: readonly string[]
     snapshot: Memory
+    contentSequence: number
   }
   const retiredRemoteStreams = new Map<string, RetiredRemoteStream>()
   onCleanup(() => retiredRemoteStreams.clear())
+  const retiredBodyChoice = (retired: RetiredRemoteStream) => {
+    const owner = retired.conversationKey
+    const alternate =
+      owner.length === 5 ? owner.slice(0, 4) : [...owner, "connector-private"]
+    let canonical: Memory | undefined
+    let output = retired.snapshot.output
+    let sequence = retired.contentSequence
+    for (const queryKey of [owner, alternate]) {
+      const query = queryClient.getQueryCache().find({ queryKey, exact: true })
+      const data =
+        queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
+      for (const row of data?.pages.flatMap((page) => page.items) ?? []) {
+        if (!retired.pairID || row.id !== retired.pairID) continue
+        canonical ??= row
+        const evidence = query && bodyEvidence.get(query)?.get(row)
+        // Persisted/legacy canonical rows have no causal evidence; do not
+        // downgrade their authority based on an invented clock.
+        if (!evidence) return { canonical: row, output: row.output }
+        if (evidence.kind === "read" && evidence.sequence >= sequence) {
+          canonical = row
+          output = row.output
+          sequence = evidence.sequence
+        }
+      }
+    }
+    return { canonical, output }
+  }
+
   const runningCommandTurns = new Map<string, string>()
   onCleanup(() => runningCommandTurns.clear())
   const resetStreamingState = () => {
     runningCommandTurns.clear()
     retiredRemoteStreams.clear()
+    bodyEvidence = new WeakMap()
+    pageReadAttempts = new WeakMap()
+    contentObservations = new WeakMap()
     setStreamingArgs(new Map())
     setRemoteStreamingArgs(new Map())
     resetModerationRevealState()
@@ -1234,14 +1296,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const unsubscribeRecoveryReads = queryClient
     .getQueryCache()
     .subscribe((event) => {
-      if (
-        event.type !== "updated" ||
-        event.action.type !== "success" ||
-        event.action.manual ||
-        // A later tail fetch must not consume a failed head's start marker.
-        event.query.state.fetchMeta?.fetchMore
-      )
-        return
+      if (event.type !== "updated") return
       const queryKey = event.query.queryKey
       if (
         queryKey[0] !== "conversations" ||
@@ -1252,6 +1307,39 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         )
       )
         return
+      if (event.action.type === "fetch") {
+        pageReadAttempts.set(event.query, new Map())
+        return
+      }
+      if (event.action.type === "error") {
+        pageReadAttempts.delete(event.query)
+        return
+      }
+      if (event.action.type !== "success") return
+      const attempts = pageReadAttempts.get(event.query)
+      const data = event.query.state.data as
+        | InfiniteData<ConversationResponse>
+        | undefined
+      let evidence = bodyEvidence.get(event.query)
+      if (!evidence) bodyEvidence.set(event.query, (evidence = new WeakMap()))
+      for (const [index, page] of (data?.pages ?? []).entries()) {
+        const sequence = !event.action.manual
+          ? attempts?.get(JSON.stringify(data?.pageParams[index] ?? ""))
+          : undefined
+        for (const row of page.items) {
+          if (sequence !== undefined)
+            evidence.set(row, { kind: "read", sequence })
+          else if (event.action.manual && !evidence.has(row))
+            evidence.set(row, { kind: "manual" })
+        }
+      }
+      if (!event.action.manual) {
+        pageReadAttempts.delete(event.query)
+        notifyConversationCacheMutation()
+      }
+      // Recovery admission still requires a post-completion head commit;
+      // tail page observations above do not qualify it.
+      if (event.action.manual || event.query.state.fetchMeta?.fetchMore) return
       const streamKey = getConversationStreamKey(
         String(queryKey[3]),
         String(queryKey[2])
@@ -1284,6 +1372,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     signal?: AbortSignal,
     excludeConnectorBatches = false
   ): Promise<ConversationResponse> => {
+    const live =
+      streamingStore.bySession[getConversationStreamKey(sessionID, graphID)]
+    if (live?.pendingMessageId) observeStreamContent(live)
     const readSequence = ++conversationReadSequence
     const queryKey = conversationKeys.list(
       uid,
@@ -1291,6 +1382,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       sessionID,
       excludeConnectorBatches
     )
+    const queryInstance = queryClient
+      .getQueryCache()
+      .find({ queryKey, exact: true })
+    const attempt = queryInstance && pageReadAttempts.get(queryInstance)
     const previous =
       queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
     const param = pageParam as ConversationPageParam
@@ -1350,8 +1445,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         !through ||
         !page.nextCursor ||
         reachesConversationBoundary(page, through)
-      )
+      ) {
+        attempt?.set(JSON.stringify(pageParam ?? ""), readSequence)
         return result
+      }
       cursor = page.nextCursor
     }
   }
@@ -1772,12 +1869,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         retired.sessionID === currentSessionId &&
         retired.graphID === activeConversationGraphID()
     )
-    const retiredSnapshots = retiredInScope.map(
-      (retired) =>
+    const retiredSnapshots = retiredInScope.map((retired) => {
+      const choice = retiredBodyChoice(retired)
+      const row =
         visibleItems.find(
           (item) => !!retired.pairID && item.id === retired.pairID
-        ) ?? retired.snapshot
-    )
+        ) ??
+        choice.canonical ??
+        retired.snapshot
+      return row.output === choice.output
+        ? row
+        : { ...row, output: choice.output }
+    })
     const retiredIDs = new Set(
       retiredInScope.flatMap((retired) => [retired.pendingID, retired.pairID])
     )
@@ -3061,6 +3164,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     graphID: string
   ) => {
     if (!slot.pendingMessageId?.startsWith("remote-")) return
+    const contentSequence = observeStreamContent(slot)
     const snapshot = cacheRemoteStreamSnapshot(slot, sessionID, graphID)
     if (!snapshot) return
     rememberRetiredRemoteStream({
@@ -3073,6 +3177,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       queueTurnID: slot.queueTurnID,
       conversationKey: slot.pendingConversationKey,
       snapshot,
+      contentSequence,
     })
   }
 
@@ -3849,32 +3954,27 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return true
     }
 
-    const alternateKey =
-      queryKey.length === 5
-        ? queryKey.slice(0, 4)
-        : [...queryKey, "connector-private"]
-    // The frozen retired snapshot may predate late content persisted by REST.
-    // Reuse only this exact canonical ID from this same user's thread; each
-    // view's existing canonical row still wins independently in the reducer.
-    const canonical = [queryKey, alternateKey]
-      .flatMap(
-        (key) =>
-          queryClient
-            .getQueryData<InfiniteData<ConversationResponse>>(key)
-            ?.pages.flatMap((page) => page.items) ?? []
-      )
-      .find((message) => message.id === finalizedPairID)
-    const confirmed = canonical ?? { ...retired.snapshot, id: finalizedPairID }
+    const choice = retiredBodyChoice({ ...retired, pairID: finalizedPairID })
+    const confirmed = {
+      ...(choice.canonical ?? retired.snapshot),
+      id: finalizedPairID,
+      output: choice.output,
+    }
+    const options = {
+      preserveCanonical: true,
+      canonicalBody: { output: choice.output },
+    }
     queryClient.setQueryData(
       queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) =>
-        reconcileConfirmedPair(oldData, retired.pendingID, confirmed, {
-          preserveCanonical: true,
-        })
+        reconcileConfirmedPair(oldData, retired.pendingID, confirmed, options)
     )
-    reconcileOtherConversationViews(queryKey, retired.pendingID, confirmed, {
-      preserveCanonical: true,
-    })
+    reconcileOtherConversationViews(
+      queryKey,
+      retired.pendingID,
+      confirmed,
+      options
+    )
     notifyConversationCacheMutation()
 
     afterLayoutSettles(() => {
