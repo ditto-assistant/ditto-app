@@ -7,6 +7,7 @@ import {
   ConnectorMessageSchema,
   ConnectorMessagesPageSchema,
   ConnectorSchema,
+  deleteConnectorMessage,
   editConnectorMessage,
   fetchConnectorAttachment,
   sendConnectorMessage,
@@ -309,4 +310,56 @@ describe("sending with attachments", () => {
       (options.headers as Record<string, string>)["Content-Type"]
     ).toBeUndefined()
   })
+})
+
+it.each(
+  [false, true].flatMap((forEveryone) =>
+    [false, true].map((withAction) => [forEveryone, withAction] as const)
+  )
+)(
+  "serializes delete identity without changing the captured owner or visibility (everyone=%s, action=%s)",
+  async (forEveryone, withAction) => {
+    const principal = { uid: "delete-owner" } as import("firebase/auth").User
+    fetchForUserMock.mockResolvedValue(new Response(null, { status: 204 }))
+    const actionId = "63fcb34f-9c02-4360-8e1d-c9e07414e8e9"
+    const result = await deleteConnectorMessage(
+      "external:groupme-space/chat",
+      "provider/message",
+      forEveryone,
+      principal,
+      withAction ? actionId : undefined
+    )
+    expect(result.err).toBeUndefined()
+    expect(fetchForUserMock).toHaveBeenCalledOnce()
+    expect(fetchWithDittoHeadersMock).not.toHaveBeenCalled()
+    const [, makeURL, options] = fetchForUserMock.mock.calls[0]
+    const url = new URL(makeURL(principal.uid), "https://synthetic.invalid")
+    expect(url.pathname).toBe(
+      "/api/v5/users/delete-owner/connector-threads/external%3Agroupme-space%2Fchat/messages/provider%2Fmessage"
+    )
+    expect(url.searchParams.get("forEveryone")).toBe(
+      forEveryone ? "true" : null
+    )
+    expect(url.searchParams.get("actionId")).toBe(withAction ? actionId : null)
+    expect(options.method).toBe("DELETE")
+    expect(options.body).toBeUndefined()
+  }
+)
+it("keeps a legacy non-GroupMe delete caller's wire contract unchanged", async () => {
+  fetchWithDittoHeadersMock.mockResolvedValue(
+    new Response(null, { status: 204 })
+  )
+  const result = await deleteConnectorMessage(
+    "external:telegram-private",
+    "native-message",
+    false
+  )
+  expect(result.err).toBeUndefined()
+  expect(fetchForUserMock).not.toHaveBeenCalled()
+  const [makeURL, options] = fetchWithDittoHeadersMock.mock.calls[0]
+  expect(makeURL("legacy-owner")).toBe(
+    "/api/v5/users/legacy-owner/connector-threads/external%3Atelegram-private/messages/native-message"
+  )
+  expect(options.method).toBe("DELETE")
+  expect(options.body).toBeUndefined()
 })

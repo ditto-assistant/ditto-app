@@ -29,6 +29,7 @@ import {
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { User } from "firebase/auth"
+import { getErrorCode } from "@/types/errors"
 import {
   type Connection,
   ConnectionListSchema,
@@ -70,6 +71,12 @@ import {
   optimisticConnectorReactions,
   reconcileConnectorReactionMessage,
 } from "@/lib/connectorReactionReconciliation"
+import {
+  beginConnectorDeleteIntent,
+  type ConnectorDeleteIntent,
+  retireConnectorDeleteIntent,
+} from "@/lib/connectorDeleteIntents"
+import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import {
@@ -238,6 +245,7 @@ const beginConnectorEditReceipt = (
 
 interface ConnectorDeleteVariables extends ConnectorMessageOpVariables {
   forEveryone: boolean
+  deleteIntent?: ConnectorDeleteIntent
 }
 
 /** Everything a send can carry beyond its text. */
@@ -370,6 +378,7 @@ export function useConnectorMessages(
   }
 ): UseConnectorMessagesResult {
   const { user } = useAuth()
+  const t = useT()
   const queryClient = useQueryClient()
 
   const query = useInfiniteQuery<ConnectorMessagesPage, Error>(() =>
@@ -743,15 +752,28 @@ export function useConnectorMessages(
         input.sessionID,
         input.messageID,
         input.forEveryone,
-        input.principal
+        input.principal,
+        input.deleteIntent?.actionId
       )
       if (result.err) throw result.err
       return input
     },
     // Removed only once the provider confirms: an optimistic removal that
     // failed would take a message out of a conversation it is still in.
-    onSuccess: (input) => removeMessage(input.key, input.messageID),
-    onError: (error) => toast.error(connectorSendErrorMessage(error)),
+    onSuccess: (input) => {
+      if (input.deleteIntent) retireConnectorDeleteIntent(input.deleteIntent)
+      removeMessage(input.key, input.messageID)
+    },
+    onError: (error, input) => {
+      // Ordinary auth/provider errors can precede replay of an uncertain action.
+      // Only this explicit ledger-backed terminal result permits a new gesture.
+      if (
+        input.deleteIntent &&
+        getErrorCode(error) === "connector_delete_rejected"
+      )
+        retireConnectorDeleteIntent(input.deleteIntent)
+      toast.error(connectorSendErrorMessage(error))
+    },
   }))
 
   const [olderRequestRevision, setOlderRequestRevision] = createSignal(0)
@@ -920,12 +942,32 @@ export function useConnectorMessages(
       const id = sessionID()
       const principal = user()
       if (!id || !principal || !messageID) return
+      let deleteIntent: ConnectorDeleteIntent | undefined
+      try {
+        if (id.startsWith("external:groupme-"))
+          deleteIntent = beginConnectorDeleteIntent({
+            uid: principal.uid,
+            sessionID: id,
+            messageID,
+            forEveryone,
+          })
+      } catch {
+        toast.error(
+          t(
+            msg(
+              "Your changes couldn't be saved on this device. Try again before submitting."
+            )
+          )
+        )
+        return
+      }
       deleteMutation.mutate({
         principal,
         sessionID: id,
         key: messagesQueryKey(principal.uid, id),
         messageID,
         forEveryone,
+        deleteIntent,
       })
     },
     isMutating: () =>

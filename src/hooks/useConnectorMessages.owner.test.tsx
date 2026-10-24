@@ -62,7 +62,10 @@ const response = (value: unknown) =>
     status: 200,
     headers: { "Content-Type": "application/json" },
   })
-const boot = (principal: User | null = first) => {
+const boot = (
+  principal: User | null = first,
+  sessionSource: () => string = () => session
+) => {
   ;[state.user, setUser] = createSignal(principal)
   state.ambient = principal
   client = new QueryClient({
@@ -73,11 +76,12 @@ const boot = (principal: User | null = first) => {
   const wrapper = (props: { children: JSX.Element }) => (
     <QueryClientProvider client={client}>{props.children}</QueryClientProvider>
   )
-  return renderHook(() => useConnectorMessages(() => session), { wrapper })
+  return renderHook(() => useConnectorMessages(sessionSource), { wrapper })
     .result
 }
 beforeEach(() => {
   requests.length = 0
+  localStorage.clear()
   resetConnectorReactionReconciliationForTests()
   vi.stubGlobal(
     "fetch",
@@ -270,4 +274,200 @@ it("does not admit authless mutations into a subsequently authenticated account"
     client.getQueryData(["connector-messages", undefined, session])
   ).toBeUndefined()
   expect(cache(second.uid)?.map((row) => row.text)).toEqual(["B cache"])
+})
+
+const interceptDeletes = (
+  handler: (request: { url: string; options: RequestInit }) => Promise<Response>
+) => {
+  const delegate = vi.mocked(fetch).getMockImplementation()!
+  vi.mocked(fetch).mockImplementation((input, options = {}) => {
+    if (options.method !== "DELETE") return delegate(input, options)
+    const request = { url: String(input), options }
+    requests.push(request)
+    return handler(request)
+  })
+}
+const actionOf = (index: number) =>
+  new URL(writes()[index].url, "https://synthetic.invalid").searchParams.get(
+    "actionId"
+  )
+const rejection = (code: string, status = 503) =>
+  new Response(
+    JSON.stringify({
+      status,
+      code,
+      message: "Synthetic public failure",
+      ref: "synthetic-ref",
+    }),
+    { status, headers: { "Content-Type": "application/json" } }
+  )
+it("retains an uncertain delete gesture across actual HTTP retries and a hook remount", async () => {
+  let api = boot()
+  interceptDeletes(async () => {
+    throw new TypeError("synthetic lost response")
+  })
+  api.remove("provider-one", true)
+  await waitFor(() => expect(writes()).toHaveLength(1))
+  await waitFor(() => expect(api.isMutating()).toBe(false))
+  const original = actionOf(0)
+  expect(original).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  )
+  api.remove("provider-one", true)
+  await waitFor(() => expect(writes()).toHaveLength(2))
+  await waitFor(() => expect(api.isMutating()).toBe(false))
+  expect(actionOf(1)).toBe(original)
+  cleanup()
+  client.clear()
+  api = boot()
+  api.remove("provider-one", true)
+  await waitFor(() => expect(writes()).toHaveLength(3))
+  expect(actionOf(2)).toBe(original)
+  expect(
+    writes().every(
+      (request) =>
+        new Headers(request.options.headers).get("Authorization") ===
+        "Bearer synthetic-a"
+    )
+  ).toBe(true)
+  expect(writes().every((request) => request.options.body === undefined)).toBe(
+    true
+  )
+  expect(cache(first.uid)?.map((row) => row.text)).toEqual(["A cache"])
+})
+it.each([
+  ["groupme_reconnect", 401],
+  ["groupme_forbidden", 403],
+  ["groupme_rate_limited", 503],
+  ["connector_operation_failed", 500],
+  ["connector_operation_conflict", 409],
+  ["connector_delete_rejected", 503],
+] as const)(
+  "retires a delete error only with ledger-backed rejection proof: %s",
+  async (code, status) => {
+    const api = boot()
+    interceptDeletes(async () => rejection(code, status))
+    api.remove("provider-one", true)
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    await waitFor(() => expect(api.isMutating()).toBe(false))
+    const original = actionOf(0)
+    expect(original).not.toBeNull()
+    api.remove("provider-one", true)
+    await waitFor(() => expect(writes()).toHaveLength(2))
+    if (code === "connector_delete_rejected")
+      expect(actionOf(1)).not.toBe(original)
+    else expect(actionOf(1)).toBe(original)
+    expect(cache(first.uid)?.length).toBe(1)
+  }
+)
+it("keeps delete identity when a successful HTTP response cannot be read", async () => {
+  const api = boot()
+  interceptDeletes(async () => {
+    const unreadable = new Response("{}", { status: 200 })
+    vi.spyOn(unreadable, "text").mockRejectedValue(
+      new TypeError("synthetic response read failure")
+    )
+    return unreadable
+  })
+  api.remove("provider-one", true)
+  await waitFor(() => expect(writes()).toHaveLength(1))
+  await waitFor(() => expect(api.isMutating()).toBe(false))
+  api.remove("provider-one", true)
+  await waitFor(() => expect(writes()).toHaveLength(2))
+  expect(actionOf(0)).not.toBeNull()
+  expect(actionOf(1)).toBe(actionOf(0))
+  expect(cache(first.uid)?.length).toBe(1)
+})
+it.each(["owner", "session", "message", "visibility"] as const)(
+  "isolates delete gestures by %s and recovers the original unresolved gesture on return",
+  async (change) => {
+    const [selectedSession, setSession] = createSignal(session)
+    const api = boot(first, selectedSession)
+    interceptDeletes(async () => {
+      throw new TypeError("synthetic uncertain outcome")
+    })
+    api.remove("provider-one", true)
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    await waitFor(() => expect(api.isMutating()).toBe(false))
+    const original = actionOf(0)
+    if (change === "owner") {
+      setUser(second)
+      state.ambient = second
+    }
+    if (change === "session") setSession("external:groupme-other-session")
+    api.remove(
+      change === "message" ? "other-message" : "provider-one",
+      change !== "visibility"
+    )
+    await waitFor(() => expect(writes()).toHaveLength(2))
+    await waitFor(() => expect(api.isMutating()).toBe(false))
+    expect(actionOf(1)).not.toBeNull()
+    expect(actionOf(1)).not.toBe(original)
+    expect(writes()[1].url).toContain(
+      `/users/${change === "owner" ? second.uid : first.uid}/`
+    )
+    setUser(first)
+    state.ambient = first
+    setSession(session)
+    api.remove("provider-one", true)
+    await waitFor(() => expect(writes()).toHaveLength(3))
+    expect(actionOf(2)).toBe(original)
+  }
+)
+it.each(["storage denied", "storage ignored", "corrupt identity"])(
+  "blocks GroupMe delete admission before mutation when %s",
+  async (failure) => {
+    const api = boot()
+    api.remove("provider-one", true)
+    await waitFor(() => expect(writes()).toHaveLength(1))
+    await waitFor(() => expect(api.isMutating()).toBe(false))
+    const backing = localStorage
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => {
+        if (failure === "storage denied") throw new Error("synthetic denied")
+        return failure === "corrupt identity" ? "corrupt" : backing.getItem(key)
+      },
+      setItem: () => {},
+    })
+    api.remove("provider-one", true)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(writes()).toHaveLength(1)
+    expect(api.isMutating()).toBe(false)
+  }
+)
+it("retires confirmed deletes but does not let an older same-target receipt retire a newer gesture", async () => {
+  const api = boot()
+  const finish: ((response: Response) => void)[] = []
+  interceptDeletes(() => new Promise((resolve) => finish.push(resolve)))
+  api.remove("provider-one", true)
+  api.remove("provider-one", true)
+  await waitFor(() => expect(writes()).toHaveLength(2))
+  expect(actionOf(0)).not.toBeNull()
+  expect(actionOf(1)).toBe(actionOf(0))
+  finish[0](response({}))
+  await waitFor(() => expect(cache(first.uid)).toEqual([]))
+  api.remove("provider-one", true)
+  await waitFor(() => expect(writes()).toHaveLength(3))
+  expect(actionOf(2)).not.toBe(actionOf(0))
+  finish[1](rejection("connector_delete_rejected"))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  api.remove("provider-one", true)
+  await waitFor(() => expect(writes()).toHaveLength(4))
+  expect(actionOf(3)).toBe(actionOf(2))
+  expect(cache(second.uid)?.map((row) => row.text)).toEqual(["B cache"])
+  finish[2](response({}))
+  finish[3](response({}))
+})
+it("leaves non-GroupMe deletion independent of the GroupMe durable intent store", async () => {
+  const api = boot(first, () => "external:telegram-private")
+  vi.stubGlobal("localStorage", {
+    getItem: () => {
+      throw new Error("synthetic storage denied")
+    },
+  })
+  api.remove("provider-one", true)
+  await waitFor(() => expect(writes()).toHaveLength(1))
+  expect(actionOf(0)).toBeNull()
+  expect(writes()[0].url).toContain("forEveryone=true")
+  expect(writes()[0].options.body).toBeUndefined()
 })
