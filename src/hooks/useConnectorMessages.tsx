@@ -237,8 +237,10 @@ const beginConnectorEditReceipt = (
     order: currentOrder,
     sequence,
     release: () => {
-      if (--currentOrder.pending === 0) currentOrders.delete(scope)
+      const settled = --currentOrder.pending === 0
+      if (settled) currentOrders.delete(scope)
       if (!currentOrders.size) connectorEditReceiptOrders.delete(owner)
+      return settled && currentOrder.next > 1
     },
   }
 }
@@ -592,29 +594,47 @@ export function useConnectorMessages(
 
   // --- message operations on a message that already exists -----------------
   //
-  // All three replace ONE row in place rather than invalidating the thread: a
-  // reaction or an edit must not make a reader's scroll position jump, and the
-  // server hands back the message exactly as it now stands.
-  const replaceMessage = (
+  // Mutation receipts own different fields. Apply them to the current row so
+  // an older snapshot cannot undo a separately confirmed mutation.
+  const updateMessage = (
     key: ReturnType<typeof messagesQueryKey>,
-    message: ConnectorMessage
-  ): void => {
+    message: ConnectorMessage,
+    update: (current: ConnectorMessage) => ConnectorMessage
+  ): boolean => {
+    let matched = false
     queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(key, (old) =>
       old
         ? {
             ...old,
             pages: old.pages.map((page) => ({
               ...page,
-              messages: page.messages.map((current) =>
-                current.id === message.id ||
-                (!!current.messageId && current.messageId === message.messageId)
-                  ? message
-                  : current
-              ),
+              messages: page.messages.map((current) => {
+                if (
+                  current.id !== message.id &&
+                  (!current.messageId ||
+                    current.messageId !== message.messageId)
+                )
+                  return current
+                matched = true
+                return update(current)
+              }),
             })),
           }
         : old
     )
+    return matched
+  }
+  const replaceMessage = (
+    key: ReturnType<typeof messagesQueryKey>,
+    message: ConnectorMessage
+  ): void => {
+    updateMessage(key, message, () => message)
+  }
+  const cancelMessageRead = (key: ReturnType<typeof messagesQueryKey>) => {
+    const state = queryClient.getQueryState(key)
+    const interrupted = !!state && state.fetchStatus !== "idle"
+    void queryClient.cancelQueries({ queryKey: key, exact: true })
+    return interrupted
   }
 
   const removeMessage = (
@@ -693,7 +713,11 @@ export function useConnectorMessages(
         "http",
         context.sequence
       )
-      if (reconciled) replaceMessage(input.key, reconciled)
+      if (reconciled)
+        updateMessage(input.key, reconciled, (current) => ({
+          ...current,
+          reactions: reconciled.reactions,
+        }))
     },
     onError: (error, input, context) => {
       const current = queryClient.getQueryData<
@@ -733,20 +757,18 @@ export function useConnectorMessages(
       return result.ok
     },
     onSuccess: (message, input) => {
-      if (input.sequence < input.receiptOrder.accepted) {
-        // Request initiation does not order provider writes. Preserve the newer
-        // receipt until a fresh read resolves which edit was actually last.
-        void queryClient.invalidateQueries({ queryKey: input.key })
-        return
-      }
+      if (input.sequence < input.receiptOrder.accepted) return
       // Cancellation reverts the read synchronously. Keep it and the receipt
       // write in one turn so a recovery read cannot outlive a newer edit.
-      void queryClient.cancelQueries({ queryKey: input.key, exact: true })
+      const interrupted = cancelMessageRead(input.key)
       input.receiptOrder.accepted = input.sequence
-      replaceMessage(input.key, message)
-      // A cold read has no row to replace. Restart it after this receipt rather
-      // than leaving the canceled initial query without any data.
-      if (!queryClient.getQueryData(input.key))
+      const projected = updateMessage(input.key, message, (current) => ({
+        ...message,
+        reactions: current.reactions,
+      }))
+      // A restored editor can retain a target outside the current pages. Read
+      // canonical pages rather than guessing where its missing row belongs.
+      if (interrupted || !projected)
         void queryClient.invalidateQueries({ queryKey: input.key })
     },
     onError: (error, input) => {
@@ -775,7 +797,10 @@ export function useConnectorMessages(
     onSuccess: async (input) => {
       if (input.deleteIntent)
         await retireConnectorDeleteIntent(input.deleteIntent)
+      const interrupted = cancelMessageRead(input.key)
       removeMessage(input.key, input.messageID)
+      if (interrupted || !queryClient.getQueryData(input.key))
+        void queryClient.invalidateQueries({ queryKey: input.key })
     },
     onError: async (error, input) => {
       // Ordinary auth/provider errors can precede replay of an uncertain action.
@@ -952,7 +977,10 @@ export function useConnectorMessages(
           sequence: receipt.sequence,
         })
       } finally {
-        receipt.release()
+        // Neither HTTP delivery nor request initiation orders provider writes.
+        // One canonical read after an overlapping batch settles covers both.
+        if (receipt.release())
+          void queryClient.invalidateQueries({ queryKey: key, exact: true })
       }
     },
     remove: async (messageID: string, forEveryone: boolean) => {

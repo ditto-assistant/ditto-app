@@ -216,16 +216,19 @@ it.each([
     )
     if (operation.startsWith("delete"))
       await waitFor(() => expect(cache(first.uid)).toEqual([]))
+    else if (operation === "reaction" || operation === "unreact")
+      await waitFor(() => {
+        expect(cache(first.uid)?.[0].text).toBe("A cache")
+        expect(cache(first.uid)?.[0].reactions).toEqual(
+          operation === "reaction"
+            ? [{ emoji: "👍", customEmojiId: "", count: 1, byMe: true }]
+            : []
+        )
+      })
     else
       await waitFor(() =>
         expect(
-          cache(first.uid)?.some(
-            (row) =>
-              row.text ===
-              (operation.startsWith("react") || operation === "unreact"
-                ? "Reaction receipt"
-                : "Sent receipt")
-          )
+          cache(first.uid)?.some((row) => row.text === "Sent receipt")
         ).toBe(true)
       )
   }
@@ -239,6 +242,7 @@ it.each(["before-dispatch", "during-edit"])(
     const originalFetch = vi.mocked(fetch).getMockImplementation()!
     const patches: ((value: Response) => void)[] = []
     let resolveRecovery!: (value: Response) => void
+    let reads = 0
     vi.mocked(fetch).mockImplementation((url, options = {}) => {
       if (options.method === "PATCH")
         return new Promise<Response>((resolve) => patches.push(resolve))
@@ -246,9 +250,17 @@ it.each(["before-dispatch", "during-edit"])(
         String(url).includes("/messages") &&
         (!options.method || options.method === "GET")
       )
-        return new Promise<Response>((resolve) => {
-          resolveRecovery = resolve
-        })
+        return ++reads === 1
+          ? new Promise<Response>((resolve) => {
+              resolveRecovery = resolve
+            })
+          : Promise.resolve(
+              response({
+                messages: [message("Newest")],
+                hasMore: false,
+                nextCursor: "",
+              })
+            )
       return originalFetch(url, options)
     })
     const earlier = api.edit(
@@ -273,6 +285,9 @@ it.each(["before-dispatch", "during-edit"])(
     }
     patches[0](response({ message: message("Earlier") }))
     await earlier
+    if (timing === "during-edit")
+      // A realtime invalidation can start a read while another edit is pending.
+      void client.invalidateQueries({ queryKey: key(first.uid), exact: true })
     await waitFor(() => expect(resolveRecovery).toBeTypeOf("function"))
     if (!newest) newest = startNewest()
     await waitFor(() => expect(patches).toHaveLength(3))
@@ -747,5 +762,545 @@ it.each(["active", "inactive"])(
     if (topology === "active")
       await waitFor(() => expect(cache(first.uid)?.[0].text).toBe(providerText))
     else expect(client.getQueryState(key(first.uid))?.isInvalidated).toBe(true)
+  }
+)
+
+it.each(
+  [false, true].flatMap((reverseCommit) =>
+    [false, true].flatMap((reverseReceipt) =>
+      ["active", "other-thread", "other-account"].map((navigation) => ({
+        reverseCommit,
+        reverseReceipt,
+        navigation,
+      }))
+    )
+  )
+)(
+  "reads canonical state after an edit batch: commit=$reverseCommit receipt=$reverseReceipt navigation=$navigation",
+  async ({ reverseCommit, reverseReceipt, navigation }) => {
+    const [activeSession, changeSession] = createSignal(session)
+    const api = boot(first, activeSession)
+    const originalFetch = vi.mocked(fetch).getMockImplementation()!
+    const patches: ((value: Response) => void)[] = []
+    let canonical = "A cache"
+    let reads = 0
+    vi.mocked(fetch).mockImplementation((url, options = {}) => {
+      if (options.method === "PATCH")
+        return new Promise<Response>((resolve) => patches.push(resolve))
+      if (
+        String(url).includes(encodeURIComponent(session)) &&
+        String(url).includes("/messages") &&
+        (!options.method || options.method === "GET")
+      ) {
+        reads++
+        return Promise.resolve(
+          response({
+            messages: [message(canonical)],
+            hasMore: false,
+            nextCursor: "",
+          })
+        )
+      }
+      return originalFetch(url, options)
+    })
+    const edits = [
+      api.edit("provider-one", "First", "669d2302-ccfb-43b9-ae6d-373592637c01"),
+      api.edit(
+        "provider-one",
+        "Second",
+        "669d2302-ccfb-43b9-ae6d-373592637c02"
+      ),
+    ]
+    await waitFor(() => expect(patches).toHaveLength(2))
+    const responses: Response[] = []
+    for (const index of reverseCommit ? [1, 0] : [0, 1]) {
+      canonical = index === 0 ? "First" : "Second"
+      responses[index] = response({ message: message(canonical) })
+    }
+    if (navigation === "other-thread")
+      changeSession("external:groupme-batch-away")
+    if (navigation === "other-account") {
+      setUser(second)
+      state.ambient = second
+    }
+    const order = reverseReceipt ? [1, 0] : [0, 1]
+    patches[order[0]](responses[order[0]])
+    await edits[order[0]]
+    expect(reads).toBe(0)
+    patches[order[1]](responses[order[1]])
+    await edits[order[1]]
+    if (navigation !== "active") {
+      expect(reads).toBe(0)
+      expect(client.getQueryState(key(first.uid))?.isInvalidated).toBe(true)
+      if (navigation === "other-thread") changeSession(session)
+      else {
+        setUser(first)
+        state.ambient = first
+      }
+    }
+    await waitFor(() => expect(cache(first.uid)?.[0].text).toBe(canonical))
+    await waitFor(() => expect(reads).toBe(1))
+    expect(cache(second.uid)?.[0].text).toBe("B cache")
+  }
+)
+
+it.each(
+  [
+    [true, false],
+    [false, true],
+    [true, true],
+  ].flatMap((failures) =>
+    [false, true].map((reverseReceipt) => ({ failures, reverseReceipt }))
+  )
+)(
+  "repairs a settled edit batch with failures=$failures reverse=$reverseReceipt and retires its order",
+  async ({ failures, reverseReceipt }) => {
+    const api = boot()
+    const originalFetch = vi.mocked(fetch).getMockImplementation()!
+    const patches: ((value: Response) => void)[] = []
+    let reads = 0
+    let canonical = "A cache"
+    vi.mocked(fetch).mockImplementation((url, options = {}) => {
+      if (options.method === "PATCH")
+        return new Promise<Response>((resolve) => patches.push(resolve))
+      if (
+        String(url).includes("/messages") &&
+        (!options.method || options.method === "GET")
+      ) {
+        reads++
+        return Promise.resolve(
+          response({
+            messages: [message(canonical)],
+            hasMore: false,
+            nextCursor: "",
+          })
+        )
+      }
+      return originalFetch(url, options)
+    })
+    const edits = ["First", "Second"].map((text, index) =>
+      api
+        .edit(
+          "provider-one",
+          text,
+          `669d2302-ccfb-43b9-ae6d-373592637c0${index + 3}`
+        )
+        .catch(() => undefined)
+    )
+    await waitFor(() => expect(patches).toHaveLength(2))
+    const responses = failures.map((failed, index) => {
+      if (failed)
+        return new Response(
+          JSON.stringify({ message: "Synthetic edit failure" }),
+          { status: 422 }
+        )
+      canonical = index === 0 ? "First" : "Second"
+      return response({ message: message(canonical) })
+    })
+    for (const index of reverseReceipt ? [1, 0] : [0, 1]) {
+      patches[index](responses[index])
+      await edits[index]
+    }
+    await waitFor(() => expect(reads).toBe(1))
+    await waitFor(() => expect(cache(first.uid)?.[0].text).toBe(canonical))
+    const single = api.edit(
+      "provider-one",
+      "Next isolated edit",
+      "669d2302-ccfb-43b9-ae6d-373592637c05"
+    )
+    await waitFor(() => expect(patches).toHaveLength(3))
+    patches[2](response({ message: message("Next isolated edit") }))
+    await single
+    expect(cache(first.uid)?.[0].text).toBe("Next isolated edit")
+    expect(reads).toBe(1)
+  }
+)
+
+it("applies isolated edits without a canonical GET", async () => {
+  const api = boot()
+  const originalFetch = vi.mocked(fetch).getMockImplementation()!
+  let reads = 0
+  vi.mocked(fetch).mockImplementation((url, options = {}) => {
+    if (options.method === "PATCH")
+      return Promise.resolve(
+        response({ message: message(JSON.parse(options.body as string).text) })
+      )
+    if (
+      String(url).includes("/messages") &&
+      (!options.method || options.method === "GET")
+    )
+      reads++
+    return originalFetch(url, options)
+  })
+  for (const text of ["First isolated", "Second isolated"]) {
+    await api.edit("provider-one", text, crypto.randomUUID())
+    expect(cache(first.uid)?.[0].text).toBe(text)
+  }
+  expect(reads).toBe(0)
+})
+
+it.each(["reaction-first", "edit-first"])(
+  "preserves each mutation's fields when receipts arrive %s",
+  async (order) => {
+    const api = boot()
+    const originalFetch = vi.mocked(fetch).getMockImplementation()!
+    let finishReaction!: (value: Response) => void
+    let finishEdit!: (value: Response) => void
+    vi.mocked(fetch).mockImplementation((url, options = {}) => {
+      if (String(url).endsWith("/reactions"))
+        return new Promise<Response>((resolve) => {
+          finishReaction = resolve
+        })
+      if (options.method === "PATCH")
+        return new Promise<Response>((resolve) => {
+          finishEdit = resolve
+        })
+      return originalFetch(url, options)
+    })
+    api.react("provider-one", "👍")
+    await waitFor(() => expect(finishReaction).toBeTypeOf("function"))
+    const edit = api.edit("provider-one", "Canonical edit", crypto.randomUUID())
+    await waitFor(() => expect(finishEdit).toBeTypeOf("function"))
+    const canonical = {
+      ...message("Canonical edit"),
+      senderName: "Canonical sender",
+      editedAt: "2026-10-24T06:20:00Z",
+      replyToMessageId: "canonical-parent",
+    }
+    const reaction = () =>
+      finishReaction(
+        response({
+          message: {
+            ...message("Stale body"),
+            senderName: "Stale sender",
+            reactions: [{ emoji: "👍", count: 1, byMe: true }],
+          },
+        })
+      )
+    if (order === "reaction-first") {
+      reaction()
+      await waitFor(() => expect(api.isMutating()).toBe(true))
+      await waitFor(() =>
+        expect(cache(first.uid)?.[0].reactions[0]?.byMe).toBe(true)
+      )
+    }
+    finishEdit(response({ message: canonical }))
+    await edit
+    if (order === "edit-first") reaction()
+    await waitFor(() => expect(api.isMutating()).toBe(false))
+    expect(cache(first.uid)?.[0]).toMatchObject({
+      ...canonical,
+      reactions: expect.any(Array),
+    })
+    expect(cache(first.uid)?.[0].reactions).toEqual([
+      { emoji: "👍", customEmojiId: "", count: 1, byMe: true },
+    ])
+  }
+)
+
+it("preserves edited content and the newest reaction when older reaction receipts arrive late", async () => {
+  const api = boot()
+  const originalFetch = vi.mocked(fetch).getMockImplementation()!
+  const reactions: ((value: Response) => void)[] = []
+  vi.mocked(fetch).mockImplementation((url, options = {}) => {
+    if (String(url).endsWith("/reactions"))
+      return new Promise<Response>((resolve) => reactions.push(resolve))
+    if (options.method === "PATCH")
+      return Promise.resolve(response({ message: message("Canonical edit") }))
+    return originalFetch(url, options)
+  })
+  api.react("provider-one", "👍")
+  api.react("provider-one", "❤️")
+  await waitFor(() => expect(reactions).toHaveLength(2))
+  await api.edit("provider-one", "Canonical edit", crypto.randomUUID())
+  for (const index of [1, 0]) {
+    reactions[index](
+      response({
+        message: {
+          ...message("Stale body"),
+          reactions: [
+            { emoji: index === 0 ? "👍" : "❤️", count: 1, byMe: true },
+          ],
+        },
+      })
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+  await waitFor(() => expect(api.isMutating()).toBe(false))
+  expect(cache(first.uid)?.[0].text).toBe("Canonical edit")
+  expect(cache(first.uid)?.[0].reactions.map((r) => r.emoji)).toEqual(["❤️"])
+})
+
+it.each(
+  [false, true].flatMap((cold) =>
+    [false, true].flatMap((inactive) =>
+      [false, true].map((readFirst) => ({ cold, inactive, readFirst }))
+    )
+  )
+)(
+  "keeps confirmed deletion after recovery: cold=$cold inactive=$inactive readFirst=$readFirst",
+  async ({ cold, inactive, readFirst }) => {
+    const [activeSession, changeSession] = createSignal(session)
+    const api = boot(first, activeSession)
+    const originalFetch = vi.mocked(fetch).getMockImplementation()!
+    let finishRead!: (value: Response) => void
+    let finishDelete!: (value: Response) => void
+    let reads = 0
+    vi.mocked(fetch).mockImplementation((url, options = {}) => {
+      if (options.method === "DELETE")
+        return new Promise<Response>((resolve) => {
+          finishDelete = resolve
+        })
+      if (
+        String(url).includes(encodeURIComponent(session)) &&
+        String(url).includes("/messages") &&
+        (!options.method || options.method === "GET")
+      ) {
+        if (++reads === 1)
+          return new Promise<Response>((resolve) => {
+            finishRead = resolve
+          })
+        return Promise.resolve(
+          response({ messages: [], hasMore: false, nextCursor: "" })
+        )
+      }
+      return originalFetch(url, options)
+    })
+    if (cold)
+      void client.resetQueries({ queryKey: key(first.uid), exact: true })
+    else
+      void client.invalidateQueries({ queryKey: key(first.uid), exact: true })
+    await waitFor(() => expect(finishRead).toBeTypeOf("function"))
+    if (readFirst) {
+      finishRead(
+        response({
+          messages: [message("Old read")],
+          hasMore: false,
+          nextCursor: "",
+        })
+      )
+      await waitFor(() => expect(cache(first.uid)?.[0].text).toBe("Old read"))
+    }
+    api.remove("provider-one", true)
+    await waitFor(() => expect(finishDelete).toBeTypeOf("function"))
+    if (inactive) changeSession("external:groupme-delete-away")
+    finishDelete(response({}))
+    await waitFor(() => expect(api.isMutating()).toBe(false))
+    if (!readFirst) {
+      finishRead(
+        response({
+          messages: [message("Old read")],
+          hasMore: false,
+          nextCursor: "",
+        })
+      )
+      await waitFor(() =>
+        expect(client.getQueryState(key(first.uid))?.fetchStatus).toBe("idle")
+      )
+    }
+    if (inactive) changeSession(session)
+    await waitFor(() => expect(cache(first.uid)).toEqual([]))
+    expect(cache(second.uid)?.[0].text).toBe("B cache")
+    expect(client.getQueryState(key(first.uid))?.status).toBe("success")
+  }
+)
+
+it.each([false, true])(
+  "refreshes canonical pages without inserting an edited row absent from cache: otherRow=%s",
+  async (otherRow) => {
+    const api = boot()
+    const other = {
+      ...message("Other page row"),
+      id: "other-row",
+      messageId: "other-provider",
+    }
+    const selected = {
+      pages: [
+        {
+          messages: otherRow ? [other] : [],
+          hasMore: true,
+          nextCursor: "older-cursor",
+        },
+      ],
+      pageParams: [""],
+    }
+    client.setQueryData(key(first.uid), selected)
+    const originalFetch = vi.mocked(fetch).getMockImplementation()!
+    let finishRead!: (value: Response) => void
+    vi.mocked(fetch).mockImplementation((url, options = {}) => {
+      if (options.method === "PATCH")
+        return Promise.resolve(
+          response({ message: message("Edited restored target") })
+        )
+      if (
+        String(url).includes("/messages") &&
+        (!options.method || options.method === "GET")
+      )
+        return new Promise<Response>((resolve) => {
+          finishRead = resolve
+        })
+      return originalFetch(url, options)
+    })
+    // A restored editor retains its target descriptor even when newer pages
+    // no longer include that exact message. The receipt proves no insertion slot.
+    await api.edit(
+      "provider-one",
+      "Edited restored target",
+      crypto.randomUUID()
+    )
+    expect(cache(first.uid)?.map((row) => row.messageId)).toEqual(
+      otherRow ? [other.messageId] : []
+    )
+    expect(
+      client.getQueryData<InfiniteData<ConnectorMessagesPage>>(key(first.uid))
+        ?.pages[0].nextCursor
+    ).toBe("older-cursor")
+    await waitFor(() => expect(finishRead).toBeTypeOf("function"))
+    finishRead(
+      response({
+        messages: otherRow ? [{ ...other, text: "Canonical other row" }] : [],
+        hasMore: true,
+        nextCursor: "canonical-older-cursor",
+      })
+    )
+    await waitFor(() =>
+      expect(client.getQueryState(key(first.uid))?.fetchStatus).toBe("idle")
+    )
+    expect(
+      cache(first.uid)?.some((row) => row.messageId === "provider-one")
+    ).toBe(false)
+    if (otherRow) expect(cache(first.uid)?.[0].text).toBe("Canonical other row")
+  }
+)
+
+it.each(
+  ["edit", "delete"].flatMap((operation) =>
+    ["active", "other-thread", "other-account"].map((navigation) => ({
+      operation,
+      navigation,
+    }))
+  )
+)(
+  "retains another message's batch repair after $operation interrupts its read: $navigation",
+  async ({ operation, navigation }) => {
+    const [activeSession, changeSession] = createSignal(session)
+    const api = boot(first, activeSession)
+    const other = {
+      ...message("Other original"),
+      id: "other-row",
+      messageId: "other-provider",
+    }
+    client.setQueryData(key(first.uid), {
+      pages: [
+        {
+          messages: [message("A cache"), other],
+          hasMore: false,
+          nextCursor: "",
+        },
+      ],
+      pageParams: [""],
+    })
+    const otherSession = "external:groupme-interrupted-away"
+    const unrelatedKey = ["connector-messages", first.uid, otherSession]
+    client.setQueryData(unrelatedKey, page("Unrelated conversation"))
+    const originalFetch = vi.mocked(fetch).getMockImplementation()!
+    const patches: ((value: Response) => void)[] = []
+    let finishDelete!: (value: Response) => void
+    let finishRead!: (value: Response) => void
+    let reads = 0
+    vi.mocked(fetch).mockImplementation((url, options = {}) => {
+      if (options.method === "PATCH")
+        return new Promise<Response>((resolve) => patches.push(resolve))
+      if (options.method === "DELETE")
+        return new Promise<Response>((resolve) => {
+          finishDelete = resolve
+        })
+      if (
+        String(url).includes(encodeURIComponent(session)) &&
+        String(url).includes("/messages") &&
+        (!options.method || options.method === "GET")
+      ) {
+        if (++reads === 1)
+          return new Promise<Response>((resolve) => {
+            finishRead = resolve
+          })
+        return Promise.resolve(
+          response({
+            messages: [
+              message("Provider final first"),
+              ...(operation === "edit"
+                ? [{ ...other, text: "Other newest" }]
+                : []),
+            ],
+            hasMore: false,
+            nextCursor: "",
+          })
+        )
+      }
+      return originalFetch(url, options)
+    })
+    const firstEdit = api.edit(
+      "provider-one",
+      "Provider final first",
+      crypto.randomUUID()
+    )
+    const secondEdit = api.edit(
+      "provider-one",
+      "Second receipt",
+      crypto.randomUUID()
+    )
+    await waitFor(() => expect(patches).toHaveLength(2))
+    // Provider applies second then first, while HTTP delivers first then second.
+    patches[0](response({ message: message("Provider final first") }))
+    await firstEdit
+    patches[1](response({ message: message("Second receipt") }))
+    await secondEdit
+    await waitFor(() => expect(finishRead).toBeTypeOf("function"))
+    expect(cache(first.uid)?.[0].text).toBe("Second receipt")
+    const later =
+      operation === "edit"
+        ? api.edit(other.messageId, "Other newest", crypto.randomUUID())
+        : api.remove(other.messageId, true)
+    await waitFor(() =>
+      expect(operation === "edit" ? patches.length : typeof finishDelete).toBe(
+        operation === "edit" ? 3 : "function"
+      )
+    )
+    if (navigation === "other-thread") changeSession(otherSession)
+    if (navigation === "other-account") {
+      setUser(second)
+      state.ambient = second
+    }
+    if (operation === "edit")
+      patches[2](response({ message: { ...other, text: "Other newest" } }))
+    else finishDelete(response({}))
+    await later
+    await waitFor(() => expect(api.isMutating()).toBe(false))
+    finishRead(
+      response({
+        messages: [message("Provider final first"), other],
+        hasMore: false,
+        nextCursor: "",
+      })
+    )
+    if (navigation !== "active") {
+      expect(client.getQueryState(key(first.uid))?.isInvalidated).toBe(true)
+      if (navigation === "other-thread") changeSession(session)
+      else {
+        setUser(first)
+        state.ambient = first
+      }
+    }
+    await waitFor(() =>
+      expect(cache(first.uid)?.[0].text).toBe("Provider final first")
+    )
+    expect(
+      cache(first.uid)?.find((row) => row.messageId === other.messageId)?.text
+    ).toBe(operation === "edit" ? "Other newest" : undefined)
+    expect(
+      client.getQueryData<InfiniteData<ConnectorMessagesPage>>(unrelatedKey)
+        ?.pages[0].messages[0].text
+    ).toBe("Unrelated conversation")
+    expect(cache(second.uid)?.[0].text).toBe("B cache")
   }
 )

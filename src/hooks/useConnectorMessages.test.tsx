@@ -693,6 +693,12 @@ describe("useConnectorMessages canonical edits", () => {
     await expect(
       view.result.edit(original.messageId, "Failed newer edit")
     ).rejects.toThrow("Newer attempt failed")
+    mocks.listConnectorMessages.mockResolvedValue({
+      ok: {
+        ...emptyPage,
+        messages: [{ ...original, text: "Earlier confirmed edit" }],
+      },
+    })
     older({ ok: { ...original, text: "Earlier confirmed edit" } })
     await oldPromise
     expect(view.result.messages()[0].text).toBe("Earlier confirmed edit")
