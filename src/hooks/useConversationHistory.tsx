@@ -49,6 +49,7 @@ import {
   mapPendingPairInput,
   removeMemoryFromAllPages,
   removePendingPairFromFirstPage,
+  reconcileConfirmedPair,
   swapPendingPairId,
 } from "@/lib/conversationCacheUpdates"
 import {
@@ -833,6 +834,29 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       predicate: (entry) =>
         JSON.stringify(entry.queryKey) !== JSON.stringify(ownerKey),
     })
+  }
+
+  const reconcileOtherConversationViews = (
+    ownerKey: readonly string[],
+    pendingID: string,
+    confirmed: Memory
+  ) => {
+    const views = {
+      queryKey: ownerKey.slice(0, 4),
+      predicate: (entry: { queryKey: readonly unknown[] }) =>
+        (entry.queryKey.length === 4 ||
+          (entry.queryKey.length === 5 &&
+            entry.queryKey[4] === "connector-private")) &&
+        JSON.stringify(entry.queryKey) !== JSON.stringify(ownerKey),
+    }
+    // A read started before the receipt cannot replace this completed pair
+    // with its earlier partial answer. The following refetch remains independent.
+    void queryClient.cancelQueries(views)
+    queryClient.setQueriesData<InfiniteData<ConversationResponse>>(
+      views,
+      (data) => reconcileConfirmedPair(data, pendingID, confirmed)
+    )
+    notifyConversationCacheMutation()
   }
 
   // The session whose stream the single-argument mutators
@@ -2261,8 +2285,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     queryClient.setQueryData(
       queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) =>
-        finalizePendingPairOutput(oldData, pendingId, finalizedMessage)
+        finalizePendingPairOutput(
+          removeMemoryFromAllPages(oldData, finalizedPairId),
+          pendingId,
+          finalizedMessage
+        )
     )
+    reconcileOtherConversationViews(queryKey, pendingId, {
+      ...finalizedMessage,
+      id: finalizedPairId,
+    })
 
     // Phase 2: Deferred ID swap — update the temp ID to the real pair ID
     // after the DOM has settled. This causes a <For> row swap, but since
@@ -3797,6 +3829,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             finalizedMessage
           )
       )
+      reconcileOtherConversationViews(queryKey, pendingID, {
+        ...finalizedMessage,
+        id: finalizedPairID,
+      })
       notifyConversationCacheMutation()
       finalizeCommandMessage(
         sessionId,

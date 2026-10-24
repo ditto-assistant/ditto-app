@@ -7,6 +7,7 @@ import {
   mapPendingPairInput,
   removeMemoryFromAllPages,
   removePendingPairFromFirstPage,
+  reconcileConfirmedPair,
   swapPendingPairId,
 } from "./conversationCacheUpdates"
 
@@ -164,5 +165,59 @@ describe("swapPendingPairId", () => {
 
   it("passes undefined through", () => {
     expect(swapPendingPairId(undefined, "x", "y")).toBeUndefined()
+  })
+})
+
+describe("reconcileConfirmedPair", () => {
+  it("adopts only one completed pair and preserves independent pages, cursors and provenance", () => {
+    const imported = mem("imported", { source: "chat:groupme:group" })
+    const partial = mem("canonical", {
+      source: "connector_private",
+      authorUID: "author",
+      sourceContext: "canonical-provenance",
+    })
+    const unrelated = mem("unrelated")
+    const before = data([
+      { items: [partial, imported, mem("pending")], nextCursor: "view-cursor" },
+      { items: [mem("canonical"), unrelated], nextCursor: "older-view-cursor" },
+    ])
+    const snapshot = JSON.stringify(before)
+    const receipt = mem("canonical", {
+      output: [{ type: "text", content: "Confirmed answer" }],
+    })
+    const after = reconcileConfirmedPair(before, "pending", receipt)
+    expect(
+      after.pages.flatMap((page) => page.items).map((item) => item.id)
+    ).toEqual(["canonical", "imported", "unrelated"])
+    expect(after.pages[0].items[0]).toMatchObject({
+      output: receipt.output,
+      authorUID: "author",
+      sourceContext: "canonical-provenance",
+    })
+    expect(after.pages.map((page) => page.nextCursor)).toEqual([
+      "view-cursor",
+      "older-view-cursor",
+    ])
+    expect(after.pageParams).toBe(before.pageParams)
+    expect(after.pages[0].items[1]).toBe(imported)
+    expect(after.pages[1].items[0]).toBe(unrelated)
+    expect(JSON.stringify(before)).toBe(snapshot)
+  })
+  it("adds the known pair to an empty existing view without importing a different view's history", () => {
+    const receipt = mem("canonical", {
+      output: [{ type: "text", content: "Confirmed answer" }],
+    })
+    expect(reconcileConfirmedPair(undefined, "pending", receipt)).toEqual({
+      pages: [{ items: [receipt], nextCursor: "" }],
+      pageParams: [""],
+    })
+    const before = data([
+      { items: [mem("other-private")], nextCursor: "private-cursor" },
+    ])
+    const after = reconcileConfirmedPair(before, "pending", receipt)
+    expect(after.pages[0]).toEqual({
+      items: [receipt, before.pages[0].items[0]],
+      nextCursor: "private-cursor",
+    })
   })
 })

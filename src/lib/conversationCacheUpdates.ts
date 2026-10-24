@@ -181,6 +181,38 @@ export function finalizePendingPairOutput(
   }
 }
 
+/** Adopt one receipt-proven pair without sharing another view's pages/cursors. */
+export function reconcileConfirmedPair(
+  oldData: ConversationInfiniteData | undefined,
+  pendingId: string,
+  confirmed: Memory
+): ConversationInfiniteData {
+  if (!oldData) return insertPendingPair(undefined, confirmed)
+  let adopted = false
+  const pages = oldData.pages.map((page) => ({
+    ...page,
+    items: page.items.flatMap((item) => {
+      if (item.id !== pendingId && item.id !== confirmed.id) return [item]
+      if (adopted) return []
+      adopted = true
+      return [
+        {
+          ...item,
+          ...confirmed,
+          // The other view may have already hydrated richer canonical provenance.
+          timestamp: item.timestamp,
+          sourceContext: confirmed.sourceContext || item.sourceContext,
+          metadata:
+            item.metadata || confirmed.metadata
+              ? { ...item.metadata, ...confirmed.metadata }
+              : undefined,
+        },
+      ]
+    }),
+  }))
+  return adopted ? { ...oldData, pages } : insertPendingPair(oldData, confirmed)
+}
+
 /**
  * Finalize phase 2: swap the temp id to the real pair id on page 0, after the
  * DOM has settled. Content is unchanged so height is stable. Mirrors the
