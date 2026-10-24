@@ -13276,7 +13276,9 @@ html:not(.dark)
   [data-testid="inline-voice-recorder"]
   button.inline-voice-stop {
   background: var(--v2-danger) !important;
-  color: var(--v2-danger-ink) !important;
+  /* The ink is only defined under brand-kit themes; the base tokens set the
+     danger fill alone. */
+  color: var(--v2-danger-ink, var(--v2-surface)) !important;
 }
 
 .v2-product-shell
