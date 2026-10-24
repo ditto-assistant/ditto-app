@@ -240,12 +240,17 @@ export function reconcileConfirmedPair(
       if (item.id !== pendingId && item.id !== confirmed.id) return [item]
       if (adopted) return []
       adopted = true
-      if (canonical)
+      if (canonical) {
+        const preserved =
+          canonical.sourceContext || !canonicalContext
+            ? canonical
+            : { ...canonical, sourceContext: canonicalContext }
         return [
           options.canonicalBody
-            ? { ...canonical, ...options.canonicalBody }
-            : canonical,
+            ? { ...preserved, ...options.canonicalBody }
+            : preserved,
         ]
+      }
       return [
         {
           ...item,
