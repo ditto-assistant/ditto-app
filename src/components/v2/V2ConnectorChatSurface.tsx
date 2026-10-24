@@ -108,7 +108,6 @@ import { connectorTypingFor, connectorTypingLabel } from "@/lib/connectorTyping"
 import {
   activeConnectorMentions,
   addConnectorFiles,
-  connectorFileRejectionMessage,
   applyConnectorMention,
   buildConnectorChatItems,
   connectionForProvider,
@@ -117,6 +116,7 @@ import {
   connectorAttachmentTypeForFile,
   connectorComposerPlaceholder,
   connectorComposerState,
+  connectorFileRejectionMessage,
   connectorMentionQuery,
   connectorMessageActions,
   connectorMessageAttachments,
@@ -1244,8 +1244,8 @@ const MessageActions: Component<{
   let copiedTimer: ReturnType<typeof setTimeout> | undefined
   onCleanup(() => clearTimeout(copiedTimer))
   createEffect(() => {
-    props.message.text
-    props.message.messageId
+    void props.message.text
+    void props.message.messageId
     clearTimeout(copiedTimer)
     setCopied(false)
   })
@@ -4171,6 +4171,16 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           : crypto.randomUUID()
       setEditIntent({ actionId, payload })
       persistEditText(editText())
+      if (platform() === "groupme" && !editorDraft.isDurable()) {
+        toast.error(
+          t(
+            msg(
+              "Your changes couldn't be saved on this device. Try again before submitting."
+            )
+          )
+        )
+        return
+      }
       const flight = {}
       editFlight = flight
       setSavingEdit(true)
@@ -4264,6 +4274,16 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // Persist synchronously BEFORE dispatch: a reload during the request is an
     // uncertain delivery, and must keep the same operation ID too.
     persistDraft(draft())
+    if (platform() === "groupme" && !composerDraft.isDurable()) {
+      toast.error(
+        t(
+          msg(
+            "Your changes couldn't be saved on this device. Try again before submitting."
+          )
+        )
+      )
+      return
+    }
     sentDrafts.set(scope.agentID, { scope, actionId, principal: user() })
     thread.send(text, {
       files: attached,

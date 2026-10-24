@@ -94,6 +94,7 @@ const draftMocks = vi.hoisted(() => ({
   uid: "user-a",
   clock: 1_000,
   server: {} as Record<string, ServerDraft | undefined>,
+  writeOutcomes: [] as boolean[],
   mirrorWrites: [] as Array<{
     prompt: string
     meta?: import("@/lib/composerDrafts").DraftMeta
@@ -158,6 +159,7 @@ vi.mock("@/hooks/useComposerDraft", async () => {
       localOnly?: boolean
     }) => {
       const [revision, setRevision] = solid.createSignal(0)
+      const [durable, setDurable] = solid.createSignal(true)
       const scope = () => ({
         accountVersion: authMocks.version(),
         uid: draftMocks.uid,
@@ -180,17 +182,19 @@ vi.mock("@/hooks/useComposerDraft", async () => {
         scopeKey: () => store.draftStorageKey(scope()),
         hydration,
         isLoading: () => false,
-        isDurable: () => true,
+        isDurable: durable,
         save: (prompt: string, meta?: unknown) => {
           draftMocks.mirrorWrites.push({
             prompt,
             meta: meta as import("@/lib/composerDrafts").DraftMeta | undefined,
           })
-          store.saveDraft(scope(), {
+          const saved = store.saveDraft(scope(), {
             prompt,
             updatedAt: (draftMocks.clock += 10),
             ...(meta ? { meta: meta as never } : {}),
           })
+          draftMocks.writeOutcomes.push(saved)
+          setDurable(saved)
           setRevision((value) => value + 1)
         },
         discard: () => {
@@ -372,6 +376,7 @@ beforeEach(() => {
   authMocks.version = () => 0
   draftMocks.clock = 1_000
   draftMocks.mirrorWrites = []
+  draftMocks.writeOutcomes = []
   draftMocks.server = {}
   draftMocks.save.mockClear()
   draftMocks.remove.mockClear()
@@ -5345,4 +5350,235 @@ it("uses human catalog names and a translated fallback for unsupported GroupMe r
     "500",
     "groupme:emoji:1:52"
   )
+})
+
+describe("GroupMe durable mutation admission", () => {
+  it.each([false, true])(
+    "does not dispatch a send without its durable intent (retry=%s)",
+    async (retry) => {
+      const store = await import("@/lib/composerDrafts")
+      const { toast } = await import("@/lib/toast")
+      const error = vi.spyOn(toast, "error").mockReturnValue("fixture-feedback")
+      onTestFinished(() => error.mockRestore())
+      mocks.connection.provider = "groupme"
+      const active = session({
+        metadata: { provider: "groupme", connectorThreadKind: "group" },
+      })
+      const scope = {
+        uid: draftMocks.uid,
+        accountVersion: 0,
+        agentID: active.id,
+        kgID: null,
+      }
+      const payload = JSON.stringify(["Kept send", "", [], []])
+      const original = {
+        actionId: "a1111111-1111-4111-8111-111111111111",
+        payload,
+      }
+      if (retry)
+        store.writeLocalDraft(scope, {
+          prompt: "Kept send",
+          updatedAt: 100,
+          meta: { connectorSend: original, connectorRetry: original },
+        })
+      render(() => <V2ConnectorChatSurface session={active} />)
+      if (!retry) type("Kept send")
+      const denied = vi
+        .spyOn(localStorage, "setItem")
+        .mockImplementation(() => {
+          throw new DOMException("QuotaExceededError")
+        })
+      onTestFinished(() => denied.mockRestore())
+      submitViaEnter()
+      await waitFor(() =>
+        expect(
+          draftMocks.mirrorWrites.at(-1)?.meta?.connectorSend
+        ).toBeDefined()
+      )
+      const attempted = draftMocks.mirrorWrites.at(-1)!.meta!.connectorSend!
+      expect(denied).toHaveBeenCalled()
+      expect(draftMocks.writeOutcomes.at(-1)).toBe(false)
+      expect(mocks.threadSend).not.toHaveBeenCalled()
+      expect(field().value).toBe("Kept send")
+      expect(error).toHaveBeenCalledWith(
+        "Your changes couldn't be saved on this device. Try again before submitting."
+      )
+      if (retry)
+        expect(store.readLocalDraft(scope)?.meta?.connectorRetry).toEqual(
+          original
+        )
+      denied.mockRestore()
+      submitViaEnter()
+      await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+      expect(mocks.threadSend.mock.calls[0][1].retryActionId).toBe(
+        attempted.actionId
+      )
+      expect(store.readLocalDraft(scope)?.meta?.connectorSend).toEqual(
+        attempted
+      )
+    }
+  )
+
+  it.each([false, true])(
+    "does not dispatch an edit without its durable intent (retry=%s)",
+    async (retry) => {
+      const store = await import("@/lib/composerDrafts")
+      const { toast } = await import("@/lib/toast")
+      const error = vi.spyOn(toast, "error").mockReturnValue("fixture-feedback")
+      onTestFinished(() => error.mockRestore())
+      mocks.connection.provider = "groupme"
+      const owned = {
+        ...platformMessage,
+        id: "durable-owned",
+        messageId: "durable-edit",
+        text: "Existing text",
+        isFromSelf: true,
+        sentAt: new Date().toISOString(),
+      }
+      mocks.messages = [owned]
+      const active = session({
+        metadata: { provider: "groupme", connectorThreadKind: "group" },
+      })
+      const scope = {
+        uid: draftMocks.uid,
+        accountVersion: 0,
+        agentID: `connector-edit:${active.id}`,
+        kgID: null,
+        localOnly: true,
+      }
+      const original = {
+        actionId: "a2222222-2222-4222-8222-222222222222",
+        payload: JSON.stringify([owned.messageId, "Kept edit"]),
+      }
+      store.writeLocalDraft(
+        { ...scope, agentID: active.id, localOnly: false },
+        { prompt: "Original composer", updatedAt: 100 }
+      )
+      if (retry)
+        store.writeLocalDraft(scope, {
+          prompt: "Kept edit",
+          updatedAt: 110,
+          meta: { editingMessageId: owned.messageId, connectorSend: original },
+        })
+      render(() => <V2ConnectorChatSurface session={active} />)
+      if (!retry) {
+        fireEvent.click(screen.getAllByTestId("action-more").at(-1)!)
+        fireEvent.click(screen.getByTestId("action-edit"))
+        type("Kept edit")
+      }
+      const denied = vi
+        .spyOn(localStorage, "setItem")
+        .mockImplementation(() => {
+          throw new Error("Synthetic storage unavailable")
+        })
+      onTestFinished(() => denied.mockRestore())
+      submitViaEnter()
+      await waitFor(() =>
+        expect(
+          draftMocks.mirrorWrites.at(-1)?.meta?.connectorSend
+        ).toBeDefined()
+      )
+      const attempted = draftMocks.mirrorWrites.at(-1)!.meta!.connectorSend!
+      expect(denied).toHaveBeenCalled()
+      expect(draftMocks.writeOutcomes.at(-1)).toBe(false)
+      expect(mocks.threadEdit).not.toHaveBeenCalled()
+      expect(field().value).toBe("Kept edit")
+      expect(error).toHaveBeenCalledWith(
+        "Your changes couldn't be saved on this device. Try again before submitting."
+      )
+      if (retry)
+        expect(store.readLocalDraft(scope)?.meta?.connectorSend).toEqual(
+          original
+        )
+      denied.mockRestore()
+      mocks.threadEdit.mockReturnValue(new Promise(() => {}))
+      submitViaEnter()
+      await waitFor(() => expect(mocks.threadEdit).toHaveBeenCalledOnce())
+      expect(mocks.threadEdit).toHaveBeenCalledWith(
+        owned.messageId,
+        "Kept edit",
+        attempted.actionId
+      )
+      expect(store.readLocalDraft(scope)?.meta?.connectorSend).toEqual(
+        attempted
+      )
+    }
+  )
+
+  it("retains a blocked attachment send's reply, mentions, bytes and logical identity", async () => {
+    const store = await import("@/lib/composerDrafts")
+    const { toast } = await import("@/lib/toast")
+    const error = vi.spyOn(toast, "error").mockReturnValue("fixture-feedback")
+    onTestFinished(() => error.mockRestore())
+    mocks.connection.provider = "groupme"
+    const active = session({
+      metadata: { provider: "groupme", connectorThreadKind: "group" },
+    })
+    const scope = {
+      uid: draftMocks.uid,
+      accountVersion: 0,
+      agentID: active.id,
+      kgID: null,
+    }
+    const reply = {
+      messageId: platformMessage.messageId,
+      preview: platformMessage.text,
+      author: platformMessage.senderName,
+    }
+    const mentions = [{ userId: "1", label: "@Maya" }]
+    store.writeLocalDraft(scope, {
+      prompt: "Original @Maya",
+      updatedAt: 100,
+      meta: { replyTo: reply, mentions },
+    })
+    render(() => <V2ConnectorChatSurface session={active} />)
+    const photo = new File([new Uint8Array([1, 2, 3])], "kept.png", {
+      type: "image/png",
+    })
+    fireEvent.paste(field(), { clipboardData: { files: [photo] } })
+    const denied = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("QuotaExceededError")
+    })
+    onTestFinished(() => denied.mockRestore())
+    submitViaEnter()
+    await waitFor(() =>
+      expect(draftMocks.mirrorWrites.at(-1)?.meta?.connectorSend).toBeDefined()
+    )
+    expect(denied).toHaveBeenCalled()
+    expect(draftMocks.writeOutcomes.at(-1)).toBe(false)
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+    const attempted = draftMocks.mirrorWrites.at(-1)!.meta!.connectorSend!
+    expect(field().value).toBe("Original @Maya")
+    expect(screen.getByTestId("composer-context")).toHaveTextContent(
+      platformMessage.text
+    )
+    expect(screen.getByTestId("composer-attachments")).toHaveTextContent(
+      "kept.png"
+    )
+    denied.mockRestore()
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    expect(mocks.threadSend).toHaveBeenCalledWith("Original @Maya", {
+      files: [photo],
+      retryActionId: attempted.actionId,
+      replyToMessageId: reply.messageId,
+      mentions,
+    })
+    expect(store.readLocalDraft(scope)?.meta).toMatchObject({
+      connectorSend: attempted,
+      replyTo: reply,
+      mentions,
+    })
+  })
+
+  it("preserves the existing non-GroupMe send policy when storage is unavailable", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    type("Legacy provider send")
+    const denied = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new Error("Synthetic storage unavailable")
+    })
+    onTestFinished(() => denied.mockRestore())
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenCalledOnce()
+  })
 })
