@@ -4707,6 +4707,67 @@ describe("V2ConnectorChatSurface reversible edits", () => {
     )
   })
 
+  it.each(["cancel", "confirmation"])(
+    "does not resurrect a superseded waiting edit draft after the active edit's %s",
+    async (outcome) => {
+      const active = session()
+      const store = await stored()
+      const older = {
+        ...owned,
+        id: "older-row",
+        messageId: "older-edit",
+        text: "Older target",
+      }
+      store.saveDraft(editorScope(active), {
+        prompt: "Superseded waiting edit",
+        updatedAt: 100,
+        meta: { editingMessageId: older.messageId, composerMode: "thread" },
+      })
+      const [messages, setMessages] = createSignal<Record<string, unknown>[]>([
+        owned,
+      ])
+      mocks.messagesSource = messages
+      let view = render(() => <V2ConnectorChatSurface session={active} />)
+      expect(screen.getByTestId("pending-edit-draft")).toHaveTextContent(
+        "Superseded waiting edit"
+      )
+      // A deliberate new edit synchronously replaces the local-only editor
+      // draft. Later target hydration cannot take ownership back.
+      startEdit()
+      type("Newer deliberate edit")
+      setMessages([older, owned])
+      await waitFor(() => expect(field().value).toBe("Newer deliberate edit"))
+      expect(store.readLocalDraft(editorScope(active))?.prompt).toBe(
+        "Newer deliberate edit"
+      )
+      expect(
+        store.readLocalDraft(editorScope(active))?.meta?.editingMessageId
+      ).toBe(owned.messageId)
+      if (outcome === "cancel")
+        fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+      else {
+        submitViaEnter()
+        await waitFor(() =>
+          expect(mocks.threadEdit).toHaveBeenCalledWith(
+            owned.messageId,
+            "Newer deliberate edit"
+          )
+        )
+      }
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Save edit" })).toBeNull()
+      )
+      view.unmount()
+      view = render(() => <V2ConnectorChatSurface session={active} />)
+      expect(screen.queryByRole("button", { name: "Save edit" })).toBeNull()
+      expect(screen.queryByTestId("pending-edit-draft")).toBeNull()
+      expect(field().value).toBe("")
+      expect(
+        store.readLocalDraft(editorScope(active))?.meta?.editingMessageId
+      ).toBeUndefined()
+    }
+  )
+
   it("restores a retained owned edit outside the loaded page without crawling history", async () => {
     const active = session()
     mocks.messages = [owned]

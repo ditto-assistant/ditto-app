@@ -710,6 +710,7 @@ export default function GroupMeConversationTools(props: {
       selected?.kind !== "album" ||
       !files.length ||
       busy() ||
+      loading() ||
       !captured ||
       !props.canWrite
     )
@@ -821,7 +822,8 @@ export default function GroupMeConversationTools(props: {
       selected?.kind !== "album" ||
       !selected.value.nextCursor ||
       !captured ||
-      loading()
+      loading() ||
+      busy()
     )
       return
     const sequence = ++readSequence
@@ -1525,7 +1527,7 @@ export default function GroupMeConversationTools(props: {
                         <Button
                           variant="outline"
                           class="min-h-11"
-                          disabled={loading()}
+                          disabled={loading() || busy()}
                           onClick={() => void loadAlbumMore()}
                         >
                           {t(msg("Load more photos"))}
@@ -1569,7 +1571,10 @@ export default function GroupMeConversationTools(props: {
                       <Button
                         class="min-h-11"
                         disabled={
-                          !albumFiles().length || busy() || !props.canWrite
+                          !albumFiles().length ||
+                          busy() ||
+                          loading() ||
+                          !props.canWrite
                         }
                         onClick={() => void uploadAlbumMedia()}
                       >

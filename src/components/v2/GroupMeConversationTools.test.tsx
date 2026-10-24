@@ -1168,54 +1168,74 @@ it.each([
   }
 )
 
-it.each(["upload-first", "page-first"])(
-  "releases the album page loader when a concurrent upload finishes %s",
+it.each(["hash-first", "page-first"])(
+  "serializes album pagination and upload admission when %s",
   async (order) => {
     const paged = { ...album, nextCursor: "next-page" }
     let finishPage!: (value: unknown) => void
-    let finishUpload!: (value: unknown) => void
+    let finishHash!: (value: ArrayBuffer) => void
+    const file = imageFile()
+    if (order === "hash-first")
+      Object.defineProperty(file, "arrayBuffer", {
+        configurable: true,
+        value: () =>
+          new Promise((resolve) => {
+            finishHash = resolve
+          }),
+      })
     mocks.album.mockResolvedValueOnce({ ok: paged }).mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           finishPage = resolve
         })
     )
-    mocks.addMedia.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finishUpload = resolve
-        })
-    )
     mount({ request: request("album", "album-one") })
     await screen.findByText("No photos in this album yet.")
-    stagePhoto(imageFile())
-    click("Load more photos")
-    click("Add photos")
-    await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
-    const uploaded = {
-      ...paged,
-      items: [{ type: "image", name: "Confirmed upload", url: "" }],
-    }
+    stagePhoto(file)
     const older = {
       ...paged,
       items: [{ type: "image", name: "Older page", url: "" }],
     }
-    if (order === "upload-first") {
-      finishUpload({ ok: uploaded })
-      await screen.findByText("Confirmed upload")
-      finishPage({ ok: older })
-    } else {
-      finishPage({ ok: older })
-      await screen.findByText("Older page")
-      finishUpload({ ok: uploaded })
-    }
-    await screen.findByText("Confirmed upload")
-    await waitFor(() =>
+    if (order === "hash-first") {
+      mocks.addMedia.mockResolvedValueOnce({ ok: paged })
+      click("Add photos")
+      await waitFor(() => expect(finishHash).toBeTypeOf("function"))
       expect(
         screen.getByRole("button", { name: "Load more photos" })
+      ).toBeDisabled()
+      click("Load more photos")
+      expect(mocks.album).toHaveBeenCalledTimes(1)
+      finishHash(new Uint8Array([1, 2, 3]).buffer)
+      await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Load more photos" })
+        ).not.toBeDisabled()
+      )
+      click("Load more photos")
+      await waitFor(() => expect(mocks.album).toHaveBeenCalledTimes(2))
+      finishPage({ ok: older })
+      await screen.findByText("Older page")
+    } else {
+      click("Load more photos")
+      expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
+      click("Add photos")
+      expect(mocks.addMedia).not.toHaveBeenCalled()
+      finishPage({ ok: older })
+      await screen.findByText("Older page")
+      expect(
+        screen.getByRole("button", { name: "Add photos" })
       ).not.toBeDisabled()
-    )
-    expect(screen.queryByText("Older page")).toBeNull()
+      // The upload starts from the completed page, rather than replacing an
+      // outstanding page response. Its response is the canonical album state.
+      mocks.addMedia.mockResolvedValueOnce({ ok: older })
+      click("Add photos")
+      await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
+      await waitFor(() =>
+        expect(screen.queryByText("synthetic.png")).toBeNull()
+      )
+      expect(screen.getByText("Older page")).toBeVisible()
+    }
     expect(screen.queryByText("Loading…")).toBeNull()
   }
 )
