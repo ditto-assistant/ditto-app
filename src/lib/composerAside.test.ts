@@ -101,7 +101,10 @@ describe("restoring the composer after an aside", () => {
   it("keeps attachments added while the aside was submitting", () => {
     expect(restoreAsideList(["a.png"], [])).toEqual(["a.png"])
     expect(restoreAsideList(["a.png"], ["b.png"])).toEqual(["a.png", "b.png"])
+    // Re-adding the same data URL while the aside submitted is a second
+    // attachment, not a duplicate to drop.
     expect(restoreAsideList(["a.png"], ["a.png", "b.png"])).toEqual([
+      "a.png",
       "a.png",
       "b.png",
     ])

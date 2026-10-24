@@ -71,7 +71,9 @@ export function restoreAsideList<T>(
   stashed: readonly T[],
   current: readonly T[]
 ): T[] {
-  return [...stashed, ...current.filter((item) => !stashed.includes(item))]
+  // The aside emptied the list, so everything in `current` is new — even a
+  // data URL equal to a stashed one is a second attachment the person added.
+  return [...stashed, ...current]
 }
 
 /** The slice of the chat composer an aside reads and writes. */
