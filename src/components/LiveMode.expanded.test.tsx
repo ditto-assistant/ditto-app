@@ -1,6 +1,14 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest"
 
 const [view, setView] = createSignal<"orb" | "expanded">("expanded")
 const [agent, setAgent] = createSignal<string | null>("Codex")
@@ -51,11 +59,15 @@ vi.mock("@/contexts/LiveModeContext", () => ({
   }),
 }))
 
+import { useTopPeekClearance } from "@/components/live/expandedLiveKeys"
 import {
   resetAllKeyboardShortcuts,
   setKeyboardShortcut,
 } from "@/lib/keyboardShortcuts"
 import LiveMode from "./LiveMode"
+
+const nextFrame = () =>
+  new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
 
 beforeEach(() => {
   setView("expanded")
@@ -67,6 +79,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   resetAllKeyboardShortcuts()
+  document.getElementById("v2-top-drawer-root")?.remove()
 })
 
 describe("expanded live view", () => {
@@ -160,5 +173,43 @@ describe("expanded live view", () => {
     } finally {
       document.removeEventListener("keydown", behind)
     }
+  })
+})
+
+describe("toast clearance", () => {
+  it("re-measures when a peek mounts in the top-drawer portal", async () => {
+    // The real page has both portals as <body> children.
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.append(modalRoot)
+    onTestFinished(() => modalRoot.remove())
+    let clearance!: () => number
+    render(() => {
+      clearance = useTopPeekClearance()
+      return null
+    })
+    await nextFrame()
+    expect(clearance()).toBe(0)
+
+    // The real portal is a lazily created <body> child, not #modal-root.
+    const root = document.createElement("div")
+    root.id = "v2-top-drawer-root"
+    const peek = document.createElement("section")
+    peek.className = "v2-top-drawer-peek"
+    peek.getBoundingClientRect = () =>
+      ({
+        top: 8,
+        bottom: 97,
+        height: 89,
+        left: 0,
+        right: 390,
+        width: 390,
+      }) as DOMRect
+    root.append(peek)
+    document.body.append(root)
+    await nextFrame()
+    await nextFrame()
+
+    expect(clearance()).toBe(97)
   })
 })

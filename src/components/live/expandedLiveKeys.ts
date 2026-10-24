@@ -107,9 +107,12 @@ export function useTopPeekClearance(): Accessor<number> {
         measure()
       })
     }
-    const root = document.getElementById("modal-root") ?? document.body
+    // Peeks mount in the top-drawer portal (#v2-top-drawer-root), a lazily
+    // created sibling of #modal-root under <body>, so watch the whole body.
+    // This only runs while the expanded view is open, and each burst of
+    // mutations costs one coalesced frame that reads the peeks' rects.
     const observer = new MutationObserver(schedule)
-    observer.observe(root, { childList: true, subtree: true })
+    observer.observe(document.body, { childList: true, subtree: true })
     window.addEventListener("resize", schedule)
     onCleanup(() => {
       observer.disconnect()
