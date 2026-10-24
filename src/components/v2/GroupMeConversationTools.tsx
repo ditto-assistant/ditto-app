@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   type JSX,
   on,
@@ -116,6 +117,8 @@ export default function GroupMeConversationTools(props: {
   canJumpToMessage?: (messageId: string) => boolean
 }) {
   const t = useT()
+  const instanceId = createUniqueId()
+  const panelId = `groupme-conversation-panel-${instanceId}`
   const { user, accountScopedStateVersion } = useAuth()
   const [open, setOpen] = createSignal(false)
   const [tab, setTab] = createSignal<GroupMeTab>("pins")
@@ -904,7 +907,7 @@ export default function GroupMeConversationTools(props: {
           }}
           class="min-h-11"
           aria-expanded={open()}
-          aria-controls={open() ? "groupme-conversation-panel" : undefined}
+          aria-controls={open() ? panelId : undefined}
           onClick={() => {
             viewGeneration++
             const next = !open()
@@ -919,7 +922,7 @@ export default function GroupMeConversationTools(props: {
       </div>
       <Show when={open()}>
         <section
-          id="groupme-conversation-panel"
+          id={panelId}
           aria-label={t(msg("GroupMe conversation tools"))}
           class="max-h-[55dvh] overflow-y-auto border-t border-border p-3 sm:p-4"
         >
@@ -1361,7 +1364,7 @@ export default function GroupMeConversationTools(props: {
                                 type={
                                   poll().multipleChoice ? "checkbox" : "radio"
                                 }
-                                name="groupme-vote"
+                                name={`groupme-vote-${instanceId}-${poll().id}`}
                                 value={option.id}
                                 checked={selectedOptions().includes(option.id)}
                                 onChange={(event) =>

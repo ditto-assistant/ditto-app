@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -533,6 +534,96 @@ it("opens a referenced poll, submits only the selected option, and shows canonic
   ])
   await screen.findByText("2 votes")
 })
+it.each(["different polls", "the same poll"])(
+  "keeps two views of %s independently selected and submits their visible votes",
+  async (scenario) => {
+    const secondId = scenario === "different polls" ? "poll-two" : poll.id
+    const secondSession = scenario === "different polls" ? "chat-b" : "chat-a"
+    mocks.poll.mockImplementation((_scope, id) =>
+      Promise.resolve({ ok: { ...poll, id } })
+    )
+    mocks.vote.mockImplementation((_scope, id, selected) =>
+      Promise.resolve({
+        ok: {
+          ...poll,
+          id,
+          options: poll.options.map((option) => ({
+            ...option,
+            votedByMe: selected.includes(option.id),
+          })),
+        },
+      })
+    )
+    render(() => (
+      <>
+        <div data-testid="first-poll-view">
+          <GroupMeConversationTools
+            sessionId="chat-a"
+            canWrite
+            request={request("poll", poll.id)}
+          />
+        </div>
+        <div data-testid="second-poll-view">
+          <GroupMeConversationTools
+            sessionId={secondSession}
+            canWrite
+            request={{
+              ...request("poll", secondId),
+              sessionId: secondSession,
+            }}
+          />
+        </div>
+      </>
+    ))
+    const first = within(screen.getByTestId("first-poll-view"))
+    const second = within(screen.getByTestId("second-poll-view"))
+    const firstA = await first.findByRole("radio", { name: /^First choice/ })
+    const secondB = await second.findByRole("radio", { name: /^Second choice/ })
+    fireEvent.click(firstA)
+    expect(firstA).toBeChecked()
+    fireEvent.click(secondB)
+    expect(secondB).toBeChecked()
+    // Native radio behavior must not uncheck a separate mounted view while
+    // leaving that view's component-local vote payload unchanged.
+    expect(firstA).toBeChecked()
+    expect(
+      first.getByRole("radio", { name: /^Second choice/ })
+    ).not.toBeChecked()
+    expect(
+      second.getByRole("radio", { name: /^First choice/ })
+    ).not.toBeChecked()
+    const firstTrigger = first.getByRole("button", {
+      name: "Conversation tools",
+    })
+    const secondTrigger = second.getByRole("button", {
+      name: "Conversation tools",
+    })
+    expect(firstTrigger.getAttribute("aria-controls")).not.toBe(
+      secondTrigger.getAttribute("aria-controls")
+    )
+    expect(
+      document.getElementById(firstTrigger.getAttribute("aria-controls")!)
+    ).toBe(first.getByRole("region", { name: "GroupMe conversation tools" }))
+    expect(
+      document.getElementById(secondTrigger.getAttribute("aria-controls")!)
+    ).toBe(second.getByRole("region", { name: "GroupMe conversation tools" }))
+    fireEvent.click(first.getByRole("button", { name: "Vote" }))
+    await waitFor(() => expect(mocks.vote).toHaveBeenCalledTimes(1))
+    fireEvent.click(second.getByRole("button", { name: "Vote" }))
+    await waitFor(() => expect(mocks.vote).toHaveBeenCalledTimes(2))
+    expect(
+      mocks.vote.mock.calls.map(([scope, id, options]) => [
+        scope.sessionId,
+        id,
+        options,
+      ])
+    ).toEqual([
+      ["chat-a", poll.id, ["a"]],
+      [secondSession, secondId, ["b"]],
+    ])
+  }
+)
+
 it("validates events, sends normalized dates and a supported RSVP", async () => {
   mount()
   click("Conversation tools")
