@@ -937,10 +937,25 @@ it("keeps uncertain album upload identity through remount and requires the origi
   await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(2))
   expect(mocks.addMedia.mock.calls[1][3]).toBe(first)
   await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(2))
+  click("Remove selected photos")
   stagePhoto(imageFile([3, 2, 1]))
   click("Add photos")
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Add photos" })
+    ).not.toBeDisabled()
+  )
+  expect(mocks.addMedia).toHaveBeenCalledTimes(2)
+  expect(
+    screen.getAllByText(/Retry the original photos before adding more/).length
+  ).toBeGreaterThan(0)
+  view.unmount()
+  mount({ request: request("album", "album-one") })
+  await screen.findByText(/Attach these photos again/)
+  stagePhoto(imageFile())
+  click("Add photos")
   await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(3))
-  expect(mocks.addMedia.mock.calls[2][3]).not.toBe(first)
+  expect(mocks.addMedia.mock.calls[2][3]).toBe(first)
 })
 it.each([false, true])(
   "retires confirmed album files across closing tools, reopened before receipt=%s",
@@ -974,7 +989,7 @@ it.each([false, true])(
     expect(screen.queryByText(/Attach these photos again/)).toBeNull()
   }
 )
-it("preserves a newer selection in the same album after a confirmed older upload", async () => {
+it("does not append a new selection while the original album upload is pending", async () => {
   let finish!: (value: { ok: typeof album }) => void
   mocks.addMedia.mockImplementation(
     () =>
@@ -987,16 +1002,12 @@ it("preserves a newer selection in the same album after a confirmed older upload
   stagePhoto(imageFile())
   click("Add photos")
   await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
-  click("Close conversation tools")
-  click("Conversation tools")
   stagePhoto(imageFile([4, 5, 6], "newer.png"))
+  expect(screen.queryByText("newer.png")).toBeNull()
   finish({ ok: album })
   await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: "Add photos" })
-    ).not.toBeDisabled()
+    expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
   )
-  expect(screen.getByText("newer.png")).toBeVisible()
   expect(screen.queryByText("synthetic.png")).toBeNull()
 })
 it("does not dispatch an upload when its tools surface unmounts while hashing", async () => {
@@ -1574,12 +1585,24 @@ it.each([false, true])(
     view.unmount()
     view = mount({ request: request("album", "album-one") })
     await screen.findByText("No photos in this album yet.")
-    expect(screen.queryByText(/Attach these photos again/)).toBeNull()
+    await screen.findByText(/Attach these photos again/)
     stagePhoto(imageFile(changed ? [3, 2, 1] : [1, 2, 3]))
     click("Add photos")
+    if (changed) {
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Add photos" })
+        ).not.toBeDisabled()
+      )
+      expect(mocks.addMedia).toHaveBeenCalledOnce()
+      view.unmount()
+      mount({ request: request("album", "album-one") })
+      await screen.findByText(/Attach these photos again/)
+      stagePhoto(imageFile())
+      click("Add photos")
+    }
     await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(2))
-    if (changed) expect(mocks.addMedia.mock.calls[1][3]).not.toBe(original)
-    else expect(mocks.addMedia.mock.calls[1][3]).toBe(original)
+    expect(mocks.addMedia.mock.calls[1][3]).toBe(original)
   }
 )
 
@@ -1955,5 +1978,57 @@ it.each(["count", "bytes"])(
       limit === "count" ? "10" : "90"
     )
     expect(mocks.addMedia).not.toHaveBeenCalled()
+  }
+)
+
+it.each([false, true])(
+  "isolates an uncertain album batch from new photos after navigation=%s",
+  async (navigate) => {
+    mocks.addMedia.mockResolvedValueOnce({
+      err: new Error("provider committed; response uncertain"),
+    })
+    mount({ request: request("album", "album-one") })
+    await screen.findByText("No photos in this album yet.")
+    const first = imageFile([1, 2, 3], "first.png")
+    const next = imageFile([4, 5, 6], "new.png")
+    stagePhoto(first)
+    click("Add photos")
+    await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+    const original = mocks.addMedia.mock.calls[0][3]
+    if (navigate) {
+      openAlbumList()
+      await screen.findByRole("button", { name: "Synthetic photos" })
+      click("Synthetic photos")
+      await screen.findByText("No photos in this album yet.")
+    }
+    const pickerWasDisabled = (
+      screen.getByLabelText("Photos to add") as HTMLInputElement
+    ).disabled
+    const explanationWasVisible = !!screen.queryByText(
+      /Retry the original photos before adding more/
+    )
+    // A stale/dispatched change event cannot bypass the disabled picker.
+    stagePhoto(next)
+    click("Add photos")
+    await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(2))
+    // Assert actual dispatched bytes before the UI guards so old code proves
+    // the duplicated [first, next] batch, rather than only a missing attribute.
+    expect(mocks.addMedia.mock.calls[1][2]).toEqual([first])
+    expect(mocks.addMedia.mock.calls[1][3]).toBe(original)
+    expect(pickerWasDisabled).toBe(true)
+    expect(explanationWasVisible).toBe(true)
+    expect(screen.queryByText("new.png")).toBeNull()
+    await waitFor(() =>
+      expect(screen.getByLabelText("Photos to add")).not.toBeDisabled()
+    )
+    stagePhoto(next)
+    click("Add photos")
+    await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(3))
+    expect(mocks.addMedia.mock.calls.map((call) => call[2])).toEqual([
+      [first],
+      [first],
+      [next],
+    ])
+    expect(mocks.addMedia.mock.calls[2][3]).not.toBe(original)
   }
 )

@@ -673,9 +673,36 @@ export default function GroupMeConversationTools(props: {
       else report(error)
     }
   }
+  const readAlbumUploadIntent = () => {
+    const selected = detail()
+    const scope =
+      selected?.kind === "album"
+        ? draftScope(`media:${selected.value.album.id}`)
+        : null
+    const meta = scope ? readLocalDraft(scope)?.meta : undefined
+    return meta?.connectorRetry ?? meta?.connectorSend
+  }
+  const albumUploadIntent = createMemo(() => {
+    // Local draft writes are synchronous; refresh the view after settlement.
+    // Event handlers read the store directly, including between reactive flushes.
+    busy()
+    durable()
+    albumFiles()
+    return readAlbumUploadIntent()
+  })
+  const unresolvedAlbumMessage = () =>
+    t(
+      msg(
+        "Retry the original photos before adding more. If needed, remove the selection and attach the same photos again."
+      )
+    )
   const stageAlbumFiles = (files: File[]) => {
     const selected = detail()
     if (selected?.kind !== "album") return
+    if (readAlbumUploadIntent() && albumFiles().length) {
+      setValidation(unresolvedAlbumMessage())
+      return
+    }
     viewGeneration++
     if (
       files.some((file) =>
@@ -702,7 +729,9 @@ export default function GroupMeConversationTools(props: {
     setAlbumFiles(selection.files)
     setRestoredFiles([])
     const scope = draftScope(`media:${selected.value.album.id}`)
-    if (scope)
+    // Reattachment cannot rewrite the unresolved batch's original references.
+    // Its complete byte fingerprint is checked before another request is sent.
+    if (scope && !readAlbumUploadIntent())
       setDurable(
         writeLocalDraft(scope, {
           prompt: "",
@@ -768,10 +797,21 @@ export default function GroupMeConversationTools(props: {
         albumFiles() !== files
       )
         return
+      const payload = JSON.stringify({
+        albumId: selected.value.album.id,
+        files: hashes,
+      })
+      const scope = draftScope(`media:${selected.value.album.id}`)
+      const meta = scope ? readLocalDraft(scope)?.meta : undefined
+      const retry = meta?.connectorRetry ?? meta?.connectorSend
+      if (retry && retry.payload !== payload) {
+        setValidation(unresolvedAlbumMessage())
+        return
+      }
       setBusy(false)
       const receipt = await mutate(
         `media:${selected.value.album.id}`,
-        JSON.stringify({ albumId: selected.value.album.id, files: hashes }),
+        payload,
         (scope, actionId) =>
           addGroupMeAlbumMedia(scope, selected.value.album.id, files, actionId),
         (value) => {
@@ -842,7 +882,7 @@ export default function GroupMeConversationTools(props: {
       const meta = { ...readLocalDraft(scope)?.meta }
       meta.connectorRetry ??= meta.connectorSend
       delete meta.connectorSend
-      delete meta.attachments
+      if (!meta.connectorRetry) delete meta.attachments
       setDurable(
         writeLocalDraft(scope, {
           prompt: "",
@@ -1581,6 +1621,11 @@ export default function GroupMeConversationTools(props: {
                           {restoredFiles().join(", ")}
                         </p>
                       </Show>
+                      <Show when={albumUploadIntent()}>
+                        <p role="status" class="text-sm">
+                          {unresolvedAlbumMessage()}
+                        </p>
+                      </Show>
                       <label class="block space-y-1 text-sm">
                         <span>{t(msg("Photos to add"))}</span>
                         <Input
@@ -1591,7 +1636,11 @@ export default function GroupMeConversationTools(props: {
                           multiple
                           accept="image/*"
                           class="min-h-11 max-w-full text-base"
-                          disabled={!props.canWrite || busy()}
+                          disabled={
+                            !props.canWrite ||
+                            busy() ||
+                            (!!albumUploadIntent() && !!albumFiles().length)
+                          }
                           onChange={(event) =>
                             stageAlbumFiles(
                               Array.from(event.currentTarget.files ?? [])
