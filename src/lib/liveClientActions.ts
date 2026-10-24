@@ -211,7 +211,12 @@ export interface LiveActionDriver {
   ) => Promise<{ ok: boolean; threadId?: string }>
   /** Starts observing before the send so no early frame is missed. */
   watchReply: (target: { threadId?: string }) => LiveReplyWatcher
-  submit: (text: string, threadId?: string) => Promise<ComposeSubmitReceipt>
+  /** Must stop retrying, and never submit, once `signal` aborts. */
+  submit: (
+    text: string,
+    threadId: string | undefined,
+    signal: AbortSignal
+  ) => Promise<ComposeSubmitReceipt>
 }
 
 const [activeDriver, setActiveDriver] = createSignal<LiveActionDriver | null>(
@@ -348,6 +353,9 @@ export function actionResult(
 const failure = (error: LiveActionErrorCode, summary: string) =>
   ({ ok: false, error, summary }) as const
 
+/** The session this action belonged to is over; its socket is gone too. */
+const sessionEnded = () => failure("timeout", "Live Mode ended first.")
+
 // ---------------------------------------------------------------------------
 // Execution.
 
@@ -385,7 +393,9 @@ async function resolveAgentFresh(
 export async function executeLiveAction(
   action: LiveClientAction,
   env: LiveActionEnvironment,
-  state: { promptInFlight: boolean }
+  state: { promptInFlight: boolean },
+  /** Aborts when the Live session ends; nothing more is sent after that. */
+  signal: AbortSignal = new AbortController().signal
 ): Promise<Outcome> {
   if (action.kind === "set_live_view") {
     const setLiveView = env.setLiveView?.()
@@ -477,8 +487,15 @@ export async function executeLiveAction(
             "busy",
             "Something on screen needs an answer before I can send that."
           )
+        if (signal.aborted) return sessionEnded()
         watcher = action.awaitReply ? driver.watchReply(target) : null
-        const receipt = await driver.submit(action.text, target.threadId)
+        const receipt = await driver.submit(
+          action.text,
+          target.threadId,
+          signal
+        )
+        if (signal.aborted && receipt.status === "cancelled")
+          return sessionEnded()
         if (
           receipt.status !== "started" &&
           receipt.status !== "queued" &&
@@ -491,10 +508,16 @@ export async function executeLiveAction(
         }
         if (!watcher)
           return { ok: true, summary: `Sent your message to ${agent.name}.` }
-        const reply = await watcher.wait(
-          receipt,
-          env.promptCapMs ?? PROMPT_REPLY_CAP_MS
-        )
+        const reply = await Promise.race([
+          watcher.wait(receipt, env.promptCapMs ?? PROMPT_REPLY_CAP_MS),
+          new Promise<null>((resolve) => {
+            if (signal.aborted) resolve(null)
+            signal.addEventListener("abort", () => resolve(null), {
+              once: true,
+            })
+          }),
+        ])
+        if (reply === null) return sessionEnded()
         watcher = null
         if (reply.status === "failed")
           return failure(
@@ -533,6 +556,11 @@ export interface LiveClientActionsOptions extends LiveActionEnvironment {
 export interface LiveClientActions {
   /** Call on every `session_started`, including resumed sessions. */
   sessionStarted: () => void
+  /**
+   * Call when the Live session ends (End, end_call, failure): running actions
+   * stop, and a prompt not yet submitted is never sent.
+   */
+  sessionEnded: () => void
   /** Handle a `client_action` frame; `reply` is bound to its socket. */
   handle: (data: unknown, reply: LiveActionReply) => void
 }
@@ -565,6 +593,7 @@ export function createLiveClientActions(
     }
   >()
   const state = { promptInFlight: false }
+  let sessionSignal = new AbortController()
   let contextTimer: ReturnType<typeof setTimeout> | null = null
   let lastSentContext = ""
 
@@ -669,7 +698,7 @@ export function createLiveClientActions(
       finishedAt: 0,
     }
     ledger.set(parsed.id, entry)
-    void executeLiveAction(parsed.action, options, state)
+    void executeLiveAction(parsed.action, options, state, sessionSignal.signal)
       .catch(
         (): Outcome =>
           failure("send_failed", "Something went wrong doing that.")
@@ -699,6 +728,10 @@ export function createLiveClientActions(
     sessionStarted: () => {
       lastSentContext = ""
       flushContext(true)
+    },
+    sessionEnded: () => {
+      sessionSignal.abort()
+      sessionSignal = new AbortController()
     },
     handle,
   }

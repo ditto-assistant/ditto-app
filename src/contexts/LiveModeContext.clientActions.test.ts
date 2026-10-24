@@ -168,7 +168,7 @@ function installDriver() {
       wait: async () => ({ text: "It is done.", status: "completed" as const }),
       cancel: () => {},
     })),
-    submit: vi.fn(
+    submit: vi.fn<LiveActionDriver["submit"]>(
       () =>
         new Promise<ComposeSubmitReceipt>((resolve) => {
           finishSubmit = resolve
@@ -409,5 +409,26 @@ describe("LiveModeProvider client actions", () => {
     live().stopLiveMode()
     expect(live().isActive()).toBe(false)
     expect(unload()).toBe(false)
+  })
+
+  it("cancels a pending voice prompt when Live Mode is stopped", async () => {
+    const { driver } = installDriver()
+    let submitSignal: AbortSignal | undefined
+    driver.submit.mockImplementation((_text, _thread, signal) => {
+      submitSignal = signal
+      return new Promise<ComposeSubmitReceipt>(() => {})
+    })
+    const live = renderProvider()
+    await live().startLiveMode()
+    start(sockets[0])
+    receive(sockets[0], {
+      type: "client_action",
+      id: "p-stop",
+      action: { kind: "prompt_agent", agentId: null, text: "never send" },
+    })
+    await vi.waitFor(() => expect(submitSignal).toBeDefined())
+    expect(submitSignal!.aborted).toBe(false)
+    live().stopLiveMode()
+    expect(submitSignal!.aborted).toBe(true)
   })
 })

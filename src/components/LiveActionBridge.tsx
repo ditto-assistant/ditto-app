@@ -29,13 +29,10 @@ import {
   findLiveDestination,
   isShellPath,
 } from "@/lib/liveDestinations"
-import { requestLivePrompt } from "@/lib/livePromptEvents"
+import { submitWhenComposerReady } from "@/lib/livePromptEvents"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import { getMemoryText } from "@/lib/memory-utils"
 import { buildViewPath, parsePathToView } from "@/lib/viewRoutes"
-
-const COMPOSER_READY_TIMEOUT_MS = 3000
-const COMPOSER_RETRY_MS = 120
 
 /**
  * Let Solid flush and the browser lay out the surface we just opened. Frames
@@ -80,8 +77,6 @@ function nextPopState(timeoutMs: number): Promise<boolean> {
     window.addEventListener("popstate", onPop)
   })
 }
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 function lastActivity(session: Session): number {
   const value = session.lastActivityAt ?? session.updatedAt
@@ -285,16 +280,8 @@ export default function LiveActionBridge() {
     return { ok: true, threadId: threads.activeThreadId() ?? undefined }
   }
 
-  const submit: LiveActionDriver["submit"] = async (text, threadId) => {
-    // The composer remounts with the surface it belongs to; wait for it.
-    const deadline = Date.now() + COMPOSER_READY_TIMEOUT_MS
-    for (;;) {
-      const receipt = await requestLivePrompt({ text, threadId })
-      if (receipt.status !== "unavailable" || Date.now() >= deadline)
-        return receipt
-      await sleep(COMPOSER_RETRY_MS)
-    }
-  }
+  const submit: LiveActionDriver["submit"] = (text, threadId, signal) =>
+    submitWhenComposerReady({ text, threadId }, { signal })
 
   const watchReply: LiveActionDriver["watchReply"] = (target) => {
     const sessionId = target.threadId ?? "main"

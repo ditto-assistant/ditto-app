@@ -423,7 +423,11 @@ describe("executeLiveAction", () => {
     expect(driver.watchReply.mock.invocationCallOrder[0]).toBeLessThan(
       driver.submit.mock.invocationCallOrder[0]
     )
-    expect(driver.submit).toHaveBeenCalledWith("Summarize the plan", "thread-1")
+    expect(driver.submit).toHaveBeenCalledWith(
+      "Summarize the plan",
+      "thread-1",
+      expect.any(AbortSignal)
+    )
     expect(watcher.wait).toHaveBeenCalledWith(
       { status: "queued", turnID: "turn-1" },
       75_000
@@ -513,7 +517,11 @@ describe("executeLiveAction", () => {
     expect(first).toMatchObject({ ok: true })
     expect(second).toMatchObject({ ok: false, error: "busy" })
     expect(driver.submit).toHaveBeenCalledOnce()
-    expect(driver.submit).toHaveBeenCalledWith("one", "thread-1")
+    expect(driver.submit).toHaveBeenCalledWith(
+      "one",
+      "thread-1",
+      expect.any(AbortSignal)
+    )
     expect(state.promptInFlight).toBe(false)
   })
 
@@ -766,6 +774,73 @@ describe("createLiveClientActions", () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(driver.navigate).toHaveBeenCalledTimes(400)
     expect(replies).toEqual([expect.objectContaining({ id: "n-0", ok: true })])
+  })
+
+  it("stops a running prompt when the Live session ends", async () => {
+    const { driver } = fakeDriver()
+    let submitSignal: AbortSignal | undefined
+    driver.submit.mockImplementation(async (_text, _thread, signal) => {
+      submitSignal = signal
+      return new Promise<ComposeSubmitReceipt>((resolve) =>
+        signal.addEventListener("abort", () =>
+          resolve({ status: "cancelled", reason: "Live Mode ended." })
+        )
+      )
+    })
+    const { actions } = session(driver)
+    const replies: LiveClientActionResult[] = []
+    actions.handle(
+      {
+        id: "p-end",
+        action: { kind: "prompt_agent", agentId: null, text: "x" },
+      },
+      (result) => replies.push(result)
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(submitSignal?.aborted).toBe(false)
+    actions.sessionEnded()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(submitSignal?.aborted).toBe(true)
+    expect(replies).toEqual([
+      expect.objectContaining({ id: "p-end", ok: false, error: "timeout" }),
+    ])
+    // The next session's actions run normally.
+    driver.submit.mockImplementation(async () => ({ status: "queued" }))
+    actions.handle(
+      {
+        id: "p-next",
+        action: {
+          kind: "prompt_agent",
+          agentId: null,
+          text: "y",
+          awaitReply: false,
+        },
+      },
+      (result) => replies.push(result)
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(replies.at(-1)).toMatchObject({ id: "p-next", ok: true })
+  })
+
+  it("stops waiting on a reply when the Live session ends", async () => {
+    const { driver, watcher } = fakeDriver()
+    watcher.wait.mockImplementation(() => new Promise(() => {}))
+    const { actions } = session(driver)
+    const replies: LiveClientActionResult[] = []
+    actions.handle(
+      {
+        id: "p-wait",
+        action: { kind: "prompt_agent", agentId: null, text: "x" },
+      },
+      (result) => replies.push(result)
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    actions.sessionEnded()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(replies).toEqual([
+      expect.objectContaining({ id: "p-wait", error: "timeout" }),
+    ])
+    expect(watcher.cancel).toHaveBeenCalled()
   })
 
   it("answers an invalid action with its error and remembers it", () => {

@@ -36,6 +36,48 @@ export function requestLivePrompt(
   })
 }
 
+export const COMPOSER_READY_TIMEOUT_MS = 3000
+export const COMPOSER_RETRY_MS = 120
+
+/**
+ * Send once a composer is mounted to take the request: it remounts with the
+ * surface it belongs to, so right after a navigation there may be none for a
+ * moment. Stops as soon as `signal` aborts (Live Mode ended), so an abandoned
+ * spoken message is never submitted by a composer that mounts afterwards.
+ */
+export async function submitWhenComposerReady(
+  request: LivePromptRequest,
+  options: {
+    signal?: AbortSignal
+    timeoutMs?: number
+    retryMs?: number
+  } = {}
+): Promise<ComposeSubmitReceipt> {
+  const cancelled: ComposeSubmitReceipt = {
+    status: "cancelled",
+    reason: "Live Mode ended.",
+  }
+  const deadline = Date.now() + (options.timeoutMs ?? COMPOSER_READY_TIMEOUT_MS)
+  for (;;) {
+    if (options.signal?.aborted) return cancelled
+    const receipt = await requestLivePrompt(request)
+    if (receipt.status !== "unavailable" || Date.now() >= deadline)
+      return receipt
+    const resumed = await new Promise<boolean>((resolve) => {
+      const onAbort = () => {
+        clearTimeout(timer)
+        resolve(false)
+      }
+      const timer = setTimeout(() => {
+        options.signal?.removeEventListener("abort", onAbort)
+        resolve(true)
+      }, options.retryMs ?? COMPOSER_RETRY_MS)
+      options.signal?.addEventListener("abort", onAbort, { once: true })
+    })
+    if (!resumed) return cancelled
+  }
+}
+
 /** Registered by the chat composer. Returns an unsubscribe function. */
 export function onLivePromptRequest(
   handler: (request: LivePromptRequest) => Promise<ComposeSubmitReceipt>
