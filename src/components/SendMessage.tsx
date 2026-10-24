@@ -8627,7 +8627,7 @@ export default function SendMessage(props: SendMessageProps) {
                 <div
                   id="message-edit-status"
                   role="status"
-                  class="mb-2 flex min-h-11 items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"
+                  class="message-edit-status mb-2 flex min-h-11 items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"
                 >
                   <div class="flex min-w-0 items-center gap-2 text-sm">
                     <Pencil class="h-4 w-4 shrink-0 text-primary" />

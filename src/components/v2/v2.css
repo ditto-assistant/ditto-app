@@ -13122,6 +13122,20 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog button {
   margin: 0 !important;
 }
 
+/* The edit banner is a direct child of the composer grid. Unplaced, it
+   auto-flows into the next free cell — the narrow Add-button column — and
+   collapses to a pencil with "Cancel" spilling out of it. Give it the whole
+   row under the field, above the ::before surface like the field itself. */
+.v2-product-shell .composer-form-body > .message-edit-status {
+  position: relative;
+  z-index: 2;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  margin: 0 !important;
+  border-radius: 22px;
+}
+
 .v2-product-shell .composer-message-box-row textarea {
   width: 100%;
   min-height: var(--v2-composer-control) !important;
@@ -14681,6 +14695,16 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
       .v2-composer-send-slot
     ) {
     grid-row: 2;
+  }
+
+  /* Row 1 belongs to the context deck and row 2 to the field, so the edit
+     banner takes a row of its own below them. */
+  .v2-product-shell
+    .v2-mobile-command-region
+    .composer-form-body
+    > .message-edit-status {
+    grid-row: 3;
+    margin-top: 8px !important;
   }
 
   /* Row 1 is the context deck on phones; the recorder takes the input row and
