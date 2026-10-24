@@ -518,3 +518,100 @@ it("shares one durable delete identity across separate hooks entering during min
   expect(actionOf(2)).toBe(actionOf(0))
   firstClient.clear()
 })
+
+it.each(["same-context", "other-account", "other-thread"])(
+  "reports a failed delete only in its captured context: %s",
+  async (change) => {
+    const [activeSession, changeSession] = createSignal(session)
+    const api = boot(first, activeSession)
+    await waitFor(() => expect(api.messages()).toHaveLength(1))
+    const originalFetch = vi.mocked(fetch).getMockImplementation()!
+    let complete!: (value: Response) => void
+    vi.mocked(fetch).mockImplementation((url, options = {}) => {
+      if (options.method === "DELETE")
+        return new Promise<Response>((resolve) => {
+          complete = resolve
+        })
+      return originalFetch(url, options)
+    })
+    api.remove("provider-one", true)
+    await waitFor(() => expect(complete).toBeTypeOf("function"))
+    if (change === "other-account") {
+      setUser(second)
+      state.ambient = second
+    }
+    if (change === "other-thread") changeSession("external:groupme-room-two")
+    complete(
+      new Response(JSON.stringify({ error: "Synthetic delete failure" }), {
+        status: 422,
+        headers: { "Content-Type": "application/json" },
+      })
+    )
+    await waitFor(() => expect(api.isMutating()).toBe(false))
+    expect(toast.error).toHaveBeenCalledTimes(change === "same-context" ? 1 : 0)
+  }
+)
+
+it.each(["active", "inactive"])(
+  "refetches the captured query when an earlier initiated edit applies last: %s",
+  async (topology) => {
+    const [activeSession, changeSession] = createSignal(session)
+    const api = boot(first, activeSession)
+    await waitFor(() => expect(api.messages()).toHaveLength(1))
+    const originalFetch = vi.mocked(fetch).getMockImplementation()!
+    const completions: ((value: Response) => void)[] = []
+    let providerText = "Original"
+    vi.mocked(fetch).mockImplementation((url, options = {}) => {
+      if (options.method === "PATCH")
+        return new Promise<Response>((resolve) => {
+          completions.push(resolve)
+        })
+      if (
+        String(url).includes("/messages") &&
+        (!options.method || options.method === "GET")
+      )
+        return Promise.resolve(
+          response({
+            messages: [message(providerText)],
+            hasMore: false,
+            nextCursor: "",
+          })
+        )
+      return originalFetch(url, options)
+    })
+    const invalidation = vi.spyOn(client, "invalidateQueries")
+    const old = api.edit(
+      "provider-one",
+      "Earlier initiated",
+      "12972540-331a-4a97-b9bc-96ca9300445a"
+    )
+    await waitFor(() => expect(completions).toHaveLength(1))
+    const next = api.edit(
+      "provider-one",
+      "Later initiated",
+      "0dcd4c3a-10af-4899-a727-e490c1124c86"
+    )
+    await waitFor(() => expect(completions).toHaveLength(2))
+    if (topology === "inactive") changeSession("external:groupme-room-two")
+    providerText = "Later initiated"
+    completions[1](
+      response({
+        message: { ...message(providerText), editedAt: "2026-10-24T05:00:00Z" },
+      })
+    )
+    await next
+    providerText = "Earlier initiated"
+    completions[0](
+      response({
+        message: { ...message(providerText), editedAt: "2026-10-24T05:00:01Z" },
+      })
+    )
+    await old
+    expect(invalidation).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: key(first.uid) })
+    )
+    if (topology === "active")
+      await waitFor(() => expect(cache(first.uid)?.[0].text).toBe(providerText))
+    else expect(client.getQueryState(key(first.uid))?.isInvalidated).toBe(true)
+  }
+)

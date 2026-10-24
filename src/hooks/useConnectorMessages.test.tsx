@@ -642,6 +642,21 @@ describe("useConnectorMessages canonical edits", () => {
       const editedAt = "2026-10-23T12:01:00Z" // Native receipt precision may be one second.
       newer({ ok: { ...original, text: "Latest accepted edit", editedAt } })
       await newPromise
+      // This case delays an older receipt after both provider writes. The
+      // provider's current read still contains the later applied edit.
+      mocks.listConnectorMessages.mockImplementation((id) =>
+        Promise.resolve({
+          ok:
+            id === "thread-A"
+              ? {
+                  ...emptyPage,
+                  messages: [
+                    { ...original, text: "Latest accepted edit", editedAt },
+                  ],
+                }
+              : emptyPage,
+        })
+      )
       older({ ok: { ...original, text: "Earlier edit", editedAt } })
       await oldPromise
       expect(

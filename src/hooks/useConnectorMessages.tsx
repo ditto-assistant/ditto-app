@@ -733,7 +733,12 @@ export function useConnectorMessages(
       return result.ok
     },
     onSuccess: (message, input) => {
-      if (input.sequence < input.receiptOrder.accepted) return
+      if (input.sequence < input.receiptOrder.accepted) {
+        // Request initiation does not order provider writes. Preserve the newer
+        // receipt until a fresh read resolves which edit was actually last.
+        void queryClient.invalidateQueries({ queryKey: input.key })
+        return
+      }
       input.receiptOrder.accepted = input.sequence
       replaceMessage(input.key, message)
     },
@@ -773,7 +778,11 @@ export function useConnectorMessages(
         getErrorCode(error) === "connector_delete_rejected"
       )
         await retireConnectorDeleteIntent(input.deleteIntent)
-      toast.error(connectorSendErrorMessage(error))
+      if (
+        input.principal.uid === user()?.uid &&
+        input.sessionID === sessionID()
+      )
+        toast.error(connectorSendErrorMessage(error))
     },
   }))
 
