@@ -2551,6 +2551,17 @@ describe("V2ConnectorChatSurface message actions", () => {
   })
 
   it("renders distinct GroupMe custom reactions and adds their typed key without unliking", () => {
+    const prior = mocks.reactionOptions
+    onTestFinished(() => {
+      mocks.reactionOptions = prior
+    })
+    mocks.reactionOptions = {
+      ...prior,
+      reactions: [
+        ...prior.reactions,
+        { emoji: "groupme:emoji:1:53", title: "Lighter" },
+      ],
+    }
     mocks.messages = [
       {
         ...theirMessage,
@@ -2574,7 +2585,7 @@ describe("V2ConnectorChatSurface message actions", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     const beer = screen.getByRole("button", { name: "React with Beer (2)" })
     const other = screen.getByRole("button", {
-      name: "React with GroupMe 1:53 (3)",
+      name: "React with Lighter (3)",
     })
     const sprites = screen.getAllByTestId("groupme-reaction-sprite")
     expect(sprites).toHaveLength(2)
@@ -5022,3 +5033,63 @@ it.each(["too-many", "too-large"])(
     expect(mocks.threadSend).not.toHaveBeenCalled()
   }
 )
+
+it("uses human catalog names and a translated fallback for unsupported GroupMe reaction keys", () => {
+  const prior = mocks.reactionOptions
+  onTestFinished(() => {
+    mocks.reactionOptions = prior
+  })
+  mocks.reactionOptions = {
+    ...prior,
+    reactions: [
+      ...prior.reactions,
+      { emoji: "groupme:emoji:1:52", title: "brown bottle" },
+    ],
+  }
+  mocks.messages = [
+    {
+      ...platformMessage,
+      messageId: "500",
+      reactions: [
+        { emoji: "", customEmojiId: "groupme:emoji:6:0", count: 5, byMe: true },
+        {
+          emoji: "",
+          customEmojiId: "groupme:emoji:1:52",
+          count: 2,
+          byMe: false,
+        },
+        { emoji: "🎉", customEmojiId: "", count: 1, byMe: false },
+      ],
+    },
+  ]
+  const active = session()
+  const view = render(() => (
+    <TranslationProvider
+      locale="de"
+      translations={{ de: { "GroupMe emoji": german["GroupMe emoji"] } }}
+    >
+      <V2ConnectorChatSurface session={active} />
+    </TranslationProvider>
+  ))
+  const unknown = screen.getByRole("button", {
+    name: `Remove your ${german["GroupMe emoji"]} reaction (5)`,
+  })
+  expect(unknown).toHaveTextContent(german["GroupMe emoji"])
+  expect(view.container.textContent).not.toContain("6:0")
+  expect(view.container.textContent).not.toContain("1:52")
+  expect(
+    screen.getByRole("button", { name: "React with brown bottle (2)" })
+  ).toBeVisible()
+  expect(
+    screen.getByRole("button", { name: "React with 🎉 (1)" })
+  ).toBeVisible()
+  fireEvent.click(unknown)
+  expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
+  fireEvent.click(
+    screen.getByRole("button", { name: "React with brown bottle (2)" })
+  )
+  expect(mocks.threadReact).toHaveBeenLastCalledWith(
+    "500",
+    "groupme:emoji:1:52"
+  )
+})

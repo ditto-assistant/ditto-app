@@ -42,6 +42,10 @@
       "hash": "09ce1fc230f4879b",
       "source": ". Your email is shown only here and never to the agent."
     },
+    "GroupMe emoji": {
+      "hash": "5fa9f48e5e81c91f",
+      "source": "GroupMe emoji"
+    },
     "You can attach up to {{count}} files per message.": {
       "hash": "e73cb7f95028c6e6",
       "source": "You can attach up to {{count}} files per message."

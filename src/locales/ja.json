@@ -1,6 +1,7 @@
 {
   " and ": " と ",
   " and more": " など",
+  "GroupMe emoji": "GroupMeの絵文字",
   "You can attach up to {{count}} files per message.": "1件のメッセージに添付できるファイルは{{count}}件までです。",
   "—": "—",
   "— needs setup": "— セットアップが必要です",

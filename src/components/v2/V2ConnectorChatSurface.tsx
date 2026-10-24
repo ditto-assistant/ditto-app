@@ -936,15 +936,23 @@ const ReplyQuote: Component<{
 const ReactionPills: Component<{
   message: ConnectorMessage
   onReact: (emoji: string) => void
+  reactionOptions: MessageRowActions["reactionOptions"]
 }> = (props) => {
   const t = useT()
   const pills = createMemo(() =>
     connectorVisibleReactions(props.message.reactions)
   )
-  const label = (reaction: ConnectorReaction) =>
-    reaction.customEmojiId === "groupme:emoji:1:52"
-      ? t(msg("Beer"))
-      : connectorReactionLabel(reaction)
+  const label = (reaction: ConnectorReaction) => {
+    if (parseGroupMeReactionKey(reaction.customEmojiId)) {
+      const title = props
+        .reactionOptions()
+        .reactions.find((choice) => choice.emoji === reaction.customEmojiId)
+        ?.title.trim()
+      if (title && title !== reaction.customEmojiId) return title
+      if (reaction.customEmojiId === "groupme:emoji:1:52") return t(msg("Beer"))
+    }
+    return connectorReactionLabel(reaction, t)
+  }
   return (
     <Show when={pills().length > 0}>
       <div class="v2-connector-reactions" data-testid="message-reactions">
@@ -2389,6 +2397,7 @@ const PlatformMessageRow: Component<{
             {/* Telegram keeps reactions inside the bubble they belong to. */}
             <ReactionPills
               message={item().message}
+              reactionOptions={props.actions.reactionOptions}
               onReact={(emoji) => props.actions.onReact(item().message, emoji)}
             />
           </div>
@@ -2401,6 +2410,7 @@ const PlatformMessageRow: Component<{
         >
           <ReactionPills
             message={item().message}
+            reactionOptions={props.actions.reactionOptions}
             onReact={(emoji) => props.actions.onReact(item().message, emoji)}
           />
         </Show>

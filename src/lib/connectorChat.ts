@@ -472,10 +472,14 @@ export function connectorVisibleReactions(
 }
 
 /** The label on a reaction pill; a custom emoji has no glyph to show. */
-export function connectorReactionLabel(reaction: ConnectorReaction): string {
-  const custom = parseGroupMeReactionKey(reaction.customEmojiId)
-  if (custom) return `GroupMe ${custom.pack}:${custom.index}`
-  return reaction.emoji || "⭐"
+export function connectorReactionLabel(
+  reaction: ConnectorReaction,
+  t: TranslateFn = (key) => key
+): string {
+  if (reaction.emoji) return reaction.emoji
+  if (parseGroupMeReactionKey(reaction.customEmojiId))
+    return t(msg("GroupMe emoji"))
+  return "⭐"
 }
 
 /**

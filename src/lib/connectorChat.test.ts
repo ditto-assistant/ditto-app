@@ -1119,6 +1119,23 @@ describe("reactions", () => {
     expect(pills.map((pill) => pill.emoji)).toEqual(["👍", "🔥", "😂"])
   })
 
+  it.each([
+    "groupme:emoji:6:0",
+    "groupme:emoji:1:84",
+    "groupme:emoji:1000000:4095",
+    "groupme:emoji:1:53",
+  ])(
+    "uses a translated human fallback rather than pack numbers for %s",
+    (customEmojiId) => {
+      expect(
+        connectorReactionLabel(
+          { emoji: "", customEmojiId, count: 1, byMe: false },
+          (key) => (key === "GroupMe emoji" ? "GroupMe-Emoji" : key)
+        )
+      ).toBe("GroupMe-Emoji")
+    }
+  )
+
   it.each(["42", "opaque-id"])(
     "does not expose the opaque %s custom emoji ID in its fallback label",
     (customEmojiId) => {
