@@ -1,10 +1,11 @@
 import { useLocation, useNavigate } from "@solidjs/router"
+import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createMemo, onCleanup, onMount, untrack } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
-import { useChatAgents } from "@/hooks/useChatAgents"
+import { CHAT_AGENTS_QUERY_KEY, useChatAgents } from "@/hooks/useChatAgents"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   agentTasksView,
@@ -105,6 +106,7 @@ export default function LiveActionBridge() {
   const chatAgents = useChatAgents()
   const activeKgID = useActiveGraphKgID()
   const chatSocket = useChatSocket()
+  const queryClient = useQueryClient()
   const conversation = useConversationHistory()
 
   /** Every agent the app has loaded. Read in commands only, never in render. */
@@ -331,6 +333,16 @@ export default function LiveActionBridge() {
       return currentLabel()
     },
     resolveAgent,
+    refreshAgents: async () => {
+      // What creating an agent in the app does: the sidebar reads both lists.
+      // Invalidation refetches the active queries (this bridge observes the
+      // agent list). Only the agent list gates the action; the sidebar's
+      // session lanes catch up in the background.
+      void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+      await queryClient.invalidateQueries({
+        queryKey: [CHAT_AGENTS_QUERY_KEY],
+      })
+    },
     openAgent,
     focusAgent,
     watchReply,
