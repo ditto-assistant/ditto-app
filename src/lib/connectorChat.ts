@@ -665,18 +665,20 @@ export interface ConnectorFileSelection {
   files: File[]
   /** Stable reason for rejected files; the UI translates it. */
   rejection: "" | "too-large" | "too-many"
+  /** The exact caps that admitted this selection, for actionable feedback. */
+  limits: { maxFiles: number; maxBytes: number }
 }
 
 export function connectorFileRejectionMessage(
-  reason: ConnectorFileSelection["rejection"],
-  maxFiles: number,
+  selection: ConnectorFileSelection,
   t: TranslateFn
 ): string {
+  const { rejection: reason, limits } = selection
   return reason === "too-large"
-    ? t(msg("Files are too large to upload."))
+    ? `${t(msg("Files are too large to upload."))} (${t(msg("max {{value}}"), { value: `${limits.maxBytes / (1024 * 1024)} MB` })})`
     : reason === "too-many"
       ? t(msg("You can attach up to {{count}} files per message."), {
-          count: maxFiles,
+          count: limits.maxFiles,
         })
       : ""
 }
@@ -715,7 +717,7 @@ export function addConnectorFiles(
   } else if (overCount) {
     rejection = "too-many"
   }
-  return { files, rejection }
+  return { files, rejection, limits: { ...limits } }
 }
 
 /**

@@ -5000,6 +5000,7 @@ it.each(["too-many", "too-large"])(
     onTestFinished(() => error.mockRestore())
     const countKey = "You can attach up to {{count}} files per message."
     const sizeKey = "Files are too large to upload."
+    const maxKey = "max {{value}}"
     const active = session()
     const view = render(() => (
       <TranslationProvider
@@ -5008,6 +5009,7 @@ it.each(["too-many", "too-large"])(
           de: {
             [countKey]: german[countKey],
             [sizeKey]: german[sizeKey],
+            [maxKey]: german[maxKey],
           },
         }}
       >
@@ -5028,7 +5030,7 @@ it.each(["too-many", "too-large"])(
     expect(error).toHaveBeenCalledWith(
       reason === "too-many"
         ? german[countKey].replace("{{count}}", "10")
-        : german[sizeKey]
+        : `${german[sizeKey]} (${german[maxKey].replace("{{value}}", "90 MB")})`
     )
     expect(mocks.threadSend).not.toHaveBeenCalled()
   }

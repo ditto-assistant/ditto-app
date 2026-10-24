@@ -3854,13 +3854,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         /* submit reports a preparation failure and allows retry */
       })
     if (selection.rejection)
-      toast.error(
-        connectorFileRejectionMessage(
-          selection.rejection,
-          CONNECTOR_SEND_MAX_FILES,
-          t
-        )
-      )
+      toast.error(connectorFileRejectionMessage(selection, t))
   }
 
   const removeFile = (index: number): void => {

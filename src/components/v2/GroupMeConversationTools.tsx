@@ -678,13 +678,7 @@ export default function GroupMeConversationTools(props: {
       maxBytes: CONNECTOR_SEND_MAX_BYTES,
     })
     if (selection.rejection) {
-      setValidation(
-        connectorFileRejectionMessage(
-          selection.rejection,
-          CONNECTOR_SEND_MAX_FILES,
-          t
-        )
-      )
+      setValidation(connectorFileRejectionMessage(selection, t))
       return
     }
     setValidation("")

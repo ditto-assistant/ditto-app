@@ -570,6 +570,7 @@ it.each(["too-many", "too-large"])(
   async (reason) => {
     const countKey = "You can attach up to {{count}} files per message."
     const sizeKey = "Files are too large to upload."
+    const maxKey = "max {{value}}"
     render(() => (
       <TranslationProvider
         locale="de"
@@ -577,6 +578,7 @@ it.each(["too-many", "too-large"])(
           de: {
             [countKey]: german[countKey],
             [sizeKey]: german[sizeKey],
+            [maxKey]: german[maxKey],
           },
         }}
       >
@@ -600,7 +602,7 @@ it.each(["too-many", "too-large"])(
     expect(screen.getByRole("alert")).toHaveTextContent(
       reason === "too-many"
         ? german[countKey].replace("{{count}}", "10")
-        : german[sizeKey]
+        : `${german[sizeKey]} (${german[maxKey].replace("{{value}}", "90 MB")})`
     )
     expect(mocks.addMedia).not.toHaveBeenCalled()
   }

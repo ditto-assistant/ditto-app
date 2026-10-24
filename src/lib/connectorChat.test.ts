@@ -20,6 +20,7 @@ import {
   connectorComposerPlaceholder,
   connectorComposerState,
   connectorDayLabel,
+  connectorFileRejectionMessage,
   connectorMentionQuery,
   connectorMessageActions,
   connectorMessageAttachments,
@@ -941,6 +942,28 @@ describe("outbound attachments", () => {
     expect(overSize.files).toHaveLength(0)
     expect(overSize.rejection).toBe("too-large")
   })
+  it.each([7.5, 25])(
+    "keeps the configured %s MB cap in translated size feedback",
+    (maxMB) => {
+      const limits = { maxFiles: 2, maxBytes: maxMB * 1024 * 1024 }
+      const oversized = file("big.bin", "application/octet-stream", 1)
+      Object.defineProperty(oversized, "size", { value: limits.maxBytes + 1 })
+      const selected = addConnectorFiles([], [oversized], limits)
+      // Keep the admitted limit even if a caller later changes its config object.
+      limits.maxBytes = 1
+      expect(selected.limits).toEqual({
+        maxFiles: 2,
+        maxBytes: maxMB * 1024 * 1024,
+      })
+      const t = (key: string, params?: Record<string, string | number>) =>
+        key === "max {{value}}"
+          ? `max. ${params?.value}`
+          : "Dateien sind zu groß."
+      expect(connectorFileRejectionMessage(selected, t)).toBe(
+        `Dateien sind zu groß. (max. ${maxMB} MB)`
+      )
+    }
+  )
 
   it("keeps the sender's own preview for a message the platform has not mirrored yet", () => {
     const createObjectURL = vi
