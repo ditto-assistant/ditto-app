@@ -803,8 +803,8 @@ export function followClientEvents<Frame>(
 /**
  * The reply to `prompt` in a thread's cached feed (the pages of
  * `["conversations", uid, kgID, sessionId]`), read from the cache so it works
- * for a thread that is no longer on screen. Prefers the newest pair whose
- * prompt is the one sent; null when there is no reply text yet.
+ * for a thread that is no longer on screen. The newest pair whose prompt is
+ * the one sent; null when there is none, or it has no reply text yet.
  */
 export function replyFromFeed(
   feed: { pages?: ReadonlyArray<{ items?: readonly Memory[] }> } | undefined,
@@ -816,7 +816,9 @@ export function replyFromFeed(
   const matching = items.filter(
     (memory) => getMemoryText(memory).prompt.trim() === sent
   )
-  const newest = (matching.length ? matching : items).reduce<Memory | null>(
+  // Another exchange's answer is never this prompt's reply: without a match
+  // (stale feed, or stored text that differs), report no reply.
+  const newest = matching.reduce<Memory | null>(
     (best, memory) => (!best || time(memory) >= time(best) ? memory : best),
     null
   )

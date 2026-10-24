@@ -1212,7 +1212,7 @@ describe("replyFromFeed", () => {
     )
   })
 
-  it("falls back to the newest pair, and is null without reply text", () => {
+  it("is null when no pair has the sent prompt, or it has no reply text", () => {
     expect(
       replyFromFeed(
         {
@@ -1227,7 +1227,7 @@ describe("replyFromFeed", () => {
         },
         "edited prompt"
       )
-    ).toBe("second")
+    ).toBeNull()
     expect(
       replyFromFeed(
         { pages: [{ items: [pair("go", "", "2026-10-23T10:00:00Z")] }] },
