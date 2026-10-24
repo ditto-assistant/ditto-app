@@ -739,8 +739,15 @@ export function useConnectorMessages(
         void queryClient.invalidateQueries({ queryKey: input.key })
         return
       }
+      // Cancellation reverts the read synchronously. Keep it and the receipt
+      // write in one turn so a recovery read cannot outlive a newer edit.
+      void queryClient.cancelQueries({ queryKey: input.key, exact: true })
       input.receiptOrder.accepted = input.sequence
       replaceMessage(input.key, message)
+      // A cold read has no row to replace. Restart it after this receipt rather
+      // than leaving the canceled initial query without any data.
+      if (!queryClient.getQueryData(input.key))
+        void queryClient.invalidateQueries({ queryKey: input.key })
     },
     onError: (error, input) => {
       if (
@@ -963,13 +970,14 @@ export function useConnectorMessages(
             forEveryone,
           })
       } catch {
-        toast.error(
-          t(
-            msg(
-              "Your changes couldn't be saved on this device. Try again before submitting."
+        if (principal.uid === user()?.uid && id === sessionID())
+          toast.error(
+            t(
+              msg(
+                "Your changes couldn't be saved on this device. Try again before submitting."
+              )
             )
           )
-        )
         return
       }
       deleteMutation.mutate({

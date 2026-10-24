@@ -230,6 +230,140 @@ it.each([
       )
   }
 )
+
+it.each(["before-dispatch", "during-edit"])(
+  "prevents an older recovery read from overwriting a later edit when started %s",
+  async (timing) => {
+    const api = boot()
+    await waitFor(() => expect(api.messages()).toHaveLength(1))
+    const originalFetch = vi.mocked(fetch).getMockImplementation()!
+    const patches: ((value: Response) => void)[] = []
+    let resolveRecovery!: (value: Response) => void
+    vi.mocked(fetch).mockImplementation((url, options = {}) => {
+      if (options.method === "PATCH")
+        return new Promise<Response>((resolve) => patches.push(resolve))
+      if (
+        String(url).includes("/messages") &&
+        (!options.method || options.method === "GET")
+      )
+        return new Promise<Response>((resolve) => {
+          resolveRecovery = resolve
+        })
+      return originalFetch(url, options)
+    })
+    const earlier = api.edit(
+      "provider-one",
+      "Earlier",
+      "4be7e37b-e396-4120-9746-2b6c2c16bd01"
+    )
+    const later = api.edit(
+      "provider-one",
+      "Later",
+      "4be7e37b-e396-4120-9746-2b6c2c16bd02"
+    )
+    await waitFor(() => expect(patches).toHaveLength(2))
+    patches[1](response({ message: message("Later") }))
+    await later
+    const startNewest = () =>
+      api.edit("provider-one", "Newest", "4be7e37b-e396-4120-9746-2b6c2c16bd03")
+    let newest: ReturnType<typeof startNewest> | undefined
+    if (timing === "during-edit") {
+      newest = startNewest()
+      await waitFor(() => expect(patches).toHaveLength(3))
+    }
+    patches[0](response({ message: message("Earlier") }))
+    await earlier
+    await waitFor(() => expect(resolveRecovery).toBeTypeOf("function"))
+    if (!newest) newest = startNewest()
+    await waitFor(() => expect(patches).toHaveLength(3))
+    patches[2](response({ message: message("Newest") }))
+    await newest
+    expect(cache(first.uid)?.[0].text).toBe("Newest")
+    // The transport deliberately ignores abort: query cancellation must still
+    // reject this snapshot taken before the final provider edit completed.
+    resolveRecovery(
+      response({
+        messages: [message("Earlier")],
+        hasMore: false,
+        nextCursor: "",
+      })
+    )
+    await waitFor(() =>
+      expect(client.getQueryState(key(first.uid))?.fetchStatus).toBe("idle")
+    )
+    expect(cache(first.uid)?.[0].text).toBe("Newest")
+    expect(client.getQueryState(key(first.uid))?.status).toBe("success")
+  }
+)
+
+it.each(["same-context", "other-account", "other-thread"])(
+  "reports a failed delete admission only in its captured context: %s",
+  async (change) => {
+    const [activeSession, changeSession] = createSignal(session)
+    const api = boot(first, activeSession)
+    vi.stubGlobal("indexedDB", undefined)
+    const admission = api.remove("provider-one", true)
+    if (change === "other-account") {
+      setUser(second)
+      state.ambient = second
+    }
+    if (change === "other-thread")
+      changeSession("external:groupme-other-thread")
+    await admission
+    expect(writes()).toHaveLength(0)
+    expect(toast.error).toHaveBeenCalledTimes(change === "same-context" ? 1 : 0)
+  }
+)
+
+it("restarts a cold captured read after applying a successful edit receipt", async () => {
+  const api = boot()
+  await waitFor(() => expect(api.messages()).toHaveLength(1))
+  const originalFetch = vi.mocked(fetch).getMockImplementation()!
+  const reads: ((value: Response) => void)[] = []
+  let completeEdit!: (value: Response) => void
+  vi.mocked(fetch).mockImplementation((url, options = {}) => {
+    if (options.method === "PATCH")
+      return new Promise<Response>((resolve) => {
+        completeEdit = resolve
+      })
+    if (
+      String(url).includes("/messages") &&
+      (!options.method || options.method === "GET")
+    )
+      return new Promise<Response>((resolve) => {
+        reads.push(resolve)
+        if (reads.length > 1)
+          resolve(
+            response({
+              messages: [message("Newest")],
+              hasMore: false,
+              nextCursor: "",
+            })
+          )
+      })
+    return originalFetch(url, options)
+  })
+  void client.resetQueries({ queryKey: key(first.uid), exact: true })
+  await waitFor(() => expect(reads).toHaveLength(1))
+  expect(cache(first.uid)).toBeUndefined()
+  // A restored editor can retain its exact target while the transcript is cold.
+  const edit = api.edit(
+    "provider-one",
+    "Newest",
+    "4be7e37b-e396-4120-9746-2b6c2c16bd04"
+  )
+  await waitFor(() => expect(completeEdit).toBeTypeOf("function"))
+  completeEdit(response({ message: message("Newest") }))
+  await edit
+  reads[0](
+    response({ messages: [message("Earlier")], hasMore: false, nextCursor: "" })
+  )
+  await waitFor(() =>
+    expect(client.getQueryState(key(first.uid))?.fetchStatus).toBe("idle")
+  )
+  await waitFor(() => expect(cache(first.uid)?.[0].text).toBe("Newest"))
+  expect(client.getQueryState(key(first.uid))?.status).toBe("success")
+})
 it.each(
   ["send", "react", "delete"].flatMap((operation) =>
     ["no-switch", "same-uid-renewal"].map((mode) => [operation, mode] as const)
