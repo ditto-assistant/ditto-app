@@ -1264,3 +1264,39 @@ describe("replyFromFeed", () => {
     expect(replyFromFeed(undefined, "go")).toBeNull()
   })
 })
+
+describe("simulator hooks", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    delete window.__dittoLiveActions
+  })
+
+  function provider() {
+    let dispose!: () => void
+    createRoot((d) => {
+      dispose = d
+      createLiveClientActions({
+        driver: () => null,
+        sessionReady: () => false,
+        sendContext: () => {},
+      })
+    })
+    return dispose
+  }
+
+  it("clears its hooks on unmount without erasing a newer provider's", () => {
+    vi.stubEnv("VITE_SIMULATOR", "true")
+    const disposeOld = provider()
+    const oldHandle = window.__dittoLiveActions?.handle
+    expect(oldHandle).toBeTypeOf("function")
+    const disposeNew = provider()
+    const newHandle = window.__dittoLiveActions?.handle
+    expect(newHandle).not.toBe(oldHandle)
+    disposeOld()
+    expect(window.__dittoLiveActions?.handle).toBe(newHandle)
+    disposeNew()
+    expect(window.__dittoLiveActions?.handle).toBeUndefined()
+    expect(window.__dittoLiveActions?.context).toBeUndefined()
+    expect(window.__dittoLiveActions?.providers).toBe(2)
+  })
+})

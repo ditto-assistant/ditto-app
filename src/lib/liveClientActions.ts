@@ -732,11 +732,20 @@ export function createLiveClientActions(
   if (import.meta.env.VITE_SIMULATOR && typeof window !== "undefined") {
     const debug = (window.__dittoLiveActions ??= { providers: 0 })
     debug.providers += 1
-    debug.handle = (frame) => new Promise((resolve) => handle(frame, resolve))
-    debug.context = () => {
+    const debugHandle = (frame: unknown): Promise<LiveClientActionResult> =>
+      new Promise((resolve) => handle(frame, resolve))
+    const debugContext = (): LiveClientContextMessage | null => {
       const current = snapshot()
       return current ? buildClientContext(current) : null
     }
+    debug.handle = debugHandle
+    debug.context = debugContext
+    // A disposed provider must stop taking frames. Only clear hooks that are
+    // still this provider's, so an old provider cannot erase a newer one's.
+    onCleanup(() => {
+      if (debug.handle === debugHandle) debug.handle = undefined
+      if (debug.context === debugContext) debug.context = undefined
+    })
   }
 
   return {
