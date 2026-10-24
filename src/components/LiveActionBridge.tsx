@@ -54,7 +54,17 @@ function settle(): Promise<void> {
   })
 }
 
-const HISTORY_STEP_TIMEOUT_MS = 1500
+/** Inside the server's 10s budget for a non-prompt action. */
+export const HISTORY_STEP_TIMEOUT_MS = 5000
+
+/** Identity of the current history entry, to tell whether a step happened. */
+function historyEntryKey(): string {
+  const nav = (window as { navigation?: { currentEntry?: { key?: string } } })
+    .navigation
+  return (
+    nav?.currentEntry?.key ?? `${historyDepth() ?? "?"}|${window.location.href}`
+  )
+}
 
 /** The router's per-entry depth (`history.state._depth`), or null. */
 function historyDepth(): number | null {
@@ -323,9 +333,13 @@ export default function LiveActionBridge() {
     },
     history: async (direction) => {
       if (!canStep(direction)) return null
-      const moved = nextPopState(HISTORY_STEP_TIMEOUT_MS)
+      const before = historyEntryKey()
+      const popped = nextPopState(HISTORY_STEP_TIMEOUT_MS)
       navigate(direction === "back" ? -1 : 1)
-      if (!(await moved)) return null
+      // A missing popstate is not proof the traversal did not happen: judge
+      // by the entry itself. One that lands later still reaches the server
+      // through the popstate context resend.
+      if (!(await popped) && historyEntryKey() === before) return null
       await settle()
       return currentLabel()
     },

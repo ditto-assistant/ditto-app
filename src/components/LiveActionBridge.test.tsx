@@ -2,7 +2,9 @@ import { render } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import LiveActionBridge from "@/components/LiveActionBridge"
+import LiveActionBridge, {
+  HISTORY_STEP_TIMEOUT_MS,
+} from "@/components/LiveActionBridge"
 import {
   type LiveActionDriver,
   liveActionDriver,
@@ -108,5 +110,42 @@ describe("LiveActionBridge reply reading", () => {
     await expect(
       watcher.wait({ status: "completed" }, 75_000)
     ).resolves.toEqual({ text: "The plan is ready.", status: "completed" })
+  })
+})
+
+describe("LiveActionBridge history steps", () => {
+  afterEach(() => vi.useRealTimers())
+
+  function atDepth(depth: number, path: string) {
+    history.pushState({ _depth: depth }, "", path)
+  }
+
+  it("reports a step that landed even though popstate never arrived", async () => {
+    vi.useFakeTimers()
+    const driver = mountBridge()
+    atDepth(1, "/friends")
+    // The traversal happens, but its popstate is lost or delayed.
+    mocks.navigate.mockImplementation(() =>
+      history.replaceState({ _depth: 0 }, "", "/")
+    )
+    const step = driver.history("back")
+    await vi.advanceTimersByTimeAsync(HISTORY_STEP_TIMEOUT_MS + 200)
+    await expect(step).resolves.not.toBeNull()
+    expect(mocks.navigate).toHaveBeenCalledWith(-1)
+  })
+
+  it("reports no step when the entry never changed", async () => {
+    vi.useFakeTimers()
+    const driver = mountBridge()
+    atDepth(1, "/friends")
+    const step = driver.history("back")
+    await vi.advanceTimersByTimeAsync(HISTORY_STEP_TIMEOUT_MS + 200)
+    await expect(step).resolves.toBeNull()
+  })
+
+  it("never steps past the first entry this document loaded", async () => {
+    const driver = mountBridge()
+    await expect(driver.history("back")).resolves.toBeNull()
+    expect(mocks.navigate).not.toHaveBeenCalled()
   })
 })
