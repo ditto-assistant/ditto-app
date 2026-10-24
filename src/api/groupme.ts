@@ -51,7 +51,11 @@ export const GroupMeEventSchema = z.object({
   // Provider-native seconds before the event; forms convert from displayed minutes.
   reminders: z.array(z.number()).optional().default([]),
   goingCount: z.number().optional().default(0),
-  rsvp: z.enum(["going", "not_going"]).nullable().optional().default(null),
+  rsvp: z
+    .enum(["going", "not_going", "maybe"])
+    .nullable()
+    .optional()
+    .default(null),
 })
 export type GroupMeEvent = z.infer<typeof GroupMeEventSchema>
 

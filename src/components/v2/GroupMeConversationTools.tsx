@@ -1536,6 +1536,11 @@ export default function GroupMeConversationTools(props: {
                           count: event().goingCount,
                         })}
                       </p>
+                      <Show when={event().rsvp === "maybe"}>
+                        <p role="status" class="text-sm">
+                          {t(msg("Maybe going"))}
+                        </p>
+                      </Show>
                       <div class="flex flex-wrap gap-2">
                         <For each={["going", "not_going"] as const}>
                           {(rsvp) => (

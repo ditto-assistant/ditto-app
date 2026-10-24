@@ -153,3 +153,26 @@ it("changes pin state with explicit method, body, and message scope", async () =
     body: { actionId: "unpin-intent" },
   })
 })
+
+it("reads canonical maybe-going RSVP without widening the supported mutation choices", async () => {
+  const wire = {
+    id: "maybe-event",
+    title: "Synthetic maybe event",
+    startsAt: "2026-12-01T12:00:00Z",
+    rsvp: "maybe",
+    goingCount: 3,
+    reminders: [300],
+    location: "Synthetic location",
+  }
+  await getGroupMeEvent(scope, wire.id)
+  const schema = fetch.mock.calls.at(-1)![1]
+  expect(schema.parse(wire)).toMatchObject(wire)
+  expect(
+    GroupMeEventSchema.safeParse({ ...wire, rsvp: "unrecognized" }).success
+  ).toBe(false)
+  await rsvpGroupMeEvent(scope, wire.id, "going", "supported-rsvp")
+  expect(fetch.mock.calls.at(-1)![2].body).toEqual({
+    rsvp: "going",
+    actionId: "supported-rsvp",
+  })
+})

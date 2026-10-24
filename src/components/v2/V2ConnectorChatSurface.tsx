@@ -4176,15 +4176,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       setSavingEdit(true)
       try {
         const message = await thread.edit(target.messageId, text, actionId)
+        if (!message || message.messageId !== target.messageId) return
+        // Record the captured receipt even after an account change. The draft
+        // hook fences its mirror/network writes against the active principal.
+        editorDraft.discardSent(captured, actionId)
         if (
-          !message ||
-          message.messageId !== target.messageId ||
           captured.uid !== user()?.uid ||
           captured.accountVersion !== accountScopedStateVersion()
         )
           return
-        // Confirm only this durable editor intent, even after navigation.
-        editorDraft.discardSent(captured, actionId)
         if (
           !disposed &&
           editFlight === flight &&

@@ -1853,7 +1853,7 @@ button.v2-connector-attachment-state {
 /* Everything reachable by thumb on a touch screen. 44px is the platform
    minimum on both iOS and Android, and these are the controls a mis-tap
    punishes most — a stray Delete is not undoable. */
-@media (pointer: coarse) {
+@media (any-pointer: coarse) {
   .v2-connector-message-menu {
     min-width: 216px;
   }

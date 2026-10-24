@@ -201,6 +201,8 @@ vi.mock("@/hooks/useComposerDraft", async () => {
           captured: import("@/lib/composerDrafts").DraftScope,
           actionId: string
         ) => {
+          // Match the hook's recording-first contract using the real ledger.
+          store.rememberConfirmedConnectorIntent(captured, actionId)
           if (
             captured.uid !== authMocks.principal.uid ||
             captured.accountVersion !== authMocks.version() ||
@@ -5058,6 +5060,72 @@ describe("V2ConnectorChatSurface reversible edits", () => {
     expect(screen.queryByRole("button", { name: "Save edit" })).toBeNull()
     expect(field().value).toBe("Original unsent draft")
   })
+
+  it.each(
+    ["uid", "version"].flatMap((change) =>
+      [true, false].map((matching) => [change, matching] as const)
+    )
+  )(
+    "records only matching captured edit receipts across %s changes (matching=%s)",
+    async (change, matching) => {
+      let finish!: (message: unknown) => void
+      mocks.threadEdit.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          })
+      )
+      const active = session()
+      const store = await stored()
+      mocks.messages = [owned]
+      let view = render(() => <V2ConnectorChatSurface session={active} />)
+      startEdit()
+      type("Captured edited text")
+      submitViaEnter()
+      const captured = editorScope(active)
+      const original = store.readLocalDraft(captured)!
+      expect(original.meta?.connectorSend?.actionId).toBeTruthy()
+      view.unmount()
+      if (change === "uid") {
+        draftMocks.uid = "user-b"
+        authMocks.principal = { uid: "user-b" }
+      }
+      authMocks.version = () => 1
+      // Exercise the actual account-pruning helper used by the draft hook's
+      // scope effect, rather than preserving an impossible old local editor.
+      store.pruneDraftsOutsideAccount({
+        uid: draftMocks.uid,
+        accountVersion: 1,
+      })
+      expect(store.readLocalDraft(captured)).toBeNull()
+      view = render(() => <V2ConnectorChatSurface session={active} />)
+      type("Current account draft")
+      const current = originalScope(active)
+      const currentBefore = store.readLocalDraft(current)
+      const writesBefore = draftMocks.mirrorWrites.length
+      const reconciled = () =>
+        store.reconcileConfirmedConnectorDraft(captured, original)
+      finish({
+        ...owned,
+        messageId: matching ? owned.messageId : "unrelated-message",
+        text: "Captured edited text",
+      })
+      if (matching)
+        await waitFor(() =>
+          expect(reconciled().meta?.connectorSend).toBeUndefined()
+        )
+      else {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(reconciled()).toBe(original)
+      }
+      expect(store.readLocalDraft(captured)).toBeNull()
+      expect(store.readLocalDraft(current)).toEqual(currentBefore)
+      expect(field().value).toBe("Current account draft")
+      expect(draftMocks.mirrorWrites).toHaveLength(writesBefore)
+      expect(draftMocks.remove).not.toHaveBeenCalled()
+      view.unmount()
+    }
+  )
 
   it("edits GroupMe emoji text through the authoritative attachment-preserving backend contract", async () => {
     const active = session({

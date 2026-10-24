@@ -2032,3 +2032,29 @@ it.each([false, true])(
     expect(mocks.addMedia.mock.calls[2][3]).not.toBe(original)
   }
 )
+
+it("shows a read-only maybe-going RSVP while keeping the two verified write choices", async () => {
+  mocks.event.mockResolvedValue({ ok: { ...event, rsvp: "maybe" } })
+  mount({ request: request("event", event.id) })
+  const status = await screen.findByText("Maybe going")
+  expect(status).toHaveAttribute("role", "status")
+  expect(screen.queryByRole("button", { name: /Maybe/ })).toBeNull()
+  for (const name of ["Going", "Not going"])
+    expect(screen.getByRole("button", { name })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    )
+  expect(mocks.rsvp).not.toHaveBeenCalled()
+  click("Going")
+  await waitFor(() => expect(mocks.rsvp).toHaveBeenCalledOnce())
+  expect(mocks.rsvp.mock.calls[0].slice(1)).toEqual([
+    event.id,
+    "going",
+    expect.any(String),
+  ])
+  await waitFor(() => expect(screen.queryByText("Maybe going")).toBeNull())
+  expect(screen.getByRole("button", { name: "Going" })).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  )
+})
