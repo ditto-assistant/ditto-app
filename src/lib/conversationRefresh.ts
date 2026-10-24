@@ -28,17 +28,29 @@ export function oldestLoadedConversation(
   return { id: oldest.id, timestamp: timestamp.toISOString() }
 }
 
-// TanStack refetches the previous number of pages, not the previous ID range.
-// Extend its last planned page through the reader's old boundary. fetchNextPage
-// already has all previous pages, so ordinary pagination keeps its plain cursor.
+// Preserve each cached page's boundary, including pages currently hidden by
+// progressive reveal. Preserving only the final page retains the total cache
+// but moves already visible rows into a hidden page after new head arrivals.
+export function conversationRefreshBoundary(
+  previous: ConversationInfiniteData | undefined,
+  pageIndex: number
+): ConversationBoundary | undefined {
+  const page = previous?.pages[pageIndex]
+  return page
+    ? oldestLoadedConversation({ pages: [page], pageParams: [] })
+    : undefined
+}
+
+// fetchNextPage already has all previous pages, so ordinary pagination keeps
+// its plain cursor. A refetch extends each planned page to its old boundary.
 export function nextConversationPageParam(
   lastPage: ConversationPage,
   pages: ConversationPage[],
   previous: ConversationInfiniteData | undefined
 ): ConversationPageParam | undefined {
   if (!lastPage.nextCursor) return
-  const through = oldestLoadedConversation(previous)
-  return through && previous && pages.length === previous.pages.length - 1
+  const through = conversationRefreshBoundary(previous, pages.length)
+  return through
     ? { cursor: lastPage.nextCursor, through }
     : lastPage.nextCursor
 }

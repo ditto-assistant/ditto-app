@@ -58,7 +58,7 @@ import {
 import {
   type ConversationPageParam,
   nextConversationPageParam,
-  oldestLoadedConversation,
+  conversationRefreshBoundary,
   reachesConversationBoundary,
 } from "@/lib/conversationRefresh"
 import { useAuth } from "@/hooks/useAuth"
@@ -1118,12 +1118,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const param = pageParam as ConversationPageParam
     let cursor =
       typeof param === "object" && param ? param.cursor : String(param || "")
-    // With one cached page, the head itself is also the last planned page.
+    // Keep the visible head range even when older persisted pages are hidden.
     const through =
       typeof param === "object" && param
         ? param.through
-        : !cursor && previous?.pages.length === 1
-          ? oldestLoadedConversation(previous)
+        : !cursor
+          ? conversationRefreshBoundary(previous, 0)
           : undefined
     const result: ConversationResponse = { items: [], nextCursor: "" }
     const visited = new Set<string>()
