@@ -4179,7 +4179,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         if (
           !message ||
           message.messageId !== target.messageId ||
-          user() !== principal
+          captured.uid !== user()?.uid ||
+          captured.accountVersion !== accountScopedStateVersion()
         )
           return
         // Confirm only this durable editor intent, even after navigation.

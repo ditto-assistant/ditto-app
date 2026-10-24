@@ -15,6 +15,7 @@ import GroupMeConversationTools, {
 } from "./GroupMeConversationTools"
 const mocks = vi.hoisted(() => ({
   user: { uid: "tools-owner" },
+  userSource: undefined as (() => { uid: string }) | undefined,
   version: 1,
   pins: vi.fn(),
   polls: vi.fn(),
@@ -34,7 +35,7 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => mocks.user,
+    user: () => mocks.userSource?.() ?? mocks.user,
     accountScopedStateVersion: () => mocks.version,
   }),
 }))
@@ -112,9 +113,10 @@ const request = (
 beforeEach(() => {
   localStorage.clear()
   mocks.user = { uid: "tools-owner" }
+  mocks.userSource = undefined
   mocks.version = 1
   for (const value of Object.values(mocks))
-    if (typeof value === "function") value.mockReset()
+    if (vi.isMockFunction(value)) value.mockReset()
   mocks.pins.mockResolvedValue({ ok: { items: [], nextCursor: "" } })
   mocks.polls.mockResolvedValue({ ok: { items: [poll], nextCursor: "" } })
   mocks.events.mockResolvedValue({ ok: { items: [event], nextCursor: "" } })
@@ -415,6 +417,78 @@ it("clears a confirmed originating form after navigating to another conversation
   await beginPoll()
   expect(screen.getByLabelText("Title")).toHaveValue("")
 })
+it("accepts a detail receipt after its principal object changes within the same UID and account version", async () => {
+  let finish!: (value: { ok: typeof poll }) => void
+  mocks.poll.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  const principal = mocks.user
+  const [currentPrincipal, setPrincipal] = createSignal(principal)
+  mocks.userSource = currentPrincipal
+  mount({ request: request("poll", "poll-one") })
+  await waitFor(() => expect(mocks.poll).toHaveBeenCalledOnce())
+  expect(mocks.poll.mock.calls[0][0].user).toBe(principal)
+  setPrincipal({ uid: principal.uid })
+  finish({ ok: poll })
+  expect(await screen.findByRole("heading", { name: poll.title })).toBeVisible()
+  expect(screen.queryByText("Loading…")).toBeNull()
+  expect(mocks.error).not.toHaveBeenCalled()
+})
+
+it("retires a tool mutation after its principal object changes within the same UID and account version", async () => {
+  let finish!: (value: { ok: typeof poll }) => void
+  mocks.createPoll.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  const principal = mocks.user
+  const [currentPrincipal, setPrincipal] = createSignal(principal)
+  mocks.userSource = currentPrincipal
+  mount()
+  await beginPoll()
+  input("Title", "Confirmed synthetic creation")
+  input("Options, one per line", "A\nB")
+  submit("Create poll")
+  await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
+  expect(mocks.createPoll.mock.calls[0][0].user).toBe(principal)
+  setPrincipal({ uid: principal.uid })
+  finish({ ok: poll })
+  expect(await screen.findByRole("heading", { name: poll.title })).toBeVisible()
+  fireEvent.click(screen.getByLabelText(/^First choice/))
+  expect(screen.getByRole("button", { name: "Vote" })).not.toBeDisabled()
+  fireEvent.click(screen.getAllByRole("button", { name: "Polls" })[0])
+  await screen.findByText(poll.title)
+  click("Create poll")
+  expect(screen.getByLabelText("Title")).toHaveValue("")
+  expect(mocks.error).not.toHaveBeenCalled()
+})
+
+it.each(["uid", "account version"])(
+  "rejects a late detail when the %s changes independently",
+  async (change) => {
+    let finish!: (value: { ok: typeof poll }) => void
+    mocks.poll.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    mount({ request: request("poll", "poll-one") })
+    await waitFor(() => expect(mocks.poll).toHaveBeenCalledOnce())
+    if (change === "uid") mocks.user = { uid: "another-owner" }
+    else mocks.version++
+    finish({ ok: poll })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByRole("heading", { name: poll.title })).toBeNull()
+    expect(mocks.error).not.toHaveBeenCalled()
+  }
+)
+
 it("uses a captured principal and rejects late data or stale pin requests after account/session changes", async () => {
   let finish!: (value: { ok: typeof poll }) => void
   mocks.poll.mockImplementation(

@@ -4996,6 +4996,103 @@ describe("V2ConnectorChatSurface reversible edits", () => {
     expect(field().value).toBe("Original draft")
   })
 
+  it("retires a confirmed edit after its principal object changes within the same UID and account version", async () => {
+    let finish!: (message: unknown) => void
+    mocks.threadEdit.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const active = session()
+    const store = await stored()
+    mocks.messages = [owned]
+    let view = render(() => <V2ConnectorChatSurface session={active} />)
+    type("Original unsent draft")
+    startEdit()
+    type("Confirmed edited text")
+    submitViaEnter()
+    const actionId = store.readLocalDraft(editorScope(active))?.meta
+      ?.connectorSend?.actionId
+    expect(actionId).toBeTruthy()
+    const originalPrincipal = authMocks.principal
+    authMocks.principal = { uid: originalPrincipal.uid }
+    expect(authMocks.principal).not.toBe(originalPrincipal)
+    finish({ ...owned, text: "Confirmed edited text" })
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Save edit" })).toBeNull()
+    )
+    expect(field().value).toBe("Original unsent draft")
+    expect(
+      store.readLocalDraft(editorScope(active))?.meta?.connectorSend
+    ).toBeUndefined()
+    expect(
+      store.readLocalDraft(editorScope(active))?.meta?.editingMessageId
+    ).toBeUndefined()
+    view.unmount()
+    view = render(() => <V2ConnectorChatSurface session={active} />)
+    expect(screen.queryByRole("button", { name: "Save edit" })).toBeNull()
+    expect(field().value).toBe("Original unsent draft")
+  })
+
+  it("edits GroupMe emoji text through the authoritative attachment-preserving backend contract", async () => {
+    const active = session({
+      metadata: { provider: "groupme", connectorThreadKind: "group" },
+    })
+    mocks.connection.provider = "groupme"
+    const emoji = {
+      type: "emoji",
+      name: "brown bottle",
+      sourceId: "groupme:emoji:1:52",
+      url: "",
+    }
+    const rich = {
+      ...owned,
+      sentAt: new Date().toISOString(),
+      text: "Existing \uFFFD message",
+      attachments: [emoji],
+    }
+    const [messages, setMessages] = createSignal<Record<string, unknown>[]>([
+      rich,
+    ])
+    mocks.messagesSource = messages
+    mocks.threadEdit.mockImplementationOnce((messageId, text) => {
+      const canonical = { ...rich, messageId, text }
+      setMessages([canonical])
+      return Promise.resolve(canonical)
+    })
+    const store = await stored()
+    const view = render(() => <V2ConnectorChatSurface session={active} />)
+    await waitFor(() =>
+      expect(
+        view.container.querySelectorAll("[data-groupme-inline-emoji]")
+      ).toHaveLength(1)
+    )
+    startEdit()
+    expect(field().value).toBe(rich.text)
+    type("Revised \uFFFD message")
+    submitViaEnter()
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Save edit" })).toBeNull()
+    )
+    // The edit API deliberately accepts text only. The backend derives retained
+    // metadata from its authoritative provider message instead of trusting it
+    // from the browser, then returns the canonical row through this hook.
+    expect(mocks.threadEdit).toHaveBeenCalledExactlyOnceWith(
+      rich.messageId,
+      "Revised \uFFFD message"
+    )
+    await waitFor(() =>
+      expect(
+        view.container.querySelectorAll("[data-groupme-inline-emoji]")
+      ).toHaveLength(1)
+    )
+    expect(screen.getByRole("img", { name: "brown bottle" })).toBeVisible()
+    expect(messages()[0].attachments).toEqual([emoji])
+    expect(store.readLocalDraft(editorScope(active))?.meta).toBeUndefined()
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+  })
+
   it.each(["chat", "account", "renewed-principal"])(
     "ignores a late editor receipt after changing %s",
     async (change) => {

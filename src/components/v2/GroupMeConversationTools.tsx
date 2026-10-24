@@ -1,5 +1,6 @@
 import {
   createEffect,
+  createMemo,
   createSignal,
   For,
   type JSX,
@@ -143,8 +144,10 @@ export default function GroupMeConversationTools(props: {
   let titleInput: HTMLInputElement | undefined
   let toolsTrigger: HTMLButtonElement | undefined
   let albumFileInput: HTMLInputElement | undefined
-  const scopeKey = () =>
-    `${accountScopedStateVersion()}:${user()?.uid ?? ""}:${props.sessionId}`
+  const scopeKey = createMemo(
+    () =>
+      `${accountScopedStateVersion()}:${user()?.uid ?? ""}:${props.sessionId}`
+  )
   const draftScope = (suffix: string): DraftScope | null => {
     const principal = user()
     return principal
@@ -165,7 +168,8 @@ export default function GroupMeConversationTools(props: {
       accountVersion = accountScopedStateVersion()
     const view = viewGeneration
     const sameAccount = () =>
-      accountVersion === accountScopedStateVersion() && user() === principal
+      accountVersion === accountScopedStateVersion() &&
+      user()?.uid === principal.uid
     return {
       api: {
         sessionId: props.sessionId,
