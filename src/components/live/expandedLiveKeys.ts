@@ -70,6 +70,11 @@ export function installExpandedLiveKeyGuard(options: {
       return
     }
     const modified = event.metaKey || event.ctrlKey || event.altKey
+    if (event.key === "Tab" && !event.metaKey && !event.ctrlKey) {
+      const overlay = options.overlay()
+      if (overlay && trapTab(overlay, event.shiftKey)) event.preventDefault()
+      return
+    }
     if (!modified && OWN_KEYS.has(event.key)) return
     event.stopImmediatePropagation()
   }
@@ -78,6 +83,59 @@ export function installExpandedLiveKeyGuard(options: {
     onCleanup(() =>
       window.removeEventListener("keydown", onKeyDown, { capture: true })
     )
+  })
+}
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/**
+ * Keep Tab inside the modal: wrap from the last control to the first (and
+ * back with Shift+Tab), and pull focus back in if it has escaped. Returns
+ * true when it moved focus itself.
+ */
+export function trapTab(overlay: HTMLElement, backwards: boolean): boolean {
+  const focusables = Array.from(
+    overlay.querySelectorAll<HTMLElement>(FOCUSABLE)
+  ).filter((el) => !el.closest("[hidden], [inert], [aria-hidden='true']"))
+  if (focusables.length === 0) return true
+  const first = focusables[0]
+  const last = focusables[focusables.length - 1]
+  const active = document.activeElement
+  const inside = active instanceof Node && overlay.contains(active)
+  if (!inside) {
+    ;(backwards ? last : first).focus()
+    return true
+  }
+  if (backwards && active === first) {
+    last.focus()
+    return true
+  }
+  if (!backwards && active === last) {
+    first.focus()
+    return true
+  }
+  return false
+}
+
+/**
+ * Remember what had focus when the modal opened and hand it back when the
+ * modal goes away, however it goes away (Escape, Minimize, a voice command or
+ * the call ending). If that element is gone, fall back to `fallback()`.
+ */
+export function restoreFocusOnClose(fallback: () => HTMLElement | null): void {
+  const previous =
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+  onCleanup(() => {
+    requestAnimationFrame(() => {
+      if (previous?.isConnected && previous !== document.body) {
+        previous.focus()
+        return
+      }
+      fallback()?.focus()
+    })
   })
 }
 

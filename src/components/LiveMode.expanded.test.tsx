@@ -174,6 +174,53 @@ describe("expanded live view", () => {
       document.removeEventListener("keydown", behind)
     }
   })
+
+  it("keeps Tab inside the dialog in both directions", () => {
+    const outside = document.createElement("button")
+    outside.textContent = "behind"
+    document.body.append(outside)
+    try {
+      render(() => <LiveMode />)
+      const dialog = screen.getByRole("dialog", { name: "Live mode" })
+      const controls = Array.from(
+        dialog.querySelectorAll<HTMLButtonElement>("button:not([disabled])")
+      )
+      const first = controls[0]
+      const last = controls[controls.length - 1]
+      expect(first).toHaveAccessibleName("Minimize live mode")
+
+      last.focus()
+      fireEvent.keyDown(last, { key: "Tab" })
+      expect(document.activeElement).toBe(first)
+
+      fireEvent.keyDown(first, { key: "Tab", shiftKey: true })
+      expect(document.activeElement).toBe(last)
+
+      // Focus that escaped is pulled back in.
+      outside.focus()
+      fireEvent.keyDown(outside, { key: "Tab" })
+      expect(document.activeElement).toBe(first)
+    } finally {
+      outside.remove()
+    }
+  })
+
+  it("hands focus back to whatever opened it when it closes", async () => {
+    const opener = document.createElement("button")
+    opener.textContent = "Show live mode"
+    document.body.append(opener)
+    try {
+      opener.focus()
+      render(() => <LiveMode />)
+      expect(document.activeElement).not.toBe(opener)
+
+      fireEvent.keyDown(document.body, { key: "Escape" })
+      await nextFrame()
+      expect(document.activeElement).toBe(opener)
+    } finally {
+      opener.remove()
+    }
+  })
 })
 
 describe("toast clearance", () => {
