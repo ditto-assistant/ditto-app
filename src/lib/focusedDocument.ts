@@ -1,6 +1,9 @@
 import { ariaHideOutside } from "@kobalte/core/primitives/create-hide-outside"
 import { getAllTabbableIn, isElementVisible } from "@kobalte/utils"
-import { getInteractiveOverlayRoot } from "./interactive-overlay-root"
+import {
+  getInteractiveOverlayRoot,
+  isInteractiveOverlayRoot,
+} from "./interactive-overlay-root"
 
 /** Isolate a focused document without making the app inert or moving its scroll. */
 export function containFocusedDocument(
@@ -23,10 +26,17 @@ export function containFocusedDocument(
     while (branch.parentElement) {
       const parent = branch.parentElement
       for (const sibling of parent.children) {
+        // Every interactive overlay root stays reachable. The top drawer's
+        // dialog root outlives the dialog that created it, so a preview opened
+        // later must not hide the next dialog portaled into it.
         if (
           sibling === branch ||
           !(sibling instanceof HTMLElement) ||
-          overlays.some((overlay) => sibling.contains(overlay))
+          overlays.some((overlay) => sibling.contains(overlay)) ||
+          isInteractiveOverlayRoot(sibling) ||
+          sibling.querySelector(
+            "[data-modal-interactive-overlay-root='true']"
+          ) !== null
         )
           continue
         restoreBackground.push(ariaHideOutside([], sibling))

@@ -14,8 +14,19 @@ import {
   transferBrowserClipboard,
 } from "@/api/browserSessions"
 
-const feedback = vi.hoisted(() => ({ info: vi.fn(), scope: 0 }))
-vi.mock("@/lib/toast", () => ({ toast: { info: feedback.info } }))
+const feedback = vi.hoisted(() => ({
+  info: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
+  scope: 0,
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    info: feedback.info,
+    success: feedback.success,
+    error: feedback.error,
+  },
+}))
 vi.mock("@/components/v2/v2Notifications", () => ({
   getV2NotificationScopeRevision: () => feedback.scope,
 }))
@@ -130,11 +141,14 @@ describe("BrowserSurface chrome", () => {
     )
     expect(document.body.textContent).not.toContain("private-password")
     await waitFor(() =>
-      expect(feedback.info).toHaveBeenCalledWith("Pasted into remote browser", {
-        id: "remote-browser-clipboard",
-        duration: 3000,
-        retention: "transient",
-      })
+      expect(feedback.success).toHaveBeenCalledWith(
+        "Pasted into remote browser",
+        {
+          id: "remote-browser-clipboard",
+          duration: 3000,
+          retention: "transient",
+        }
+      )
     )
     expect(screen.queryByText("Pasted into remote browser")).toBeNull()
   })
@@ -220,11 +234,11 @@ describe("BrowserSurface clipboard drawer feedback", () => {
   })
 
   it.each([
-    ["selected text", "Copied from remote browser"],
-    ["", "Select text in the remote browser first"],
-  ])(
+    ["selected text", "success", "Copied from remote browser", 3000],
+    ["", "info", "No text selected", 6000],
+  ] as const)(
     "routes copy outcome %s through the shared receipt",
-    async (text, message) => {
+    async (text, kind, message, duration) => {
       const writeText = vi.fn().mockResolvedValue(undefined)
       Object.defineProperty(navigator, "clipboard", {
         configurable: true,
@@ -238,11 +252,12 @@ describe("BrowserSurface clipboard drawer feedback", () => {
         })
       )
       await waitFor(() =>
-        expect(feedback.info).toHaveBeenCalledWith(
+        expect(feedback[kind]).toHaveBeenCalledWith(
           message,
           expect.objectContaining({
             id: "remote-browser-clipboard",
             retention: "transient",
+            duration,
           })
         )
       )
@@ -261,9 +276,12 @@ describe("BrowserSurface clipboard drawer feedback", () => {
       screen.getByRole("button", { name: "Copy selected remote browser text" })
     )
     await waitFor(() =>
-      expect(feedback.info).toHaveBeenCalledWith(
-        "Couldn’t copy. Check clipboard permission.",
-        expect.objectContaining({ duration: 3000 })
+      expect(feedback.error).toHaveBeenCalledWith(
+        "Couldn’t copy",
+        expect.objectContaining({
+          description: "Check clipboard permission.",
+          duration: 6000,
+        })
       )
     )
     expect(screen.queryByRole("status")).toBeNull()
@@ -297,6 +315,8 @@ describe("BrowserSurface clipboard drawer feedback", () => {
       await Promise.resolve()
       await Promise.resolve()
       expect(feedback.info).not.toHaveBeenCalled()
+      expect(feedback.success).not.toHaveBeenCalled()
+      expect(feedback.error).not.toHaveBeenCalled()
     }
   )
 })

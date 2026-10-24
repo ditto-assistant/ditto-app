@@ -8,6 +8,12 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ChatSocketEvent } from "@/api/chatSocket"
+import {
+  getV2Notification,
+  getV2NotificationIds,
+  resetV2NotificationsForTest,
+} from "@/components/v2/v2Notifications"
+import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
 import FailedChatPrompt from "./FailedChatPrompt"
 
 const toast = vi.hoisted(() => ({
@@ -20,7 +26,16 @@ vi.mock("@/lib/toast", () => ({ toast }))
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  resetV2NotificationsForTest()
+  resetErrorInboxForTest()
 })
+
+// notifyError files errors into the V2 notification drawer, not a toast.
+function filedErrors() {
+  return getV2NotificationIds()
+    .map((id) => getV2Notification(id))
+    .filter((entry) => entry?.kind === "error")
+}
 
 function failedMessage(): ChatSocketEvent {
   return {
@@ -208,10 +223,10 @@ describe("FailedChatPrompt", () => {
       screen.getByRole("button", { name: "Dismiss failed message" })
     )
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        "Couldn't dismiss this message.",
+      expect(filedErrors()).toContainEqual(
         expect.objectContaining({
-          description: expect.not.stringContaining("nope"),
+          title: "Couldn't dismiss this message.",
+          body: expect.not.stringContaining("nope"),
         })
       )
     )

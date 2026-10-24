@@ -13,6 +13,6 @@ describe("V2 Settings switch vocabulary", () => {
       'import { Switch as SettingsSwitch } from "@/components/ui/switch"'
     )
     expect(notifications).not.toContain("DittoSwitch")
-    expect(notifications.match(/<SettingsSwitch/g)).toHaveLength(2)
+    expect(notifications.match(/<SettingsSwitch/g)).toHaveLength(1)
   })
 })

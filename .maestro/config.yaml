@@ -13,9 +13,10 @@ flows:
 env:
   # Local dev server - change this to your deployed URL for CI
   APP_URL: "http://localhost:3000"
-  # Test account credentials (set via CI secrets in production)
-  DITTO_TEST_EMAIL: "futuretreesmusic@gmail.com"
-  DITTO_TEST_PASSWORD: "djedjegordon"
+  # Test account credentials are never stored here. Export DITTO_TEST_EMAIL and
+  # DITTO_TEST_PASSWORD (a minted preview account or `bun run test-accounts:local`).
+  DITTO_TEST_EMAIL: ${DITTO_TEST_EMAIL}
+  DITTO_TEST_PASSWORD: ${DITTO_TEST_PASSWORD}
 
 # Test execution settings
 executionOrder:
