@@ -4710,3 +4710,125 @@ describe("thread-wide conversation invalidation", () => {
     expect(fetchMock.mock.calls.length).toBe(before)
   })
 })
+
+describe("queued command placement beside a running turn", () => {
+  const first = { turnID: "queue-order-A" }
+  const second = { turnID: "queue-order-B" }
+  it.each([
+    ["command-thread", false],
+    ["external:groupme-queue-order", false],
+    ["external:groupme-queue-order", true],
+  ] as const)(
+    "keeps later queued commands above the answering row (%s, native=%s)",
+    async (session, native) => {
+      activeThreadIdAccessor = () => session
+      const get = renderProvider()
+      if (native) get().setConnectorPrivateHistory(session, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      get().addCommandMessage(
+        [{ type: "text", content: "Question A" }],
+        session,
+        first.turnID
+      )
+      get().startRemoteStream(session, "Question A", "", first)
+      get().appendRemoteStream(session, "Answer A", "", first)
+      expect(
+        get()
+          .messages()
+          .map((row) => row.id)
+      ).toEqual(["remote-queue-order-A"])
+      get().addCommandMessage(
+        [{ type: "text", content: "Question B" }],
+        session,
+        second.turnID
+      )
+      const expectedInputs = ["Question C", "Question B", "Question A"]
+      expect(
+        get()
+          .messages()
+          .map((row) => row.id)
+      ).toEqual(["remote-queue-order-B", "remote-queue-order-A"])
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Answer A" },
+      ])
+      get().addCommandMessage(
+        [{ type: "text", content: "Question C" }],
+        session,
+        "queue-order-C"
+      )
+      const check = () =>
+        expect(
+          get()
+            .messages()
+            .map((row) => row.input?.[0]?.content)
+        ).toEqual(expectedInputs)
+      check()
+      get().startRemoteStream(session, "Question B", "", second)
+      get().appendRemoteStream(session, "Answer B", "", second)
+      check()
+      expect(
+        get()
+          .messages()
+          .find((row) => row.id === "remote-queue-order-A")?.output
+      ).toEqual([{ type: "text", content: "Answer A" }])
+      fetchMock.mockRejectedValue(
+        new Error("Synthetic offline during command settlement")
+      )
+      get().finishRemoteStream(session, "queue-pair-B", "", second)
+      await waitFor(() =>
+        expect(
+          get()
+            .messages()
+            .map((row) => row.id)
+        ).toEqual([
+          "remote-queue-order-C",
+          "queue-pair-B",
+          "remote-queue-order-A",
+        ])
+      )
+      check()
+      get().finishRemoteStream(session, "queue-pair-A", "", first)
+      await waitFor(() =>
+        expect(
+          get()
+            .messages()
+            .map((row) => row.id)
+        ).toEqual(["remote-queue-order-C", "queue-pair-B", "queue-pair-A"])
+      )
+    }
+  )
+  it.each([false, true])(
+    "keeps a lone running turn and excludes another thread's queue (native=%s)",
+    async (native) => {
+      const session = "external:groupme-isolated-queue"
+      activeThreadIdAccessor = () => session
+      const get = renderProvider()
+      if (native) get().setConnectorPrivateHistory(session, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      get().addCommandMessage(
+        [{ type: "text", content: "Question A" }],
+        session,
+        first.turnID
+      )
+      get().startRemoteStream(session, "Question A", "", first)
+      get().appendRemoteStream(session, "Answer A", "", first)
+      get().addCommandMessage(
+        [{ type: "text", content: "Other question" }],
+        "other-session",
+        "other-turn"
+      )
+      expect(
+        get()
+          .messages()
+          .map((row) => row.id)
+      ).toEqual(["remote-queue-order-A"])
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Answer A" },
+      ])
+    }
+  )
+})

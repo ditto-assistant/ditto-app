@@ -1907,10 +1907,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       }
     })
     const pendingId = slot?.pendingMessageId
-    const currentPending = visibleItems.find((item) => item.id === pendingId)
     const placed = new Set<RetiredRemoteStream>()
     const projectedItems = visibleItems.flatMap((item) => {
-      if (item.id === pendingId || retiredCommandIDs.has(item.id)) return []
+      if (retiredCommandIDs.has(item.id)) return []
       const snapshot = retiredSnapshots.find(
         ({ retired }) =>
           item.id === retired.pendingID || item.id === retired.pairID
@@ -1933,7 +1932,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       )
       projectedItems.splice(index, 0, row)
     }
-    if (currentPending) projectedItems.unshift(currentPending)
     if (!pendingId) return projectedItems
 
     // A refetch while a Router turn runs (a socket reconnect, a focus) loads
