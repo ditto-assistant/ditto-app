@@ -2986,3 +2986,303 @@ it("releases a closed album page read without adopting its stale page on reopen"
     "older-media",
   ])
 })
+
+it.each(
+  (["vote", "rsvp", "media"] as const).flatMap((operation) =>
+    ["same", "reopened", "closed", "pending read"].map(
+      (timing) => [operation, timing] as const
+    )
+  )
+)(
+  "keeps an accepted %s receipt fresh in its matching detail (%s)",
+  async (operation, timing) => {
+    let finish!: (value: unknown) => void
+    let finishOldRead!: (value: unknown) => void
+    const kind =
+      operation === "vote" ? "poll" : operation === "rsvp" ? "event" : "album"
+    const id =
+      kind === "poll" ? poll.id : kind === "event" ? event.id : album.album.id
+    const title =
+      kind === "poll"
+        ? poll.title
+        : kind === "event"
+          ? event.title
+          : album.album.title
+    const getter =
+      kind === "poll"
+        ? mocks.poll
+        : kind === "event"
+          ? mocks.event
+          : mocks.album
+    const mutation =
+      operation === "vote"
+        ? mocks.vote
+        : operation === "rsvp"
+          ? mocks.rsvp
+          : mocks.addMedia
+    const updated =
+      operation === "vote"
+        ? {
+            ...poll,
+            title: "Current canonical poll",
+            totalVotes: 2,
+            options: [
+              { ...poll.options[0], votedByMe: true, voteCount: 2 },
+              poll.options[1],
+            ],
+          }
+        : operation === "rsvp"
+          ? {
+              ...event,
+              title: "Current canonical event",
+              rsvp: "going",
+              goingCount: 2,
+            }
+          : {
+              ...album,
+              album: { ...album.album, title: "Current canonical album" },
+              items: [
+                {
+                  type: "image",
+                  sourceId: "new-media",
+                  name: "Confirmed new photo",
+                },
+              ],
+            }
+    const updatedTitle =
+      operation === "vote"
+        ? "Current canonical poll"
+        : operation === "rsvp"
+          ? "Current canonical event"
+          : "Current canonical album"
+    mutation.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    mount({ request: request(kind, id) })
+    await screen.findByRole("heading", { name: title })
+    if (operation === "vote") {
+      fireEvent.click(screen.getAllByRole("radio")[0])
+      click("Vote")
+    } else if (operation === "rsvp") click("Going")
+    else {
+      stagePhoto(imageFile())
+      click("Add photos")
+    }
+    await waitFor(() => expect(mutation).toHaveBeenCalledOnce())
+    if (timing === "reopened" || timing === "closed") {
+      click("Close conversation tools")
+      if (timing === "reopened") click("Conversation tools")
+    } else if (timing === "pending read") {
+      getter.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishOldRead = resolve
+          })
+      )
+      selectCatalog(
+        kind === "poll" ? "Polls" : kind === "event" ? "Events" : "Albums"
+      )
+      fireEvent.click(await screen.findByRole("button", { name: title }))
+      await waitFor(() => expect(getter).toHaveBeenCalledTimes(2))
+    }
+    getter.mockResolvedValue({ ok: updated })
+    finish({
+      ok:
+        timing === "same"
+          ? updated
+          : operation === "media"
+            ? { ...album, album: { ...album.album, title: "Old receipt body" } }
+            : {
+                ...(operation === "vote" ? poll : event),
+                title: "Old receipt body",
+              },
+    })
+    if (timing === "closed") {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(getter).toHaveBeenCalledOnce()
+      click("Conversation tools")
+    }
+    await screen.findByRole("heading", { name: updatedTitle })
+    expect(
+      screen.queryByRole("heading", { name: "Old receipt body" })
+    ).toBeNull()
+    if (operation === "vote") {
+      expect(screen.getAllByRole("radio")[0]).toBeChecked()
+      expect(screen.getByText("2 votes")).toBeVisible()
+    } else if (operation === "rsvp") {
+      expect(screen.getByRole("button", { name: "Going" })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      )
+      expect(screen.getByText("2 going")).toBeVisible()
+    } else {
+      expect(screen.getByText("Confirmed new photo")).toBeVisible()
+      expect(screen.queryByText("synthetic.png")).toBeNull()
+      expect(
+        screen.queryByText("Attach these photos again to finish your upload:")
+      ).toBeNull()
+    }
+    expect(getter).toHaveBeenCalledTimes(
+      timing === "same" ? 1 : timing === "pending read" ? 3 : 2
+    )
+    if (timing === "pending read") {
+      finishOldRead({
+        ok: operation === "vote" ? poll : operation === "rsvp" ? event : album,
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(screen.getByRole("heading", { name: updatedTitle })).toBeVisible()
+    }
+    expect(mutation).toHaveBeenCalledOnce()
+  }
+)
+it.each(["vote", "rsvp", "media"] as const)(
+  "does not hijack another same-kind resource after a late %s receipt",
+  async (operation) => {
+    let finish!: (value: unknown) => void
+    const kind =
+      operation === "vote" ? "poll" : operation === "rsvp" ? "event" : "album"
+    const id =
+      kind === "poll" ? poll.id : kind === "event" ? event.id : album.album.id
+    const title =
+      kind === "poll"
+        ? poll.title
+        : kind === "event"
+          ? event.title
+          : album.album.title
+    const getter =
+      kind === "poll"
+        ? mocks.poll
+        : kind === "event"
+          ? mocks.event
+          : mocks.album
+    const mutation =
+      operation === "vote"
+        ? mocks.vote
+        : operation === "rsvp"
+          ? mocks.rsvp
+          : mocks.addMedia
+    mutation.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const [target, setTarget] = createSignal(request(kind, id))
+    render(() => (
+      <GroupMeConversationTools
+        sessionId="chat-a"
+        canWrite
+        request={target()}
+      />
+    ))
+    await screen.findByRole("heading", { name: title })
+    if (operation === "vote") {
+      fireEvent.click(screen.getAllByRole("radio")[0])
+      click("Vote")
+    } else if (operation === "rsvp") click("Going")
+    else {
+      stagePhoto(imageFile())
+      click("Add photos")
+    }
+    await waitFor(() => expect(mutation).toHaveBeenCalledOnce())
+    const other =
+      kind === "album"
+        ? {
+            ...album,
+            album: {
+              ...album.album,
+              id: "another-album",
+              title: "Another resource",
+            },
+          }
+        : {
+            ...(kind === "poll" ? poll : event),
+            id: `another-${kind}`,
+            title: "Another resource",
+          }
+    getter.mockResolvedValue({ ok: other })
+    setTarget(request(kind, `another-${kind}`))
+    await screen.findByRole("heading", { name: "Another resource" })
+    finish({ ok: kind === "poll" ? poll : kind === "event" ? event : album })
+    await waitFor(() => expect(screen.queryByText("Saving…")).toBeNull())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(
+      screen.getByRole("heading", { name: "Another resource" })
+    ).toBeVisible()
+    expect(getter).toHaveBeenCalledTimes(2)
+    expect(mutation).toHaveBeenCalledOnce()
+  }
+)
+it.each([false, true])(
+  "keeps album pagination and staged files independent (select photos=%s)",
+  async (selectPhotos) => {
+    let finish!: (value: unknown) => void
+    mocks.album
+      .mockResolvedValueOnce({ ok: { ...album, nextCursor: "older" } })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          })
+      )
+    mount({ request: request("album", album.album.id) })
+    await screen.findByRole("heading", { name: album.album.title })
+    click("Load more photos")
+    await waitFor(() => expect(mocks.album).toHaveBeenCalledTimes(2))
+    if (selectPhotos) stagePhoto(imageFile([4, 5, 6], "retained-new.png"))
+    finish({
+      ok: {
+        ...album,
+        items: [
+          {
+            type: "image",
+            sourceId: "older-media",
+            name: "Older canonical photo",
+          },
+        ],
+      },
+    })
+    await screen.findByText("Older canonical photo")
+    expect(screen.queryByText("Loading…")).toBeNull()
+    if (selectPhotos) {
+      expect(screen.getByText("retained-new.png")).toBeVisible()
+      expect(
+        screen.getByRole("button", { name: "Add photos" })
+      ).not.toBeDisabled()
+      click("Add photos")
+      await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
+      expect(
+        mocks.addMedia.mock.calls[0][2].map((file: File) => file.name)
+      ).toEqual(["retained-new.png"])
+    } else expect(mocks.addMedia).not.toHaveBeenCalled()
+    expect(mocks.album).toHaveBeenCalledTimes(2)
+  }
+)
+it("refreshes a reopened newly-created detail without needing its original reference", async () => {
+  let finish!: (value: unknown) => void
+  mocks.vote.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  mount()
+  await beginPoll()
+  input("Title", "Synthetic lunch")
+  input("Options, one per line", "A\nB")
+  submit("Create poll")
+  await screen.findByRole("heading", { name: poll.title })
+  expect(mocks.poll).not.toHaveBeenCalled()
+  fireEvent.click(screen.getAllByRole("radio")[0])
+  click("Vote")
+  await waitFor(() => expect(mocks.vote).toHaveBeenCalledOnce())
+  click("Close conversation tools")
+  click("Conversation tools")
+  mocks.poll.mockResolvedValue({ ok: { ...poll, totalVotes: 4 } })
+  finish({ ok: poll })
+  await screen.findByText("4 votes")
+  expect(mocks.poll).toHaveBeenCalledOnce()
+})

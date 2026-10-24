@@ -295,7 +295,7 @@ export default function GroupMeConversationTools(props: {
           : kind === "events"
             ? await listGroupMeEvents(captured.api, cursor)
             : await listGroupMeAlbums(captured.api, cursor)
-    if (!captured.viewCurrent() || sequence !== readSequence) return
+    if (!captured.current() || sequence !== readSequence) return
     setLoading(false)
     if (result.err) {
       setLoadFailed(true)
@@ -369,7 +369,7 @@ export default function GroupMeConversationTools(props: {
         : reference.kind === "event"
           ? await getGroupMeEvent(captured.api, reference.id)
           : await getGroupMeAlbum(captured.api, reference.id)
-    if (!captured.viewCurrent() || sequence !== readSequence) return
+    if (!captured.current() || sequence !== readSequence) return
     setLoading(false)
     if (result.err) {
       setLoadFailed(true)
@@ -504,8 +504,43 @@ export default function GroupMeConversationTools(props: {
                 ? "albums"
                 : "pins"
         staleTabs.set(collection, (staleTabs.get(collection) ?? 0) + 1)
+        const affected: GroupMeRichReference | null = suffix.startsWith("vote:")
+          ? { kind: "poll", id: suffix.slice(5) }
+          : suffix.startsWith("rsvp:")
+            ? { kind: "event", id: suffix.slice(5) }
+            : suffix.startsWith("media:")
+              ? { kind: "album", id: suffix.slice(6) }
+              : null
+        const selected = detail()
+        const reference = !selected
+          ? detailReference()
+          : selected.kind === "pin"
+            ? null
+            : {
+                kind: selected.kind,
+                id:
+                  selected.kind === "album"
+                    ? selected.value.album.id
+                    : selected.value.id,
+              }
         if (captured.viewCurrent()) success(result.ok)
         else if (
+          affected &&
+          !creating() &&
+          reference?.kind === affected.kind &&
+          reference.id === affected.id
+        ) {
+          // Returning to the same resource does not restore the old callback's
+          // ownership. Read its current state instead of replaying that receipt.
+          if (open()) void showDetail(affected)
+          else {
+            readSequence++
+            setDetail(null)
+            setDetailReference(affected)
+            setLoading(false)
+            setLoadFailed(false)
+          }
+        } else if (
           open() &&
           tab() === collection &&
           !detail() &&
@@ -1021,7 +1056,7 @@ export default function GroupMeConversationTools(props: {
       selected.value.album.id,
       selected.value.nextCursor
     )
-    if (!captured.viewCurrent() || sequence !== readSequence) return
+    if (!captured.current() || sequence !== readSequence) return
     // This read owns the loading indicator even if a concurrent upload has
     // replaced its detail. It must release the indicator without adopting
     // that now-stale page or clearing another view's newer request.
