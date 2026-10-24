@@ -404,3 +404,88 @@ describe("retired receipt placement", () => {
     expect(result.pages[1].items[0]).toBe(canonical)
   })
 })
+
+describe("preserved canonical duplicate provenance", () => {
+  const context = (model: string) =>
+    JSON.stringify({ v: 1, kind: "chat", model })
+  const cases = [
+    {
+      name: "missing first context",
+      first: undefined,
+      later: context("later canonical"),
+      expected: context("later canonical"),
+    },
+    {
+      name: "blank first context",
+      first: "",
+      later: context("later canonical"),
+      expected: context("later canonical"),
+    },
+    {
+      name: "existing first context",
+      first: context("first canonical"),
+      later: context("later canonical"),
+      expected: context("first canonical"),
+    },
+    {
+      name: "no canonical context",
+      first: undefined,
+      later: undefined,
+      expected: undefined,
+    },
+  ]
+  it.each(
+    cases.flatMap((item) => [false, true].map((body) => ({ ...item, body })))
+  )(
+    "fills only missing exact canonical context ($name, body override=$body)",
+    ({ first, later, expected, body }) => {
+      const canonical = mem("canonical", {
+        sourceContext: first,
+        output: [{ type: "text", content: "Canonical body" }],
+        metadata: { proof: "canonical" },
+        authorUID: "canonical-author",
+        timestamp: new Date(123),
+      })
+      const original = data([
+        {
+          items: [
+            mem("pending", { sourceContext: context("pending") }),
+            mem("newer"),
+            canonical,
+          ],
+          nextCursor: "cursor-1",
+        },
+        {
+          items: [mem("canonical", { sourceContext: later }), mem("older")],
+          nextCursor: "cursor-2",
+        },
+      ])
+      const before = JSON.stringify(original)
+      const confirmed = mem("canonical", {
+        sourceContext: context("receipt"),
+        output: [{ type: "text", content: "Proven stream body" }],
+        metadata: { proof: "receipt" },
+        authorUID: "receipt-author",
+      })
+      const result = reconcileConfirmedPair(original, "pending", confirmed, {
+        preserveCanonical: true,
+        ...(body ? { canonicalBody: { output: confirmed.output } } : {}),
+      })
+      const rows = result.pages.flatMap((page) => page.items)
+      expect(rows.map((row) => row.id)).toEqual(["canonical", "newer", "older"])
+      const actual = rows[0]
+      expect(actual.sourceContext).toBe(expected)
+      expect(actual.output).toBe(body ? confirmed.output : canonical.output)
+      expect(actual.metadata).toBe(canonical.metadata)
+      expect(actual.authorUID).toBe(canonical.authorUID)
+      expect(actual.timestamp).toBe(canonical.timestamp)
+      if (!body && first === expected) expect(actual).toBe(canonical)
+      expect(result.pageParams).toBe(original.pageParams)
+      expect(result.pages.map((page) => page.nextCursor)).toEqual([
+        "cursor-1",
+        "cursor-2",
+      ])
+      expect(JSON.stringify(original)).toBe(before)
+    }
+  )
+})
