@@ -391,14 +391,31 @@ describe("liveDockLift", () => {
   })
 
   it("lifts above a full-width composer in the dock's column", () => {
-    expect(liveDockLift([rect(0, 740, 375, 812)], viewport, 300, 84)).toBe(
+    expect(liveDockLift([rect(0, 740, 375, 812)], viewport, 300, 84, 52)).toBe(
       812 - 740 + 12
     )
   })
 
   it("stays down when the composer ends left of the dock column", () => {
     const wide = { width: 1440, height: 900 }
-    expect(liveDockLift([rect(510, 822, 1250, 886)], wide, 1364, 84)).toBe(0)
+    expect(liveDockLift([rect(510, 822, 1250, 886)], wide, 1364, 84, 52)).toBe(
+      0
+    )
+  })
+
+  it("never lifts the dock off the top of the screen", () => {
+    // A sheet that fills the column from the very top into the bottom band.
+    const dockHeight = 132
+    const lift = liveDockLift(
+      [rect(0, 0, 375, 812)],
+      viewport,
+      200,
+      dockHeight + 32,
+      dockHeight
+    )
+    expect(lift).toBe(812 - dockHeight - 12)
+    // Bottom offset = lift, so the dock's top edge stays on screen.
+    expect(812 - lift - dockHeight).toBeGreaterThanOrEqual(0)
   })
 
   it("ignores hidden and off-band obstacles", () => {
@@ -407,7 +424,8 @@ describe("liveDockLift", () => {
         [rect(0, 0, 0, 0), rect(0, 100, 375, 200)],
         viewport,
         300,
-        84
+        84,
+        52
       )
     ).toBe(0)
   })

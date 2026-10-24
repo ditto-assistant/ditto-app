@@ -419,7 +419,13 @@ export function LiveModeDock(): JSX.Element {
       el.isConnected ? el.getBoundingClientRect() : null
     ).filter((rect): rect is DOMRect => rect !== null)
     setLift(
-      liveDockLift(rects, viewport, dock.left - 8, dock.height + DOCK_INSET * 2)
+      liveDockLift(
+        rects,
+        viewport,
+        dock.left - 8,
+        dock.height + DOCK_INSET * 2,
+        dock.height
+      )
     )
   }
 
