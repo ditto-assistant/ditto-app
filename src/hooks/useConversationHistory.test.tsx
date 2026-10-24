@@ -1071,6 +1071,17 @@ describe("native connector private history", () => {
         expect(queryClient.getQueryData(visibleKey)).toBeDefined()
       )
       await waitFor(() => expect(get().isLoading()).toBe(false))
+      expect(
+        get()
+          .messages()
+          .find((message) => message.id === pending)?.input
+      ).toEqual([{ type: "text", content: "Private question" }])
+      expect(get().streamingAssistant()?.output).toEqual(reply.output)
+      if (outcome === "remote" || outcome === "durable-remote")
+        get().appendRemoteStream(connector, " after switching", "", identity)
+      else get().updateOptimisticResponse(" after switching")
+      reply.output[0].content += " after switching"
+      expect(get().streamingAssistant()?.output).toEqual(reply.output)
       if (outcome !== "rollback") {
         // This view may have loaded the canonical user pair before its
         // answer finished. Completion must replace that stale partial row.
@@ -1315,6 +1326,77 @@ describe("native connector private history", () => {
       JSON.stringify([{ type: "text", content: "Known confirmed answer" }])
     )
   })
+
+  it.each([false, true])(
+    "refreshes a canceled cold view after receipt and recovers its pagination after offline (native origin=%s)",
+    async (native) => {
+      activeThreadIdAccessor = () => connector
+      const get = renderProvider()
+      if (native) get().setConnectorPrivateHistory(connector, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      get().addOptimisticMessage(
+        [{ type: "text", content: "Private question" }],
+        connector
+      )
+      get().updateOptimisticResponse("Known answer")
+      const requests: Array<{
+        resolve: (value: unknown) => void
+        reject: (error: Error) => void
+      }> = []
+      fetchMock.mockImplementation(
+        () =>
+          new Promise((resolve, reject) => requests.push({ resolve, reject }))
+      )
+      get().setConnectorPrivateHistory(connector, !native)
+      const selected = native ? key() : privateKey()
+      await waitFor(() => expect(requests).toHaveLength(1))
+      expect(queryClient.getQueryData(selected)).toBeUndefined()
+      get().finalizeOptimisticMessage("cold-view-confirmed")
+      const receipt = () =>
+        get()
+          .messages()
+          .find((message) => message.id === "cold-view-confirmed")
+      expect(receipt()?.output).toEqual([
+        { type: "text", content: "Known answer" },
+      ])
+      // The canceled pre-receipt request cannot erase the receipt. A distinct
+      // replacement head GET must start without navigation or manual refetch.
+      requests[0].resolve({ items: [], nextCursor: "" })
+      await waitFor(() => expect(requests).toHaveLength(2))
+      requests[1].reject(new Error("Synthetic replacement read offline"))
+      await waitFor(() => expect(get().isError()).toBe(true))
+      expect(receipt()?.output).toEqual([
+        { type: "text", content: "Known answer" },
+      ])
+      const canonical = {
+        ...memory("cold-view-confirmed"),
+        output: [{ type: "text", content: "Known answer" }],
+      }
+      fetchMock.mockImplementation(async (url) =>
+        requestURL(url).searchParams.has("cursor")
+          ? { items: [memory("older-private")], nextCursor: "" }
+          : { items: [canonical], nextCursor: "private-older-cursor" }
+      )
+      await get().refetch()
+      await waitFor(() => expect(get().hasNextPage()).toBe(true))
+      await get().fetchNextPage()
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "older-private")
+      ).toBe(true)
+      expect(
+        get()
+          .messages()
+          .filter((message) => message.id === canonical.id)
+      ).toHaveLength(1)
+      expect(
+        requestURL(fetchMock.mock.calls.at(-1)![0]).searchParams.get("cursor")
+      ).toBe("private-older-cursor")
+    }
+  )
 
   it("keeps background optimistic finalization and completion hydration in the captured native cache", async () => {
     const [thread, setThread] = createSignal<string | null>(connector)

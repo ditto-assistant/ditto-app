@@ -192,11 +192,13 @@ export function reconcileConfirmedPair(
   // A retired stream snapshot stops receiving content when its successor
   // takes over. An already hydrated canonical row is therefore authoritative,
   // even when its pending duplicate appears earlier on a different page.
-  const canonical = options.preserveCanonical
-    ? oldData.pages
-        .flatMap((page) => page.items)
-        .find((item) => item.id === confirmed.id)
-    : undefined
+  const canonicalRows = oldData.pages
+    .flatMap((page) => page.items)
+    .filter((item) => item.id === confirmed.id)
+  const canonical = options.preserveCanonical ? canonicalRows[0] : undefined
+  const canonicalContext = canonicalRows.find(
+    (item) => item.sourceContext
+  )?.sourceContext
   let adopted = false
   const pages = oldData.pages.map((page) => ({
     ...page,
@@ -209,9 +211,11 @@ export function reconcileConfirmedPair(
         {
           ...item,
           ...confirmed,
-          // The other view may have already hydrated richer canonical provenance.
+          // Preserve provenance from an exact canonical ID, including when a
+          // pending duplicate comes first. Pending-only context is not proof.
           timestamp: item.timestamp,
-          sourceContext: confirmed.sourceContext || item.sourceContext,
+          sourceContext:
+            canonicalContext || confirmed.sourceContext || item.sourceContext,
           metadata:
             item.metadata || confirmed.metadata
               ? { ...item.metadata, ...confirmed.metadata }
