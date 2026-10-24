@@ -1,4 +1,4 @@
-/* Live-mode dock: the waveform launcher and the minimized live orb.
+/* Live-mode entry button and the minimized live orb dock.
    Colours are kit roles (--ditto-*) with app-token fallbacks; the end-call
    button uses the status danger pair, which deliberately ignores the palette.
    The aura's motion is driven by --live-level (0..1, set per audio frame). */
@@ -30,32 +30,40 @@
   display: none;
 }
 
-/* ---- Launcher ---------------------------------------------------------- */
+/* ---- Entry point -------------------------------------------------------- */
 
-/* A labelled pill, not a bare glyph: touch users never see the tooltip. */
-.live-dock-launcher {
+/* The waveform button lives in the composer (left of Send) or the header
+   (surfaces without a composer). It takes its host's control geometry; this
+   only pins the glyph and the pressed state. */
+.live-mode-button {
   display: inline-flex;
-  height: 48px;
-  min-width: 48px;
+  min-width: 44px;
+  min-height: 44px;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 0 18px 0 14px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--ditto-action, var(--primary));
-  color: var(--ditto-action-ink, var(--primary-foreground));
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1;
-  box-shadow:
-    0 1px 2px color-mix(in oklch, var(--ditto-ink, black) 18%, transparent),
-    0 8px 24px -8px
-      color-mix(in oklch, var(--ditto-ink, black) 35%, transparent);
-  cursor: pointer;
-  transition:
-    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 160ms ease;
+}
+
+.live-mode-button > svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* In the send slot it must not borrow Send's state colours (muted when the
+   field is empty, red while streaming): repeat the class to outrank them. */
+.v2-product-shell
+  .v2-composer-send-slot
+  .live-mode-button.live-mode-button.live-mode-button {
+  background: var(--v2-raised) !important;
+  color: var(--v2-ink) !important;
+  opacity: 1 !important;
+}
+
+.v2-product-shell
+  .v2-composer-send-slot
+  .live-mode-button.live-mode-button.live-mode-button[data-active="true"],
+.live-mode-button.v2-studio-icon-button[data-active="true"] {
+  background: var(--v2-ink) !important;
+  color: var(--v2-surface, var(--v2-bg)) !important;
 }
 
 .live-dock-kbd {
@@ -67,27 +75,6 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--ditto-muted, var(--muted-foreground));
-}
-
-.live-dock-launcher:hover {
-  transform: scale(1.05);
-}
-
-.live-dock-launcher:active {
-  transform: scale(0.96);
-}
-
-.live-dock-launcher:focus-visible,
-.live-dock-control:focus-visible,
-.live-orb:focus-visible {
-  outline: 2px solid var(--ditto-ink, var(--foreground));
-  outline-offset: 3px;
-}
-
-.live-dock-launcher:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  transform: none;
 }
 
 /* ---- Minimized session ------------------------------------------------- */
@@ -447,15 +434,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .live-dock,
-  .live-dock-launcher,
   .live-orb-halo,
   .live-orb-core {
     transition: none;
-  }
-
-  .live-dock-launcher:hover,
-  .live-dock-launcher:active {
-    transform: none;
   }
 
   /* State reads from the status line, the static ring and the static

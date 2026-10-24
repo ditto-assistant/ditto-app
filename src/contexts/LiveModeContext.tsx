@@ -296,6 +296,11 @@ export function useLiveMode(): LiveModeContextValue {
   return context
 }
 
+/** For chrome that may render outside the provider (tests, embeds). */
+export function useOptionalLiveMode(): LiveModeContextValue | undefined {
+  return useContext(LiveModeContext)
+}
+
 interface LiveModeProviderProps {
   children: JSX.Element
 }
