@@ -183,6 +183,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   useConnectorAutoSync: () => () => false,
 }))
 import Surface from "./V2ConnectorChatSurface"
+import { useComposerDraft } from "@/hooks/useComposerDraft"
 import {
   readLocalDraft,
   clearAllLocalDrafts,
@@ -498,3 +499,70 @@ it("drops failed input with its query removal without crossing another thread's 
   navigate("external:groupme-room-B")
   await waitFor(() => expect(field().value).toBe("Volatile B"))
 })
+
+it.each(
+  [false, true].flatMap((localOnly) =>
+    ["save", "discard"].flatMap((operation) =>
+      [false, true].map(
+        (sameScope) => [localOnly, operation, sameScope] as const
+      )
+    )
+  )
+)(
+  "synchronizes real-hook durability only for the same query (local=%s, operation=%s, shared=%s)",
+  async (localOnly, operation, sameScope) => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now())
+    onTestFinished(() => clock.mockRestore())
+    client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    let first!: ReturnType<typeof useComposerDraft>,
+      second!: ReturnType<typeof useComposerDraft>
+    const Harness = () => {
+      first = useComposerDraft({
+        agentID: () => "durability-consumer-a",
+        kgID: () => null,
+        localOnly,
+      })
+      second = useComposerDraft({
+        agentID: () =>
+          sameScope ? "durability-consumer-a" : "durability-consumer-b",
+        kgID: () => null,
+        localOnly,
+      })
+      return null
+    }
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    await tick()
+    first.save("Physical input")
+    h.storageFault = "all"
+    first.save("Shared failed input")
+    expect(first.isDurable()).toBe(false)
+    if (sameScope)
+      await waitFor(() => {
+        expect(second.hydration()?.prompt).toBe("Shared failed input")
+        expect(second.isDurable()).toBe(false)
+      })
+    h.storageFault = "none"
+    if (operation === "save") second.save("Recovered input")
+    else second.discard()
+    await waitFor(() => {
+      expect(second.isDurable()).toBe(true)
+      expect(first.hydration()?.prompt).toBe(
+        sameScope
+          ? operation === "save"
+            ? "Recovered input"
+            : ""
+          : "Shared failed input"
+      )
+      expect(first.isDurable()).toBe(sameScope)
+    })
+  }
+)

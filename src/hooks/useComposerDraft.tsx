@@ -239,16 +239,12 @@ export function useComposerDraft(
     void query.dataUpdatedAt
     return failedMirror(current) ?? readLocalDraft(current)
   })
-  let durabilityScope: string | undefined
   createEffect(() => {
     const current = scope()
     localRecord()
-    const key = current ? draftStorageKey(current) : ""
-    const failed = current ? failedMirror(current) : undefined
-    if (key !== durabilityScope) {
-      durabilityScope = key
-      setDurable(!failed)
-    } else if (failed) setDurable(false)
+    // A successful write by any consumer of this exact Query retires its
+    // failed mirror, so every consumer must recover its durability status.
+    setDurable(!current || !failedMirror(current))
   })
 
   /**
