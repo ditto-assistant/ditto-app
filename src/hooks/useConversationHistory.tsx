@@ -256,6 +256,8 @@ interface SessionStreamState {
   pendingMessageId: string | null // temp ID of message in cache
   pendingSessionId: string | null
   pendingGraphID: string
+  /** The feed projection which owns this stream's optimistic row. */
+  pendingConversationKey: readonly string[]
   pendingInput: PromptV2Content[]
   // The turn began a new conversation in its thread (see OptimisticMessageOptions).
   // Kept on the slot because the slot, not the cache, is what the pending row
@@ -816,6 +818,23 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     rollbackData: null,
   })
 
+  const streamConversationKey = (
+    slot: SessionStreamState | undefined,
+    sessionID: string,
+    graphID: string
+  ): readonly string[] =>
+    slot?.pendingConversationKey ??
+    conversationKeys.list(user()?.uid ?? "", graphID, sessionID)
+  const refreshOtherConversationViews = (ownerKey: readonly string[]) => {
+    // Refresh other existing projections after settlement. Copying pages would
+    // mix imported batches/cursors into private history; only REST may fill them.
+    void queryClient.invalidateQueries({
+      queryKey: ownerKey.slice(0, 4),
+      predicate: (entry) =>
+        JSON.stringify(entry.queryKey) !== JSON.stringify(ownerKey),
+    })
+  }
+
   // The session whose stream the single-argument mutators
   // (updateOptimisticResponse, addToolCall*, moderation, finalize, …) target.
   // The socket/SSE driver produces events for one active stream at a time under
@@ -1019,8 +1038,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       activeConversationGraphID()
     )
     const scrollSnapshot = key === activeKey ? captureChatScrollState() : null
+    const ownerKey = current.pendingConversationKey
     clearRemoteStreamingArgs(key)
     clearSessionStream(key)
+    refreshOtherConversationViews(ownerKey)
     restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
@@ -1078,6 +1099,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     turnID: string
     pairID: string
     queueTurnID?: string
+    conversationKey: readonly string[]
   }
   const retiredRemoteStreams = new Map<string, RetiredRemoteStream>()
   onCleanup(() => retiredRemoteStreams.clear())
@@ -1843,6 +1865,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingMessageId: tempPairId,
       pendingSessionId: cacheSessionId,
       pendingGraphID: graphID,
+      pendingConversationKey: queryKey,
       pendingInput: input,
       conversationStart: options.conversationStart,
       // Recorded so the socket bridge suppresses only THIS turn's own WS echo
@@ -2090,11 +2113,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const pendingSessionId = slot?.pendingSessionId ?? "main"
       const pendingGraphID = slot?.pendingGraphID ?? activeConversationGraphID()
       queryClient.setQueryData(
-        conversationKeys.list(
-          user()?.uid ?? "",
-          pendingGraphID,
-          pendingSessionId
-        ),
+        streamConversationKey(slot, pendingSessionId, pendingGraphID),
         (oldData: InfiniteData<ConversationResponse> | undefined) =>
           removePendingPairFromFirstPage(oldData, pendingId)
       )
@@ -2104,6 +2123,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // Clear streaming state
     if (key != null) clearSessionStream(key)
     if (ownsActiveStream) setStreamingStore("rollbackData", null)
+    if (slot) refreshOtherConversationViews(slot.pendingConversationKey)
 
     return rollbackData
   }
@@ -2174,10 +2194,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     const scrollSnapshot = captureChatScrollState()
     queryClient.setQueryData(
-      conversationKeys.list(
-        user()?.uid ?? "",
-        slot.pendingGraphID,
-        slot.pendingSessionId ?? "main"
+      streamConversationKey(
+        slot,
+        slot.pendingSessionId ?? "main",
+        slot.pendingGraphID
       ),
       (oldData: InfiniteData<ConversationResponse> | undefined) =>
         mapPendingPairInput(oldData, pendingId, (input) => withSafety(input))
@@ -2221,10 +2241,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // and recreate the DOM node, which clamps scrollTop and causes a visible
     // jump to the top of the feed. By keeping the temp ID, the <For> sees
     // no change in its items — only the message data (output) updates.
-    const queryKey = conversationKeys.list(
-      user()?.uid ?? "",
-      pendingGraphID,
-      pendingSessionId
+    const queryKey = streamConversationKey(
+      slot,
+      pendingSessionId,
+      pendingGraphID
     )
 
     const finalizedMessage: Memory = {
@@ -2254,6 +2274,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         (oldData: InfiniteData<ConversationResponse> | undefined) =>
           swapPendingPairId(oldData, pendingId, finalizedPairId)
       )
+      refreshOtherConversationViews(queryKey)
       restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
     })
 
@@ -2855,10 +2876,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     graphID: string
   ) => {
     if (!slot.pendingMessageId) return
-    const queryKey = conversationKeys.list(
-      user()?.uid ?? "",
-      graphID,
-      getConversationSessionId(sessionID)
+    const queryKey = streamConversationKey(
+      slot,
+      getConversationSessionId(sessionID),
+      graphID
     )
     const message: Memory = {
       id: slot.pendingMessageId,
@@ -2893,6 +2914,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       turnID: slot.remoteTurnID ?? "",
       pairID: slot.finalizedPairID ?? "",
       queueTurnID: slot.queueTurnID,
+      conversationKey: slot.pendingConversationKey,
     })
   }
 
@@ -3102,6 +3124,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         (existingRemote ? existing.sourceContext : undefined),
       pendingSessionId: getConversationSessionId(sessionId),
       pendingGraphID: graphID,
+      pendingConversationKey: existingRemote
+        ? streamConversationKey(
+            existing,
+            getConversationSessionId(sessionId),
+            graphID
+          )
+        : conversationKeys.list(
+            user()?.uid ?? "",
+            graphID,
+            getConversationSessionId(sessionId)
+          ),
       // A command-driven local send marked its confirmed row; the stream that
       // follows is the same turn under the same `remote-<turnID>` id.
       conversationStart: existingRemote
@@ -3626,11 +3659,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         retired.graphID,
         retired.queueTurnID
       )
-    const queryKey = conversationKeys.list(
-      user()?.uid ?? "",
-      retired.graphID,
-      getConversationSessionId(retired.sessionID)
-    )
+    const queryKey = retired.conversationKey
     forgetRetiredRemoteStream(retired)
 
     if (!finalizedPairID) {
@@ -3669,6 +3698,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         finalizedPairID
       )
       queryClient.invalidateQueries({ queryKey, refetchType: "none" })
+      refreshOtherConversationViews(queryKey)
     })
     return true
   }
@@ -3733,10 +3763,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const terminalOutput = errorMessage
       ? [...slot.output, ...errorOutput]
       : slot.output
-    const queryKey = conversationKeys.list(
-      user()?.uid ?? "",
-      graphID,
-      getConversationSessionId(sessionId)
+    const queryKey = streamConversationKey(
+      slot,
+      getConversationSessionId(sessionId),
+      graphID
     )
 
     if (pendingID && finalizedPairID) {
@@ -3788,6 +3818,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         notifyConversationCacheMutation()
         restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
         queryClient.invalidateQueries({ queryKey, refetchType: "none" })
+        refreshOtherConversationViews(queryKey)
       })
       return
     }
@@ -3835,10 +3866,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     const key = getConversationStreamKey(sessionId, graphID)
     const slot = streamingStore.bySession[key]
-    const queryKey = conversationKeys.list(
-      user()?.uid ?? "",
-      graphID,
-      getConversationSessionId(sessionId)
+    const queryKey = streamConversationKey(
+      slot,
+      getConversationSessionId(sessionId),
+      graphID
     )
     // A Router turn answering this queue row streams under its own ids.
     const answersQueueRow =
