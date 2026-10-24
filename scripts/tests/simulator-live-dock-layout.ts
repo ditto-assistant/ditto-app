@@ -13,7 +13,6 @@
 import { mkdir } from "node:fs/promises"
 import { chromium, devices, type Page } from "playwright"
 import { version } from "../../package.json"
-import { openMobileAppMenu } from "./simulator-agent-chats"
 
 const baseURL = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3026"
 const artifactDir = process.env.LIVE_DOCK_ARTIFACT_DIR
@@ -66,7 +65,6 @@ let peeksSeen = 0
 let orbChromaMin = Number.POSITIVE_INFINITY
 let composerRowsMeasured = 0
 let surfacesMeasured = 0
-let drawerMeasured = 0
 
 function fail(caseId: string, phase: string, reason: string, detail = "") {
   failures.push({ case: caseId, phase, reason, detail })
@@ -214,7 +212,7 @@ async function runCase(testCase: (typeof cases)[number]) {
     if (!response?.ok())
       throw new Error(`navigation failed: ${response?.status()}`)
     await page.locator(".composer-shell-root textarea").first().waitFor()
-    await page.getByTestId("live-mode-launcher").waitFor()
+    await page.locator(COMPOSER_LIVE).waitFor()
     // Let the dock's rAF-coalesced measurement settle.
     await page.waitForTimeout(400)
 
@@ -223,46 +221,11 @@ async function runCase(testCase: (typeof cases)[number]) {
     const vw = testCase.width
     const vh = testCase.height
 
-    // --- launcher -------------------------------------------------------
-    {
-      const phase = "launcher"
-      const b = await boxes(page, {
-        launcher: '[data-testid="live-mode-launcher"]',
-        send,
-        composer,
-      })
-      for (const key of ["launcher", "send", "composer"] as const) {
-        if (!b[key]) fail(caseId, phase, "missing-structure", key)
-        else if (!b[key].visible) fail(caseId, phase, "not-rendered", key)
-      }
-      if (b.launcher && b.send && b.composer) {
-        measured++
-        within(caseId, phase, "launcher", b.launcher, vw, vh)
-        if (intersects(b.launcher, b.send))
-          fail(caseId, phase, "covers-send", JSON.stringify(b))
-        if (intersects(b.launcher, b.composer))
-          fail(caseId, phase, "covers-composer", JSON.stringify(b))
-        if (Math.abs(vw - b.launcher.right - 16) > 1)
-          fail(caseId, phase, "not-right-anchored", `${vw - b.launcher.right}`)
-        if (b.launcher.width < 44 || b.launcher.height < 44)
-          fail(caseId, phase, "small-target", JSON.stringify(b.launcher))
-      }
-      const name = await page
-        .getByTestId("live-mode-launcher")
-        .getAttribute("aria-label")
-      if (name !== "Start live mode") fail(caseId, phase, "label", String(name))
-      const visibleLabel = await page
-        .locator('[data-testid="live-mode-launcher"] .live-dock-launcher-label')
-        .evaluate((el) => ({
-          text: el.textContent?.trim(),
-          width: el.getBoundingClientRect().width,
-        }))
-      if (visibleLabel.text !== "Live" || visibleLabel.width <= 0)
-        fail(caseId, phase, "unlabelled-launcher", JSON.stringify(visibleLabel))
-      await viewportChecks(page, caseId, phase)
-      if (artifactDir) {
-        await page.screenshot({ path: `${artifactDir}/${caseId}-launcher.png` })
-      }
+    // --- entry points --------------------------------------------------
+    await chatEntryChecks(page, caseId, vw, vh)
+    await viewportChecks(page, caseId, "entry")
+    if (artifactDir) {
+      await page.screenshot({ path: `${artifactDir}/${caseId}-entry.png` })
     }
 
     // --- orb variants ---------------------------------------------------
@@ -301,9 +264,6 @@ async function runCase(testCase: (typeof cases)[number]) {
       ] as const) {
         if (!b[key]) fail(caseId, phase, "missing-structure", key)
         else if (!b[key].visible) fail(caseId, phase, "not-rendered", key)
-      }
-      if (await page.getByTestId("live-mode-launcher").count()) {
-        fail(caseId, phase, "launcher-still-mounted")
       }
       if (b.orb && b.capsule && b.caption && b.send && b.composer && b.end) {
         measured++
@@ -484,9 +444,16 @@ async function composerControls(page: Page) {
   })
 }
 
-async function hitTestLauncher(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    const el = document.querySelector('[data-testid="live-mode-launcher"]')
+const COMPOSER_LIVE =
+  '[data-testid="live-mode-launcher"][data-placement="composer"]'
+const HEADER_LIVE =
+  '[data-testid="live-mode-launcher"][data-placement="header"]'
+const HEADER_TEMPORARY = '[data-testid="header-temporary-chat"]'
+
+/** "ok" when a real pointer at the element's centre would land on it. */
+async function hitTest(page: Page, selector: string): Promise<string> {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel)
     if (!el) return "missing"
     const r = el.getBoundingClientRect()
     if (r.width === 0) return "not-rendered"
@@ -498,7 +465,115 @@ async function hitTestLauncher(page: Page): Promise<string> {
     return el.contains(hit)
       ? "ok"
       : `covered-by ${hit.tagName}.${String(hit.className).slice(0, 60)}`
+  }, selector)
+}
+
+/**
+ * 44px wherever touch is likely. The desktop header (>= 1024px) is a 36px
+ * mouse row whose icon buttons are all 36px; matching them is the bar there.
+ */
+function headerTargetMin(vw: number): number {
+  return vw >= 1024 ? 36 : 44
+}
+
+/** Visible buttons in the header that holds the page title. */
+async function headerControls(page: Page) {
+  return page.evaluate(() => {
+    const header = document
+      .querySelector("[data-header-page-title]")
+      ?.closest("header")
+    if (!header) return null
+    return Array.from(header.querySelectorAll<HTMLElement>("button"))
+      .filter((el) => {
+        const r = el.getBoundingClientRect()
+        return (
+          r.width > 0 && r.height > 0 && !el.closest("[aria-hidden='true']")
+        )
+      })
+      .map((el) => {
+        const r = el.getBoundingClientRect()
+        return {
+          name: el.getAttribute("aria-label") || el.textContent?.trim() || "",
+          box: {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+            width: r.width,
+            height: r.height,
+            visible: true,
+          },
+        }
+      })
   })
+}
+
+/**
+ * The entry points on a chat surface: Live mode in the composer just left of
+ * Send, Temporary chat in the header, nothing floating above the composer.
+ */
+async function chatEntryChecks(
+  page: Page,
+  caseId: string,
+  vw: number,
+  vh: number
+) {
+  const phase = "entry"
+  const b = await boxes(page, {
+    live: COMPOSER_LIVE,
+    send: '[aria-label="Send message"]',
+    temporary: HEADER_TEMPORARY,
+  })
+  for (const key of ["live", "send", "temporary"] as const) {
+    if (!b[key]) fail(caseId, phase, "missing-structure", key)
+    else if (!b[key].visible) fail(caseId, phase, "not-rendered", key)
+  }
+  if (!b.live || !b.send || !b.temporary) return
+  measured++
+  for (const key of ["live", "send", "temporary"] as const) {
+    within(caseId, phase, key, b[key]!, vw, vh)
+    const min = key === "temporary" ? headerTargetMin(vw) : 44
+    if (b[key]!.width < min || b[key]!.height < min)
+      fail(caseId, phase, "small-target", `${key} ${JSON.stringify(b[key])}`)
+  }
+  if (intersects(b.live, b.send)) fail(caseId, phase, "live-covers-send")
+  if (b.live.right > b.send.left + 0.5)
+    fail(caseId, phase, "live-not-left-of-send", JSON.stringify(b))
+  const midLive = (b.live.top + b.live.bottom) / 2
+  const midSend = (b.send.top + b.send.bottom) / 2
+  if (Math.abs(midLive - midSend) > 4)
+    fail(caseId, phase, "live-off-send-row", `${midLive} vs ${midSend}`)
+  for (const sel of [COMPOSER_LIVE, HEADER_TEMPORARY]) {
+    const hit = await hitTest(page, sel)
+    if (hit !== "ok") fail(caseId, phase, "not-reachable", `${sel} ${hit}`)
+  }
+  const label = await page.locator(COMPOSER_LIVE).getAttribute("aria-label")
+  if (label !== "Start live mode") fail(caseId, phase, "label", String(label))
+  const temporaryLabel = await page
+    .locator(HEADER_TEMPORARY)
+    .getAttribute("aria-label")
+  if (temporaryLabel !== "Temporary chat")
+    fail(caseId, phase, "label", String(temporaryLabel))
+  // One way in per screen, and no floating pill over the composer.
+  if (await page.locator(HEADER_LIVE).count())
+    fail(caseId, phase, "duplicate-entry", "header live button on a chat")
+  if (await page.locator('[data-testid="composer-temporary-chat"]').count())
+    fail(caseId, phase, "temporary-still-in-composer")
+  const dockView = await page.getByTestId("live-dock").getAttribute("data-view")
+  if (dockView !== "none")
+    fail(caseId, phase, "floating-entry", String(dockView))
+  const header = await headerControls(page)
+  if (!header) fail(caseId, phase, "missing-structure", "header")
+  else
+    for (let i = 0; i < header.length; i++)
+      for (let j = i + 1; j < header.length; j++)
+        if (intersects(header[i].box, header[j].box))
+          fail(
+            caseId,
+            phase,
+            "header-overlap",
+            `${header[i].name} x ${header[j].name}`
+          )
 }
 
 const narrowWidths = [375, 390, 414, 430]
@@ -531,7 +606,14 @@ async function runNarrowSweep() {
         })
         if (!response?.ok()) throw new Error(`${caseId}: navigation failed`)
         await page.locator(".composer-shell-root textarea").first().waitFor()
-        await page.getByTestId("live-mode-launcher").waitFor()
+        await page.locator(COMPOSER_LIVE).waitFor()
+        if (process.env.LIVE_DOCK_SELFTEST === "entry-order") {
+          // Probe self-test: put Live after Send; this must go red.
+          await page.addStyleTag({
+            content:
+              ".v2-composer-submit-actions .live-mode-button { order: 9; }",
+          })
+        }
         if (process.env.LIVE_DOCK_SELFTEST === "composer-overlap") {
           // Probe self-test: drag Send onto the field; this must go red.
           await page.addStyleTag({
@@ -563,20 +645,9 @@ async function runNarrowSweep() {
               )
           }
         }
-        const launcher = await boxes(page, {
-          launcher: '[data-testid="live-mode-launcher"]',
-        })
-        if (!launcher.launcher?.visible) {
-          fail(caseId, "composer", "not-rendered", "launcher")
-        } else {
-          within(caseId, "composer", "launcher", launcher.launcher, width, 844)
-          for (const control of controls) {
-            if (intersects(launcher.launcher, control.box))
-              fail(caseId, "composer", "dock-covers-control", control.name)
-          }
-        }
-        const hit = await hitTestLauncher(page)
-        if (hit !== "ok") fail(caseId, "composer", "launcher-hit", hit)
+        if (!controls.some((c) => c.name === "Start live mode"))
+          fail(caseId, "composer", "missing-structure", "composer live button")
+        await chatEntryChecks(page, caseId, width, 844)
         await viewportChecks(page, caseId, "composer")
         if (artifactDir && width === 390) {
           await page.screenshot({ path: `${artifactDir}/${caseId}.png` })
@@ -613,10 +684,8 @@ async function runSurfaces() {
           waitUntil: "domcontentloaded",
         })
         if (!response?.ok()) throw new Error(`${caseId}: navigation failed`)
-        progress("launcher")
-        await page.getByTestId("live-mode-launcher").waitFor()
-        await page.waitForTimeout(400)
-        progress("title")
+        await page.getByTestId("live-dock").waitFor({ state: "attached" })
+        await page.waitForTimeout(600)
         const title = await page
           .locator("[data-header-page-title]")
           .first()
@@ -625,9 +694,31 @@ async function runSurfaces() {
         surfaceTitles[caseId] = title?.trim() ?? null
         if (surface.expect && !title?.includes(surface.expect))
           fail(caseId, "surface", "wrong-surface", String(title))
-        progress("hit")
-        const hit = await hitTestLauncher(page)
-        if (hit !== "ok") fail(caseId, "surface", "launcher-hit", hit)
+        // Exactly one way in: the composer's button where a reachable
+        // composer is showing, otherwise the header's (including when the
+        // floating browser window covers the composer).
+        const composerReachable =
+          (await page.locator(COMPOSER_LIVE).count()) > 0 &&
+          (await hitTest(page, COMPOSER_LIVE)) === "ok"
+        const headerCount = await page.locator(HEADER_LIVE).count()
+        surfaceEntries[caseId] = composerReachable ? "composer" : "header"
+        if (composerReachable === headerCount > 0)
+          fail(
+            caseId,
+            "surface",
+            "entry-count",
+            `composer=${composerReachable} header=${headerCount}`
+          )
+        const selector = composerReachable ? COMPOSER_LIVE : HEADER_LIVE
+        const min = composerReachable ? 44 : headerTargetMin(width)
+        const entry = await boxes(page, { entry: selector })
+        if (
+          entry.entry &&
+          (entry.entry.width < min || entry.entry.height < min)
+        )
+          fail(caseId, "surface", "small-target", JSON.stringify(entry.entry))
+        const hit = await hitTest(page, selector)
+        if (hit !== "ok") fail(caseId, "surface", "not-reachable", hit)
         else surfacesMeasured++
         await viewportChecks(page, caseId, "surface")
         if (
@@ -639,19 +730,6 @@ async function runSurfaces() {
             path: `${artifactDir}/${caseId.replaceAll("/", "_")}.png`,
           })
       }
-      if (width === 390) {
-        // The mobile app menu (drawer) open: the launcher stays reachable.
-        progress("drawer-390")
-        await page.goto(baseURL, { waitUntil: "domcontentloaded" })
-        await page.getByTestId("live-mode-launcher").waitFor()
-        await openMobileAppMenu(page)
-        await page.waitForTimeout(400)
-        const hit = await hitTestLauncher(page)
-        if (hit !== "ok") fail("drawer-390", "drawer", "launcher-hit", hit)
-        else drawerMeasured++
-        if (artifactDir)
-          await page.screenshot({ path: `${artifactDir}/drawer-390.png` })
-      }
       await context.close()
     }
   } finally {
@@ -660,6 +738,7 @@ async function runSurfaces() {
 }
 
 const surfaceTitles: Record<string, string | null> = {}
+const surfaceEntries: Record<string, string> = {}
 
 function progress(step: string) {
   if (process.env.LIVE_DOCK_PROGRESS) console.error(`[live-dock] ${step}`)
@@ -682,7 +761,7 @@ interface SectionResult {
   orbChromaMin: number | null
   composerRowsMeasured: number
   surfacesMeasured: number
-  drawerMeasured: number
+  surfaceEntries: Record<string, string>
   surfaceTitles: Record<string, string | null>
   failures: Failure[]
 }
@@ -731,8 +810,6 @@ async function runSection(section: Section): Promise<SectionResult> {
           "coverage",
           `surfaces ${surfacesMeasured}/${surfaces.length * 2}`
         )
-      if (drawerMeasured !== 1)
-        fail("surfaces", "coverage", "coverage", "drawer not measured")
     }
   } catch (error) {
     fail(section, "run", "error", String(error))
@@ -747,7 +824,7 @@ async function runSection(section: Section): Promise<SectionResult> {
       : null,
     composerRowsMeasured,
     surfacesMeasured,
-    drawerMeasured,
+    surfaceEntries,
     surfaceTitles,
     failures,
   }
@@ -795,7 +872,7 @@ const result = {
   orbChromaMin: results.find((r) => r.section === "orb")?.orbChromaMin ?? null,
   composerRowsMeasured: sum("composerRowsMeasured"),
   surfacesMeasured: sum("surfacesMeasured"),
-  drawerMeasured: sum("drawerMeasured"),
+  surfaceEntries: Object.assign({}, ...results.map((r) => r.surfaceEntries)),
   surfaceTitles: Object.assign({}, ...results.map((r) => r.surfaceTitles)),
   failures: [...failures, ...results.flatMap((r) => r.failures)],
 }

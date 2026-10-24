@@ -1,9 +1,13 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LiveModeFaceState } from "@/components/LiveModeFace"
 import { liveDockLift } from "@/lib/liveDockObstacles"
-import { LiveModeDock } from "./LiveModeDock"
+import {
+  LiveModeButton,
+  LiveModeDock,
+  LiveModeHeaderButton,
+} from "./LiveModeDock"
 
 const [signedIn, setSignedIn] = createSignal(true)
 const [active, setActive] = createSignal(false)
@@ -56,30 +60,33 @@ vi.mock("@/simulator/useSimulatorGate", () => ({
   useSimulatorGate: () => ({ gate: mocks.gate, isSimulator: false }),
 }))
 
+const liveModeMock = () => ({
+  isActive: active,
+  mode,
+  state,
+  liveView: view,
+  setLiveView: (next: "orb" | "expanded") => {
+    mocks.setLiveView(next)
+    setView(next)
+  },
+  actionCaption,
+  setActionCaption,
+  isMuted: muted,
+  toggleMute: mocks.toggleMute,
+  amplitude: () => 0.4,
+  speechAmplitude: () => 0.8,
+  transcripts,
+  activeToolCall: toolCall,
+  pendingApproval: () => null,
+  recoveryNeedsUnmute: () => false,
+  startLiveMode: mocks.startLiveMode,
+  stopLiveMode: mocks.stopLiveMode,
+  restartLiveMode: mocks.restartLiveMode,
+})
+
 vi.mock("@/contexts/LiveModeContext", () => ({
-  useLiveMode: () => ({
-    isActive: active,
-    mode,
-    state,
-    liveView: view,
-    setLiveView: (next: "orb" | "expanded") => {
-      mocks.setLiveView(next)
-      setView(next)
-    },
-    actionCaption,
-    setActionCaption,
-    isMuted: muted,
-    toggleMute: mocks.toggleMute,
-    amplitude: () => 0.4,
-    speechAmplitude: () => 0.8,
-    transcripts,
-    activeToolCall: toolCall,
-    pendingApproval: () => null,
-    recoveryNeedsUnmute: () => false,
-    startLiveMode: mocks.startLiveMode,
-    stopLiveMode: mocks.stopLiveMode,
-    restartLiveMode: mocks.restartLiveMode,
-  }),
+  useLiveMode: () => liveModeMock(),
+  useOptionalLiveMode: () => liveModeMock(),
 }))
 
 beforeEach(() => {
@@ -99,26 +106,56 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe("LiveModeDock", () => {
-  it("shows the waveform launcher while idle and starts live mode", () => {
+  it("floats nothing while idle: the entry point lives in the composer or header", () => {
     render(() => <LiveModeDock />)
 
-    const launcher = screen.getByRole("button", { name: "Start live mode" })
-    expect(screen.getByTestId("live-dock")).toHaveAttribute(
-      "data-view",
-      "launcher"
-    )
-    expect(screen.queryByTestId("live-orb")).not.toBeInTheDocument()
+    expect(screen.getByTestId("live-dock")).toHaveAttribute("data-view", "none")
+    expect(screen.queryByRole("button")).not.toBeInTheDocument()
+  })
 
-    fireEvent.click(launcher)
+  it("starts live mode from the composer button, then opens the running session", () => {
+    render(() => <LiveModeButton placement="composer" />)
+
+    const button = screen.getByRole("button", { name: "Start live mode" })
+    expect(button).toHaveAttribute("aria-keyshortcuts", "Alt+L")
+    expect(button).toHaveAttribute("aria-pressed", "false")
+    fireEvent.click(button)
+    expect(mocks.startLiveMode).toHaveBeenCalledOnce()
+
+    setActive(true)
+    const running = screen.getByRole("button", { name: "Show live mode" })
+    expect(running).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(running)
+    expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
     expect(mocks.startLiveMode).toHaveBeenCalledOnce()
   })
 
-  it("is a labelled pill with a discoverable shortcut", () => {
-    render(() => <LiveModeDock />)
+  it("shows the header button only where no composer carries one", () => {
+    const [composer, setComposer] = createSignal(false)
+    render(() => (
+      <>
+        <LiveModeHeaderButton />
+        <Show when={composer()}>
+          <LiveModeButton placement="composer" />
+        </Show>
+      </>
+    ))
+    const header = () =>
+      document.querySelector(
+        '[data-testid="live-mode-launcher"][data-placement="header"]'
+      )
 
-    const launcher = screen.getByRole("button", { name: "Start live mode" })
-    expect(launcher).toHaveTextContent("Live")
-    expect(launcher).toHaveAttribute("aria-keyshortcuts", "Alt+L")
+    expect(header()).toBeInTheDocument()
+    setComposer(true)
+    expect(header()).not.toBeInTheDocument()
+    expect(
+      screen.getAllByRole("button", { name: "Start live mode" })
+    ).toHaveLength(1)
+    setComposer(false)
+    expect(header()).toBeInTheDocument()
+
+    setActive(true)
+    expect(header()).not.toBeInTheDocument()
   })
 
   it("toggles live mode with Alt+L from anywhere", () => {
@@ -143,9 +180,14 @@ describe("LiveModeDock", () => {
     )
   })
 
-  it("hides the launcher when nobody is signed in", () => {
+  it("hides the header button when nobody is signed in", () => {
     setSignedIn(false)
-    render(() => <LiveModeDock />)
+    render(() => (
+      <>
+        <LiveModeHeaderButton />
+        <LiveModeDock />
+      </>
+    ))
 
     expect(
       screen.queryByRole("button", { name: "Start live mode" })

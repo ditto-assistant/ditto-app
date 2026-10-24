@@ -32,10 +32,7 @@ const settingsNav = readFileSync(
   "utf8"
 )
 const homeScreen = readFileSync(resolve("src/hooks/useHomeScreen.ts"), "utf8")
-const sendMessage = readFileSync(
-  resolve("src/components/SendMessage.tsx"),
-  "utf8"
-)
+const v2Shell = readFileSync(resolve("src/components/v2/V2Shell.tsx"), "utf8")
 const connectorLogo = readFileSync(
   resolve("src/components/connectors/ConnectorLogo.tsx"),
   "utf8"
@@ -247,14 +244,16 @@ describe("Switch contrast", () => {
   })
 })
 
-describe("Composer temporary-chat button", () => {
+describe("Header temporary-chat toggle", () => {
   it("reads as toggled on inside Temporary Chats", () => {
-    expect(sendMessage).toContain("data-active={isTemporaryContext()}")
-    expect(sendMessage).toContain("aria-pressed={isTemporaryContext()}")
+    expect(v2Shell).toContain("aria-pressed={temporaryActive()}")
+    expect(v2Shell).toContain(
+      'data-active={temporaryActive() ? "true" : undefined}'
+    )
     // Toggled on = a filled pill, so "you are here; press to leave" reads at
     // a glance rather than as a slightly darker glyph.
     expect(styles).toMatch(
-      /\.v2-composer-temporary-slot button\[data-active="true"\] \{\s*background: var\(--v2-ink\) !important;\s*color: var\(--v2-surface, var\(--v2-bg\)\) !important;/
+      /\.v2-header-temporary-toggle\[data-active="true"\] \{\s*background: var\(--v2-ink\) !important;\s*color: var\(--v2-surface, var\(--v2-bg\)\) !important;/
     )
   })
 })

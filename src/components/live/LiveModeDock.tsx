@@ -22,7 +22,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { v2ChatHeaderTitle } from "@/components/v2/v2ChatHeaderTitle"
-import { useLiveMode } from "@/contexts/LiveModeContext"
+import { useLiveMode, useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useThreads } from "@/hooks/useThreads"
@@ -33,7 +33,12 @@ import {
   shortcutAriaKeyShortcuts,
   shortcutDisplayParts,
 } from "@/lib/keyboardShortcuts"
-import { liveDockLift, liveDockObstacles } from "@/lib/liveDockObstacles"
+import {
+  hasComposerLiveEntry,
+  liveDockLift,
+  liveDockObstacles,
+  registerComposerLiveEntry,
+} from "@/lib/liveDockObstacles"
 import { cn } from "@/lib/utils"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import "./liveDock.css"
@@ -167,27 +172,47 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
   )
 }
 
-export function LiveModeLauncher(props: {
-  onStart: () => void
-  disabled?: boolean
+/**
+ * The live-mode entry point: a waveform button. It sits in the composer just
+ * left of Send (the ChatGPT convention), or in the header on surfaces with no
+ * composer. While a live session runs it reads as pressed and opens the
+ * expanded view.
+ */
+export function LiveModeButton(props: {
+  placement: "composer" | "header"
+  class?: string
 }): JSX.Element {
   const t = useT()
+  const live = useLiveMode()
+  const { gate, isSimulator } = useSimulatorGate()
+  if (props.placement === "composer") registerComposerLiveEntry()
   const binding = () => keyboardShortcut("toggle-live-mode")
+  const running = () => live.isActive() && live.mode() === "live"
+  const activate = () => {
+    if (running()) {
+      live.setLiveView("expanded")
+      return
+    }
+    if (live.isActive()) return
+    if (isSimulator) return gate()
+    void live.startLiveMode()
+  }
   return (
-    <Tooltip placement="left">
+    <Tooltip placement={props.placement === "header" ? "bottom" : "top"}>
       <TooltipTrigger
         type="button"
-        class="live-dock-launcher"
+        class={cn("live-mode-button", props.class)}
         data-testid="live-mode-launcher"
-        onClick={props.onStart}
-        disabled={props.disabled}
-        aria-label={t(msg("Start live mode"))}
+        data-placement={props.placement}
+        data-active={running() ? "true" : undefined}
+        aria-pressed={running()}
+        onClick={activate}
+        aria-label={
+          running() ? t(msg("Show live mode")) : t(msg("Start live mode"))
+        }
         aria-keyshortcuts={shortcutAriaKeyShortcuts(binding())}
       >
-        <AudioLines class="h-5 w-5" aria-hidden="true" />
-        <span class="live-dock-launcher-label" aria-hidden="true">
-          {t(msg("Live"))}
-        </span>
+        <AudioLines class="v2-icon" aria-hidden="true" />
       </TooltipTrigger>
       <TooltipContent>
         <span class="inline-flex items-center gap-2">
@@ -198,6 +223,19 @@ export function LiveModeLauncher(props: {
         </span>
       </TooltipContent>
     </Tooltip>
+  )
+}
+
+/** The header's live button, shown only where no composer carries one. */
+export function LiveModeHeaderButton(props: { class?: string }): JSX.Element {
+  const auth = useAuth()
+  const live = useOptionalLiveMode()
+  return (
+    <Show
+      when={live && auth.user() && !hasComposerLiveEntry() && !live.isActive()}
+    >
+      <LiveModeButton placement="header" class={props.class} />
+    </Show>
   )
 }
 
@@ -319,10 +357,11 @@ export function LiveModeDock(): JSX.Element {
     return last?.text.trim() || null
   })
 
-  const view = createMemo<"none" | "launcher" | "orb">(() => {
+  // Idle, the entry point lives in the composer or header (LiveModeButton);
+  // the dock only floats the orb of a running, minimized session.
+  const view = createMemo<"none" | "orb">(() => {
     if (preview()) return "orb"
-    if (!auth.user()) return "none"
-    if (!live.isActive()) return "launcher"
+    if (!auth.user() || !live.isActive()) return "none"
     if (live.mode() !== "live") return "none"
     return live.liveView() === "orb" ? "orb" : "none"
   })
@@ -406,9 +445,6 @@ export function LiveModeDock(): JSX.Element {
       data-view={view()}
       style={{ "--live-dock-lift": `${lift()}px` }}
     >
-      <Show when={view() === "launcher"}>
-        <LiveModeLauncher onStart={start} />
-      </Show>
       <Show when={view() === "orb"}>
         <LiveOrbView
           state={state()}

@@ -1,4 +1,4 @@
-import { type Accessor, createSignal, onCleanup } from "solid-js"
+import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
 
 /**
  * Elements the live-mode dock (waveform button / orb) must never cover,
@@ -60,4 +60,36 @@ export function liveDockLift(
     lift = Math.max(lift, viewport.height - rect.top + LIVE_DOCK_GAP)
   }
   return Math.max(0, Math.round(lift))
+}
+
+/**
+ * How many composers currently carry their own live-mode button. Surfaces
+ * without one (Files, Memories, Settings, connector chats) show the button in
+ * the header instead, so there is exactly one way in per screen.
+ */
+const [composerLiveEntries, setComposerLiveEntries] = createSignal(0)
+
+/** Floating windows (the remote browser) that cover the composer while open. */
+const [composerOccluders, setComposerOccluders] = createSignal(0)
+
+/** True when a composer's live button is mounted and not covered. */
+export const hasComposerLiveEntry: Accessor<boolean> = () =>
+  composerLiveEntries() > 0 && composerOccluders() === 0
+
+/**
+ * Mark the calling window as covering the composer while `covering()` holds,
+ * so the header offers live mode instead of a button nobody can reach.
+ */
+export function registerComposerOccluder(covering: Accessor<boolean>): void {
+  createEffect(() => {
+    if (!covering()) return
+    setComposerOccluders((count) => count + 1)
+    onCleanup(() => setComposerOccluders((count) => Math.max(0, count - 1)))
+  })
+}
+
+/** Count the calling composer's live button for its owner's lifetime. */
+export function registerComposerLiveEntry(): void {
+  setComposerLiveEntries((count) => count + 1)
+  onCleanup(() => setComposerLiveEntries((count) => Math.max(0, count - 1)))
 }

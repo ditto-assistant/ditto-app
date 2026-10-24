@@ -138,6 +138,7 @@ import {
 import { msg, T, useT, Var } from "@/i18n"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { liveDockObstacleRef } from "@/lib/liveDockObstacles"
+import { LiveModeButton } from "@/components/live/LiveModeDock"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
@@ -729,7 +730,6 @@ function waitForEnqueueAck(
 interface SendMessageProps {
   onCameraOpen: () => void
   onImageCapture: (handler: (imageDataURL: string) => void) => void
-  onTemporaryChatOpen: () => void
   scrollToBottomControl?: ScrollToBottomControl | null
 }
 
@@ -1454,9 +1454,6 @@ export default function SendMessage(props: SendMessageProps) {
       resolveThreadTitlePending(threadID, false)
     }
   }
-  // True on the Temporary Chats surface, where the composer's Temporary button
-  // reads as toggled on: it is no longer an action you still have to take.
-  const isTemporaryContext = createMemo(() => temporaryComposerActive())
   const { viewArtifact } = useArtifactViewer()
   const {
     message,
@@ -9596,45 +9593,6 @@ export default function SendMessage(props: SendMessageProps) {
                         </Show>
                       </Show>
 
-                      <Show when={!codeChromeActive()}>
-                        <div class="v2-composer-temporary-slot">
-                          <Tooltip>
-                            <TooltipTrigger
-                              type="button"
-                              data-testid="composer-temporary-chat"
-                              classList={{ "is-active": isTemporaryContext() }}
-                              aria-label={t(msg("Temporary chat"))}
-                              aria-pressed={isTemporaryContext()}
-                              data-active={isTemporaryContext()}
-                              onClick={() => {
-                                // A toggle: on the surface already, pressing it
-                                // again returns to Chats instead of re-opening
-                                // what is already open.
-                                if (temporaryComposerActive()) {
-                                  track("temporary_chat", {
-                                    action: "close",
-                                    entry: "composer",
-                                  })
-                                  composerSurfaces.openNewChat()
-                                  return
-                                }
-                                track("temporary_chat", {
-                                  action: "view",
-                                  entry: "composer",
-                                })
-                                props.onTemporaryChatOpen()
-                              }}
-                              onPointerDown={vibrateLight}
-                            >
-                              <V2Icon name="temporary-chat" />
-                            </TooltipTrigger>
-                            <TooltipContent>
-                              <T>Temporary chat. Not saved to memory.</T>
-                            </TooltipContent>
-                          </Tooltip>
-                        </div>
-                      </Show>
-
                       {/* Keep Stop reachable beside a follow-up or file draft.
                           An empty streaming composer retains its single Stop. */}
                       <div
@@ -9661,6 +9619,18 @@ export default function SendMessage(props: SendMessageProps) {
                                 <T>Stop generation</T>
                               </TooltipContent>
                             </Tooltip>
+                          </Show>
+                          {/* Live mode sits just left of Send (temporary
+                              chat moved to the header). It steps aside for a
+                              separate Stop so the row never holds three. */}
+                          <Show
+                            when={
+                              !codeChromeActive() &&
+                              !showSeparateStop() &&
+                              hasAudioInput()
+                            }
+                          >
+                            <LiveModeButton placement="composer" />
                           </Show>
                           <Tooltip>
                             <TooltipTrigger

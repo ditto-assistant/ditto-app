@@ -333,11 +333,6 @@ export default function HomeScreen() {
                           >
                             <SendMessage
                               onCameraOpen={handleCameraOpen}
-                              onTemporaryChatOpen={() =>
-                                shellSurfaces.openTemporaryChats({
-                                  focus: true,
-                                })
-                              }
                               scrollToBottomControl={scrollToBottomControl()}
                               onImageCapture={(handler) => {
                                 imageCaptureHandlerRef = handler

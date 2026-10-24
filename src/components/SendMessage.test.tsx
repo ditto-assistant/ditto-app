@@ -1572,18 +1572,16 @@ function createDeferred<T>() {
 function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
   const onCameraOpen = vi.fn()
   const onImageCapture = vi.fn()
-  const onTemporaryChatOpen = vi.fn()
 
   const result = render(() => (
     <SendMessage
       onCameraOpen={onCameraOpen}
       onImageCapture={onImageCapture}
-      onTemporaryChatOpen={onTemporaryChatOpen}
       scrollToBottomControl={scrollToBottomControl}
     />
   ))
 
-  return { ...result, onCameraOpen, onImageCapture, onTemporaryChatOpen }
+  return { ...result, onCameraOpen, onImageCapture }
 }
 
 // ============================================================================
@@ -2093,11 +2091,7 @@ describe("SendMessage", () => {
           <main>
             <Suspense fallback={<div data-testid="composer-fallback" />}>
               <div>
-                <SendMessage
-                  onCameraOpen={vi.fn()}
-                  onImageCapture={vi.fn()}
-                  onTemporaryChatOpen={vi.fn()}
-                />
+                <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
               </div>
             </Suspense>
           </main>
@@ -2157,11 +2151,7 @@ describe("SendMessage", () => {
       )
       composerBilling.read = billing
       render(() => (
-        <SendMessage
-          onCameraOpen={vi.fn()}
-          onImageCapture={vi.fn()}
-          onTemporaryChatOpen={vi.fn()}
-        />
+        <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
       ))
       const label = "Fusion mode: 2 models. Switch model"
       await waitFor(() => expect(screen.getByLabelText(label)).toBeVisible())
@@ -2222,11 +2212,7 @@ describe("SendMessage", () => {
         const view = render(() => (
           <Suspense fallback={<div data-testid="composer-fallback" />}>
             <div>
-              <SendMessage
-                onCameraOpen={vi.fn()}
-                onImageCapture={vi.fn()}
-                onTemporaryChatOpen={vi.fn()}
-              />
+              <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
             </div>
           </Suspense>
         ))
@@ -2280,22 +2266,28 @@ describe("SendMessage", () => {
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
-    it("places Temporary chat immediately before Send and opens the surface", async () => {
-      const { onTemporaryChatOpen } = renderSendMessage()
+    it("places Live mode immediately before Send and starts a session", async () => {
+      renderSendMessage()
       const trailingActions = screen.getByTestId("composer-trailing-actions")
-      const temporary = within(trailingActions).getByRole("button", {
-        name: "Temporary chat",
+      const live = within(trailingActions).getByRole("button", {
+        name: "Start live mode",
       })
       const send = within(trailingActions).getByRole("button", {
         name: "Send message",
       })
 
+      const row = send.closest(".v2-composer-submit-actions")
+      expect(row).not.toBeNull()
+      expect(Array.from(row!.querySelectorAll("button"))).toEqual([live, send])
+      // Temporary chat moved to the header.
       expect(
-        temporary.closest(".v2-composer-temporary-slot")?.nextElementSibling
-      ).toBe(send.closest(".v2-composer-send-slot"))
+        within(trailingActions).queryByRole("button", {
+          name: "Temporary chat",
+        })
+      ).not.toBeInTheDocument()
 
-      await fireEvent.click(temporary)
-      expect(onTemporaryChatOpen).toHaveBeenCalledOnce()
+      await fireEvent.click(live)
+      expect(mockStartLiveMode).toHaveBeenCalledOnce()
     })
 
     // The sidebar strip already names the active workspace, so the composer
