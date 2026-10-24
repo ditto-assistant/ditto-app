@@ -51,6 +51,10 @@ vi.mock("@/contexts/LiveModeContext", () => ({
   }),
 }))
 
+import {
+  resetAllKeyboardShortcuts,
+  setKeyboardShortcut,
+} from "@/lib/keyboardShortcuts"
 import LiveMode from "./LiveMode"
 
 beforeEach(() => {
@@ -60,7 +64,10 @@ beforeEach(() => {
   mocks.stopLiveMode.mockClear()
 })
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  resetAllKeyboardShortcuts()
+})
 
 describe("expanded live view", () => {
   it("is a labelled modal dialog naming the agent, with focus on Minimize", () => {
@@ -107,6 +114,48 @@ describe("expanded live view", () => {
 
       setView("orb")
       fireEvent.keyDown(document.body, { key: "k", metaKey: true })
+      expect(behind).toHaveBeenCalledTimes(3)
+    } finally {
+      document.removeEventListener("keydown", behind)
+    }
+  })
+
+  it("lets a toggle bound to an explicit Control, Command or digit key through", () => {
+    const behind = vi.fn()
+    document.addEventListener("keydown", behind)
+    try {
+      render(() => <LiveMode />)
+
+      setKeyboardShortcut("toggle-live-mode", "Control+L")
+      fireEvent.keyDown(document.body, {
+        key: "l",
+        code: "KeyL",
+        ctrlKey: true,
+      })
+      expect(behind).toHaveBeenCalledTimes(1)
+      // Bound to Control, the same letter with Command is a different chord.
+      fireEvent.keyDown(document.body, {
+        key: "l",
+        code: "KeyL",
+        metaKey: true,
+      })
+      expect(behind).toHaveBeenCalledTimes(1)
+
+      setKeyboardShortcut("toggle-live-mode", "Meta+L")
+      fireEvent.keyDown(document.body, {
+        key: "l",
+        code: "KeyL",
+        metaKey: true,
+      })
+      expect(behind).toHaveBeenCalledTimes(2)
+
+      // Shift+1 reports key "!" but code Digit1.
+      setKeyboardShortcut("toggle-live-mode", "Shift+1")
+      fireEvent.keyDown(document.body, {
+        key: "!",
+        code: "Digit1",
+        shiftKey: true,
+      })
       expect(behind).toHaveBeenCalledTimes(3)
     } finally {
       document.removeEventListener("keydown", behind)

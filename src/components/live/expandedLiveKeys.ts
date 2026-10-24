@@ -21,11 +21,27 @@ export function matchesShortcut(
 ): boolean {
   const shortcut = registerableKeyboardShortcut(action)
   const key = shortcut.key.toLowerCase()
+  // Option/Alt changes event.key on macOS (Alt+L types "¬"), so fall back to
+  // the physical key for letters and digits.
+  const code = /^[a-z]$/.test(key)
+    ? `Key${key.toUpperCase()}`
+    : /^[0-9]$/.test(key)
+      ? `Digit${key}`
+      : undefined
   const keyMatches =
     event.key.toLowerCase() === key ||
-    (key.length === 1 && event.code === `Key${key.toUpperCase()}`)
+    (code !== undefined && event.code === code)
   if (!keyMatches) return false
-  if (!!shortcut.mod !== (event.metaKey || event.ctrlKey)) return false
+  // "Mod" is Command on macOS and Control elsewhere; an explicit Control or
+  // Meta binding must match that exact key.
+  if (shortcut.mod) {
+    if (!(event.metaKey || event.ctrlKey)) return false
+  } else if (
+    !!shortcut.ctrl !== event.ctrlKey ||
+    !!shortcut.meta !== event.metaKey
+  ) {
+    return false
+  }
   if (!!shortcut.alt !== event.altKey) return false
   return !!shortcut.shift === event.shiftKey
 }
