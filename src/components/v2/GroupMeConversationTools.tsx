@@ -1611,9 +1611,12 @@ export default function GroupMeConversationTools(props: {
                         </For>
                       </fieldset>
                       <p class="text-xs text-muted-foreground">
-                        {t(msg("{{count}} votes"), {
-                          count: poll().totalVotes,
-                        })}
+                        {t(
+                          poll().totalVotes === 1
+                            ? msg("{{count}} vote")
+                            : msg("{{count}} votes"),
+                          { count: poll().totalVotes }
+                        )}
                         <Show when={poll().expiresAt}>
                           {" "}
                           · {displayDate(poll().expiresAt)}

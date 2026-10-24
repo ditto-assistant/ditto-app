@@ -3468,3 +3468,18 @@ it("does not dispatch a new album upload when quota can only evict an unresolved
   expect(screen.getByText(failure)).toBeVisible()
   expect(readLocalDraft(albumDraftScope())).toEqual(original)
 })
+
+it.each([1, 2])(
+  "renders the poll total with the correct vote label for %s",
+  async (count) => {
+    mocks.poll.mockResolvedValue({ ok: { ...poll, totalVotes: count } })
+    mount({ request: request("poll", "poll-one") })
+    expect(
+      await screen.findByText(`${count} ${count === 1 ? "vote" : "votes"}`)
+    ).toBeVisible()
+    expect(
+      screen.queryByText(`${count} ${count === 1 ? "votes" : "vote"}`)
+    ).toBeNull()
+    expect(mocks.vote).not.toHaveBeenCalled()
+  }
+)
