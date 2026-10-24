@@ -467,6 +467,35 @@ describe("executeLiveAction", () => {
     ).toMatchObject({ ok: false, error: "send_failed" })
   })
 
+  it("lets only one of two concurrent prompts through", async () => {
+    const { driver } = fakeDriver()
+    const state = { promptInFlight: false }
+    const prompt = (text: string) =>
+      executeLiveAction(
+        { kind: "prompt_agent", agentId: null, text, awaitReply: false },
+        { driver: () => driver },
+        state
+      )
+    // Both start before either has resolved its agent.
+    const [first, second] = await Promise.all([prompt("one"), prompt("two")])
+    expect(first).toMatchObject({ ok: true })
+    expect(second).toMatchObject({ ok: false, error: "busy" })
+    expect(driver.submit).toHaveBeenCalledOnce()
+    expect(driver.submit).toHaveBeenCalledWith("one", "thread-1")
+    expect(state.promptInFlight).toBe(false)
+  })
+
+  it("releases the prompt guard when the agent is unknown", async () => {
+    const { driver } = fakeDriver()
+    const state = { promptInFlight: false }
+    await executeLiveAction(
+      { kind: "prompt_agent", agentId: "ghost", text: "x", awaitReply: false },
+      { driver: () => driver },
+      state
+    )
+    expect(state.promptInFlight).toBe(false)
+  })
+
   it("refuses a second prompt while one is in flight", async () => {
     const { driver } = fakeDriver()
     const state = { promptInFlight: true }

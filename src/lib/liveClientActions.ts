@@ -452,11 +452,14 @@ export async function executeLiveAction(
           "busy",
           "I'm still waiting on the last message I sent for you."
         )
-      const agent = await resolveAgentFresh(driver, action.agentId)
-      if (!agent) return failure("unknown_agent", "I couldn't find that agent.")
+      // Claim the composer before the first await: resolving the agent
+      // yields, and a second prompt arriving then must see it taken.
       state.promptInFlight = true
       let watcher: LiveReplyWatcher | null = null
       try {
+        const agent = await resolveAgentFresh(driver, action.agentId)
+        if (!agent)
+          return failure("unknown_agent", "I couldn't find that agent.")
         const target = await driver.focusAgent(agent)
         if (!target.ok)
           return failure(
