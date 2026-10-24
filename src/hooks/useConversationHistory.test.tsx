@@ -4832,3 +4832,87 @@ describe("queued command placement beside a running turn", () => {
     }
   )
 })
+
+describe("owner-cache reactivity while selected projection is pending", () => {
+  it("repositions only the missing retired row after an actual owner head read", async () => {
+    const session = "external:groupme-owner-dependency"
+    activeThreadIdAccessor = () => session
+    const ordinary = ["conversations", "user-1", "", session]
+    const filtered = [...ordinary, "connector-private"]
+    const row = (id: string) => ({
+      id,
+      input: [{ type: "text", content: id }],
+      output: [],
+      timestamp: new Date(0),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    const anchor = row("known-selected-anchor")
+    let phase = "initial"
+    fetchMock.mockImplementation(async (path: () => string) => {
+      const native =
+        new URL(path(), "https://example.test").searchParams.get(
+          "excludeConnectorBatches"
+        ) === "true"
+      if (native && phase === "pending") return new Promise(() => {})
+      if (native) return { items: [anchor], nextCursor: "" }
+      if (phase === "reordered")
+        return {
+          items: [
+            anchor,
+            {
+              ...row("owner-pair-A"),
+              input: [{ type: "text", content: "Question A" }],
+              output: [{ type: "text", content: "Answer A" }],
+            },
+          ],
+          nextCursor: "",
+        }
+      return { items: [], nextCursor: "" }
+    })
+    const get = renderProvider()
+    await waitFor(() =>
+      expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+    )
+    const first = { turnID: "owner-order-A" },
+      second = { turnID: "owner-order-B" }
+    get().startRemoteStream(session, "Question A", "", first)
+    get().appendRemoteStream(session, "Answer A", "", first)
+    get().setRemotePairID(session, "owner-pair-A", "", first)
+    get().setConnectorPrivateHistory(session, true)
+    await waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .some((row) => row.id === anchor.id)
+      ).toBe(true)
+    )
+    get().startRemoteStream(session, "Question B", "", second)
+    const inputs = () =>
+      get()
+        .messages()
+        .map((row) => row.input?.[0]?.content)
+    expect(inputs()).toEqual(["Question B", "Question A", anchor.id])
+    phase = "pending"
+    void queryClient.resetQueries({ queryKey: filtered, exact: true })
+    await waitFor(() =>
+      expect(queryClient.getQueryState(filtered)?.status).toBe("pending")
+    )
+    expect(inputs()).toEqual(["Question B", "Question A", anchor.id])
+    phase = "reordered"
+    await queryClient.refetchQueries({
+      queryKey: ordinary,
+      exact: true,
+      type: "all",
+    })
+    expect(
+      queryClient
+        .getQueryData<{ pages: { items: { id: string }[] }[] }>(ordinary)
+        ?.pages[0].items.map((row) => row.id)
+    ).toEqual([anchor.id, "owner-pair-A"])
+    await waitFor(() =>
+      expect(inputs()).toEqual(["Question B", anchor.id, "Question A"])
+    )
+  })
+})
