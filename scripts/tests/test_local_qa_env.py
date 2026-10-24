@@ -82,6 +82,29 @@ class LocalQAEnvTest(unittest.TestCase):
                 MODULE.install(fixture(), Path(directory))
             self.assertEqual(list(Path(directory).iterdir()), [])
 
+    def test_invalid_utf8_in_later_file_preserves_every_original(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / '.env.local').write_text('KEEP=true\n')
+            (root / '.env.development.local').write_text('VITE_FIREBASE_API_KEY=old\n')
+            (root / '.env.staging.local').write_bytes(b'\xff')
+            before = {p.name: p.read_bytes() for p in root.iterdir()}
+            with self.assertRaises(UnicodeDecodeError):
+                MODULE.install(fixture(), root)
+            self.assertEqual(before, {p.name: p.read_bytes() for p in root.iterdir()})
+
+    def test_failed_gcloud_account_lookup_prints_sign_in_guidance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fake = root / 'gcloud'
+            fake.write_text('#!/usr/bin/env bash\nexit 1\n')
+            fake.chmod(0o700)
+            env = {**os.environ, 'PATH': str(root) + ':' + os.environ['PATH']}
+            env.pop('DITTO_LOCAL_QA_ACCOUNT', None)
+            result = subprocess.run(['bash', str(SCRIPT_DIR / 'setup-local-qa.sh')], env=env, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('gcloud auth login YOUR_NAME@omniaura.ai', result.stderr)
+
     def test_shell_fetches_only_named_secret_with_scoped_company_account(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

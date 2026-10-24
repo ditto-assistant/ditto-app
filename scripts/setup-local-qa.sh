@@ -8,7 +8,7 @@ for tool in gcloud python3; do
     command -v "$tool" >/dev/null 2>&1 || { echo "Missing $tool. See docs/local-qa.md." >&2; exit 1; }
 done
 
-ACCOUNT=${DITTO_LOCAL_QA_ACCOUNT:-$(gcloud config get-value account 2>/dev/null)}
+ACCOUNT=${DITTO_LOCAL_QA_ACCOUNT:-$(gcloud config get-value account 2>/dev/null || true)}
 if [[ ! "$ACCOUNT" =~ ^[^[:space:]@]+@omniaura\.ai$ ]]; then
     echo "Sign in with your Omniaura account: gcloud auth login YOUR_NAME@omniaura.ai" >&2
     exit 1

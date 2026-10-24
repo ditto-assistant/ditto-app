@@ -64,11 +64,12 @@ def install(payload: dict, root: Path) -> None:
         "FIREBASE_PROJECT_ID": "ditto-app-dev",
     }))
     # Validate all targets before writing any of them. Never follow env symlinks.
+    originals = []
     for target, _ in targets:
         if target.is_symlink() or (target.exists() and not target.is_file()):
             raise ValueError("Refusing a non-regular local environment file")
-    for target, settings in targets:
-        old = target.read_text() if target.exists() else ""
+        originals.append(target.read_text() if target.exists() else "")
+    for (target, settings), old in zip(targets, originals):
         fd, temporary = tempfile.mkstemp(prefix=".local-qa-", dir=root)
         try:
             with os.fdopen(fd, "w") as output:
