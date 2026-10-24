@@ -58,6 +58,7 @@ vi.mock("@/contexts/ChatSocketContext", () => ({
   useChatSocket: () => ({ client: () => null }),
 }))
 vi.mock("@/hooks/useConversationHistory", () => ({
+  UNRESOLVED_GRAPH_SCOPE: "__unresolved_graph_scope__",
   useConversationHistory: () => ({
     isSessionStreaming: (session: string, graph?: string) =>
       mocks.isSessionStreaming(session, graph),
@@ -116,6 +117,21 @@ describe("LiveActionBridge reply reading", () => {
     await expect(
       watcher.wait({ status: "completed" }, 75_000)
     ).resolves.toEqual({ text: "The plan is ready.", status: "completed" })
+  })
+})
+
+describe("LiveActionBridge reply reading while the graph is unresolved", () => {
+  it("reads the feed under the store's unresolved scope", async () => {
+    mocks.kgID.mockReturnValue(undefined)
+    const driver = mountBridge()
+    const watcher = driver.watchReply({ threadId: "thread-1", text: "hello" })
+    queryClient.setQueryData(
+      ["conversations", "user-1", "__unresolved_graph_scope__", "thread-1"],
+      { pages: [{ items: [pair("hello", "Hi there.")] }], pageParams: [""] }
+    )
+    await expect(
+      watcher.wait({ status: "completed" }, 75_000)
+    ).resolves.toEqual({ text: "Hi there.", status: "completed" })
   })
 })
 
