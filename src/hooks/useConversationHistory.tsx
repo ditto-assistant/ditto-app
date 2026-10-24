@@ -780,9 +780,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       activeConversationGraphID(),
       sessionID
     )
+    const principalPrefix =
+      JSON.stringify([accountScopedStateVersion(), uid]).slice(0, -1) + ","
     setConnectorPrivateScopes((previous) => {
-      if (previous.has(scope) === enabled) return previous
-      const next = new Set(previous)
+      const retained = [...previous].filter((entry) =>
+        entry.startsWith(principalPrefix)
+      )
+      if (retained.length === previous.size && previous.has(scope) === enabled)
+        return previous
+      const next = new Set(retained)
       if (enabled) next.add(scope)
       else next.delete(scope)
       return next
@@ -840,7 +846,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const reconcileOtherConversationViews = (
     ownerKey: readonly string[],
     pendingID: string,
-    confirmed: Memory
+    confirmed: Memory,
+    options: { preserveCanonical?: boolean } = {}
   ) => {
     const views = {
       queryKey: ownerKey.slice(0, 4),
@@ -855,7 +862,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     void queryClient.cancelQueries(views)
     queryClient.setQueriesData<InfiniteData<ConversationResponse>>(
       views,
-      (data) => reconcileConfirmedPair(data, pendingID, confirmed)
+      (data) => reconcileConfirmedPair(data, pendingID, confirmed, options)
     )
     notifyConversationCacheMutation()
   }
@@ -3779,13 +3786,32 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return true
     }
 
-    const confirmed = { ...retired.snapshot, id: finalizedPairID }
+    const alternateKey =
+      queryKey.length === 5
+        ? queryKey.slice(0, 4)
+        : [...queryKey, "connector-private"]
+    // The frozen retired snapshot may predate late content persisted by REST.
+    // Reuse only this exact canonical ID from this same user's thread; each
+    // view's existing canonical row still wins independently in the reducer.
+    const canonical = [queryKey, alternateKey]
+      .flatMap(
+        (key) =>
+          queryClient
+            .getQueryData<InfiniteData<ConversationResponse>>(key)
+            ?.pages.flatMap((page) => page.items) ?? []
+      )
+      .find((message) => message.id === finalizedPairID)
+    const confirmed = canonical ?? { ...retired.snapshot, id: finalizedPairID }
     queryClient.setQueryData(
       queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) =>
-        reconcileConfirmedPair(oldData, retired.pendingID, confirmed)
+        reconcileConfirmedPair(oldData, retired.pendingID, confirmed, {
+          preserveCanonical: true,
+        })
     )
-    reconcileOtherConversationViews(queryKey, retired.pendingID, confirmed)
+    reconcileOtherConversationViews(queryKey, retired.pendingID, confirmed, {
+      preserveCanonical: true,
+    })
     notifyConversationCacheMutation()
 
     afterLayoutSettles(() => {

@@ -345,6 +345,111 @@ describe("native connector private history", () => {
     }
   )
 
+  it.each([
+    [false, "both"],
+    [true, "both"],
+    [false, "owner"],
+    [true, "owner"],
+    [false, "alternate"],
+    [true, "alternate"],
+  ] as const)(
+    "preserves canonical REST output on a delayed retired receipt (native origin=%s, hydrated=%s)",
+    async (nativeOrigin, hydrated) => {
+      activeThreadIdAccessor = () => connector
+      const get = renderProvider()
+      if (nativeOrigin) get().setConnectorPrivateHistory(connector, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const first = { streamID: "delayed-A-stream", turnID: "delayed-A-turn" }
+      const second = { streamID: "current-B-stream", turnID: "current-B-turn" }
+      get().startRemoteStream(connector, "Question A", "", first)
+      get().appendRemoteStream(connector, "Beginning", "", first)
+      get().setConnectorPrivateHistory(connector, !nativeOrigin)
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(nativeOrigin ? key() : privateKey())
+        ).toBeDefined()
+      )
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      get().startRemoteStream(connector, "Question B", "", second)
+      get().appendRemoteStream(connector, "Current B progress", "", second)
+      // Late A frames no longer own B's live slot. REST has nevertheless saved
+      // A's complete body before its delayed terminal frame reaches this client.
+      get().appendRemoteStream(connector, " and complete answer", "", first)
+      const canonical = {
+        ...memory("canonical-A"),
+        input: [{ type: "text", content: "Question A" }],
+        output: [{ type: "text", content: "Beginning and complete answer" }],
+        metadata: { serverProof: "canonical-A" },
+      }
+      fetchMock.mockResolvedValue({
+        items: [canonical],
+        nextCursor: "own-view-cursor",
+      })
+      const owner = nativeOrigin ? privateKey() : key()
+      const alternate = nativeOrigin ? key() : privateKey()
+      const hydratedKeys =
+        hydrated === "both"
+          ? [owner, alternate]
+          : [hydrated === "owner" ? owner : alternate]
+      for (const queryKey of hydratedKeys) {
+        await queryClient.refetchQueries({ queryKey, exact: true, type: "all" })
+        expect(
+          queryClient
+            .getQueryData<{
+              pages: { items: { id: string; output: unknown }[] }[]
+            }>(queryKey)
+            ?.pages.flatMap((page) => page.items)
+            .find((message) => message.id === canonical.id)?.output
+        ).toEqual(canonical.output)
+      }
+      let failRefresh!: (error: Error) => void
+      fetchMock.mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            failRefresh = reject
+          })
+      )
+      get().finishRemoteStream(connector, canonical.id, "", first)
+      const assertCanonical = () => {
+        for (const queryKey of [owner, alternate]) {
+          const rows =
+            queryClient
+              .getQueryData<{
+                pages: {
+                  items: { id: string; output: unknown; metadata?: unknown }[]
+                }[]
+              }>(queryKey)
+              ?.pages.flatMap((page) => page.items) ?? []
+          expect(
+            rows.filter((message) => message.id === canonical.id)
+          ).toHaveLength(1)
+          expect(
+            rows.find((message) => message.id === canonical.id)?.output
+          ).toEqual(canonical.output)
+          expect(
+            rows.find((message) => message.id === canonical.id)?.metadata
+          ).toEqual(canonical.metadata)
+          expect(
+            rows.some((message) => message.id === "remote-delayed-A-turn")
+          ).toBe(false)
+        }
+        expect(get().streamingAssistant()?.pendingMessageId).toBe(
+          "remote-current-B-turn"
+        )
+        expect(get().streamingAssistant()?.output).toEqual([
+          { type: "text", content: "Current B progress" },
+        ])
+      }
+      assertCanonical()
+      await waitFor(() => expect(failRefresh).toBeTypeOf("function"))
+      failRefresh(new Error("Synthetic refresh unavailable"))
+      await waitFor(() => expect(get().isError()).toBe(true))
+      assertCanonical()
+    }
+  )
+
   const connector = "external:groupme-owned"
   const key = (uid = "user-1", graph = "", sessionID = connector) =>
     ["conversations", uid, graph, sessionID] as const
@@ -581,6 +686,60 @@ describe("native connector private history", () => {
     expect(
       queryClient.getQueryData(privateKey("user-1", "", "other-thread"))
     ).toBeUndefined()
+  })
+
+  it("retires prior principal classifications while preserving current graphs and sessions", async () => {
+    const [thread, setThread] = createSignal<string | null>(connector)
+    const [principal, setPrincipal] = createSignal({ uid: "user-1" })
+    const [graph, setGraph] = createSignal("")
+    const [version, setVersion] = createSignal(0)
+    activeThreadIdAccessor = thread
+    authMocks.user = principal
+    graphMocks.graph = graph
+    authMocks.version = version
+    fetchMock.mockImplementation(async (url) => ({
+      items: [
+        memory(
+          requestURL(url).searchParams.has("excludeConnectorBatches")
+            ? "filtered"
+            : "ordinary"
+        ),
+      ],
+      nextCursor: "",
+    }))
+    const get = renderProvider()
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("filtered"))
+    setPrincipal({ uid: "user-2" })
+    // A no-op false registration must still retire the previous principal.
+    get().setConnectorPrivateHistory(connector, false)
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("ordinary"))
+    setPrincipal({ uid: "user-1" })
+    // Revisit the same UID/version to expose stale registry membership. Cached
+    // private data alone must not resurrect a retired classification.
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("ordinary"))
+    get().setConnectorPrivateHistory(connector, true)
+    setThread("another-connector")
+    get().setConnectorPrivateHistory("another-connector", true)
+    setGraph("other-graph")
+    get().setConnectorPrivateHistory("another-connector", true)
+    setThread(connector)
+    setGraph("")
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("filtered"))
+    setThread("another-connector")
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("filtered"))
+    setGraph("other-graph")
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("filtered"))
+    const before = fetchMock.mock.calls.length
+    get().setConnectorPrivateHistory("another-connector", true)
+    await Promise.resolve()
+    expect(fetchMock).toHaveBeenCalledTimes(before)
+    // A new version of the same principal also retires old registrations.
+    setVersion(1)
+    get().setConnectorPrivateHistory("another-connector", false)
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("ordinary"))
+    setVersion(0)
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("ordinary"))
   })
 
   it.each(
