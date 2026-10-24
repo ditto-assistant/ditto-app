@@ -203,6 +203,39 @@ describe("reconcileConfirmedPair", () => {
     expect(after.pages[1].items[0]).toBe(unrelated)
     expect(JSON.stringify(before)).toBe(snapshot)
   })
+  it("preserves an authoritative canonical row against a frozen retired snapshot across pages", () => {
+    const canonical = mem("canonical", {
+      output: [{ type: "text", content: "Beginning and complete answer" }],
+      sourceContext: "server-context",
+      metadata: { serverProof: "canonical" },
+    })
+    const pending = mem("pending", {
+      output: [{ type: "text", content: "Beginning" }],
+    })
+    const unrelated = mem("imported", { source: "chat:groupme:group" })
+    const before = data([
+      { items: [pending, unrelated], nextCursor: "head-cursor" },
+      { items: [canonical, mem("canonical")], nextCursor: "older-cursor" },
+    ])
+    const snapshot = JSON.stringify(before)
+    const after = reconcileConfirmedPair(
+      before,
+      "pending",
+      { ...pending, id: "canonical" },
+      { preserveCanonical: true }
+    )
+    expect(
+      after.pages.flatMap((page) => page.items).map((message) => message.id)
+    ).toEqual(["canonical", "imported"])
+    expect(after.pages[0].items[0]).toBe(canonical)
+    expect(after.pages[0].items[1]).toBe(unrelated)
+    expect(after.pages.map((page) => page.nextCursor)).toEqual([
+      "head-cursor",
+      "older-cursor",
+    ])
+    expect(after.pageParams).toBe(before.pageParams)
+    expect(JSON.stringify(before)).toBe(snapshot)
+  })
   it("adds the known pair to an empty existing view without importing a different view's history", () => {
     const receipt = mem("canonical", {
       output: [{ type: "text", content: "Confirmed answer" }],

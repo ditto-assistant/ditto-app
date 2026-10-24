@@ -185,9 +185,18 @@ export function finalizePendingPairOutput(
 export function reconcileConfirmedPair(
   oldData: ConversationInfiniteData | undefined,
   pendingId: string,
-  confirmed: Memory
+  confirmed: Memory,
+  options: { preserveCanonical?: boolean } = {}
 ): ConversationInfiniteData {
   if (!oldData) return insertPendingPair(undefined, confirmed)
+  // A retired stream snapshot stops receiving content when its successor
+  // takes over. An already hydrated canonical row is therefore authoritative,
+  // even when its pending duplicate appears earlier on a different page.
+  const canonical = options.preserveCanonical
+    ? oldData.pages
+        .flatMap((page) => page.items)
+        .find((item) => item.id === confirmed.id)
+    : undefined
   let adopted = false
   const pages = oldData.pages.map((page) => ({
     ...page,
@@ -195,6 +204,7 @@ export function reconcileConfirmedPair(
       if (item.id !== pendingId && item.id !== confirmed.id) return [item]
       if (adopted) return []
       adopted = true
+      if (canonical) return [canonical]
       return [
         {
           ...item,
