@@ -777,3 +777,131 @@ it("admits a later receipt for a new draft while the clock advances during faile
     clock.mockRestore()
   }
 })
+
+describe("failed mirror query ownership", () => {
+  it.each(["uid", "version", "graph"])(
+    "isolates failed input and captured receipts after a %s change",
+    (change) => {
+      const [uid, setUID] = createSignal("user-a")
+      const [version, setVersion] = createSignal(0)
+      const [graph, setGraph] = createSignal("graph-a")
+      currentUser = () => ({ uid: uid() })
+      currentVersion = version
+      const draft = mount({ agentID: () => "failed-scope", kgID: graph })
+      const captured = { ...draft().scope()! },
+        actionId = crypto.randomUUID()
+      draft().save("Sent A", {
+        connectorSend: {
+          actionId,
+          payload: JSON.stringify(["Sent A", "", [], []]),
+        },
+      })
+      const denied = vi
+        .spyOn(localStorage, "setItem")
+        .mockImplementation(() => {
+          throw new DOMException("QuotaExceededError")
+        })
+      try {
+        draft().save("Newer A", {
+          connectorRetry: {
+            actionId,
+            payload: JSON.stringify(["Sent A", "", [], []]),
+          },
+        })
+        if (change === "uid") setUID("user-b")
+        if (change === "version") setVersion(1)
+        if (change === "graph") setGraph("graph-b")
+        draft().save("B input")
+        expect(draft().isDurable()).toBe(false)
+        draft().discardSent(captured, actionId)
+        expect(draft().hydration()?.prompt).toBe("B input")
+        expect(draft().isDurable()).toBe(false)
+        expect(
+          queryClient.getQueryData([
+            "agentDraft",
+            version(),
+            uid(),
+            "failed-scope",
+            graph(),
+            uid(),
+          ])
+        ).toMatchObject({ prompt: "B input" })
+      } finally {
+        denied.mockRestore()
+      }
+    }
+  )
+  it.each([false, true])(
+    "retains an explicit failed discard over the old physical mirror on remount, localOnly=%s",
+    (localOnly) => {
+      let draft = mount({ agentID: () => "failed-discard", localOnly })
+      const captured = { ...draft().scope()! }
+      draft().save("Physical input")
+      const denied = vi
+        .spyOn(localStorage, "setItem")
+        .mockImplementation(() => {
+          throw new DOMException("QuotaExceededError")
+        })
+      const deniedRemoval = vi
+        .spyOn(localStorage, "removeItem")
+        .mockImplementation(() => {
+          throw new Error("Synthetic removal refused")
+        })
+      try {
+        draft().save("Failed replacement")
+        draft().discard()
+        expect(draft().hydration()?.prompt).toBe("")
+        expect(draft().isDurable()).toBe(false)
+        expect(readLocalDraft(captured)?.prompt).toBe("Physical input")
+        cleanup()
+        draft = mount({ agentID: () => "failed-discard", localOnly })
+        expect(draft().hydration()?.prompt).toBe("")
+        expect(draft().isDurable()).toBe(false)
+      } finally {
+        denied.mockRestore()
+        deniedRemoval.mockRestore()
+      }
+      draft().discard()
+      expect(draft().isDurable()).toBe(true)
+      expect(readLocalDraft(captured)?.prompt ?? "").toBe("")
+    }
+  )
+})
+
+it("keeps only unresolved retry identity in a failed clear and retires it on confirmation", () => {
+  const draft = mount({ agentID: () => "failed-clear-retry" })
+  const captured = { ...draft().scope()! },
+    actionId = crypto.randomUUID()
+  const intent = {
+    actionId,
+    payload: JSON.stringify(["Sent text", "reply", [], []]),
+  }
+  draft().save("Sent text", {
+    connectorSend: intent,
+    replyTo: { messageId: "reply", preview: "Old reply" },
+    attachments: [{ name: "sent.png", size: 3, type: "image/png" }],
+    mentions: [{ userId: "one", label: "One" }],
+  })
+  const original = readLocalDraft(captured)
+  const denied = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new DOMException("QuotaExceededError")
+  })
+  try {
+    draft().discard()
+    expect(draft().hydration()).toMatchObject({
+      prompt: "",
+      meta: { connectorRetry: intent },
+    })
+    expect(draft().hydration()?.meta?.connectorSend).toBeUndefined()
+    expect(draft().hydration()?.meta?.replyTo).toBeUndefined()
+    expect(draft().hydration()?.meta?.attachments).toBeUndefined()
+    expect(draft().hydration()?.meta?.mentions).toBeUndefined()
+    draft().discardSent(captured, actionId)
+    expect(draft().hydration()?.meta?.connectorRetry).toBeUndefined()
+    expect(draft().hydration()?.prompt).toBe("")
+    expect(draft().isDurable()).toBe(false)
+    expect(readLocalDraft(captured)).toEqual(original)
+  } finally {
+    denied.mockRestore()
+  }
+})

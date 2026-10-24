@@ -1,6 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest"
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { createSignal } from "solid-js"
 import { webcrypto } from "node:crypto"
 
 const h = vi.hoisted(() => ({
@@ -134,7 +143,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
           files: [...opts.files],
           replyToMessageId: opts.replyToMessageId,
           mentions: [...opts.mentions],
-          atDispatch: readLocalDraft(scope),
+          atDispatch: readLocalDraft({ ...scope, agentID: sid() }),
         }
         h.sends.push(action)
       },
@@ -208,16 +217,24 @@ const ownMessage = () => ({
   attachments: [],
 })
 let client: QueryClient
-function mount() {
-  client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  })
+let navigate: (sessionID: string) => void
+function mount(existing?: QueryClient) {
+  client =
+    existing ??
+    new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+  const [sessionID, setSessionID] = createSignal(scope.agentID)
+  navigate = setSessionID
   return render(() => (
     <QueryClientProvider client={client}>
       <Surface
         session={
           {
-            id: scope.agentID,
+            id: sessionID(),
             title: "Audit room",
             metadata: {
               provider: "groupme",
@@ -230,6 +247,7 @@ function mount() {
     </QueryClientProvider>
   ))
 }
+
 const field = () => document.querySelector("textarea") as HTMLTextAreaElement
 function type(text: string) {
   fireEvent.input(field(), {
@@ -367,4 +385,116 @@ describe("GroupMe receipts with the real draft hook", () => {
     expect(readLocalDraft(scope)?.prompt).toBe("")
     expect(readLocalDraft(scope)?.meta?.connectorSend).toBeUndefined()
   })
+})
+
+const draftKey = (sessionID = scope.agentID) => [
+  "agentDraft",
+  1,
+  principal.uid,
+  sessionID,
+  "__thread__",
+  principal.uid,
+]
+it.each(
+  [false, true].flatMap((receiptArrives) =>
+    [false, true].map((sameText) => [receiptArrives, sameText] as const)
+  )
+)(
+  "preserves a failed save across navigation and remount at the same clock (receipt=%s, same=%s)",
+  async (receiptArrives, sameText) => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now())
+    onTestFinished(() => clock.mockRestore())
+    let view = mount()
+    await tick()
+    type("Sent A")
+    submit()
+    await waitFor(() => expect(h.sends).toHaveLength(1))
+    const sent = h.sends[0]
+    const expected = sameText ? sent.text : "Newer A input"
+    h.storageFault = "all"
+    type("")
+    type(expected)
+    await tick()
+    expect(field().value).toBe(expected)
+    const physical = readLocalDraft(scope)
+    navigate("external:groupme-room-B")
+    await waitFor(() => expect(field().value).toBe(""))
+    type("B input")
+    await tick()
+    if (receiptArrives) {
+      receipt(sent)
+      receipt(sent)
+      await tick()
+    }
+    expect(field().value).toBe("B input")
+    expect(readLocalDraft(scope)).toEqual(physical)
+    navigate(scope.agentID)
+    await waitFor(() => expect(field().value).toBe(expected))
+    view.unmount()
+    view = mount(client)
+    await waitFor(() => expect(field().value).toBe(expected))
+    submit()
+    await tick()
+    expect(h.sends).toHaveLength(1)
+    h.storageFault = "none"
+    submit()
+    await waitFor(() => expect(h.sends).toHaveLength(2))
+    expect(h.sends[1].text).toBe(expected)
+    expect(h.sends[1].atDispatch.prompt).toBe(expected)
+    if (!receiptArrives && sameText)
+      expect(h.sends[1].actionId).toBe(sent.actionId)
+    else expect(h.sends[1].actionId).not.toBe(sent.actionId)
+    expect(readLocalDraft(scope)?.prompt).toBe(expected)
+  }
+)
+it("preserves failed input across an actual stale draft GET and retires it after a successful save", async () => {
+  const view = mount()
+  await tick()
+  type("Physical draft")
+  h.storageFault = "all"
+  type("Latest failed input")
+  await tick()
+  h.server.set(`/api/v5/agents/${encodeURIComponent(scope.agentID)}/draft`, {
+    agentID: scope.agentID,
+    kgID: "",
+    prompt: "Stale server input",
+    updatedAt: new Date(Date.now() + 60_000).toISOString(),
+  })
+  await client.refetchQueries({ queryKey: draftKey(), exact: true })
+  expect(client.getQueryData(draftKey())).toMatchObject({
+    prompt: "Stale server input",
+  })
+  view.unmount()
+  mount(client)
+  await waitFor(() => expect(field().value).toBe("Latest failed input"))
+  expect(readLocalDraft(scope)?.prompt).toBe("Physical draft")
+  h.storageFault = "none"
+  type("Successful replacement")
+  await tick()
+  expect(readLocalDraft(scope)?.prompt).toBe("Successful replacement")
+  await client.refetchQueries({ queryKey: draftKey(), exact: true })
+  expect(field().value).toBe("Successful replacement")
+})
+it("drops failed input with its query removal without crossing another thread's fallback", async () => {
+  mount()
+  await tick()
+  type("Physical A")
+  submit()
+  await waitFor(() => expect(h.sends).toHaveLength(1))
+  h.storageFault = "all"
+  type("Volatile A")
+  await tick()
+  const old = client.getQueryCache().find({ queryKey: draftKey(), exact: true })
+  navigate("external:groupme-room-B")
+  await waitFor(() => expect(field().value).toBe(""))
+  type("Volatile B")
+  await tick()
+  client.removeQueries({ queryKey: draftKey(), exact: true })
+  navigate(scope.agentID)
+  await waitFor(() => expect(field().value).toBe("Physical A"))
+  expect(
+    client.getQueryCache().find({ queryKey: draftKey(), exact: true })
+  ).not.toBe(old)
+  navigate("external:groupme-room-B")
+  await waitFor(() => expect(field().value).toBe("Volatile B"))
 })
