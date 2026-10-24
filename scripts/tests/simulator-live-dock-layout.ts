@@ -753,6 +753,9 @@ async function runInAppNavigation() {
       const page = await context.newPage()
       page.setDefaultTimeout(15_000)
       await page.goto(baseURL, { waitUntil: "domcontentloaded" })
+      // The simulator installs its controls after boot, not at DOM ready.
+      await page.waitForFunction(() => !!window.__dittoSimulator)
+      await page.locator(COMPOSER_LIVE).waitFor()
       for (const surface of inAppSurfaces) {
         const caseId = `in-app-${width}-${surface.name}`
         await page.evaluate(() => window.__dittoSimulator!.openMainThread())
