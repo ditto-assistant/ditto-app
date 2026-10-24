@@ -130,6 +130,26 @@ describe("LiveModeDock", () => {
     expect(mocks.startLiveMode).toHaveBeenCalledOnce()
   })
 
+  it("cannot start mid-upload but still opens a running session", () => {
+    render(() => (
+      <LiveModeButton
+        placement="composer"
+        disabledReason="Uploading files..."
+      />
+    ))
+
+    const button = screen.getByRole("button", { name: "Start live mode" })
+    expect(button).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(button)
+    expect(mocks.startLiveMode).not.toHaveBeenCalled()
+
+    setActive(true)
+    const running = screen.getByRole("button", { name: "Show live mode" })
+    expect(running).not.toHaveAttribute("aria-disabled")
+    fireEvent.click(running)
+    expect(mocks.setLiveView).toHaveBeenCalledWith("expanded")
+  })
+
   it("shows the header button only where no composer carries one", () => {
     const [composer, setComposer] = createSignal(false)
     render(() => (

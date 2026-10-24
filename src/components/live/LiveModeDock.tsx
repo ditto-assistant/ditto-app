@@ -181,6 +181,8 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
 export function LiveModeButton(props: {
   placement: "composer" | "header"
   class?: string
+  /** Why live mode cannot start right now; shown in place of the tooltip. */
+  disabledReason?: string
 }): JSX.Element {
   const t = useT()
   const live = useLiveMode()
@@ -188,12 +190,14 @@ export function LiveModeButton(props: {
   if (props.placement === "composer") registerComposerLiveEntry()
   const binding = () => keyboardShortcut("toggle-live-mode")
   const running = () => live.isActive() && live.mode() === "live"
+  // aria-disabled rather than disabled, so the tooltip can still say why.
+  const blocked = () => !running() && !!props.disabledReason
   const activate = () => {
     if (running()) {
       live.setLiveView("expanded")
       return
     }
-    if (live.isActive()) return
+    if (blocked() || live.isActive()) return
     if (isSimulator) return gate()
     void live.startLiveMode()
   }
@@ -206,6 +210,7 @@ export function LiveModeButton(props: {
         data-placement={props.placement}
         data-active={running() ? "true" : undefined}
         aria-pressed={running()}
+        aria-disabled={blocked() ? "true" : undefined}
         onClick={activate}
         aria-label={
           running() ? t(msg("Show live mode")) : t(msg("Start live mode"))
@@ -216,7 +221,7 @@ export function LiveModeButton(props: {
       </TooltipTrigger>
       <TooltipContent>
         <span class="inline-flex items-center gap-2">
-          {t(msg("Talk to Ditto by voice"))}
+          {blocked() ? props.disabledReason : t(msg("Talk to Ditto by voice"))}
           <kbd class="live-dock-kbd" data-testid="live-mode-shortcut-hint">
             {shortcutDisplayParts(binding()).join(" ")}
           </kbd>

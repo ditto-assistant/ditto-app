@@ -9630,7 +9630,18 @@ export default function SendMessage(props: SendMessageProps) {
                               hasAudioInput()
                             }
                           >
-                            <LiveModeButton placement="composer" />
+                            {/* Live may start mid-reply: voice prompts queue
+                                until the composer is free. Not mid-upload: a
+                                voice prompt sets the draft and attachments
+                                aside, which would race the upload. */}
+                            <LiveModeButton
+                              placement="composer"
+                              disabledReason={
+                                isUploading()
+                                  ? t(msg("Uploading files..."))
+                                  : undefined
+                              }
+                            />
                           </Show>
                           <Tooltip>
                             <TooltipTrigger
