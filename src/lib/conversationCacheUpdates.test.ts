@@ -203,6 +203,76 @@ describe("reconcileConfirmedPair", () => {
     expect(after.pages[1].items[0]).toBe(unrelated)
     expect(JSON.stringify(before)).toBe(snapshot)
   })
+  it.each([
+    {
+      name: "canonical before pending",
+      ids: ["canonical", "pending"],
+      contexts: ["canonical-context", "pending-context"],
+      receipt: "stream-context",
+      expected: "canonical-context",
+    },
+    {
+      name: "pending before canonical on another page",
+      ids: ["pending", "canonical"],
+      contexts: ["pending-context", "canonical-context"],
+      receipt: "stream-context",
+      expected: "canonical-context",
+    },
+    {
+      name: "later canonical duplicate has provenance",
+      ids: ["pending", "canonical", "canonical"],
+      contexts: ["pending-context", "", "canonical-context"],
+      receipt: "stream-context",
+      expected: "canonical-context",
+    },
+    {
+      name: "only pending provenance is not canonical",
+      ids: ["pending"],
+      contexts: ["pending-context"],
+      receipt: "stream-context",
+      expected: "stream-context",
+    },
+    {
+      name: "empty canonical context falls back to receipt",
+      ids: ["canonical"],
+      contexts: [""],
+      receipt: "stream-context",
+      expected: "stream-context",
+    },
+    {
+      name: "empty receipt retains canonical context",
+      ids: ["canonical"],
+      contexts: ["canonical-context"],
+      receipt: "",
+      expected: "canonical-context",
+    },
+  ])(
+    "keeps canonical provenance while adopting live receipt output: $name",
+    ({ ids, contexts, receipt, expected }) => {
+      const before = data(
+        ids.map((id, index) => ({
+          items: [mem(id, { sourceContext: contexts[index] })],
+          nextCursor: "cursor-" + index,
+        }))
+      )
+      const source = JSON.stringify(before)
+      const confirmed = mem("canonical", {
+        sourceContext: receipt,
+        output: [{ type: "text", content: "Completed live answer" }],
+      })
+      const result = reconcileConfirmedPair(before, "pending", confirmed)
+      const pairs = result.pages.flatMap((page) => page.items)
+      expect(pairs).toHaveLength(1)
+      expect(pairs[0].id).toBe("canonical")
+      expect(pairs[0].sourceContext).toBe(expected)
+      expect(pairs[0].output).toEqual(confirmed.output)
+      expect(result.pages.map((page) => page.nextCursor)).toEqual(
+        before.pages.map((page) => page.nextCursor)
+      )
+      expect(result.pageParams).toBe(before.pageParams)
+      expect(JSON.stringify(before)).toBe(source)
+    }
+  )
   it("preserves an authoritative canonical row against a frozen retired snapshot across pages", () => {
     const canonical = mem("canonical", {
       output: [{ type: "text", content: "Beginning and complete answer" }],
