@@ -157,6 +157,194 @@ afterEach(() => {
 })
 
 describe("native connector private history", () => {
+  it.each([
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true],
+  ])(
+    "keeps a retired known pair offline (native origin=%s, pair-created=%s)",
+    async (nativeOrigin, pairCreated) => {
+      activeThreadIdAccessor = () => connector
+      fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+      const get = renderProvider()
+      if (nativeOrigin) get().setConnectorPrivateHistory(connector, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const first = {
+        streamID: "retired-first-stream",
+        turnID: "retired-first-turn",
+      }
+      const second = {
+        streamID: "newer-second-stream",
+        turnID: "newer-second-turn",
+      }
+      get().startRemoteStream(connector, "First prompt", "", first)
+      get().appendRemoteStream(connector, "First completed answer", "", first)
+      get().setConnectorPrivateHistory(connector, !nativeOrigin)
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(nativeOrigin ? key() : privateKey())
+        ).toBeDefined()
+      )
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      get().startRemoteStream(connector, "Second prompt", "", second)
+      get().appendRemoteStream(connector, "Second live answer", "", second)
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+          .slice(0, 2)
+      ).toEqual(["remote-newer-second-turn", "remote-retired-first-turn"])
+      const prior = get()
+        .messages()
+        .find((message) => message.id === "remote-retired-first-turn")
+      expect(prior?.input).toEqual([{ type: "text", content: "First prompt" }])
+      expect(prior?.output).toEqual([
+        { type: "text", content: "First completed answer" },
+      ])
+      let failRefresh!: (error: Error) => void
+      fetchMock.mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            failRefresh = reject
+          })
+      )
+      if (pairCreated)
+        get().setRemotePairID(connector, "confirmed-first-pair", "", first)
+      get().finishRemoteStream(
+        connector,
+        pairCreated ? "" : "confirmed-first-pair",
+        "",
+        first
+      )
+      const receipt = () =>
+        get()
+          .messages()
+          .find((message) => message.id === "confirmed-first-pair")
+      expect(receipt()?.output).toEqual([
+        { type: "text", content: "First completed answer" },
+      ])
+      expect(get().streamingAssistant()?.pendingMessageId).toBe(
+        "remote-newer-second-turn"
+      )
+      await waitFor(() => expect(failRefresh).toBeTypeOf("function"))
+      failRefresh(new Error("Synthetic offline retired refresh"))
+      await waitFor(() => expect(get().isError()).toBe(true))
+      expect(receipt()?.output).toEqual([
+        { type: "text", content: "First completed answer" },
+      ])
+      expect(
+        get()
+          .messages()
+          .filter((message) => message.id === "confirmed-first-pair")
+      ).toHaveLength(1)
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "remote-retired-first-turn")
+      ).toBe(false)
+      expect(get().streamingAssistant()?.pendingMessageId).toBe(
+        "remote-newer-second-turn"
+      )
+      get().setConnectorPrivateHistory(connector, nativeOrigin)
+      expect(
+        get()
+          .messages()
+          .filter((message) => message.id === "confirmed-first-pair")
+      ).toHaveLength(1)
+      expect(receipt()?.output).toEqual([
+        { type: "text", content: "First completed answer" },
+      ])
+    }
+  )
+
+  it.each([false, true])(
+    "keeps unknown-ID completion visible until its selected view hydrates (native origin=%s)",
+    async (nativeOrigin) => {
+      activeThreadIdAccessor = () => connector
+      const get = renderProvider()
+      if (nativeOrigin) get().setConnectorPrivateHistory(connector, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const identity = {
+        streamID: "hydration-stream",
+        turnID: "hydration-turn",
+      }
+      get().startRemoteStream(connector, "Question", "", identity)
+      get().appendRemoteStream(connector, "Known streamed answer", "", identity)
+      get().setConnectorPrivateHistory(connector, !nativeOrigin)
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(nativeOrigin ? key() : privateKey())
+        ).toBeDefined()
+      )
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      let resolveOwner!: (data: unknown) => void
+      let rejectSelected!: (error: Error) => void
+      fetchMock.mockImplementation((url) =>
+        requestURL(url).searchParams.has("excludeConnectorBatches") ===
+        nativeOrigin
+          ? new Promise((resolve) => {
+              resolveOwner = resolve
+            })
+          : new Promise((_resolve, reject) => {
+              rejectSelected = reject
+            })
+      )
+      get().confirmRemoteStreamCompletion(connector, "", identity)
+      await waitFor(() => expect(resolveOwner).toBeTypeOf("function"))
+      const canonical = {
+        ...memory("actual-server-pair"),
+        output: [{ type: "text", content: "Actual durable answer" }],
+      }
+      resolveOwner({ items: [canonical], nextCursor: "" })
+      await waitFor(() => expect(rejectSelected).toBeTypeOf("function"))
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Known streamed answer" },
+      ])
+      rejectSelected(new Error("Synthetic selected view offline"))
+      await waitFor(() => expect(get().isError()).toBe(true))
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Known streamed answer" },
+      ])
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "remote-hydration-turn")
+      ).toBe(true)
+      // No guessed ID or imported owner page is copied. The selected view must
+      // receive the canonical body from its own independent authoritative read.
+      const selected = nativeOrigin ? key() : privateKey()
+      expect(
+        queryClient
+          .getQueryData<{ pages: { items: { id: string }[] }[] }>(selected)
+          ?.pages.flatMap((page) => page.items)
+          .some((message) => message.id === canonical.id)
+      ).toBe(false)
+      fetchMock.mockResolvedValue({ items: [canonical], nextCursor: "" })
+      await queryClient.invalidateQueries({ queryKey: selected, exact: true })
+      await waitFor(() => expect(get().streamingAssistant()).toBeNull())
+      expect(
+        get()
+          .messages()
+          .filter((message) => message.id === canonical.id)
+      ).toHaveLength(1)
+      expect(
+        get()
+          .messages()
+          .find((message) => message.id === canonical.id)?.output
+      ).toEqual(canonical.output)
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "remote-hydration-turn")
+      ).toBe(false)
+    }
+  )
+
   const connector = "external:groupme-owned"
   const key = (uid = "user-1", graph = "", sessionID = connector) =>
     ["conversations", uid, graph, sessionID] as const
