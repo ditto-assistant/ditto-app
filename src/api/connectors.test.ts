@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoBackendError, isConnectorSendRejected } from "@/types/errors"
 import {
   ChallengeSchema,
   ConnectionCapabilitiesSchema,
@@ -25,6 +26,47 @@ beforeEach(() => {
   fetchWithDittoHeadersMock.mockReset()
   fetchForUserMock.mockReset()
 })
+
+it.each([false, true])(
+  "preserves rejected send params and reference through the %s multipart path",
+  async (multipart) => {
+    const principal = { uid: "send-owner" } as import("firebase/auth").User
+    fetchForUserMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          status: 422,
+          message: "Nothing was sent. Try again.",
+          code: "connector_send_rejected",
+          action: "fix_input",
+          params: { actionId: "exact-action", sessionId: "exact-session" },
+          ref: "body-ref",
+        }),
+        {
+          status: 422,
+          headers: {
+            "Content-Type": "application/json",
+            "Request-Id": "header-ref",
+          },
+        }
+      )
+    )
+    const result = await sendConnectorMessage(
+      "exact-session",
+      "Unsent input",
+      "exact-action",
+      { files: multipart ? [new File(["synthetic"], "test.txt")] : [] },
+      principal
+    )
+    expect(result.err).toBeInstanceOf(DittoBackendError)
+    expect(
+      isConnectorSendRejected(result.err, "exact-action", "exact-session")
+    ).toBe(true)
+    expect((result.err as DittoBackendError).referenceId).toBe("body-ref")
+    expect(fetchForUserMock.mock.calls[0][2].body instanceof FormData).toBe(
+      multipart
+    )
+  }
+)
 
 it("sends edits with the immutable principal rather than ambient account auth", async () => {
   const principal = { uid: "edit-owner" } as import("firebase/auth").User

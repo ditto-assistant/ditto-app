@@ -145,6 +145,7 @@ import {
   speakerInitials,
 } from "@/lib/connectorTranscript"
 import { notifyError } from "@/lib/errors"
+import { isConnectorSendRejected } from "@/types/errors"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import {
   CONNECTOR_SWIPE_COMMIT_PX,
@@ -2873,7 +2874,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // endpoint. Never restore a private prompt into the box that posts to the
     // real external conversation.
     if (resolved.meta?.composerMode === "ditto") return
-    const identity = `${scopeKey}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
+    const identity = JSON.stringify([
+      scopeKey,
+      resolved.updatedAt,
+      resolved.prompt,
+      resolved.meta,
+    ])
     if (identity === lastAppliedDraft) return
     lastAppliedDraft = identity
     untrack(() => {
@@ -2978,6 +2984,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         captured.principal !== user())
     )
       return
+    if (
+      captured &&
+      captured.scope.agentID === forSessionID &&
+      captured.scope.accountVersion === accountScopedStateVersion() &&
+      isConnectorSendRejected(error, actionId, forSessionID)
+    ) {
+      if (composerDraft.retireRejected(captured.scope, actionId)) {
+        sentDrafts.delete(forSessionID)
+        if (forSessionID === props.session.id) {
+          if (sendIntent()?.actionId === actionId) setSendIntent(undefined)
+          if (retryIntent()?.actionId === actionId) setRetryIntent(undefined)
+        }
+      }
+      return
+    }
     if (
       (!captured ||
         captured.scope.accountVersion === accountScopedStateVersion()) &&

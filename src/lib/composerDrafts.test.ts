@@ -58,6 +58,32 @@ beforeEach(() => {
   setDraftWriteGuard(null)
 })
 
+it.each([false, true])(
+  "queues a refused mirror only when local durability is not required: required=%s",
+  async (required) => {
+    const denied = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError")
+    })
+    try {
+      expect(
+        saveDraft(
+          scope(),
+          {
+            prompt: "Preserve original",
+            updatedAt: Date.now(),
+            meta: { composerMode: "thread" },
+          },
+          { requireLocalMirror: required }
+        )
+      ).toBe(false)
+      await flushDraftWrites()
+      expect(api.save).toHaveBeenCalledTimes(required ? 0 : 1)
+    } finally {
+      denied.mockRestore()
+    }
+  }
+)
+
 describe("confirmed connector receipts", () => {
   it("keeps a refreshed old-position receipt when storage is denied and expired entries fill the cache", () => {
     const clock = vi.spyOn(Date, "now")

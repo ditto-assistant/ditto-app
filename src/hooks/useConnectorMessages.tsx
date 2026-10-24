@@ -740,7 +740,11 @@ export function useConnectorMessages(
         replaceMessage(input.key, { ...message, reactions: failure.rollback })
       void queryClient.invalidateQueries({ queryKey: input.key })
       if (failure?.acknowledged) return
-      toast.error(connectorSendErrorMessage(error))
+      if (
+        input.principal.uid === user()?.uid &&
+        input.sessionID === sessionID()
+      )
+        toast.error(connectorSendErrorMessage(error))
     },
   }))
 

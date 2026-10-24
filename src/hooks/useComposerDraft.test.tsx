@@ -905,3 +905,237 @@ it("keeps only unresolved retry identity in a failed clear and retires it on con
     denied.mockRestore()
   }
 })
+
+describe("rejected connector intent retirement", () => {
+  const intent = { actionId: "rejected-action", payload: "unchanged-payload" }
+  const content = {
+    composerMode: "thread" as const,
+    attachments: [
+      { name: "keep.txt", size: 4, type: "text/plain", sha256: "keep-hash" },
+    ],
+    replyTo: { messageId: "keep-parent", preview: "Keep quote" },
+    mentions: [{ userId: "keep-person", label: "@keep" }],
+  }
+  it.each(["both", "send", "retry", "mixed"])(
+    "retires only the matching %s metadata and preserves content",
+    (mode) => {
+      const draft = mount({ agentID: () => "rejected-scope", kgID: () => null })
+      const newer = { actionId: "newer-action", payload: "newer-payload" }
+      const meta = {
+        ...content,
+        ...(mode !== "retry"
+          ? { connectorSend: mode === "mixed" ? newer : intent }
+          : {}),
+        ...(mode !== "send" ? { connectorRetry: intent } : {}),
+      }
+      draft().save("Keep all input", meta)
+      const captured = { ...draft().scope()! }
+      expect(draft().retireRejected(captured, intent.actionId)).toBe(true)
+      expect(readLocalDraft(captured)).toMatchObject({
+        prompt: "Keep all input",
+        meta: content,
+        dirty: true,
+      })
+      expect(readLocalDraft(captured)?.meta?.connectorSend).toEqual(
+        mode === "mixed" ? newer : undefined
+      )
+      expect(readLocalDraft(captured)?.meta?.connectorRetry).toBeUndefined()
+      expect(draft().hydration()?.prompt).toBe("Keep all input")
+      expect(draft().isDurable()).toBe(true)
+    }
+  )
+  it.each(["active", "thread", "uid", "version"])(
+    "respects captured scope when changing %s",
+    (change) => {
+      const [agent, setAgent] = createSignal("rejected-A")
+      const [uid, setUID] = createSignal("user-a")
+      const [version, setVersion] = createSignal(0)
+      currentUser = () => ({ uid: uid() })
+      currentVersion = version
+      const draft = mount({ agentID: agent, kgID: () => null })
+      draft().save("A input", {
+        ...content,
+        connectorSend: intent,
+        connectorRetry: intent,
+      })
+      const captured = { ...draft().scope()! }
+      if (change === "thread") {
+        setAgent("rejected-B")
+        draft().save("B input")
+      }
+      if (change === "uid") setUID("user-b")
+      if (change === "version") setVersion(1)
+      expect(draft().retireRejected(captured, intent.actionId)).toBe(
+        change === "active" || change === "thread"
+      )
+      if (change === "thread")
+        expect(draft().hydration()?.prompt).toBe("B input")
+      if (change === "uid" || change === "version")
+        expect(readLocalDraft(captured)).toBeNull()
+      expect(api.remove).not.toHaveBeenCalled()
+    }
+  )
+  it.each(["mirror-only", "cache-only", "none"])(
+    "handles the exact captured %s record",
+    (source) => {
+      const draft = mount({ agentID: () => "record-source", kgID: () => null })
+      const captured = { ...draft().scope()! }
+      const record = {
+        prompt: "Source input",
+        updatedAt: 123,
+        meta: { connectorSend: intent },
+      }
+      if (source === "mirror-only") writeLocalDraft(captured, record)
+      if (source === "cache-only")
+        queryClient.setQueryData(
+          ["agentDraft", 0, "user-a", captured.agentID, "__thread__", "user-a"],
+          {
+            agentID: captured.agentID,
+            kgID: "",
+            prompt: record.prompt,
+            updatedAt: record.updatedAt,
+            metadata: record.meta,
+          }
+        )
+      expect(draft().retireRejected(captured, intent.actionId)).toBe(
+        source !== "none"
+      )
+      if (source !== "none")
+        expect(readLocalDraft(captured)).toMatchObject({
+          prompt: record.prompt,
+          meta: {},
+        })
+      else expect(queryClient.getQueryCache().getAll()).toHaveLength(0)
+    }
+  )
+  it("keeps prior identities and false durability when the retirement mirror is refused", async () => {
+    const draft = mount({ agentID: () => "retire-denied", kgID: () => null })
+    draft().save("Physical input", {
+      ...content,
+      connectorSend: intent,
+      connectorRetry: intent,
+    })
+    const captured = { ...draft().scope()! }
+    const physical = readLocalDraft(captured)
+    const denied = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError")
+    })
+    try {
+      draft().save("Latest failed input", {
+        ...content,
+        connectorSend: intent,
+        connectorRetry: intent,
+      })
+      expect(draft().retireRejected(captured, intent.actionId)).toBe(false)
+      expect(draft().isDurable()).toBe(false)
+      expect(draft().hydration()).toMatchObject({
+        prompt: "Latest failed input",
+        meta: { connectorSend: intent, connectorRetry: intent },
+      })
+      expect(readLocalDraft(captured)).toEqual(physical)
+      expect(
+        queryClient.getQueryData([
+          "agentDraft",
+          0,
+          "user-a",
+          captured.agentID,
+          "__thread__",
+          "user-a",
+        ])
+      ).toMatchObject({
+        prompt: "Latest failed input",
+        metadata: { connectorSend: intent, connectorRetry: intent },
+      })
+    } finally {
+      denied.mockRestore()
+    }
+    expect(draft().retireRejected(captured, intent.actionId)).toBe(true)
+    expect(readLocalDraft(captured)).toMatchObject({
+      prompt: "Latest failed input",
+      meta: content,
+    })
+    expect(readLocalDraft(captured)?.meta?.connectorSend).toBeUndefined()
+  })
+  it("preserves a newer dirty mirror over old server metadata", () => {
+    const draft = mount({ agentID: () => "metadata-source", kgID: () => null })
+    const captured = { ...draft().scope()! }
+    draft().save("Newer owned input", {
+      ...content,
+      connectorSend: { actionId: "newer", payload: "newer" },
+      connectorRetry: intent,
+    })
+    queryClient.setQueryData(
+      ["agentDraft", 0, "user-a", captured.agentID, "__thread__", "user-a"],
+      {
+        agentID: captured.agentID,
+        kgID: "",
+        prompt: "Old server input",
+        updatedAt: Date.now() + 100000,
+        metadata: { connectorSend: intent },
+      }
+    )
+    expect(draft().retireRejected(captured, intent.actionId)).toBe(true)
+    expect(readLocalDraft(captured)).toMatchObject({
+      prompt: "Newer owned input",
+      meta: { connectorSend: { actionId: "newer", payload: "newer" } },
+    })
+    expect(readLocalDraft(captured)?.meta?.connectorRetry).toBeUndefined()
+  })
+  it("uses cached server metadata over a synced identical-text mirror", () => {
+    const draft = mount({ agentID: () => "cached-metadata", kgID: () => null })
+    const captured = { ...draft().scope()! }
+    writeLocalDraft(captured, {
+      prompt: "Same input",
+      updatedAt: 100,
+      dirty: false,
+      meta: content,
+    })
+    queryClient.setQueryData(
+      ["agentDraft", 0, "user-a", captured.agentID, "__thread__", "user-a"],
+      {
+        agentID: captured.agentID,
+        kgID: "",
+        prompt: "Same input",
+        updatedAt: 200,
+        metadata: { ...content, connectorSend: intent },
+      }
+    )
+    expect(draft().retireRejected(captured, intent.actionId)).toBe(true)
+    expect(readLocalDraft(captured)).toMatchObject({
+      prompt: "Same input",
+      meta: content,
+    })
+  })
+  it("updates same-clock consumers and preserves other identities", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1800000000000)
+    try {
+      const first = mount({
+        agentID: () => "shared-rejection",
+        kgID: () => null,
+      })
+      const second = mount({
+        agentID: () => "shared-rejection",
+        kgID: () => null,
+      })
+      first().save("Same input", {
+        connectorSend: intent,
+        connectorRetry: intent,
+      })
+      await waitFor(() =>
+        expect(second().hydration()?.meta?.connectorSend).toEqual(intent)
+      )
+      expect(first().retireRejected(first().scope()!, intent.actionId)).toBe(
+        true
+      )
+      await waitFor(() =>
+        expect(second().hydration()?.meta?.connectorSend).toBeUndefined()
+      )
+      expect(first().retireRejected(first().scope()!, "not-matching")).toBe(
+        false
+      )
+      expect(first().hydration()?.prompt).toBe("Same input")
+    } finally {
+      clock.mockRestore()
+    }
+  })
+})

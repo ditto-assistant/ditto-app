@@ -71,6 +71,8 @@ export interface ComposerDraft {
   discard: () => void
   /** Clear only the captured connector intent, even after changing threads. */
   discardSent: (captured: DraftScope, actionId: string) => boolean
+  /** Retire only a rejected send's identity, after mirroring its metadata. */
+  retireRejected: (captured: DraftScope, actionId: string) => boolean
 }
 
 /** Query key for one composer's draft (useDittoQuery appends the uid segment). */
@@ -294,6 +296,32 @@ export function useComposerDraft(
   })
   const hydration = () => resolvedDraft()?.reconciled
 
+  const draftSyncOwnership = (captured: DraftScope) => {
+    const principal = user()
+    const canSync = () =>
+      user() === principal &&
+      captured.uid === user()?.uid &&
+      captured.accountVersion === accountScopedStateVersion() &&
+      failedMirror(captured) === undefined
+    return {
+      canSync,
+      onSynced: (record: DraftRecord): void => {
+        if (!canSync()) return
+        const key = [...composerDraftKey(captured), captured.uid]
+        // The store invokes this only after the matching local mirror persists.
+        // Cancel older snapshots at the ACK boundary before publishing that row.
+        void queryClient.cancelQueries({ queryKey: key, exact: true })
+        queryClient.setQueryData<AgentDraft>(key, {
+          agentID: captured.agentID,
+          kgID: captured.kgID ?? "",
+          prompt: record.prompt,
+          updatedAt: record.updatedAt,
+          ...(record.meta ? { metadata: record.meta } : {}),
+        })
+      },
+    }
+  }
+
   const save = (prompt: string, meta?: DraftMeta) => {
     const current = scope()
     if (!current || !enabled()) return
@@ -302,7 +330,7 @@ export function useComposerDraft(
       updatedAt: Date.now(),
       ...(meta ? { meta } : {}),
     }
-    const mirrored = saveDraft(current, record)
+    const mirrored = saveDraft(current, record, draftSyncOwnership(current))
     rememberMirrorResult(current, record, mirrored)
     setDurable(mirrored)
     setLocalRevision((value) => value + 1)
@@ -403,6 +431,62 @@ export function useComposerDraft(
     return cleared
   }
 
+  const retireRejected = (captured: DraftScope, actionId: string): boolean => {
+    if (
+      !actionId ||
+      captured.uid !== user()?.uid ||
+      captured.accountVersion !== accountScopedStateVersion()
+    )
+      return false
+    const failed = failedMirror(captured)
+    const local = failed ?? readLocalDraft(captured)
+    const key = [...composerDraftKey(captured), captured.uid]
+    const cached = queryClient.getQueryData<AgentDraft>(key)
+    if (!local && !cached) return false
+    const resolved = resolveDraftHydration(
+      local,
+      cached && {
+        prompt: cached.prompt,
+        updatedAt: cached.updatedAt,
+        meta: cached.metadata,
+      }
+    )
+    const original: DraftRecord = {
+      prompt: resolved.prompt,
+      updatedAt: resolved.updatedAt,
+      ...(resolved.meta ? { meta: resolved.meta } : {}),
+    }
+    const meta = { ...original.meta }
+    let matched = false
+    if (meta.connectorSend?.actionId === actionId) {
+      delete meta.connectorSend
+      matched = true
+    }
+    if (meta.connectorRetry?.actionId === actionId) {
+      delete meta.connectorRetry
+      matched = true
+    }
+    if (!matched) return false
+    const retired = { ...original, meta, updatedAt: Date.now() }
+    const mirrored = saveDraft(captured, retired, {
+      requireLocalMirror: true,
+      ...draftSyncOwnership(captured),
+    })
+    const record = mirrored ? retired : original
+    rememberMirrorResult(captured, record, mirrored)
+    if (draftStorageKey(captured) === scopeKey()) setDurable(mirrored)
+    if (mirrored) void queryClient.cancelQueries({ queryKey: key, exact: true })
+    queryClient.setQueryData<AgentDraft>(key, {
+      agentID: captured.agentID,
+      kgID: captured.kgID ?? "",
+      prompt: record.prompt,
+      updatedAt: record.updatedAt,
+      metadata: record.meta,
+    })
+    setLocalRevision((value) => value + 1)
+    return mirrored
+  }
+
   // Hydration already hides acknowledged content; reconcile the durable/server
   // copies only once their exact owner is active again.
   let lastRepairObservation: string | undefined
@@ -441,5 +525,6 @@ export function useComposerDraft(
     save,
     discard,
     discardSent,
+    retireRejected,
   }
 }

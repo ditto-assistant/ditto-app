@@ -35,7 +35,10 @@ vi.mock("@/lib/deviceId", () => ({
 }))
 vi.mock("@/lib/platform", () => ({ getPlatformString: () => "web" }))
 import { useConnectorMessages } from "./useConnectorMessages"
-import { resetConnectorReactionReconciliationForTests } from "@/lib/connectorReactionReconciliation"
+import {
+  reconcileConnectorReactionMessage,
+  resetConnectorReactionReconciliationForTests,
+} from "@/lib/connectorReactionReconciliation"
 
 const session = "external:groupme-owner-test"
 const makeUser = (uid: string, token: string) =>
@@ -1301,6 +1304,79 @@ it.each(
       client.getQueryData<InfiniteData<ConnectorMessagesPage>>(unrelatedKey)
         ?.pages[0].messages[0].text
     ).toBe("Unrelated conversation")
+    expect(cache(second.uid)?.[0].text).toBe("B cache")
+  }
+)
+
+it.each(
+  [false, true].flatMap((acknowledged) =>
+    ["same", "renewed", "account", "thread"].map((change) => ({
+      acknowledged,
+      change,
+    }))
+  )
+)(
+  "reports reaction failure only to its captured context: ack=$acknowledged change=$change",
+  async ({ acknowledged, change }) => {
+    const [activeSession, changeSession] = createSignal(session)
+    const api = boot(first, activeSession)
+    const originalFetch = vi.mocked(fetch).getMockImplementation()!
+    let finish!: (value: Response) => void
+    let request!: { url: string; options: RequestInit }
+    vi.mocked(fetch).mockImplementation((url, options = {}) => {
+      if (String(url).endsWith("/reactions")) {
+        request = { url: String(url), options }
+        return new Promise<Response>((resolve) => {
+          finish = resolve
+        })
+      }
+      return originalFetch(url, options)
+    })
+    api.react("provider-one", "👍")
+    await waitFor(() => expect(finish).toBeTypeOf("function"))
+    if (acknowledged)
+      reconcileConnectorReactionMessage(
+        { uid: first.uid, sessionID: session, messageID: "provider-one" },
+        {
+          ...message(),
+          reactions: [{ emoji: "👍", count: 1, byMe: true }],
+        } as never,
+        "socket"
+      )
+    if (change === "renewed") {
+      setUser({ ...first })
+      state.ambient = state.user()
+    }
+    if (change === "account") {
+      setUser(second)
+      state.ambient = second
+    }
+    if (change === "thread") changeSession("external:groupme-reaction-away")
+    finish(
+      new Response(
+        JSON.stringify({
+          status: 503,
+          message: "Synthetic reaction failure",
+          code: "connector_operation_failed",
+        }),
+        { status: 503, headers: { "Content-Type": "application/json" } }
+      )
+    )
+    await waitFor(() => expect(api.isMutating()).toBe(false))
+    expect(toast.error).toHaveBeenCalledTimes(
+      !acknowledged && (change === "same" || change === "renewed") ? 1 : 0
+    )
+    expect(request.url).toContain(`/users/${first.uid}/`)
+    expect(request.url).toContain(encodeURIComponent(session))
+    expect(new Headers(request.options.headers).get("Authorization")).toBe(
+      "Bearer synthetic-a"
+    )
+    if (acknowledged)
+      expect(
+        cache(first.uid)?.[0].reactions.some(
+          (reaction) => reaction.byMe && reaction.emoji === "👍"
+        )
+      ).toBe(true)
     expect(cache(second.uid)?.[0].text).toBe("B cache")
   }
 )

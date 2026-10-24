@@ -651,6 +651,8 @@ interface PendingWrite {
   scope: DraftScope
   record: DraftRecord
   saver: DebouncedReturn<[], void>
+  onSynced?: (record: DraftRecord) => void
+  canSync?: () => boolean
 }
 
 /**
@@ -719,7 +721,12 @@ const runWrite = (key: string): Promise<void> => {
   })
 }
 
-const sendWrite = async ({ scope, record }: PendingWrite): Promise<void> => {
+const sendWrite = async ({
+  scope,
+  record,
+  onSynced,
+  canSync,
+}: PendingWrite): Promise<void> => {
   // A debounced write belongs to the account that typed it. If auth moved on
   // before the timer fired, drop it rather than writing A's text as B.
   if (writeGuard && !writeGuard(scope)) return
@@ -757,6 +764,7 @@ const sendWrite = async ({ scope, record }: PendingWrite): Promise<void> => {
   // Only if the mirror still holds exactly what was sent. A keystroke that
   // landed while this request was in flight is newer than the response, and
   // overwriting it here would be the very race this file exists to prevent.
+  if (canSync && !canSync()) return
   const current = readLocalDraft(scope)
   if (!current || current.prompt !== record.prompt) return
   if (
@@ -764,12 +772,15 @@ const sendWrite = async ({ scope, record }: PendingWrite): Promise<void> => {
   ) {
     return
   }
-  writeLocalDraft(scope, {
+  const synced = {
     prompt: record.prompt,
     ...(record.meta ? { meta: record.meta } : {}),
     updatedAt: serverAt,
     dirty: false,
-  })
+  }
+  // Only a persisted, still-owned acknowledgement may release the dirty
+  // mirror fence and replace reads captured before this write landed.
+  if (writeLocalDraft(scope, synced)) onSynced?.(synced)
 }
 
 /**
@@ -778,20 +789,37 @@ const sendWrite = async ({ scope, record }: PendingWrite): Promise<void> => {
  * Returns false when the local mirror could not be written, which is the only
  * case where the text is genuinely at risk.
  */
-export const saveDraft = (scope: DraftScope, record: DraftRecord): boolean => {
+export const saveDraft = (
+  scope: DraftScope,
+  record: DraftRecord,
+  options: {
+    requireLocalMirror?: boolean
+    onSynced?: (record: DraftRecord) => void
+    canSync?: () => boolean
+  } = {}
+): boolean => {
   // Every local write is unsynced until a server write confirms it. Set here
   // rather than at each call site so no caller can forget.
   const mirrored = writeLocalDraft(scope, { ...record, dirty: true })
+  if (!mirrored && options.requireLocalMirror) return false
   if (scope.localOnly) return mirrored
   const key = draftStorageKey(scope)
   const existing = pending.get(key)
   if (existing) {
     existing.record = record
+    existing.onSynced = options.onSynced
+    existing.canSync = options.canSync
     void existing.saver()
     return mirrored
   }
   const saver = debounce(() => runWrite(key), DRAFT_SYNC_DEBOUNCE_MS)
-  pending.set(key, { scope, record, saver })
+  pending.set(key, {
+    scope,
+    record,
+    saver,
+    onSynced: options.onSynced,
+    canSync: options.canSync,
+  })
   void saver()
   return mirrored
 }

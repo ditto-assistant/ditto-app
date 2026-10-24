@@ -23,11 +23,15 @@ const h = vi.hoisted(() => ({
   sync: [] as any[],
   storageFault: "none",
   writes: [] as string[],
+  readGate: null as any,
+  writeGate: null as any,
+  principal: null as any,
+  accountVersion: 1,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => principal,
-    accountScopedStateVersion: () => 1,
+    user: () => h.principal ?? principal,
+    accountScopedStateVersion: () => h.accountVersion,
   }),
 }))
 const principal = { uid: "storage-audit-user" }
@@ -87,15 +91,17 @@ vi.mock("@/i18n", () => ({
       : String(x),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
-  fetchDittoAPIOrThrow: async (url: string, schema: any) =>
-    schema.parse(
-      h.server.get(url) ?? {
-        agentID: "groupme:12345678",
-        kgID: "",
-        prompt: "",
-        updatedAt: null,
-      }
-    ),
+  fetchDittoAPIOrThrow: async (url: string, schema: any) => {
+    const row = h.server.get(url) ?? {
+      agentID: "groupme:12345678",
+      kgID: "",
+      prompt: "",
+      updatedAt: null,
+    }
+    return h.readGate
+      ? h.readGate(url, schema, structuredClone(row))
+      : schema.parse(row)
+  },
   fetchDittoAPI: async (url: string, schema: any, opts: any) => {
     h.sync.push({ url, opts })
     if (opts.method === "DELETE") {
@@ -108,6 +114,8 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
       kgID: "",
       updatedAt: new Date().toISOString(),
     }
+    if (h.writeGate)
+      return h.writeGate(url, schema, row, () => h.server.set(url, row))
     h.server.set(url, row)
     return { ok: schema.parse(row) }
   },
@@ -183,11 +191,13 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   useConnectorAutoSync: () => () => false,
 }))
 import Surface from "./V2ConnectorChatSurface"
+import { DittoBackendError } from "@/types/errors"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
 import {
   readLocalDraft,
   clearAllLocalDrafts,
   cancelDraftWrites,
+  flushDraftWrites,
 } from "@/lib/composerDrafts"
 const scope = {
   accountVersion: 1,
@@ -314,6 +324,10 @@ beforeEach(() => {
   h.sync = []
   h.storageFault = "none"
   h.writes = []
+  h.readGate = null
+  h.writeGate = null
+  h.principal = null
+  h.accountVersion = 1
   localStorage.clear()
   clearAllLocalDrafts()
   vi.spyOn(localStorage, "setItem").mockImplementation(function (k, v) {
@@ -566,3 +580,471 @@ it.each(
     })
   }
 )
+
+const rejectedSendError = (op: any, change: any = {}) =>
+  new DittoBackendError({
+    status: 422,
+    message: "Nothing was sent. Try again.",
+    code: "connector_send_rejected",
+    action: "fix_input",
+    params: { actionId: op.actionId, sessionId: op.sessionID },
+    ...change,
+  })
+const rejection = (op: any, error: unknown = rejectedSendError(op)) =>
+  h.opts.onSendError(op.text, op.sessionID, op.actionId, op.files, error)
+
+it.each(["proved", "unknown", "wrong-action", "wrong-session"])(
+  "retires only proved send rejection metadata: %s",
+  async (proof) => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now())
+    onTestFinished(() => clock.mockRestore())
+    mount()
+    await tick()
+    type("Unsent reply")
+    fireEvent.click(document.querySelector('[data-testid="action-reply"]')!)
+    fireEvent.paste(field(), {
+      clipboardData: {
+        files: [
+          new File(["Synthetic bytes"], "keep.txt", { type: "text/plain" }),
+        ],
+      },
+    })
+    await tick()
+    submit()
+    await waitFor(() => expect(h.sends).toHaveLength(1))
+    const op = h.sends[0]
+    const error =
+      proof === "unknown"
+        ? new Error("Synthetic uncertain result")
+        : rejectedSendError(
+            op,
+            proof === "wrong-action"
+              ? { params: { actionId: "other", sessionId: op.sessionID } }
+              : proof === "wrong-session"
+                ? { params: { actionId: op.actionId, sessionId: "other" } }
+                : {}
+          )
+    rejection(op, error)
+    await tick()
+    expect(field().value).toBe(op.text)
+    expect(
+      document.querySelector('[data-testid="composer-attachments"]')
+    ).not.toBeNull()
+    expect(readLocalDraft(scope)?.meta?.replyTo?.messageId).toBe(
+      op.replyToMessageId
+    )
+    expect(readLocalDraft(scope)?.meta?.connectorSend?.actionId).toBe(
+      proof === "proved" ? undefined : op.actionId
+    )
+    submit()
+    await waitFor(() => expect(h.sends).toHaveLength(2))
+    expect(h.sends[1].actionId === op.actionId).toBe(proof !== "proved")
+    expect(h.sends[1].files[0]).toBe(op.files[0])
+    expect(h.sends[1].replyToMessageId).toBe(op.replyToMessageId)
+  }
+)
+
+it("does not allow a fresh identical send until rejected metadata is durably retired", async () => {
+  mount()
+  await tick()
+  type("Unchanged input")
+  submit()
+  await waitFor(() => expect(h.sends).toHaveLength(1))
+  const first = h.sends[0]
+  await flushDraftWrites()
+  const writesBeforeRejection = h.sync.length
+  h.storageFault = "all"
+  rejection(first)
+  await tick()
+  await flushDraftWrites()
+  expect(h.sync).toHaveLength(writesBeforeRejection)
+  expect(readLocalDraft(scope)?.meta?.connectorRetry?.actionId).toBe(
+    first.actionId
+  )
+  expect(client.getQueryData(draftKey())).toMatchObject({
+    prompt: first.text,
+    metadata: {
+      connectorSend: { actionId: first.actionId },
+      connectorRetry: { actionId: first.actionId },
+    },
+  })
+  submit()
+  await tick()
+  expect(h.sends).toHaveLength(1)
+  h.storageFault = "none"
+  submit()
+  await waitFor(() => expect(h.sends).toHaveLength(2))
+  expect(h.sends[1].actionId).toBe(first.actionId)
+  rejection(h.sends[1])
+  await tick()
+  submit()
+  await waitFor(() => expect(h.sends).toHaveLength(3))
+  expect(h.sends[2].actionId).not.toBe(first.actionId)
+  expect(h.sends[2].text).toBe(first.text)
+})
+
+it.each([
+  "newer-input",
+  "inactive-thread",
+  "same-uid-principal",
+  "other-uid",
+  "version",
+])(
+  "preserves newer ownership while retiring a send rejection: %s",
+  async (change) => {
+    mount()
+    await tick()
+    type("Original input")
+    submit()
+    await waitFor(() => expect(h.sends).toHaveLength(1))
+    const op = h.sends[0]
+    if (change === "newer-input") type("Newer input")
+    if (change === "inactive-thread") {
+      navigate("external:groupme-room-B")
+      await waitFor(() => expect(field().value).toBe(""))
+      type("B input")
+    }
+    if (change === "same-uid-principal") h.principal = { uid: principal.uid }
+    if (change === "other-uid") h.principal = { uid: "other-user" }
+    if (change === "version") h.accountVersion = 2
+    rejection(op)
+    await tick()
+    expect(readLocalDraft(scope)?.prompt).toBe(
+      change === "newer-input" ? "Newer input" : "Original input"
+    )
+    expect(readLocalDraft(scope)?.meta?.connectorRetry?.actionId).toBe(
+      change === "newer-input" || change === "inactive-thread"
+        ? undefined
+        : op.actionId
+    )
+    if (change === "inactive-thread") {
+      expect(field().value).toBe("B input")
+      navigate(scope.agentID)
+      await waitFor(() => expect(field().value).toBe("Original input"))
+      expect(readLocalDraft(scope)?.meta?.connectorSend).toBeUndefined()
+    }
+  }
+)
+
+it.each(["before-retirement", "before-patch", "during-patch", "after-ack"])(
+  "does not resurrect rejected identity from an actual draft GET: %s",
+  async (timing) => {
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    let draft!: ReturnType<typeof useComposerDraft>
+    const Harness = () => {
+      draft = useComposerDraft({
+        agentID: () => scope.agentID,
+        kgID: () => null,
+      })
+      return null
+    }
+    const view = render(() => (
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    await tick()
+    const intent = { actionId: "stale-get-rejected", payload: "same-payload" }
+    draft.save("Unchanged input", {
+      composerMode: "thread",
+      connectorSend: intent,
+      connectorRetry: intent,
+    })
+    await flushDraftWrites()
+    const captured = { ...draft.scope()! }
+    const path = `/api/v5/agents/${encodeURIComponent(scope.agentID)}/draft`
+    let releaseRead!: () => void
+    h.readGate = (url: string, schema: any, snapshot: any) =>
+      url === path
+        ? new Promise((resolve) => {
+            releaseRead = () => resolve(schema.parse(snapshot))
+          })
+        : schema.parse(snapshot)
+    let releaseWrite!: () => void
+    h.writeGate = (url: string, schema: any, row: any, apply: () => void) =>
+      new Promise((resolve) => {
+        releaseWrite = () => {
+          apply()
+          resolve({ ok: schema.parse(row) })
+        }
+      })
+    let read: Promise<unknown> | undefined
+    if (timing === "before-retirement") {
+      read = client.refetchQueries({ queryKey: draftKey(), exact: true })
+      await waitFor(() => expect(releaseRead).toBeTypeOf("function"))
+    }
+    expect(draft.retireRejected(captured, intent.actionId)).toBe(true)
+    if (timing === "before-patch") {
+      read = client.refetchQueries({ queryKey: draftKey(), exact: true })
+      await waitFor(() => expect(releaseRead).toBeTypeOf("function"))
+    }
+    const syncing = flushDraftWrites()
+    await waitFor(() => expect(releaseWrite).toBeTypeOf("function"))
+    if (timing === "during-patch") {
+      read = client.refetchQueries({ queryKey: draftKey(), exact: true })
+      await waitFor(() => expect(releaseRead).toBeTypeOf("function"))
+    }
+    releaseWrite()
+    await syncing
+    if (timing === "after-ack") {
+      read = client.refetchQueries({ queryKey: draftKey(), exact: true })
+      await waitFor(() => expect(releaseRead).toBeTypeOf("function"))
+    }
+    releaseRead()
+    await read
+    await tick()
+    expect(draft.hydration()?.prompt).toBe("Unchanged input")
+    expect(draft.hydration()?.meta?.connectorSend).toBeUndefined()
+    expect(draft.hydration()?.meta?.connectorRetry).toBeUndefined()
+    view.unmount()
+    h.readGate = null
+    h.writeGate = null
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    await tick()
+    expect(draft.hydration()?.meta?.connectorRetry).toBeUndefined()
+  }
+)
+
+it.each([
+  "newer-save",
+  "failed-newer-save",
+  "same-uid-principal",
+  "other-uid",
+  "version",
+  "mirror-ack-failure",
+])(
+  "keeps an old draft ACK from publishing after ownership changes: %s",
+  async (change) => {
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    let draft!: ReturnType<typeof useComposerDraft>
+    const Harness = () => {
+      draft = useComposerDraft({
+        agentID: () => scope.agentID,
+        kgID: () => null,
+      })
+      return null
+    }
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    await tick()
+    const intent = { actionId: "owned-ack-rejected", payload: "payload" }
+    draft.save("Original", {
+      composerMode: "thread",
+      connectorSend: intent,
+      connectorRetry: intent,
+    })
+    await flushDraftWrites()
+    expect(draft.retireRejected({ ...draft.scope()! }, intent.actionId)).toBe(
+      true
+    )
+    const writes: Array<() => void> = []
+    h.writeGate = (_url: string, schema: any, row: any, apply: () => void) =>
+      new Promise((resolve) => {
+        writes.push(() => {
+          apply()
+          resolve({ ok: schema.parse(row) })
+        })
+      })
+    const syncing = flushDraftWrites()
+    await waitFor(() => expect(writes).toHaveLength(1))
+    const newer = { actionId: "newer-owned-action", payload: "newer" }
+    if (change === "failed-newer-save") h.storageFault = "all"
+    if (change === "newer-save" || change === "failed-newer-save")
+      draft.save("Newer", { composerMode: "thread", connectorSend: newer })
+    if (change === "same-uid-principal") h.principal = { uid: principal.uid }
+    if (change === "other-uid") h.principal = { uid: "other-user" }
+    if (change === "version") h.accountVersion = 2
+    if (change === "mirror-ack-failure") h.storageFault = "all"
+    const cacheBefore = client.getQueryData(draftKey())
+    writes[0]()
+    await syncing
+    await tick()
+    expect(client.getQueryData(draftKey())).toEqual(cacheBefore)
+    if (change === "newer-save" || change === "failed-newer-save") {
+      expect(draft.hydration()?.prompt).toBe("Newer")
+      expect(draft.hydration()?.meta?.connectorSend?.actionId).toBe(
+        newer.actionId
+      )
+    }
+    h.storageFault = "none"
+    h.writeGate = null
+    await flushDraftWrites()
+  }
+)
+
+it("lets a superseding save ACK fence a draft GET captured before it landed", async () => {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  let draft!: ReturnType<typeof useComposerDraft>
+  const Harness = () => {
+    draft = useComposerDraft({ agentID: () => scope.agentID, kgID: () => null })
+    return null
+  }
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Harness />
+    </QueryClientProvider>
+  ))
+  await tick()
+  const intent = { actionId: "superseded-rejected", payload: "payload" }
+  draft.save("Original", {
+    composerMode: "thread",
+    connectorSend: intent,
+    connectorRetry: intent,
+  })
+  await flushDraftWrites()
+  expect(draft.retireRejected({ ...draft.scope()! }, intent.actionId)).toBe(
+    true
+  )
+  // A keystroke replaces the debounced retirement write, retaining its cleared metadata.
+  draft.save("Newer", { composerMode: "thread" })
+  let releaseRead!: () => void
+  h.readGate = (_url: string, schema: any, row: any) =>
+    new Promise((resolve) => {
+      releaseRead = () => resolve(schema.parse(row))
+    })
+  const read = client.refetchQueries({ queryKey: draftKey(), exact: true })
+  await waitFor(() => expect(releaseRead).toBeTypeOf("function"))
+  await flushDraftWrites()
+  releaseRead()
+  await read
+  await tick()
+  expect(draft.hydration()).toMatchObject({
+    prompt: "Newer",
+    meta: { composerMode: "thread" },
+  })
+  expect(draft.hydration()?.meta?.connectorRetry).toBeUndefined()
+  expect(client.getQueryData(draftKey())).toMatchObject({
+    prompt: "Newer",
+    metadata: { composerMode: "thread" },
+  })
+})
+
+it.each(["same-uid-principal", "version", "other-uid"])(
+  "keeps retired metadata durable when ownership changes before ACK and an old GET resolves: %s",
+  async (change) => {
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    let draft!: ReturnType<typeof useComposerDraft>
+    const Harness = () => {
+      draft = useComposerDraft({
+        agentID: () => scope.agentID,
+        kgID: () => null,
+      })
+      return null
+    }
+    const view = render(() => (
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    await tick()
+    const intent = { actionId: "renewal-rejected", payload: "payload" }
+    draft.save("Same input", {
+      composerMode: "thread",
+      connectorSend: intent,
+      connectorRetry: intent,
+    })
+    await flushDraftWrites()
+    expect(draft.retireRejected({ ...draft.scope()! }, intent.actionId)).toBe(
+      true
+    )
+    let releaseRead!: () => void
+    h.readGate = (_url: string, schema: any, row: any) =>
+      new Promise((resolve) => {
+        releaseRead = () => resolve(schema.parse(row))
+      })
+    const read = client.refetchQueries({ queryKey: draftKey(), exact: true })
+    await waitFor(() => expect(releaseRead).toBeTypeOf("function"))
+    let releaseWrite!: () => void
+    h.writeGate = (_url: string, schema: any, row: any, apply: () => void) =>
+      new Promise((resolve) => {
+        releaseWrite = () => {
+          apply()
+          resolve({ ok: schema.parse(row) })
+        }
+      })
+    const syncing = flushDraftWrites()
+    await waitFor(() => expect(releaseWrite).toBeTypeOf("function"))
+    if (change === "same-uid-principal") h.principal = { uid: principal.uid }
+    if (change === "version") h.accountVersion = 2
+    if (change === "other-uid") h.principal = { uid: "other-user" }
+    releaseWrite()
+    await syncing
+    releaseRead()
+    await read
+    await tick()
+    expect(readLocalDraft(scope)?.dirty).toBe(true)
+    expect(readLocalDraft(scope)?.meta?.connectorRetry).toBeUndefined()
+    if (change === "same-uid-principal") {
+      expect(draft.hydration()?.meta?.connectorRetry).toBeUndefined()
+      view.unmount()
+      h.readGate = null
+      h.writeGate = null
+      render(() => (
+        <QueryClientProvider client={client}>
+          <Harness />
+        </QueryClientProvider>
+      ))
+      await tick()
+      expect(draft.hydration()?.prompt).toBe("Same input")
+      expect(draft.hydration()?.meta?.connectorSend).toBeUndefined()
+      expect(draft.hydration()?.meta?.connectorRetry).toBeUndefined()
+    }
+  }
+)
+
+it("settles a captured inactive thread ACK without replacing the active draft", async () => {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  let draft!: ReturnType<typeof useComposerDraft>
+  const [agent, changeAgent] = createSignal(scope.agentID)
+  const Harness = () => {
+    draft = useComposerDraft({ agentID: agent, kgID: () => null })
+    return null
+  }
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Harness />
+    </QueryClientProvider>
+  ))
+  await tick()
+  const intent = { actionId: "inactive-ack-rejected", payload: "payload" }
+  draft.save("A input", { composerMode: "thread", connectorRetry: intent })
+  await flushDraftWrites()
+  expect(draft.retireRejected({ ...draft.scope()! }, intent.actionId)).toBe(
+    true
+  )
+  let releaseWrite!: () => void
+  h.writeGate = (_url: string, schema: any, row: any, apply: () => void) =>
+    new Promise((resolve) => {
+      releaseWrite = () => {
+        apply()
+        resolve({ ok: schema.parse(row) })
+      }
+    })
+  const syncing = flushDraftWrites()
+  await waitFor(() => expect(releaseWrite).toBeTypeOf("function"))
+  changeAgent("external:groupme-room-B")
+  await tick()
+  draft.save("B input", { composerMode: "thread" })
+  releaseWrite()
+  await syncing
+  await tick()
+  expect(draft.hydration()?.prompt).toBe("B input")
+  expect(client.getQueryData(draftKey())).toMatchObject({
+    prompt: "A input",
+    metadata: { composerMode: "thread" },
+  })
+  expect(readLocalDraft(scope)?.dirty).toBeUndefined()
+  h.writeGate = null
+  await flushDraftWrites()
+  changeAgent(scope.agentID)
+  await tick()
+  expect(draft.hydration()?.prompt).toBe("A input")
+  expect(draft.hydration()?.meta?.connectorRetry).toBeUndefined()
+})
