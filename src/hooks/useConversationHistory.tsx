@@ -46,6 +46,7 @@ import {
 import {
   finalizePendingPairOutput,
   insertPendingPair,
+  knownMemoryInsertionIndex,
   mapPendingPairInput,
   removeMemoryFromAllPages,
   removePendingPairFromFirstPage,
@@ -875,10 +876,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     ownerKey: readonly string[],
     pendingID: string,
     confirmed: Memory,
-    options: {
-      preserveCanonical?: boolean
-      canonicalBody?: Pick<Memory, "output">
-    } = {}
+    options: NonNullable<Parameters<typeof reconcileConfirmedPair>[3]> = {}
   ) => {
     const views = {
       queryKey: ownerKey.slice(0, 4),
@@ -1189,9 +1187,32 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     conversationKey: readonly string[]
     snapshot: Memory
     contentSequence: number
+    newerIDs: Set<string>
   }
   const retiredRemoteStreams = new Map<string, RetiredRemoteStream>()
   onCleanup(() => retiredRemoteStreams.clear())
+  const rememberNewerRemoteRow = (
+    sessionID: string,
+    graphID: string,
+    pendingID: string,
+    pairID?: string
+  ) => {
+    for (const retired of new Set(retiredRemoteStreams.values())) {
+      if (retired.sessionID !== sessionID || retired.graphID !== graphID)
+        continue
+      if (!pairID) retired.newerIDs.add(pendingID)
+      else if (retired.newerIDs.has(pendingID)) retired.newerIDs.add(pairID)
+    }
+  }
+  const retiredInsertion = (retired: RetiredRemoteStream) => ({
+    sourceOrder:
+      queryClient
+        .getQueryData<InfiniteData<ConversationResponse>>(
+          retired.conversationKey
+        )
+        ?.pages.flatMap((page) => page.items.map((row) => row.id)) ?? [],
+    newerIDs: retired.newerIDs,
+  })
   const retiredBodyChoice = (retired: RetiredRemoteStream) => {
     const owner = retired.conversationKey
     const alternate =
@@ -1877,25 +1898,42 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         ) ??
         choice.canonical ??
         retired.snapshot
-      return row.output === choice.output
-        ? row
-        : { ...row, output: choice.output }
+      return {
+        retired,
+        row:
+          row.output === choice.output
+            ? row
+            : { ...row, output: choice.output },
+      }
     })
-    const retiredIDs = new Set(
-      retiredInScope.flatMap((retired) => [retired.pendingID, retired.pairID])
-    )
     const pendingId = slot?.pendingMessageId
     const currentPending = visibleItems.find((item) => item.id === pendingId)
-    const projectedItems = [
-      ...(currentPending ? [currentPending] : []),
-      ...retiredSnapshots,
-      ...visibleItems.filter(
-        (item) =>
-          item.id !== pendingId &&
-          !retiredCommandIDs.has(item.id) &&
-          !retiredIDs.has(item.id)
-      ),
-    ]
+    const placed = new Set<RetiredRemoteStream>()
+    const projectedItems = visibleItems.flatMap((item) => {
+      if (item.id === pendingId || retiredCommandIDs.has(item.id)) return []
+      const snapshot = retiredSnapshots.find(
+        ({ retired }) =>
+          item.id === retired.pendingID || item.id === retired.pairID
+      )
+      if (!snapshot) return [item]
+      if (placed.has(snapshot.retired)) return []
+      placed.add(snapshot.retired)
+      return [snapshot.row]
+    })
+    // The owner cache anchors missing cross-projection rows. With no shared
+    // neighbor, inserting oldest first retains the known local retirement order.
+    for (const { retired, row } of retiredSnapshots) {
+      if (placed.has(retired)) continue
+      const insertion = retiredInsertion(retired)
+      const index = knownMemoryInsertionIndex(
+        projectedItems,
+        [retired.pendingID, retired.pairID],
+        insertion.sourceOrder,
+        insertion.newerIDs
+      )
+      projectedItems.splice(index, 0, row)
+    }
+    if (currentPending) projectedItems.unshift(currentPending)
     if (!pendingId) return projectedItems
 
     // A refetch while a Router turn runs (a socket reconnect, a focus) loads
@@ -3178,6 +3216,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       conversationKey: slot.pendingConversationKey,
       snapshot,
       contentSequence,
+      newerIDs: new Set(),
     })
   }
 
@@ -3377,6 +3416,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       // remote stream: `stream.start` repeats within one turn, and re-arming on
       // every frame would undo the user's close mid-run.
       rearmBrowserAutoOpen()
+      rememberNewerRemoteRow(
+        getConversationSessionId(sessionId),
+        graphID,
+        `remote-${stableRemoteID}`
+      )
     }
     setStreamingStore("bySession", key, {
       pendingMessageId: existingRemote
@@ -3893,6 +3937,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const retired = findRetiredRemoteStream(identity)
       if (retired) {
         retired.pairID = pairID
+        rememberNewerRemoteRow(
+          retired.sessionID,
+          retired.graphID,
+          retired.pendingID,
+          pairID
+        )
         setPendingCommandRevision((revision) => revision + 1)
         if (retired.queueTurnID)
           discardCommandMessage(
@@ -3911,6 +3961,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       graphID,
       identity
     )
+    if (slot?.pendingMessageId)
+      rememberNewerRemoteRow(
+        getConversationSessionId(sessionId),
+        graphID,
+        slot.pendingMessageId,
+        pairID
+      )
     if (slot?.queueTurnID)
       discardCommandMessage(sessionId, graphID, slot.queueTurnID)
   }
@@ -3930,6 +3987,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         retired.queueTurnID
       )
     const queryKey = retired.conversationKey
+    if (finalizedPairID)
+      rememberNewerRemoteRow(
+        retired.sessionID,
+        retired.graphID,
+        retired.pendingID,
+        finalizedPairID
+      )
+    const insertion = retiredInsertion(retired)
     forgetRetiredRemoteStream(retired)
 
     if (!finalizedPairID) {
@@ -3963,6 +4028,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const options = {
       preserveCanonical: true,
       canonicalBody: { output: choice.output },
+      insertion,
     }
     queryClient.setQueryData(
       queryKey,
@@ -4063,6 +4129,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
 
     if (pendingID && finalizedPairID) {
+      rememberNewerRemoteRow(
+        getConversationSessionId(sessionId),
+        graphID,
+        pendingID,
+        finalizedPairID
+      )
       if (slot.queueTurnID)
         discardCommandMessage(sessionId, graphID, slot.queueTurnID)
       const scrollSnapshot = captureChatScrollState()

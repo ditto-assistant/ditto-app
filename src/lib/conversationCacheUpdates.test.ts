@@ -346,3 +346,61 @@ describe("reconcileConfirmedPair", () => {
     })
   })
 })
+
+describe("retired receipt placement", () => {
+  it.each(["preceding", "following", "successor"])(
+    "inserts only the absent row using an exact %s anchor",
+    (anchor) => {
+      const newer = mem("newer", { metadata: { proof: "preserve" } })
+      const older = mem("older")
+      const confirmed = mem("confirmed")
+      const original = data([
+        { items: [newer], nextCursor: "cursor-1" },
+        { items: [older], nextCursor: "cursor-2" },
+      ])
+      const before = JSON.stringify(original)
+      const result = reconcileConfirmedPair(original, "pending", confirmed, {
+        insertion: {
+          sourceOrder:
+            anchor === "preceding"
+              ? ["newer", "pending"]
+              : anchor === "following"
+                ? ["pending", "older"]
+                : ["pending"],
+          newerIDs: new Set(anchor === "successor" ? ["newer"] : []),
+        },
+      })
+      expect(
+        result.pages.flatMap((page) => page.items).map((row) => row.id)
+      ).toEqual(["newer", "confirmed", "older"])
+      expect(result.pages[0].items[0]).toBe(newer)
+      expect(result.pages[1].items.at(-1)).toBe(older)
+      expect(result.pageParams).toBe(original.pageParams)
+      expect(result.pages.map((page) => page.nextCursor)).toEqual([
+        "cursor-1",
+        "cursor-2",
+      ])
+      expect(JSON.stringify(original)).toBe(before)
+    }
+  )
+  it("keeps an existing canonical row in its selected page position", () => {
+    const canonical = mem("confirmed", { metadata: { proof: "canonical" } })
+    const original = data([
+      { items: [mem("newer")], nextCursor: "cursor-1" },
+      { items: [canonical, mem("older")], nextCursor: "cursor-2" },
+    ])
+    const result = reconcileConfirmedPair(
+      original,
+      "pending",
+      mem("confirmed"),
+      {
+        preserveCanonical: true,
+        insertion: { sourceOrder: ["pending", "newer"], newerIDs: new Set() },
+      }
+    )
+    expect(
+      result.pages.flatMap((page) => page.items).map((row) => row.id)
+    ).toEqual(["newer", "confirmed", "older"])
+    expect(result.pages[1].items[0]).toBe(canonical)
+  })
+})

@@ -24,6 +24,33 @@ export interface ConversationPage {
 
 export type ConversationInfiniteData = InfiniteData<ConversationPage>
 
+/** Place only the missing row; existing selected-view order stays authoritative. */
+export function knownMemoryInsertionIndex(
+  items: readonly Pick<Memory, "id">[],
+  identities: readonly string[],
+  sourceOrder: readonly string[],
+  newerIDs: ReadonlySet<string>
+): number {
+  const indices = new Map(items.map((item, index) => [item.id, index]))
+  const sourceIndex = sourceOrder.findIndex((id) => identities.includes(id))
+  if (sourceIndex >= 0) {
+    for (let index = sourceIndex - 1; index >= 0; index--) {
+      const preceding = indices.get(sourceOrder[index])
+      if (preceding !== undefined) return preceding + 1
+    }
+    for (let index = sourceIndex + 1; index < sourceOrder.length; index++) {
+      const following = indices.get(sourceOrder[index])
+      if (following !== undefined) return following
+    }
+  }
+  // A successor may have completed in the other projection, so it need not
+  // appear in the old owner's cache. These are exact locally observed IDs.
+  let afterNewer = 0
+  for (const [id, index] of indices)
+    if (newerIDs.has(id)) afterNewer = Math.max(afterNewer, index + 1)
+  return afterNewer
+}
+
 /**
  * Prepend a freshly-created pending pair to page 0 (creating the first page if
  * the cache is empty). Mirrors addOptimisticMessage's setQueryData updater.
@@ -189,6 +216,10 @@ export function reconcileConfirmedPair(
   options: {
     preserveCanonical?: boolean
     canonicalBody?: Pick<Memory, "output">
+    insertion?: {
+      sourceOrder: readonly string[]
+      newerIDs: ReadonlySet<string>
+    }
   } = {}
 ): ConversationInfiniteData {
   if (!oldData) return insertPendingPair(undefined, confirmed)
@@ -232,7 +263,35 @@ export function reconcileConfirmedPair(
       ]
     }),
   }))
-  return adopted ? { ...oldData, pages } : insertPendingPair(oldData, confirmed)
+  if (adopted) return { ...oldData, pages }
+  if (!options.insertion || oldData.pages.length === 0)
+    return insertPendingPair(oldData, confirmed)
+  let offset = knownMemoryInsertionIndex(
+    oldData.pages.flatMap((page) => page.items),
+    [pendingId, confirmed.id],
+    options.insertion.sourceOrder,
+    options.insertion.newerIDs
+  )
+  let inserted = false
+  return {
+    ...oldData,
+    pages: oldData.pages.map((page) => {
+      if (inserted) return page
+      if (offset <= page.items.length) {
+        inserted = true
+        return {
+          ...page,
+          items: [
+            ...page.items.slice(0, offset),
+            confirmed,
+            ...page.items.slice(offset),
+          ],
+        }
+      }
+      offset -= page.items.length
+      return page
+    }),
+  }
 }
 
 /**
