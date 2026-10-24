@@ -514,15 +514,23 @@ export async function executeLiveAction(
         }
         if (!watcher)
           return { ok: true, summary: `Sent your message to ${agent.name}.` }
-        const reply = await Promise.race([
-          watcher.wait(receipt, env.promptCapMs ?? PROMPT_REPLY_CAP_MS),
-          new Promise<null>((resolve) => {
-            if (signal.aborted) resolve(null)
-            signal.addEventListener("abort", () => resolve(null), {
-              once: true,
-            })
-          }),
-        ])
+        // The session signal lives as long as the session; detach from it
+        // once this race settles, however it settles.
+        let onAbort: (() => void) | undefined
+        const ended = new Promise<null>((resolve) => {
+          if (signal.aborted) return resolve(null)
+          onAbort = () => resolve(null)
+          signal.addEventListener("abort", onAbort, { once: true })
+        })
+        let reply: LiveReplyOutcome | null
+        try {
+          reply = await Promise.race([
+            watcher.wait(receipt, env.promptCapMs ?? PROMPT_REPLY_CAP_MS),
+            ended,
+          ])
+        } finally {
+          if (onAbort) signal.removeEventListener("abort", onAbort)
+        }
         if (reply === null) return sessionEnded()
         watcher = null
         if (reply.status === "failed")

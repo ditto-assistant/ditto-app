@@ -539,6 +539,45 @@ describe("executeLiveAction", () => {
     expect(state.promptInFlight).toBe(false)
   })
 
+  it.each([
+    [
+      "resolves",
+      () => Promise.resolve({ text: "Done.", status: "completed" as const }),
+    ],
+    ["rejects", () => Promise.reject(new Error("watcher broke"))],
+  ])(
+    "detaches from the session signal when the reply %s",
+    async (_how, wait) => {
+      const { driver, watcher } = fakeDriver()
+      watcher.wait.mockImplementation(wait)
+      const session = new AbortController()
+      const listeners = new Set<EventListenerOrEventListenerObject>()
+      const add = session.signal.addEventListener.bind(session.signal)
+      const remove = session.signal.removeEventListener.bind(session.signal)
+      vi.spyOn(session.signal, "addEventListener").mockImplementation(
+        (type, listener, options) => {
+          if (type === "abort" && listener) listeners.add(listener)
+          add(type, listener, options)
+        }
+      )
+      vi.spyOn(session.signal, "removeEventListener").mockImplementation(
+        (type, listener, options) => {
+          if (type === "abort" && listener) listeners.delete(listener)
+          remove(type, listener, options)
+        }
+      )
+      for (let index = 0; index < 3; index++) {
+        await executeLiveAction(
+          { kind: "prompt_agent", agentId: null, text: "go", awaitReply: true },
+          { driver: () => driver },
+          { promptInFlight: false },
+          session.signal
+        ).catch(() => undefined)
+      }
+      expect(listeners.size).toBe(0)
+    }
+  )
+
   it("refuses a second prompt while one is in flight", async () => {
     const { driver } = fakeDriver()
     const state = { promptInFlight: true }
