@@ -253,6 +253,7 @@ import {
 } from "@/lib/memorySourcePreferences"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import { onLivePromptRequest } from "@/lib/livePromptEvents"
+import { createAsideQueue } from "@/lib/composerAside"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
@@ -6588,28 +6589,36 @@ export default function SendMessage(props: SendMessageProps) {
   // it to draft a report (file_feedback_for_team). Same out-of-band submit as
   // card responses above: the person's draft and attachments are set aside
   // and restored, never sent or consumed.
-  const submitAside = async (
+  // One aside at a time, each once the composer is free: a second request, or
+  // one arriving mid-reply, would otherwise hit handleSubmit's busy guards
+  // and be dropped. The draft is swapped only when it is this aside's turn.
+  const enqueueAside = createAsideQueue({
+    isBusy: () =>
+      submitInFlight || (!canUseThreadQueue() && isWaitingForResponse()),
+  })
+  const submitAside = (
     text: string,
     options?: { targetThreadID?: string }
-  ): Promise<ComposeSubmitReceipt> => {
-    const draft = message()
-    const pendingImages = images()
-    const pendingDocuments = documents()
-    const pendingAudios = audios()
-    try {
-      setImages([])
-      setDocuments([])
-      setAudios([])
-      setMessage(text)
-      await Promise.resolve()
-      return await handleSubmit(undefined, options)
-    } finally {
-      setMessage(draft)
-      setImages(pendingImages)
-      setDocuments(pendingDocuments)
-      setAudios(pendingAudios)
-    }
-  }
+  ): Promise<ComposeSubmitReceipt> =>
+    enqueueAside(async () => {
+      const draft = message()
+      const pendingImages = images()
+      const pendingDocuments = documents()
+      const pendingAudios = audios()
+      try {
+        setImages([])
+        setDocuments([])
+        setAudios([])
+        setMessage(text)
+        await Promise.resolve()
+        return await handleSubmit(undefined, options)
+      } finally {
+        setMessage(draft)
+        setImages(pendingImages)
+        setDocuments(pendingDocuments)
+        setAudios(pendingAudios)
+      }
+    })
   onMount(() => {
     const stopListening = onErrorFeedbackRequest(({ prompt }) =>
       submitAside(prompt)
