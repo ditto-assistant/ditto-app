@@ -48,9 +48,9 @@ import {
   insertPendingPair,
   knownMemoryInsertionIndex,
   mapPendingPairInput,
+  reconcileConfirmedPair,
   removeMemoryFromAllPages,
   removePendingPairFromFirstPage,
-  reconcileConfirmedPair,
   swapPendingPairId,
 } from "@/lib/conversationCacheUpdates"
 import {
@@ -59,8 +59,8 @@ import {
 } from "@/lib/memoryEvents"
 import {
   type ConversationPageParam,
-  nextConversationPageParam,
   conversationRefreshBoundary,
+  nextConversationPageParam,
   reachesConversationBoundary,
 } from "@/lib/conversationRefresh"
 import { useAuth } from "@/hooks/useAuth"
@@ -870,6 +870,31 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       predicate: (entry) =>
         JSON.stringify(entry.queryKey) !== JSON.stringify(ownerKey),
     })
+  }
+
+  const cancelOwnerConversationRead = (ownerKey: readonly string[]) => {
+    const state = queryClient.getQueryState(ownerKey)
+    if (!state || state.fetchStatus === "idle") return false
+    // TanStack restores its last cache snapshot synchronously on cancellation.
+    // Cancel BEFORE writing the receipt, retaining existing pages and cursors;
+    // the old request must never replace a now-confirmed answer.
+    void queryClient.cancelQueries(
+      { queryKey: ownerKey, exact: true },
+      { revert: true }
+    )
+    return true
+  }
+
+  const refreshReceiptConversationViews = (
+    ownerKey: readonly string[],
+    ownerReadCanceled: boolean
+  ) => {
+    // A canceled cold read has not supplied its head or pagination cursor yet.
+    // Start a fresh read after settlement; inactive owners stay stale until
+    // selected, and a failed read can retry through focus/reconnect/refetch.
+    if (ownerReadCanceled)
+      void queryClient.invalidateQueries({ queryKey: ownerKey, exact: true })
+    refreshOtherConversationViews(ownerKey)
   }
 
   const reconcileOtherConversationViews = (
@@ -2549,6 +2574,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       ...pendingMetadata,
     }
 
+    const ownerReadCanceled = cancelOwnerConversationRead(queryKey)
     queryClient.setQueryData(
       queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) =>
@@ -2573,7 +2599,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         (oldData: InfiniteData<ConversationResponse> | undefined) =>
           swapPendingPairId(oldData, pendingId, finalizedPairId)
       )
-      refreshOtherConversationViews(queryKey)
+      refreshReceiptConversationViews(queryKey, ownerReadCanceled)
       restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
     })
 
@@ -4035,6 +4061,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       canonicalBody: { output: choice.output },
       insertion,
     }
+    const ownerReadCanceled = cancelOwnerConversationRead(queryKey)
     queryClient.setQueryData(
       queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) =>
@@ -4062,7 +4089,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         finalizedPairID
       )
       queryClient.invalidateQueries({ queryKey, refetchType: "none" })
-      refreshOtherConversationViews(queryKey)
+      refreshReceiptConversationViews(queryKey, ownerReadCanceled)
     })
     return true
   }
@@ -4158,6 +4185,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         depth: 0,
         ...optimisticMessageMetadata(slot),
       }
+      const ownerReadCanceled = cancelOwnerConversationRead(queryKey)
       queryClient.setQueryData(
         queryKey,
         (oldData: InfiniteData<ConversationResponse> | undefined) =>
@@ -4192,7 +4220,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         notifyConversationCacheMutation()
         restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
         queryClient.invalidateQueries({ queryKey, refetchType: "none" })
-        refreshOtherConversationViews(queryKey)
+        refreshReceiptConversationViews(queryKey, ownerReadCanceled)
       })
       return
     }
