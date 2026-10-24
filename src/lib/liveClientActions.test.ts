@@ -1,6 +1,7 @@
 import { createRoot, createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
+import type { Memory } from "@/types/memory"
 import {
   actionResult,
   AGENT_REFRESH_TIMEOUT_MS,
@@ -23,6 +24,7 @@ import {
   MAX_ACTION_REPLY_CHARS,
   MAX_ACTION_SUMMARY_CHARS,
   parseClientAction,
+  replyFromFeed,
 } from "@/lib/liveClientActions"
 
 const RESEARCH: LiveAgentRef = {
@@ -1135,5 +1137,64 @@ describe("followClientEvents", () => {
     second.emit({ type: "lost" })
     expect(seen).toEqual(["a", "b", "c"])
     expect(first.listeners.size + second.listeners.size).toBe(0)
+  })
+})
+
+describe("replyFromFeed", () => {
+  const pair = (prompt: string, reply: string, at: string): Memory => ({
+    id: `${prompt}-${at}`,
+    timestamp: new Date(at),
+    input: [{ type: "text", content: prompt }],
+    output: reply ? [{ type: "text", content: reply }] : [],
+  })
+
+  it("reads the reply to the sent prompt from any page of the target feed", () => {
+    const feed = {
+      pages: [
+        {
+          items: [
+            pair("other question", "newer, unrelated", "2026-10-23T10:05:00Z"),
+          ],
+        },
+        {
+          items: [
+            pair("Summarize the plan", "older answer", "2026-10-23T09:00:00Z"),
+            pair(
+              "Summarize the plan",
+              "The plan is ready.",
+              "2026-10-23T10:00:00Z"
+            ),
+          ],
+        },
+      ],
+    }
+    expect(replyFromFeed(feed, " Summarize the plan ")).toBe(
+      "The plan is ready."
+    )
+  })
+
+  it("falls back to the newest pair, and is null without reply text", () => {
+    expect(
+      replyFromFeed(
+        {
+          pages: [
+            {
+              items: [
+                pair("a", "first", "2026-10-23T09:00:00Z"),
+                pair("b", "second", "2026-10-23T10:00:00Z"),
+              ],
+            },
+          ],
+        },
+        "edited prompt"
+      )
+    ).toBe("second")
+    expect(
+      replyFromFeed(
+        { pages: [{ items: [pair("go", "", "2026-10-23T10:00:00Z")] }] },
+        "go"
+      )
+    ).toBeNull()
+    expect(replyFromFeed(undefined, "go")).toBeNull()
   })
 })

@@ -5,6 +5,7 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
 import { CHAT_AGENTS_QUERY_KEY, useChatAgents } from "@/hooks/useChatAgents"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
@@ -19,6 +20,7 @@ import {
   canStepWithinDocument,
   createReplyWatcher,
   followClientEvents,
+  replyFromFeed,
   type LiveActionDriver,
   type LiveAgentRef,
   type LiveClientSnapshot,
@@ -32,7 +34,6 @@ import {
 } from "@/lib/liveDestinations"
 import { submitWhenComposerReady } from "@/lib/livePromptEvents"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
-import { getMemoryText } from "@/lib/memory-utils"
 import { buildViewPath, parsePathToView } from "@/lib/viewRoutes"
 
 /**
@@ -103,6 +104,7 @@ export default function LiveActionBridge() {
   const activeKgID = useActiveGraphKgID()
   const chatSocket = useChatSocket()
   const queryClient = useQueryClient()
+  const auth = useAuth()
   const conversation = useConversationHistory()
 
   /** Every agent the app has loaded. Read in commands only, never in render. */
@@ -286,16 +288,20 @@ export default function LiveActionBridge() {
 
   const watchReply: LiveActionDriver["watchReply"] = (target) => {
     const sessionId = target.threadId ?? "main"
+    // The feed key the send landed in, captured now: the user may move to
+    // another thread or surface before the reply finishes.
+    const feedKey = [
+      "conversations",
+      auth.user()?.uid ?? "",
+      activeKgID() ?? "",
+      sessionId,
+    ]
     return createReplyWatcher({
       threadId: target.threadId,
       subscribe: (listener) => followClientEvents(chatSocket.client, listener),
       isStreaming: () => conversation.isSessionStreaming(sessionId),
-      readFinalReply: () => {
-        if ((threads.activeThreadId() ?? undefined) !== target.threadId)
-          return null
-        const latest = conversation.messages().at(-1)
-        return latest ? getMemoryText(latest).response : null
-      },
+      readFinalReply: () =>
+        replyFromFeed(queryClient.getQueryData(feedKey), target.text),
     })
   }
 

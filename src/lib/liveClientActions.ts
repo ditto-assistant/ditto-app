@@ -8,6 +8,8 @@ import {
   onCleanup,
 } from "solid-js"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
+import { getMemoryText } from "@/lib/memory-utils"
+import type { Memory } from "@/types/memory"
 import {
   findLiveDestination,
   type LiveDestination,
@@ -212,7 +214,7 @@ export interface LiveActionDriver {
     agent: LiveAgentRef
   ) => Promise<{ ok: boolean; threadId?: string }>
   /** Starts observing before the send so no early frame is missed. */
-  watchReply: (target: { threadId?: string }) => LiveReplyWatcher
+  watchReply: (target: { threadId?: string; text: string }) => LiveReplyWatcher
   /** Must stop retrying, and never submit, once `signal` aborts. */
   submit: (
     text: string,
@@ -490,7 +492,9 @@ export async function executeLiveAction(
             "Something on screen needs an answer before I can send that."
           )
         if (signal.aborted) return sessionEnded()
-        watcher = action.awaitReply ? driver.watchReply(target) : null
+        watcher = action.awaitReply
+          ? driver.watchReply({ threadId: target.threadId, text: action.text })
+          : null
         const receipt = await driver.submit(
           action.text,
           target.threadId,
@@ -786,6 +790,30 @@ export function followClientEvents<Frame>(
     })
     return dispose
   })
+}
+
+/**
+ * The reply to `prompt` in a thread's cached feed (the pages of
+ * `["conversations", uid, kgID, sessionId]`), read from the cache so it works
+ * for a thread that is no longer on screen. Prefers the newest pair whose
+ * prompt is the one sent; null when there is no reply text yet.
+ */
+export function replyFromFeed(
+  feed: { pages?: ReadonlyArray<{ items?: readonly Memory[] }> } | undefined,
+  prompt: string
+): string | null {
+  const items = feed?.pages?.flatMap((page) => page.items ?? []) ?? []
+  const time = (memory: Memory) => new Date(memory.timestamp).getTime() || 0
+  const sent = prompt.trim()
+  const matching = items.filter(
+    (memory) => getMemoryText(memory).prompt.trim() === sent
+  )
+  const newest = (matching.length ? matching : items).reduce<Memory | null>(
+    (best, memory) => (!best || time(memory) >= time(best) ? memory : best),
+    null
+  )
+  const reply = newest ? getMemoryText(newest).response.trim() : ""
+  return reply || null
 }
 
 export interface ReplyWatcherOptions {
