@@ -28,6 +28,7 @@ import {
   connectorMessageWasEdited,
   connectorPastedFileName,
   connectorPlatformForProvider,
+  connectorPrivateHistoryMessages,
   connectorQuotePreview,
   connectorReactionLabel,
   connectorReplyParent,
@@ -41,6 +42,44 @@ import {
   rememberConnectorLocalAttachments,
   resetConnectorLocalAttachments,
 } from "./connectorChat"
+
+describe("server-filtered connector private projection", () => {
+  it("preserves quoted headers and genuine private/agent/attachment turns", () => {
+    const quoted = {
+      id: "quoted",
+      source: "",
+      input: [
+        {
+          type: "text",
+          content: 'GroupMe Conversation="literal quoted text" 2026-10-23',
+        },
+      ],
+    }
+    const privateTurn = { id: "private", source: "connector_private" }
+    const agentTurn = { id: "agent", source: "agent" }
+    const attachment = {
+      id: "attachment",
+      source: "",
+      input: [{ type: "image", content: "private.png" }],
+    }
+    expect(
+      connectorPrivateHistoryMessages([
+        quoted,
+        privateTurn,
+        agentTurn,
+        attachment,
+      ])
+    ).toEqual([quoted, privateTurn, agentTurn, attachment])
+  })
+  it("does not reintroduce authoritative imported rows from cache or realtime writes", () => {
+    expect(
+      connectorPrivateHistoryMessages([
+        { source: "chat:groupme:group" },
+        { source: "chat:telegram" },
+      ])
+    ).toEqual([])
+  })
+})
 
 let seq = 0
 const message = (
