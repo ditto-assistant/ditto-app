@@ -1410,3 +1410,99 @@ it("does not carry an inactive form's failed receipt-retirement warning into the
     vi.unstubAllGlobals()
   }
 })
+
+it.each(["cold", "loaded", "stale"])(
+  "reads the %s pins collection once after a confirmed message-menu pin",
+  async (state) => {
+    const [activeRequest, setRequest] = createSignal<GroupMeToolRequest>()
+    render(() => (
+      <GroupMeConversationTools
+        sessionId="chat-a"
+        canWrite
+        request={activeRequest()}
+      />
+    ))
+    if (state !== "cold") {
+      click("Conversation tools")
+      await screen.findByText(
+        "Pin a message from its message menu to keep it here."
+      )
+    }
+    if (state === "stale") {
+      let finishFirst!: (value: unknown) => void
+      mocks.pin.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishFirst = resolve
+          })
+      )
+      setRequest(request("pin", "first-pin"))
+      await waitFor(() => expect(mocks.pin).toHaveBeenCalledOnce())
+      click("Polls")
+      await screen.findByText("Synthetic lunch")
+      finishFirst({ ok: { messageId: "first-pin", pinned: true } })
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Create poll" })
+        ).not.toBeDisabled()
+      )
+    }
+    const priorReads = mocks.pins.mock.calls.length
+    const priorWrites = mocks.pin.mock.calls.length
+    let committed = false
+    let finish!: (value: unknown) => void
+    mocks.pin.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    mocks.pins.mockImplementation(async () => ({
+      ok: {
+        items: committed
+          ? [
+              {
+                id: "pin-row",
+                messageId: "new-pin",
+                text: "Pinned after confirmed write",
+                attachments: [],
+              },
+            ]
+          : [],
+        nextCursor: "",
+      },
+    }))
+    setRequest(request("pin", "new-pin"))
+    await waitFor(() =>
+      expect(mocks.pin).toHaveBeenCalledTimes(priorWrites + 1)
+    )
+    const readsBeforeReceipt = mocks.pins.mock.calls.length - priorReads
+    committed = true
+    finish({ ok: { messageId: "new-pin", pinned: true } })
+    await screen.findByText("Pinned after confirmed write")
+    expect(mocks.pins).toHaveBeenCalledTimes(priorReads + 1)
+    expect(readsBeforeReceipt).toBe(0)
+  }
+)
+
+it("does not load a failed pin's cold collection after leaving its view", async () => {
+  let finish!: (value: unknown) => void
+  mocks.pin.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  mount({ request: request("pin", "new-pin") })
+  await waitFor(() => expect(mocks.pin).toHaveBeenCalledOnce())
+  click("Polls")
+  await screen.findByText("Synthetic lunch")
+  finish({ err: new Error("Synthetic pin failure") })
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Create poll" })
+    ).not.toBeDisabled()
+  )
+  expect(mocks.pins).not.toHaveBeenCalled()
+  expect(screen.getByText("Synthetic lunch")).toBeVisible()
+})

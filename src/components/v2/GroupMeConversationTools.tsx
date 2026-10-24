@@ -519,8 +519,22 @@ export default function GroupMeConversationTools(props: {
           setTab("pins")
           setCreating(false)
           setDetail(null)
-          void pin(request.id, true)
-          if (!pages().pins || staleTabs.has("pins")) void loadPage("pins")
+          const captured = capture()
+          void pin(request.id, true).then((result) => {
+            // A successful write already refreshes through its callback. A
+            // failed write still opens a usable cold/stale collection, but
+            // cannot start a read for a view the user has since left.
+            if (
+              !result &&
+              captured?.viewCurrent() &&
+              open() &&
+              tab() === "pins" &&
+              !detail() &&
+              !creating() &&
+              (!pages().pins || staleTabs.has("pins"))
+            )
+              void loadPage("pins")
+          })
         } else void showDetail(request)
         props.onRequestHandled?.()
       }
