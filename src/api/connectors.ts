@@ -682,7 +682,8 @@ export function deleteConnectorMessage(
   const params = new URLSearchParams()
   if (forEveryone) params.set("forEveryone", "true")
   if (actionId) params.set("actionId", actionId)
-  const query = params.size ? `?${params}` : ""
+  const serialized = params.toString()
+  const query = serialized ? `?${serialized}` : ""
   return fetchDittoAPI(
     (uid) =>
       `${connectorThreadURL(uid, sessionID)}/messages/${encodeURIComponent(messageID)}${query}`,

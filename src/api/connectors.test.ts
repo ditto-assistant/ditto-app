@@ -363,3 +363,42 @@ it("keeps a legacy non-GroupMe delete caller's wire contract unchanged", async (
   expect(options.method).toBe("DELETE")
   expect(options.body).toBeUndefined()
 })
+
+it("preserves delete identity and visibility when URLSearchParams.size is unavailable", async () => {
+  const original = Object.getOwnPropertyDescriptor(
+    URLSearchParams.prototype,
+    "size"
+  )
+  Object.defineProperty(URLSearchParams.prototype, "size", {
+    configurable: true,
+    get: () => undefined,
+  })
+  try {
+    const principal = {
+      uid: "compat-delete-owner",
+    } as import("firebase/auth").User
+    const actionId = "d1111111-1111-4111-8111-111111111111"
+    fetchForUserMock.mockResolvedValue(new Response(null, { status: 204 }))
+    const result = await deleteConnectorMessage(
+      "external:groupme-room",
+      "provider-message",
+      true,
+      principal,
+      actionId
+    )
+    expect(result.err).toBeUndefined()
+    expect(fetchForUserMock).toHaveBeenCalledOnce()
+    expect(fetchWithDittoHeadersMock).not.toHaveBeenCalled()
+    const [owner, makeURL, options] = fetchForUserMock.mock.calls[0]
+    expect(owner).toBe(principal)
+    const url = new URL(makeURL(principal.uid), "https://synthetic.invalid")
+    expect(url.searchParams.get("actionId")).toBe(actionId)
+    expect(url.searchParams.get("forEveryone")).toBe("true")
+    expect(options.method).toBe("DELETE")
+    expect(options.body).toBeUndefined()
+  } finally {
+    if (original)
+      Object.defineProperty(URLSearchParams.prototype, "size", original)
+    else Reflect.deleteProperty(URLSearchParams.prototype, "size")
+  }
+})
