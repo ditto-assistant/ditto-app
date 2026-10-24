@@ -2472,3 +2472,278 @@ it.each(["album", "account", "intent"])(
     expect(mocks.addMedia).toHaveBeenCalledOnce()
   }
 )
+
+it.each(
+  (["polls", "events", "albums"] as const).flatMap((kind) =>
+    [false, true].map((receiptBeforeBack) => [kind, receiptBeforeBack] as const)
+  )
+)(
+  "refreshes the visible %s catalog when creation settles (receipt before Back=%s)",
+  async (kind, receiptBeforeBack) => {
+    let finish!: (value: unknown) => void
+    const title = `Visible confirmed ${kind}`
+    const item =
+      kind === "polls"
+        ? { ...poll, title }
+        : kind === "events"
+          ? { ...event, title }
+          : { ...album.album, title }
+    const catalog =
+      kind === "polls"
+        ? mocks.polls
+        : kind === "events"
+          ? mocks.events
+          : mocks.albums
+    const create =
+      kind === "polls"
+        ? mocks.createPoll
+        : kind === "events"
+          ? mocks.createEvent
+          : mocks.createAlbum
+    const label =
+      kind === "polls" ? "Polls" : kind === "events" ? "Events" : "Albums"
+    catalog
+      .mockResolvedValueOnce({ ok: { items: [], nextCursor: "" } })
+      .mockResolvedValue({ ok: { items: [item], nextCursor: "" } })
+    create.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    mount()
+    click("Conversation tools")
+    await screen.findByText(
+      "Pin a message from its message menu to keep it here."
+    )
+    selectCatalog(label)
+    await screen.findByText(`No ${kind} in this conversation yet.`)
+    createCatalogResource(kind, title)
+    await waitFor(() => expect(create).toHaveBeenCalledOnce())
+    const result = { ok: kind === "albums" ? { ...album, album: item } : item }
+    if (receiptBeforeBack) {
+      finish(result)
+      await screen.findByRole("heading", { name: title })
+      selectCatalog(label)
+    } else {
+      click("Back")
+      await screen.findByText(`No ${kind} in this conversation yet.`)
+      expect(catalog).toHaveBeenCalledOnce()
+      finish(result)
+    }
+    await screen.findByRole("button", { name: title })
+    expect(catalog).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole("heading", { name: title })).toBeNull()
+    selectCatalog(label === "Events" ? "Albums" : "Events")
+    await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull())
+    selectCatalog(label)
+    await screen.findByRole("button", { name: title })
+    expect(catalog).toHaveBeenCalledTimes(2)
+  }
+)
+it.each(["vote", "rsvp", "media"] as const)(
+  "refreshes only the visible affected catalog after a late %s receipt",
+  async (operation) => {
+    let finish!: (value: unknown) => void
+    const kind =
+      operation === "vote"
+        ? "polls"
+        : operation === "rsvp"
+          ? "events"
+          : "albums"
+    const label =
+      operation === "vote"
+        ? "Polls"
+        : operation === "rsvp"
+          ? "Events"
+          : "Albums"
+    const initialTitle =
+      operation === "vote"
+        ? poll.title
+        : operation === "rsvp"
+          ? event.title
+          : album.album.title
+    const catalog =
+      operation === "vote"
+        ? mocks.polls
+        : operation === "rsvp"
+          ? mocks.events
+          : mocks.albums
+    const mutation =
+      operation === "vote"
+        ? mocks.vote
+        : operation === "rsvp"
+          ? mocks.rsvp
+          : mocks.addMedia
+    mutation.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    mount()
+    click("Conversation tools")
+    await screen.findByText(
+      "Pin a message from its message menu to keep it here."
+    )
+    selectCatalog(label)
+    fireEvent.click(await screen.findByRole("button", { name: initialTitle }))
+    await screen.findByRole("heading", { name: initialTitle })
+    if (operation === "vote") {
+      fireEvent.click(screen.getAllByRole("radio")[0])
+      click("Vote")
+    } else if (operation === "rsvp") click("Going")
+    else {
+      stagePhoto(imageFile())
+      click("Add photos")
+    }
+    await waitFor(() => expect(mutation).toHaveBeenCalledOnce())
+    selectCatalog(label)
+    await screen.findByRole("button", { name: initialTitle })
+    expect(catalog).toHaveBeenCalledOnce()
+    const title = `Refreshed ${kind}`
+    const updated =
+      operation === "vote"
+        ? { ...poll, title }
+        : operation === "rsvp"
+          ? { ...event, title }
+          : { ...album.album, title }
+    catalog.mockResolvedValue({ ok: { items: [updated], nextCursor: "" } })
+    finish({
+      ok: operation === "media" ? { ...album, album: updated } : updated,
+    })
+    await screen.findByRole("button", { name: title })
+    expect(catalog).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole("heading", { name: title })).toBeNull()
+    expect(mocks.pins).toHaveBeenCalledOnce()
+  }
+)
+it.each(
+  [false, true].flatMap((unpin) =>
+    [false, true].map((changeView) => [unpin, changeView] as const)
+  )
+)(
+  "refreshes pin state once on receipt (unpin=%s, changed view=%s)",
+  async (unpin, changeView) => {
+    let finish!: (value: unknown) => void
+    const pinned = {
+      id: "late-pin-row",
+      messageId: "late-pin",
+      text: "Late pin content",
+    }
+    mocks.pin.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    mocks.pins.mockResolvedValue({
+      ok: { items: unpin ? [pinned] : [], nextCursor: "" },
+    })
+    if (unpin) {
+      mount()
+      click("Conversation tools")
+      await screen.findByText(pinned.text)
+      click("Unpin")
+    } else mount({ request: request("pin", pinned.messageId) })
+    await waitFor(() => expect(mocks.pin).toHaveBeenCalledOnce())
+    if (changeView) {
+      selectCatalog("Events")
+      await screen.findByRole("button", { name: event.title })
+      selectCatalog("Pins")
+      await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull())
+    }
+    const callsBefore = mocks.pins.mock.calls.length
+    mocks.pins.mockResolvedValue({
+      ok: { items: unpin ? [] : [pinned], nextCursor: "" },
+    })
+    finish({ ok: { messageId: pinned.messageId, pinned: !unpin } })
+    if (unpin)
+      await screen.findByText(
+        "Pin a message from its message menu to keep it here."
+      )
+    else await screen.findByText(pinned.text)
+    expect(mocks.pins).toHaveBeenCalledTimes(callsBefore + 1)
+  }
+)
+it("leaves a hidden catalog dirty without hijacking another visible catalog", async () => {
+  let finish!: (value: unknown) => void
+  const created = { ...poll, title: "Hidden created poll" }
+  mocks.createPoll.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  mount()
+  click("Conversation tools")
+  await screen.findByText(
+    "Pin a message from its message menu to keep it here."
+  )
+  selectCatalog("Polls")
+  await screen.findByRole("button", { name: poll.title })
+  createCatalogResource("polls", created.title)
+  await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
+  selectCatalog("Events")
+  await screen.findByRole("button", { name: event.title })
+  finish({ ok: created })
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Create event" })
+    ).not.toBeDisabled()
+  )
+  expect(mocks.polls).toHaveBeenCalledOnce()
+  expect(mocks.events).toHaveBeenCalledOnce()
+  expect(screen.getByRole("button", { name: event.title })).toBeVisible()
+  mocks.polls.mockResolvedValue({
+    ok: { items: [poll, created], nextCursor: "" },
+  })
+  selectCatalog("Polls")
+  await screen.findByRole("button", { name: created.title })
+  expect(mocks.polls).toHaveBeenCalledTimes(2)
+})
+it("does not replace a pending detail intent with a catalog refresh after a late creation receipt", async () => {
+  let finishCreate!: (value: unknown) => void
+  let finishDetail!: (value: unknown) => void
+  const created = {
+    ...poll,
+    id: "late-created-poll",
+    title: "Late created poll",
+  }
+  mocks.createPoll.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishCreate = resolve
+      })
+  )
+  mocks.poll.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishDetail = resolve
+      })
+  )
+  mount()
+  click("Conversation tools")
+  await screen.findByText(
+    "Pin a message from its message menu to keep it here."
+  )
+  selectCatalog("Polls")
+  await screen.findByRole("button", { name: poll.title })
+  createCatalogResource("polls", created.title)
+  await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
+  click("Back")
+  click(poll.title)
+  await waitFor(() => expect(mocks.poll).toHaveBeenCalledOnce())
+  finishCreate({ ok: created })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(mocks.polls).toHaveBeenCalledOnce()
+  finishDetail({ ok: poll })
+  await screen.findByRole("heading", { name: poll.title })
+  expect(screen.queryByRole("heading", { name: created.title })).toBeNull()
+  mocks.polls.mockResolvedValue({
+    ok: { items: [poll, created], nextCursor: "" },
+  })
+  selectCatalog("Polls")
+  await screen.findByRole("button", { name: created.title })
+  expect(mocks.polls).toHaveBeenCalledTimes(2)
+})

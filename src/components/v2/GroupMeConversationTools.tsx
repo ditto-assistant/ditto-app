@@ -492,6 +492,16 @@ export default function GroupMeConversationTools(props: {
         staleTabs.set(collection, (staleTabs.get(collection) ?? 0) + 1)
         if (captured.viewCurrent()) success(result.ok)
         else if (
+          open() &&
+          tab() === collection &&
+          !detail() &&
+          !detailReference() &&
+          !creating()
+        )
+          // The user returned to this list while the write was pending. Refresh
+          // that visible catalog without replaying the old detail/form callback.
+          void loadPage(collection)
+        else if (
           clearOrigin &&
           creating() &&
           scope.agentID === draftScope(`create:${tab()}`)?.agentID &&
