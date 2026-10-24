@@ -1841,6 +1841,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   })
 
   const messages = createMemo(() => {
+    // A pending selected view may use stableMessages instead of rawMessages;
+    // owner-cache reads still change retired body/placement evidence.
+    conversationCacheVersion()
     const currentSessionId = currentConversationSessionId()
     const currentScopeKey = currentConversationScopeKey()
     const isQueryPending = query.isLoading || query.isPending
@@ -1890,12 +1893,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         retired.sessionID === currentSessionId &&
         retired.graphID === activeConversationGraphID()
     )
+    const visibleByID = new Map<string, Memory>()
+    if (retiredInScope.length)
+      for (const item of visibleItems)
+        if (!visibleByID.has(item.id)) visibleByID.set(item.id, item)
     const retiredSnapshots = retiredInScope.map((retired) => {
       const choice = retiredBodyChoice(retired)
       const row =
-        visibleItems.find(
-          (item) => !!retired.pairID && item.id === retired.pairID
-        ) ??
+        (retired.pairID ? visibleByID.get(retired.pairID) : undefined) ??
         choice.canonical ??
         retired.snapshot
       return {
@@ -1906,14 +1911,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             : { ...row, output: choice.output },
       }
     })
+    const retiredByID = new Map<string, (typeof retiredSnapshots)[number]>()
+    for (const snapshot of retiredSnapshots) {
+      for (const id of [snapshot.retired.pendingID, snapshot.retired.pairID])
+        if (id && !retiredByID.has(id)) retiredByID.set(id, snapshot)
+    }
     const pendingId = slot?.pendingMessageId
     const placed = new Set<RetiredRemoteStream>()
     const projectedItems = visibleItems.flatMap((item) => {
       if (retiredCommandIDs.has(item.id)) return []
-      const snapshot = retiredSnapshots.find(
-        ({ retired }) =>
-          item.id === retired.pendingID || item.id === retired.pairID
-      )
+      const snapshot = retiredByID.get(item.id)
       if (!snapshot) return [item]
       if (placed.has(snapshot.retired)) return []
       placed.add(snapshot.retired)
