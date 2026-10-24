@@ -154,7 +154,10 @@ beforeEach(() => {
     ok: { messageId: "message-one", pinned: true },
   })
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 const mount = (
   props: {
     sessionId?: string
@@ -3350,3 +3353,118 @@ it.each(["type", "count", "bytes", "empty", "accepted"] as const)(
     ).toEqual(["replacement.png"])
   }
 )
+
+const constrainDraftStorage = (extraCharacters = 32) => {
+  const backing = localStorage
+  const usage = () =>
+    Array.from({ length: backing.length }, (_, i) => backing.key(i)!).reduce(
+      (total, key) => total + key.length + (backing.getItem(key)?.length ?? 0),
+      0
+    )
+  const limit = usage() + extraCharacters
+  vi.stubGlobal("localStorage", {
+    get length() {
+      return backing.length
+    },
+    key: (index: number) => backing.key(index),
+    getItem: (key: string) => backing.getItem(key),
+    setItem: (key: string, value: string) => {
+      const old = backing.getItem(key)
+      if (
+        usage() +
+          (old === null ? key.length : 0) +
+          value.length -
+          (old?.length ?? 0) >
+        limit
+      )
+        throw new DOMException("QuotaExceededError")
+      backing.setItem(key, value)
+    },
+    removeItem: (key: string) => backing.removeItem(key),
+  })
+}
+it.each([false, true])(
+  "keeps an uncertain album's original action after selecting another album's photos (quota=%s)",
+  async (quota) => {
+    mocks.addMedia.mockResolvedValueOnce({
+      err: new Error("synthetic provider committed, response lost"),
+    })
+    mocks.album.mockImplementation((_scope, id) =>
+      Promise.resolve({
+        ok: { ...album, album: { ...album.album, id, title: `Album ${id}` } },
+      })
+    )
+    const [target, setTarget] = createSignal(request("album", "album-one"))
+    render(() => (
+      <GroupMeConversationTools
+        sessionId="chat-a"
+        canWrite
+        request={target()}
+      />
+    ))
+    await screen.findByRole("heading", { name: "Album album-one" })
+    const originalPhoto = imageFile([1, 2, 3], "original.png")
+    stagePhoto(originalPhoto)
+    click("Add photos")
+    await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+    const originalID = mocks.addMedia.mock.calls[0][3]
+    const original = readLocalDraft(albumDraftScope())
+    if (quota) constrainDraftStorage()
+    setTarget(request("album", "album-two"))
+    await screen.findByRole("heading", { name: "Album album-two" })
+    const nextPhoto = imageFile([7, 8, 9], "new.jpeg")
+    Object.defineProperty(nextPhoto, "type", { value: "image/jpeg" })
+    stagePhoto(nextPhoto)
+    const afterSelection = readLocalDraft(albumDraftScope())
+    const durabilityWarning = !!screen.queryByText(
+      "Your changes couldn't be saved on this device. Keep this page open."
+    )
+    // Storage becomes available again before an explicit retry. Eviction must
+    // not have erased the original operation while the quota was exhausted.
+    vi.unstubAllGlobals()
+    setTarget(request("album", "album-one"))
+    await screen.findByRole("heading", { name: "Album album-one" })
+    click("Add photos")
+    await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(2))
+    // Complete the actual retry path before assertions: old eviction generated
+    // a second logical operation for these same provider-committed bytes.
+    expect(mocks.addMedia.mock.calls[1][3]).toBe(originalID)
+    expect(mocks.addMedia.mock.calls[1][2]).toEqual([originalPhoto])
+    expect(afterSelection).toEqual(original)
+    expect(durabilityWarning).toBe(quota)
+  }
+)
+it("does not dispatch a new album upload when quota can only evict an unresolved operation", async () => {
+  mocks.addMedia.mockResolvedValueOnce({
+    err: new Error("synthetic uncertain original upload"),
+  })
+  mocks.album.mockImplementation((_scope, id) =>
+    Promise.resolve({
+      ok: { ...album, album: { ...album.album, id, title: `Album ${id}` } },
+    })
+  )
+  const [target, setTarget] = createSignal(request("album", "album-one"))
+  render(() => (
+    <GroupMeConversationTools sessionId="chat-a" canWrite request={target()} />
+  ))
+  await screen.findByRole("heading", { name: "Album album-one" })
+  stagePhoto(imageFile())
+  click("Add photos")
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+  const original = readLocalDraft(albumDraftScope())
+  constrainDraftStorage()
+  setTarget(request("album", "album-two"))
+  await screen.findByRole("heading", { name: "Album album-two" })
+  stagePhoto(imageFile([4, 5, 6], "new.png"))
+  click("Add photos")
+  const failure =
+    "Your changes couldn't be saved on this device. Try again before submitting."
+  await waitFor(() =>
+    expect(
+      mocks.addMedia.mock.calls.length > 1 || !!screen.queryByText(failure)
+    ).toBe(true)
+  )
+  expect(mocks.addMedia).toHaveBeenCalledOnce()
+  expect(screen.getByText(failure)).toBeVisible()
+  expect(readLocalDraft(albumDraftScope())).toEqual(original)
+})

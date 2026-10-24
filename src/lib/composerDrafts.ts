@@ -223,10 +223,16 @@ const evictOldestDrafts = (store: Storage, keepKey: string): boolean => {
   for (let index = 0; index < store.length; index += 1) {
     const key = store.key(index)
     if (!key || !key.startsWith(DRAFT_KEY_PREFIX) || key === keepKey) continue
-    entries.push({
-      key,
-      updatedAt: parseDraftRecord(store.getItem(key))?.updatedAt ?? 0,
-    })
+    const record = parseDraftRecord(store.getItem(key))
+    // These markers may be the only proof of an uncertain provider operation.
+    // Even malformed marker values are not evidence that it is safe to resend.
+    if (
+      record?.meta &&
+      (Object.hasOwn(record.meta, "connectorSend") ||
+        Object.hasOwn(record.meta, "connectorRetry"))
+    )
+      continue
+    entries.push({ key, updatedAt: record?.updatedAt ?? 0 })
   }
   if (entries.length === 0) return false
   entries.sort((a, b) => a.updatedAt - b.updatedAt)

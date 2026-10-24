@@ -981,3 +981,110 @@ it.each(["confirmed text", "newer text"])(
     }
   }
 )
+
+describe("quota preservation of unresolved connector operations", () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it.each(["connectorSend", "connectorRetry"] as const)(
+    "evicts ordinary drafts without losing an older %s record",
+    (marker) => {
+      const protectedScope = scope({ agentID: "uncertain-operation" })
+      const ordinary = scope({ agentID: "ordinary-draft" })
+      const active = scope({ agentID: "new-draft" })
+      writeLocalDraft(protectedScope, {
+        prompt: "Uncertain input",
+        updatedAt: 1,
+        meta: {
+          [marker]: {
+            actionId: "original-operation",
+            payload: "exact-original-payload",
+          },
+        },
+      })
+      writeLocalDraft(ordinary, {
+        prompt: "Discardable old input",
+        updatedAt: 2,
+      })
+      const original = localStorage.getItem(draftStorageKey(protectedScope))
+      const backing = localStorage
+      let quota = true
+      vi.stubGlobal("localStorage", {
+        get length() {
+          return backing.length
+        },
+        key: (index: number) => backing.key(index),
+        getItem: (key: string) => backing.getItem(key),
+        setItem: (key: string, value: string) => {
+          if (quota) {
+            quota = false
+            throw new DOMException("QuotaExceededError")
+          }
+          backing.setItem(key, value)
+        },
+        removeItem: (key: string) => backing.removeItem(key),
+      })
+      expect(
+        writeLocalDraft(active, { prompt: "New input", updatedAt: 3 })
+      ).toBe(true)
+      expect(backing.getItem(draftStorageKey(protectedScope))).toBe(original)
+      expect(readLocalDraft(ordinary)).toBeNull()
+      expect(readLocalDraft(active)?.prompt).toBe("New input")
+      vi.unstubAllGlobals()
+    }
+  )
+  it.each(["connectorSend", "connectorRetry"] as const)(
+    "fails closed when the only quota candidates carry %s, including malformed presence",
+    (marker) => {
+      const first = scope({ agentID: "valid-uncertain" })
+      const malformed = scope({
+        uid: "other-owner",
+        accountVersion: 2,
+        agentID: "malformed-uncertain",
+        kgID: "another-graph",
+      })
+      writeLocalDraft(first, {
+        prompt: "Pending input",
+        updatedAt: 1,
+        meta: {
+          [marker]: { actionId: "keep-this-id", payload: "keep-payload" },
+        },
+      })
+      localStorage.setItem(
+        draftStorageKey(malformed),
+        JSON.stringify({
+          prompt: "Opaque legacy input",
+          updatedAt: 2,
+          meta: { [marker]: null },
+        })
+      )
+      const backing = localStorage
+      const original = [draftStorageKey(first), draftStorageKey(malformed)].map(
+        (key) => backing.getItem(key)
+      )
+      const remove = vi.fn((key: string) => backing.removeItem(key))
+      vi.stubGlobal("localStorage", {
+        get length() {
+          return backing.length
+        },
+        key: (index: number) => backing.key(index),
+        getItem: (key: string) => backing.getItem(key),
+        setItem: () => {
+          throw new DOMException("QuotaExceededError")
+        },
+        removeItem: remove,
+      })
+      expect(
+        writeLocalDraft(scope({ agentID: "new-active" }), {
+          prompt: "New input",
+          updatedAt: 3,
+        })
+      ).toBe(false)
+      expect(remove).not.toHaveBeenCalled()
+      expect(
+        [draftStorageKey(first), draftStorageKey(malformed)].map((key) =>
+          backing.getItem(key)
+        )
+      ).toEqual(original)
+      vi.unstubAllGlobals()
+    }
+  )
+})
