@@ -11,6 +11,7 @@ import {
   createLiveClientActions,
   createReplyWatcher,
   executeLiveAction,
+  followClientEvents,
   type LiveActionDriver,
   type LiveAgentRef,
   type LiveClientActionResult,
@@ -1072,5 +1073,67 @@ describe("canStepWithinDocument", () => {
     expect(canStepWithinDocument("forward", at(5))).toBe(true)
     expect(canStepWithinDocument("forward", at(6))).toBe(false)
     expect(canStepWithinDocument("back", none)).toBe(false)
+  })
+})
+
+describe("followClientEvents", () => {
+  function fakeClient() {
+    const listeners = new Set<(frame: LiveReplyFrame) => void>()
+    return {
+      onEvent: (listener: (frame: LiveReplyFrame) => void) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+      emit: (frame: LiveReplyFrame) => listeners.forEach((l) => l(frame)),
+      listeners,
+    }
+  }
+
+  it("attaches to a client that appears after the watcher started", async () => {
+    vi.useFakeTimers()
+    try {
+      const [client, setClient] = createSignal<ReturnType<
+        typeof fakeClient
+      > | null>(null)
+      const watcher = createReplyWatcher({
+        subscribe: (listener) => followClientEvents(client, listener),
+      })
+      const wait = watcher.wait({ status: "queued", turnID: "t" }, 75_000)
+      const late = fakeClient()
+      setClient(late)
+      late.emit({ type: "chat.content", turnID: "t", content: "Hello" })
+      late.emit({ type: "stream.done", turnID: "t" })
+      await expect(wait).resolves.toEqual({
+        text: "Hello",
+        status: "completed",
+      })
+      expect(late.listeners.size).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("rebinds when the client is replaced and detaches on dispose", () => {
+    const first = fakeClient()
+    const second = fakeClient()
+    const [client, setClient] = createSignal<ReturnType<
+      typeof fakeClient
+    > | null>(first)
+    const seen: string[] = []
+    const stop = followClientEvents(client, (frame: LiveReplyFrame) =>
+      seen.push(frame.type)
+    )
+    first.emit({ type: "a" })
+    setClient(second)
+    first.emit({ type: "lost" })
+    second.emit({ type: "b" })
+    setClient(null)
+    second.emit({ type: "lost" })
+    setClient(second)
+    second.emit({ type: "c" })
+    stop()
+    second.emit({ type: "lost" })
+    expect(seen).toEqual(["a", "b", "c"])
+    expect(first.listeners.size + second.listeners.size).toBe(0)
   })
 })

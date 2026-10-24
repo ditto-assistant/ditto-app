@@ -1,6 +1,8 @@
 import {
   type Accessor,
+  createComputed,
   createEffect,
+  createRoot,
   createSignal,
   on,
   onCleanup,
@@ -762,6 +764,28 @@ function frameText(frame: LiveReplyFrame): string {
     }
   }
   return ""
+}
+
+/**
+ * Listen to whichever chat-socket client is current: attach when one
+ * appears (signed in late, or reconnecting), rebind when it is replaced, and
+ * detach everything when the returned function is called. Reading the client
+ * once would leave a watcher created without one deaf for its whole life.
+ */
+export function followClientEvents<Frame>(
+  client: Accessor<{
+    onEvent: (listener: (frame: Frame) => void) => () => void
+  } | null>,
+  listener: (frame: Frame) => void
+): () => void {
+  return createRoot((dispose) => {
+    createComputed(() => {
+      const current = client()
+      if (!current) return
+      onCleanup(current.onEvent(listener))
+    })
+    return dispose
+  })
 }
 
 export interface ReplyWatcherOptions {

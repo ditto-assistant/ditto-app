@@ -18,6 +18,7 @@ import { useThreads } from "@/hooks/useThreads"
 import {
   canStepWithinDocument,
   createReplyWatcher,
+  followClientEvents,
   type LiveActionDriver,
   type LiveAgentRef,
   type LiveClientSnapshot,
@@ -287,10 +288,7 @@ export default function LiveActionBridge() {
     const sessionId = target.threadId ?? "main"
     return createReplyWatcher({
       threadId: target.threadId,
-      subscribe: (listener) => {
-        const client = untrack(chatSocket.client)
-        return client ? client.onEvent(listener) : () => {}
-      },
+      subscribe: (listener) => followClientEvents(chatSocket.client, listener),
       isStreaming: () => conversation.isSessionStreaming(sessionId),
       readFinalReply: () => {
         if ((threads.activeThreadId() ?? undefined) !== target.threadId)
