@@ -1398,6 +1398,270 @@ describe("native connector private history", () => {
     }
   )
 
+  it.each(
+    [false, true].flatMap((native) =>
+      [false, true].flatMap((hydrated) =>
+        (["remote", "sse", "retired"] as const).map((terminal) => ({
+          native,
+          hydrated,
+          terminal,
+        }))
+      )
+    )
+  )(
+    "preserves a receipt against its own stale GET and recovers pagination after offline (native=$native, hydrated=$hydrated, terminal=$terminal)",
+    async ({ native, hydrated, terminal }) => {
+      activeThreadIdAccessor = () => connector
+      const owner = native ? privateKey() : key()
+      const requests: Array<{
+        url: URL
+        signal: AbortSignal | undefined
+        resolve: (value: unknown) => void
+        reject: (error: Error) => void
+      }> = []
+      const holdReads = () =>
+        fetchMock.mockImplementation(
+          (url, _schema, options) =>
+            new Promise((resolve, reject) =>
+              requests.push({
+                url: requestURL(url),
+                signal: options?.signal,
+                resolve,
+                reject,
+              })
+            )
+        )
+      if (!native && !hydrated) holdReads()
+      const get = renderProvider()
+      if (!native && !hydrated) {
+        // The reverse classification can reopen an ordinary cache whose first
+        // GET was aborted while the native view was selected.
+        queryClient.setQueryData(privateKey(), {
+          pages: [{ items: [memory("previous-private-head")], nextCursor: "" }],
+          pageParams: [""],
+        })
+        get().setConnectorPrivateHistory(connector, true)
+        await waitFor(() => expect(get().hasCachedFeed()).toBe(true))
+        get().setConnectorPrivateHistory(connector, false)
+        expect(queryClient.getQueryData(owner)).toBeUndefined()
+      }
+      if (native || hydrated) {
+        await waitFor(() =>
+          expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+        )
+        if (native) {
+          // Opening a native projection from the cached imported feed starts
+          // a new head GET whose result does not yet include the coming turn.
+          queryClient.setQueryData(key(), {
+            pages: [
+              {
+                items: [memory("ordinary-import", "chat:groupme")],
+                nextCursor: "ordinary-import-cursor",
+              },
+            ],
+            pageParams: [""],
+          })
+          if (!hydrated) holdReads()
+          get().setConnectorPrivateHistory(connector, true)
+          if (hydrated)
+            await waitFor(() =>
+              expect(queryClient.getQueryState(owner)?.fetchStatus).toBe("idle")
+            )
+        }
+      }
+      if (hydrated)
+        queryClient.setQueryData(owner, {
+          pages: [
+            { items: [memory("existing-head")], nextCursor: "existing-older" },
+          ],
+          pageParams: [""],
+        })
+      else
+        await waitFor(() =>
+          expect(requests.some((request) => !request.signal?.aborted)).toBe(
+            true
+          )
+        )
+
+      const identity = { streamID: "owner-stream", turnID: "owner-turn" }
+      if (terminal === "sse") {
+        get().addOptimisticMessage(
+          [{ type: "text", content: "Owner question" }],
+          connector
+        )
+        get().updateOptimisticResponse("Receipt-proven answer")
+      } else {
+        get().startRemoteStream(connector, "Owner question", "", identity)
+        get().appendRemoteStream(
+          connector,
+          "Receipt-proven answer",
+          "",
+          identity
+        )
+        if (terminal === "retired") {
+          const successor = { streamID: "successor", turnID: "successor" }
+          get().startRemoteStream(connector, "Newer question", "", successor)
+          get().appendRemoteStream(connector, "Newer answer", "", successor)
+        }
+      }
+      // Local sends cancel their creation-time read. Start another real head
+      // read through the public hook, also exercising warm owner refetches.
+      if (hydrated || terminal === "sse") {
+        holdReads()
+        void get().refetch()
+      }
+      await waitFor(() =>
+        expect(requests.some((request) => !request.signal?.aborted)).toBe(true)
+      )
+      const stale = requests.findLast((request) => !request.signal?.aborted)!
+      const requestCount = requests.length
+      const canonical = {
+        ...memory("owner-confirmed"),
+        output: [{ type: "text", content: "Receipt-proven answer" }],
+      }
+      if (terminal === "sse") get().finalizeOptimisticMessage(canonical.id)
+      else get().finishRemoteStream(connector, canonical.id, "", identity)
+      const receipt = () =>
+        get()
+          .messages()
+          .filter((message) => message.id === canonical.id)
+      await waitFor(() => expect(receipt()).toHaveLength(1))
+      expect(receipt()[0].output).toEqual(canonical.output)
+      // Even a transport which resolves after abort cannot commit the old head.
+      stale.resolve({ items: [], nextCursor: "" })
+      await waitFor(() =>
+        expect(
+          stale.signal?.aborted ||
+            queryClient.getQueryState(owner)?.fetchStatus === "idle"
+        ).toBe(true)
+      )
+      expect(
+        queryClient
+          .getQueryData<{ pages: Array<{ items: Array<{ id: string }> }> }>(
+            owner
+          )
+          ?.pages.flatMap((page) => page.items.map((message) => message.id))
+      ).toContain(canonical.id)
+      expect(stale.signal?.aborted).toBe(true)
+      await waitFor(() => expect(requests).toHaveLength(requestCount + 1))
+      const replacement = requests.at(-1)!
+      expect(replacement.url.searchParams.has("cursor")).toBe(false)
+      expect(replacement.url.searchParams.has("excludeConnectorBatches")).toBe(
+        native
+      )
+      replacement.reject(new Error("Synthetic owner replacement offline"))
+      await waitFor(() => expect(get().isError()).toBe(true))
+      expect(receipt()).toHaveLength(1)
+      expect(receipt()[0].output).toEqual(canonical.output)
+      expect(queryClient.getQueryData(owner)).toMatchObject({
+        pages: [{ nextCursor: hydrated ? "existing-older" : "" }],
+      })
+      if (terminal === "retired") {
+        expect(get().messages()[0].id).toBe("remote-successor")
+        expect(get().streamingAssistant()?.output).toEqual([
+          { type: "text", content: "Newer answer" },
+        ])
+      }
+      fetchMock.mockImplementation(async (url) =>
+        requestURL(url).searchParams.has("cursor")
+          ? { items: [memory("recovered-older")], nextCursor: "" }
+          : {
+              items: [
+                canonical,
+                ...(hydrated ? [memory("existing-head")] : []),
+              ],
+              nextCursor: "recovered-older-cursor",
+            }
+      )
+      await get().refetch()
+      await waitFor(() => expect(get().hasNextPage()).toBe(true))
+      await get().fetchNextPage()
+      expect(receipt()).toHaveLength(1)
+      expect(receipt()[0].output).toEqual(canonical.output)
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "recovered-older")
+      ).toBe(true)
+      expect(
+        requestURL(fetchMock.mock.calls.at(-1)![0]).searchParams.get("cursor")
+      ).toBe("recovered-older-cursor")
+      if (native)
+        expect(JSON.stringify(queryClient.getQueryData(owner))).not.toContain(
+          "ordinary-import"
+        )
+    }
+  )
+
+  it("cancels only the receipt owner's in-flight scope", async () => {
+    activeThreadIdAccessor = () => connector
+    const get = renderProvider()
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+    const foreignKeys = [
+      privateKey("foreign-user"),
+      privateKey("user-1", "foreign-graph"),
+      privateKey("user-1", "", "foreign-thread"),
+    ]
+    const foreignReads: Array<{
+      signal: AbortSignal
+      resolve: (value: unknown) => void
+    }> = []
+    const foreignFetches = foreignKeys.map((foreignKey) => {
+      queryClient.setQueryData(foreignKey, {
+        pages: [
+          { items: [memory("foreign-row")], nextCursor: "foreign-cursor" },
+        ],
+        pageParams: [""],
+      })
+      return queryClient.fetchInfiniteQuery({
+        queryKey: foreignKey,
+        initialPageParam: "",
+        getNextPageParam: () => undefined,
+        queryFn: ({ signal }) =>
+          new Promise((resolve) => foreignReads.push({ signal, resolve })),
+        staleTime: 0,
+      })
+    })
+    const before = foreignKeys.map((cacheKey) =>
+      JSON.stringify(queryClient.getQueryData(cacheKey))
+    )
+    const ownerRequests: Array<{
+      signal: AbortSignal
+      resolve: (value: unknown) => void
+    }> = []
+    fetchMock.mockImplementation(
+      (_url, _schema, options) =>
+        new Promise((resolve) =>
+          ownerRequests.push({
+            signal: options.signal,
+            resolve,
+          })
+        )
+    )
+    void get().refetch()
+    await waitFor(() => expect(ownerRequests).toHaveLength(1))
+    const identity = { streamID: "scoped", turnID: "scoped" }
+    get().startRemoteStream(connector, "Scoped question", "", identity)
+    get().appendRemoteStream(connector, "Scoped answer", "", identity)
+    get().finishRemoteStream(connector, "scoped-confirmed", "", identity)
+    await waitFor(() => expect(ownerRequests).toHaveLength(2))
+    expect(ownerRequests[0].signal.aborted).toBe(true)
+    expect(foreignReads).toHaveLength(3)
+    expect(foreignReads.map((read) => read.signal.aborted)).toEqual([
+      false,
+      false,
+      false,
+    ])
+    expect(
+      foreignKeys.map((cacheKey) =>
+        JSON.stringify(queryClient.getQueryData(cacheKey))
+      )
+    ).toEqual(before)
+    for (const read of foreignReads) read.resolve({ items: [], nextCursor: "" })
+    await Promise.all(foreignFetches)
+  })
+
   it("keeps background optimistic finalization and completion hydration in the captured native cache", async () => {
     const [thread, setThread] = createSignal<string | null>(connector)
     activeThreadIdAccessor = thread
