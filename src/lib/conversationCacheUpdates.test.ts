@@ -306,6 +306,28 @@ describe("reconcileConfirmedPair", () => {
     expect(after.pageParams).toBe(before.pageParams)
     expect(JSON.stringify(before)).toBe(snapshot)
   })
+  it("replaces only canonical output when causal stream evidence is newer", () => {
+    const canonical = mem("canonical", {
+      output: [{ type: "text", content: "Earlier partial" }],
+      source: "inference:ditto-code",
+      sourceContext: "canonical-provenance",
+      authorUID: "canonical-author",
+      metadata: { serverProof: true },
+    })
+    const before = data([
+      { items: [mem("pending"), canonical], nextCursor: "independent-cursor" },
+    ])
+    const output = [{ type: "text" as const, content: "Later complete stream" }]
+    const result = reconcileConfirmedPair(before, "pending", mem("canonical"), {
+      preserveCanonical: true,
+      canonicalBody: { output },
+    })
+    expect(result.pages[0].items).toEqual([{ ...canonical, output }])
+    expect(result.pages[0].items[0].metadata).toBe(canonical.metadata)
+    expect(result.pages[0].items[0].timestamp).toBe(canonical.timestamp)
+    expect(result.pages[0].nextCursor).toBe("independent-cursor")
+    expect(result.pageParams).toBe(before.pageParams)
+  })
   it("adds the known pair to an empty existing view without importing a different view's history", () => {
     const receipt = mem("canonical", {
       output: [{ type: "text", content: "Confirmed answer" }],

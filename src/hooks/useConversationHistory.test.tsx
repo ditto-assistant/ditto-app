@@ -4203,3 +4203,250 @@ it.each(["absent", "denied"])(
     }
   }
 )
+
+describe("causal retired Router body observations", () => {
+  const session = "external:inference-causal-body"
+  const first = {
+    streamID: "causal-first-stream",
+    turnID: "causal-first-turn",
+    sourceContext: JSON.stringify({ v: 1, kind: "chat", model: "test-model" }),
+  }
+  const second = {
+    streamID: "causal-second-stream",
+    turnID: "causal-second-turn",
+    sourceContext: first.sourceContext,
+  }
+  const pair = (text: string) => ({
+    id: "causal-pair",
+    source: "inference:ditto-code",
+    sourceContext: first.sourceContext,
+    authorUID: "canonical-author",
+    metadata: { serverProof: true },
+    input: [{ type: "text", content: "First question" }],
+    output: [{ type: "text", content: text }],
+    timestamp: new Date(),
+    score: 0,
+    vector_distance: 0,
+    depth: 0,
+  })
+  it.each(
+    ["stream-later", "canonical-later", "delayed-old-read"].flatMap((order) =>
+      [false, true].map((fixed) => [order, fixed] as const)
+    )
+  )(
+    "orders exact Router output observations (%s, fixed clock=%s)",
+    async (order, fixed) => {
+      const clock = fixed
+        ? vi.spyOn(Date, "now").mockReturnValue(1792780000000)
+        : undefined
+      try {
+        const [thread, setThread] = createSignal<string | null>("other-thread")
+        activeThreadIdAccessor = thread
+        const get = renderProvider()
+        await waitFor(() =>
+          expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+        )
+        get().startRemoteStream(session, "First question", "", first)
+        get().appendRemoteStream(session, "Partial", "", first)
+        get().setRemotePairID(session, "causal-pair", "", first)
+        let resolveOld!: (data: unknown) => void
+        if (order === "delayed-old-read")
+          fetchMock.mockImplementation(
+            () =>
+              new Promise((resolve) => {
+                resolveOld = resolve
+              })
+          )
+        else
+          fetchMock.mockResolvedValue({
+            items: [pair("Partial")],
+            nextCursor: "",
+          })
+        setThread(session)
+        if (order === "delayed-old-read")
+          await waitFor(() => expect(resolveOld).toBeTypeOf("function"))
+        else
+          await waitFor(() =>
+            expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+          )
+        if (order !== "canonical-later") {
+          get().appendRemoteStream(session, " plus complete answer", "", first)
+          get().addRemoteToolCallProgress(
+            session,
+            { id: "causal-tool", name: "test_tool", arguments: "{}" },
+            "",
+            first
+          )
+        }
+        get().startRemoteStream(session, "Second question", "", second)
+        get().appendRemoteStream(session, "Current B progress", "", second)
+        if (order === "delayed-old-read") {
+          resolveOld({ items: [pair("Partial")], nextCursor: "" })
+          await waitFor(() =>
+            expect(
+              queryClient
+                .getQueryData<{ pages: { items: { id: string }[] }[] }>([
+                  "conversations",
+                  "user-1",
+                  "",
+                  session,
+                ])
+                ?.pages.flatMap((page) => page.items)
+                .some((row) => row.id === "causal-pair")
+            ).toBe(true)
+          )
+        }
+        if (order === "canonical-later") {
+          // This actual later answer is SHORTER than the older stream snapshot.
+          fetchMock.mockResolvedValue({
+            items: [pair("Final")],
+            nextCursor: "",
+          })
+          await get().refetch()
+          // Metadata-only replay and pair-created must not invent new content.
+          get().startRemoteStream(session, "Second question", "", second)
+          get().setRemotePairID(session, "causal-pair", "", first)
+        }
+        const expected =
+          order === "canonical-later" ? "Final" : "Partial plus complete answer"
+        const check = () => {
+          const rows = get()
+            .messages()
+            .filter(
+              (row) =>
+                row.id === "causal-pair" ||
+                row.id === "remote-causal-first-turn"
+            )
+          expect(rows).toHaveLength(1)
+          expect(
+            rows[0].output?.find((part) => part.type === "text")?.content
+          ).toBe(expected)
+          if (order !== "canonical-later")
+            expect(
+              rows[0].output?.some(
+                (part) =>
+                  part.type === "tool_call" &&
+                  part.toolCall?.id === "causal-tool"
+              )
+            ).toBe(true)
+          expect(rows[0].sourceContext).toBe(first.sourceContext)
+          expect(rows[0].metadata).toEqual({ serverProof: true })
+          expect(rows[0].authorUID).toBe("canonical-author")
+          expect(get().streamingAssistant()?.pendingMessageId).toBe(
+            "remote-causal-second-turn"
+          )
+          expect(get().streamingAssistant()?.output).toEqual([
+            { type: "text", content: "Current B progress" },
+          ])
+        }
+        check()
+        fetchMock.mockRejectedValue(
+          new Error("Synthetic offline after observed canonical")
+        )
+        get().finishRemoteStream(session, "causal-pair", "", first)
+        check()
+      } finally {
+        clock?.mockRestore()
+      }
+    }
+  )
+  it.each(["tail-read", "manual-clone", "query-recreate"])(
+    "does not mint newer head body proof from %s",
+    async (action) => {
+      const [thread, setThread] = createSignal<string | null>("other-thread")
+      activeThreadIdAccessor = thread
+      const get = renderProvider()
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      get().startRemoteStream(session, "First question", "", first)
+      get().appendRemoteStream(session, "Partial", "", first)
+      get().setRemotePairID(session, "causal-pair", "", first)
+      fetchMock.mockResolvedValue({
+        items: [pair("Partial")],
+        nextCursor: "older-cursor",
+      })
+      setThread(session)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      get().appendRemoteStream(session, " plus complete answer", "", first)
+      get().startRemoteStream(session, "Second question", "", second)
+      const key = ["conversations", "user-1", "", session]
+      if (action === "tail-read") {
+        fetchMock.mockResolvedValue({
+          items: [{ ...pair("Older other row"), id: "other-pair" }],
+          nextCursor: "",
+        })
+        await get().fetchNextPage()
+        expect(
+          new URL(
+            (fetchMock.mock.calls.at(-1)![0] as () => string)(),
+            "https://example.test"
+          ).searchParams.get("cursor")
+        ).toBe("older-cursor")
+      } else {
+        const prior = queryClient.getQueryData<{
+          pages: { items: ReturnType<typeof pair>[]; nextCursor: string }[]
+          pageParams: unknown[]
+        }>(key)!
+        if (action === "query-recreate") {
+          fetchMock.mockImplementation(() => new Promise(() => {}))
+          queryClient.removeQueries({ queryKey: key, exact: true })
+        }
+        queryClient.setQueryData(key, {
+          ...prior,
+          pages: prior.pages.map((page) => ({
+            ...page,
+            items: page.items.map((row) => ({ ...row })),
+          })),
+        })
+      }
+      const output = () =>
+        get()
+          .messages()
+          .find(
+            (row) =>
+              row.id === "causal-pair" || row.id === "remote-causal-first-turn"
+          )?.output
+      expect(output()?.find((part) => part.type === "text")?.content).toBe(
+        "Partial plus complete answer"
+      )
+      fetchMock.mockRejectedValue(new Error("Synthetic offline"))
+      get().finishRemoteStream(session, "causal-pair", "", first)
+      expect(output()?.find((part) => part.type === "text")?.content).toBe(
+        "Partial plus complete answer"
+      )
+    }
+  )
+  it("drops retired body observations on account-state reset", async () => {
+    const [version, setVersion] = createSignal(0)
+    const [principal, setPrincipal] = createSignal({ uid: "user-1" })
+    authMocks.version = version
+    authMocks.user = principal
+    activeThreadIdAccessor = () => session
+    const get = renderProvider()
+    await waitFor(() =>
+      expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+    )
+    get().startRemoteStream(session, "First question", "", first)
+    get().appendRemoteStream(session, "Owned old answer", "", first)
+    get().startRemoteStream(session, "Second question", "", second)
+    setPrincipal({ uid: "user-2" })
+    setVersion(1)
+    await waitFor(() => expect(get().streamingAssistant()).toBeNull())
+    expect(
+      get()
+        .messages()
+        .some((row) => row.id === "remote-causal-first-turn")
+    ).toBe(false)
+    get().finishRemoteStream(session, "causal-pair", "", first)
+    expect(
+      get()
+        .messages()
+        .some((row) =>
+          row.output?.some((part) => part.content === "Owned old answer")
+        )
+    ).toBe(false)
+  })
+})
