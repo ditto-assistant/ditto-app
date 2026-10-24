@@ -295,7 +295,7 @@ export default function GroupMeConversationTools(props: {
           : kind === "events"
             ? await listGroupMeEvents(captured.api, cursor)
             : await listGroupMeAlbums(captured.api, cursor)
-    if (!captured.current() || sequence !== readSequence) return
+    if (!captured.viewCurrent() || sequence !== readSequence) return
     setLoading(false)
     if (result.err) {
       setLoadFailed(true)
@@ -331,6 +331,20 @@ export default function GroupMeConversationTools(props: {
     hydrateForm()
     if (!pages()[kind] || staleTabs.has(kind)) void loadPage(kind)
   }
+  const showCreate = () => {
+    viewGeneration++
+    readSequence++
+    setDetail(null)
+    setDetailReference(null)
+    setLoading(false)
+    setLoadFailed(false)
+    setValidation("")
+    setAlbumFiles([])
+    setRestoredFiles([])
+    hydrateForm()
+    setCreating(true)
+    queueMicrotask(() => titleInput?.focus())
+  }
   const showDetail = async (reference: GroupMeRichReference) => {
     viewGeneration++
     const captured = capture()
@@ -355,7 +369,7 @@ export default function GroupMeConversationTools(props: {
         : reference.kind === "event"
           ? await getGroupMeEvent(captured.api, reference.id)
           : await getGroupMeAlbum(captured.api, reference.id)
-    if (!captured.current() || sequence !== readSequence) return
+    if (!captured.viewCurrent() || sequence !== readSequence) return
     setLoading(false)
     if (result.err) {
       setLoadFailed(true)
@@ -1007,7 +1021,7 @@ export default function GroupMeConversationTools(props: {
       selected.value.album.id,
       selected.value.nextCursor
     )
-    if (!captured.current() || sequence !== readSequence) return
+    if (!captured.viewCurrent() || sequence !== readSequence) return
     // This read owns the loading indicator even if a concurrent upload has
     // replaced its detail. It must release the indicator without adopting
     // that now-stale page or clearing another view's newer request.
@@ -1077,10 +1091,17 @@ export default function GroupMeConversationTools(props: {
           aria-controls={open() ? panelId : undefined}
           onClick={() => {
             viewGeneration++
+            readSequence++
+            setLoading(false)
+            setLoadFailed(false)
             const next = !open()
             setOpen(next)
             if (next && creating()) hydrateForm()
-            else if (next && !detail()) void loadPage(tab())
+            else if (next && !detail()) {
+              const reference = detailReference()
+              if (reference) void showDetail(reference)
+              else void loadPage(tab())
+            }
           }}
         >
           <V2Icon name="sliders" size={16} aria-hidden="true" />
@@ -1115,6 +1136,9 @@ export default function GroupMeConversationTools(props: {
               aria-label={t(msg("Close conversation tools"))}
               onClick={() => {
                 viewGeneration++
+                readSequence++
+                setLoading(false)
+                setLoadFailed(false)
                 setOpen(false)
                 queueMicrotask(() => toolsTrigger?.focus())
               }}
@@ -1179,12 +1203,7 @@ export default function GroupMeConversationTools(props: {
                   variant="outline"
                   class="min-h-11"
                   disabled={!props.canWrite || busy()}
-                  onClick={() => {
-                    viewGeneration++
-                    hydrateForm()
-                    setCreating(true)
-                    queueMicrotask(() => titleInput?.focus())
-                  }}
+                  onClick={showCreate}
                 >
                   {formLabel()}
                 </Button>

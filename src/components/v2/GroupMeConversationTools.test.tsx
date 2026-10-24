@@ -2747,3 +2747,242 @@ it("does not replace a pending detail intent with a catalog refresh after a late
   await screen.findByRole("button", { name: created.title })
   expect(mocks.polls).toHaveBeenCalledTimes(2)
 })
+
+it.each(
+  (["poll", "event", "album"] as const).flatMap((kind) =>
+    ["draft", "receipt", "error"].map((outcome) => [kind, outcome] as const)
+  )
+)(
+  "retires a pending %s detail when Create admits a new view (%s)",
+  async (kind, outcome) => {
+    let finish!: (value: unknown) => void
+    const value = kind === "poll" ? poll : kind === "event" ? event : album
+    const title =
+      kind === "album"
+        ? album.album.title
+        : kind === "poll"
+          ? poll.title
+          : event.title
+    const getter =
+      kind === "poll"
+        ? mocks.poll
+        : kind === "event"
+          ? mocks.event
+          : mocks.album
+    const creator =
+      kind === "poll"
+        ? mocks.createPoll
+        : kind === "event"
+          ? mocks.createEvent
+          : mocks.createAlbum
+    const label =
+      kind === "poll" ? "Polls" : kind === "event" ? "Events" : "Albums"
+    const action = `Create ${kind}`
+    const newTitle = `New ${kind} after pending detail`
+    getter.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const created =
+      kind === "album"
+        ? {
+            ...album,
+            album: { ...album.album, id: "new-album", title: newTitle },
+          }
+        : { ...value, id: `new-${kind}`, title: newTitle }
+    creator.mockResolvedValue({ ok: created })
+    mount()
+    click("Conversation tools")
+    await screen.findByText(
+      "Pin a message from its message menu to keep it here."
+    )
+    selectCatalog(label)
+    fireEvent.click(await screen.findByRole("button", { name: title }))
+    await waitFor(() => expect(getter).toHaveBeenCalledOnce())
+    await screen.findByText("Loading…")
+    click(action)
+    input("Title", newTitle)
+    if (outcome === "receipt") {
+      if (kind === "poll") input("Options, one per line", "A\nB")
+      if (kind === "event") input("Starts", "2026-12-01T12:00")
+      submit(action)
+      await screen.findByRole("heading", { name: newTitle })
+    }
+    finish(
+      outcome === "error"
+        ? { err: new Error("stale synthetic read") }
+        : { ok: value }
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByRole("heading", { name: title })).toBeNull()
+    expect(
+      screen.queryByText("Couldn't load this conversation's tools.")
+    ).toBeNull()
+    expect(mocks.error).not.toHaveBeenCalled()
+    if (outcome === "receipt") {
+      expect(screen.getByRole("heading", { name: newTitle })).toBeVisible()
+      expect(screen.queryByRole("form", { name: action })).toBeNull()
+    } else {
+      expect(screen.getByRole("form", { name: action })).toBeVisible()
+      expect(screen.getByLabelText("Title", { exact: true })).toHaveValue(
+        newTitle
+      )
+      expect(creator).not.toHaveBeenCalled()
+    }
+    expect(screen.queryByText("Loading…")).toBeNull()
+    expect(getter).toHaveBeenCalledOnce()
+  }
+)
+it.each(["poll", "event", "album"] as const)(
+  "re-admits a pending %s detail on reopen and ignores its closed-view error",
+  async (kind) => {
+    let finish!: (value: unknown) => void
+    const getter =
+      kind === "poll"
+        ? mocks.poll
+        : kind === "event"
+          ? mocks.event
+          : mocks.album
+    const id =
+      kind === "poll" ? poll.id : kind === "event" ? event.id : album.album.id
+    const title =
+      kind === "poll"
+        ? poll.title
+        : kind === "event"
+          ? event.title
+          : album.album.title
+    getter.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    mount({ request: request(kind, id) })
+    await screen.findByText("Loading…")
+    click("Close conversation tools")
+    finish({ err: new Error("closed synthetic read") })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.error).not.toHaveBeenCalled()
+    click("Conversation tools")
+    await screen.findByRole("heading", { name: title })
+    expect(getter).toHaveBeenCalledTimes(2)
+    expect(mocks.pins).not.toHaveBeenCalled()
+    expect(mocks.polls).not.toHaveBeenCalled()
+    expect(mocks.events).not.toHaveBeenCalled()
+    expect(mocks.albums).not.toHaveBeenCalled()
+  }
+)
+it.each(["polls", "events", "albums"] as const)(
+  "does not adopt an old %s catalog after Create and reads again on Back",
+  async (kind) => {
+    let finish!: (value: unknown) => void
+    const catalog =
+      kind === "polls"
+        ? mocks.polls
+        : kind === "events"
+          ? mocks.events
+          : mocks.albums
+    const label =
+      kind === "polls" ? "Polls" : kind === "events" ? "Events" : "Albums"
+    const action =
+      kind === "polls"
+        ? "Create poll"
+        : kind === "events"
+          ? "Create event"
+          : "Create album"
+    catalog.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    mount()
+    click("Conversation tools")
+    await screen.findByText(
+      "Pin a message from its message menu to keep it here."
+    )
+    selectCatalog(label)
+    await screen.findByText("Loading…")
+    click(action)
+    input("Title", "Retained new draft")
+    finish({ err: new Error("superseded catalog") })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByText("Loading…")).toBeNull()
+    expect(
+      screen.queryByText("Couldn't load this conversation's tools.")
+    ).toBeNull()
+    expect(mocks.error).not.toHaveBeenCalled()
+    expect(screen.getByLabelText("Title", { exact: true })).toHaveValue(
+      "Retained new draft"
+    )
+    click("Back")
+    await waitFor(() => expect(catalog).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull())
+    click(action)
+    expect(screen.getByLabelText("Title", { exact: true })).toHaveValue(
+      "Retained new draft"
+    )
+  }
+)
+it.each(["poll", "event", "album"] as const)(
+  "still accepts the current %s detail read and reports a current read error",
+  async (kind) => {
+    const getter =
+      kind === "poll"
+        ? mocks.poll
+        : kind === "event"
+          ? mocks.event
+          : mocks.album
+    const id =
+      kind === "poll" ? poll.id : kind === "event" ? event.id : album.album.id
+    const title =
+      kind === "poll"
+        ? poll.title
+        : kind === "event"
+          ? event.title
+          : album.album.title
+    getter.mockResolvedValueOnce({ err: new Error("current synthetic read") })
+    mount({ request: request(kind, id) })
+    await screen.findByText("Couldn't load this conversation's tools.")
+    expect(mocks.error).toHaveBeenCalledOnce()
+    click("Try again")
+    await screen.findByRole("heading", { name: title })
+    expect(getter).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText("Loading…")).toBeNull()
+  }
+)
+it("releases a closed album page read without adopting its stale page on reopen", async () => {
+  let finish!: (value: unknown) => void
+  mocks.album
+    .mockResolvedValueOnce({ ok: { ...album, nextCursor: "older-media" } })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    .mockResolvedValueOnce({ ok: album })
+  mount({ request: request("album", album.album.id) })
+  await screen.findByRole("heading", { name: album.album.title })
+  click("Load more photos")
+  await waitFor(() => expect(mocks.album).toHaveBeenCalledTimes(2))
+  click("Close conversation tools")
+  click("Conversation tools")
+  expect(screen.queryByText("Loading…")).toBeNull()
+  expect(
+    screen.getByRole("button", { name: "Load more photos" })
+  ).not.toBeDisabled()
+  finish({ err: new Error("closed album page") })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(mocks.error).not.toHaveBeenCalled()
+  click("Load more photos")
+  await waitFor(() => expect(mocks.album).toHaveBeenCalledTimes(3))
+  await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull())
+  expect(mocks.album.mock.calls.map((args) => args[2])).toEqual([
+    undefined,
+    "older-media",
+    "older-media",
+  ])
+})
