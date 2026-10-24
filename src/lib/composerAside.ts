@@ -7,6 +7,9 @@
  * time, each waiting for the composer to be free before it swaps the draft.
  */
 
+import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
+import type { LivePromptControl } from "@/lib/livePromptEvents"
+
 /** Long enough for a streaming reply to finish, within the 80s claim limit. */
 export const ASIDE_BUSY_WAIT_MS = 60_000
 export const ASIDE_BUSY_POLL_MS = 150
@@ -68,5 +71,72 @@ export function restoreAsideList<T>(
   stashed: readonly T[],
   current: readonly T[]
 ): T[] {
-  return [...stashed, ...current.filter((item) => !stashed.includes(item))]
+  // The aside emptied the list, so everything in `current` is new — even a
+  // data URL equal to a stashed one is a second attachment the person added.
+  return [...stashed, ...current]
+}
+
+/** The slice of the chat composer an aside reads and writes. */
+export interface AsideComposer<Image, Doc, Audio, Mention = unknown> {
+  message: () => string
+  setMessage: (value: string) => void
+  /** Mentions belong to the draft text; the submit path serializes them. */
+  mentions: () => Mention[]
+  setMentions: (value: Mention[]) => void
+  images: () => Image[]
+  setImages: (value: Image[]) => void
+  documents: () => Doc[]
+  setDocuments: (value: Doc[]) => void
+  audios: () => Audio[]
+  setAudios: (value: Audio[]) => void
+  /** A message edit in progress: submitting now would replace that message. */
+  isEditing: () => boolean
+  submit: (options?: {
+    targetThreadID?: string
+  }) => Promise<ComposeSubmitReceipt>
+}
+
+/**
+ * Send `text` through the composer as its own message, then put the person's
+ * composer back. Run it inside the aside queue. An aside is always a new
+ * message: while an edit is open, submitting would take the edit path and
+ * replace (delete) the message being edited, so it is refused instead.
+ */
+export async function runAside<Image, Doc, Audio, Mention>(
+  composer: AsideComposer<Image, Doc, Audio, Mention>,
+  text: string,
+  options?: { targetThreadID?: string },
+  control?: LivePromptControl
+): Promise<ComposeSubmitReceipt> {
+  // Live Mode may have given up while this waited its turn.
+  if (control?.signal.aborted)
+    return { status: "cancelled", reason: "Live Mode withdrew it." }
+  if (composer.isEditing())
+    return { status: "blocked", reason: "Finish the message edit first." }
+  control?.accept()
+  const draft = composer.message()
+  const draftMentions = composer.mentions()
+  const pendingImages = composer.images()
+  const pendingDocuments = composer.documents()
+  const pendingAudios = composer.audios()
+  try {
+    composer.setImages([])
+    composer.setDocuments([])
+    composer.setAudios([])
+    // The aside's text has no mentions; the draft's must not ride along.
+    composer.setMentions([])
+    composer.setMessage(text)
+    await Promise.resolve()
+    return await composer.submit(options)
+  } finally {
+    // The person may have kept typing or attaching while this submitted;
+    // put their draft back without discarding what they added.
+    composer.setMessage(restoreAsideText(draft, text, composer.message()))
+    composer.setMentions(restoreAsideList(draftMentions, composer.mentions()))
+    composer.setImages(restoreAsideList(pendingImages, composer.images()))
+    composer.setDocuments(
+      restoreAsideList(pendingDocuments, composer.documents())
+    )
+    composer.setAudios(restoreAsideList(pendingAudios, composer.audios()))
+  }
 }

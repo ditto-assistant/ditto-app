@@ -7,7 +7,10 @@ import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { CHAT_AGENTS_QUERY_KEY, useChatAgents } from "@/hooks/useChatAgents"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
+import {
+  UNRESOLVED_GRAPH_SCOPE,
+  useConversationHistory,
+} from "@/hooks/useConversationHistory"
 import {
   agentTasksView,
   filesMemoryView,
@@ -304,11 +307,13 @@ export default function LiveActionBridge() {
     const feedKey = [
       "conversations",
       auth.user()?.uid ?? "",
-      graphID ?? "",
+      // The scope the conversation store keys feeds by while unresolved.
+      graphID ?? UNRESOLVED_GRAPH_SCOPE,
       sessionId,
     ]
     return createReplyWatcher({
       threadId: target.threadId,
+      prompt: target.text,
       subscribe: (listener) => followClientEvents(chatSocket.client, listener),
       isStreaming: () => conversation.isSessionStreaming(sessionId, graphID),
       readFinalReply: () =>

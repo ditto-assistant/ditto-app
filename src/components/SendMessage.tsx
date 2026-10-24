@@ -257,11 +257,7 @@ import {
   type LivePromptControl,
   onLivePromptRequest,
 } from "@/lib/livePromptEvents"
-import {
-  createAsideQueue,
-  restoreAsideList,
-  restoreAsideText,
-} from "@/lib/composerAside"
+import { createAsideQueue, runAside } from "@/lib/composerAside"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
@@ -6670,40 +6666,36 @@ export default function SendMessage(props: SendMessageProps) {
   // One aside at a time, each once the composer is free: a second request, or
   // one arriving mid-reply, would otherwise hit handleSubmit's busy guards
   // and be dropped. The draft is swapped only when it is this aside's turn.
+  // An open message edit also holds asides back: submitting during it would
+  // take the edit path and replace the message being edited.
   const enqueueAside = createAsideQueue({
     isBusy: () =>
-      submitInFlight || (!canUseThreadQueue() && isWaitingForResponse()),
+      submitInFlight ||
+      !!editingMessage() ||
+      (!canUseThreadQueue() && isWaitingForResponse()),
   })
+  const asideComposer = {
+    message,
+    setMessage,
+    mentions: composerMentions,
+    setMentions: (value: ComposerContextMention[]) =>
+      setComposerMentions(value),
+    images,
+    setImages,
+    documents,
+    setDocuments,
+    audios,
+    setAudios,
+    isEditing: () => !!editingMessage(),
+    submit: (options?: { targetThreadID?: string }) =>
+      handleSubmit(undefined, options),
+  }
   const submitAside = (
     text: string,
     options?: { targetThreadID?: string },
     control?: LivePromptControl
   ): Promise<ComposeSubmitReceipt> =>
-    enqueueAside(async () => {
-      // Live Mode may have given up while this waited its turn.
-      if (control?.signal.aborted)
-        return { status: "cancelled", reason: "Live Mode withdrew it." }
-      control?.accept()
-      const draft = message()
-      const pendingImages = images()
-      const pendingDocuments = documents()
-      const pendingAudios = audios()
-      try {
-        setImages([])
-        setDocuments([])
-        setAudios([])
-        setMessage(text)
-        await Promise.resolve()
-        return await handleSubmit(undefined, options)
-      } finally {
-        // The person may have kept typing or attaching while this submitted;
-        // put their draft back without discarding what they added.
-        setMessage(restoreAsideText(draft, text, message()))
-        setImages(restoreAsideList(pendingImages, images()))
-        setDocuments(restoreAsideList(pendingDocuments, documents()))
-        setAudios(restoreAsideList(pendingAudios, audios()))
-      }
-    })
+    enqueueAside(() => runAside(asideComposer, text, options, control))
   onMount(() => {
     const stopListening = onErrorFeedbackRequest(({ prompt }) =>
       submitAside(prompt)
