@@ -328,7 +328,8 @@ export function actionResult(
     summary: clip(outcome.summary, MAX_ACTION_SUMMARY_CHARS),
     error: outcome.ok ? null : outcome.error,
     reply:
-      outcome.ok && typeof outcome.reply === "string"
+      // No captured text is no reply, not an empty one.
+      outcome.ok && typeof outcome.reply === "string" && outcome.reply.trim()
         ? clip(outcome.reply, MAX_ACTION_REPLY_CHARS)
         : null,
   }

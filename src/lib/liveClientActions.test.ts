@@ -456,6 +456,20 @@ describe("executeLiveAction", () => {
     expect(watcher.cancel).toHaveBeenCalled()
   })
 
+  it.each(["", "   \n"])(
+    "reports an uncaptured reply (%j) as null",
+    async (text) => {
+      const { driver, setReply } = fakeDriver()
+      setReply({ text, status: "partial" })
+      const outcome = await run(
+        { kind: "prompt_agent", agentId: null, text: "go", awaitReply: true },
+        driver
+      )
+      expect(actionResult("p", outcome).reply).toBeNull()
+      expect(actionResult("p", outcome).ok).toBe(true)
+    }
+  )
+
   it("maps a failed reply to send_failed", async () => {
     const { driver, setReply } = fakeDriver()
     setReply({ text: "", status: "failed" })
