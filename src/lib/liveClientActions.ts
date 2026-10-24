@@ -125,7 +125,13 @@ export const PROMPT_REPLY_CAP_MS = 75_000
 /** How long an unknown agent id may wait on a refetch of the agent list. */
 export const AGENT_REFRESH_TIMEOUT_MS = 3000
 export const CLIENT_CONTEXT_DEBOUNCE_MS = 250
-const MAX_LEDGER_ENTRIES = 256
+/**
+ * How long a finished action id stays remembered. Idempotency must hold for
+ * every redelivery the protocol allows: the server waits at most 90s for an
+ * action and resolves it as `timeout` when its socket drops, so it never
+ * re-sends an id this late. Running actions are never forgotten.
+ */
+export const LEDGER_RETENTION_MS = 15 * 60_000
 
 declare global {
   interface Window {
@@ -544,7 +550,16 @@ export function buildClientContext(
 export function createLiveClientActions(
   options: LiveClientActionsOptions
 ): LiveClientActions {
-  const ledger = new Map<string, LiveClientActionResult | null>()
+  // Every id seen, with each delivery's reply callback while it runs: a
+  // replay on a reconnected socket must be answered there too.
+  const ledger = new Map<
+    string,
+    {
+      result: LiveClientActionResult | null
+      replies: LiveActionReply[]
+      finishedAt: number
+    }
+  >()
   const state = { promptInFlight: false }
   let contextTimer: ReturnType<typeof setTimeout> | null = null
   let lastSentContext = ""
@@ -604,32 +619,35 @@ export function createLiveClientActions(
       window.removeEventListener("popstate", onPopState)
   })
 
-  const remember = (id: string, result: LiveClientActionResult | null) => {
-    ledger.delete(id)
-    ledger.set(id, result)
-    while (ledger.size > MAX_LEDGER_ENTRIES) {
-      const oldest = ledger.keys().next().value
-      if (oldest === undefined) break
-      ledger.delete(oldest)
+  const pruneLedger = (): void => {
+    const cutoff = Date.now() - LEDGER_RETENTION_MS
+    for (const [id, entry] of ledger) {
+      if (entry.result && entry.finishedAt < cutoff) ledger.delete(id)
     }
   }
 
   // Contract v1.1: a fresh, undebounced client_context goes out right before
   // every result, so the location the server attaches to the tool result is
   // where the action left the user, not where it started.
-  const answer = (reply: LiveActionReply, result: LiveClientActionResult) => {
+  const answer = (
+    replies: readonly LiveActionReply[],
+    result: LiveClientActionResult
+  ) => {
     flushContext(true)
-    reply(result)
+    for (const reply of replies) reply(result)
   }
 
   const handle = (data: unknown, reply: LiveActionReply): void => {
     const parsed = parseClientAction(data)
     if (!parsed) return
-    if (ledger.has(parsed.id)) {
+    pruneLedger()
+    const seen = ledger.get(parsed.id)
+    if (seen) {
       // Never run an action twice. A finished one is answered again from the
-      // ledger; a running one answers when it finishes.
-      const cached = ledger.get(parsed.id)
-      if (cached) answer(reply, cached)
+      // ledger; a running one answers every delivery when it finishes (each
+      // reply is bound to its own socket, so a dead one drops it).
+      if (seen.result) answer([reply], seen.result)
+      else seen.replies.push(reply)
       return
     }
     if (!parsed.ok) {
@@ -637,11 +655,16 @@ export function createLiveClientActions(
         parsed.id,
         failure(parsed.error, parsed.summary)
       )
-      remember(parsed.id, result)
-      answer(reply, result)
+      ledger.set(parsed.id, { result, replies: [], finishedAt: Date.now() })
+      answer([reply], result)
       return
     }
-    remember(parsed.id, null)
+    const entry = {
+      result: null as LiveClientActionResult | null,
+      replies: [reply],
+      finishedAt: 0,
+    }
+    ledger.set(parsed.id, entry)
     void executeLiveAction(parsed.action, options, state)
       .catch(
         (): Outcome =>
@@ -649,8 +672,9 @@ export function createLiveClientActions(
       )
       .then((outcome) => {
         const result = actionResult(parsed.id, outcome)
-        remember(parsed.id, result)
-        answer(reply, result)
+        entry.result = result
+        entry.finishedAt = Date.now()
+        answer(entry.replies.splice(0), result)
       })
   }
 

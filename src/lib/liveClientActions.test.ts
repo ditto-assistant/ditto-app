@@ -7,6 +7,7 @@ import {
   buildClientContext,
   canStepWithinDocument,
   CLIENT_CONTEXT_DEBOUNCE_MS,
+  LEDGER_RETENTION_MS,
   createLiveClientActions,
   createReplyWatcher,
   executeLiveAction,
@@ -643,12 +644,14 @@ describe("createLiveClientActions", () => {
     expect(replies).toEqual([])
     resolveSubmit({ status: "queued", turnID: "turn-1" })
     await vi.advanceTimersByTimeAsync(0)
-    expect(replies).toHaveLength(1)
+    // One answer per delivery, from the one execution.
+    expect(replies).toHaveLength(2)
     expect(replies[0]).toMatchObject({ id: "prompt-1", ok: true })
+    expect(replies[1]).toEqual(replies[0])
     // After it finished, a replay is answered from the ledger, not re-sent.
     actions.handle(frame, (result) => replies.push(result))
-    expect(replies).toHaveLength(2)
-    expect(replies[1]).toEqual(replies[0])
+    expect(replies).toHaveLength(3)
+    expect(replies[2]).toEqual(replies[0])
     expect(driver.submit).toHaveBeenCalledOnce()
   })
 
@@ -697,6 +700,55 @@ describe("createLiveClientActions", () => {
       "context:ai.groups",
       "result:bad",
     ])
+  })
+
+  it("answers every delivery of a running action, including a replay", async () => {
+    const { driver } = fakeDriver()
+    let finish!: (receipt: ComposeSubmitReceipt) => void
+    driver.submit.mockImplementation(
+      () =>
+        new Promise<ComposeSubmitReceipt>((resolve) => {
+          finish = resolve
+        })
+    )
+    const { actions } = session(driver)
+    const first: LiveClientActionResult[] = []
+    const replayed: LiveClientActionResult[] = []
+    const frame = {
+      id: "p-replay",
+      action: { kind: "prompt_agent", agentId: null, text: "go" },
+    }
+    actions.handle(frame, (result) => first.push(result))
+    await vi.advanceTimersByTimeAsync(0)
+    // The reconnected socket delivers the same id while it is still running.
+    actions.handle(frame, (result) => replayed.push(result))
+    finish({ status: "queued", turnID: "t" })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(driver.submit).toHaveBeenCalledOnce()
+    expect(first).toHaveLength(1)
+    expect(replayed).toEqual(first)
+  })
+
+  it("keeps ids through hundreds of later actions and the protocol window", async () => {
+    const { driver } = fakeDriver()
+    const { actions } = session(driver)
+    const navigate = (id: string) =>
+      actions.handle(
+        { id, action: { kind: "navigate", destination: "friends" } },
+        () => {}
+      )
+    for (let index = 0; index < 400; index++) navigate(`n-${index}`)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(driver.navigate).toHaveBeenCalledTimes(400)
+    await vi.advanceTimersByTimeAsync(LEDGER_RETENTION_MS - 1000)
+    const replies: LiveClientActionResult[] = []
+    actions.handle(
+      { id: "n-0", action: { kind: "navigate", destination: "friends" } },
+      (result) => replies.push(result)
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(driver.navigate).toHaveBeenCalledTimes(400)
+    expect(replies).toEqual([expect.objectContaining({ id: "n-0", ok: true })])
   })
 
   it("answers an invalid action with its error and remembers it", () => {
