@@ -1237,7 +1237,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       if (
         event.type !== "updated" ||
         event.action.type !== "success" ||
-        event.action.manual
+        event.action.manual ||
+        // A later tail fetch must not consume a failed head's start marker.
+        event.query.state.fetchMeta?.fetchMore
       )
         return
       const queryKey = event.query.queryKey

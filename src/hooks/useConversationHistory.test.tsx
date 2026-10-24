@@ -646,6 +646,78 @@ describe("native connector private history", () => {
     }
   )
 
+  it.each([false, true])(
+    "does not accept an older-page success after a failed recovery head (native=%s)",
+    async (native) => {
+      activeThreadIdAccessor = () => connector
+      fetchMock.mockResolvedValue({
+        items: [memory("existing-head")],
+        nextCursor: "older-cursor",
+      })
+      const get = renderProvider()
+      if (native) get().setConnectorPrivateHistory(connector, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const identity = {
+        streamID: "failed-head-stream",
+        turnID: "failed-head-turn",
+      }
+      get().startRemoteStream(connector, "Question", "", identity)
+      get().appendRemoteStream(
+        connector,
+        "Owned answer must remain",
+        "",
+        identity
+      )
+      fetchMock.mockRejectedValue(new Error("Synthetic recovery head failure"))
+      get().confirmRemoteStreamCompletion(connector, "", identity)
+      await waitFor(() => expect(get().isError()).toBe(true))
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Owned answer must remain" },
+      ])
+      expect(get().hasNextPage()).toBe(true)
+      const before = fetchMock.mock.calls.length
+      fetchMock.mockResolvedValue({
+        items: [memory("older-only")],
+        nextCursor: "",
+      })
+      await get().fetchNextPage()
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(before)
+      expect(
+        requestURL(fetchMock.mock.calls.at(-1)![0]).searchParams.get("cursor")
+      ).toBe("older-cursor")
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "older-only")
+      ).toBe(true)
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Owned answer must remain" },
+      ])
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "remote-failed-head-turn")
+      ).toBe(true)
+      const canonical = {
+        ...memory("actual-recovered-head"),
+        output: [{ type: "text", content: "Actual saved answer" }],
+      }
+      fetchMock.mockResolvedValue({
+        items: [canonical, memory("existing-head"), memory("older-only")],
+        nextCursor: "",
+      })
+      await get().refetch()
+      await waitFor(() => expect(get().streamingAssistant()).toBeNull())
+      expect(
+        get()
+          .messages()
+          .find((message) => message.id === canonical.id)?.output
+      ).toEqual(canonical.output)
+    }
+  )
+
   const connector = "external:groupme-owned"
   const key = (uid = "user-1", graph = "", sessionID = connector) =>
     ["conversations", uid, graph, sessionID] as const
