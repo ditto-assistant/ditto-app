@@ -524,6 +524,183 @@ describe("native connector private history", () => {
     }
   )
 
+  it.each(
+    ["native", "legacy"].flatMap((origin) =>
+      ["sse", "remote"].flatMap((outcome) =>
+        ["empty", "partial"].map((view) => [origin, outcome, view])
+      )
+    )
+  )(
+    "%s-origin %s preserves the confirmed pair through an offline view refresh with %s cached history",
+    async (origin, outcome, view) => {
+      activeThreadIdAccessor = () => connector
+      const imported = memory("view-import", "chat:whatsapp:group")
+      const reply = {
+        ...memory("offline-confirmed"),
+        input: [{ type: "text" as const, content: "Private question" }],
+        output: [{ type: "text", content: "Known confirmed answer" }],
+      }
+      fetchMock.mockImplementation(async (url) => ({
+        items: requestURL(url).searchParams.has("excludeConnectorBatches")
+          ? []
+          : [imported],
+        nextCursor: requestURL(url).searchParams.has("excludeConnectorBatches")
+          ? ""
+          : "imports-more",
+      }))
+      const get = renderProvider()
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const native = origin === "native"
+      get().setConnectorPrivateHistory(connector, native)
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(native ? privateKey() : key())
+        ).toBeDefined()
+      )
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      const identity = { streamID: "offline-stream", turnID: "offline-turn" }
+      let pending: string
+      if (outcome === "sse") {
+        pending = get().addOptimisticMessage(reply.input, connector)
+        get().updateOptimisticResponse("Known confirmed answer")
+      } else {
+        get().startRemoteStream(connector, "Private question", "", identity)
+        get().appendRemoteStream(
+          connector,
+          "Known confirmed answer",
+          "",
+          identity
+        )
+        pending = "remote-offline-turn"
+      }
+      get().setConnectorPrivateHistory(connector, !native)
+      const visibleKey = native ? key() : privateKey()
+      await waitFor(() =>
+        expect(queryClient.getQueryData(visibleKey)).toBeDefined()
+      )
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      const cursor = native ? "imports-more" : ""
+      queryClient.setQueryData(visibleKey, {
+        pages: [
+          {
+            items: [
+              ...(view === "partial" ? [{ ...reply, output: [] }] : []),
+              ...(native ? [imported] : []),
+            ],
+            nextCursor: cursor,
+          },
+        ],
+        pageParams: [""],
+      })
+      const unrelatedKeys = [
+        privateKey("other-user"),
+        privateKey("user-1", "other-graph"),
+        privateKey("user-1", "", "other-session"),
+      ]
+      for (const foreign of unrelatedKeys)
+        queryClient.setQueryData(foreign, {
+          pages: [{ items: [memory("foreign")], nextCursor: "foreign-cursor" }],
+          pageParams: [""],
+        })
+      const foreignBefore = unrelatedKeys.map((cacheKey) =>
+        JSON.stringify(queryClient.getQueryData(cacheKey))
+      )
+      let failRefresh!: (error: Error) => void
+      fetchMock.mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            failRefresh = reject
+          })
+      )
+      if (outcome === "sse") get().finalizeOptimisticMessage(reply.id)
+      else get().finishRemoteStream(connector, reply.id, "", identity)
+      const checkReceipt = () => {
+        const confirmed = get()
+          .messages()
+          .filter((message) => message.id === reply.id)
+        expect(confirmed.length).toBe(1)
+        expect(JSON.stringify(confirmed[0].output)).toBe(
+          JSON.stringify(reply.output)
+        )
+        expect(
+          get()
+            .messages()
+            .some((message) => message.id === pending)
+        ).toBe(false)
+      }
+      // No waitFor: the known receipt must outlive synchronous stream cleanup.
+      checkReceipt()
+      await waitFor(() => expect(failRefresh).toBeTypeOf("function"))
+      checkReceipt()
+      failRefresh(new Error("Synthetic offline view refresh"))
+      await waitFor(() => expect(get().isError()).toBe(true))
+      checkReceipt()
+      expect(queryClient.getQueryData(visibleKey)).toMatchObject({
+        pages: [{ nextCursor: cursor }],
+      })
+      expect(
+        JSON.stringify(queryClient.getQueryData(privateKey()))
+      ).not.toContain("view-import")
+      expect(
+        unrelatedKeys.map((cacheKey) =>
+          JSON.stringify(queryClient.getQueryData(cacheKey))
+        )
+      ).toEqual(foreignBefore)
+      get().setConnectorPrivateHistory(connector, native)
+      await waitFor(() =>
+        expect(
+          get()
+            .messages()
+            .filter((message) => message.id === reply.id).length
+        ).toBe(1)
+      )
+      checkReceipt()
+    }
+  )
+
+  it("keeps a receipt visible while a pre-completion view read is canceled and its later refresh fails", async () => {
+    activeThreadIdAccessor = () => connector
+    fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+    const get = renderProvider()
+    await waitFor(() =>
+      expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+    )
+    get().addOptimisticMessage(
+      [{ type: "text", content: "Private question" }],
+      connector
+    )
+    get().updateOptimisticResponse("Known confirmed answer")
+    const requests: Array<{
+      resolve: (value: unknown) => void
+      reject: (error: Error) => void
+    }> = []
+    fetchMock.mockImplementation(
+      () => new Promise((resolve, reject) => requests.push({ resolve, reject }))
+    )
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() => expect(requests.length).toBe(1))
+    get().finalizeOptimisticMessage("confirmed-during-read")
+    const known = () =>
+      get()
+        .messages()
+        .filter((message) => message.id === "confirmed-during-read")
+    expect(known().length).toBe(1)
+    expect(JSON.stringify(known()[0].output)).toBe(
+      JSON.stringify([{ type: "text", content: "Known confirmed answer" }])
+    )
+    requests[0].resolve({ items: [], nextCursor: "" })
+    await waitFor(() => expect(requests.length).toBe(2))
+    expect(known().length).toBe(1)
+    requests[1].reject(new Error("Synthetic offline refresh"))
+    await waitFor(() => expect(get().isError()).toBe(true))
+    expect(known().length).toBe(1)
+    expect(JSON.stringify(known()[0].output)).toBe(
+      JSON.stringify([{ type: "text", content: "Known confirmed answer" }])
+    )
+  })
+
   it("keeps background optimistic finalization and completion hydration in the captured native cache", async () => {
     const [thread, setThread] = createSignal<string | null>(connector)
     activeThreadIdAccessor = thread
@@ -546,9 +723,11 @@ describe("native connector private history", () => {
         pages: [{ items: [{ id: "final-private" }] }],
       })
     )
-    expect(JSON.stringify(queryClient.getQueryData(key()) ?? {})).not.toContain(
-      "final-private"
-    )
+    // Both projections are the same private turn; the unrelated thread below
+    // must stay isolated even when a completed pair is adopted across views.
+    expect(queryClient.getQueryData(key())).toMatchObject({
+      pages: [{ items: [{ id: "final-private" }] }],
+    })
     expect(
       JSON.stringify(
         queryClient.getQueryData(key("user-1", "", "ordinary-agent")) ?? {}
