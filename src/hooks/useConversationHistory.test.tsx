@@ -153,6 +153,265 @@ afterEach(() => {
 })
 
 describe("cached conversation startup", () => {
+  it.each([0, 1, 13])(
+    "keeps the loaded message range across a refresh with %s new head pairs",
+    async (arrivals) => {
+      const pair = (i: number) => ({
+        id: `pair-${i}`,
+        input: [{ type: "text", content: `${i}` }],
+        output: [],
+        timestamp: new Date(1_800_000_000_000 - i * 60_000),
+        score: 0,
+        vector_distance: 0,
+        depth: 0,
+      })
+      let newest = 0
+      const deleted = new Set<number>()
+      let failCursor: string | undefined
+      fetchMock.mockImplementation(async (url: () => string) => {
+        const params = new URL(url(), "https://example.test").searchParams
+        const cursor = params.get("cursor")
+        if (cursor === failCursor)
+          throw new Error("offline during range refresh")
+        const start = cursor === null ? newest : Number(cursor)
+        const available = Array.from(
+          { length: 40 - newest },
+          (_, j) => newest + j
+        ).filter((i) => i >= start && !deleted.has(i))
+        const selected = available.slice(0, 5)
+        return {
+          items: selected.map(pair),
+          nextCursor: available.length > 5 ? String(selected.at(-1)! + 1) : "",
+        }
+      })
+      const ctx = renderProvider()
+      await waitFor(() => expect(ctx().messages().length).toBe(5))
+      await ctx().fetchNextPage()
+      await waitFor(() =>
+        expect(
+          ctx()
+            .messages()
+            .map((m) => m.id)
+        ).toEqual(Array.from({ length: 10 }, (_, i) => `pair-${i}`))
+      )
+      newest = -arrivals
+      await ctx().refetch()
+      await waitFor(() =>
+        expect(ctx().messages()[0]?.id).toBe(`pair-${-arrivals}`)
+      )
+      for (let i = -arrivals; i < 10; i++)
+        expect(
+          ctx()
+            .messages()
+            .some((m) => m.id === `pair-${i}`)
+        ).toBe(true)
+      expect(
+        new Set(
+          ctx()
+            .messages()
+            .map((m) => m.id)
+        ).size
+      ).toBe(ctx().messages().length)
+      // Refresh must not resurrect server deletions, including a deleted old boundary.
+      deleted.add(3)
+      deleted.add(9)
+      await ctx().refetch()
+      expect(
+        ctx()
+          .messages()
+          .some((m) => m.id === "pair-3" || m.id === "pair-9")
+      ).toBe(false)
+      expect(
+        ctx()
+          .messages()
+          .some((m) => m.id === "pair-8")
+      ).toBe(true)
+      const before = ctx()
+        .messages()
+        .map((m) => m.id)
+      const oldest = Number(before.at(-1)!.replace("pair-", ""))
+      await ctx().fetchNextPage()
+      await waitFor(() =>
+        expect(
+          ctx()
+            .messages()
+            .some((m) => m.id === `pair-${oldest + 1}`)
+        ).toBe(true)
+      )
+      // A later page failure must not publish a partial refreshed head.
+      const stable = ctx()
+        .messages()
+        .map((m) => m.id)
+      newest -= 6
+      failCursor = String(newest + 5)
+      await ctx().refetch()
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(stable)
+    }
+  )
+
+  it.each([1, 2])(
+    "preserves %s revealed page boundaries when older cached pages stay hidden",
+    async (revealedPages) => {
+      let newest = 0
+      const pair = (i: number) => ({
+        id: `visible-${i}`,
+        input: [],
+        output: [],
+        timestamp: new Date(1_800_000_000_000 - i * 1000),
+        score: 0,
+        vector_distance: 0,
+        depth: 0,
+      })
+      const key = ["conversations", "user-1", "", "main"]
+      queryClient.setQueryData(key, {
+        pages: [
+          {
+            items: Array.from({ length: 5 }, (_, i) => pair(i)),
+            nextCursor: "5",
+          },
+          {
+            items: Array.from({ length: 10 }, (_, i) => pair(i + 5)),
+            nextCursor: "15",
+          },
+          {
+            items: Array.from({ length: 5 }, (_, i) => pair(i + 15)),
+            nextCursor: "20",
+          },
+        ],
+        pageParams: ["", "5", "15"],
+      })
+      fetchMock.mockImplementation(async (url: () => string) => {
+        const cursor = new URL(url(), "https://example.test").searchParams.get(
+          "cursor"
+        )
+        const start = cursor === null ? newest : Number(cursor)
+        return {
+          items: Array.from({ length: 5 }, (_, i) => pair(start + i)),
+          nextCursor: String(start + 5),
+        }
+      })
+      const ctx = renderProvider()
+      await waitFor(() => expect(ctx().messages().length).toBe(5))
+      if (revealedPages === 2) await ctx().fetchNextPage()
+      const before = ctx()
+        .messages()
+        .map((m) => m.id)
+      expect(before).toHaveLength(revealedPages === 1 ? 5 : 15)
+      newest = -7
+      await ctx().refetch()
+      await waitFor(() => expect(ctx().messages()[0]?.id).toBe("visible--7"))
+      const after = ctx()
+        .messages()
+        .map((m) => m.id)
+      for (const id of before) expect(after).toContain(id)
+      expect(new Set(after).size).toBe(after.length)
+      // The fix must not reveal all persisted history as a shortcut.
+      expect(after).not.toContain("visible-19")
+      await ctx().fetchNextPage()
+      await waitFor(() =>
+        expect(ctx().messages().length).toBeGreaterThan(after.length)
+      )
+    }
+  )
+
+  it("refreshes a single cached page through its old boundary", async () => {
+    let newest = 0
+    const pair = (i: number) => ({
+      id: `p${i}`,
+      input: [],
+      output: [],
+      timestamp: new Date(1_800_000_000_000 - i * 1000),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const cursor = new URL(url(), "https://example.test").searchParams.get(
+        "cursor"
+      )
+      const start = cursor === null ? newest : Number(cursor)
+      return {
+        items: Array.from({ length: 5 }, (_, i) => pair(start + i)),
+        nextCursor: String(start + 5),
+      }
+    })
+    const ctx = renderProvider()
+    await waitFor(() => expect(ctx().messages().length).toBe(5))
+    newest = -7
+    await ctx().refetch()
+    expect(ctx().messages()[0]?.id).toBe("p-7")
+    expect(
+      ctx()
+        .messages()
+        .some((m) => m.id === "p4")
+    ).toBe(true)
+  })
+
+  it("cancels a range refresh before a new local stream can be replaced", async () => {
+    let newest = 0
+    let resolveOlder: ((page: any) => void) | undefined
+    let delayed = false
+    let pendingSignal: AbortSignal | undefined
+    const pair = (i: number) => ({
+      id: `p${i}`,
+      input: [],
+      output: [],
+      timestamp: new Date(1_800_000_000_000 - i * 1000),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    fetchMock.mockImplementation(
+      async (
+        url: () => string,
+        _schema: unknown,
+        options?: { signal?: AbortSignal }
+      ) => {
+        const cursor = new URL(url(), "https://example.test").searchParams.get(
+          "cursor"
+        )
+        const start = cursor === null ? newest : Number(cursor)
+        if (delayed && cursor !== null) {
+          pendingSignal = options?.signal
+          return await new Promise((resolve) => {
+            resolveOlder = resolve
+          })
+        }
+        return {
+          items: Array.from({ length: 5 }, (_, i) => pair(start + i)),
+          nextCursor: String(start + 5),
+        }
+      }
+    )
+    const ctx = renderProvider()
+    await waitFor(() => expect(ctx().messages().length).toBe(5))
+    await ctx().fetchNextPage()
+    await waitFor(() => expect(ctx().messages().length).toBe(10))
+    newest = -1
+    delayed = true
+    const refreshing = ctx().refetch()
+    await waitFor(() => expect(resolveOlder).toBeDefined())
+    const pendingId = ctx().addOptimisticMessage([
+      { type: "text", content: "New request" },
+    ])
+    expect(pendingSignal?.aborted).toBe(true)
+    resolveOlder!({ items: [], nextCursor: "" })
+    await refreshing
+    expect(
+      ctx()
+        .messages()
+        .some((m) => m.id === pendingId)
+    ).toBe(true)
+    const cached = queryClient.getQueryData<{
+      pages: { items: { id: string }[] }[]
+    }>(["conversations", "user-1", "", "main"])
+    expect(cached?.pages[0].items.some((m) => m.id === pendingId)).toBe(true)
+  })
+
   it("recovers a persisted feed whose newest page was already evicted", async () => {
     const pair = (id: string) => ({
       id,

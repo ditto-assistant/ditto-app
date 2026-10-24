@@ -77,12 +77,14 @@ export const VersionSection = (props: Section) => {
 /**
  * Adding release notes for a new version:
  *
- * 1. Run `bun run generate:whats-new` — it scaffolds
+ * 1. semantic-release bumps package.json on each releasable merge to main; do
+ *    not change the version in a release-notes PR.
+ * 2. Run `bun run generate:whats-new` — it scaffolds
  *    src/components/WhatsNew/versions/<version>.json for package.json's version.
- * 2. Fill the JSON with user-facing notes (shape in schema.ts). `type` is
+ * 3. Fill the JSON with user-facing notes (shape in schema.ts). `type` is
  *    "new" | "improved" | "fixed". Keep headings and descriptions plain text;
  *    do not add decorative emoji.
  *
- * versionsList.ts discovers JSON files automatically via import.meta.glob and
+ * versionsList.ts discovers JSON files automatically via Vite glob imports and
  * renders them with VersionNotesView + this file.
  */

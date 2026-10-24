@@ -1,10 +1,12 @@
 name: Release Notes
 
-# Automated release-notes PR: after user-facing changes merge to main, a
-# headless OpenCode agent (same pattern as the backend's feedback-triage and
-# mcp-maintenance workflows) bumps the version, scaffolds the What's New JSON
-# (bun run generate:whats-new) and writes user-facing notes from the merged
-# commits. Full agent instructions live in .github/release-notes/prompt.md.
+# Automated release-notes PR: after the main deploy/release workflow finishes,
+# a headless OpenCode agent (same pattern as the backend's feedback-triage and
+# mcp-maintenance workflows) takes the version semantic-release just tagged,
+# scaffolds the matching What's New JSON (bun run generate:whats-new) and
+# writes user-facing notes from the merged commits. Full agent instructions
+# live in .github/release-notes/prompt.md. The PR also brings package.json up
+# to the tagged version, because the release job never pushes to main.
 #
 # Two jobs, because commit subjects are untrusted input:
 #   - draft runs the agent with no GitHub write access, then uploads only
@@ -28,26 +30,15 @@ name: Release Notes
 #     Without them the workflow falls back to the default GITHUB_TOKEN, which
 #     works but CI will not auto-run on the PRs it opens.
 #
-# Loop safety — a merged release-notes PR must be a no-op trigger. Three
-# independent guards guarantee it:
-#   1. paths-ignore: the release-notes PR only touches package.json and
-#      src/components/WhatsNew/versions/**, both ignored below, so merging it
-#      does not trigger this workflow at all.
-#   2. Gate step: even if the workflow runs anyway (workflow_dispatch, or a
-#      push mixing other files), BASE is the most recent commit touching
-#      src/components/WhatsNew/versions — i.e. the release-notes merge itself
-#      right after it lands — and the job skips unless a commit AFTER BASE
-#      touches src/** outside the versions directory.
-#   3. Actor guard: pushes authored by bot accounts (github-actions[bot] and
-#      the optional release-notes GitHub App bot) skip the job entirely.
+# Loop safety — a merged release-notes PR does cause a deploy, but its
+# chore(release) title cuts no new tag, so the subsequent workflow_run is a
+# no-op because the JSON for the newest tag already exists. The source-change
+# gate is a second guard against generating notes for an internal-only release.
 
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      # Loop safety #1: these are exactly the paths a release-notes PR touches.
-      - "src/components/WhatsNew/versions/**"
-      - "package.json"
+  workflow_run:
+    workflows: ["Deploy to Firebase Hosting on merge"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       model:
@@ -64,8 +55,10 @@ concurrency:
 
 jobs:
   draft:
-    # Loop safety #3: skip pushes made by any bot account.
-    if: ${{ !endsWith(github.actor, '[bot]') }}
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' ||
+          (github.event.workflow_run.conclusion == 'success' &&
+           github.event.workflow_run.head_branch == 'main') }}
     # GitHub-hosted and ephemeral on purpose: the agent reads contributor-
     # written commits, so nothing it does may persist onto a machine that
     # later runs deploy jobs with production secrets.
@@ -84,8 +77,10 @@ jobs:
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
           clean: true
-          # Full history + tags: the gate walks commits since the last release
-          # notes, and the agent reads git tags to pick the next version.
+          # workflow_run defaults to the workflow file's default-branch SHA,
+          # not necessarily the newest main. Always read the current main
+          # branch and its full release history.
+          ref: main
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
@@ -94,25 +89,48 @@ jobs:
         id: gate
         run: |
           set -euo pipefail
+          # Only strict vX.Y.Z tags count; a stray tag like `vnext` must not
+          # shadow the newest release.
+          TAG=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          if [ -z "$TAG" ]; then
+            echo "No release tag found; skipping."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          VERSION="${TAG#v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          NOTES_FILE="src/components/WhatsNew/versions/${VERSION}.json"
+          # Notes roll up: the commit range below starts at the last notes, so
+          # if several releases were tagged before this ran, the newest
+          # version's notes cover all of them and the intermediate versions
+          # get none (the app shows "not available yet" for those).
+          if [ -f "$NOTES_FILE" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Release notes already exist for v$VERSION; skipping."
+            exit 0
+          fi
+
           # BASE = last commit that touched the release-notes data; everything
           # after it is not yet covered by release notes.
-          BASE=$(git log -n1 --format=%H -- src/components/WhatsNew/versions)
+          # The range ends at the tagged commit, so commits that landed on main
+          # after the release (and are not in it) never reach its notes.
+          RELEASE_SHA=$(git rev-parse "${TAG}^{commit}")
+          BASE=$(git log -n1 --format=%H "$RELEASE_SHA" -- src/components/WhatsNew/versions)
           if [ -z "$BASE" ]; then
             # No release notes exist yet — cover the whole history.
-            BASE=$(git rev-list --max-parents=0 HEAD | tail -1)
+            BASE=$(git rev-list --max-parents=0 "$RELEASE_SHA" | tail -1)
           fi
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
-          # Loop safety #2: right after a release-notes PR merges, that merge
-          # commit IS BASE, so BASE..HEAD is empty and we skip. The versions
-          # directory is excluded from the "user-facing" check so a manual
-          # typo-fix to existing notes doesn't count either.
+          # The versions directory is excluded from the "user-facing" check so
+          # a manual typo-fix to existing notes doesn't count.
           # grep without -q reads all input, so a long log cannot SIGPIPE
           # git log and flip the pipefail status.
-          if git log --oneline "$BASE"..HEAD -- 'src/' ':(exclude)src/components/WhatsNew/versions' | grep . >/dev/null; then
+          if git log --oneline "$BASE".."$RELEASE_SHA" -- 'src/' ':(exclude)src/components/WhatsNew/versions' | grep . >/dev/null; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             # Source material for the agent, kept outside the checkout so it
             # can never be committed.
-            git log --format='%h %s' "$BASE"..HEAD > "${RUNNER_TEMP}/release-notes-commits.txt"
+            git log --format='%h %s' "$BASE".."$RELEASE_SHA" > "${RUNNER_TEMP}/release-notes-commits.txt"
             echo "Commits since last release notes ($BASE):"
             cat "${RUNNER_TEMP}/release-notes-commits.txt"
           else
@@ -192,6 +210,17 @@ jobs:
             }' > "${RUNNER_TEMP}/opencode-ci.json"
           echo "OPENCODE_CONFIG=${RUNNER_TEMP}/opencode-ci.json" >> "$GITHUB_ENV"
 
+      # The release job only tags; the release-notes PR is what brings
+      # package.json up to the released version. Done here, not by the agent,
+      # so the version is never model-written.
+      - name: Sync package.json to the released version
+        if: steps.gate.outputs.run == 'true'
+        env:
+          RELEASE_VERSION: ${{ steps.gate.outputs.version }}
+        run: |
+          set -euo pipefail
+          bun scripts/release/set-package-version.ts "$RELEASE_VERSION"
+
       - name: Run release-notes agent
         if: steps.gate.outputs.run == 'true'
         # Hard ceiling so a hung headless agent (e.g. an unanswered prompt)
@@ -200,15 +229,16 @@ jobs:
         env:
           # OpenCode Zen API key (provider id "opencode"); resolved by the
           # ephemeral $OPENCODE_CONFIG. Must be added to this repo's secrets —
-          # see the header comment. Deliberately no GH_TOKEN / GITHUB_TOKEN.
+          # see the header comment. Deliberately no GitHub token of any kind.
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_ZEN_API_KEY }}
           MODEL: ${{ github.event.inputs.model || 'opencode/kimi-k2.6' }}
           BASE_SHA: ${{ steps.gate.outputs.base }}
           COMMITS_FILE: ${{ runner.temp }}/release-notes-commits.txt
+          RELEASE_VERSION: ${{ steps.gate.outputs.version }}
         run: |
           set -euo pipefail
           "$OPENCODE_BIN" --version
-          PROMPT="Read .github/release-notes/prompt.md for your full instructions, then read \$COMMITS_FILE (the commits merged since the last release notes; the range starts after \$BASE_SHA) and prepare the release notes: bump the version, scaffold and write the What's New JSON, then format that JSON file. Edit files only; do not create branches, commits or pull requests. If nothing user-facing changed, change nothing."
+          PROMPT="Read .github/release-notes/prompt.md for your full instructions, then read \$COMMITS_FILE (the commits merged since the last release notes; the range starts after \$BASE_SHA) and prepare the release notes for \$RELEASE_VERSION: scaffold and write the What's New JSON, then format that JSON file. Edit files only; do not create branches, commits or pull requests. If nothing user-facing changed, change nothing."
           "$OPENCODE_BIN" run --agent release-notes --model "$MODEL" "$PROMPT"
 
       # Untrusted output: publish validates it from a trusted checkout.
@@ -250,7 +280,23 @@ jobs:
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
           clean: true
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
+
+      # Recomputed here rather than taken from the draft job, whose outputs
+      # are not trusted.
+      - name: Resolve the release
+        id: release
+        run: |
+          set -euo pipefail
+          tag="$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          if [ -z "$tag" ]; then
+            echo "::error::No release tag found."
+            exit 1
+          fi
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -265,24 +311,34 @@ jobs:
           name: release-notes-draft
           path: ${{ runner.temp }}/draft
 
-      # Copy in only package.json and plain <x.y.z>.json notes files; anything
-      # else the draft carried is simply not applied.
+      # Copy in only the notes file for this release, and package.json only
+      # alongside it: no notes means nothing user-facing, so the version sync
+      # is dropped too and the run ends as a no-op. package.json is also left
+      # alone when main already moved past the release (a version jump merged
+      # while the draft ran), so a stale draft can never downgrade it.
+      # Anything else the draft carried is simply not applied.
       - name: Apply the draft
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
           draft="${RUNNER_TEMP}/draft"
-          cp "$draft/package.json" package.json
-          for f in "$draft"/src/components/WhatsNew/versions/*.json; do
-            [ -e "$f" ] || continue
-            name="$(basename "$f")"
-            if [[ "$name" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.json$ ]]; then
-              cp "$f" "src/components/WhatsNew/versions/$name"
+          notes="src/components/WhatsNew/versions/${RELEASE_VERSION}.json"
+          if [ -f "$draft/$notes" ] && [ ! -e "$notes" ]; then
+            cp "$draft/$notes" "$notes"
+            main_version="$(bun -p "require('./package.json').version")"
+            if [ "$(printf '%s\n%s\n' "$main_version" "$RELEASE_VERSION" | sort -V | tail -n 1)" != "$main_version" ]; then
+              cp "$draft/package.json" package.json
             fi
-          done
+          else
+            echo "No new release notes for v${RELEASE_VERSION}; nothing to publish."
+          fi
 
       # The validator runs from this job's own trusted checkout.
       - name: Check the draft
         id: diff
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
           bun scripts/release/check-release-notes-diff.ts | tee -a "$GITHUB_OUTPUT"
@@ -323,9 +379,14 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.diff.outputs.version }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          if [ "$VERSION" != "$RELEASE_VERSION" ]; then
+            echo "::error::Changes are for v$VERSION but the release is v$RELEASE_VERSION; refusing to publish."
+            exit 1
+          fi
           branch="release-notes/v${VERSION}"
           notes="src/components/WhatsNew/versions/${VERSION}.json"
           # The token reaches git through a one-shot credential helper that

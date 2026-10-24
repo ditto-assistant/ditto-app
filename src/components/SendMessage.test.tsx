@@ -1020,6 +1020,10 @@ type MockComposioAppsResult = {
   }
   dataUpdatedAt?: number
   fetchStatus?: string
+  hasNextPage?: boolean
+  isFetchingNextPage?: boolean
+  isFetchNextPageError?: boolean
+  fetchNextPage?: () => Promise<unknown>
   isPending: boolean
   status: "success" | "pending" | "error"
 }
@@ -2896,6 +2900,183 @@ describe("SendMessage", () => {
         expect(mockPrompt).not.toHaveBeenCalled()
       }
     )
+
+    it.each(["", "app"])(
+      "expands matching apps for @%s without changing the draft or other groups",
+      async (query) => {
+        mockUseComposioApps.mockReturnValue({
+          data: {
+            pages: [
+              {
+                apps: Array.from({ length: 8 }, (_, i) => ({
+                  slug: `app-${i}`,
+                  name: `App ${i}`,
+                  description: "Connected fixture",
+                  connectionStatus: "connected",
+                })),
+              },
+            ],
+          },
+          isPending: false,
+          status: "success",
+        })
+        mockMentionFileItems = [
+          {
+            id: "file-1",
+            path: "App.md",
+            title: "App notes",
+            fileType: "markdown",
+            artifactType: "markdown",
+          },
+        ]
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const picker = () => mockRepoMentionPopover.mock.calls.at(-1)![0]
+        const apps = () =>
+          picker().items.filter((item) => item.contextMention?.type === "app")
+        fireEvent.input(textarea, {
+          target: { value: `Keep my draft @${query}` },
+        })
+        const limit = query ? 6 : 4
+        expect(apps()).toHaveLength(limit)
+        expect(picker().items[limit]).toMatchObject({
+          label: "View all apps",
+          action: "expand_apps",
+        })
+
+        for (let i = 0; i < limit; i++)
+          fireEvent.keyDown(textarea, { key: "ArrowDown" })
+        fireEvent.keyDown(textarea, { key: "Enter" })
+        expect(picker().visible).toBe(true)
+        expect(apps()).toHaveLength(8)
+        expect(textarea).toHaveValue(`Keep my draft @${query}`)
+        expect(picker().items.at(-1)?.key).toBe("artifact:file-1")
+        expect(picker().items[8]).toMatchObject({
+          label: "Show fewer apps",
+          action: "collapse_apps",
+        })
+
+        picker().onSelect(picker().items[8])
+        expect(apps()).toHaveLength(limit)
+        fireEvent.input(textarea, { target: { value: "Keep my draft @7" } })
+        expect(apps()).toHaveLength(1)
+        expect(picker().items.some((item) => item.action)).toBe(false)
+        fireEvent.input(textarea, {
+          target: { value: `Keep my draft @${query}` },
+        })
+        picker().onSelect(picker().items[limit])
+        // Apps beyond the compact preview remain keyboard-selectable.
+        for (let i = 0; i < 7; i++)
+          fireEvent.keyDown(textarea, { key: "ArrowDown" })
+        fireEvent.keyDown(textarea, { key: "Enter" })
+        await waitFor(() =>
+          expect(textarea).toHaveValue("Keep my draft @App 7 ")
+        )
+        expect(picker().visible).toBe(false)
+        expect(mockPrompt).not.toHaveBeenCalled()
+
+        fireEvent.input(textarea, { target: { value: "Again @" } })
+        expect(apps()).toHaveLength(4)
+      }
+    )
+
+    it.each([
+      ["mcp", false],
+      ["github", false],
+      ["composio", true],
+      ["app", true],
+    ])(
+      "only offers another app page for an app policy (%s)",
+      (group, eligible) => {
+        mockActiveThreadId[1]("restricted-thread")
+        realComposerQueries.set("thread-tool-policy", () => ({
+          status: "success",
+          dataUpdatedAt: 1,
+          data: ["allowed_tool"],
+        }))
+        realComposerQueries.set("agent-tools", () => ({
+          status: "success",
+          dataUpdatedAt: 1,
+          data: {
+            tools: [{ name: "allowed_tool", group, connectionId: "later_app" }],
+          },
+        }))
+        const fetchNextPage = vi.fn(async () => undefined)
+        // The allowed app can be on a later page, outside the current matches.
+        mockUseComposioApps.mockReturnValue({
+          data: { pages: [{ apps: [] }] },
+          hasNextPage: true,
+          fetchNextPage,
+          isPending: false,
+          status: "success",
+        })
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const picker = () => mockRepoMentionPopover.mock.calls.at(-1)![0]
+        fireEvent.input(textarea, { target: { value: "Find @later" } })
+        const expand = picker().items.find(
+          (item) => item.action === "expand_apps"
+        )
+        expect(!!expand).toBe(eligible)
+        if (expand) {
+          picker().onSelect(expand)
+          const more = picker().items.find(
+            (item) => item.action === "more_apps"
+          )!
+          expect(more).toBeDefined()
+          picker().onSelect(more)
+          expect(fetchNextPage).toHaveBeenCalledTimes(1)
+        } else {
+          expect(picker().items.some((item) => item.action)).toBe(false)
+          expect(fetchNextPage).not.toHaveBeenCalled()
+        }
+        expect(textarea).toHaveValue("Find @later")
+        expect(mockPrompt).not.toHaveBeenCalled()
+      }
+    )
+
+    it("loads additional connected-app pages only on request and offers retry", () => {
+      const [fetching, setFetching] = createSignal(false)
+      const [failed, setFailed] = createSignal(false)
+      const fetchNextPage = vi.fn(async () => undefined)
+      mockUseComposioApps.mockReturnValue({
+        data: { pages: [{ apps: [] }] },
+        hasNextPage: true,
+        get isFetchingNextPage() {
+          return fetching()
+        },
+        get isFetchNextPageError() {
+          return failed()
+        },
+        fetchNextPage,
+        isPending: false,
+        status: "success",
+      })
+      renderSendMessage()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      const picker = () => mockRepoMentionPopover.mock.calls.at(-1)![0]
+      fireEvent.input(textarea, { target: { value: "Find @app" } })
+      expect(fetchNextPage).not.toHaveBeenCalled()
+      picker().onSelect(picker().items[0])
+      const more = () =>
+        picker().items.find((item) => item.action === "more_apps")!
+      expect(more().label).toBe("Load more apps")
+      picker().onSelect(more())
+      expect(fetchNextPage).toHaveBeenCalledTimes(1)
+      setFetching(true)
+      expect(more()).toMatchObject({ disabled: true, label: "Loading apps…" })
+      picker().onSelect(more())
+      expect(fetchNextPage).toHaveBeenCalledTimes(1)
+      setFetching(false)
+      setFailed(true)
+      expect(more().label).toBe("Retry loading apps")
+      picker().onSelect(more())
+      expect(fetchNextPage).toHaveBeenCalledTimes(2)
+      expect(textarea).toHaveValue("Find @app")
+      fireEvent.keyDown(textarea, { key: "Escape" })
+      fireEvent.input(textarea, { target: { value: "Find @" } })
+      expect(picker().items[0].action).toBe("expand_apps")
+    })
 
     it("prefers native app ownership over a connected legacy app mention", () => {
       mockUseGitHubStatus.mockReturnValue({

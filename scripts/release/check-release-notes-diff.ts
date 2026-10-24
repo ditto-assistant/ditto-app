@@ -9,7 +9,9 @@
  * that is exactly what it left, and that the JSON matches the release-notes
  * schema, so nothing the agent was talked into doing can reach a branch.
  *
- * Usage: bun scripts/release/check-release-notes-diff.ts
+ * Usage: [RELEASE_VERSION=x.y.z] bun scripts/release/check-release-notes-diff.ts
+ * With RELEASE_VERSION, the notes must be for that release, and package.json
+ * may stay untouched when main is already at or past it.
  * Prints `version=<x.y.z>` (for $GITHUB_OUTPUT) when there is a valid change,
  * prints nothing and exits 0 when the agent changed nothing, exits 1 otherwise.
  */
@@ -44,26 +46,35 @@ export type DiffVerdict =
 /**
  * Pure check over what the agent changed. `packageJsonBefore` / `After` are
  * the file contents at HEAD and in the working tree; `readNotes` reads the new
- * notes file.
+ * notes file. `releaseVersion`, when given, names the release the notes are
+ * for; otherwise it is taken from package.json.
  */
 export function checkReleaseNotesDiff(
   changes: WorkingTreeChange[],
   packageJsonBefore: string,
   packageJsonAfter: string,
-  readNotes: (path: string) => string
+  readNotes: (path: string) => string,
+  releaseVersion?: string
 ): DiffVerdict {
   if (changes.length === 0) return { kind: "none" }
 
-  let version: string
+  let packageVersion: string
   try {
-    version = JSON.parse(packageJsonAfter).version
+    packageVersion = JSON.parse(packageJsonAfter).version
   } catch {
     return { kind: "rejected", reason: "package.json is not valid JSON" }
   }
-  if (typeof version !== "string" || !SEMVER.test(version)) {
+  if (typeof packageVersion !== "string" || !SEMVER.test(packageVersion)) {
     return {
       kind: "rejected",
-      reason: `package.json version '${version}' is not x.y.z`,
+      reason: `package.json version '${packageVersion}' is not x.y.z`,
+    }
+  }
+  const version = releaseVersion ?? packageVersion
+  if (!SEMVER.test(version)) {
+    return {
+      kind: "rejected",
+      reason: `release version '${version}' is not x.y.z`,
     }
   }
 
@@ -86,6 +97,12 @@ export function checkReleaseNotesDiff(
   }
 
   if (changes.some((change) => change.path === "package.json")) {
+    if (packageVersion !== version) {
+      return {
+        kind: "rejected",
+        reason: `package.json may only move to the release version (${version}), not ${packageVersion}`,
+      }
+    }
     let previousVersion: unknown
     try {
       previousVersion = JSON.parse(packageJsonBefore).version
@@ -157,7 +174,8 @@ if (import.meta.main) {
     workingTreeChanges(),
     execFileSync("git", ["show", "HEAD:package.json"], { encoding: "utf8" }),
     readFileSync("package.json", "utf8"),
-    (path) => readFileSync(path, "utf8")
+    (path) => readFileSync(path, "utf8"),
+    process.env.RELEASE_VERSION || undefined
   )
   if (verdict.kind === "rejected") {
     console.error(`Refusing to publish release notes: ${verdict.reason}`)
