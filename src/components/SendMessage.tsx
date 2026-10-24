@@ -7992,6 +7992,7 @@ export default function SendMessage(props: SendMessageProps) {
           class="composer-form-body px-3 py-2 relative w-full"
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={v2ComposerLayout()}
+          data-voice-recording={isVoiceRecording() ? "true" : undefined}
           style={{
             "--v2-picker-viewport-height": composerDrawerViewportHeight()
               ? `${composerDrawerViewportHeight()}px`
