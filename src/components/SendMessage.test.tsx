@@ -1868,7 +1868,10 @@ afterEach(() => {
 // ============================================================================
 
 describe("prompt autocomplete in the real composer", () => {
-  const begin = async () => {
+  const begin = async (
+    prefix = "Make a",
+    completion = " checklist of the decisions."
+  ) => {
     mockPromptAutocomplete[1](true)
     const finished = createDeferred<boolean>()
     let delta!: (text: string) => void
@@ -1883,11 +1886,11 @@ describe("prompt autocomplete in the real composer", () => {
       "chat-composer-textarea"
     ) as HTMLTextAreaElement
     textarea.focus()
-    fireEvent.input(textarea, { target: { value: "Make a" } })
+    fireEvent.input(textarea, { target: { value: prefix } })
     await waitFor(() =>
       expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
     )
-    delta(" checklist of the decisions.")
+    delta(completion)
     return { textarea, delta, finished }
   }
 
@@ -1933,6 +1936,43 @@ describe("prompt autocomplete in the real composer", () => {
       expect(h.textarea.value).toBe("Make a checklist of the decisions.")
       expect(document.activeElement).toBe(h.textarea)
       expect(h.textarea.selectionStart).toBe(h.textarea.value.length)
+      expect(mockPrompt).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    [
+      "Turn that into a timed checklist with",
+      " estimated durations for each step.",
+      "Turn that into a timed checklist with estimated durations for each step.",
+    ],
+    ["Help me orga", "nize the files.", "Help me organize the files."],
+    [
+      "Make a checklist",
+      ": first, confirm the scope.",
+      "Make a checklist: first, confirm the scope.",
+    ],
+    [
+      "Make a checklist ",
+      "with estimated durations.",
+      "Make a checklist with estimated durations.",
+    ],
+  ])(
+    "click acceptance preserves the server's exact word boundary for %s",
+    async (prefix, completion, expected) => {
+      const h = await begin(prefix, completion)
+      h.finished.resolve(true)
+      await waitFor(() =>
+        expect(
+          screen
+            .getByTestId("prompt-suggestion-ghost")
+            .getAttribute("data-streaming")
+        ).toBe("false")
+      )
+      fireEvent.pointerDown(screen.getByTestId("prompt-suggestion-text"))
+      fireEvent.click(screen.getByTestId("prompt-suggestion-text"))
+      expect(h.textarea.value).toBe(expected)
+      expect(h.textarea.selectionStart).toBe(expected.length)
       expect(mockPrompt).not.toHaveBeenCalled()
     }
   )
