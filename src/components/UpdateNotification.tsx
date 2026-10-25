@@ -118,7 +118,9 @@ export default function UpdateNotification() {
             dismissible: !outdated && !applying,
           },
         })
-      } else if (state.justUpdated) {
+      } else {
+        // A reload can finish an update without changing its release number.
+        // Only this page's update service can say an update is still pending.
         removeV2Notification("app-update:pending")
       }
       if (state.justUpdated) {

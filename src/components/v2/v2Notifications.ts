@@ -561,7 +561,12 @@ function persistLocalHistory(): void {
   try {
     const rows = [...entries().values()]
       .filter(
-        (entry) => !entry.serverId && entry.feedback?.retention === "history"
+        (entry) =>
+          !entry.serverId &&
+          entry.feedback?.retention === "history" &&
+          // Pending updates belong to the live worker/build, not history.
+          // A waiting worker announces itself again after a reload.
+          entry.action !== "apply_update"
       )
       .sort((a, b) => b.timestamp - a.timestamp)
       .slice(0, 100)
@@ -596,6 +601,9 @@ function loadLocalHistory(scope: string): Map<string, V2Notification> {
       )
         continue
       const entry = value as V2Notification
+      // Older clients persisted update controls, even while activating. Never
+      // resurrect those as an interrupted operation with a stale Update button.
+      if (entry.action === "apply_update") continue
       const interrupted = entry.feedback?.status === "loading"
       result.set(entry.id, {
         ...entry,
