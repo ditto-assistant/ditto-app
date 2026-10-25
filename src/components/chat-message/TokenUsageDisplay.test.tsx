@@ -210,19 +210,20 @@ describe("TokenUsageDisplay", () => {
     ],
   })
 
-  it("says on the reply that Auto picked the model, and in the details why and how long", () => {
+  it("names Auto's model beside the cost, and in the details why and how long", () => {
     render(() => (
       <TokenUsageDisplay
         usage={{ ...baseUsage, execution: autoExecution("hard") }}
       />
     ))
 
-    // Collapsed, the reply shows its cost and that Auto picked the model,
-    // named without its vendor prefix.
+    // Collapsed, the reply shows its cost and the model Auto gave it, named
+    // without its vendor prefix and without an "Auto picked" label.
     expect(screen.getByRole("button")).toHaveTextContent("$0.0083")
     expect(screen.getByTestId("token-usage-auto-summary")).toHaveTextContent(
-      "Auto picked gpt-6.1-sol"
+      "· gpt-6.1-sol"
     )
+    expect(screen.getByRole("button").textContent).not.toContain("picked")
     expect(screen.queryByTestId("token-usage-auto")).toBeNull()
 
     fireEvent.click(screen.getByRole("button"))
@@ -279,7 +280,7 @@ describe("TokenUsageDisplay", () => {
     render(() => <TokenUsageDisplay usage={{ ...baseUsage, execution }} />)
 
     expect(screen.getByTestId("token-usage-auto-summary")).toHaveTextContent(
-      "Auto picked the model"
+      "· Auto"
     )
   })
 
@@ -369,7 +370,7 @@ describe("TokenUsageDisplay", () => {
     ))
     fireEvent.click(screen.getByRole("button"))
     expect(screen.queryByTestId("token-usage-time")).toBeNull()
-    expect(screen.getByText(/1200 ms/)).toBeInTheDocument()
+    expect(screen.getByText(/failed · 1\.2 s/)).toBeInTheDocument()
   })
 })
 
