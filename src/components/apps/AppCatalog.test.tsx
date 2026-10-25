@@ -1317,6 +1317,112 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
+  it("opens a chat suggestion for Composio WhatsApp Business without managing personal WhatsApp", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/connections/apps?connect=whatsapp&connectSource=composio"
+    )
+    mocks.lookupApps = [
+      {
+        ...apps.find((app) => app.slug === "notion")!,
+        slug: "whatsapp",
+        name: "WhatsApp Business",
+        description: "Business messaging",
+      },
+    ]
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativePending
+        nativeApps={[
+          {
+            slug: "whatsapp",
+            name: "WhatsApp",
+            description: "Personal chat",
+            categories: ["Communication"],
+            connected: false,
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    expect(
+      await screen.findByRole("region", {
+        name: "Review WhatsApp Business connection",
+      })
+    ).toBeVisible()
+    expect(manage).not.toHaveBeenCalled()
+    expect(mocks.connect).not.toHaveBeenCalled()
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close connection details" })
+    )
+    await waitFor(() => expect(window.location.search).toBe(""))
+  })
+
+  it("opens the real native GitHub manager from a chat suggestion", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/connections/apps?connect=github&connectSource=ditto"
+    )
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "__github",
+            name: "GitHub",
+            description: "Repositories",
+            categories: ["Developer tools"],
+            connected: false,
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    await waitFor(() => expect(manage).toHaveBeenCalledTimes(1))
+    expect(mocks.connect).not.toHaveBeenCalled()
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+    expect(
+      screen.queryByTestId("connector-deep-link-status")
+    ).not.toBeInTheDocument()
+  })
+
+  it("does not route a missing native suggestion to a provider mirror", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/connections/apps?connect=notion&connectSource=ditto"
+    )
+    render(() => <AppCatalog connectionDirectory />)
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("connector-deep-link-status")
+      ).toHaveTextContent("isn't available")
+    )
+    expect(
+      screen.queryByRole("region", { name: "Review Notion connection" })
+    ).not.toBeInTheDocument()
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
+  it("rejects an unknown chat suggestion source without starting authorization", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/connections/apps?connect=notion&connectSource=unknown"
+    )
+    render(() => <AppCatalog connectionDirectory />)
+    expect(screen.getByTestId("connector-deep-link-status")).toHaveTextContent(
+      "Check the connection link"
+    )
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
   it("waits for native entries and opens GroupMe through its normal management action", async () => {
     window.history.replaceState({}, "", "/settings/apps?connect=groupme&tab=x")
     const [pending, setPending] = createSignal(true)
@@ -1392,19 +1498,26 @@ describe("AppCatalog", () => {
     )
   })
 
-  it("offers retry when native connection lookup fails", async () => {
-    window.history.replaceState({}, "", "/settings/apps?connect=groupme")
-    const retry = vi.fn()
-    render(() => (
-      <AppCatalog connectionDirectory nativeError onRetryNative={retry} />
-    ))
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn't load this connection"
-    )
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
-    expect(retry).toHaveBeenCalledOnce()
-    expect(window.location.search).toBe("?connect=groupme")
-  })
+  it.each(["", "&connectSource=ditto"])(
+    "offers retry when native connection lookup fails %s",
+    async (source) => {
+      window.history.replaceState(
+        {},
+        "",
+        "/settings/apps?connect=groupme" + source
+      )
+      const retry = vi.fn()
+      render(() => (
+        <AppCatalog connectionDirectory nativeError onRetryNative={retry} />
+      ))
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Couldn't load this connection"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+      expect(retry).toHaveBeenCalledOnce()
+      expect(window.location.search).toBe("?connect=groupme" + source)
+    }
+  )
 
   it("does not open an unavailable native connector or start OAuth", async () => {
     window.history.replaceState({}, "", "/settings/apps?connect=teamsnap-one")
