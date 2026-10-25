@@ -300,7 +300,24 @@ export const scrollChatFeedToBottom = (
 
 const GESTURE_BUFFER_FALLBACK_VALUE = "clamp(320px, 50vh, 640px)"
 const GESTURE_BUFFER_MIN_PX = 320
+const GESTURE_BUFFER_FALLBACK_MAX_PX = 640
 const GESTURE_BUFFER_COLLAPSE_FALLBACK_MS = 450
+
+/**
+ * The gesture buffer's height in px. A feed with no height yet gets the CSS
+ * fallback, which `parseFloat` cannot read; resolve it as the browser does, or
+ * the buffer reads as none once the feed becomes visible.
+ */
+const gestureBufferPx = (listContainer: HTMLElement): number => {
+  const value = listContainer.style.getPropertyValue("--gesture-buffer")
+  if (value === GESTURE_BUFFER_FALLBACK_VALUE) {
+    return Math.min(
+      GESTURE_BUFFER_FALLBACK_MAX_PX,
+      Math.max(GESTURE_BUFFER_MIN_PX, window.innerHeight * 0.5)
+    )
+  }
+  return parseFloat(value) || 0
+}
 
 /**
  * Expand the streaming gesture buffer instantly (no expand animation).
@@ -390,8 +407,7 @@ export const streamingOverscrollTarget = (
   ) as HTMLElement | null
   const rows = latestTurnRows(listContainer)
   if (!scrollContainer || !rows) return null
-  const buffer =
-    parseFloat(listContainer.style.getPropertyValue("--gesture-buffer")) || 0
+  const buffer = gestureBufferPx(listContainer)
   if (buffer <= 0) return null
   const { scrollTop, scrollHeight, clientHeight } = scrollContainer
   const turnTop =

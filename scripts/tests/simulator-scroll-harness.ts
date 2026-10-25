@@ -7898,9 +7898,12 @@ async function main() {
                 )
               }
               const scrollView = document.querySelector(".messages-scroll-view")
-              const turn = scrollView?.querySelector(
-                ".messages-list > .message-pair:last-of-type"
+              // Not :last-of-type: that matches by tag, and a status row after
+              // the messages is a div too.
+              const turns = scrollView?.querySelectorAll<HTMLElement>(
+                ".messages-list > .message-pair"
               )
+              const turn = turns?.[turns.length - 1]
               if (!scrollView || !turn) return null
               return (
                 turn.getBoundingClientRect().top -

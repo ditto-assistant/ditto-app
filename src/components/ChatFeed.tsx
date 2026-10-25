@@ -2581,6 +2581,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
           // next token restores it mid-animation.
           stopRestoringStreamReader()
           clearChatStreamReaderSnapshot()
+          readerWasAwayBeforeStream = false
           // A first turn sits at the very top of the feed; the guard would
           // read a scroll back to it as a reset and undo it.
           streamScrollResetGuard?.reset(top)
@@ -2590,11 +2591,16 @@ const MessagesList: Component<MessagesListProps> = (props) => {
           })
         }
         // Not every browser has scrollend: fall back to scrolling going quiet.
+        // A finger or mouse button held still is quiet too, so wait for it to
+        // lift; scrollend already waits for the gesture to end.
         const hasScrollEnd = "onscrollend" in window
         let quietTimer: ReturnType<typeof setTimeout> | undefined
+        let gestureActive = false
         const settleWhenQuiet = () => {
           clearTimeout(quietTimer)
-          quietTimer = setTimeout(settle, 150)
+          quietTimer = setTimeout(() => {
+            if (!gestureActive) settle()
+          }, 150)
         }
         const type = hasScrollEnd ? "scrollend" : "scroll"
         const listener = (event: Event) => {
@@ -2602,10 +2608,40 @@ const MessagesList: Component<MessagesListProps> = (props) => {
           if (hasScrollEnd) settle()
           else settleWhenQuiet()
         }
+        const startGesture = (event: Event) => {
+          if (event instanceof PointerEvent && event.pointerType !== "mouse")
+            return
+          gestureActive = true
+        }
+        const endGesture = (event: Event) => {
+          if (!gestureActive) return
+          if (event instanceof PointerEvent && event.pointerType !== "mouse")
+            return
+          gestureActive = false
+          settleWhenQuiet()
+        }
         scrollContainer.addEventListener(type, listener, { passive: true })
+        if (!hasScrollEnd) {
+          scrollContainer.addEventListener("touchstart", startGesture, {
+            passive: true,
+          })
+          scrollContainer.addEventListener("pointerdown", startGesture)
+          window.addEventListener("touchend", endGesture)
+          window.addEventListener("touchcancel", endGesture)
+          window.addEventListener("pointerup", endGesture)
+          window.addEventListener("pointercancel", endGesture)
+        }
         onCleanup(() => {
           clearTimeout(quietTimer)
           scrollContainer.removeEventListener(type, listener)
+          if (!hasScrollEnd) {
+            scrollContainer.removeEventListener("touchstart", startGesture)
+            scrollContainer.removeEventListener("pointerdown", startGesture)
+            window.removeEventListener("touchend", endGesture)
+            window.removeEventListener("touchcancel", endGesture)
+            window.removeEventListener("pointerup", endGesture)
+            window.removeEventListener("pointercancel", endGesture)
+          }
         })
       }
     )
