@@ -82,6 +82,7 @@
     "cap:run:ios:fresh": "bun run cap:check && vite build --mode capacitor && cap sync ios && cap run ios",
     "cap:run:android:fresh": "bun run cap:check && vite build --mode capacitor && cap sync android && cap run android",
     "cap:build": "bun run cap:check && vite build --mode capacitor && cap sync ios && cap sync android",
+    "cap:build:android": "bun run cap:check && vite build --mode capacitor && cap sync android",
     "test:auth-emulator": "./scripts/tests/run-auth-emulator-tests.sh"
   },
   "dependencies": {
