@@ -81,6 +81,14 @@ vi.mock("@/api/chatAgents", async (importOriginal) => ({
 }))
 
 const localCards = vi.hoisted(() => ({ enabled: false, codeFollowups: false }))
+const mockPromptAutocomplete = createSignal(false)
+vi.mock("@/hooks/usePromptAutocompletePreference", () => ({
+  usePromptAutocomplete: () => mockPromptAutocomplete[0],
+}))
+const mockPromptSuggestionStream = vi.hoisted(() => vi.fn())
+vi.mock("@/api/promptSuggestions", () => ({
+  streamPromptSuggestion: mockPromptSuggestionStream,
+}))
 const homePlacement = vi.hoisted(() => ({
   enabled: false,
   resolve: vi.fn(),
@@ -1362,6 +1370,10 @@ vi.mock("@/components/ui/textarea", () => ({
   Textarea: (props: {
     ref?: HTMLTextAreaElement
     onKeyDown?: (e: KeyboardEvent) => void
+    onKeyUp?: (e: KeyboardEvent) => void
+    onSelect?: (e: Event) => void
+    onCompositionStart?: (e: CompositionEvent) => void
+    onCompositionEnd?: (e: CompositionEvent) => void
     value?: string
     onInput?: (e: Event) => void
     onFocus?: (e: FocusEvent) => void
@@ -1389,6 +1401,10 @@ vi.mock("@/components/ui/textarea", () => ({
         ref={setRef}
         data-testid="chat-composer-textarea"
         onKeyDown={props.onKeyDown}
+        onKeyUp={props.onKeyUp}
+        onSelect={props.onSelect}
+        onCompositionStart={props.onCompositionStart}
+        onCompositionEnd={props.onCompositionEnd}
         value={props.value}
         onInput={props.onInput}
         onFocus={props.onFocus}
@@ -1600,6 +1616,8 @@ function filedErrors() {
 }
 
 beforeEach(() => {
+  mockPromptAutocomplete[1](false)
+  mockPromptSuggestionStream.mockReset().mockResolvedValue(true)
   resetV2NotificationsForTest()
   resetErrorInboxForTest()
   composerBilling.read = undefined
@@ -1848,6 +1866,194 @@ afterEach(() => {
 // ============================================================================
 // Tests
 // ============================================================================
+
+describe("prompt autocomplete in the real composer", () => {
+  const begin = async () => {
+    mockPromptAutocomplete[1](true)
+    const finished = createDeferred<boolean>()
+    let delta!: (text: string) => void
+    mockPromptSuggestionStream.mockImplementation(
+      (_user, _request, _signal, onDelta) => {
+        delta = onDelta
+        return finished.promise
+      }
+    )
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    textarea.focus()
+    fireEvent.input(textarea, { target: { value: "Make a" } })
+    await waitFor(() =>
+      expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
+    )
+    delta(" checklist of the decisions.")
+    return { textarea, delta, finished }
+  }
+
+  it("streams ghost text without changing the durable input; Tab accepts only a completed candidate", async () => {
+    const h = await begin()
+    expect(h.textarea.value).toBe("Make a")
+    expect(
+      screen
+        .getByTestId("prompt-suggestion-ghost")
+        .getAttribute("data-streaming")
+    ).toBe("true")
+    fireEvent.keyDown(h.textarea, { key: "Tab" })
+    expect(h.textarea.value).toBe("Make a")
+    expect(mockPrompt).not.toHaveBeenCalled()
+    h.finished.resolve(true)
+    await waitFor(() =>
+      expect(
+        screen
+          .getByTestId("prompt-suggestion-ghost")
+          .getAttribute("data-streaming")
+      ).toBe("false")
+    )
+    fireEvent.keyDown(h.textarea, { key: "Tab" })
+    expect(h.textarea.value).toBe("Make a checklist of the decisions.")
+    expect(screen.queryByTestId("prompt-suggestion-ghost")).toBeNull()
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
+
+  it.each(["prompt-suggestion-text", "prompt-suggestion-accept"])(
+    "clicking %s fills the same draft and retains keyboard focus",
+    async (target) => {
+      const h = await begin()
+      h.finished.resolve(true)
+      await waitFor(() =>
+        expect(
+          screen
+            .getByTestId("prompt-suggestion-ghost")
+            .getAttribute("data-streaming")
+        ).toBe("false")
+      )
+      fireEvent.pointerDown(screen.getByTestId(target))
+      fireEvent.click(screen.getByTestId(target))
+      expect(h.textarea.value).toBe("Make a checklist of the decisions.")
+      expect(document.activeElement).toBe(h.textarea)
+      expect(h.textarea.selectionStart).toBe(h.textarea.value.length)
+      expect(mockPrompt).not.toHaveBeenCalled()
+    }
+  )
+
+  it("does not accept on Shift+Tab or while an IME composition owns the input", async () => {
+    const h = await begin()
+    h.finished.resolve(true)
+    await waitFor(() =>
+      expect(
+        screen
+          .getByTestId("prompt-suggestion-ghost")
+          .getAttribute("data-streaming")
+      ).toBe("false")
+    )
+    fireEvent.keyDown(h.textarea, { key: "Tab", shiftKey: true })
+    expect(h.textarea.value).toBe("Make a")
+    fireEvent.compositionStart(h.textarea)
+    fireEvent.keyDown(h.textarea, { key: "Tab", isComposing: true })
+    expect(h.textarea.value).toBe("Make a")
+    expect(screen.queryByTestId("prompt-suggestion-ghost")).toBeNull()
+  })
+
+  it("turning the preference off removes the ghost and aborts its request", async () => {
+    const h = await begin()
+    mockPromptAutocomplete[1](false)
+    expect(mockPromptSuggestionStream.mock.calls[0][2].aborted).toBe(true)
+    h.delta(" stale data")
+    h.finished.resolve(true)
+    await Promise.resolve()
+    expect(h.textarea.value).toBe("Make a")
+    expect(screen.queryByTestId("prompt-suggestion-ghost")).toBeNull()
+  })
+
+  it("a successful real send unlocks a full followup while an untouched session offers no starter", async () => {
+    mockPromptAutocomplete[1](true)
+    mockPromptSuggestionStream.mockImplementation(
+      async (_user, _request, _signal, delta) => {
+        delta("Turn those decisions into a checklist.")
+        return true
+      }
+    )
+    mockActiveThreadId[1]("existing-thread")
+    renderSendMessage()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(mockPromptSuggestionStream).not.toHaveBeenCalled()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "Summarize the decisions." } })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
+    )
+    expect(mockPromptSuggestionStream.mock.calls[0][1]).toMatchObject({
+      mode: "followup",
+      agentId: "existing-thread",
+      prefix: "",
+    })
+    expect(textarea.value).toBe("")
+    expect(screen.getByTestId("prompt-suggestion-text")).toHaveTextContent(
+      "Turn those decisions into a checklist."
+    )
+  })
+
+  it("a queued first send also unlocks full followups after the thread becomes idle", async () => {
+    mockPromptAutocomplete[1](true)
+    mockPromptSuggestionStream.mockImplementation(
+      async (_user, _request, _signal, delta) => {
+        delta("Turn those decisions into a checklist.")
+        return true
+      }
+    )
+    mockThreadWaiting[1]({ main: true })
+    mockMessage[1]("Summarize the decisions.")
+    renderSendMessage()
+    fireEvent.click(screen.getByLabelText("Queue message"))
+    await waitFor(() => expect(mockSocketEnqueue).toHaveBeenCalledOnce())
+    await waitFor(() => expect(mockMessage[0]()).toBe(""))
+    expect(mockPromptSuggestionStream).not.toHaveBeenCalled()
+    mockThreadWaiting[1]({})
+    await waitFor(() =>
+      expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
+    )
+    expect(mockPromptSuggestionStream.mock.calls[0][1]).toMatchObject({
+      mode: "followup",
+      agentId: "main",
+      prefix: "",
+    })
+  })
+
+  it("offers typed autocomplete in a pending Home draft without treating Main history as this conversation", async () => {
+    mockPromptAutocomplete[1](true)
+    mockPromptSuggestionStream.mockImplementation(
+      async (_user, _request, _signal, delta) => {
+        delta(" with clear next steps.")
+        return true
+      }
+    )
+    startNewAgentThread({ agentId: "main", agentName: "Ditto", main: true })
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    textarea.focus()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(mockPromptSuggestionStream).not.toHaveBeenCalled()
+    fireEvent.input(textarea, { target: { value: "Draft a plan" } })
+    await waitFor(() =>
+      expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
+    )
+    expect(mockPromptSuggestionStream.mock.calls[0][1]).toMatchObject({
+      newThread: true,
+      mode: "autocomplete",
+      agentId: "main",
+      prefix: "Draft a plan",
+    })
+    expect(textarea.value).toBe("Draft a plan")
+    expect(agentThreads.create).not.toHaveBeenCalled()
+  })
+})
 
 describe("SendMessage", () => {
   it("hides skills and retries a failed policy in an existing chat", async () => {

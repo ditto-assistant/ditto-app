@@ -22,10 +22,14 @@ import {
   Show,
 } from "solid-js"
 import type { EnterKeyBehavior } from "@/api/getUser"
+import { FLAG_PROMPT_AUTOCOMPLETE } from "@/api/features"
 import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
+import { Switch } from "@/components/ui/switch"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
+import { useFeature } from "@/hooks/useFeatures"
+import { usePromptAutocompletePreference } from "@/hooks/usePromptAutocompletePreference"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useMediaQuery, useReducedMotion } from "@/hooks/useMediaQuery"
 import { localeEndonym, msg, T, useAppLocale, useT } from "@/i18n"
@@ -697,6 +701,8 @@ const PreferencesTabContent: Component<{
   const t = useT()
   const appearance = useAppearance()
   const enterKey = useEnterKeyBehavior()
+  const promptAutocompleteAvailable = useFeature(FLAG_PROMPT_AUTOCOMPLETE)
+  const promptAutocomplete = usePromptAutocompletePreference()
   const reducedMotion = useReducedMotion()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -892,6 +898,31 @@ const PreferencesTabContent: Component<{
         </SettingsGroup>
 
         <SettingsGroup title={t(msg("Ditto behavior"))}>
+          <Show when={promptAutocompleteAvailable()}>
+            <SettingsSection
+              title={t(msg("Prompt autocomplete"))}
+              description={t(
+                msg(
+                  "Suggest follow-up prompts and complete text as you type. Suggestions use credits. Saved to your account."
+                )
+              )}
+              icon={Keyboard}
+            >
+              <Switch
+                aria-label={t(msg("Prompt autocomplete"))}
+                checked={promptAutocomplete.enabled()}
+                disabled={
+                  !promptAutocomplete.ready() || promptAutocomplete.isPending()
+                }
+                class="min-h-11 min-w-11 justify-center"
+                onChange={(enabled) => {
+                  void promptAutocomplete.setEnabled(enabled).catch(() => {
+                    // The hook restores the saved choice and reports the error.
+                  })
+                }}
+              />
+            </SettingsSection>
+          </Show>
           <SettingsSection
             title={t(msg("Enter key behavior"))}
             description={t(

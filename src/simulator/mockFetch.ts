@@ -29,6 +29,7 @@ import { isNewUserScenario } from "./simulatorScenario"
 import { handleSimulatorRoutes } from "./routes"
 import { simulatorArtifactContentResponse } from "./routes/agentsArtifactContent"
 import { recordSimulatorUpload, SIMULATOR_UPLOAD_ORIGIN } from "./mockUploads"
+import { mockPromptSuggestions } from "./mockPromptSuggestions"
 
 const BASE_URL =
   import.meta.env.VITE_SIMULATOR_API_URL || "http://localhost:4100"
@@ -316,6 +317,15 @@ export async function fetchWithDittoHeadersForUser(
   const parsedURL = new URL(url)
   const path = parsedURL.pathname + parsedURL.search
   const method = options.method ?? "GET"
+  if (
+    parsedURL.pathname === "/api/v5/prompt-suggestions" &&
+    method === "POST"
+  ) {
+    const override = matchSimulatorOverride(path, method)
+    if (override && override.status >= 400)
+      return simulatorRawResponse(override.body, { status: override.status })
+    return mockPromptSuggestions(options)
+  }
   if (isMockAgentSettingsPath(path)) {
     const override = matchSimulatorOverride(path, method)
     if (override) {

@@ -49,6 +49,7 @@ export const UserPreferencesUpdateSchema = z
       .enum(["", "minimal", "low", "medium", "high", "xhigh"])
       .optional(),
     enterKeyBehavior: z.enum(["send", "newline"]).optional(),
+    promptAutocomplete: z.boolean().optional(),
     preferredModels: z
       .object({
         mainModel: z.string().optional(),
@@ -97,6 +98,7 @@ export type UserPreferencesUpdate = {
   appearance?: AppearancePatch
   tools?: Partial<ToolPreferences>
   enterKeyBehavior?: EnterKeyBehavior
+  promptAutocomplete?: boolean
   voice?: Partial<VoicePreferences>
   dittoCode?: DittoCodePreferences
   sidebar?: SidebarPreferences
