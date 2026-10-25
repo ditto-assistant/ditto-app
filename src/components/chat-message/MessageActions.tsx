@@ -12,6 +12,7 @@ import {
 import { Component, createSignal, Show } from "solid-js"
 import { marked } from "marked"
 import { toast } from "@/lib/toast"
+import type { TokenUsage } from "@/api/LLM"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
 import {
@@ -43,9 +44,11 @@ import MemoryShareDialog from "./MemoryShareDialog"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
 import FeedbackFlagDialog from "./FeedbackFlagDialog"
 import { useResponseDocument } from "./useResponseDocument"
+import { TokenUsageDisplay } from "./TokenUsageDisplay"
 
 interface MessageActionsProps {
   isUser: boolean
+  usage?: TokenUsage
   /** Readable sent time remains available through the keyboard/touch menu. */
   timestampLabel?: string
   /** Exact model provenance stays available without repeating it above each answer. */
@@ -340,11 +343,10 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
         actionsRoot = element
       }}
       class={cn(
-        // shrink-0: the rail carries fixed 44px tap targets that cannot
-        // compress, so it must never be the flex item that gives way. On a
-        // narrow phone the timestamp truncates instead of the overflow "…"
-        // button being clipped off the edge of the row.
-        "flex flex-col gap-2 shrink-0",
+        // With pricing, the rail can shrink and wrap its breakdown. Icon
+        // targets stay fixed while the model name gives way first.
+        "flex flex-col gap-2",
+        props.usage && !props.isUser ? "flex-1 min-w-0" : "shrink-0",
         props.isUser && "items-end"
       )}
     >
@@ -738,6 +740,9 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             </Show>
           </DropdownMenuContent>
         </DropdownMenu>
+        <Show when={!props.isUser && props.usage}>
+          {(usage) => <TokenUsageDisplay usage={usage()} />}
+        </Show>
       </V2ResponseActions>
       <Show when={compactUserActions() && copied()}>
         <span class="sr-only" role="status">

@@ -1,5 +1,7 @@
 import { cleanup, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+import { createSignal, type JSX } from "solid-js"
+import type { TokenUsage } from "@/api/LLM"
+import { TokenUsageDisplay } from "./TokenUsageDisplay"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import ChatMessage from "./ChatMessage"
 
@@ -11,6 +13,7 @@ interface AvatarMockProps {
 }
 
 interface MessageActionsMockProps {
+  usage?: TokenUsage
   canEdit?: boolean
   canDelete?: boolean
   canCopyUnformatted?: boolean
@@ -74,6 +77,7 @@ vi.mock("../MarkdownRenderer", () => ({
 vi.mock("./MessageActions", () => ({
   default: (props: MessageActionsMockProps) => (
     <div
+      class="v2-response-actions"
       data-testid="message-actions"
       data-can-copy={String(props.canCopy !== false)}
       data-can-evaluate={String(props.canEvaluate !== false)}
@@ -85,6 +89,7 @@ vi.mock("./MessageActions", () => ({
       data-can-copy-unformatted={String(props.canCopyUnformatted === true)}
       data-copy-source={props.copyUnformattedSource}
     >
+      {props.usage && <TokenUsageDisplay usage={props.usage} />}
       {props.canEdit && (
         <button data-testid="edit-button" onClick={() => props.onEdit?.()}>
           Edit
@@ -104,8 +109,12 @@ vi.mock("./MessagePartsRenderer", () => ({
   default: (props: {
     parts?: Array<{ type: string; content: string }>
     footer?: JSX.Element
+    usageInActions?: boolean
   }) => (
-    <div data-testid="message-parts">
+    <div
+      data-testid="message-parts"
+      data-usage-in-actions={props.usageInActions}
+    >
       <span>
         {props.parts
           ?.filter((part) => part.type === "text")
@@ -876,6 +885,45 @@ describe("compact conversation metadata", () => {
       "data-compact",
       "true"
     )
+  })
+
+  it("shows one cost inside the action strip only after completion", () => {
+    const [streaming, setStreaming] = createSignal(true)
+    const { container } = render(() => (
+      <ChatMessage
+        outputParts={[
+          { type: "text", content: "Finished answer" },
+          ...[1, 2].map(() => ({
+            type: "token_usage" as const,
+            content: JSON.stringify({
+              inputTokens: 123,
+              outputTokens: 12,
+              model: "test-model",
+              agentTurns: 1,
+              costCredits: 0,
+              billed: false,
+              costAvailable: false,
+            }),
+          })),
+        ]}
+        timestamp={new Date("2026-09-21T12:00:00Z")}
+        isUser={false}
+        isOptimistic={streaming()}
+        menuProps={{ id: "cost-in-actions" }}
+      />
+    ))
+    expect(container.querySelector(".chat-token-usage")).toBeNull()
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-usage-in-actions",
+      "true"
+    )
+    setStreaming(false)
+    expect(container.querySelectorAll(".chat-token-usage")).toHaveLength(1)
+    expect(
+      container
+        .querySelector(".chat-token-usage")
+        ?.closest(".v2-response-actions")
+    ).not.toBeNull()
   })
 
   it("preserves shared sender attribution and timestamp", () => {

@@ -275,7 +275,8 @@ async function run(page: Page, result: Result) {
           answer.compareDocumentPosition(pricing) &
           Node.DOCUMENT_POSITION_FOLLOWING
         ) &&
-        !pricing.closest(".chat-response-details")
+        !pricing.closest(".chat-response-details") &&
+        !!pricing.closest(".v2-response-actions")
       )
     }),
     "Details, answer, and pricing are out of order"

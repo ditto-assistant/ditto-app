@@ -12950,16 +12950,28 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog button {
 .v2-response-actions {
   --v2-icon-control-size: 18px;
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   min-height: var(--v2-target-min);
   align-items: center;
   gap: 1px;
+}
+
+/* Assistant pricing needs the whole reply rail, not a shrink-wrapped meta row. */
+html
+  .v2-product-shell.v2-studio-shell
+  .has-response-layout
+  .is-compact-message-meta
+  .chat-message-utility-content {
+  flex: 1 1 auto;
+  width: 100%;
 }
 
 .v2-response-actions.is-user {
   flex-direction: row-reverse;
 }
 
-.v2-product-shell .v2-response-actions button {
+.v2-product-shell .v2-response-actions > button {
   width: var(--v2-target-min) !important;
   height: var(--v2-target-min) !important;
   min-height: var(--v2-target-min) !important;
@@ -12967,9 +12979,9 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog button {
   color: var(--v2-muted) !important;
 }
 
-.v2-product-shell .v2-response-actions button:hover,
-.v2-product-shell .v2-response-actions button:focus-visible,
-.v2-product-shell .v2-response-actions button[aria-pressed="true"] {
+.v2-product-shell .v2-response-actions > button:hover,
+.v2-product-shell .v2-response-actions > button:focus-visible,
+.v2-product-shell .v2-response-actions > button[aria-pressed="true"] {
   background: var(--v2-raised) !important;
   color: var(--v2-ink) !important;
 }
@@ -14982,13 +14994,13 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     gap: 0;
   }
 
-  .v2-product-shell .v2-response-actions button {
+  .v2-product-shell .v2-response-actions > button {
     width: var(--v2-target-min) !important;
     height: var(--v2-target-min) !important;
     min-height: var(--v2-target-min) !important;
   }
 
-  .v2-product-shell .v2-response-actions button .v2-icon {
+  .v2-product-shell .v2-response-actions > button .v2-icon {
     width: 17px;
     height: 17px;
   }
@@ -17040,7 +17052,7 @@ html.dark
     .v2-settings-trigger,
     .v2-file-row-menu,
     .v2-memory-file-share,
-    .v2-response-actions button,
+    .v2-response-actions > button,
     .v2-create-sheet > header button,
     .v2-agent-sheet > header button
   ),
@@ -17066,7 +17078,7 @@ html.dark
     .v2-settings-trigger,
     .v2-file-row-menu,
     .v2-memory-file-share,
-    .v2-response-actions button,
+    .v2-response-actions > button,
     .v2-create-sheet > header button,
     .v2-agent-sheet > header button
   ):is(:hover, :focus-visible, :active, [aria-pressed="true"]),
@@ -17094,7 +17106,7 @@ html.dark
     .v2-settings-trigger,
     .v2-file-row-menu,
     .v2-memory-file-share,
-    .v2-response-actions button,
+    .v2-response-actions > button,
     .v2-create-sheet > header button,
     .v2-agent-sheet > header button
   ):focus-visible,
@@ -17120,7 +17132,7 @@ html.dark
     .v2-settings-trigger,
     .v2-file-row-menu,
     .v2-memory-file-share,
-    .v2-response-actions button
+    .v2-response-actions > button
   )
   > :is(.v2-icon, svg),
 :is(.v2-product-shell, .v2-portal-scope)

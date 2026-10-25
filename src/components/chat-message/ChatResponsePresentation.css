@@ -227,16 +227,23 @@
 .chat-response-billing-row .chat-token-usage[data-expanded] {
   flex-basis: 100%;
 }
-.chat-response-billing-row .chat-response-details {
+/* Pricing shares the action rail; only an open breakdown starts a new line. */
+.v2-response-actions > .chat-token-usage {
   flex: 0 1 auto;
-  margin: 0;
+  min-width: 0;
+  max-width: calc(100% - 98px);
+  margin: 0 0 0 8px;
 }
-.chat-message-row.has-response-layout
-  .chat-response-billing-row
-  .chat-response-details
-  .chat-activity-group-trigger {
-  min-height: 22px;
-  padding-block: 0;
+.v2-response-actions > .chat-token-usage[data-expanded] {
+  flex-basis: 100%;
+  max-width: 100%;
+  margin-left: 0;
+}
+.v2-response-actions > .chat-token-usage .chat-token-usage-summary {
+  flex-shrink: 0;
+}
+.v2-response-actions > button {
+  flex-shrink: 0;
 }
 @media (max-width: 640px) {
   .chat-generated-image-toggle {

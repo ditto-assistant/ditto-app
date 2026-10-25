@@ -167,6 +167,42 @@ describe("MessageActions - Report menu", () => {
     return await screen.findByRole("menu")
   }
 
+  it.each([false, true])(
+    "renders action-row pricing only for an assistant (isUser=%s)",
+    (isUser) => {
+      const { container } = render(() => (
+        <MessageActions
+          {...baseProps}
+          isUser={isUser}
+          compact
+          usage={{
+            inputTokens: 123,
+            outputTokens: 12,
+            model: "test-model",
+            agentTurns: 1,
+            costCredits: 0,
+            billed: false,
+            costAvailable: false,
+          }}
+        />
+      ))
+      expect(container.querySelectorAll(".chat-token-usage")).toHaveLength(
+        isUser ? 0 : 1
+      )
+      if (!isUser) {
+        const pricing = container.querySelector(".chat-token-usage")!
+        expect(pricing.parentElement).toHaveClass("v2-response-actions")
+        expect(pricing.previousElementSibling).toHaveAttribute(
+          "aria-label",
+          "More actions"
+        )
+        fireEvent.click(pricing.querySelector("button")!)
+        expect(pricing).toHaveAttribute("data-expanded")
+        expect(pricing.querySelector(".chat-token-usage-panel")).not.toBeNull()
+      }
+    }
+  )
+
   it("keeps the message date available in More without replacing any action", async () => {
     render(() => (
       <MessageActions {...baseProps} timestampLabel="Sep 20 10:30 AM" />

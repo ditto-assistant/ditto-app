@@ -139,6 +139,8 @@ export function probeChatDetailsLayout({
           failures.push({ id: expected.id, reason: "footer-before-answer" })
         if (boxes.billing.top < boxes.answer.bottom - 1)
           failures.push({ id: expected.id, reason: "billing-before-answer" })
+        if (!billing.closest(".v2-response-actions"))
+          failures.push({ id: expected.id, reason: "billing-outside-actions" })
       }
       if (root.querySelectorAll(".chat-response-details").length !== 1)
         failures.push({ id: expected.id, reason: "duplicate-details" })
@@ -200,7 +202,7 @@ export function selftestChatDetailsLayoutProbe() {
     host.innerHTML =
       mode === "empty"
         ? ""
-        : `<div data-message-id="probe-selftest"><div class="chat-message-row"><div class="chat-message-parts" style="width:400px">${localized ? `<button style="display:block;height:30px">${workflowLabel}</button>` : ""}${mode === "generated-image-unrelated" ? image : ""}${mode === "bad-order" ? answer + detail : detail + answer}<button aria-label="${actionsLabel}" style="display:block;height:30px">More</button><div class="chat-token-usage" style="height:30px">Cost</div></div></div></div>`
+        : `<div data-message-id="probe-selftest"><div class="chat-message-row"><div class="chat-message-parts" style="width:400px">${localized ? `<button style="display:block;height:30px">${workflowLabel}</button>` : ""}${mode === "generated-image-unrelated" ? image : ""}${mode === "bad-order" ? answer + detail : detail + answer}<div class="v2-response-actions" style="display:flex"><button aria-label="${actionsLabel}" style="display:block;height:30px">More</button><div class="chat-token-usage" style="height:30px">Cost</div></div></div></div></div>`
     if (mode === "missing-structure")
       host.querySelector('[aria-label="More actions"]').remove()
     if (mode === "hidden")

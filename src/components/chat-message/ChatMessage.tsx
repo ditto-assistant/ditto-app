@@ -27,6 +27,7 @@ import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
+import { messageTokenUsage } from "@/lib/messageTokenUsage"
 import MarkdownRenderer from "../MarkdownRenderer"
 import ConnectorTranscript from "./ConnectorTranscript"
 import "./ConnectorTranscript.css"
@@ -407,6 +408,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     !isRealtimeSummary() &&
     !isArtifactEdit() &&
     (hasContent() || props.isOptimistic || showUnknownResponse())
+  const usageInActions = () => !!usesRendererFooter() && !isOnboardingMessage()
+  const responseUsage = createMemo(() => messageTokenUsage(props.outputParts))
   const MessageUtility = () => (
     <div
       class={cn(
@@ -506,6 +509,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           <Show when={!isOnboardingMessage()}>
             <MessageActions
               isUser={props.isUser}
+              usage={usageInActions() ? responseUsage() : undefined}
               timestampLabel={formatChatTimestamp(props.timestamp)}
               canCopy={
                 !isAndroidExplicitContentHidden() &&
@@ -728,6 +732,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     genUIEnabled={props.genUIEnabled}
                                     isMessageStreaming={props.isOptimistic}
                                     compactAssistant
+                                    usageInActions={usageInActions()}
                                     saveAsWorkflow={props.saveAsWorkflow}
                                     footer={
                                       usesRendererFooter() ? (

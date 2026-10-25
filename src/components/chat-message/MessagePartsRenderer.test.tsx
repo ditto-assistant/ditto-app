@@ -2894,7 +2894,7 @@ describe("compact assistant transcript", () => {
     }
   )
 
-  it("puts closed execution Details before the answer and pricing after it", async () => {
+  it("keeps standalone pricing after the answer without an owning action strip", async () => {
     const { container } = render(() => (
       <MessagePartsRenderer
         parts={[recall, { type: "text", content: "The useful answer." }, usage]}
@@ -2933,6 +2933,25 @@ describe("compact assistant transcript", () => {
       screen.getAllByRole("button", { name: /^Details(?:\s|$)/ })
     ).toHaveLength(1)
   })
+
+  it.each([true, false])(
+    "leaves pricing to the action strip while streaming=%s",
+    (streaming) => {
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          parts={[recall, { type: "text", content: "Answer" }, usage]}
+          keyPrefix="action-owned-usage"
+          compactAssistant
+          usageInActions
+          isMessageStreaming={streaming}
+          footer={streaming ? undefined : <button>Copy answer</button>}
+        />
+      ))
+      expect(container.querySelector(".chat-response-billing-row")).toBeNull()
+      expect(container.querySelector(".chat-token-usage")).toBeNull()
+      expect(screen.getByText("Answer")).toBeVisible()
+    }
+  )
 
   it("keeps message actions after the answer and outside expanded Details", async () => {
     const onCopy = vi.fn()

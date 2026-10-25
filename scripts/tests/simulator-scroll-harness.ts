@@ -8006,9 +8006,11 @@ async function main() {
               footerCount: pair.querySelectorAll(
                 'button[title="Token usage and billing for this message"]'
               ).length,
-              footerIsLast:
-                !!children.at(-1)?.matches(".chat-response-billing-row") &&
-                !!children.at(-1)?.querySelector(".chat-token-usage"),
+              footerInActions:
+                !!children
+                  .at(-1)
+                  ?.querySelector(".v2-response-actions > .chat-token-usage") &&
+                !pair.querySelector(".chat-response-billing-row"),
               answerBeforePricing: (() => {
                 const answer = pair.querySelector(".markdown-content")
                 const pricing = pair.querySelector(".chat-token-usage")
@@ -8035,9 +8037,9 @@ async function main() {
               `expected one usage footer, got ${rendered.footerCount}`
             )
           }
-          if (!rendered.footerIsLast) {
+          if (!rendered.footerInActions) {
             throw new Error(
-              `pricing did not appear once beneath the answer: ${JSON.stringify(rendered.parts)}`
+              `pricing did not appear once inside the action strip: ${JSON.stringify(rendered.parts)}`
             )
           }
           if (!rendered.answerBeforePricing || rendered.detailsCount !== 0) {

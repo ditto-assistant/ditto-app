@@ -57,7 +57,7 @@ import {
 import { msg, Plural, T, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
-import type { TokenUsage } from "@/api/LLM"
+import { parseMessageTokenUsage } from "@/lib/messageTokenUsage"
 import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
 import {
   isAskUserQuestionResult,
@@ -608,6 +608,8 @@ interface MessagePartsRendererProps {
   isMessageStreaming?: boolean
   /** Assistant transcript: execution Details above output, pricing beneath it. */
   compactAssistant?: boolean
+  /** The action strip owns pricing, including while it waits for completion. */
+  usageInActions?: boolean
   /**
    * The saved turn this reply belongs to. When set, a finished turn that used
    * two or more tools offers "Save as workflow" on its Details row.
@@ -2770,22 +2772,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Collapsible>
         )
       case "token_usage": {
-        let usage: TokenUsage
-        try {
-          usage = JSON.parse(part.content ?? "")
-        } catch {
-          return null
-        }
-        if (
-          typeof usage?.inputTokens !== "number" ||
-          typeof usage?.outputTokens !== "number" ||
-          typeof usage?.model !== "string" ||
-          typeof usage?.agentTurns !== "number" ||
-          typeof usage?.costCredits !== "number" ||
-          typeof usage?.billed !== "boolean" ||
-          typeof usage?.costAvailable !== "boolean"
-        )
-          return null
+        const usage = parseMessageTokenUsage(part.content ?? "")
+        if (!usage) return null
         return <TokenUsageDisplay usage={usage} />
       }
       case "seed_memories":
@@ -3413,7 +3401,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               </div>
             </Show>
           </Show>
-          <Show when={props.compactAssistant && compactUsageItems().length > 0}>
+          <Show
+            when={
+              props.compactAssistant &&
+              !props.usageInActions &&
+              compactUsageItems().length > 0
+            }
+          >
             <div class="chat-response-billing-row not-prose">
               <Key each={compactUsageItems()} by="key">
                 {(item) => {
