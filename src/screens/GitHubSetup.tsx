@@ -43,136 +43,147 @@ export default function GitHubSetup() {
 
   return (
     <div
-      class="mx-auto w-full max-w-2xl px-4 py-6 sm:px-6"
+      class="v2-portal-scope h-full min-h-0 w-full"
       data-testid="github-code-setup"
     >
-      <V2SettingsPage>
-        <V2SettingsIntro
-          headingLevel={1}
-          title={<T>Review and Code</T>}
-          description={
-            <T>
-              Set up GitHub for this Ditto account. Your sign-in method,
-              repository permissions, and product access are managed separately.
-            </T>
-          }
-        />
-        <GitHubSignInSection
-          onVerified={setIdentity}
-          onChanged={() => setIdentityVersion((value) => value + 1)}
-        />
-        <V2SettingsGroup title={<T>Repository connection</T>}>
-          <div class="space-y-3 px-4 py-3">
-            <Show
-              when={connected()}
-              fallback={
-                <>
-                  <p class="text-sm leading-6 text-muted-foreground">
+      <div
+        class="h-full min-h-0 w-full overflow-y-auto overscroll-contain"
+        data-testid="github-setup-scroll-region"
+      >
+        <div
+          class="mx-auto w-full max-w-2xl px-4 py-6 sm:px-6"
+          data-testid="github-code-setup-content"
+        >
+          <V2SettingsPage>
+            <V2SettingsIntro
+              headingLevel={1}
+              title={<T>Review and Code</T>}
+              description={
+                <T>
+                  Set up GitHub for this Ditto account. Your sign-in method,
+                  repository permissions, and product access are managed
+                  separately.
+                </T>
+              }
+            />
+            <GitHubSignInSection
+              onVerified={setIdentity}
+              onChanged={() => setIdentityVersion((value) => value + 1)}
+            />
+            <V2SettingsGroup title={<T>Repository connection</T>}>
+              <div class="space-y-3 px-4 py-3">
+                <Show
+                  when={connected()}
+                  fallback={
+                    <>
+                      <p class="text-sm leading-6 text-muted-foreground">
+                        <T>
+                          Connect the GitHub account whose repositories you want
+                          Ditto to work on.
+                        </T>
+                      </p>
+                      <Button
+                        variant="outline"
+                        class="min-h-11"
+                        disabled={github.isConnecting()}
+                        onClick={() => void github.connect()}
+                      >
+                        <Show
+                          when={!github.isConnecting()}
+                          fallback={<T>Waiting for GitHub…</T>}
+                        >
+                          <T>Connect GitHub repositories</T>
+                        </Show>
+                      </Button>
+                    </>
+                  }
+                >
+                  <p
+                    class="text-sm font-medium"
+                    data-testid="github-repositories-connected"
+                  >
                     <T>
-                      Connect the GitHub account whose repositories you want
-                      Ditto to work on.
+                      Repositories connected as{" "}
+                      <Var>{status()?.connection?.githubLogin}</Var>.
                     </T>
                   </p>
-                  <Button
-                    variant="outline"
-                    class="min-h-11"
-                    disabled={github.isConnecting()}
-                    onClick={() => void github.connect()}
-                  >
-                    <Show
-                      when={!github.isConnecting()}
-                      fallback={<T>Waiting for GitHub…</T>}
+                  <Show when={!identity()?.linked || !identity()?.githubUserID}>
+                    <p
+                      role="status"
+                      class="text-sm leading-6 text-muted-foreground"
+                      data-testid="github-account-match-unverified"
                     >
-                      <T>Connect GitHub repositories</T>
-                    </Show>
-                  </Button>
-                </>
-              }
-            >
-              <p
-                class="text-sm font-medium"
-                data-testid="github-repositories-connected"
-              >
-                <T>
-                  Repositories connected as{" "}
-                  <Var>{status()?.connection?.githubLogin}</Var>.
-                </T>
-              </p>
-              <Show when={!identity()?.linked || !identity()?.githubUserID}>
-                <p
-                  role="status"
-                  class="text-sm leading-6 text-muted-foreground"
-                  data-testid="github-account-match-unverified"
-                >
-                  <T>
-                    GitHub sign-in hasn't been verified for this repository
-                    connection. Check sign-in before continuing.
-                  </T>
-                </p>
-              </Show>
-              <Show when={differentGitHubAccount()}>
-                <p
-                  role="status"
-                  class="text-sm leading-6 text-muted-foreground"
-                  data-testid="github-account-mismatch"
-                >
-                  <T>
-                    This repository connection uses a different GitHub account
-                    from your sign-in. Reconnect repositories to use the same
-                    account.
-                  </T>
-                </p>
+                      <T>
+                        GitHub sign-in hasn't been verified for this repository
+                        connection. Check sign-in before continuing.
+                      </T>
+                    </p>
+                  </Show>
+                  <Show when={differentGitHubAccount()}>
+                    <p
+                      role="status"
+                      class="text-sm leading-6 text-muted-foreground"
+                      data-testid="github-account-mismatch"
+                    >
+                      <T>
+                        This repository connection uses a different GitHub
+                        account from your sign-in. Reconnect repositories to use
+                        the same account.
+                      </T>
+                    </p>
+                    <Button
+                      variant="outline"
+                      class="min-h-11"
+                      disabled={github.isConnecting()}
+                      onClick={() => void github.connect()}
+                    >
+                      <T>Reconnect repositories</T>
+                    </Button>
+                  </Show>
+                  <p class="text-sm leading-6 text-muted-foreground">
+                    <T>
+                      Choose which repositories the Ditto Code GitHub App can
+                      access on GitHub.
+                    </T>
+                  </p>
+                  <a
+                    class="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4"
+                    href="https://github.com/apps/ditto-code/installations/new"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <T>Manage GitHub App installation</T>
+                  </a>
+                </Show>
+                <Show when={connection.isError}>
+                  <p role="status" class="text-sm text-muted-foreground">
+                    <T>
+                      The repository connection couldn't be checked. Retry
+                      before continuing.
+                    </T>
+                  </p>
+                </Show>
                 <Button
-                  variant="outline"
+                  variant="ghost"
+                  size="sm"
                   class="min-h-11"
-                  disabled={github.isConnecting()}
-                  onClick={() => void github.connect()}
+                  disabled={connection.isFetching}
+                  onClick={() => void connection.refetch()}
                 >
-                  <T>Reconnect repositories</T>
+                  <T>Refresh connection</T>
                 </Button>
-              </Show>
-              <p class="text-sm leading-6 text-muted-foreground">
-                <T>
-                  Choose which repositories the Ditto Code GitHub App can access
-                  on GitHub.
-                </T>
-              </p>
-              <a
-                class="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4"
-                href="https://github.com/apps/ditto-code/installations/new"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <T>Manage GitHub App installation</T>
-              </a>
-            </Show>
-            <Show when={connection.isError}>
-              <p role="status" class="text-sm text-muted-foreground">
-                <T>
-                  The repository connection couldn't be checked. Retry before
-                  continuing.
-                </T>
-              </p>
-            </Show>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="min-h-11"
-              disabled={connection.isFetching}
-              onClick={() => void connection.refetch()}
+              </div>
+            </V2SettingsGroup>
+            <GitHubProductAccess identityVersion={identityVersion()} />
+            <A
+              href="/"
+              class="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4"
             >
-              <T>Refresh connection</T>
-            </Button>
-          </div>
-        </V2SettingsGroup>
-        <GitHubProductAccess identityVersion={identityVersion()} />
-        <A
-          href="/"
-          class="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4"
-        >
-          <T>Back to Ditto</T>
-        </A>
-      </V2SettingsPage>
+              <T>Back to Ditto</T>
+            </A>
+          </V2SettingsPage>
+        </div>
+      </div>
     </div>
   )
 }
