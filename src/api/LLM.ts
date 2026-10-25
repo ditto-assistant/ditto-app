@@ -16,7 +16,10 @@ import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
-import { addSimulatorConversation } from "@/simulator/mockChatState"
+import {
+  addSimulatorConversation,
+  workflowProposalPartsFor,
+} from "@/simulator/mockChatState"
 import {
   isWorkflowFromChatPrompt,
   runWorkflowFromChatTurn,
@@ -847,6 +850,30 @@ export async function prompt(opts: {
     const inputText = opts.input
       .map((part) => (typeof part.content === "string" ? part.content : ""))
       .join("\n")
+    // A specific offline recording fixture. It uses the same native proposal
+    // and stateful Save/Open/Run routes as the seeded proposal QA thread.
+    if (
+      inputText.trim() ===
+      "Create a morning news digest workflow that runs every day at 8 AM Central."
+    ) {
+      const callId = `sim-workflow-create-${Date.now()}`
+      const parts = workflowProposalPartsFor(callId)
+      opts.onToolCallProgress?.({
+        id: callId,
+        name: "create_workflow",
+        arguments: "{}",
+      })
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      opts.onToolCallCompleted?.(callId, "create_workflow")
+      opts.onToolResult?.({
+        id: callId,
+        output: parts[1]?.toolCallResponse?.output ?? "",
+      })
+      const memory = recordSimulatorTurn(opts.sessionId, opts.input, "")
+      memory.output = parts
+      opts.onPairID?.(memory.id)
+      return ""
+    }
     // A card response (an a2ui submit) answers fast, like the other
     // fixtures. The default stream below is ~150 setTimeout ticks for
     // scroll QA; in a hidden or automated tab Chrome throttles timers to as
