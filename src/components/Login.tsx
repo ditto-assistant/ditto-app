@@ -500,6 +500,21 @@ const Login = () => {
     }
 
     const email = user.email
+    if (isNewUser && !email && method === "github") {
+      // A GitHub account can still have no usable email after consent. Don't
+      // fabricate an address or send a new identity into unprovisioned setup.
+      if (auth.currentUser?.uid === user.uid) await auth.signOut()
+      showAuthErrorToast(t(msg("GitHub didn't provide an email address.")), {
+        code: "auth/github-email-required",
+        message: t(
+          msg(
+            "Add an email to your GitHub account, then try again. If you already use Ditto, sign in with your usual method and link GitHub in Account settings."
+          )
+        ),
+        copyText: "provider=github\ncode=auth/github-email-required",
+      })
+      return
+    }
     if (isNewUser && email) {
       const createUserResult = await createUser({
         userID: user.uid,
@@ -662,6 +677,19 @@ const Login = () => {
       error instanceof FirebaseError &&
       error.code === "auth/account-exists-with-different-credential"
     ) {
+      if (method === "github") {
+        // Matching emails never attach a login credential. The account owner
+        // links GitHub explicitly after signing in with their existing method.
+        setPendingCred(null)
+        showAuthErrorToast(t(msg("Sign in with your existing method first.")), {
+          code: error.code,
+          message: t(
+            msg("Then link GitHub in Settings → Account → GitHub sign-in.")
+          ),
+          copyText: `provider=github\ncode=${error.code}`,
+        })
+        return
+      }
       const credential = credentialFromProviderError(error, method)
       if (credential) {
         setPendingCred(credential)
@@ -932,7 +960,9 @@ const Login = () => {
         setSocialProviderLoading(null)
       }
     } else {
-      await handleSocialSignIn(new GithubAuthProvider(), "github")
+      const provider = new GithubAuthProvider()
+      provider.addScope("user:email")
+      await handleSocialSignIn(provider, "github")
     }
   }
 
@@ -1054,6 +1084,7 @@ const Login = () => {
   const SocialProviderList = () => (
     <For each={signInOptions}>
       {(option) => (
+        <>
         <Button
           variant="outline"
           class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
@@ -1082,6 +1113,20 @@ const Login = () => {
               ? t(msg("Opening {{label}}..."), { label: option.label })
               : option.label}
         </Button>
+          <Show
+            when={
+              option.loadingKey === "github" &&
+              postLoginDestination.startsWith("/github/setup")
+            }
+          >
+            <p class="text-xs leading-5 text-muted-foreground">
+              <T>
+                Already use Ditto? Sign in with your usual method first, then
+                link GitHub. A new GitHub sign-in can create a separate account.
+              </T>
+            </p>
+          </Show>
+        </>
       )}
     </For>
   )

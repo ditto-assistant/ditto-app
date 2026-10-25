@@ -19,11 +19,13 @@ import {
   createUserWithEmailAndPassword,
   EmailAuthProvider,
   getAuth,
+  GithubAuthProvider,
   GoogleAuthProvider,
   linkWithCredential,
   signInWithCredential,
   signInWithEmailAndPassword,
   signOut,
+  unlink,
 } from "firebase/auth"
 import {
   afterAll,
@@ -102,6 +104,90 @@ describe.skipIf(!reachable)(
 
     afterAll(async () => {
       await deleteApp(app).catch(() => {})
+    })
+
+    it("links a GitHub identity to the proved Ditto account and signs back into the same uid", async () => {
+      const email = `github-owner-${unique()}@example.com`
+      const { user } = await createUserWithEmailAndPassword(
+        auth,
+        email,
+        "original-password"
+      )
+      const uid = user.uid
+      const verified = await fetch(
+        `http://${EMULATOR}/identitytoolkit.googleapis.com/v1/accounts:update?key=fake-api-key`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer owner",
+          },
+          body: JSON.stringify({ localId: uid, emailVerified: true }),
+        }
+      )
+      expect(verified.ok).toBe(true)
+      await user.reload()
+      expect(user.emailVerified).toBe(true)
+      const githubID = `github-${unique()}`
+      const credential = GithubAuthProvider.credential(
+        JSON.stringify({
+          sub: githubID,
+          email: `different-${unique()}@example.com`,
+          email_verified: true,
+        })
+      )
+      await linkWithCredential(user, credential)
+      expect(
+        user.providerData.find(
+          (provider) => provider.providerId === "github.com"
+        )?.uid
+      ).toBe(githubID)
+      expect(user.email).toBe(email)
+      expect(user.emailVerified).toBe(true)
+      await signOut(auth)
+      const signedIn = await signInWithCredential(auth, credential)
+      expect(signedIn.user.uid).toBe(uid)
+      expect(signedIn.user.email).toBe(email)
+      await unlink(signedIn.user, "github.com")
+      await signOut(auth)
+      const passwordLogin = await signInWithEmailAndPassword(
+        auth,
+        email,
+        "original-password"
+      )
+      expect(passwordLogin.user.uid).toBe(uid)
+      expect(
+        passwordLogin.user.providerData.some(
+          (provider) => provider.providerId === "github.com"
+        )
+      ).toBe(false)
+    })
+
+    it("refuses to attach an already-linked GitHub identity to a different Ditto account", async () => {
+      const credential = GithubAuthProvider.credential(
+        JSON.stringify({ sub: `github-${unique()}` })
+      )
+      const first = await createUserWithEmailAndPassword(
+        auth,
+        `first-${unique()}@example.com`,
+        "original-password"
+      )
+      await linkWithCredential(first.user, credential)
+      await signOut(auth)
+      const second = await createUserWithEmailAndPassword(
+        auth,
+        `second-${unique()}@example.com`,
+        "original-password"
+      )
+      await expect(
+        linkWithCredential(second.user, credential)
+      ).rejects.toMatchObject({ code: "auth/credential-already-in-use" })
+      expect(auth.currentUser?.uid).toBe(second.user.uid)
+      expect(
+        second.user.providerData.some(
+          (provider) => provider.providerId === "github.com"
+        )
+      ).toBe(false)
     })
 
     // ---------------------------------------------------------------------

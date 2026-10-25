@@ -1,0 +1,294 @@
+import { A } from "@solidjs/router"
+import {
+  createEffect,
+  createResource,
+  createSignal,
+  For,
+  on,
+  Show,
+} from "solid-js"
+import { getGitHubCodeEntitlements } from "@/api/githubCodeEntitlements"
+import type { GitHubIdentity } from "@/api/githubIdentity"
+import { useAuth } from "@/hooks/useAuth"
+import { useCompanies } from "@/hooks/useCompanies"
+import GitHubSignInSection from "@/components/modals/Settings/GitHubSignInSection"
+import { Button } from "@/components/ui/button"
+import {
+  V2SettingsGroup,
+  V2SettingsIntro,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
+import { useGitHubOAuth, useGitHubStatus } from "@/hooks/useGitHub"
+import { msg, T, useT, Var } from "@/i18n"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
+
+/** Resumable account setup; no purchase or entitlement mutation happens here. */
+export default function GitHubSetup() {
+  const { user } = useAuth()
+  const connection = useGitHubStatus()
+  const github = useGitHubOAuth()
+  const [identityVersion, setIdentityVersion] = createSignal(0)
+  const [identity, setIdentity] = createSignal<GitHubIdentity>()
+  const status = () =>
+    user()?.uid ? untrackedQueryData(connection) : undefined
+  const connected = () =>
+    connection.status === "success" &&
+    !!status()?.connected &&
+    !status()?.reauthorizationRequired
+  const differentGitHubAccount = () =>
+    connected() &&
+    !!identity()?.linked &&
+    !!identity()?.githubUserID &&
+    String(status()?.connection?.githubUserId) !== identity()?.githubUserID
+
+  return (
+    <div
+      class="mx-auto w-full max-w-2xl px-4 py-6 sm:px-6"
+      data-testid="github-code-setup"
+    >
+      <V2SettingsPage>
+        <V2SettingsIntro
+          headingLevel={1}
+          title={<T>Review and Code</T>}
+          description={
+            <T>
+              Set up GitHub for this Ditto account. Your sign-in method,
+              repository permissions, and product access are managed separately.
+            </T>
+          }
+        />
+        <GitHubSignInSection
+          onVerified={setIdentity}
+          onChanged={() => setIdentityVersion((value) => value + 1)}
+        />
+        <V2SettingsGroup title={<T>Repository connection</T>}>
+          <div class="space-y-3 px-4 py-3">
+            <Show
+              when={connected()}
+              fallback={
+                <>
+                  <p class="text-sm leading-6 text-muted-foreground">
+                    <T>
+                      Connect the GitHub account whose repositories you want
+                      Ditto to work on.
+                    </T>
+                  </p>
+                  <Button
+                    variant="outline"
+                    class="min-h-11"
+                    disabled={github.isConnecting()}
+                    onClick={() => void github.connect()}
+                  >
+                    <Show
+                      when={!github.isConnecting()}
+                      fallback={<T>Waiting for GitHub…</T>}
+                    >
+                      <T>Connect GitHub repositories</T>
+                    </Show>
+                  </Button>
+                </>
+              }
+            >
+              <p
+                class="text-sm font-medium"
+                data-testid="github-repositories-connected"
+              >
+                <T>
+                  Repositories connected as{" "}
+                  <Var>{status()?.connection?.githubLogin}</Var>.
+                </T>
+              </p>
+              <Show when={differentGitHubAccount()}>
+                <p
+                  role="status"
+                  class="text-sm leading-6 text-muted-foreground"
+                  data-testid="github-account-mismatch"
+                >
+                  <T>
+                    This repository connection uses a different GitHub account
+                    from your sign-in. Reconnect repositories to use the same
+                    account.
+                  </T>
+                </p>
+                <Button
+                  variant="outline"
+                  class="min-h-11"
+                  disabled={github.isConnecting()}
+                  onClick={() => void github.connect()}
+                >
+                  <T>Reconnect repositories</T>
+                </Button>
+              </Show>
+              <p class="text-sm leading-6 text-muted-foreground">
+                <T>
+                  Choose which repositories the Ditto Code GitHub App can access
+                  on GitHub.
+                </T>
+              </p>
+              <a
+                class="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4"
+                href="https://github.com/apps/ditto-code/installations/new"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <T>Manage GitHub App installation</T>
+              </a>
+            </Show>
+            <Show when={connection.isError}>
+              <p role="status" class="text-sm text-muted-foreground">
+                <T>
+                  The repository connection couldn't be checked. Retry before
+                  continuing.
+                </T>
+              </p>
+            </Show>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="min-h-11"
+              disabled={connection.isFetching}
+              onClick={() => void connection.refetch()}
+            >
+              <T>Refresh connection</T>
+            </Button>
+          </div>
+        </V2SettingsGroup>
+        <GitHubProductAccess identityVersion={identityVersion()} />
+        <A
+          href="/"
+          class="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4"
+        >
+          <T>Back to Ditto</T>
+        </A>
+      </V2SettingsPage>
+    </div>
+  )
+}
+
+function GitHubProductAccess(props: { identityVersion: number }) {
+  const t = useT()
+  const { user } = useAuth()
+  const companies = useCompanies()
+  const [companyID, setCompanyID] = createSignal("")
+  createEffect(
+    on(
+      () => user()?.uid,
+      () => setCompanyID("")
+    )
+  )
+  const workspaces = () =>
+    user()?.uid
+      ? (untrackedQueryData(companies)?.companies.filter(
+          (company) => company.kind === "company"
+        ) ?? [])
+      : []
+  const [access, { refetch }] = createResource(
+    () =>
+      user()
+        ? {
+            user: user()!,
+            companyID: companyID(),
+            version: props.identityVersion,
+          }
+        : undefined,
+    ({ user, companyID }) =>
+      getGitHubCodeEntitlements(user, companyID || undefined)
+  )
+  const current = () => (access.loading || access.error ? undefined : access())
+  const stateCopy = () => {
+    switch (current()?.state) {
+      case "not_linked":
+        return t(msg("Link GitHub sign-in to check Marketplace access."))
+      case "not_purchased":
+        return t(
+          msg("No verified Marketplace plan is linked to this workspace.")
+        )
+      case "inactive":
+        return t(msg("The linked Marketplace plan is inactive."))
+      case "outside_period":
+        return t(
+          msg("The linked Marketplace plan is outside its access period.")
+        )
+      case "identity_mismatch":
+        return t(msg("The linked plan belongs to a different GitHub account."))
+      case "seat_required":
+        return t(msg("Ask your workspace administrator to assign you a seat."))
+      case "awaiting_launch":
+        return t(msg("Marketplace access is awaiting launch."))
+      default:
+        return ""
+    }
+  }
+  return (
+    <V2SettingsGroup title={<T>Product access</T>}>
+      <div class="space-y-2 px-4 py-3" data-testid="github-product-access">
+        <label for="github-product-workspace" class="block text-sm font-medium">
+          <T>Workspace</T>
+        </label>
+        <select
+          id="github-product-workspace"
+          class="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
+          value={companyID()}
+          onChange={(event) => setCompanyID(event.currentTarget.value)}
+        >
+          <option value="">{t(msg("Personal account"))}</option>
+          <For each={workspaces()}>
+            {(company) => (
+              <option value={company.id}>{company.name || company.slug}</option>
+            )}
+          </For>
+        </select>
+        <Show
+          when={!access.loading}
+          fallback={
+            <p role="status" class="text-sm text-muted-foreground">
+              <T>Checking product access…</T>
+            </p>
+          }
+        >
+          <Show
+            when={!access.error}
+            fallback={
+              <p role="status" class="text-sm text-muted-foreground">
+                <T>
+                  Product access couldn't be checked. Retry before continuing.
+                </T>
+              </p>
+            }
+          >
+            <p
+              class="text-sm font-medium"
+              data-testid="github-product-access-state"
+            >
+              {stateCopy()}
+            </p>
+            <Show when={current()?.features.review && current()?.features.code}>
+              <p class="text-sm text-muted-foreground">
+                <T>
+                  This plan includes Review and Code. Marketplace execution is
+                  not enabled yet.
+                </T>
+              </p>
+            </Show>
+          </Show>
+        </Show>
+        <p class="text-sm leading-6 text-muted-foreground">
+          <T>
+            Linking GitHub doesn't purchase a plan or change your Ditto
+            subscription. Marketplace plans will cover Review and Code; billing
+            is not enabled.
+          </T>
+        </p>
+        <Button
+          variant="ghost"
+          size="sm"
+          class="min-h-11"
+          disabled={access.loading}
+          onClick={() => void refetch()}
+        >
+          <T>Refresh product access</T>
+        </Button>
+      </div>
+    </V2SettingsGroup>
+  )
+}

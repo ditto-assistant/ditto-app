@@ -73,6 +73,7 @@ const CLIAuth = lazy(() => import("@/screens/CLIAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
 const GoogleOAuthCallback = lazy(() => import("@/screens/GoogleOAuthCallback"))
 const GitHubOAuthCallback = lazy(() => import("@/screens/GitHubOAuthCallback"))
+const GitHubSetup = lazy(() => import("@/screens/GitHubSetup"))
 const SlackOAuthCallback = lazy(() => import("@/screens/SlackOAuthCallback"))
 const DiscordOAuthCallback = lazy(
   () => import("@/screens/DiscordOAuthCallback")
@@ -345,6 +346,21 @@ const FullAppRouter = createRouter({
           component: () => (
             <Loading fallback={<PageLoader />}>
               <GoogleOAuthCallback />
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/github/setup",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute signedOutPath="/login">
+                <div class="app-portal-scope h-dvh overflow-y-auto" data-testid="github-setup-scroll-region">
+                  <Layout class="w-full min-h-full py-6 sm:py-8">
+                    <GitHubSetup />
+                  </Layout>
+                </div>
+              </AuthenticatedRoute>
             </Loading>
           ),
         },

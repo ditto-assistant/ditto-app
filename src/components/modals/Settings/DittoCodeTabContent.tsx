@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
+import { A } from "@solidjs/router"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
 import {
@@ -428,6 +429,23 @@ const DittoCodeTabContent: Component = () => {
             <DesktopDevicesPanel />
           </Show>
         </Loading>
+        <SettingsGroup title={t(msg("Review and Code with GitHub"))}>
+          <div class="space-y-2 px-4 py-3">
+            <p class="text-sm leading-6 text-muted-foreground">
+              <T>
+                Link GitHub sign-in, connect repositories, and check product
+                access for this account.
+              </T>
+            </p>
+            <A
+              href="/github/setup"
+              class="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4"
+              data-testid="open-github-code-setup"
+            >
+              <T>Set up Review and Code</T>
+            </A>
+          </div>
+        </SettingsGroup>
         <DittoCodeSettingsGroup title={t(msg("Ditto Code"))}>
           <Show when={multiHarness()}>
             <SettingsSection

@@ -129,6 +129,30 @@ async function reauthenticate(user: User, input: ReauthInput): Promise<void> {
   }
 }
 
+/** Require current-account proof before adding or removing a login method. */
+export async function confirmCurrentAccount(
+  resolveReauth: ResolveReauth
+): Promise<User> {
+  const user = requireActiveUser()
+  const accountID = getActiveAccountID()
+  const assertSameAccount = () => {
+    const current = getActiveAuth().currentUser
+    if (
+      !current ||
+      current.uid !== user.uid ||
+      getActiveAccountID() !== accountID
+    ) {
+      throw new ActiveAccountChangedError()
+    }
+    return current
+  }
+  const input = await resolveReauth()
+  await reauthenticate(assertSameAccount(), input)
+  const confirmed = assertSameAccount()
+  await confirmed.getIdToken(true)
+  return assertSameAccount()
+}
+
 /**
  * Runs a credential operation, re-authenticating first or on demand.
  *
