@@ -57,9 +57,10 @@ explicitly.
 
 The bundle lands at `android/app/build/outputs/bundle/release/app-release.aab`.
 
-**JDK version matters.** The Android Gradle Plugin targets JDK 17. A newer
-system JDK (macOS with Homebrew's `openjdk` often means 21+ or 25) will fail the
-build with obscure errors. Point gradle at Android Studio's bundled runtime:
+**JDK version matters.** Build with JDK 21: Capacitor 8's Android library
+compiles with Java 21, so JDK 17 fails with `invalid source release: 21`, and a
+much newer system JDK (Homebrew's `openjdk` is often 25) can fail with obscure
+Gradle errors. Android Studio's bundled runtime is JDK 21, so point gradle at it:
 
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
@@ -177,7 +178,7 @@ still uploads the AAB artifact, and the publish step is skipped with a warning.
 
 The job runs on GitHub-hosted `ubuntu-24.04`, not the self-hosted pool. It
 decodes the upload keystore, and an ephemeral VM guarantees nothing survives
-the job even if the runner dies before the cleanup step. It provisions JDK 17
+the job even if the runner dies before the cleanup step. It provisions JDK 21
 and the Android SDK itself, and only runs when there is a new release to ship,
 so hosted minutes stay small. All third-party actions are pinned to commit SHAs.
 
