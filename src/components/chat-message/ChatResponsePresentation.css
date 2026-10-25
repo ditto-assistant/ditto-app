@@ -227,17 +227,37 @@
 .chat-response-billing-row .chat-token-usage[data-expanded] {
   flex-basis: 100%;
 }
-/* Pricing shares the action rail; only an open breakdown starts a new line. */
+/* Pricing shares the action rail; only an open breakdown starts a new line.
+   98px leaves room for the copy and more targets (2 x 44px) and the gap, so
+   the line truncates its model name instead of wrapping under them. */
 .v2-response-actions > .chat-token-usage {
   flex: 0 1 auto;
   min-width: 0;
   max-width: calc(100% - 98px);
   margin: 0 0 0 8px;
 }
+/* Open, the wrapper dissolves so the trigger stays beside the buttons and
+   only the panel moves: a zero-height full-width ::after breaks the line
+   ahead of it. */
 .v2-response-actions > .chat-token-usage[data-expanded] {
+  display: contents;
+}
+.v2-response-actions > .chat-token-usage[data-expanded]::after {
+  content: "";
+  order: 1;
   flex-basis: 100%;
-  max-width: 100%;
-  margin-left: 0;
+  height: 0;
+}
+.v2-response-actions
+  > .chat-token-usage[data-expanded]
+  > .chat-token-usage-trigger {
+  max-width: calc(100% - 98px);
+  margin-left: 4px;
+}
+.v2-response-actions
+  > .chat-token-usage[data-expanded]
+  > .chat-token-usage-panel {
+  order: 2;
 }
 .v2-response-actions > .chat-token-usage .chat-token-usage-summary {
   flex-shrink: 0;
