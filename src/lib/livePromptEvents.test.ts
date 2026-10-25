@@ -47,6 +47,57 @@ describe("submitWhenComposerReady", () => {
     expect(handler).not.toHaveBeenCalled()
   })
 
+  it("withdraws a claimed prompt still waiting its turn when Live Mode ends", async () => {
+    const submit = vi.fn()
+    let control: LivePromptControl | undefined
+    // The composer claims at once but runs asides one at a time: this one
+    // waits behind another before it checks whether it may still send.
+    stop = onLivePromptRequest(async (_request, given) => {
+      control = given
+      await new Promise((resolve) => setTimeout(resolve, 5000))
+      if (given.signal.aborted) return { status: "cancelled" }
+      given.accept()
+      submit()
+      return { status: "queued" }
+    })
+    const session = new AbortController()
+    let settled: ComposeSubmitReceipt | undefined
+    void submitWhenComposerReady(
+      { text: "abandoned" },
+      { signal: session.signal }
+    ).then((receipt) => {
+      settled = receipt
+    })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(control?.signal.aborted).toBe(false)
+    session.abort()
+    await vi.advanceTimersByTimeAsync(0)
+    // Answered now, not at the 80s claim timeout.
+    expect(settled).toMatchObject({ status: "cancelled" })
+    expect(control?.signal.aborted).toBe(true)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it("keeps the composer's receipt for a prompt it took before Live Mode ended", async () => {
+    let finish!: (receipt: ComposeSubmitReceipt) => void
+    stop = onLivePromptRequest((_request, given) => {
+      given.accept()
+      return new Promise((resolve) => {
+        finish = resolve
+      })
+    })
+    const session = new AbortController()
+    const pending = submitWhenComposerReady(
+      { text: "sent" },
+      { signal: session.signal }
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    session.abort()
+    finish({ status: "queued" })
+    await expect(pending).resolves.toEqual({ status: "queued" })
+  })
+
   it("gives up as unavailable at the deadline", async () => {
     const pending = submitWhenComposerReady({ text: "hi" }, { timeoutMs: 500 })
     await vi.advanceTimersByTimeAsync(1000)

@@ -293,6 +293,20 @@ describe("LiveModeDock", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("never offers to start live mode while a meeting is running", () => {
+    setActive(true)
+    setMode("meeting")
+    render(() => <LiveModeButton placement="composer" />)
+
+    expect(
+      screen.queryByRole("button", { name: "Start live mode" })
+    ).not.toBeInTheDocument()
+    const button = screen.getByRole("button", { name: "Show live mode" })
+    expect(button).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(button)
+    expect(mocks.startLiveMode).not.toHaveBeenCalled()
+  })
+
   it("drives the aura from speech output while speaking and mic input otherwise", () => {
     setActive(true)
     render(() => <LiveModeDock />)
@@ -376,6 +390,24 @@ describe("simulator preview hook", () => {
     vi.stubEnv("VITE_SIMULATOR_DEVTOOLS", "true")
     render(() => <LiveModeDock />)
     expect(typeof window.__dittoLiveDockPreview).toBe("function")
+  })
+
+  it("keeps Alt+L off the real session while a preview is shown", () => {
+    vi.stubEnv("VITE_SIMULATOR_DEVTOOLS", "true")
+    setActive(true)
+    render(() => <LiveModeDock />)
+    window.__dittoLiveDockPreview?.({ state: "listening" })
+
+    fireEvent.keyDown(document, { key: "l", code: "KeyL", altKey: true })
+    expect(mocks.stopLiveMode).not.toHaveBeenCalled()
+    setActive(false)
+    fireEvent.keyDown(document, { key: "l", code: "KeyL", altKey: true })
+    expect(mocks.startLiveMode).not.toHaveBeenCalled()
+
+    window.__dittoLiveDockPreview?.(null)
+    setActive(true)
+    fireEvent.keyDown(document, { key: "l", code: "KeyL", altKey: true })
+    expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
   })
 })
 
