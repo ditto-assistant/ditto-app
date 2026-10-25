@@ -98,6 +98,18 @@ export default function GitHubSetup() {
                   <Var>{status()?.connection?.githubLogin}</Var>.
                 </T>
               </p>
+              <Show when={!identity()?.linked || !identity()?.githubUserID}>
+                <p
+                  role="status"
+                  class="text-sm leading-6 text-muted-foreground"
+                  data-testid="github-account-match-unverified"
+                >
+                  <T>
+                    GitHub sign-in hasn't been verified for this repository
+                    connection. Check sign-in before continuing.
+                  </T>
+                </p>
+              </Show>
               <Show when={differentGitHubAccount()}>
                 <p
                   role="status"

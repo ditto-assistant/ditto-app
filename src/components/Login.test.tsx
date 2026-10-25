@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
   searchParams: {} as Record<string, string>,
   authUser: null as {
     uid: string
-    email: string
+    email: string | null
     emailVerified: boolean
     providerData: unknown[]
   } | null,
@@ -49,6 +49,7 @@ const mocks = vi.hoisted(() => ({
   signInWithEmailAndPassword: vi.fn(),
   signInWithPopup: vi.fn(),
   linkWithCredential: vi.fn(),
+  toastError: vi.fn(),
   githubPendingCredential: {
     providerId: "github.com",
     accessToken: "synthetic-secret",
@@ -75,6 +76,9 @@ vi.mock("@/lib/previewEnvironment", () => ({
 
 vi.mock("firebase/app", async (importOriginal) => ({
   ...(await importOriginal<typeof import("firebase/app")>()),
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: { error: mocks.toastError, success: vi.fn(), info: vi.fn() },
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -165,6 +169,7 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/lib/firebase", () => ({
   auth: {
+    signOut: (...args: unknown[]) => mocks.signOut(...args),
     get currentUser() {
       return mocks.authUser
     },
@@ -236,6 +241,7 @@ describe("Login", () => {
     mocks.signInWithEmailAndPassword.mockReset()
     mocks.signInWithPopup.mockReset()
     mocks.linkWithCredential.mockReset()
+    mocks.toastError.mockReset()
     mocks.sendEmailVerification.mockReset()
     mocks.shouldFallbackGooglePopupToRedirect = false
     mocks.supportsGoogleRedirectHostname = true
@@ -388,6 +394,38 @@ describe("Login", () => {
       expect(
         screen.getByRole("button", { name: "Continue with GitHub" })
       ).not.toBeDisabled()
+    )
+    expect(mocks.createUser).not.toHaveBeenCalled()
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
+
+  it("keeps missing-email guidance and blocks onboarding when clearing the GitHub session fails", async () => {
+    mocks.getUser.mockResolvedValueOnce({ err: new Error("profile missing") })
+    mocks.signInWithPopup.mockImplementationOnce(async () => {
+      mocks.authUser = {
+        uid: "github-no-email",
+        email: null,
+        emailVerified: false,
+        providerData: [{ providerId: "github.com" }],
+      }
+      return { user: mocks.authUser }
+    })
+    mocks.signOut.mockRejectedValueOnce(
+      new Error("synthetic sign-out storage failure")
+    )
+    render(() => <Login />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Continue with GitHub" })
+    )
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Continue with GitHub" })
+      ).not.toBeDisabled()
+    )
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "GitHub didn't provide an email address.",
+      expect.anything()
     )
     expect(mocks.createUser).not.toHaveBeenCalled()
     expect(mocks.navigate).not.toHaveBeenCalled()

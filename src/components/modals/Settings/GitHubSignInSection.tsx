@@ -1,4 +1,5 @@
 import { createMutation } from "@tanstack/solid-query"
+import { Capacitor } from "@capacitor/core"
 import { createEffect, createResource, createSignal, on, Show } from "solid-js"
 import { getGitHubIdentity, type GitHubIdentity } from "@/api/githubIdentity"
 import { Button } from "@/components/ui/button"
@@ -14,7 +15,12 @@ import {
   type ReauthInput,
   ReauthUnavailableError,
 } from "@/lib/authCredentials"
-import { prepareGitHubSignInLink, removeGitHubSignIn } from "@/lib/githubSignIn"
+import {
+  gitHubSignInBrowserURL,
+  openGitHubSignInInBrowser,
+  prepareGitHubSignInLink,
+  removeGitHubSignIn,
+} from "@/lib/githubSignIn"
 
 /** Login credentials and repository permissions are deliberately separate. */
 export default function GitHubSignInSection(props: {
@@ -23,6 +29,7 @@ export default function GitHubSignInSection(props: {
 }) {
   const t = useT()
   const { user, activeAccountID } = useAuth()
+  const native = Capacitor.isNativePlatform()
   const [version, setVersion] = createSignal(0)
   const [identity, { refetch }] = createResource(
     () => (user() ? { user: user()!, version: version() } : undefined),
@@ -59,8 +66,25 @@ export default function GitHubSignInSection(props: {
     return { kind: "oauth", providerID }
   }
   const mutation = createMutation(() => ({
-    mutationFn: async (operation: "link" | "remove") => {
+    mutationFn: async (
+      operation: "link" | "remove" | "browser" | "refresh"
+    ) => {
       const uid = user()?.uid
+      const slot = activeAccountID?.()
+      if (operation === "browser") {
+        await openGitHubSignInInBrowser()
+        return
+      }
+      if (operation === "refresh") {
+        const current = user()
+        if (!current) return
+        await current.reload()
+        await current.getIdToken(true)
+        if (user()?.uid !== uid || activeAccountID?.() !== slot) return
+        await refetch()
+        props.onChanged?.()
+        return
+      }
       if (operation === "link") {
         const link = preparedLink()
         if (!link) {
@@ -108,6 +132,13 @@ export default function GitHubSignInSection(props: {
         data-testid="github-sign-in-section"
         class="space-y-3 px-4 py-3"
       >
+        <Show when={user()?.email || user()?.displayName}>
+          <p class="text-sm font-medium">
+            <T>
+              Ditto account: <Var>{user()?.email || user()?.displayName}</Var>
+            </T>
+          </p>
+        </Show>
         <p class="text-sm leading-6 text-muted-foreground">
           <T>
             Use GitHub to sign in to this Ditto account. Repository access is
@@ -141,50 +172,111 @@ export default function GitHubSignInSection(props: {
             }
           >
             <Show
-              when={currentIdentity()?.linked}
+              when={!native}
               fallback={
-                <Button
-                  variant="outline"
-                  class="min-h-11"
-                  disabled={mutation.isPending}
-                  onClick={() => {
-                    reset()
-                    setAction("link")
-                  }}
+                <div
+                  class="space-y-3"
+                  data-testid="github-sign-in-native-handoff"
                 >
-                  <T>Link GitHub sign-in</T>
-                </Button>
+                  <Show when={currentIdentity()?.linked}>
+                    <p class="text-sm font-medium">
+                      <T>GitHub is linked to this account.</T>
+                    </p>
+                  </Show>
+                  <p class="text-sm leading-6 text-muted-foreground">
+                    <T>
+                      Manage GitHub sign-in in your browser. Sign in to this
+                      same Ditto account there, then return here and refresh.
+                    </T>
+                  </p>
+                  <div class="flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      class="min-h-11"
+                      disabled={mutation.isPending || !gitHubSignInBrowserURL()}
+                      onClick={() => {
+                        operationUID = user()?.uid
+                        setError("")
+                        mutation.mutate("browser")
+                      }}
+                    >
+                      <T>Manage GitHub sign-in in browser</T>
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      class="min-h-11"
+                      disabled={mutation.isPending}
+                      onClick={() => {
+                        operationUID = user()?.uid
+                        setError("")
+                        mutation.mutate("refresh")
+                      }}
+                    >
+                      <T>Refresh sign-in status</T>
+                    </Button>
+                  </div>
+                  <Show when={!gitHubSignInBrowserURL()}>
+                    <p class="text-sm text-muted-foreground">
+                      <T>
+                        Open this Ditto environment in a browser to manage
+                        GitHub sign-in.
+                      </T>
+                    </p>
+                  </Show>
+                </div>
               }
             >
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <p
-                  class="text-sm font-medium"
-                  data-testid="github-sign-in-linked"
-                >
-                  <T>GitHub is linked to this account.</T>
-                </p>
-                <Show when={currentIdentity()?.canUnlink}>
+              <Show
+                when={currentIdentity()?.linked}
+                fallback={
                   <Button
                     variant="outline"
-                    size="sm"
                     class="min-h-11"
                     disabled={mutation.isPending}
                     onClick={() => {
                       reset()
-                      setAction("remove")
+                      setAction("link")
                     }}
                   >
-                    <T>Remove GitHub sign-in</T>
+                    <T>Link GitHub sign-in</T>
                   </Button>
+                }
+              >
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <p
+                    class="text-sm font-medium"
+                    data-testid="github-sign-in-linked"
+                  >
+                    <T>GitHub is linked to this account.</T>
+                  </p>
+                  <Show when={currentIdentity()?.canUnlink}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      class="min-h-11"
+                      disabled={mutation.isPending}
+                      onClick={() => {
+                        reset()
+                        setAction("remove")
+                      }}
+                    >
+                      <T>Remove GitHub sign-in</T>
+                    </Button>
+                  </Show>
+                </div>
+                <Show when={!currentIdentity()?.canUnlink}>
+                  <p class="text-sm text-muted-foreground">
+                    <T>Add another sign-in method before removing GitHub.</T>
+                  </p>
                 </Show>
-              </div>
-              <Show when={!currentIdentity()?.canUnlink}>
-                <p class="text-sm text-muted-foreground">
-                  <T>Add another sign-in method before removing GitHub.</T>
-                </p>
               </Show>
             </Show>
           </Show>
+        </Show>
+        <Show when={error() && !action()}>
+          <p role="alert" class="text-sm text-destructive">
+            {error()}
+          </p>
         </Show>
         <Show when={action()}>
           <form class="space-y-3 border-t border-border pt-3" onSubmit={submit}>

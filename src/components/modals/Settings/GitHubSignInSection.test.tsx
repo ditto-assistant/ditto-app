@@ -17,6 +17,11 @@ const mocks = vi.hoisted(() => ({
   prepare: vi.fn(),
   link: vi.fn(),
   remove: vi.fn(),
+  native: false,
+  browser: vi.fn(),
+}))
+vi.mock("@capacitor/core", () => ({
+  Capacitor: { isNativePlatform: () => mocks.native },
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => mocks.readUser() }),
@@ -25,6 +30,8 @@ vi.mock("@/api/githubIdentity", () => ({ getGitHubIdentity: mocks.identity }))
 vi.mock("@/lib/githubSignIn", () => ({
   prepareGitHubSignInLink: mocks.prepare,
   removeGitHubSignIn: mocks.remove,
+  gitHubSignInBrowserURL: () => "https://pr-3458-app.heyditto.ai/github/setup",
+  openGitHubSignInInBrowser: mocks.browser,
 }))
 
 const account = (uid = "ditto-a") =>
@@ -33,10 +40,13 @@ const account = (uid = "ditto-a") =>
     email: `${uid}@example.test`,
     emailVerified: true,
     providerData: [{ providerId: "password", uid }],
-  }) as User
+    reload: vi.fn(async () => {}),
+    getIdToken: vi.fn(async () => "refreshed-token"),
+  }) as unknown as User
 let setUser: (value: User) => User
 beforeEach(() => {
   vi.resetAllMocks()
+  mocks.native = false
   const [user, update] = createSignal<User | null>(account())
   mocks.readUser = user
   setUser = update as (value: User) => User
@@ -47,18 +57,103 @@ beforeEach(() => {
   })
 })
 afterEach(cleanup)
-function mount() {
+function mount(onVerified?: (identity: unknown) => void) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   return render(() => (
     <QueryClientProvider client={client}>
-      <GitHubSignInSection />
+      <GitHubSignInSection onVerified={onVerified} />
     </QueryClientProvider>
   ))
 }
 
 describe("GitHub sign-in settings", () => {
+  it("reports identity as unknown and offers retry after a failed refresh", async () => {
+    mocks.native = true
+    mocks.identity.mockResolvedValue({
+      linked: true,
+      githubUserID: "123",
+      canUnlink: true,
+    })
+    const observed = vi.fn()
+    mount(observed)
+    await screen.findByText("GitHub is linked to this account.")
+    expect(observed).toHaveBeenLastCalledWith({
+      linked: true,
+      githubUserID: "123",
+      canUnlink: true,
+    })
+    mocks.identity.mockRejectedValueOnce(new Error("lookup unavailable"))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Refresh sign-in status" })
+    )
+    await screen.findByText("GitHub sign-in couldn't be checked.")
+    expect(observed).toHaveBeenLastCalledWith(undefined)
+    expect(
+      screen.queryByText("GitHub is linked to this account.")
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible()
+  })
+
+  it("returns a cancelled authorization to fresh confirmation instead of retaining a consumed proof", async () => {
+    mocks.link.mockRejectedValueOnce(
+      Object.assign(new Error("cancelled"), {
+        code: "auth/popup-closed-by-user",
+      })
+    )
+    mount()
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Link GitHub sign-in" })
+    )
+    await fireEvent.input(screen.getByLabelText("Current password"), {
+      target: { value: "password" },
+    })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Confirm Ditto account" })
+    )
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Authorize GitHub sign-in" })
+    )
+    await screen.findByRole("button", { name: "Confirm Ditto account" })
+    expect(screen.getByLabelText("Current password")).toHaveValue("")
+    expect(
+      screen.queryByRole("button", { name: "Authorize GitHub sign-in" })
+    ).not.toBeInTheDocument()
+  })
+  it("offers native browser management and refreshes the same account after returning", async () => {
+    mocks.native = true
+    const current = mocks.readUser()!
+    mount()
+    await fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Manage GitHub sign-in in browser",
+      })
+    )
+    await waitFor(() => expect(mocks.browser).toHaveBeenCalledOnce())
+    expect(mocks.prepare).not.toHaveBeenCalled()
+    expect(mocks.remove).not.toHaveBeenCalled()
+    expect(
+      screen.queryByRole("button", { name: "Link GitHub sign-in" })
+    ).not.toBeInTheDocument()
+    mocks.identity.mockResolvedValue({
+      linked: true,
+      githubUserID: "123",
+      canUnlink: true,
+    })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Refresh sign-in status" })
+      ).not.toBeDisabled()
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Refresh sign-in status" })
+    )
+    await screen.findByText("GitHub is linked to this account.")
+    expect(current.reload).toHaveBeenCalledOnce()
+    expect(current.getIdToken).toHaveBeenCalledWith(true)
+    expect(mocks.identity).toHaveBeenLastCalledWith(current)
+  })
   it("requires an explicit action and account proof before linking", async () => {
     mocks.prepare.mockImplementation(
       async (resolve: () => Promise<unknown>) => {

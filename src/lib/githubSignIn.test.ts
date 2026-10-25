@@ -11,7 +11,13 @@ const mocks = vi.hoisted(() => ({
   unlink: vi.fn(),
   nativeCredential: vi.fn(),
   resetNative: vi.fn(),
+  nativeBrowser: vi.fn(),
+  apiBase: "https://api.heyditto.ai",
 }))
+vi.mock("@capacitor/inappbrowser", () => ({
+  InAppBrowser: { openInExternalBrowser: mocks.nativeBrowser },
+}))
+vi.mock("@/firebaseConfig", () => ({ getAPIBaseURL: () => mocks.apiBase }))
 vi.mock("@capacitor/core", () => ({
   Capacitor: { isNativePlatform: () => mocks.native },
 }))
@@ -41,9 +47,11 @@ vi.mock("@/lib/firebase", () => ({
 
 import {
   canRemoveGitHubSignIn,
+  gitHubSignInBrowserURL,
   hasGitHubSignIn,
   linkGitHubSignIn,
   prepareGitHubSignInLink,
+  openGitHubSignInInBrowser,
   removeGitHubSignIn,
 } from "./githubSignIn"
 
@@ -65,11 +73,27 @@ beforeEach(() => {
   mocks.native = false
   mocks.accountID = "account-a"
   mocks.user = user()
+  mocks.apiBase = "https://api.heyditto.ai"
   mocks.confirm.mockImplementation(async () => mocks.user)
 })
 const resolve = vi.fn()
 
 describe("explicit GitHub sign-in linking", () => {
+  it("requires new account proof after a failed or cancelled authorization attempt", async () => {
+    const authorize = await prepareGitHubSignInLink(resolve)
+    mocks.linkWithPopup.mockRejectedValueOnce(
+      Object.assign(new Error("cancelled"), {
+        code: "auth/popup-closed-by-user",
+      })
+    )
+    await expect(authorize()).rejects.toMatchObject({
+      code: "auth/popup-closed-by-user",
+    })
+    await expect(authorize()).rejects.toMatchObject({
+      code: "auth/requires-recent-login",
+    })
+    expect(mocks.linkWithPopup).toHaveBeenCalledOnce()
+  })
   it("does not authorize until the fresh proof continuation is invoked and never reuses it", async () => {
     const authorize = await prepareGitHubSignInLink(resolve)
     expect(mocks.linkWithPopup).not.toHaveBeenCalled()
@@ -144,15 +168,28 @@ describe("explicit GitHub sign-in linking", () => {
     expect(mocks.linkWithPopup).not.toHaveBeenCalled()
   })
 
-  it("clears the native singleton bridge and never links a credential after switching account", async () => {
+  it("requires a browser before any native Firebase sign-in, reauth or credential acquisition", async () => {
     mocks.native = true
-    mocks.nativeCredential.mockImplementationOnce(async () => {
-      mocks.user = user(["password"], "ditto-b")
-      return { providerId: "github.com" }
+    mocks.nativeCredential.mockRejectedValueOnce(
+      Object.assign(new Error("already used"), {
+        code: "auth/credential-already-in-use",
+      })
+    )
+    await expect(linkGitHubSignIn(resolve)).rejects.toMatchObject({
+      code: "auth/github-browser-required",
     })
-    await expect(linkGitHubSignIn(resolve)).rejects.toThrow()
+    await expect(prepareGitHubSignInLink(resolve)).rejects.toMatchObject({
+      code: "auth/github-browser-required",
+    })
+    await expect(removeGitHubSignIn(resolve)).rejects.toMatchObject({
+      code: "auth/github-browser-required",
+    })
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    expect(mocks.nativeCredential).not.toHaveBeenCalled()
     expect(mocks.linkWithCredential).not.toHaveBeenCalled()
-    expect(mocks.resetNative).toHaveBeenCalledTimes(2)
+    expect(mocks.linkWithPopup).not.toHaveBeenCalled()
+    expect(mocks.resetNative).not.toHaveBeenCalled()
+    expect(mocks.unlink).not.toHaveBeenCalled()
   })
 
   it("does not reinterpret a GitHub repository connection as a login method", () => {
@@ -177,6 +214,13 @@ describe("removing GitHub sign-in", () => {
     expect(canRemoveGitHubSignIn(user(["github.com", "unknown.example"]))).toBe(
       false
     )
+    expect(canRemoveGitHubSignIn(user(["github.com", "phone"]))).toBe(false)
+    expect(canRemoveGitHubSignIn(user(["github.com", "microsoft.com"]))).toBe(
+      false
+    )
+    expect(canRemoveGitHubSignIn(user(["github.com", "twitter.com"]))).toBe(
+      true
+    )
     const empty = user(["github.com", "google.com"])
     Object.assign(empty.providerData[1], { uid: "" })
     expect(canRemoveGitHubSignIn(empty)).toBe(false)
@@ -189,5 +233,38 @@ describe("removing GitHub sign-in", () => {
     expect(mocks.confirm.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.unlink.mock.invocationCallOrder[0]
     )
+  })
+})
+
+describe("matching browser handoff", () => {
+  it("preserves preview and staging environments without credentials or account ids in the URL", async () => {
+    expect(gitHubSignInBrowserURL("https://api.heyditto.ai")).toBe(
+      "https://app.heyditto.ai/github/setup"
+    )
+    expect(gitHubSignInBrowserURL("https://staging-api.heyditto.ai")).toBe(
+      "https://staging-app.heyditto.ai/github/setup"
+    )
+    mocks.apiBase = "https://pr-3458-api.heyditto.ai"
+    await openGitHubSignInInBrowser()
+    expect(mocks.nativeBrowser).toHaveBeenCalledWith({
+      url: "https://pr-3458-app.heyditto.ai/github/setup",
+    })
+    expect(mocks.confirm).not.toHaveBeenCalled()
+  })
+
+  it("refuses unknown, local or credential-bearing API bases", async () => {
+    for (const base of [
+      "https://evil.test",
+      "http://localhost:3400",
+      "https://api.heyditto.ai.evil.test",
+      "https://secret@api.heyditto.ai",
+      "https://api.heyditto.ai/?token=secret",
+    ])
+      expect(gitHubSignInBrowserURL(base)).toBeNull()
+    mocks.apiBase = "http://localhost:3400"
+    await expect(openGitHubSignInInBrowser()).rejects.toMatchObject({
+      code: "auth/github-browser-unavailable",
+    })
+    expect(mocks.nativeBrowser).not.toHaveBeenCalled()
   })
 })

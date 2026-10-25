@@ -184,6 +184,9 @@ const Login = () => {
     socialProviderLoading() !== null ||
     isResolvingGoogleRedirect()
   const [verificationMessage, setVerificationMessage] = createSignal("")
+  const [unprovisionedGitHubUID, setUnprovisionedGitHubUID] = createSignal<
+    string | null
+  >(null)
   const [createdAccountEmail, setCreatedAccountEmail] = createSignal("")
   const [showTOS, setShowTOS] = createSignal(false)
   const [isViewingTOS, setIsViewingTOS] = createSignal(false)
@@ -375,6 +378,7 @@ const Login = () => {
   createEffect(
     () => ({
       user: authUser(),
+      unprovisionedUID: unprovisionedGitHubUID(),
       busy:
         isResolvingGoogleRedirect() ||
         isSubmitting() ||
@@ -382,8 +386,8 @@ const Login = () => {
         showTOS(),
       redirect: redirectTo(),
     }),
-    ({ user, busy, redirect }) => {
-      if (busy) return
+    ({ user, unprovisionedUID, busy, redirect }) => {
+      if (busy || user?.uid === unprovisionedUID) return
       if (canAccessAuthenticatedRoutes(user)) {
         // Intent is being honored now — drop the stashed copy so it can't hijack a
         // later unrelated sign-in.
@@ -503,7 +507,7 @@ const Login = () => {
     if (isNewUser && !email && method === "github") {
       // A GitHub account can still have no usable email after consent. Don't
       // fabricate an address or send a new identity into unprovisioned setup.
-      if (auth.currentUser?.uid === user.uid) await auth.signOut()
+      setUnprovisionedGitHubUID(user.uid)
       showAuthErrorToast(t(msg("GitHub didn't provide an email address.")), {
         code: "auth/github-email-required",
         message: t(
@@ -513,8 +517,18 @@ const Login = () => {
         ),
         copyText: "provider=github\ncode=auth/github-email-required",
       })
+      if (auth.currentUser?.uid === user.uid) {
+        try {
+          await auth.signOut()
+        } catch {
+          // Keep this identity on the sign-in screen even if local persistence
+          // could not be cleared. The specific recovery above still applies.
+          console.warn("Couldn't clear an unprovisioned GitHub sign-in session")
+        }
+      }
       return
     }
+    setUnprovisionedGitHubUID(null)
     if (isNewUser && email) {
       const createUserResult = await createUser({
         userID: user.uid,
