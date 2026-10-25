@@ -2,22 +2,25 @@ name: Release Notes
 
 # Automated release-notes PR: after the main deploy/release workflow finishes,
 # a headless OpenCode agent (same pattern as the backend's feedback-triage and
-# mcp-maintenance workflows) takes the version semantic-release just tagged,
-# scaffolds the matching What's New JSON (bun run generate:whats-new) and
-# writes user-facing notes from the merged commits. Full agent instructions
-# live in .github/release-notes/prompt.md. The PR also brings package.json up
-# to the tagged version, because the release job never pushes to main.
+# mcp-maintenance workflows) takes the version semantic-release just tagged
+# and writes the matching What's New JSON from the merged commits. Full agent
+# instructions live in .github/release-notes/prompt.md. The PR also brings
+# package.json up to the tagged version, because the release job never pushes
+# to main.
 #
-# Two jobs, because commit subjects are untrusted input:
-#   - draft runs the agent with no GitHub write access, then uploads only
-#     package.json and the notes JSON as an artifact. Nothing else from that
-#     machine is trusted afterwards: the agent can edit the checkout
-#     (scripts, node_modules, git hooks), so later steps there could run
-#     agent-written code.
+# Two jobs, because commit messages are untrusted input:
+#   - draft runs the agent with no GitHub write access and no shell at all:
+#     it reads files and writes the one notes JSON, nothing else. Any command
+#     it could run would let it run its own code, since it can edit the
+#     checkout (package.json scripts, node_modules, .git/config) and the
+#     command would pick that up with OPENCODE_API_KEY in its environment. So
+#     the workflow renders the commit history for it up front. Only
+#     package.json and the notes JSON leave the job, as an artifact.
 #   - publish starts on a fresh VM from a trusted checkout, overlays just
-#     those files, checks that nothing changed but package.json's version
-#     line and one new notes JSON (scripts/release/check-release-notes-diff.ts
-#     from that trusted checkout), and only then gets a token, pushes a
+#     those files, formats the notes, checks that nothing changed but
+#     package.json's version line and one new notes JSON
+#     (scripts/release/check-release-notes-diff.ts from that trusted
+#     checkout), and only then gets a token, pushes a
 #     release-notes/v<version> branch and opens the PR.
 # Humans review + merge the PR; this workflow never pushes to main directly.
 #
@@ -129,10 +132,14 @@ jobs:
           if git log --oneline "$BASE".."$RELEASE_SHA" -- 'src/' ':(exclude)src/components/WhatsNew/versions' | grep . >/dev/null; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             # Source material for the agent, kept outside the checkout so it
-            # can never be committed.
-            git log --format='%h %s' "$BASE".."$RELEASE_SHA" > "${RUNNER_TEMP}/release-notes-commits.txt"
+            # can never be committed. Each commit's message and changed files
+            # are rendered here because the agent has no shell to run git.
+            # Only the header starts at column 0: %w indents every body line
+            # (git log's --stat lines are indented already), so a body line
+            # shaped like "=== <sha> <subject>" cannot pass for a header.
+            git log --stat=120 --format='%n=== %h %s%n%n%w(0,4,4)%b' "$BASE".."$RELEASE_SHA" > "${RUNNER_TEMP}/release-notes-commits.txt"
             echo "Commits since last release notes ($BASE):"
-            cat "${RUNNER_TEMP}/release-notes-commits.txt"
+            git log --format='%h %s' "$BASE".."$RELEASE_SHA"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No user-facing src/ changes since $BASE; skipping."
@@ -169,21 +176,13 @@ jobs:
           # Ephemeral, CI-only opencode config (torn down in Cleanup), passed
           # via $OPENCODE_CONFIG — never a committed opencode.json that would
           # apply to anyone running opencode locally. The agent has no GitHub
-          # credentials, and everything is denied except reading, editing
-          # files, and the few commands the prompt needs. Rules are given
-          # under both "bash" and "shell" because opencode has used both names
-          # for the shell tool; the last matching rule wins.
-          shell_rules='{
-            "*": "deny",
-            "git show *": "allow",
-            "git log *": "allow",
-            "git tag --list *": "allow",
-            "bun run generate:whats-new": "allow",
-            "bunx oxfmt *": "allow"
-          }'
+          # credentials and may only read files and write files: no shell
+          # (under both "bash" and "shell", the names opencode has used for
+          # that tool), no web. Built-in formatters and language servers are
+          # off too, because opencode runs them from the checkout after an
+          # edit, and the checkout is agent-writable.
           jq -n \
             --arg commits "${RUNNER_TEMP}/release-notes-commits.txt" \
-            --argjson shell "$shell_rules" \
             '{
               "$schema": "https://opencode.ai/config.json",
               permission: {
@@ -193,12 +192,14 @@ jobs:
                 grep: "allow",
                 list: "allow",
                 edit: "allow",
-                bash: $shell,
-                shell: $shell,
+                bash: "deny",
+                shell: "deny",
                 webfetch: "deny",
                 websearch: "deny",
                 external_directory: { "*": "deny", ($commits): "allow" }
               },
+              formatter: false,
+              lsp: false,
               provider: { opencode: { options: { apiKey: "{env:OPENCODE_API_KEY}" } } },
               agent: {
                 "release-notes": {
@@ -238,7 +239,7 @@ jobs:
         run: |
           set -euo pipefail
           "$OPENCODE_BIN" --version
-          PROMPT="Read .github/release-notes/prompt.md for your full instructions, then read \$COMMITS_FILE (the commits merged since the last release notes; the range starts after \$BASE_SHA) and prepare the release notes for \$RELEASE_VERSION: scaffold and write the What's New JSON, then format that JSON file. Edit files only; do not create branches, commits or pull requests. If nothing user-facing changed, change nothing."
+          PROMPT="Read .github/release-notes/prompt.md for your full instructions, then read \$COMMITS_FILE (the commits merged since the last release notes, with their messages and changed files; the range starts after \$BASE_SHA) and write the What's New JSON for \$RELEASE_VERSION. You can only read and write files. If nothing user-facing changed, change nothing."
           "$OPENCODE_BIN" run --agent release-notes --model "$MODEL" "$PROMPT"
 
       # Untrusted output: publish validates it from a trusted checkout.
@@ -332,6 +333,18 @@ jobs:
             fi
           else
             echo "No new release notes for v${RELEASE_VERSION}; nothing to publish."
+          fi
+
+      # Formatting happens here, with this job's trusted oxfmt, because the
+      # agent has no shell and the draft job's node_modules is agent-writable.
+      - name: Format the notes
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          notes="src/components/WhatsNew/versions/${RELEASE_VERSION}.json"
+          if [ -f "$notes" ] && [ -n "$(git status --porcelain -- "$notes")" ]; then
+            bunx oxfmt "$notes"
           fi
 
       # The validator runs from this job's own trusted checkout.

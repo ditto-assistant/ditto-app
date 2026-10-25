@@ -76,6 +76,29 @@ describe("semantic-release integration", () => {
     expect(deployWorkflow).toContain(
       "RELEASED: ${{ needs.release.outputs.version }}"
     )
+    // The release job holds a contents:write token; it never runs on a
+    // persistent self-hosted machine.
+    const releaseJob = deployWorkflow.slice(
+      deployWorkflow.indexOf("  release:"),
+      deployWorkflow.indexOf("  build_and_deploy:")
+    )
+    expect(releaseJob).toContain("runs-on: ubuntu-24.04")
+    expect(releaseJob).not.toMatch(/runs-on: \[?self-hosted/)
+  })
+
+  it("pins the deploy job's third-party actions to commit SHAs", () => {
+    // build_and_deploy holds the Firebase deploy secrets; a moved tag must not
+    // be able to change the setup-bun or checkout code it runs.
+    const deployJob = deployWorkflow.slice(
+      deployWorkflow.indexOf("  build_and_deploy:")
+    )
+    for (const action of ["oven-sh/setup-bun", "actions/checkout"]) {
+      const uses = [
+        ...deployJob.matchAll(new RegExp(`uses: ${action}@(\\S+)`, "g")),
+      ].map((m) => m[1])
+      expect(uses.length, action).toBeGreaterThan(0)
+      for (const ref of uses) expect(ref, action).toMatch(/^[0-9a-f]{40}$/)
+    }
   })
 
   it("starts release notes only after release completes on main", () => {
@@ -131,5 +154,27 @@ describe("semantic-release integration", () => {
     )
     expect(gateJob).toContain("github.event.workflow_run.head_branch == 'main'")
     expect(gateJob).not.toContain("workflow_run.conclusion")
+  })
+
+  it("gives the release-notes agent no way to run commands", () => {
+    // The agent can edit the checkout, so any command it may run (a package
+    // script, bunx, even git with an edited .git/config) could run its own
+    // code with OPENCODE_API_KEY in the environment.
+    const draftJob = notesWorkflow.slice(
+      notesWorkflow.indexOf("  draft:"),
+      notesWorkflow.indexOf("  publish:")
+    )
+    expect(draftJob).toContain('bash: "deny"')
+    expect(draftJob).toContain('shell: "deny"')
+    expect(draftJob).toContain("formatter: false")
+    expect(draftJob).toContain("lsp: false")
+    expect(draftJob).not.toMatch(/runs-on: \[?self-hosted/)
+    // Commit bodies are indented, so a body line shaped like a commit header
+    // cannot start a fake record in the agent's input.
+    expect(draftJob).toContain("--format='%n=== %h %s%n%n%w(0,4,4)%b'")
+    // The agent no longer scaffolds or formats; publish formats instead.
+    expect(notesPrompt).not.toMatch(/generate:whats-new|bunx|git show/)
+    const publishJob = notesWorkflow.slice(notesWorkflow.indexOf("  publish:"))
+    expect(publishJob).toContain('bunx oxfmt "$notes"')
   })
 })
