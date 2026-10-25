@@ -199,7 +199,9 @@ export function LiveModeButton(props: {
     registerComposerLiveEntry(() => COMPOSER_SURFACES.has(mainSurface()))
   }
   const binding = () => keyboardShortcut("toggle-live-mode")
-  const running = () => live.isActive() && live.mode() === "live"
+  // Any session counts, meeting included: the launcher cannot start a second
+  // one, so it must not offer to.
+  const running = () => live.isActive()
   // aria-disabled rather than disabled, so the tooltip can still say why.
   const blocked = () => !running() && !!props.disabledReason
   const activate = () => {

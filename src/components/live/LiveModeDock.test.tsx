@@ -293,6 +293,20 @@ describe("LiveModeDock", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("never offers to start live mode while a meeting is running", () => {
+    setActive(true)
+    setMode("meeting")
+    render(() => <LiveModeButton placement="composer" />)
+
+    expect(
+      screen.queryByRole("button", { name: "Start live mode" })
+    ).not.toBeInTheDocument()
+    const button = screen.getByRole("button", { name: "Show live mode" })
+    expect(button).toHaveAttribute("aria-pressed", "true")
+    fireEvent.click(button)
+    expect(mocks.startLiveMode).not.toHaveBeenCalled()
+  })
+
   it("drives the aura from speech output while speaking and mic input otherwise", () => {
     setActive(true)
     render(() => <LiveModeDock />)
