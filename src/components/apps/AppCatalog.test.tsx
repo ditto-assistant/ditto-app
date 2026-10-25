@@ -1498,19 +1498,26 @@ describe("AppCatalog", () => {
     )
   })
 
-  it("offers retry when native connection lookup fails", async () => {
-    window.history.replaceState({}, "", "/settings/apps?connect=groupme")
-    const retry = vi.fn()
-    render(() => (
-      <AppCatalog connectionDirectory nativeError onRetryNative={retry} />
-    ))
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Couldn't load this connection"
-    )
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
-    expect(retry).toHaveBeenCalledOnce()
-    expect(window.location.search).toBe("?connect=groupme")
-  })
+  it.each(["", "&connectSource=ditto"])(
+    "offers retry when native connection lookup fails %s",
+    async (source) => {
+      window.history.replaceState(
+        {},
+        "",
+        "/settings/apps?connect=groupme" + source
+      )
+      const retry = vi.fn()
+      render(() => (
+        <AppCatalog connectionDirectory nativeError onRetryNative={retry} />
+      ))
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Couldn't load this connection"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+      expect(retry).toHaveBeenCalledOnce()
+      expect(window.location.search).toBe("?connect=groupme" + source)
+    }
+  )
 
   it("does not open an unavailable native connector or start OAuth", async () => {
     window.history.replaceState({}, "", "/settings/apps?connect=teamsnap-one")

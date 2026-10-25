@@ -988,7 +988,9 @@ export const AppCatalog: Component<{
       return
     }
     if (connectSource() === "ditto") {
-      setConnectIssue("unavailable")
+      setConnectIssue(
+        props.nativeError || ownedAppsQuery.isError ? "error" : "unavailable"
+      )
       return
     }
     if (
