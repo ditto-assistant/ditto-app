@@ -393,7 +393,9 @@ export function LiveModeDock(): JSX.Element {
   createHotkey(
     () => registerableKeyboardShortcut("toggle-live-mode"),
     () => {
-      if (!auth.user()) return
+      // A dock preview stands in for the session; like the orb's controls,
+      // the hotkey must not start or end the real one underneath it.
+      if (!auth.user() || preview()) return
       if (live.isActive()) {
         live.stopLiveMode()
         return
