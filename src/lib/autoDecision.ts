@@ -1,0 +1,158 @@
+import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
+
+import type { LLMModel } from "@/api/schemas/model"
+import { msg, type TranslateFn } from "@/i18n"
+import { normalizeModelDisplayName } from "@/lib/model-display-names"
+
+/**
+ * What Auto chose for a turn, as the backend announces it before the reply
+ * starts (`model.routing`): the model, the reasoning effort, and the models the
+ * user's level could have given it. The app shows the choice being made while
+ * the reply is on its way.
+ */
+export interface AutoDecision {
+  model: string
+  effort?: string
+  /** The models Auto chose between, fastest first. Always includes `model`. */
+  candidates: string[]
+  level: string
+  tier: string
+  reason: string
+}
+
+/**
+ * The decision in a `model.routing` frame, or null for anything that is not a
+ * complete Auto decision: a malformed frame, another mode, or an older
+ * backend's notice without a model.
+ */
+export function parseAutoDecision(data: unknown): AutoDecision | null {
+  if (!data || typeof data !== "object") return null
+  const routing = data as Record<string, unknown>
+  if (routing.mode !== "auto") return null
+  const model = typeof routing.model === "string" ? routing.model.trim() : ""
+  if (!model) return null
+  const listed = Array.isArray(routing.candidates)
+    ? routing.candidates.filter(
+        (candidate): candidate is string =>
+          typeof candidate === "string" && candidate.trim() !== ""
+      )
+    : []
+  return {
+    model,
+    effort:
+      typeof routing.effort === "string" && routing.effort
+        ? routing.effort
+        : undefined,
+    candidates: listed.includes(model) ? listed : [...listed, model],
+    level: typeof routing.level === "string" ? routing.level : "",
+    tier: typeof routing.tier === "string" ? routing.tier : "",
+    reason: typeof routing.reason === "string" ? routing.reason : "",
+  }
+}
+
+/** A model id without its vendor prefix: "openai/gpt-6-luna" → "gpt-6-luna". */
+export function shortModelName(model: string): string {
+  return model.slice(model.lastIndexOf("/") + 1)
+}
+
+/**
+ * A readable name for a model id no cached catalog row names, in the
+ * catalog's style: "openai/gpt-6.1-sol" → "GPT-6.1 Sol",
+ * "anthropic/claude-sonnet-5" → "Claude Sonnet 5".
+ */
+export function readableModelName(model: string): string {
+  const words = shortModelName(model).split(/[-_]/).filter(Boolean)
+  if (words.length === 0) return model
+  const head = words[0]!.toLowerCase()
+  if (/^(gpt|o\d)$/.test(head) && words.length > 1 && /^\d/.test(words[1]!)) {
+    words.splice(0, 2, `${head.toUpperCase()}-${words[1]}`)
+  }
+  return words
+    .map((word) =>
+      /^[a-z]/.test(word) ? word[0]!.toUpperCase() + word.slice(1) : word
+    )
+    .join(" ")
+}
+
+// The model catalogs the composer's picker loads, as infinite queries.
+const MODEL_CATALOG_KEYS = [["modelsV5"], ["openRouterModels"]] as const
+
+/**
+ * The name the model picker shows for a model id ("GPT-6 Luna"), read from
+ * whatever catalog pages are already cached; a readable name made from the id
+ * when none has the model. A cache read, never a fetch: a streaming reply must not wait on, or
+ * suspend for, the catalog.
+ */
+export function cachedModelDisplayName(
+  queryClient: QueryClient,
+  model: string
+): string {
+  const matches = (item: LLMModel | undefined) =>
+    item?.name === model || item?.openrouterName === model
+  // The composer's own model (for Auto, its fast rung) is loaded on its own.
+  for (const [, row] of queryClient.getQueriesData<LLMModel>({
+    queryKey: ["llmModel"],
+  })) {
+    if (row && matches(row)) {
+      return normalizeModelDisplayName(row) || readableModelName(model)
+    }
+  }
+  for (const queryKey of MODEL_CATALOG_KEYS) {
+    for (const [, data] of queryClient.getQueriesData<{
+      pages?: { items?: LLMModel[] }[]
+    }>({ queryKey })) {
+      for (const page of data?.pages ?? []) {
+        const row = page.items?.find(matches)
+        if (row)
+          return normalizeModelDisplayName(row) || readableModelName(model)
+      }
+    }
+  }
+  return readableModelName(model)
+}
+
+/**
+ * Reads display names for model ids from the query cache, or, outside a query
+ * client (an isolated render), names them from the id alone.
+ */
+export function modelNameReader(
+  queryClient: QueryClient | undefined
+): (model: string) => string {
+  return (model) =>
+    queryClient
+      ? cachedModelDisplayName(queryClient, model)
+      : readableModelName(model)
+}
+
+/**
+ * How much reasoning a turn was given, in words. Undefined for an effort this
+ * app does not know (a newer backend), which is then simply not shown.
+ */
+export function autoEffortLabel(
+  effort: string | undefined,
+  t: TranslateFn
+): string | undefined {
+  switch (effort) {
+    case "none":
+      return t(msg("No reasoning"))
+    case "minimal":
+    case "low":
+      return t(msg("Low reasoning"))
+    case "medium":
+      return t(msg("Medium reasoning"))
+    case "high":
+    case "xhigh":
+    case "max":
+      return t(msg("High reasoning"))
+  }
+  return undefined
+}
+
+/** The query client, or undefined when rendered outside a provider. */
+export function useOptionalQueryClient(): QueryClient | undefined {
+  try {
+    return useQueryClient()
+  } catch {
+    return undefined
+  }
+}

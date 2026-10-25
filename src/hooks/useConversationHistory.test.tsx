@@ -1650,6 +1650,33 @@ describe("remote stream ingestion", () => {
     )
   })
 
+  it("keeps the first Auto decision of a turn, locally and over the socket", () => {
+    const get = renderProvider()
+    const routing = (model: string) => ({
+      mode: "auto",
+      model,
+      effort: "low",
+      candidates: ["openai/gpt-6-luna", "openai/gpt-6.1-sol"],
+      level: "balanced",
+      tier: "fast",
+      reason: "simple",
+    })
+    // No turn in flight: nothing to attach a decision to.
+    get().setAutoDecision(routing("openai/gpt-6-luna"))
+    expect(get().streamingAssistant()).toBeNull()
+
+    get().addOptimisticMessage([{ type: "text", content: "Hi" }])
+    get().setAutoDecision({ mode: "auto" })
+    expect(get().streamingAssistant()!.autoDecision).toBeUndefined()
+    get().setAutoDecision(routing("openai/gpt-6-luna"))
+    // The notice can arrive twice; a repeat must not restart the roll.
+    get().setAutoDecision(routing("openai/gpt-6.1-sol"))
+    expect(get().streamingAssistant()!.autoDecision).toMatchObject({
+      model: "openai/gpt-6-luna",
+      effort: "low",
+    })
+  })
+
   it("preserves image-result provenance when a later local result updates only its output", () => {
     const get = renderProvider()
     get().addOptimisticMessage([{ type: "text", content: "Make an image" }])

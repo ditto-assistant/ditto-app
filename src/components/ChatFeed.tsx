@@ -3068,6 +3068,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             isUser={false}
             isOptimistic={true}
             imagePartial={props.streamingAssistant!.generatedImagePartial}
+            autoDecision={props.streamingAssistant!.autoDecision}
             actorUID={props.actorUID}
             kgID={props.kgID}
             canModerate={props.canModerate}

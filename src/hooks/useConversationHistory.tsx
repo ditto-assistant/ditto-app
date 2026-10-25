@@ -66,6 +66,7 @@ import { autoOpenBrowser, rearmBrowserAutoOpen } from "@/hooks/useHomeScreen"
 import { useThreads } from "./useThreads"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { setPersonalMainIsEmpty } from "@/hooks/usePendingAgentThread"
+import { type AutoDecision, parseAutoDecision } from "@/lib/autoDecision"
 
 // Conversation feed cache lifetimes. See the query options for the rationale.
 const CONVERSATION_STALE_TIME_SOCKET_MS = 30 * 60 * 1000
@@ -300,6 +301,8 @@ interface SessionStreamState {
   pendingModerationText: string
   approvedModerationText: string
   generatedImagePartial?: string
+  /** What Auto chose for this turn, announced before the first token. */
+  autoDecision?: AutoDecision
 }
 
 // Streaming assistant state - only the assistant response is streaming,
@@ -309,6 +312,8 @@ export interface StreamingAssistant {
   output: ContentV2[]
   pendingModerationText?: string
   generatedImagePartial?: string
+  /** What Auto chose for this turn, announced before the first token. */
+  autoDecision?: AutoDecision
   /** Live streaming args by tool call ID — signal-backed for guaranteed reactivity */
   streamingArgs: Accessor<Map<string, string>>
   /** Provenance of a remote turn (a Router-recorded turn's inference context). */
@@ -375,6 +380,8 @@ interface ConversationContextType {
   approvePendingModerationResponse: (responseChunk: string) => void
   revealPendingModerationResponse: (responseText: string) => void
   flagOptimisticInputForAndroidModeration: (payload: unknown) => void
+  /** Records the `model.routing` decision for this device's in-flight turn. */
+  setAutoDecision: (routing: unknown) => void
   finalizeOptimisticMessage: (finalizedPairId: string) => void
   rollbackOptimisticMessage: (
     owner?: OptimisticRollbackOwner
@@ -490,6 +497,13 @@ interface ConversationContextType {
     identity?: RemoteStreamIdentity
   ) => void
   /** Mark the remote queued prompt as explicit for Android display policy. */
+  /** Records the `model.routing` decision for a remote (socket) turn. */
+  setRemoteAutoDecision: (
+    sessionId: string,
+    data: unknown,
+    graphID?: string,
+    identity?: RemoteStreamIdentity
+  ) => void
   flagRemoteInputForAndroidModeration: (
     sessionId: string,
     data: unknown,
@@ -997,6 +1011,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       output: slot.output,
       pendingModerationText: slot.pendingModerationText,
       generatedImagePartial: slot.generatedImagePartial,
+      autoDecision: slot.autoDecision,
       streamingArgs: isRemote
         ? () => remoteStreamingArgs().get(streamKey) ?? emptyStreamingArgs
         : streamingArgs,
@@ -1787,6 +1802,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingModerationText: "",
       approvedModerationText: "",
       generatedImagePartial: undefined,
+      autoDecision: undefined,
       durableCompletionBaselineDataUpdatedAt: undefined,
       durableCompletionRecoveryID: undefined,
     })
@@ -2209,6 +2225,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
 
     finalizeOptimisticMessageNow(finalizedPairId)
+  }
+
+  // The first decision for a turn is the one shown: the notice can reach a tab
+  // twice, and replaying it would restart the animation for the same choice.
+  const setAutoDecision = (routing: unknown) => {
+    const decision = parseAutoDecision(routing)
+    if (!decision) return
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId || state.autoDecision) return
+      state.autoDecision = decision
+    })
   }
 
   // Image generation progressive updates (partial frames)
@@ -3079,6 +3106,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       generatedImagePartial: existingRemote
         ? existing.generatedImagePartial
         : undefined,
+      autoDecision: existingRemote ? existing.autoDecision : undefined,
       durableCompletionBaselineDataUpdatedAt: existingRemote
         ? existing.durableCompletionBaselineDataUpdatedAt
         : undefined,
@@ -3163,6 +3191,25 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     data && typeof data === "object" && !Array.isArray(data)
       ? (data as Record<string, unknown>)
       : null
+
+  const setRemoteAutoDecision = (
+    sessionId: string,
+    data: unknown,
+    graphID = activeConversationGraphID(),
+    identity?: RemoteStreamIdentity
+  ) => {
+    const decision = parseAutoDecision(data)
+    if (!decision) return
+    mutateStream(
+      sessionId,
+      (state) => {
+        if (!state.pendingMessageId || state.autoDecision) return
+        state.autoDecision = decision
+      },
+      graphID,
+      identity
+    )
+  }
 
   const flagRemoteInputForAndroidModeration = (
     sessionId: string,
@@ -3991,6 +4038,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     appendRemoteStream,
     appendRemoteReasoning,
     addRemoteSeedMemories,
+    setRemoteAutoDecision,
+    setAutoDecision,
     flagRemoteInputForAndroidModeration,
     setRemoteTokenUsage,
     completeRemoteReasoning,

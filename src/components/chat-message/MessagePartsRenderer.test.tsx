@@ -2934,6 +2934,25 @@ describe("compact assistant transcript", () => {
     ).toHaveLength(1)
   })
 
+  it.each([true, false])(
+    "leaves pricing to the reply's menu while streaming=%s",
+    (streaming) => {
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          parts={[recall, { type: "text", content: "Answer" }, usage]}
+          keyPrefix="menu-owned-usage"
+          compactAssistant
+          usageInMenu
+          isMessageStreaming={streaming}
+          footer={streaming ? undefined : <button>Copy answer</button>}
+        />
+      ))
+      expect(container.querySelector(".chat-response-billing-row")).toBeNull()
+      expect(container.querySelector(".chat-token-usage")).toBeNull()
+      expect(screen.getByText("Answer")).toBeVisible()
+    }
+  )
+
   it("keeps message actions after the answer and outside expanded Details", async () => {
     const onCopy = vi.fn()
     render(() => (

@@ -254,3 +254,76 @@
 .v2-product-shell .chat-message-row.is-user .chat-message-card {
   box-shadow: none !important;
 }
+
+/* Auto's choice, shown where the reply's actions will land while it streams.
+   It holds the action rail's height so the rail replaces it without moving
+   the reply. */
+.chat-auto-decision {
+  display: flex;
+  min-height: var(--v2-target-min, 32px);
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.chat-auto-decision-mark {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.chat-auto-decision:not([data-settled]) .chat-auto-decision-mark {
+  animation: chat-auto-decision-pulse 600ms ease-in-out infinite;
+}
+.chat-auto-decision-slot {
+  display: inline-flex;
+  min-width: 0;
+  overflow: hidden;
+}
+.chat-auto-decision-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: chat-auto-decision-roll 85ms cubic-bezier(0.2, 0, 0, 1);
+}
+.chat-auto-decision[data-settled] .chat-auto-decision-model {
+  color: var(--foreground);
+  font-weight: 500;
+  animation: chat-auto-decision-settle 260ms cubic-bezier(0.2, 0, 0, 1);
+}
+.chat-auto-decision-effort {
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: chat-auto-decision-fade 220ms 80ms ease-out both;
+}
+@keyframes chat-auto-decision-roll {
+  from {
+    opacity: 0;
+    transform: translateY(60%);
+  }
+}
+@keyframes chat-auto-decision-settle {
+  from {
+    opacity: 0.4;
+    transform: translateY(40%);
+  }
+}
+@keyframes chat-auto-decision-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes chat-auto-decision-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-auto-decision *,
+  .chat-auto-decision:not([data-settled]) .chat-auto-decision-mark {
+    animation: none !important;
+  }
+}

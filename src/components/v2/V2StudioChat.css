@@ -566,6 +566,7 @@ html
     :is(
       .is-compact-message-meta,
       .v2-response-actions,
+      .chat-auto-decision,
       .chat-activity-group-trigger
     ) {
     min-height: 32px;

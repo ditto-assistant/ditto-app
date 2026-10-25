@@ -143,6 +143,10 @@ export interface TokenUsage {
 export interface ModelRouting {
   /** The model the turn went to. Only on the notice sent before the reply. */
   model?: string
+  /** The reasoning effort Auto asked for. Only on the notice. */
+  effort?: string
+  /** Every model the user's level could have given the turn, fastest first. Only on the notice. */
+  candidates?: string[]
   mode: string
   level: string
   tier: string
@@ -741,8 +745,8 @@ export async function prompt(opts: {
   revealTextCallback?: TextCallback | null
   inputModerationCallback?: (payload: Record<string, unknown>) => void
   /**
-   * The raw `model.routing` notice: sent before the reply starts when Auto
-   * gave this turn to the strongest model.
+   * The raw `model.routing` notice: sent before the reply starts on every
+   * Auto turn (older backends: only when Auto chose the strongest model).
    */
   onModelRouting?: (routing: unknown) => void
   onPairID?: (pairID: string) => void
@@ -1025,6 +1029,22 @@ export async function prompt(opts: {
       (_, index) =>
         `Simulator streamed response paragraph ${index + 1}: this text is intentionally long so the assistant message grows over several seconds. Use DevTools (__dittoSampleScroll(200)) while opening and closing the right Files sidebar to confirm scroll position is not reset to the top. Reflow from sidebar width changes should preserve relative position when you are not pinned to the bottom.`
     ).join("\n\n")
+    // Auto's decision arrives before the first token, as the backend's
+    // `model.routing` notice does, so the reply shows the choice being made.
+    opts.onModelRouting?.({
+      mode: "auto",
+      model: "openai/gpt-5.6-luna",
+      effort: "low",
+      candidates: [
+        "openai/gpt-5.6-luna",
+        "anthropic/claude-sonnet-5",
+        "anthropic/claude-opus-5",
+      ],
+      level: "balanced",
+      tier: "fast",
+      reason: "simple",
+      decisionMs: 140,
+    })
     const chunks = text.match(/.{1,32}(?:\s|$)/g) ?? [text]
     for (const chunk of chunks) {
       await new Promise((resolve) =>

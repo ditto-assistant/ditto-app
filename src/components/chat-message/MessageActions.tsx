@@ -1,6 +1,7 @@
 import {
   Bookmark,
   BookmarkCheck,
+  ChevronRight,
   ClipboardCopy,
   FileText,
   Link2,
@@ -43,6 +44,10 @@ import MemoryShareDialog from "./MemoryShareDialog"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
 import FeedbackFlagDialog from "./FeedbackFlagDialog"
 import { useResponseDocument } from "./useResponseDocument"
+import { usageCostLabel } from "./TokenUsageDisplay"
+import UsageDetailsDialog from "./UsageDetailsDialog"
+import { modelNameReader, useOptionalQueryClient } from "@/lib/autoDecision"
+import type { TokenUsage } from "@/api/LLM"
 
 interface MessageActionsProps {
   isUser: boolean
@@ -50,6 +55,11 @@ interface MessageActionsProps {
   timestampLabel?: string
   /** Exact model provenance stays available without repeating it above each answer. */
   modelLabel?: string
+  /**
+   * The reply's usage. Its model and cost head the ⋯ menu, which opens the
+   * full breakdown; nothing about cost is drawn on the reply itself.
+   */
+  usage?: TokenUsage
   /** Ordinary user messages keep Copy and Edit in the single More menu. */
   compactUser?: boolean
   /** Ordinary replies offer document actions once, through More. */
@@ -161,6 +171,15 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const [copied, setCopied] = createSignal(false)
   const [flagDialogOpen, setFlagDialogOpen] = createSignal(false)
   const [shareDialogOpen, setShareDialogOpen] = createSignal(false)
+  const [usageDialogOpen, setUsageDialogOpen] = createSignal(false)
+  // The model that answered, named as the model picker names it, and the price.
+  const readModelName = modelNameReader(useOptionalQueryClient())
+  const usageSummary = () => {
+    const usage = props.usage
+    if (!usage) return ""
+    const model = usage.execution?.finalModel ?? usage.model
+    return `${readModelName(model)} · ${usageCostLabel(usage, t)}`
+  }
   const [linkPending, setLinkPending] = createSignal(false)
   const { user } = useAuth()
   // A memory link names one saved turn in the viewer's personal graph. Rows
@@ -490,12 +509,42 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             class="min-w-[160px]"
             onCloseAutoFocus={(event) => {
               // The report dialog owns focus after its menu item is selected.
-              if (flagDialogOpen() || shareDialogOpen() || editFromMenu)
+              if (
+                flagDialogOpen() ||
+                shareDialogOpen() ||
+                usageDialogOpen() ||
+                editFromMenu
+              )
                 event.preventDefault()
               editFromMenu = false
             }}
           >
-            <Show when={props.timestampLabel || props.modelLabel}>
+            <Show when={props.usage}>
+              {/* The menu's metadata header, made the way into the receipt:
+                  it adds no row of its own to a menu that is already long. */}
+              <DropdownMenuItem
+                class="chat-message-menu-metadata gap-2 text-xs text-muted-foreground"
+                data-testid="message-usage-menu-item"
+                onSelect={() => setUsageDialogOpen(true)}
+              >
+                <span class="min-w-0 flex-1 space-y-1">
+                  <Show when={props.timestampLabel}>
+                    <span class="block">{props.timestampLabel}</span>
+                  </Show>
+                  <span class="block wrap-anywhere tabular-nums text-foreground/80">
+                    {usageSummary()}
+                  </span>
+                  <span class="sr-only">
+                    <T>Usage details</T>
+                  </span>
+                </span>
+                <ChevronRight class="h-3.5 w-3.5 flex-none" />
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </Show>
+            <Show
+              when={!props.usage && (props.timestampLabel || props.modelLabel)}
+            >
               <div class="chat-message-menu-metadata max-w-72 space-y-1 px-2 py-1.5 text-xs font-normal text-muted-foreground">
                 <Show when={props.timestampLabel}>
                   <div>{props.timestampLabel}</div>
@@ -793,6 +842,16 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           onClose={() => setShareDialogOpen(false)}
           returnFocus={() => moreActionsTrigger}
         />
+      </Show>
+      <Show when={props.usage}>
+        {(usage) => (
+          <UsageDetailsDialog
+            open={usageDialogOpen()}
+            usage={usage()}
+            onClose={() => setUsageDialogOpen(false)}
+            returnFocus={() => moreActionsTrigger}
+          />
+        )}
       </Show>
       <FeedbackFlagDialog
         open={flagDialogOpen()}

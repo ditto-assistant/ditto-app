@@ -474,6 +474,44 @@ describe("ChatMessage", () => {
     expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
   })
 
+  it("shows Auto's choice where a streaming reply's actions will appear", () => {
+    const decision = {
+      model: "openai/gpt-6-luna",
+      effort: "low",
+      candidates: ["openai/gpt-6-luna"],
+      level: "quick",
+      tier: "fast",
+      reason: "simple",
+    }
+    const { unmount } = render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[{ type: "text", content: "Hel" }]}
+        autoDecision={decision}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.getByTestId("auto-decision-status")).toHaveTextContent(
+      "GPT-6 Luna"
+    )
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull()
+    unmount()
+
+    // Finished, the reply has its actions and no decision status.
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        outputParts={[{ type: "text", content: "Hello" }]}
+        autoDecision={decision}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.queryByTestId("auto-decision-status")).toBeNull()
+  })
+
   it("offers Edit on the latest user message pair", () => {
     render(() => (
       <ChatMessage

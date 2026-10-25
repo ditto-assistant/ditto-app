@@ -27,6 +27,9 @@ import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
+import { messageTokenUsage } from "@/lib/messageTokenUsage"
+import type { AutoDecision } from "@/lib/autoDecision"
+import AutoDecisionStatus from "./AutoDecisionStatus"
 import MarkdownRenderer from "../MarkdownRenderer"
 import ConnectorTranscript from "./ConnectorTranscript"
 import "./ConnectorTranscript.css"
@@ -106,6 +109,8 @@ interface ChatMessageProps {
   }
   // Progressive image rendering (only for partial images during streaming)
   imagePartial?: string
+  /** What Auto chose for this streaming reply, shown until its actions appear. */
+  autoDecision?: AutoDecision
   // v2 content arrays (already presigned by backend)
   inputParts?: ContentV2[]
   outputParts?: ContentV2[]
@@ -407,6 +412,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     !isRealtimeSummary() &&
     !isArtifactEdit() &&
     (hasContent() || props.isOptimistic || showUnknownResponse())
+  const usageInMenu = () => !!usesRendererFooter() && !isOnboardingMessage()
+  const responseUsage = createMemo(() => messageTokenUsage(props.outputParts))
   const MessageUtility = () => (
     <div
       class={cn(
@@ -500,12 +507,17 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           </div>
         </Show>
 
-        {/* A pending assistant reply renders no placeholder at all; the row
-              stays empty until the first token arrives. */}
+        {/* A pending assistant reply has no actions yet. When Auto chose its
+              model, the choice is shown here instead, and the actions take
+              its place once the reply is done. */}
+        <Show when={props.isOptimistic && !props.isUser && props.autoDecision}>
+          {(decision) => <AutoDecisionStatus decision={decision()} />}
+        </Show>
         <Show when={!(props.isOptimistic && !props.isUser)}>
           <Show when={!isOnboardingMessage()}>
             <MessageActions
               isUser={props.isUser}
+              usage={usageInMenu() ? responseUsage() : undefined}
               timestampLabel={formatChatTimestamp(props.timestamp)}
               canCopy={
                 !isAndroidExplicitContentHidden() &&
@@ -728,6 +740,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     genUIEnabled={props.genUIEnabled}
                                     isMessageStreaming={props.isOptimistic}
                                     compactAssistant
+                                    usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
                                     footer={
                                       usesRendererFooter() ? (
