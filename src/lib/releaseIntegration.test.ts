@@ -86,6 +86,21 @@ describe("semantic-release integration", () => {
     expect(releaseJob).not.toMatch(/runs-on: \[?self-hosted/)
   })
 
+  it("pins the deploy job's third-party actions to commit SHAs", () => {
+    // build_and_deploy holds the Firebase deploy secrets; a moved tag must not
+    // be able to change the setup-bun or checkout code it runs.
+    const deployJob = deployWorkflow.slice(
+      deployWorkflow.indexOf("  build_and_deploy:")
+    )
+    for (const action of ["oven-sh/setup-bun", "actions/checkout"]) {
+      const uses = [
+        ...deployJob.matchAll(new RegExp(`uses: ${action}@(\\S+)`, "g")),
+      ].map((m) => m[1])
+      expect(uses.length, action).toBeGreaterThan(0)
+      for (const ref of uses) expect(ref, action).toMatch(/^[0-9a-f]{40}$/)
+    }
+  })
+
   it("starts release notes only after release completes on main", () => {
     expect(notesWorkflow).toContain(
       'workflows: ["Deploy to Firebase Hosting on merge"]'
