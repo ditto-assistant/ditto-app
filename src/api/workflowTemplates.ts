@@ -11,7 +11,9 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 /** How to connect an app: native Google (+ the service to enable), a
  * Composio toolkit, or a first-party install. */
 export const TemplateConnectSchema = z.object({
-  kind: z.enum(["google", "composio", "github", "slack"]),
+  kind: z.enum(["google", "composio", "github", "slack", "native"]),
+  appId: z.string().optional(),
+  provider: z.string().optional(),
   service: z.string().optional(),
   toolkit: z.string().optional(),
 })

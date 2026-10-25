@@ -68,9 +68,8 @@ describe("pinch text-size drawer receipt", () => {
     render(() => <PinchTextScale />)
     mocks.options!.onCommit(1.25)
     expect(mocks.persist).toHaveBeenCalledWith({ textScale: 1.25 })
-    expect(mocks.info).toHaveBeenCalledWith("Text size", {
+    expect(mocks.info).toHaveBeenCalledWith("Text size · 125%", {
       id: "text-size",
-      description: "125%",
       duration: 3000,
       retention: "transient",
     })

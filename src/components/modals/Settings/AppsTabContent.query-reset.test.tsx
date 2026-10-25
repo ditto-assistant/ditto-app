@@ -19,6 +19,8 @@ function deferred<T>(): Deferred<T> {
 
 const state = vi.hoisted(() => ({
   pending: undefined as Deferred<unknown> | undefined,
+  chatEnabled: false,
+  retryChatLists: vi.fn(),
   githubNeedsAuth: false,
   googleStatusError: false,
   reconnectGitHub: vi.fn(),
@@ -34,6 +36,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 vi.mock("@/components/apps/AppCatalog", () => ({
   default: (props: {
+    onRetryNative?: () => void
     nativeApps: {
       slug: string
       name: string
@@ -41,13 +44,18 @@ vi.mock("@/components/apps/AppCatalog", () => ({
       onManage: () => void
     }[]
   }) => (
-    <For each={props.nativeApps}>
-      {(app) => (
-        <button type="button" data-status={app.status} onClick={app.onManage}>
-          Open {app.name}
-        </button>
-      )}
-    </For>
+    <>
+      <button onClick={() => props.onRetryNative?.()}>
+        Retry linked connector
+      </button>
+      <For each={props.nativeApps}>
+        {(app) => (
+          <button type="button" data-status={app.status} onClick={app.onManage}>
+            Open {app.name}
+          </button>
+        )}
+      </For>
+    </>
   ),
 }))
 vi.mock("@/components/modals/Settings/AppSpendingGrants", () => ({
@@ -90,6 +98,7 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 }))
 vi.mock("@/hooks/useGitHub", () => ({
   useGitHubStatus: () => ({
+    refetch: vi.fn(),
     isSuccess: true,
     data: {
       connected: true,
@@ -136,8 +145,14 @@ vi.mock("@/hooks/useDiscord", () => ({
   }),
 }))
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeatures: () => ({ isSuccess: true, data: { features: {} }, error: null }),
-  useFeature: () => () => false,
+  useFeatures: () => ({
+    isSuccess: true,
+    data: { features: {} },
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useFeature: (key: string) => () =>
+    key === "chat_connectors" && state.chatEnabled,
 }))
 vi.mock("@/hooks/useAppStore", () => ({
   useMyAppInvites: () => ({
@@ -161,7 +176,7 @@ vi.mock("./useChatApps", () => ({
     apps: () => [],
     loading: () => false,
     error: () => null,
-    retryLists: vi.fn(),
+    retryLists: state.retryChatLists,
     refreshConnections: vi.fn(),
     handleConnect: vi.fn(),
     handleDisconnect: vi.fn(),
@@ -211,6 +226,8 @@ const google = {
 }
 
 beforeEach(() => {
+  state.chatEnabled = false
+  state.retryChatLists.mockClear()
   state.pending = undefined
   state.githubNeedsAuth = false
   state.googleStatusError = false
@@ -223,6 +240,27 @@ beforeEach(() => {
   )
 })
 afterEach(() => cleanup())
+
+describe("Linked connector retries", () => {
+  it.each([false, true])(
+    "respects chat connector access when enabled=%s",
+    async (enabled) => {
+      state.chatEnabled = enabled
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      render(() => (
+        <QueryClientProvider client={client}>
+          <AppsTabContent />
+        </QueryClientProvider>
+      ))
+      fireEvent.click(
+        screen.getByRole("button", { name: "Retry linked connector" })
+      )
+      expect(state.retryChatLists).toHaveBeenCalledTimes(enabled ? 1 : 0)
+    }
+  )
+})
 
 describe("GitHub access recovery", () => {
   it("prioritizes expired access over a stale connected flag", async () => {

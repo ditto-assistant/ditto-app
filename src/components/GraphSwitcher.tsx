@@ -34,9 +34,10 @@ import {
   FLAG_COMPANY_CREATION_WHITELIST,
   FLAG_DEDICATED_GRAPHS,
 } from "@/api/features"
-import { useCreateDedicatedGraph } from "@/hooks/useAppStore"
+import { useCreateSpace } from "@/hooks/useAppStore"
 import { useCompanies } from "@/hooks/useCompanies"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { serviceURL } from "@/lib/previewEnvironment"
 import { useUser } from "@/hooks/useUser"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
@@ -121,7 +122,7 @@ export default function GraphSwitcher(props: {
   const hasCompanyCreationWhitelist = useFeature(
     FLAG_COMPANY_CREATION_WHITELIST
   )
-  const createGraph = useCreateDedicatedGraph()
+  const createSpace = useCreateSpace()
 
   const [open, setOpen] = createSignal(false)
   const [query, setQuery] = createSignal("")
@@ -275,7 +276,11 @@ export default function GraphSwitcher(props: {
   const openPalette = () => {
     const focused = document.activeElement as HTMLElement | null
     previouslyFocused =
-      focused && focused !== document.body ? focused : (triggerRef ?? null)
+      focused &&
+      focused !== document.body &&
+      focused !== document.documentElement
+        ? focused
+        : (triggerRef ?? null)
     props.onBeforeOpen?.()
     setQuery("")
     setMode("list")
@@ -289,8 +294,18 @@ export default function GraphSwitcher(props: {
     setMode("list")
     setNewName("")
     // Restore focus to whatever opened the palette (trigger button or composer).
+    // A transient parent (a menu that closed itself on open) leaves it inert or
+    // aria-hidden, which the restore helper never focuses, so fall back to the
+    // page's declared default focus target.
     const preferredTarget = previouslyFocused ?? triggerRef
-    restoreFocusAfterModalClose(preferredTarget)
+    restoreFocusAfterModalClose(
+      preferredTarget?.isConnected &&
+        !preferredTarget.closest("[inert], [aria-hidden='true']")
+        ? preferredTarget
+        : document.querySelector<HTMLElement>(
+            "[data-modal-return-focus-default='true']"
+          )
+    )
     previouslyFocused = null
   }
 
@@ -310,9 +325,9 @@ export default function GraphSwitcher(props: {
 
   const submitNewGraph = async () => {
     const name = newName().trim()
-    if (!name || createGraph.isPending) return
+    if (!name || createSpace.isPending) return
     try {
-      const res = await createGraph.mutateAsync(name)
+      const res = await createSpace.mutateAsync(name)
       track("graph_switcher", { action: "create_graph" })
       // A dedicated graph's alias is its appID (same string the accessible list
       // reports), so we can switch into it immediately.
@@ -321,17 +336,20 @@ export default function GraphSwitcher(props: {
         close()
       })
     } catch {
-      // useCreateDedicatedGraph already toasts on error.
+      // useCreateSpace already toasts on error.
     }
   }
 
   const goNewCompany = (locked: boolean) => {
-    // Company creation has its own gated form (tier 3 + KG options) in Settings →
-    // Companies; route there rather than duplicating it. Locked rows land on the
-    // same place so the user sees the upgrade/limit messaging in context.
+    // Companies are created and managed in the Admin console. A locked row needs
+    // a plan upgrade first, so it opens Plans & usage instead.
     track("graph_switcher", { action: "new_company", locked })
-    requestSettings()
-    setSettingsSurfaceTab("companies")
+    if (locked) {
+      requestSettings()
+      setSettingsSurfaceTab("usage")
+    } else {
+      window.open(serviceURL("admin"), "_blank", "noopener,noreferrer")
+    }
     close()
   }
 
@@ -534,11 +552,11 @@ export default function GraphSwitcher(props: {
                     </button>
                     <button
                       type="button"
-                      disabled={!newName().trim() || createGraph.isPending}
+                      disabled={!newName().trim() || createSpace.isPending}
                       class="v2-notification-action is-primary disabled:opacity-50"
                       onClick={() => void submitNewGraph()}
                     >
-                      {createGraph.isPending ? (
+                      {createSpace.isPending ? (
                         <T>Creating…</T>
                       ) : (
                         <T>Create Space</T>

@@ -18,6 +18,8 @@ const TermsOfServiceSchema = z.object({
 // Define the TOS acceptance status schema
 const TOSAcceptanceStatusSchema = z.object({
   has_accepted: z.boolean(),
+  /** False only for an account that has never accepted any version. */
+  ever_accepted: z.boolean().optional(),
   tos_version: z.string().optional(),
   accepted_at: z.string().optional(),
 })

@@ -22,6 +22,7 @@ export type ConnectorPlatform =
   | "telegram"
   | "discord"
   | "whatsapp"
+  | "groupme"
   | "unknown"
 
 export interface ConnectorSource {
@@ -48,6 +49,7 @@ const PLATFORMS: readonly ConnectorPlatform[] = [
   "telegram",
   "discord",
   "whatsapp",
+  "groupme",
 ]
 
 /**

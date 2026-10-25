@@ -5,7 +5,6 @@ import {
   V2SettingsIntro,
   V2SettingsPage,
 } from "@/components/v2/V2SettingsPrimitives"
-import OrgUsageSection from "@/components/modals/Settings/OrgUsageSection"
 import ReceiptsSection from "@/components/modals/Settings/ReceiptsSection"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useUser } from "@/hooks/useUser"
@@ -66,7 +65,6 @@ const UsageTabContent: Component = () => {
 
       {/* The native billing surface renders its own balance. */}
       <BillingTabContent embedded showBalance={false} />
-      <OrgUsageSection />
       <ReceiptsSection />
       <details class="v2-usage-provider-disclosure" open={!!setup()}>
         <summary class="v2-billing-disclosure">

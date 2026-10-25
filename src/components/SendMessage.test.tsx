@@ -1020,6 +1020,10 @@ type MockComposioAppsResult = {
   }
   dataUpdatedAt?: number
   fetchStatus?: string
+  hasNextPage?: boolean
+  isFetchingNextPage?: boolean
+  isFetchNextPageError?: boolean
+  fetchNextPage?: () => Promise<unknown>
   isPending: boolean
   status: "success" | "pending" | "error"
 }
@@ -1482,6 +1486,12 @@ vi.mock("lucide-solid", () => ({
 
 import { toast } from "@/lib/toast"
 import {
+  getV2Notification,
+  getV2NotificationIds,
+  resetV2NotificationsForTest,
+} from "@/components/v2/v2Notifications"
+import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
+import {
   cancelQueuedConversationMove,
   queueConversationMove,
   queuedConversationMove,
@@ -1566,25 +1576,32 @@ function createDeferred<T>() {
 function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
   const onCameraOpen = vi.fn()
   const onImageCapture = vi.fn()
-  const onTemporaryChatOpen = vi.fn()
 
   const result = render(() => (
     <SendMessage
       onCameraOpen={onCameraOpen}
       onImageCapture={onImageCapture}
-      onTemporaryChatOpen={onTemporaryChatOpen}
       scrollToBottomControl={scrollToBottomControl}
     />
   ))
 
-  return { ...result, onCameraOpen, onImageCapture, onTemporaryChatOpen }
+  return { ...result, onCameraOpen, onImageCapture }
 }
 
 // ============================================================================
 // Reset state between tests
 // ============================================================================
 
+// notifyError files errors into the V2 notification drawer, not a toast.
+function filedErrors() {
+  return getV2NotificationIds()
+    .map((id) => getV2Notification(id))
+    .filter((entry) => entry?.kind === "error")
+}
+
 beforeEach(() => {
+  resetV2NotificationsForTest()
+  resetErrorInboxForTest()
   composerBilling.read = undefined
   clearPendingAgentThread()
   cancelQueuedConversationMove()
@@ -2078,11 +2095,7 @@ describe("SendMessage", () => {
           <main>
             <Suspense fallback={<div data-testid="composer-fallback" />}>
               <div>
-                <SendMessage
-                  onCameraOpen={vi.fn()}
-                  onImageCapture={vi.fn()}
-                  onTemporaryChatOpen={vi.fn()}
-                />
+                <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
               </div>
             </Suspense>
           </main>
@@ -2142,11 +2155,7 @@ describe("SendMessage", () => {
       )
       composerBilling.read = billing
       render(() => (
-        <SendMessage
-          onCameraOpen={vi.fn()}
-          onImageCapture={vi.fn()}
-          onTemporaryChatOpen={vi.fn()}
-        />
+        <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
       ))
       const label = "Fusion mode: 2 models. Switch model"
       await waitFor(() => expect(screen.getByLabelText(label)).toBeVisible())
@@ -2207,11 +2216,7 @@ describe("SendMessage", () => {
         const view = render(() => (
           <Suspense fallback={<div data-testid="composer-fallback" />}>
             <div>
-              <SendMessage
-                onCameraOpen={vi.fn()}
-                onImageCapture={vi.fn()}
-                onTemporaryChatOpen={vi.fn()}
-              />
+              <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
             </div>
           </Suspense>
         ))
@@ -2265,22 +2270,28 @@ describe("SendMessage", () => {
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
-    it("places Temporary chat immediately before Send and opens the surface", async () => {
-      const { onTemporaryChatOpen } = renderSendMessage()
+    it("places Live mode immediately before Send and starts a session", async () => {
+      renderSendMessage()
       const trailingActions = screen.getByTestId("composer-trailing-actions")
-      const temporary = within(trailingActions).getByRole("button", {
-        name: "Temporary chat",
+      const live = within(trailingActions).getByRole("button", {
+        name: "Start live mode",
       })
       const send = within(trailingActions).getByRole("button", {
         name: "Send message",
       })
 
+      const row = send.closest(".v2-composer-submit-actions")
+      expect(row).not.toBeNull()
+      expect(Array.from(row!.querySelectorAll("button"))).toEqual([live, send])
+      // Temporary chat moved to the header.
       expect(
-        temporary.closest(".v2-composer-temporary-slot")?.nextElementSibling
-      ).toBe(send.closest(".v2-composer-send-slot"))
+        within(trailingActions).queryByRole("button", {
+          name: "Temporary chat",
+        })
+      ).not.toBeInTheDocument()
 
-      await fireEvent.click(temporary)
-      expect(onTemporaryChatOpen).toHaveBeenCalledOnce()
+      await fireEvent.click(live)
+      expect(mockStartLiveMode).toHaveBeenCalledOnce()
     })
 
     // The sidebar strip already names the active workspace, so the composer
@@ -2812,6 +2823,298 @@ describe("SendMessage", () => {
       textarea.setSelectionRange(textarea.value.length, textarea.value.length)
       fireEvent.keyDown(textarea, { key: "Backspace" })
       await waitFor(() => expect(textarea.value).toBe(""))
+    })
+
+    it.each(["", "git"])(
+      "prioritizes connected apps over matching workflows and files for @%s",
+      async (query) => {
+        mockUseGitHubStatus.mockReturnValue({
+          data: { connected: true },
+          isLoading: false,
+          isPending: false,
+          status: "success",
+        })
+        realComposerQueries.set("recipes", () => ({
+          status: "success",
+          dataUpdatedAt: 1,
+          data: {
+            recipes: [
+              {
+                id: "workflow-github",
+                name: "GitHub digest",
+                description: "Summarize repository updates",
+                status: "active",
+              },
+            ],
+          },
+        }))
+        mockMentionFileItems = [
+          {
+            id: "11111111-1111-1111-1111-111111111111",
+            path: "reports/GitHub.md",
+            title: "GitHub notes",
+            fileType: "markdown",
+            artifactType: "markdown",
+          },
+        ]
+        mockUseComposioApps.mockReturnValue({
+          data: {
+            pages: [
+              {
+                apps: [
+                  {
+                    slug: "notion",
+                    name: "Notion",
+                    description: "Team notes",
+                    connectionStatus: "connected",
+                  },
+                  {
+                    slug: "gitlab",
+                    name: "GitLab",
+                    description: "Repository tools",
+                    connectionStatus: "disconnected",
+                  },
+                ],
+              },
+            ],
+          },
+          isPending: false,
+          status: "success",
+        })
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        fireEvent.input(textarea, { target: { value: `Use @${query}` } })
+
+        const picker = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+        expect(picker?.visible).toBe(true)
+        expect(picker?.items.map((item) => item.key)).toEqual([
+          "app:github",
+          ...(query ? [] : ["app:notion"]),
+          "workflow:workflow-github",
+          "artifact:11111111-1111-1111-1111-111111111111",
+        ])
+        expect(picker?.selectedIndex).toBe(0)
+
+        fireEvent.keyDown(textarea, { key: "Enter" })
+        await waitFor(() => expect(textarea).toHaveValue("Use @GitHub "))
+        expect(mockPrompt).not.toHaveBeenCalled()
+      }
+    )
+
+    it.each(["", "app"])(
+      "expands matching apps for @%s without changing the draft or other groups",
+      async (query) => {
+        mockUseComposioApps.mockReturnValue({
+          data: {
+            pages: [
+              {
+                apps: Array.from({ length: 8 }, (_, i) => ({
+                  slug: `app-${i}`,
+                  name: `App ${i}`,
+                  description: "Connected fixture",
+                  connectionStatus: "connected",
+                })),
+              },
+            ],
+          },
+          isPending: false,
+          status: "success",
+        })
+        mockMentionFileItems = [
+          {
+            id: "file-1",
+            path: "App.md",
+            title: "App notes",
+            fileType: "markdown",
+            artifactType: "markdown",
+          },
+        ]
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const picker = () => mockRepoMentionPopover.mock.calls.at(-1)![0]
+        const apps = () =>
+          picker().items.filter((item) => item.contextMention?.type === "app")
+        fireEvent.input(textarea, {
+          target: { value: `Keep my draft @${query}` },
+        })
+        const limit = query ? 6 : 4
+        expect(apps()).toHaveLength(limit)
+        expect(picker().items[limit]).toMatchObject({
+          label: "View all apps",
+          action: "expand_apps",
+        })
+
+        for (let i = 0; i < limit; i++)
+          fireEvent.keyDown(textarea, { key: "ArrowDown" })
+        fireEvent.keyDown(textarea, { key: "Enter" })
+        expect(picker().visible).toBe(true)
+        expect(apps()).toHaveLength(8)
+        expect(textarea).toHaveValue(`Keep my draft @${query}`)
+        expect(picker().items.at(-1)?.key).toBe("artifact:file-1")
+        expect(picker().items[8]).toMatchObject({
+          label: "Show fewer apps",
+          action: "collapse_apps",
+        })
+
+        picker().onSelect(picker().items[8])
+        expect(apps()).toHaveLength(limit)
+        fireEvent.input(textarea, { target: { value: "Keep my draft @7" } })
+        expect(apps()).toHaveLength(1)
+        expect(picker().items.some((item) => item.action)).toBe(false)
+        fireEvent.input(textarea, {
+          target: { value: `Keep my draft @${query}` },
+        })
+        picker().onSelect(picker().items[limit])
+        // Apps beyond the compact preview remain keyboard-selectable.
+        for (let i = 0; i < 7; i++)
+          fireEvent.keyDown(textarea, { key: "ArrowDown" })
+        fireEvent.keyDown(textarea, { key: "Enter" })
+        await waitFor(() =>
+          expect(textarea).toHaveValue("Keep my draft @App 7 ")
+        )
+        expect(picker().visible).toBe(false)
+        expect(mockPrompt).not.toHaveBeenCalled()
+
+        fireEvent.input(textarea, { target: { value: "Again @" } })
+        expect(apps()).toHaveLength(4)
+      }
+    )
+
+    it.each([
+      ["mcp", false],
+      ["github", false],
+      ["composio", true],
+      ["app", true],
+    ])(
+      "only offers another app page for an app policy (%s)",
+      (group, eligible) => {
+        mockActiveThreadId[1]("restricted-thread")
+        realComposerQueries.set("thread-tool-policy", () => ({
+          status: "success",
+          dataUpdatedAt: 1,
+          data: ["allowed_tool"],
+        }))
+        realComposerQueries.set("agent-tools", () => ({
+          status: "success",
+          dataUpdatedAt: 1,
+          data: {
+            tools: [{ name: "allowed_tool", group, connectionId: "later_app" }],
+          },
+        }))
+        const fetchNextPage = vi.fn(async () => undefined)
+        // The allowed app can be on a later page, outside the current matches.
+        mockUseComposioApps.mockReturnValue({
+          data: { pages: [{ apps: [] }] },
+          hasNextPage: true,
+          fetchNextPage,
+          isPending: false,
+          status: "success",
+        })
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const picker = () => mockRepoMentionPopover.mock.calls.at(-1)![0]
+        fireEvent.input(textarea, { target: { value: "Find @later" } })
+        const expand = picker().items.find(
+          (item) => item.action === "expand_apps"
+        )
+        expect(!!expand).toBe(eligible)
+        if (expand) {
+          picker().onSelect(expand)
+          const more = picker().items.find(
+            (item) => item.action === "more_apps"
+          )!
+          expect(more).toBeDefined()
+          picker().onSelect(more)
+          expect(fetchNextPage).toHaveBeenCalledTimes(1)
+        } else {
+          expect(picker().items.some((item) => item.action)).toBe(false)
+          expect(fetchNextPage).not.toHaveBeenCalled()
+        }
+        expect(textarea).toHaveValue("Find @later")
+        expect(mockPrompt).not.toHaveBeenCalled()
+      }
+    )
+
+    it("loads additional connected-app pages only on request and offers retry", () => {
+      const [fetching, setFetching] = createSignal(false)
+      const [failed, setFailed] = createSignal(false)
+      const fetchNextPage = vi.fn(async () => undefined)
+      mockUseComposioApps.mockReturnValue({
+        data: { pages: [{ apps: [] }] },
+        hasNextPage: true,
+        get isFetchingNextPage() {
+          return fetching()
+        },
+        get isFetchNextPageError() {
+          return failed()
+        },
+        fetchNextPage,
+        isPending: false,
+        status: "success",
+      })
+      renderSendMessage()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      const picker = () => mockRepoMentionPopover.mock.calls.at(-1)![0]
+      fireEvent.input(textarea, { target: { value: "Find @app" } })
+      expect(fetchNextPage).not.toHaveBeenCalled()
+      picker().onSelect(picker().items[0])
+      const more = () =>
+        picker().items.find((item) => item.action === "more_apps")!
+      expect(more().label).toBe("Load more apps")
+      picker().onSelect(more())
+      expect(fetchNextPage).toHaveBeenCalledTimes(1)
+      setFetching(true)
+      expect(more()).toMatchObject({ disabled: true, label: "Loading apps…" })
+      picker().onSelect(more())
+      expect(fetchNextPage).toHaveBeenCalledTimes(1)
+      setFetching(false)
+      setFailed(true)
+      expect(more().label).toBe("Retry loading apps")
+      picker().onSelect(more())
+      expect(fetchNextPage).toHaveBeenCalledTimes(2)
+      expect(textarea).toHaveValue("Find @app")
+      fireEvent.keyDown(textarea, { key: "Escape" })
+      fireEvent.input(textarea, { target: { value: "Find @" } })
+      expect(picker().items[0].action).toBe("expand_apps")
+    })
+
+    it("prefers native app ownership over a connected legacy app mention", () => {
+      mockUseGitHubStatus.mockReturnValue({
+        data: { connected: true },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+      realComposerQueries.set("native-apps", () => ({
+        status: "success",
+        dataUpdatedAt: 1,
+        data: {
+          apps: [
+            {
+              id: "github",
+              name: "Ditto GitHub",
+              description: "Native app fixture",
+              enabled: true,
+              connectionStatus: "connected",
+              capabilities: [{ enabled: true }],
+              iconUrl: "",
+            },
+          ],
+        },
+      }))
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      fireEvent.input(textarea, { target: { value: "Use @git" } })
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      const github = props?.items.filter((item) => item.key === "app:github")
+      expect(github).toHaveLength(1)
+      expect(github?.[0]).toMatchObject({
+        label: "Ditto GitHub",
+        detail: "Native app fixture",
+        contextMention: { type: "app", id: "github", token: "@app:github" },
+      })
     })
 
     it("offers connected first-party GitHub as an atomic app mention", async () => {
@@ -3845,7 +4148,8 @@ describe("SendMessage", () => {
     it("renders separate voice controls on desktop web", () => {
       renderSendMessage()
 
-      expect(screen.getByLabelText("Live mode")).toBeInTheDocument()
+      // Live mode starts from the app-wide LiveModeDock, not the composer.
+      expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
       expect(screen.getByLabelText("Meeting mode")).toBeInTheDocument()
       expect(screen.getByLabelText("Audio message")).toBeInTheDocument()
       expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
@@ -4895,17 +5199,13 @@ describe("SendMessage", () => {
   // Voice Options
   // --------------------------------------------------------------------------
   describe("voice options", () => {
-    it("shows separate live, meeting, and audio buttons on desktop web", () => {
+    it("shows separate meeting and audio buttons on desktop web", () => {
       renderSendMessage()
 
-      const liveMode = screen.getByLabelText("Live mode")
       const meetingMode = screen.getByLabelText("Meeting mode")
       const audioMessage = screen.getByLabelText("Audio message")
 
-      expect(liveMode.firstElementChild).toHaveAttribute(
-        "data-v2-icon",
-        "phone"
-      )
+      expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
       expect(audioMessage.firstElementChild).toHaveAttribute(
         "data-hugeicon-icon",
         "Mic01Icon"
@@ -4929,7 +5229,9 @@ describe("SendMessage", () => {
 
       expect(screen.getByLabelText("Voice options")).toBeInTheDocument()
       expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Live Mode" })).toBeEnabled()
+      expect(
+        screen.queryByRole("button", { name: "Live Mode" })
+      ).not.toBeInTheDocument()
       expect(screen.getByRole("button", { name: "Meeting Mode" })).toBeEnabled()
       expect(
         within(screen.getByTestId("composer-trailing-actions")).getByRole(
@@ -4937,17 +5239,6 @@ describe("SendMessage", () => {
           { name: "Audio message" }
         )
       ).toBeEnabled()
-    })
-
-    it("starts live mode from the desktop button", () => {
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Live mode"))
-
-      expect(mockStartLiveMode).toHaveBeenCalledOnce()
-      expect(
-        screen.queryByTestId("inline-voice-recorder")
-      ).not.toBeInTheDocument()
     })
 
     it("starts meeting mode from the desktop button", () => {
@@ -4973,6 +5264,9 @@ describe("SendMessage", () => {
 
       const voiceRecorder = screen.getByTestId("inline-voice-recorder")
       expect(voiceRecorder).toBeInTheDocument()
+      // The frame flag is what lets the recorder take the text field's place.
+      const composerFrame = voiceRecorder.closest(".composer-form-body")
+      expect(composerFrame).toHaveAttribute("data-voice-recording", "true")
       fireEvent.click(
         screen.getByRole("button", {
           name: "Mock transcribe voice recording",
@@ -4982,6 +5276,7 @@ describe("SendMessage", () => {
       expect(mockAppendToMessage).toHaveBeenCalledWith(
         "Transcribed voice message"
       )
+      expect(composerFrame).not.toHaveAttribute("data-voice-recording")
       expect(mockTrack).toHaveBeenCalledWith("media", {
         action: "view",
         context: "audio_message",
@@ -5501,7 +5796,7 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalled()
+        expect(filedErrors()).not.toHaveLength(0)
       })
 
       expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
@@ -5856,10 +6151,10 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Your message wasn't sent",
+        expect(filedErrors()).toContainEqual(
           expect.objectContaining({
-            description: "Wait a few seconds, then try again.",
+            title: "Your message wasn't sent",
+            body: "Wait a few seconds, then try again.",
           })
         )
       })
@@ -5889,10 +6184,10 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Your message wasn't sent",
+        expect(filedErrors()).toContainEqual(
           expect.objectContaining({
-            description: "Check your connection and try again.",
+            title: "Your message wasn't sent",
+            body: "Check your connection and try again.",
           })
         )
       })
@@ -5908,10 +6203,10 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Your message wasn't sent",
+        expect(filedErrors()).toContainEqual(
           expect.objectContaining({
-            description: "Check your connection and try again.",
+            title: "Your message wasn't sent",
+            body: "Check your connection and try again.",
           })
         )
       })
@@ -5963,11 +6258,10 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Your message wasn't sent",
+        expect(filedErrors()).toContainEqual(
           expect.objectContaining({
-            description:
-              "It's been logged. Try again, or send feedback so the team can look into it.",
+            title: "Your message wasn't sent",
+            body: "It's been logged. Try again, or send feedback so the team can look into it.",
           })
         )
       })
@@ -5982,11 +6276,10 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Your message wasn't sent",
+        expect(filedErrors()).toContainEqual(
           expect.objectContaining({
-            description:
-              "It's been logged. Try again, or send feedback so the team can look into it.",
+            title: "Your message wasn't sent",
+            body: "It's been logged. Try again, or send feedback so the team can look into it.",
           })
         )
       })
@@ -6416,7 +6709,7 @@ describe("SendMessage", () => {
         renderSendMessage()
         fireEvent.click(screen.getByLabelText("Stop generation"))
         await waitFor(() => expect(codeJobs.list).toHaveBeenCalled())
-        await waitFor(() => expect(toast.error).toHaveBeenCalled())
+        await waitFor(() => expect(filedErrors()).not.toHaveLength(0))
         expect(codeJobs.cancel).not.toHaveBeenCalled()
         expect(mockIsWaitingForResponse[0]()).toBe(true)
       } finally {
@@ -6465,7 +6758,7 @@ describe("SendMessage", () => {
           renderSendMessage()
           await Promise.resolve()
           fireEvent.click(screen.getByLabelText("Stop generation"))
-          await waitFor(() => expect(toast.error).toHaveBeenCalled())
+          await waitFor(() => expect(filedErrors()).not.toHaveLength(0))
           expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
           expect(mockCancelPrompt).not.toHaveBeenCalled()
           expect(mockIsWaitingForResponse[0]()).toBe(true)
@@ -9376,9 +9669,12 @@ describe("SendMessage", () => {
           expect(mockMemoryShares.get).toHaveBeenCalledWith(SHARE_ID)
         )
         // Says the check failed, not that the link is out of reach.
-        await waitFor(() => expect(toast.error).toHaveBeenCalled())
-        expect(JSON.stringify(vi.mocked(toast.error).mock.calls)).toContain(
-          "Couldn't check that memory link"
+        await waitFor(() =>
+          expect(filedErrors()).toContainEqual(
+            expect.objectContaining({
+              title: "Couldn't check that memory link",
+            })
+          )
         )
         expect(toast.warning).not.toHaveBeenCalled()
         expect(textarea.value).toContain(TOKEN)
@@ -9401,9 +9697,9 @@ describe("SendMessage", () => {
         await waitFor(() =>
           expect(mockMemoryShares.get).toHaveBeenCalledWith("Zz9yXw8V7u")
         )
-        await waitFor(() => expect(toast.error).toHaveBeenCalled())
+        await waitFor(() => expect(filedErrors()).not.toHaveLength(0))
         await new Promise((resolve) => setTimeout(resolve, 0))
-        expect(toast.error).toHaveBeenCalledTimes(1)
+        expect(filedErrors()).toHaveLength(1)
       })
 
       it("warns once about a paste of several links the user cannot open", async () => {
@@ -10647,7 +10943,7 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         // The error message should contain the duplicate filename info
-        expect(toast.error).toHaveBeenCalled()
+        expect(filedErrors()).not.toHaveLength(0)
       })
     })
   })
@@ -10811,7 +11107,7 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalled()
+        expect(filedErrors()).not.toHaveLength(0)
       })
 
       expect(mockDispatchMemoryUpdated).not.toHaveBeenCalled()

@@ -59,10 +59,12 @@ import {
   listSimulatorConnectorMessages,
   listSimulatorConversations,
   listSimulatorSessions,
+  loadSimulatorGroupMePage,
   makeSimulatorMemory,
   reactToSimulatorConnectorMessage,
   recordSimulatorTypingPing,
   simulatorConnectorParticipants,
+  simulatorGroupMePageState,
   simulatorTimestamp,
   updateSimulatorSession,
 } from "./mockChatState"
@@ -773,6 +775,15 @@ let simulatorFolderSuggestions: SimulatorFolderSuggestion[] = [
 
 const resolvedSimulatorFeatures = () => ({
   ...Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true])),
+  ...(typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("groupmeQA")
+    ? {
+        groupme_integration: true,
+        groupme_history_sync: !new URLSearchParams(window.location.search).has(
+          "groupmeSyncPaused"
+        ),
+      }
+    : {}),
   ...simulatorCodeRouterFeatures(),
   ...simulatorFlagOverrides(),
 })
@@ -2045,6 +2056,26 @@ const simulatorConnectorCatalog = [
   },
 ]
 
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("groupmeQA")
+) {
+  simulatorConnectorCatalog.push({
+    id: "groupme",
+    name: "GroupMe",
+    authKind: "account",
+    logoKey: "groupme",
+    description:
+      "Read your GroupMe groups in Ditto and sync their messages into your memories.",
+    enabled: true,
+    comingSoon: false,
+    officialApi: true,
+    setupSummary:
+      "Connect a personal GroupMe account in Apps first, then choose it here. Connecting imports group messages into Ditto memories. Sending uses that account's write permission. Direct messages, replies and file uploads are not supported.",
+    setupUrl: "https://dev.groupme.com/",
+  })
+}
+
 type SimulatorConnection = {
   id: string
   provider: string
@@ -2232,6 +2263,66 @@ const handleSimulatorRequest = (
       status: override.status,
       body: override.body,
       delayMs: override.delayMs,
+    }
+  }
+
+  // Opt-in GroupMe fixture owns its account-management requests as well as
+  // chat sends. It never opens OAuth or falls through to a real provider.
+  if (
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).has("groupmeQA") &&
+    (path === "/api/v5/connected-apps" ||
+      path.startsWith("/api/v5/connected-apps/groupme/"))
+  ) {
+    if (method === "GET" && path === "/api/v5/connected-apps")
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          apps: [
+            {
+              id: "groupme",
+              name: "GroupMe",
+              description:
+                "Synthetic personal account shared with chat and memory import.",
+              version: "1",
+              source: "ditto",
+              enabled: true,
+              iconUrl: new URL(
+                "/assets/integrations/groupme.png",
+                window.location.href
+              ).href,
+              categories: ["Communication"],
+              connectionStatus: "connected",
+              statusUnavailable: false,
+              providers: [
+                {
+                  id: "groupme-native",
+                  authModel: "user_oauth",
+                  canConnect: false,
+                },
+              ],
+              capabilities: [],
+              connections: [
+                {
+                  id: "groupme-native-synthetic",
+                  provider: "groupme-native",
+                  status: "connected",
+                  label: "Synthetic personal GroupMe account",
+                  isDefault: true,
+                  access: "read_write",
+                },
+              ],
+            },
+          ],
+        },
+      }
+    return {
+      handled: true,
+      status: 400,
+      body: {
+        message: "This synthetic fixture does not change provider accounts.",
+      },
     }
   }
 
@@ -3584,6 +3675,36 @@ const handleSimulatorRequest = (
       (entry) => entry.id === provider
     )
     const creds = (options.body ?? {}) as Record<string, string>
+    if (provider === "groupme" && catalogEntry?.authKind === "account") {
+      if (!creds.nativeConnectionID) {
+        return {
+          handled: true,
+          status: 200,
+          body: {
+            challenge: {
+              field: "nativeConnectionID",
+              kind: "select",
+              prompt:
+                "Choose the GroupMe account whose group messages you want to import into your Ditto memories.",
+              state: "groupme-synthetic-state",
+              options: [
+                {
+                  id: "groupme-native-synthetic",
+                  label: "Synthetic personal GroupMe account",
+                },
+              ],
+              multiSelect: false,
+            },
+          },
+        }
+      }
+      if (creds.nativeConnectionID !== "groupme-native-synthetic")
+        return {
+          handled: true,
+          status: 403,
+          body: { error: "Choose your existing GroupMe account." },
+        }
+    }
     // Telegram's two-round login: phone first, then the code challenge.
     if (catalogEntry?.authKind === "phone" && !creds._state) {
       return {
@@ -3830,6 +3951,24 @@ const handleSimulatorRequest = (
     }
   }
 
+  const groupMePageMatch = path.match(
+    /\/connector-threads\/([^/?]+)\/groupme-page$/
+  )
+  if (method === "POST" && groupMePageMatch) {
+    const body = (options.body ?? {}) as {
+      beforeId?: string
+      refresh?: boolean
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: loadSimulatorGroupMePage(
+        decodeURIComponent(groupMePageMatch[1]),
+        body.beforeId ?? "",
+        body.refresh ?? false
+      ),
+    }
+  }
   const connectorThreadMessagesMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/messages(?:\?|$)/
   )
@@ -3839,7 +3978,12 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: listSimulatorConnectorMessages(sessionId, params),
+      body: {
+        ...listSimulatorConnectorMessages(sessionId, params),
+        ...(sessionId === "external:groupme-qa-old"
+          ? { groupMePage: simulatorGroupMePageState() }
+          : {}),
+      },
     }
   }
   if (method === "POST" && connectorThreadMessagesMatch) {
@@ -3940,8 +4084,8 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { ok: true } }
   }
 
-  // Ditto Admin (developer) surfaces. The simulator account is enabled with no
-  // apps, so the Admin tab renders its "Create your first app" empty state.
+  // Ditto Admin (developer) account. The simulator account is enabled with no
+  // apps.
   if (method === "GET" && path === "/api/v5/admin/account") {
     return {
       handled: true,

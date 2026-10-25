@@ -1,9 +1,17 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   type MentionOption,
   RepoMentionPopover,
 } from "@/components/RepoMentionPopover"
+import { observeTopDrawerGeometry } from "@/lib/topDrawer"
 
 const app: MentionOption = {
   key: "app:notion",
@@ -48,6 +56,94 @@ const repo: MentionOption = {
 afterEach(() => cleanup())
 
 describe("RepoMentionPopover", () => {
+  it("scrolls an offscreen keyboard selection inside the picker", async () => {
+    const [selected, setSelected] = createSignal(0)
+    render(() => (
+      <RepoMentionPopover
+        items={[app, server]}
+        isLoading={false}
+        visible
+        selectedIndex={selected()}
+        onSelect={vi.fn()}
+      />
+    ))
+    const listbox = screen.getByRole("listbox")
+    const option = screen.getByRole("option", { name: /Linear workspace/ })
+    vi.spyOn(listbox, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 100, 400, 200)
+    )
+    vi.spyOn(option, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 320, 400, 40)
+    )
+    setSelected(1)
+    await waitFor(() => expect(listbox.scrollTop).toBe(60))
+    expect(window.scrollY).toBe(0)
+  })
+
+  it.each(["popover", "sheet"] as const)(
+    "keeps app expansion in the %s picker without treating it as an app",
+    (mode) => {
+      const onSelect = vi.fn()
+      const expand: MentionOption = {
+        key: "app-action:expand",
+        kind: "app",
+        action: "expand_apps",
+        label: "View all apps",
+        detail: "",
+        token: "",
+      }
+      render(() => (
+        <RepoMentionPopover
+          items={[app, expand, server]}
+          isLoading={false}
+          visible
+          selectedIndex={1}
+          onSelect={onSelect}
+          mode={mode}
+        />
+      ))
+      const action = screen.getByRole("option", { name: "View all apps" })
+      expect(action.querySelector("img")).toBeNull()
+      expect(action).toHaveAttribute("aria-selected", "true")
+      if (mode === "sheet") fireEvent.click(action)
+      else fireEvent.mouseDown(action)
+      expect(onSelect).toHaveBeenCalledWith(expand)
+      expect(screen.getByRole("listbox")).toBeInTheDocument()
+      if (mode === "sheet") {
+        expect(document.activeElement).toBe(
+          screen.getByRole("searchbox", { name: "Search connected sources" })
+        )
+      }
+    }
+  )
+
+  it("does not select a disabled app pagination action", () => {
+    const onSelect = vi.fn()
+    render(() => (
+      <RepoMentionPopover
+        items={[
+          {
+            key: "app-action:more",
+            kind: "app",
+            action: "more_apps",
+            label: "Loading apps…",
+            detail: "",
+            token: "",
+            disabled: true,
+          },
+        ]}
+        isLoading
+        visible
+        selectedIndex={0}
+        onSelect={onSelect}
+      />
+    ))
+    const action = screen.getByRole("option", { name: "Loading apps…" })
+    expect(action).toHaveAttribute("aria-disabled", "true")
+    fireEvent.mouseDown(action)
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
   it("groups connected apps, MCP servers, and repositories", () => {
     render(() => (
       <RepoMentionPopover
@@ -154,12 +250,28 @@ describe("RepoMentionPopover", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it("keeps the mobile sheet above a visual viewport keyboard", () => {
+  it("bounds the mobile picker to the drawer space a keyboard leaves", async () => {
+    // The picker is a shared top-drawer dialog, so the drawer's visual
+    // viewport measurement keeps it clear of an on-screen keyboard.
     const viewport = Object.assign(new EventTarget(), {
       height: window.innerHeight - 320,
       offsetTop: 0,
     })
     vi.stubGlobal("visualViewport", viewport)
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    const header = document.createElement("header")
+    header.className = "v2-shell-header"
+    header.getBoundingClientRect = () =>
+      ({ left: 0, bottom: 56, width: 390 }) as DOMRect
+    document.body.append(header)
+    const stop = observeTopDrawerGeometry()
     try {
       render(() => (
         <RepoMentionPopover
@@ -175,14 +287,24 @@ describe("RepoMentionPopover", () => {
       const sheet = screen.getByRole("dialog", {
         name: "Attach a file or connected source",
       })
-      expect(sheet).toHaveStyle({ bottom: "320px" })
-      expect(sheet).toHaveStyle({ maxHeight: `${window.innerHeight - 332}px` })
+      expect(sheet).toHaveClass("v2-top-drawer-dialog")
+      const drawer = sheet.closest<HTMLElement>("#v2-top-drawer-root")
+      expect(drawer).not.toBeNull()
+      // Header bottom 56 → drawer top 55, less a 16px gutter.
+      expect(drawer!.style.getPropertyValue("--drawer-available-height")).toBe(
+        `${window.innerHeight - 320 - 55 - 16}px`
+      )
 
       viewport.height = window.innerHeight - 200
-      viewport.offsetTop = 20
       viewport.dispatchEvent(new Event("resize"))
-      expect(sheet).toHaveStyle({ bottom: "180px" })
+      await waitFor(() =>
+        expect(
+          drawer!.style.getPropertyValue("--drawer-available-height")
+        ).toBe(`${window.innerHeight - 200 - 55 - 16}px`)
+      )
     } finally {
+      stop()
+      header.remove()
       vi.unstubAllGlobals()
     }
   })

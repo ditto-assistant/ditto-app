@@ -1876,7 +1876,6 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
         ["workflows", "Workflows"],
         ["groups", "Memory settings"],
         ["models", "Models"],
-        ["endpoints", "Model routing"],
       ],
     },
     {

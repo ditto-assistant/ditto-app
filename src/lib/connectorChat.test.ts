@@ -1038,6 +1038,23 @@ describe("replies", () => {
 })
 
 describe("message actions", () => {
+  it.each(["groupme", "GroupMe", " GROUPME "])(
+    "does not offer unimplemented %s actions",
+    (provider) => {
+      expect(
+        connectorMessageActions(
+          message({ messageId: "owned", isFromSelf: true, text: "Synthetic" }),
+          provider
+        )
+      ).toEqual({
+        canReply: false,
+        canReact: false,
+        canEdit: false,
+        canDelete: false,
+        canDeleteForEveryone: false,
+      })
+    }
+  )
   it("offers only what the platform will actually allow", () => {
     const mine = connectorMessageActions(
       message({ messageId: "500", isFromSelf: true, text: "mine" })
@@ -1222,4 +1239,18 @@ describe("@mentions", () => {
     // Only one survives if only one is still in the text.
     expect(activeConnectorMentions("@maya once", tracked)).toHaveLength(1)
   })
+})
+
+it("keeps GroupMe DMs read-only even when the group connection can send", () => {
+  expect(
+    connectorComposerState({
+      connectorsEnabled: true,
+      sendEnabled: true,
+      provider: "groupme",
+      threadKind: "dm",
+      connection: {
+        capabilities: { canSend: true, sendMode: "user", sendHint: "" },
+      },
+    })
+  ).toMatchObject({ enabled: false, reason: "cannot-send" })
 })

@@ -20,10 +20,12 @@ it("gives connection copy the full row before 480px", () => {
   expect(narrow).toMatch(/\.v2-settings-row-meta\s*\{[^}]*flex-wrap:\s*wrap;/)
 })
 it("keeps coarse agent menus inside their touch rows", () => {
-  const coarse = shell.slice(
-    shell.indexOf("@media (pointer: coarse)"),
-    shell.indexOf(".v2-studio-agent-threads {")
+  // The coarse-pointer block that styles the agent row menu, up to its close.
+  const start = shell.indexOf(
+    "@media (pointer: coarse) {\n  .v2-agent-row-menu"
   )
+  expect(start).toBeGreaterThan(-1)
+  const coarse = shell.slice(start, shell.indexOf("\n}\n", start))
   expect(coarse).toMatch(/\.v2-agent-row-menu\s*\{[^}]*height:\s*44px;/)
   expect(coarse).toMatch(
     /\.v2-studio-agent-head:has\(\.v2-agent-row-menu\) \.v2-studio-agent-toggle\s*\{[^}]*min-height:\s*44px;/

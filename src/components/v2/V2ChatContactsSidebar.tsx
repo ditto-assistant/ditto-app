@@ -1,3 +1,5 @@
+import { FLAG_MCP_AUTO_ROUTING } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import {
   createEffect,
   createMemo,
@@ -278,13 +280,15 @@ export default function V2ChatContactsSidebar(props: {
         sessions()
       ).agents
   )
+  const mcpBrandingEnabled = useFeature(FLAG_MCP_AUTO_ROUTING)
   const modelContacts = createMemo(() => {
     const original = buildV2ChatContacts(
       displaySessions(),
       connections(),
       threadActivityAt,
       displayAgents(),
-      activeKgID()
+      activeKgID(),
+      mcpBrandingEnabled()
     )
     const hierarchy = buildV2SidebarHierarchy(
       displaySessions(),
@@ -2248,6 +2252,14 @@ function ContactMark(props: {
       aria-hidden="true"
     >
       <Switch fallback={<UserRound size={props.large ? 28 : 20} />}>
+        <Match when={props.contact.kind === "agent" && props.contact.logoKey}>
+          <ConnectorLogo
+            logoKey={props.contact.logoKey}
+            mcpClient
+            decorative
+            size={props.large ? 32 : props.compact ? 28 : 22}
+          />
+        </Match>
         <Match
           when={
             props.contact.kind === "ditto" || props.contact.kind === "agent"

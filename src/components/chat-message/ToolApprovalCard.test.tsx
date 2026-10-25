@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { For, Suspense } from "solid-js"
+import { createSignal, For, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import { DittoHTTPError } from "@/types/errors"
@@ -20,6 +20,7 @@ const api = vi.hoisted(() => ({
   get: vi.fn(),
   approve: vi.fn(),
   reject: vi.fn(),
+  user: () => ({ uid: "user-1" }) as { uid: string } | undefined,
 }))
 
 // The card reads the row through useDittoQuery (fetchDittoAPIOrThrow) and
@@ -40,7 +41,7 @@ vi.mock("@/api/chatToolApprovals", async (importOriginal) => {
 })
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+  useAuth: () => ({ user: () => api.user() }),
 }))
 
 const future = () => new Date(Date.now() + 10 * 60_000).toISOString()
@@ -120,6 +121,7 @@ describe("parseToolApprovalProposal", () => {
 
 describe("ToolApprovalCard", () => {
   beforeEach(() => {
+    api.user = () => ({ uid: "user-1" })
     api.get.mockResolvedValue(row("pending"))
   })
 
@@ -174,6 +176,79 @@ describe("ToolApprovalCard", () => {
       expect(document.activeElement?.textContent).toContain("Approved and done")
     )
   })
+
+  it("settles a confirmed decision before a slow background refresh", async () => {
+    let finishRefresh: ((value: ToolApproval) => void) | undefined
+    api.get.mockResolvedValueOnce(row("pending")).mockImplementation(
+      () =>
+        new Promise<ToolApproval>((resolve) => {
+          finishRefresh = resolve
+        })
+    )
+    api.approve.mockResolvedValue({ ok: row("applied"), err: undefined })
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    try {
+      await waitFor(
+        () => expect(screen.getByText("Approved and done")).toBeInTheDocument(),
+        { timeout: 300 }
+      )
+      expect(api.approve).toHaveBeenCalledTimes(1)
+    } finally {
+      finishRefresh?.(row("applied"))
+    }
+  })
+
+  it("shows the actual WhatsApp message and confirmed send receipt", async () => {
+    const args = { text: "Synthetic WhatsApp reply" }
+    api.get.mockResolvedValue(
+      row("pending", {
+        toolName: "whatsapp_send_message",
+        toolTitle: "Send personal WhatsApp message",
+        arguments: args,
+      })
+    )
+    api.approve.mockResolvedValue({
+      ok: row("applied", {
+        toolName: "whatsapp_send_message",
+        toolTitle: "Send personal WhatsApp message",
+        arguments: args,
+        result: { status: "succeeded", is_from_self: true },
+      }),
+    })
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    expect(screen.getByText("Synthetic WhatsApp reply")).toBeInTheDocument()
+    fireEvent.click(approveButtons()[0])
+    await waitFor(() =>
+      expect(screen.getByText("WhatsApp message sent")).toBeInTheDocument()
+    )
+    expect(api.approve).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    undefined,
+    { status: "uncertain", is_from_self: false },
+    { status: "succeeded", is_from_self: false },
+  ])(
+    "does not turn an unconfirmed WhatsApp result into a sent receipt: %j",
+    async (result) => {
+      api.get.mockResolvedValue(
+        row("applied", { toolName: "whatsapp_send_message", result })
+      )
+      renderCards()
+      await waitFor(() =>
+        expect(
+          screen.getByText(
+            "Delivery not confirmed. Check the conversation before sending again."
+          )
+        ).toBeInTheDocument()
+      )
+      expect(screen.queryByText("WhatsApp message sent")).toBeNull()
+      expect(api.approve).not.toHaveBeenCalled()
+    }
+  )
 
   it("rejects without running anything", async () => {
     api.reject.mockResolvedValue({ ok: row("rejected"), err: undefined })
@@ -294,5 +369,64 @@ describe("ToolApprovalCard", () => {
     ).toBeInTheDocument()
     expect(approveButtons()).toHaveLength(0)
     expect(screen.queryByText("suspense fallback")).toBeNull()
+  })
+
+  it("discards a late decision after switching accounts", async () => {
+    const [user, setUser] = createSignal<{ uid: string } | undefined>({
+      uid: "user-1",
+    })
+    api.user = user
+    api.get.mockResolvedValue(row("pending"))
+    let settle!: (value: { ok: ToolApproval }) => void
+    api.approve.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve
+        })
+    )
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Running/ })).toBeDisabled()
+    )
+    setUser({ uid: "user-2" })
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    settle({ ok: row("applied") })
+    await Promise.resolve()
+    expect(screen.queryByText("Approved and done")).not.toBeInTheDocument()
+    expect(approveButtons()[0]).toBeEnabled()
+    expect(api.approve).toHaveBeenCalledTimes(1)
+  })
+  it("does not claim WhatsApp approval while an unconfirmed request can still fail", async () => {
+    api.get.mockResolvedValue(
+      row("pending", { toolName: "whatsapp_send_message" })
+    )
+    let settle!: (value: { err: DittoHTTPError }) => void
+    api.approve.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          settle = resolve
+        })
+    )
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /Sending WhatsApp message/ })
+      ).toBeDisabled()
+    )
+    expect(
+      screen.queryByText("Approved", { exact: true })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("Approved for this message.")
+    ).not.toBeInTheDocument()
+    settle({ err: httpError(503) })
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    expect(
+      screen.queryByText("Approved", { exact: true })
+    ).not.toBeInTheDocument()
   })
 })

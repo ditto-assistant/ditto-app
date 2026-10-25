@@ -130,6 +130,32 @@ export function expandWorkbookFormula(
   )
 }
 
+/**
+ * Doubles a lone `s.0…` seconds token (not part of `ss`) so SSF pads it, and
+ * reports whether it did so the caller can strip the padding again. Quoted and
+ * backslash-escaped text is left alone.
+ *
+ * The "not preceded by s" check runs in the callback instead of as a regex
+ * lookbehind: iOS Safari before 16.4 cannot parse lookbehind, which would take
+ * the whole workbook module down at load (DITTO-1089).
+ */
+export function markUnpaddedFractions(format: string): {
+  normalized: string
+  unpaddedFraction: boolean
+} {
+  let unpaddedFraction = false
+  const normalized = format.replace(
+    /"(?:[^"]|"")*"|\\.|[sS]\.0+/g,
+    (token: string, offset: number, whole: string) => {
+      if (!/^[sS]\.0+$/.test(token) || /[sS]/.test(whole[offset - 1] ?? ""))
+        return token
+      unpaddedFraction = true
+      return `s${token}`
+    }
+  )
+  return { normalized, unpaddedFraction }
+}
+
 export function workbookText(
   value: unknown,
   format: unknown,
@@ -137,15 +163,7 @@ export function workbookText(
 ): string {
   if (typeof value !== "number" || typeof format !== "string")
     throw new Error("#VALUE!")
-  let unpaddedFraction = false
-  const normalized = format.replace(
-    /"(?:[^"]|"")*"|\\.|(?<![sS])[sS]\.0+/g,
-    (token) => {
-      if (!/^[sS]\.0+$/.test(token)) return token
-      unpaddedFraction = true
-      return `s${token}`
-    }
-  )
+  const { normalized, unpaddedFraction } = markUnpaddedFractions(format)
   const tokens = format.replace(/"(?:[^"]|"")*"|\\./g, "")
   const abbreviatedMeridiem = tokens.includes("a/p")
   const literals: string[] = []

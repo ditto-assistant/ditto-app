@@ -5,37 +5,20 @@ import {
   acceptAppInvite,
   acceptGraphTransfer,
   acceptTryout,
-  AppInvitesResponseSchema,
-  AppsListResponseSchema,
-  cancelGraphTransfer,
-  CompanyGraphsListSchema,
-  CompanySearchResultsSchema,
-  createApp,
   createDedicatedGraph,
-  createGraphTransfer,
   declineGraphTransfer,
-  deleteApp,
-  GraphKeysListSchema,
   GraphKeyThreadsListSchema,
   GraphSharesListSchema,
-  GraphsListResponseSchema,
   IncomingGraphTransfersSchema,
   mintGraphKey,
   MyAppInvitesResponseSchema,
-  promoteGraphToApp,
   provisionCompanyGraph,
-  type PublishRequestInput,
-  putTryoutLink,
   renameGraphSlug,
-  revokeGraphKey,
   revokeGraphShare,
   setGraphKeyThreads,
   shareGraph,
   StoreAppsResponseSchema,
-  submitPublishRequest,
-  updateApp,
   updateGraphKeyTools,
-  uploadAppIcon,
 } from "@/api/appStore"
 import { type MCPTool, MCPToolsResponseSchema } from "@/api/mcpTools"
 import { useAuth } from "@/hooks/useAuth"
@@ -62,56 +45,10 @@ export function useMyAppInvites() {
   })
 }
 
-// The admin account's apps. One Ditto Admin account owns N apps; each app has
-// its own keys, publish request, invites, and icon.
-export function useApps(companyId: Accessor<string>) {
-  return useDittoQuery({
-    queryKey: () => ["adminApps", companyId()],
-    url: () => `/api/v5/admin/apps?company=${encodeURIComponent(companyId())}`,
-    schema: AppsListResponseSchema,
-    enabled: () => companyId().length > 0,
-    staleTime: 30 * 1000,
-  })
-}
-
-export function useCreateApp() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const t = useT()
-  return useMutation(() => ({
-    mutationFn: async (input: { name: string; companyId: string }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await createApp(input.name, input.companyId)
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["adminApps"] })
-      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
-      // Refresh entitlements usage so the "X of Y apps" badge + disabled state
-      // update right after a create (prefix-matches the userId-suffixed key).
-      queryClient.invalidateQueries({ queryKey: ["entitlements"] })
-      toast.success(t(msg("App created")))
-    },
-    onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to create app"))),
-  }))
-}
-
-// The caller's lightweight dedicated graphs (kind='graph'). Owner-scoped — needs
-// no developer org, so this works even before the user becomes a developer.
-export function useGraphs() {
-  return useDittoQuery({
-    queryKey: "dedicatedGraphs",
-    url: "/api/v5/graphs",
-    schema: GraphsListResponseSchema,
-    staleTime: 30 * 1000,
-  })
-}
-
-// Create a lightweight dedicated graph (no developer org, no My-apps entry).
-// Pass parentAppID to create it OWNED BY one of your apps (app owns many graphs).
-export function useCreateDedicatedGraph() {
+// Create a Space (a lightweight dedicated graph on the backend: no developer
+// org, no My-apps entry). Pass parentAppID to create it OWNED BY one of your
+// apps (app owns many graphs).
+export function useCreateSpace() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const t = useT()
@@ -158,17 +95,6 @@ export function useCreateDedicatedGraph() {
     onError: (e: Error) =>
       toast.error(e.message || t(msg("Failed to create Space"))),
   }))
-}
-
-// Graphs the company owns or has been shared (member-scoped).
-export function useCompanyGraphs(companyId: Accessor<string>) {
-  return useDittoQuery({
-    queryKey: () => ["companyGraphs", companyId()],
-    url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/graphs`,
-    schema: CompanyGraphsListSchema,
-    enabled: () => companyId().length > 0,
-    staleTime: 15 * 1000,
-  })
 }
 
 // Mint the company's default/main graph (manager-only, idempotent).
@@ -251,31 +177,6 @@ export function useRevokeGraphShare(appId: Accessor<string>) {
   }))
 }
 
-// Promote a dedicated graph into a full developer app inside an existing
-// company. Invalidates graphs and the selected company's app list.
-export function usePromoteGraph() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const t = useT()
-  return useMutation(() => ({
-    mutationFn: async (input: { appId: string; companyId: string }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await promoteGraphToApp(input.appId, input.companyId)
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
-      queryClient.invalidateQueries({ queryKey: ["adminApps"] })
-      // A company-owned graph can also be promoted by a company manager.
-      queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success(t(msg("Space promoted to an app")))
-    },
-    onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to promote Space"))),
-  }))
-}
-
 // Mint a one-time CI/agent key scoped to a dedicated graph. Returns the full
 // response (incl. the plaintext apiKey, shown once) so the caller can display it.
 export function useMintGraphKey() {
@@ -299,39 +200,6 @@ export function useMintGraphKey() {
     },
     onError: (e: Error) =>
       toast.error(e.message || t(msg("Failed to mint key"))),
-  }))
-}
-
-// The live keys scoped to one dedicated graph (for the manage/edit UI).
-export function useGraphKeys(appId: Accessor<string>) {
-  // Function-form key + url keep the query in sync if the accessor changes
-  // while the list stays mounted (same static-capture bug as useGraphShares).
-  return useDittoQuery({
-    queryKey: () => ["graphKeys", appId()],
-    url: () => `/api/v5/admin/apps/${encodeURIComponent(appId())}/graph-keys`,
-    schema: GraphKeysListSchema,
-    staleTime: 15 * 1000,
-  })
-}
-
-// Revoke one of a graph's CI/agent keys. Refreshes that graph's key list.
-export function useRevokeGraphKey() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const t = useT()
-  return useMutation(() => ({
-    mutationFn: async (input: { appId: string; keyId: number }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await revokeGraphKey(input.appId, input.keyId)
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["graphKeys"] })
-      toast.success(t(msg("Key revoked")))
-    },
-    onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to revoke key"))),
   }))
 }
 
@@ -431,83 +299,6 @@ export function useRenameGraphSlug() {
   }))
 }
 
-// Address a transfer of a graph you own to another account (by @username or
-// email). The target approves/denies in their own Ditto UI.
-export function useCreateGraphTransfer() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const t = useT()
-  return useMutation(() => ({
-    mutationFn: async (input: {
-      appId: string
-      target?: string
-      targetCompanyId?: string
-      targetCompanySlug?: string
-    }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await createGraphTransfer(input.appId, {
-        target: input.target,
-        targetCompanyId: input.targetCompanyId,
-        targetCompanySlug: input.targetCompanySlug,
-      })
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ["adminApps"] })
-      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
-      queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success(
-        res?.companyName
-          ? t(msg("Transfer sent to {{name}}"), { name: res.companyName })
-          : t(msg("Transfer sent to @{{username}}"), {
-              username: res?.targetUsername || t(msg("the account")),
-            })
-      )
-    },
-    onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to send transfer"))),
-  }))
-}
-
-// Company-handle typeahead for the transfer form. Returns FriendUser[]-shaped
-// rows (username=slug, firstName=name) so it can be passed as UsernameAutocomplete's
-// `useSuggestions` source. Enabled once the trimmed term reaches 2 chars.
-export function useCompanySearch(term: Accessor<string>) {
-  const q = () => term().trim().replace(/^@/, "")
-  return useDittoQuery({
-    queryKey: () => ["company-search", q()],
-    url: () => `/api/v5/companies/search?q=${encodeURIComponent(q())}`,
-    schema: CompanySearchResultsSchema,
-    enabled: () => q().length >= 2,
-    fallback: [],
-    staleTime: 30 * 1000,
-  })
-}
-
-// Cancel a graph's pending outgoing transfer (owner).
-export function useCancelGraphTransfer() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const t = useT()
-  return useMutation(() => ({
-    mutationFn: async (appId: string) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await cancelGraphTransfer(appId)
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["adminApps"] })
-      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
-      queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success(t(msg("Transfer cancelled")))
-    },
-    onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to cancel transfer"))),
-  }))
-}
-
 // Incoming graph transfers addressed to the current account (the inbox).
 export function useIncomingGraphTransfers() {
   return useDittoQuery({
@@ -575,123 +366,6 @@ export function useMCPTools() {
   })
 }
 
-export function useUpdateApp() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const t = useT()
-  return useMutation(() => ({
-    mutationFn: async (input: {
-      appId: string
-      name?: string
-      enabled?: boolean
-      archived?: boolean
-      description?: string
-      landingURL?: string
-      appURL?: string
-      xURL?: string
-      youtubeURL?: string
-      instagramURL?: string
-      linkedinURL?: string
-    }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const { appId, ...updates } = input
-      const result = await updateApp(appId, updates)
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["adminApps"] })
-      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
-      // Company managers can archive/rename company graphs from the
-      // Companies tab; keep that list fresh too.
-      queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-    },
-    onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to update app"))),
-  }))
-}
-
-// Permanently delete an app. The user's app knowledge graphs/memories persist
-// server-side (a dev cannot delete user KGs); this only removes the app itself.
-export function useDeleteApp() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const t = useT()
-  return useMutation(() => ({
-    mutationFn: async (appId: string) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await deleteApp(appId)
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["adminApps"] })
-      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
-      queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success(t(msg("App deleted")))
-    },
-    onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to delete app"))),
-  }))
-}
-
-// The dev's current publish request for a specific app. 404 (never submitted)
-// falls back to a sentinel "none" status so the form can render its empty
-// state.
-//
-// NOTE: the read query for publish requests lives in AdminTabContent
-// (usePublishRequestStrict): it distinguishes a real fetch error from the
-// expected 404/none case instead of masking failures with a fallback. Do not
-// reintroduce a fallback-based variant here — a failed GET must not look like
-// "no publish request yet" to write controls.
-
-// The dev's outstanding TestFlight invites for a specific app.
-//
-// IMPORTANT: like usePublishRequest, this must stay mounted per app row so the
-// appId()-scoped queryKey isolates per-app caches. No `enabled` gate.
-export function useAppInvites(appId: Accessor<string>) {
-  return useDittoQuery({
-    queryKey: () => ["appInvites", appId()],
-    url: () => `/api/v5/admin/apps/${encodeURIComponent(appId())}/invites`,
-    schema: AppInvitesResponseSchema,
-    staleTime: 30 * 1000,
-  })
-}
-
-// NOTE: the tryout-link read query lives in AdminTabContent
-// (useTryoutLinkStrict): only a true 404/empty maps to the "no link yet"
-// sentinel; real fetch errors surface as isError so write controls stay
-// disabled. Do not reintroduce a fallback-based variant here.
-
-// Create / update the app's tryout link (enable/disable, set pre-requested
-// scopes, rotate the token). Replaces the retired per-user createAppInvite path.
-export function usePutTryoutLink() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const t = useT()
-  return useMutation(() => ({
-    mutationFn: async (input: {
-      appId: string
-      enabled: boolean
-      requestedScopes: string[]
-      rotate?: boolean
-    }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const { appId, ...body } = input
-      const result = await putTryoutLink(appId, body)
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: ["appTryoutLink", variables.appId],
-      })
-    },
-    onError: (e: Error) =>
-      toast.error(e.message || t(msg("Failed to update tryout link"))),
-  }))
-}
-
 // Redeem a tryout link: provisions the app KG for the user and issues the
 // checked subset of pre-requested scopes (validated server-side).
 export function useAcceptTryout() {
@@ -710,58 +384,6 @@ export function useAcceptTryout() {
       queryClient.invalidateQueries({ queryKey: ["appGrants"] })
     },
     onError: (e: Error) => toast.error(e.message || t(msg("Accept failed"))),
-  }))
-}
-
-export function useSubmitPublishRequest() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const t = useT()
-  return useMutation(() => ({
-    mutationFn: async (input: PublishRequestInput & { appId: string }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const { appId, ...body } = input
-      const result = await submitPublishRequest(appId, body)
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: ["appPublishRequest", variables.appId],
-      })
-      toast.success(t(msg("Submitted for review")))
-    },
-    onError: (e: Error) => toast.error(e.message || t(msg("Submit failed"))),
-  }))
-}
-
-export function useUploadAppIcon() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-  const t = useT()
-  return useMutation(() => ({
-    mutationFn: async (input: {
-      appId: string
-      contentType: string
-      dataBase64: string
-    }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await uploadAppIcon(
-        input.appId,
-        input.contentType,
-        input.dataBase64
-      )
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({
-        queryKey: ["appPublishRequest", variables.appId],
-      })
-      toast.success(t(msg("Icon uploaded")))
-    },
-    onError: (e: Error) =>
-      toast.error(e.message || t(msg("Icon upload failed"))),
   }))
 }
 

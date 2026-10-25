@@ -37,14 +37,18 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
   `src/api/accessibleKnowledgeGraphs.ts`, `src/api/knowledgeGraphs.ts` (sharing
   settings + friend shares).
 - Hooks: `src/hooks/useCompanies.ts`, `src/hooks/useAppStore.ts`
-  (`useGraphs`/`useCompanyGraphs`/`useProvisionCompanyGraph`/`useMintGraphKey`/
+  (`useCreateSpace`/`useProvisionCompanyGraph`/`useMintGraphKey`/
   `useGraphShares`/`useShareGraph`), `src/hooks/useAccessibleKnowledgeGraphs.ts`,
   `src/hooks/useActiveGraph.ts` (`useActiveGraphKgID`).
-- UI: `src/components/modals/Settings/CompaniesTabContent.tsx` (members, invite
-  links, **Graphs** subsection, transfers), `DedicatedGraphsSection.tsx` (create/
-  keys/threads/transfer/promote), `KnowledgeGraphsTabContent.tsx`
-  (`GraphSharingPanel` + `CompanyAccessManager`), `GraphKeyThreadEditor.tsx`,
-  `CompanyInviteAccept.tsx` (`/companies/join/:token`).
+- UI: company/org administration (members, invite links, company graphs,
+  transfers, org billing) and developer tooling (dedicated graphs, graph keys,
+  apps, Ditto Router endpoints) live in the console repo
+  (`ditto-assistant/console`, served at admin.heyditto.ai and
+  developer.heyditto.ai). The app only links out to them from Settings →
+  Admin & developer (`ConsolesTabContent.tsx`, URLs via `serviceURL`).
+  In-app: `KnowledgeGraphsTabContent.tsx` (`GraphSharingPanel`),
+  `GraphKeyThreadEditor.tsx`, `CompanyInviteAccept.tsx`
+  (`/companies/join/:token`).
 
 ## Essential Commands
 
@@ -58,6 +62,38 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
   (including `scripts/tests/`), so a bun script with a missing import or wrong
   signature fails CI instead of throwing at runtime.
 - Create release notes: Use the `/release-notes` slash command
+
+## Versioning & Releases
+
+- **semantic-release**: every merge to main runs the `release` job in
+  `.github/workflows/firebase-hosting-merge.yml`, which calculates the next
+  version from conventional-commit headers (feat → minor, fix/perf → patch,
+  `!`/BREAKING CHANGE → major) and publishes the `vX.Y.Z` tag + GitHub
+  Release. It never pushes to main (the org ruleset requires reviewed PRs).
+  The deploy build gets the newest tag injected as `VITE_APP_VERSION`, read by
+  `src/lib/appVersion.ts`.
+- **The newest `v*` tag is the released version.** `package.json` follows it:
+  the automated release-notes PR (`chore(release): vX.Y.Z release notes`)
+  sets `package.json` to the tagged version alongside the What's New JSON.
+  Dev/preview/simulator builds read `package.json` directly.
+- **Deliberate version jumps** (e.g. a new major line): raise `package.json`
+  in a reviewed PR. When `package.json` is ahead of the newest tag, the
+  release job tags that commit as the new baseline instead of running
+  semantic-release.
+- **PR-title convention**: PR titles become the squash-merge commit headers,
+  so `.github/workflows/pr-title.yml` checks
+  `<type>(<scope>)?: <subject>` with an optional leading `[backend:...]`
+  marker. The shared pattern lives in `scripts/release/commit-parser.mjs`.
+  Non-conventional titles still merge but never cut a release.
+- **Android versions are derived, never hand-edited.** `android/app/build.gradle`
+  computes `versionName` (the semver string) and `versionCode`
+  (`major×1000000 + minor×1000 + patch`) from `DITTO_APP_VERSION` when set (the
+  release workflow passes the release tag on the merge commit it ships),
+  otherwise from the higher of `package.json` and the newest `vX.Y.Z` tag
+  reachable from `HEAD`. Do not reintroduce literal `versionCode` / `versionName` values.
+  Read the resolved values with `cd android && ./gradlew -q :app:printVersion`.
+  `.github/workflows/android-release.yml` ships each new release to the Play
+  internal track; see `docs/android-release.md`. iOS is still hand-edited.
 
 ## PR Preview Backend Pinning
 
@@ -139,15 +175,18 @@ client-side fallback is `INFERENCE_BASE_URL_FALLBACK` in
 
 ### Preview database contents
 
-A branch preview's database is by default **trimmed**: the production snapshot
-reduced to the allowlisted tester accounts (every `@omniaura.ai` user plus the
-addresses staff list in Backroom) and all of their data. Ordinary users' data
-never reaches a preview host, and the smaller template provisions faster. Add
-`[db:full]` (or `[database:full]`) to the PR title when a test genuinely needs
-the complete production clone — rehearsing a migration against real data is the
-canonical case. Compatibility lanes (`staging-api*.heyditto.ai`, including the
-default QA lane) always carry the full clone. The job summary and the sticky
-test-account comment state which database the preview received.
+Named `pr-N`, `be-N` and `br-N` previews always use a **trimmed** production
+snapshot: only allowlisted tester accounts (every `@omniaura.ai` user plus the
+addresses staff list in Backroom) and their data. `[db:full]` / `[database:full]`
+and `DATABASE_MODE=full` no longer select full clones. Stale database title
+markers are ignored and noted in the summary and sticky account comment.
+For full production data, use the backend's **Migration rehearsal** workflow
+(`.github/workflows/migration-rehearsal.yml` / `previewctl rehearse`), which
+uses the newest certified production-replica snapshot without a preview login.
+Compatibility QA lanes (`staging-api`) intentionally retain their full clone;
+summary and comment provenance still report that fact. Trusted coordinator
+enforcement requires separately authorized infra `preview-controller.yml`
+reinstallation on prod-2 (ditto-preview-1); merging app code alone is not enforcement.
 
 ### Preview test accounts
 
@@ -201,7 +240,16 @@ block stops requesting it but does not turn the flag off for an account that
 already has it; the override lasts until the preview database is reset.
 
 Accounts are deleted from
-Firebase when the PR closes. The backend refuses this email domain on
+Firebase when the PR closes: `destroy` removes every login Firebase holds for
+the scope, not only the handles in today's roster, and the lane reapers
+(`preview-cleanup.yml`'s nightly reconcile, `scheduled-preview-cleanup.yml`)
+delete the scope's logins when they retire a closed lane. Anything that still
+slips through is caught by the nightly `preview-account-sweep.yml`, which
+deletes logins whose PR is CLOSED or MERGED (read live from GitHub; unknown is
+spared) and `local-*` logins older than 30 days. It is a dry run unless the
+repository variable `PREVIEW_ACCOUNT_SWEEP_APPLY` is `true` or a manual run
+checks `apply`; locally, `bun scripts/preview-account-sweep.ts` prints the same
+report and `--apply` deletes. The backend refuses this email domain on
 production, and the endpoint is a 404 outside preview-mode runtimes, so a
 backend branch without the endpoint still gets Firebase logins but reports
 "backend lacks endpoint" in the comment.
@@ -259,7 +307,7 @@ origin's localStorage and keeps talking to `be-N` until you open the staging
 frontend with `?apiBase=prod` (or another backend). `app.heyditto.ai` is a
 separate origin, so a preview override never leaks into it.
 
-Provision from this repository (self-hosted runner, same `DITTOBOX_*` SSH
+Provision from this repository (GitHub dispatch relay to Depot, same `DITTOBOX_*` SSH
 secrets as the PR preview flow):
 
     gh workflow run backend-preview.yml -R ditto-assistant/ditto-app \

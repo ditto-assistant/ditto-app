@@ -28,6 +28,11 @@ import MarkdownEditorToolbar, {
 } from "./MarkdownEditorToolbar"
 import { createMarkdownEditorTools } from "./createMarkdownEditorTools"
 import {
+  safeStyledHtmlCandidatePattern,
+  sourceOnlyMarkdownPattern,
+  unescapedSafeStyledHtmlTags,
+} from "./markdownHtmlEscapes"
+import {
   moveEditorTableCell,
   needsRichFormatting,
   normalizeNativeFontElements,
@@ -557,11 +562,6 @@ const editableCodeBlockHtml = (
   return `<pre class="editable-code-block" data-markdown-code-fence="${normalizedFenceLength}"${languageAttr}><span class="code-block-header" contenteditable="false"><span class="code-language-label">${escapeEditableHtml(languageLabel)}</span></span><code${languageClass}>${escapeEditableHtml(code)}</code></pre>`
 }
 
-const safeStyledHtmlTagPattern =
-  /(?<!\\)(?:\\\\)*<(\/)?(span|div|mark|b|strong|i|em|u|s|del|strike|br|p|h[1-6]|ul|ol|li|blockquote|table|thead|tbody|tr|th|td|hr|a|code|pre)\b[^>]*>/gi
-const safeStyledHtmlCandidatePattern =
-  /(?<!\\)(?:\\\\)*(?:<|&lt;)\/?(?:span|div|mark|b|strong|i|em|u|s|del|strike|br|p|h[1-6]|ul|ol|li|blockquote|table|thead|tbody|tr|th|td|hr|a|code|pre)\b/i
-
 const safeStyledHtmlMultilineEnds = (lines: string[]) => {
   const openTagLines = new Map<string, number[]>()
   const endIndexes = new Map<number, number>()
@@ -569,11 +569,11 @@ const safeStyledHtmlMultilineEnds = (lines: string[]) => {
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
     if (!safeStyledHtmlCandidatePattern.test(lines[lineIndex])) continue
     const decodedLine = decodeEscapedSafeMarkdownHtml(lines[lineIndex])
-    safeStyledHtmlTagPattern.lastIndex = 0
-    for (const match of decodedLine.matchAll(safeStyledHtmlTagPattern)) {
-      const tagName = match[2].toLowerCase()
-      if (tagName === "br" || /\/\s*>$/.test(match[0])) continue
-      if (!match[1]) {
+    for (const { source, closing, tagName } of unescapedSafeStyledHtmlTags(
+      decodedLine
+    )) {
+      if (tagName === "br" || /\/\s*>$/.test(source)) continue
+      if (!closing) {
         const openings = openTagLines.get(tagName) ?? []
         openings.push(lineIndex)
         openTagLines.set(tagName, openings)
@@ -637,12 +637,7 @@ export const markdownToEditableHtml = (
     /^#{7,}|^(?:\*{3,}|_{3,})\s*$|\* [^*]+\*|\\(?:\\|[A-Za-z\t])/m.test(
       markdown
     )
-  if (
-    compoundMarkdown &&
-    !/(?<!\\)(?:\\\\)*<[A-Za-z/!]|&lt;[A-Za-z/!]|^\s*\||ditto:\/\/|(?<!\\)(?:\\\\)*!\[|^\s*[-*+] \[([ xX])\]/m.test(
-      markdown
-    )
-  ) {
+  if (compoundMarkdown && !sourceOnlyMarkdownPattern.test(markdown)) {
     const renderer = new Renderer()
     renderer.code = (token) => {
       const fence = token.raw.match(/^\s*(`{3,}|~{3,})/)

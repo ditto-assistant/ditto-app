@@ -15,8 +15,10 @@
 .DS_Store
 .bun-cache/
 .tmp/
+__pycache__/
 .env.local
 .env.development.local
+.env.staging.local
 .env.capacitor.local
 .env.test.local
 .env.production.local

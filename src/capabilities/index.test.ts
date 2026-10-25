@@ -31,9 +31,10 @@ describe("capability manifest", () => {
       "feature:chat_connectors",
     ])
     expect(getCapability("settings.apps")?.availability).toBe("conditional")
-    expect(
-      getCapability("settings.developer")?.constraints.join(" ")
-    ).toContain("administrator role")
+    expect(getCapability("settings.developer")).toBeUndefined()
+    expect(getCapability("settings.consoles")?.summary).toContain(
+      "admin.heyditto.ai"
+    )
     expect(getCapability("action.workflow-from-chat")?.requires).toContain(
       "feature:workflow_from_chat"
     )

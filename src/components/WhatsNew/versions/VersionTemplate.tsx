@@ -75,39 +75,16 @@ export const VersionSection = (props: Section) => {
 }
 
 /**
- * Instructions for creating a new version component:
+ * Adding release notes for a new version:
  *
- * 1. Create a new file named V{version}.tsx
- *    (e.g., V0_11_55.tsx for version 0.11.55)
+ * 1. semantic-release bumps package.json on each releasable merge to main; do
+ *    not change the version in a release-notes PR.
+ * 2. Run `bun run generate:whats-new` — it scaffolds
+ *    src/components/WhatsNew/versions/<version>.json for package.json's version.
+ * 3. Fill the JSON with user-facing notes (shape in schema.ts). `type` is
+ *    "new" | "improved" | "fixed". Keep headings and descriptions plain text;
+ *    do not add decorative emoji.
  *
- * 2. Import the necessary components:
- *    import { For } from "solid-js"
- *    import { Section, VersionSection } from './VersionTemplate';
- *
- * 3. Define your sections and features:
- *    const sections = [
- *      {
- *        title: "Section Title",
- *        features: [
- *          {
- *            type: "new",
- *            title: "Feature Title",
- *            description: "Feature description"
- *          }
- *        ]
- *      }
- *    ];
- *
- * 4. Create and export your component:
- *    const V0_11_55 = () => (
- *      <div>
- *        <For each={sections}>
- *          {(section) => <VersionSection {...section} />}
- *        </For>
- *      </div>
- *    );
- *    export default V0_11_55;
- *
- * 5. versionsList.ts discovers version files automatically.
- *    Keep headings and descriptions plain text; do not add decorative emoji.
+ * versionsList.ts discovers JSON files automatically via Vite glob imports and
+ * renders them with VersionNotesView + this file.
  */

@@ -35,8 +35,19 @@ const unavailableSubscription = () => ({
   pendingChange: null,
 })
 
-// Exact approved v5 terms for comparison only. Payments and grants remain disabled.
-const comparisonCatalog = { ...catalog, hostedSubscriptions: true }
+// Current Review access over the frozen v5 terms. Payments and grants remain disabled.
+const comparisonCatalog = {
+  ...catalog,
+  hostedSubscriptions: true,
+  plans: catalog.plans.map((plan) => ({
+    ...plan,
+    features: {
+      ...plan.features,
+      review: true,
+      parallelReviews: plan.features.review,
+    },
+  })),
+}
 export const billingRoutes: SimulatorRoute[] = [
   // Campaign fulfillment uses real recipient identities and audited receipts.
   // Keep both calls inside the simulator and deny grants like other mutations.

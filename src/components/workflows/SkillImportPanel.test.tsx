@@ -3,7 +3,10 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const mocks = vi.hoisted(() => ({ importSkill: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  importSkill: vi.fn(),
+  translations: {} as Record<string, string>,
+}))
 
 vi.mock("@/api/recipes", async (original) => ({
   ...(await original<typeof import("@/api/recipes")>()),
@@ -16,7 +19,10 @@ vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 vi.mock("@/i18n", () => ({
   msg: (text: string) => text,
   useT: () => (text: string, vars?: Record<string, unknown>) =>
-    text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(vars?.[k] ?? "")),
+    (mocks.translations[text] ?? text).replace(
+      /\{\{(\w+)\}\}/g,
+      (_, k: string) => String(vars?.[k] ?? "")
+    ),
   T: (props: { children: JSX.Element }) => props.children,
   Var: (props: { children: JSX.Element }) => props.children,
 }))
@@ -65,7 +71,60 @@ const asGuide = SkillImportSchema.parse({
 })
 
 describe("importing a skill", () => {
-  beforeEach(() => mocks.importSkill.mockReset())
+  beforeEach(() => {
+    mocks.importSkill.mockReset()
+    mocks.translations = {}
+  })
+
+  it.each([
+    [0, false, "AI is not used in a run."],
+    [1, false, "AI is used once per run."],
+    [3, false, "AI is used {{n}} times per run."],
+    [
+      0,
+      true,
+      "AI is used once for each item it goes through, with no other AI calls.",
+    ],
+    [
+      1,
+      true,
+      "AI is used once per run, plus once for each item it goes through.",
+    ],
+    [
+      3,
+      true,
+      "AI is used {{n}} times per run, plus once for each item it goes through.",
+    ],
+  ] as const)(
+    "localizes the full usage sentence for %s calls, per-item %s",
+    async (modelCalls, perItem, key) => {
+      const translated = key.includes("{{n}}")
+        ? "項目ごとの説明：{{n}}回。"
+        : "項目ごとの説明。"
+      mocks.translations = {
+        [key]: translated,
+        "As a skill, AI re-reads the whole skill on every turn.":
+          "スキルの説明。",
+      }
+      mocks.importSkill.mockResolvedValue({
+        ok: {
+          ...asWorkflow,
+          gains: { ...asWorkflow.gains, modelCalls, perItem },
+        },
+      })
+      render(() => <SkillImportPanel onOpen={vi.fn()} />)
+      fireEvent.click(screen.getByRole("button", { name: "Import a skill" }))
+      fireEvent.input(screen.getByLabelText("The skill"), {
+        target: { value: "# Review" },
+      })
+      fireEvent.click(screen.getByRole("button", { name: "Import" }))
+      expect(
+        await screen.findByText(
+          `${translated.replace("{{n}}", String(modelCalls))} スキルの説明。`
+        )
+      ).toBeTruthy()
+    }
+  )
 
   it("seeds the editor with the workflow, question step included", () => {
     const seed = skillImportSeed(asWorkflow, "workflow")

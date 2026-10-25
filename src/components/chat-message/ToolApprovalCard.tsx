@@ -93,6 +93,7 @@ const HIGHLIGHT_FIELDS = [
   "location",
   "attendees",
   "body",
+  "text",
   "content",
   "description",
 ] as const
@@ -110,6 +111,7 @@ const FIELD_LABELS: Record<(typeof HIGHLIGHT_FIELDS)[number], string> = {
   location: msg("Location"),
   attendees: msg("Attendees"),
   body: msg("Message"),
+  text: msg("Message"),
   content: msg("Content"),
   description: msg("Description"),
 }
@@ -168,6 +170,22 @@ export const ToolApprovalCard: Component<{
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let statusRef!: HTMLSpanElement
 
+  let decisionGeneration = 0
+  createEffect(
+    on(
+      () => `${auth.user()?.uid ?? ""}:${approvalId()}`,
+      () => {
+        decisionGeneration += 1
+        setDeciding(null)
+        setDecisionError("")
+        setDecidedHere(false)
+      }
+    )
+  )
+  onCleanup(() => {
+    decisionGeneration += 1
+  })
+
   // A card left open past the TTL must stop offering Approve even if nothing
   // refetches it; the server refuses a lapsed row either way.
   const [now, setNow] = createSignal(Date.now())
@@ -220,6 +238,21 @@ export const ToolApprovalCard: Component<{
   )
 
   const argumentsJSON = createMemo(() => JSON.stringify(args(), null, 2))
+  const isWhatsAppSend = () => row()?.toolName === "whatsapp_send_message"
+  const whatsAppSendConfirmed = () => {
+    const result = row()?.result
+    return (
+      !!result &&
+      typeof result === "object" &&
+      "status" in result &&
+      result.status === "succeeded" &&
+      "is_from_self" in result &&
+      result.is_from_self === true
+    )
+  }
+
+  const whatsAppApproved = () =>
+    isWhatsAppSend() && (row()?.status === "applying" || state() === "applied")
 
   const decisionErrorText = (error: unknown): string => {
     switch (getErrorStatus(error)) {
@@ -234,15 +267,31 @@ export const ToolApprovalCard: Component<{
 
   const decide = async (decision: "approve" | "reject") => {
     if (deciding() || state() !== "pending") return
+    const id = approvalId()
+    const uid = auth.user()?.uid
+    if (!uid) return
+    const generation = decisionGeneration
     setDecisionError("")
     setDeciding(decision)
-    const id = approvalId()
     const response = await (decision === "approve"
       ? approveToolApproval(id)
       : rejectToolApproval(id))
-    const uid = auth.user()?.uid
-    if (!response.err && uid) {
+    if (
+      generation !== decisionGeneration ||
+      approvalId() !== id ||
+      auth.user()?.uid !== uid
+    )
+      return
+    if (!response.err) {
       queryClient.setQueryData([...toolApprovalQueryKey(id), uid], response.ok)
+      // The response already contains the authoritative outcome. Settling it
+      // must not wait for a second request on a slow or offline connection.
+      setDecidedHere(true)
+      setDeciding(null)
+      void queryClient
+        .invalidateQueries({ queryKey: [...toolApprovalQueryKey(id), uid] })
+        .catch(() => {})
+      return
     }
     if (response.err) {
       // The server records a failed approved call on the row, so re-reading it
@@ -251,8 +300,9 @@ export const ToolApprovalCard: Component<{
     }
     // Every card showing this id, here or in another thread, re-reads the row.
     await queryClient
-      .invalidateQueries({ queryKey: toolApprovalQueryKey(id) })
+      .invalidateQueries({ queryKey: [...toolApprovalQueryKey(id), uid] })
       .catch(() => {})
+    if (generation !== decisionGeneration) return
     setDecidedHere(true)
     setDeciding(null)
   }
@@ -275,22 +325,42 @@ export const ToolApprovalCard: Component<{
 
   return (
     <div
-      class="my-2 rounded-lg border border-destructive/30 bg-card p-4"
+      class={`my-2 rounded-lg border bg-card p-4 ${whatsAppApproved() ? "border-border" : "border-destructive/30"}`}
       data-tool-approval={approvalId()}
     >
       <div class="flex items-start gap-3">
-        <ShieldAlert
-          size={18}
-          class="mt-0.5 shrink-0 text-destructive"
-          aria-hidden="true"
-        />
+        <Show
+          when={whatsAppApproved() && whatsAppSendConfirmed()}
+          fallback={
+            <ShieldAlert
+              size={18}
+              class={`mt-0.5 shrink-0 ${whatsAppApproved() ? "text-muted-foreground" : "text-destructive"}`}
+              aria-hidden="true"
+            />
+          }
+        >
+          <Check
+            size={18}
+            class="mt-0.5 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
+        </Show>
         <div class="min-w-0 flex-1">
-          <p class="text-xs font-medium text-destructive">
-            <T>Approval required</T>
+          <p
+            class={`text-xs font-medium ${whatsAppApproved() ? "text-muted-foreground" : "text-destructive"}`}
+          >
+            <Show when={whatsAppApproved()} fallback={<T>Approval required</T>}>
+              <T>Approved</T>
+            </Show>
           </p>
           <h3 class="mt-0.5 font-medium">{title()}</h3>
           <p class="mt-1 text-sm text-muted-foreground">
-            <T>Ditto wants to do this on your behalf.</T>
+            <Show
+              when={whatsAppApproved()}
+              fallback={<T>Ditto wants to do this on your behalf.</T>}
+            >
+              <T>Approved for this message.</T>
+            </Show>
           </p>
 
           <Show when={rows().length > 0}>
@@ -355,7 +425,9 @@ export const ToolApprovalCard: Component<{
               >
                 <Show when={state() === "approving"} fallback={<T>Approve</T>}>
                   <Loader2 size={14} class="animate-spin" aria-hidden="true" />{" "}
-                  <T>Running…</T>
+                  <Show when={isWhatsAppSend()} fallback={<T>Running…</T>}>
+                    <T>Sending WhatsApp message…</T>
+                  </Show>
                 </Show>
               </Button>
               <Button
@@ -422,8 +494,28 @@ export const ToolApprovalCard: Component<{
                     </>
                   }
                 >
-                  <Check size={14} aria-hidden="true" />
-                  <T>Approved and done</T>
+                  <Show
+                    when={!isWhatsAppSend() || whatsAppSendConfirmed()}
+                    fallback={<ShieldAlert size={14} aria-hidden="true" />}
+                  >
+                    <Check size={14} aria-hidden="true" />
+                  </Show>
+                  <Show
+                    when={isWhatsAppSend()}
+                    fallback={<T>Approved and done</T>}
+                  >
+                    <Show
+                      when={whatsAppSendConfirmed()}
+                      fallback={
+                        <T>
+                          Delivery not confirmed. Check the conversation before
+                          sending again.
+                        </T>
+                      }
+                    >
+                      <T>WhatsApp message sent</T>
+                    </Show>
+                  </Show>
                 </Show>
               </span>
             </Show>

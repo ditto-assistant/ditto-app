@@ -9,13 +9,6 @@ echo "🚀 Ditto Development Setup"
 echo "=========================="
 echo ""
 
-if [ ! -f ".env.firebase" ] || [ "${DITTO_DEV_ENV_FORCE_SYNC:-}" = "1" ]; then
-    if ! "${SCRIPT_DIR}/sync-dev-env-secret.sh"; then
-        echo "⚠️  Secret Manager sync failed; continuing if local env files already exist."
-    fi
-    echo ""
-fi
-
 "${SCRIPT_DIR}/setup-firebase-dev.sh"
 echo ""
 

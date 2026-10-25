@@ -1,5 +1,12 @@
 import { MessageCircle } from "lucide-solid"
 import { Component, type JSX, Show, splitProps } from "solid-js"
+import codexSvg from "@lobehub/icons-static-svg/icons/codex.svg?raw"
+import claudeSvg from "@lobehub/icons-static-svg/icons/claude.svg?raw"
+import cursorSvg from "@lobehub/icons-static-svg/icons/cursor.svg?raw"
+import geminiSvg from "@lobehub/icons-static-svg/icons/gemini.svg?raw"
+import opencodeSvg from "@lobehub/icons-static-svg/icons/opencode.svg?raw"
+import antigravitySvg from "@lobehub/icons-static-svg/icons/antigravity.svg?raw"
+import openaiSvg from "@lobehub/icons-static-svg/icons/openai.svg?raw"
 import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
 import discordSvg from "./brand-icons/discord.svg?raw"
 import githubSvg from "./brand-icons/github.svg?raw"
@@ -30,9 +37,31 @@ const BRAND_SVGS: Record<string, string> = {
   google: googleSvg,
 }
 
-function resolveBrandSvg(key: string | undefined): string | undefined {
+const MCP_BRAND_SVGS: Record<string, string> = {
+  codex: codexSvg,
+  claude: claudeSvg,
+  cursor: cursorSvg,
+  gemini: geminiSvg,
+  opencode: opencodeSvg,
+  antigravity: antigravitySvg,
+  openai: openaiSvg,
+}
+
+const BRAND_IMAGES: Record<string, string> = {
+  groupme: "/assets/integrations/groupme.png",
+}
+
+function resolveBrandSvg(
+  key: string | undefined,
+  mcpClient = false
+): string | undefined {
   if (!key) return undefined
-  return BRAND_SVGS[key.toLowerCase()]
+  const normalized = key.toLowerCase()
+  if (mcpClient && Object.hasOwn(MCP_BRAND_SVGS, normalized))
+    return MCP_BRAND_SVGS[normalized]
+  return Object.hasOwn(BRAND_SVGS, normalized)
+    ? BRAND_SVGS[normalized]
+    : undefined
 }
 
 /**
@@ -57,6 +86,10 @@ export function presentationalSvg(markup: string): string {
 }
 
 interface ConnectorLogoProps {
+  /** Adjacent text already names the logo. */
+  decorative?: boolean
+  /** Only opted-in MCP contact surfaces enable client-specific marks. */
+  mcpClient?: boolean
   /** Brand key: a connector's logoKey, falling back to its provider/id. */
   logoKey?: string
   provider?: string
@@ -80,6 +113,8 @@ interface ConnectorLogoProps {
 const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
   const [local] = splitProps(props, [
     "logoKey",
+    "decorative",
+    "mcpClient",
     "provider",
     "size",
     "avatar",
@@ -89,10 +124,18 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
   ])
 
   const svg = (): string | undefined =>
-    resolveBrandSvg(local.logoKey) ?? resolveBrandSvg(local.provider)
+    resolveBrandSvg(local.logoKey, local.mcpClient) ??
+    resolveBrandSvg(local.provider, local.mcpClient)
   const label = (): string =>
     local["aria-label"] ?? `${local.provider ?? local.logoKey ?? "app"} logo`
   const glyphSize = (): number => local.size ?? 24
+  const image = (): string | undefined => {
+    for (const value of [local.logoKey, local.provider]) {
+      const key = value?.trim().toLowerCase()
+      if (key && Object.hasOwn(BRAND_IMAGES, key)) return BRAND_IMAGES[key]
+    }
+    return undefined
+  }
 
   // `named` is false when an ancestor already carries the image role and its
   // label — the avatar wrapper below. Nesting a second named image inside the
@@ -101,17 +144,33 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
     <Show
       when={svg()}
       fallback={
-        <MessageCircle
-          size={glyphSize()}
-          class="text-muted-foreground"
-          aria-hidden="true"
-        />
+        <Show
+          when={image()}
+          fallback={
+            <MessageCircle
+              size={glyphSize()}
+              class="text-muted-foreground"
+              aria-hidden="true"
+            />
+          }
+        >
+          <img
+            src={image()}
+            width={glyphSize()}
+            height={glyphSize()}
+            alt={named ? label() : ""}
+            aria-hidden={named ? undefined : "true"}
+          />
+        </Show>
       }
     >
       {(content) => (
         <span
           innerHTML={presentationalSvg(content())}
-          class="inline-flex items-center justify-center align-middle [&>svg]:h-full [&>svg]:w-full"
+          class={cn(
+            "inline-flex items-center justify-center align-middle [&>svg]:h-full [&>svg]:w-full",
+            local.mcpClient && "shrink-0"
+          )}
           style={{ width: `${glyphSize()}px`, height: `${glyphSize()}px` }}
           role={named ? "img" : undefined}
           aria-label={named ? label() : undefined}
@@ -122,7 +181,7 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
   )
 
   return (
-    <Show when={local.avatar} fallback={<>{glyph(true)}</>}>
+    <Show when={local.avatar} fallback={<>{glyph(!local.decorative)}</>}>
       <span
         class={cn(
           "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border bg-background",
@@ -132,8 +191,9 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
           width: `${local.avatarSize ?? glyphSize() + 16}px`,
           height: `${local.avatarSize ?? glyphSize() + 16}px`,
         }}
-        role="img"
-        aria-label={label()}
+        role={local.decorative ? undefined : "img"}
+        aria-label={local.decorative ? undefined : label()}
+        aria-hidden={local.decorative ? "true" : undefined}
       >
         {glyph(false)}
       </span>

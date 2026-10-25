@@ -65,6 +65,9 @@ export const FLAG_WORKFLOW_RECOMMENDATIONS = "workflow_recommendations"
 // carries into every chat (backend memory_facts). Ships off.
 export const FLAG_MEMORY_FACTS = "memory_facts"
 
+// Gates MCP client branding alongside backend automatic memory routing.
+export const FLAG_MCP_AUTO_ROUTING = "mcp_auto_routing"
+
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 export const FeaturesResponseSchema = z.object({
   features: z.record(z.string(), z.boolean()).default({}),

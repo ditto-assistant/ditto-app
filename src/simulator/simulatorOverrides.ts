@@ -12,7 +12,7 @@
  * otherwise fall through to the network.
  */
 
-import { FaultLayer, Rng, type Override } from "@omniaura/scenario-sim"
+import { FaultLayer, type Override, Rng } from "@omniaura/scenario-sim"
 
 export interface SimulatorOverride {
   /**

@@ -17,9 +17,11 @@ You are tasked with creating release notes for a new version of HeyDitto.
 
 4. **Generate WhatsNew version file**
    - Run: `bun run generate:whats-new`
-   - This creates a new file at `src/components/WhatsNew/versions/Vx_xx_xx.tsx`
+   - This creates a new JSON data file at `src/components/WhatsNew/versions/<version>.json` (e.g. `0.18.0.json`)
+   - Nothing else needs wiring up — `versionsList.ts` discovers the JSON automatically
 
-5. **Edit the newly generated version file**
+5. **Edit the newly generated JSON file**
+   - Shape: `{ "sections": [{ "title": ..., "features": [{ "type": "new" | "improved" | "fixed", "title": ..., "description": ... }] }] }` (see `src/components/WhatsNew/versions/schema.ts`)
    - Focus on user-facing changes and benefits
    - Create user-friendly descriptions of visual updates or features
    - Organize into relevant sections:
@@ -29,7 +31,7 @@ You are tasked with creating release notes for a new version of HeyDitto.
      - **Developer Experience**: Technical improvements (optional)
    - For **patch releases** (0.0.X): include a "Highlights from 0.X" section that calls out the major features from the current minor version, so users who missed the minor release still see what's new
    - Avoid technical implementation details in release notes
-   - Use the previous version files as reference for tone and style
+   - Use the previous versions' JSON files as reference for tone and style
 
 6. **Format code**
    - Run: `bun run format`
@@ -44,7 +46,7 @@ You are tasked with creating release notes for a new version of HeyDitto.
 9. **Create descriptive commit**
    - If no files are staged, prompt the user
    - Do not mention Claude in the commit message
-   - Use format like: "Release v0.18.0: Read Aloud, Memory Links, and major UI improvements"
+   - Use format like: "chore(release): v0.18.0 release notes"
 
 ## Release Notes Guidelines
 

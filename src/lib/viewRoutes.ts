@@ -186,6 +186,15 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
     case "ai":
     case "connections": {
       const tab = normalizeSettingsSurfaceTab(sub)
+      // Model routing used to live at /ai/router; it moved to the developer
+      // console, so old links land on the Settings page that links there.
+      if (tab === "consoles")
+        return {
+          surface: "settings",
+          threadId: null,
+          settingsTab: "consoles",
+          memoriesTab: null,
+        }
       return {
         surface: head,
         threadId: null,

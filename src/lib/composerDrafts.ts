@@ -34,6 +34,11 @@ import { registerDraftFlush } from "@/lib/draftFlushRegistry"
 
 /** Namespace for every mirrored draft. Bump on an incompatible shape change. */
 const DRAFT_KEY_PREFIX = "ditto:composer-draft:v1:"
+const CONFIRMED_KEY_PREFIX = "ditto:composer-confirmed:v1:"
+const CONFIRMED_SWEEP_KEY = "ditto:composer-confirmed-sweep:v1"
+const CONFIRMED_SWEEP_BUDGET = 64
+const confirmedIntents = new Map<string, number>()
+let confirmationSweepCursor = 0
 
 /** How long a keystroke waits before it becomes a network write. */
 const DRAFT_SYNC_DEBOUNCE_MS = 300
@@ -306,19 +311,222 @@ export const pruneDraftsOutsideAccount = (keep: {
  * composer into whatever opens that thread next.
  */
 export const clearAllLocalDrafts = (): number => {
+  confirmedIntents.clear()
+  confirmationSweepCursor = 0
   const store = storage()
   if (!store) return 0
   const doomed: string[] = []
   try {
     for (let index = 0; index < store.length; index += 1) {
       const key = store.key(index)
-      if (key?.startsWith(DRAFT_KEY_PREFIX)) doomed.push(key)
+      if (
+        key?.startsWith(DRAFT_KEY_PREFIX) ||
+        key?.startsWith(CONFIRMED_KEY_PREFIX) ||
+        key === CONFIRMED_SWEEP_KEY
+      )
+        doomed.push(key)
     }
     for (const key of doomed) store.removeItem(key)
   } catch {
     return 0
   }
   return doomed.length
+}
+
+// Receipts contain only an account-qualified operation ID, never draft text.
+// Unlike draft mirrors, they must outlive an account-version change: a request
+// can succeed while its owner's account is inactive, then meet an old server
+// draft when that account returns. No network request runs while switched away.
+const confirmationKey = (scope: DraftScope, actionId: string) =>
+  CONFIRMED_KEY_PREFIX +
+  JSON.stringify([
+    scope.uid,
+    scope.agentID,
+    scope.kgID ?? "",
+    !!scope.localOnly,
+    actionId,
+  ])
+
+const sweepConfirmedIntents = (store: Storage, now: number): void => {
+  // Advance a persisted cursor so a large shared profile and repeated reloads
+  // cannot strand old receipts behind unrelated keys. Bound each send's work.
+  const cursor = store.getItem(CONFIRMED_SWEEP_KEY)
+  const persisted = Number(cursor)
+  if (cursor !== null && Number.isSafeInteger(persisted) && persisted >= 0)
+    confirmationSweepCursor = persisted
+  const budget = Math.min(store.length, CONFIRMED_SWEEP_BUDGET)
+  for (let inspected = 0; inspected < budget && store.length; inspected++) {
+    confirmationSweepCursor %= store.length
+    const key = store.key(confirmationSweepCursor)
+    if (key?.startsWith(CONFIRMED_KEY_PREFIX)) {
+      const timestamp = Number(store.getItem(key))
+      if (
+        !Number.isFinite(timestamp) ||
+        timestamp <= 0 ||
+        now - timestamp > DRAFT_TOMBSTONE_TTL_MS
+      ) {
+        store.removeItem(key)
+        confirmedIntents.delete(key)
+        continue
+      }
+    }
+    confirmationSweepCursor++
+  }
+  store.setItem(CONFIRMED_SWEEP_KEY, String(confirmationSweepCursor))
+}
+
+export const rememberConfirmedConnectorIntent = (
+  scope: DraftScope,
+  actionId: string
+): void => {
+  const key = confirmationKey(scope, actionId)
+  const now = Date.now()
+  // The memory cache is a bounded fallback; durable receipts remain readable
+  // from storage until their normal expiry, including after cache eviction.
+  for (const [cachedKey, timestamp] of confirmedIntents) {
+    if (now - timestamp > DRAFT_TOMBSTONE_TTL_MS)
+      confirmedIntents.delete(cachedKey)
+  }
+  const store = storage()
+  if (store) {
+    try {
+      sweepConfirmedIntents(store, now)
+    } catch {
+      /* still attempt the new write */
+    }
+  }
+  confirmedIntents.set(key, now)
+  if (confirmedIntents.size > 1024)
+    confirmedIntents.delete(confirmedIntents.keys().next().value!)
+  try {
+    store?.setItem(key, String(now))
+  } catch {
+    /* memory still protects this page */
+  }
+}
+
+export const reconcileConfirmedConnectorDraft = <
+  T extends {
+    prompt: string
+    meta?: DraftMeta
+    updatedAt: number
+  },
+>(
+  scope: DraftScope,
+  record: T
+): T => {
+  const confirmed = (actionId?: string): boolean => {
+    if (!actionId) return false
+    const key = confirmationKey(scope, actionId)
+    let timestamp = confirmedIntents.get(key)
+    try {
+      timestamp ??= Number(storage()?.getItem(key)) || undefined
+    } catch {
+      /* use memory */
+    }
+    if (!timestamp) return false
+    if (
+      !Number.isFinite(timestamp) ||
+      timestamp <= 0 ||
+      Date.now() - timestamp > DRAFT_TOMBSTONE_TTL_MS
+    ) {
+      confirmedIntents.delete(key)
+      try {
+        storage()?.removeItem(key)
+      } catch {
+        /* best effort */
+      }
+      return false
+    }
+    return true
+  }
+  if (confirmed(record.meta?.connectorSend?.actionId)) {
+    const { connectorSend, ...meta } = record.meta!
+    if (meta.connectorRetry?.actionId === connectorSend!.actionId)
+      delete meta.connectorRetry
+    let prompt = record.prompt
+    let payload: unknown
+    try {
+      payload = JSON.parse(connectorSend!.payload)
+    } catch {
+      /* older opaque intent */
+    }
+    if (meta.composerMode !== "ditto" && Array.isArray(payload)) {
+      if (
+        payload.length === 4 &&
+        typeof payload[0] === "string" &&
+        typeof payload[1] === "string" &&
+        Array.isArray(payload[2]) &&
+        Array.isArray(payload[3])
+      ) {
+        const [text, reply, mentions, attachments] = payload
+        if (prompt.trim() === text) prompt = ""
+        if (meta.replyTo?.messageId === reply) delete meta.replyTo
+        if (meta.mentions) {
+          meta.mentions = meta.mentions.filter(
+            (mention) =>
+              !mentions.some(
+                (sent) =>
+                  isRecord(sent) &&
+                  sent.userId === mention.userId &&
+                  sent.label === mention.label
+              )
+          )
+          if (!meta.mentions.length) delete meta.mentions
+        }
+        if (meta.attachments) {
+          meta.attachments = meta.attachments.filter(
+            (ref) =>
+              !ref.sha256 ||
+              !attachments.some(
+                (sent) =>
+                  Array.isArray(sent) &&
+                  sent.length === 4 &&
+                  sent[0] === ref.name &&
+                  sent[1] === ref.type &&
+                  sent[2] === ref.size &&
+                  sent[3] === ref.sha256
+              )
+          )
+          if (!meta.attachments.length) delete meta.attachments
+        }
+      } else if (
+        scope.localOnly &&
+        payload.length === 2 &&
+        typeof payload[0] === "string" &&
+        typeof payload[1] === "string" &&
+        meta.editingMessageId === payload[0] &&
+        prompt.trim() === payload[1]
+      ) {
+        prompt = ""
+        delete meta.editingMessageId
+      }
+    } else if (
+      meta.composerMode !== "ditto" &&
+      !hasRestorableMeta(meta) &&
+      !meta.connectorRetry
+    ) {
+      // An opaque legacy marker alone still owns its original draft. Sibling
+      // input cannot be attributed to that payload, so retain it conservatively.
+      prompt = ""
+    }
+    return {
+      ...record,
+      prompt,
+      meta:
+        hasRestorableMeta(meta) ||
+        meta.connectorRetry ||
+        meta.composerMode === "ditto"
+          ? meta
+          : undefined,
+      updatedAt: Date.now(),
+    }
+  }
+  if (confirmed(record.meta?.connectorRetry?.actionId)) {
+    const { connectorRetry: _receipt, ...meta } = record.meta!
+    return { ...record, meta, updatedAt: Date.now() }
+  }
+  return record
 }
 
 type DraftHydrationSource = "local" | "server" | "none"

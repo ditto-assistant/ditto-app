@@ -55,6 +55,12 @@ import {
   type MemoryUpdatedEventDetail,
   onMemoryUpdated,
 } from "@/lib/memoryEvents"
+import {
+  type ConversationPageParam,
+  conversationRefreshBoundary,
+  nextConversationPageParam,
+  reachesConversationBoundary,
+} from "@/lib/conversationRefresh"
 import { useAuth } from "@/hooks/useAuth"
 import { autoOpenBrowser, rearmBrowserAutoOpen } from "@/hooks/useHomeScreen"
 import { useThreads } from "./useThreads"
@@ -205,7 +211,7 @@ const pendingCommandScopeKey = (
 // A cache-only scope used while a non-main alias is unresolved. Network reads
 // are disabled in this state; keeping it distinct from "" prevents stale or
 // inaccessible aliases from ever borrowing Personal Main cache entries.
-const UNRESOLVED_GRAPH_SCOPE = "__unresolved_graph_scope__"
+export const UNRESOLVED_GRAPH_SCOPE = "__unresolved_graph_scope__"
 
 /**
  * Pick which pages the visible-message list should flatten.
@@ -1099,101 +1105,161 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
   }
 
-  const fetchConversationPage = (
+  const fetchConversationPage = async (
     uid: string,
     graphID: string,
     sessionID: string,
-    pageParam: unknown
-  ) => {
-    const params = new URLSearchParams({ limit: "5" })
-    if (pageParam) params.set("cursor", String(pageParam))
-    if (sessionID !== "main") params.set("session_id", sessionID)
-    if (graphID) params.set("kg", graphID)
-    return fetchDittoAPIOrThrow(
-      () => `/api/v2/users/${uid}/conversations?${params}`,
-      ConversationResponseSchema
-    )
+    pageParam: unknown,
+    signal?: AbortSignal
+  ): Promise<ConversationResponse> => {
+    const previous = queryClient.getQueryData<
+      InfiniteData<ConversationResponse>
+    >(conversationKeys.list(uid, graphID, sessionID))
+    const param = pageParam as ConversationPageParam
+    let cursor =
+      typeof param === "object" && param ? param.cursor : String(param || "")
+    // Keep the visible head range even when older persisted pages are hidden.
+    const through =
+      typeof param === "object" && param
+        ? param.through
+        : !cursor
+          ? conversationRefreshBoundary(previous, 0)
+          : undefined
+    const result: ConversationResponse = { items: [], nextCursor: "" }
+    const visited = new Set<string>()
+    const seen = new Set<string>()
+    for (;;) {
+      signal?.throwIfAborted()
+      if (visited.has(cursor))
+        throw new Error("Conversation pagination did not advance")
+      visited.add(cursor)
+      const params = new URLSearchParams({ limit: "5" })
+      if (cursor) params.set("cursor", cursor)
+      if (sessionID !== "main") params.set("session_id", sessionID)
+      if (graphID) params.set("kg", graphID)
+      const page = await fetchDittoAPIOrThrow(
+        () => `/api/v2/users/${uid}/conversations?${params}`,
+        ConversationResponseSchema,
+        { signal }
+      )
+      signal?.throwIfAborted()
+      for (const item of page.items) {
+        if (!seen.has(item.id)) {
+          result.items.push(item)
+          seen.add(item.id)
+        }
+      }
+      result.nextCursor = page.nextCursor
+      if (
+        !through ||
+        !page.nextCursor ||
+        reachesConversationBoundary(page, through)
+      )
+        return result
+      cursor = page.nextCursor
+    }
   }
 
   // Don't destructure - keep as single object to maintain SolidJS store reactivity
   // Note: Token removed from queryKey to prevent query invalidation when Firebase refreshes token.
   // Token is still used in queryFn for authorization.
-  const query = useInfiniteQuery<ConversationResponse>(() => ({
-    queryKey: conversationKeys.list(
-      user()?.uid ?? "",
+  const query = useInfiniteQuery<ConversationResponse>(() => {
+    const uid = user()?.uid ?? ""
+    const graphID = activeConversationGraphID()
+    const sessionID = currentConversationSessionId()
+    const key = conversationKeys.list(uid, graphID, sessionID)
+    return {
+      queryKey: key,
+      queryFn: ({ pageParam, signal }) =>
+        fetchConversationPage(uid, graphID, sessionID, pageParam, signal),
+      initialPageParam: "" as ConversationPageParam,
+      getNextPageParam: (
+        lastPage: ConversationResponse,
+        pages: ConversationResponse[]
+      ) =>
+        nextConversationPageParam(
+          lastPage,
+          pages,
+          queryClient.getQueryData(key)
+        ),
+      enabled: !!user()?.uid && activeKgID() !== undefined,
+      // While the chat socket is OPEN every durable change to a thread (this
+      // device, another device, a queued agent, a connector) arrives as a frame
+      // that invalidates exactly that thread's feed, so a cached feed can be
+      // trusted far longer than a blind timer — that is what makes switching
+      // threads instant. Fall back to the short timer when the socket is down and
+      // staleness could otherwise go unnoticed.
+      staleTime: () =>
+        chatSocketConnected()
+          ? CONVERSATION_STALE_TIME_SOCKET_MS
+          : CONVERSATION_STALE_TIME_POLLING_MS,
+      // Keep visited threads in memory for the whole session (the default 15 min
+      // GC evicted any thread not reopened quickly, forcing a cold fetch).
+      // Keep every loaded page: fetchNextPage loads OLDER history, so maxPages
+      // would evict the NEWEST page, lose visible replies, and make subsequent
+      // refetches start at an old cursor. Inactive threads expire via gcTime.
+      gcTime: CONVERSATION_GC_TIME_MS,
+      // Stale-while-revalidate: render the cached feed instantly (placeholderData),
+      // then refetch in the background and let the ID-keyed <For> diff + re-render
+      // only what changed. This fixes the stale-feed bug where a persisted cache
+      // (IndexedDB) survived a reopen and we never refreshed — so the newest message
+      // (saved after a stream error, or on another device) was missing until a hard
+      // reload or a different device.
+      placeholderData: (previousData) => previousData,
+      // Respect staleTime on mount: re-opening a thread whose feed is still fresh
+      // (< staleTime) serves the cache with NO network. `"always"` re-fired on every
+      // query-KEY change — and the key includes the active thread's session_id + the
+      // active graph's kg_id — so switching/opening threads hit the network every
+      // time, which is the chat-thread caching regression. The "reopen shows stale
+      // feed" fix is preserved by the once-per-app-open refresh in onMount below
+      // (the provider mounts exactly once per app open) plus the existing stream-end
+      // invalidation and window-focus refetch.
+      refetchOnMount: true,
+      // Refetch when the user returns to the tab/app, EXCEPT mid-stream: a refetch
+      // while a message is in flight would replace the cache with server data that
+      // doesn't yet include the optimistic/streaming pair and make it flicker out.
+      // With the socket open, missed frames are replayed on resume (or surfaced as
+      // sync.required, which invalidates), so focus only refetches a STALE feed;
+      // without it, every focus refetches unconditionally as before.
+      refetchOnWindowFocus: () =>
+        hasActivePendingMessage()
+          ? false
+          : chatSocketConnected()
+            ? true
+            : "always",
+      // Do not refetch an unfinished local/remote stream on reconnect. A slot
+      // whose durable queue completion was already observed is different: its
+      // recovery refetch may have failed with the same network outage, so retry
+      // that stale query as soon as connectivity returns.
+      refetchOnReconnect: () => !hasActivePendingMessage(),
+    }
+  })
+
+  // Earlier versions evicted the head while paging backwards. A persisted
+  // infinite query then keeps refetching from that old first cursor forever.
+  // Repair its cursor before refetching, retaining the visible rows until the
+  // current head arrives. Defer while a stream or another fetch owns the feed.
+  createEffect(() => {
+    void query.dataUpdatedAt
+    const uid = user()?.uid
+    if (!uid || query.fetchStatus !== "idle" || hasActivePendingMessage())
+      return
+    const key = conversationKeys.list(
+      uid,
       activeConversationGraphID(),
       currentConversationSessionId()
-    ),
-    queryFn: async ({ pageParam }) => {
-      const uid = user()?.uid
-      if (!uid) {
-        throw new Error("No user ID found")
-      }
-      // Scope the feed to the active graph ("" = main, sent as no param).
-      const kgID = activeKgID()
-      if (kgID === undefined) {
-        throw new Error("Workspace scope is not resolved")
-      }
-      return fetchConversationPage(
-        uid,
-        kgID,
-        currentConversationSessionId(),
-        pageParam
-      )
-    },
-    initialPageParam: "",
-    getNextPageParam: (lastPage: ConversationResponse) =>
-      lastPage.nextCursor || undefined,
-    enabled: !!user()?.uid && activeKgID() !== undefined,
-    // While the chat socket is OPEN every durable change to a thread (this
-    // device, another device, a queued agent, a connector) arrives as a frame
-    // that invalidates exactly that thread's feed, so a cached feed can be
-    // trusted far longer than a blind timer — that is what makes switching
-    // threads instant. Fall back to the short timer when the socket is down and
-    // staleness could otherwise go unnoticed.
-    staleTime: () =>
-      chatSocketConnected()
-        ? CONVERSATION_STALE_TIME_SOCKET_MS
-        : CONVERSATION_STALE_TIME_POLLING_MS,
-    // Keep visited threads in memory for the whole session (the default 15 min
-    // GC evicted any thread not reopened quickly, forcing a cold fetch). The
-    // page cap below bounds the per-thread footprint.
-    gcTime: CONVERSATION_GC_TIME_MS,
-    maxPages: 10, // limits cache to ~50 conversations
-    // Stale-while-revalidate: render the cached feed instantly (placeholderData),
-    // then refetch in the background and let the ID-keyed <For> diff + re-render
-    // only what changed. This fixes the stale-feed bug where a persisted cache
-    // (IndexedDB) survived a reopen and we never refreshed — so the newest message
-    // (saved after a stream error, or on another device) was missing until a hard
-    // reload or a different device.
-    placeholderData: (previousData) => previousData,
-    // Respect staleTime on mount: re-opening a thread whose feed is still fresh
-    // (< staleTime) serves the cache with NO network. `"always"` re-fired on every
-    // query-KEY change — and the key includes the active thread's session_id + the
-    // active graph's kg_id — so switching/opening threads hit the network every
-    // time, which is the chat-thread caching regression. The "reopen shows stale
-    // feed" fix is preserved by the once-per-app-open refresh in onMount below
-    // (the provider mounts exactly once per app open) plus the existing stream-end
-    // invalidation and window-focus refetch.
-    refetchOnMount: true,
-    // Refetch when the user returns to the tab/app, EXCEPT mid-stream: a refetch
-    // while a message is in flight would replace the cache with server data that
-    // doesn't yet include the optimistic/streaming pair and make it flicker out.
-    // With the socket open, missed frames are replayed on resume (or surfaced as
-    // sync.required, which invalidates), so focus only refetches a STALE feed;
-    // without it, every focus refetches unconditionally as before.
-    refetchOnWindowFocus: () =>
-      hasActivePendingMessage()
-        ? false
-        : chatSocketConnected()
-          ? true
-          : "always",
-    // Do not refetch an unfinished local/remote stream on reconnect. A slot
-    // whose durable queue completion was already observed is different: its
-    // recovery refetch may have failed with the same network outage, so retry
-    // that stale query as soon as connectivity returns.
-    refetchOnReconnect: () => !hasActivePendingMessage(),
-  }))
+    )
+    const data =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(key)
+    if (!data?.pageParams[0]) return
+    queryClient.setQueryData(key, {
+      ...data,
+      pageParams: ["", ...data.pageParams.slice(1)],
+    })
+    void queryClient
+      .invalidateQueries({ queryKey: key, exact: true })
+      .catch(() => undefined)
+  })
 
   // Personal Main has never been written when its own feed (not a placeholder
   // carried over from another key) settled with no pairs. A Main draft loads
@@ -3750,17 +3816,24 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         })
         await queryClient.fetchInfiniteQuery({
           queryKey,
-          queryFn: ({ pageParam }) =>
+          queryFn: ({ pageParam, signal }) =>
             fetchConversationPage(
               uid,
               graphID,
               getConversationSessionId(sessionId),
-              pageParam
+              pageParam,
+              signal
             ),
-          initialPageParam: "",
-          getNextPageParam: (lastPage: ConversationResponse) =>
-            lastPage.nextCursor || undefined,
-          maxPages: 10,
+          initialPageParam: "" as ConversationPageParam,
+          getNextPageParam: (
+            lastPage: ConversationResponse,
+            pages: ConversationResponse[]
+          ) =>
+            nextConversationPageParam(
+              lastPage,
+              pages,
+              queryClient.getQueryData(queryKey)
+            ),
         })
         retireDurablyHydratedStream(key, pendingMessageID, recoveryID)
       } catch (error) {

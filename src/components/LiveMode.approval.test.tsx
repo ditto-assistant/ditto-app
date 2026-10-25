@@ -26,6 +26,9 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/components/LiveModeFace", () => ({ default: () => null }))
+vi.mock("@/components/live/LiveModeDock", () => ({
+  useLiveAgentLabel: () => () => "Codex",
+}))
 vi.mock("@/components/VideoPreview", () => ({ default: () => null }))
 vi.mock("@/contexts/LiveModeContext", () => ({
   useLiveMode: () => ({
@@ -56,6 +59,9 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     flipCamera: vi.fn(),
     toggleCamera: vi.fn(),
     getVideoElement: () => null,
+    // These suites cover the full-screen view; the orb is LiveModeDock.
+    liveView: () => "expanded",
+    setLiveView: vi.fn(),
     stopLiveMode: mocks.stopLiveMode,
   }),
 }))

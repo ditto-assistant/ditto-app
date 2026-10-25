@@ -1,0 +1,216 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { describe, expect, it } from "vitest"
+import releaseConfig from "../../release.config.js"
+
+type Plugin = string | [string, Record<string, unknown>]
+
+const root = resolve(import.meta.dirname, "../..")
+const deployWorkflow = readFileSync(
+  resolve(root, ".github/workflows/firebase-hosting-merge.yml"),
+  "utf8"
+)
+const notesWorkflow = readFileSync(
+  resolve(root, ".github/workflows/release-notes.yml"),
+  "utf8"
+)
+const notesPrompt = readFileSync(
+  resolve(root, ".github/release-notes/prompt.md"),
+  "utf8"
+)
+const androidWorkflow = readFileSync(
+  resolve(root, ".github/workflows/android-release.yml"),
+  "utf8"
+)
+
+describe("semantic-release integration", () => {
+  it("pins the release tooling to a combination that renders notes", () => {
+    const pkg = JSON.parse(readFileSync(resolve(root, "package.json"), "utf8"))
+    // conventional-changelog-conventionalcommits 10.4+ needs
+    // conventional-changelog-writer 9, but release-notes-generator 14 still
+    // ships writer 8, so a floating range breaks every release at the notes
+    // step. The release job installs exactly these versions.
+    expect(
+      pkg.devDependencies["conventional-changelog-conventionalcommits"]
+    ).toBe("10.3.0")
+    expect(pkg.devDependencies["semantic-release"]).toMatch(/^\d+\.\d+\.\d+$/)
+  })
+
+  it("tags releases without committing back to main", () => {
+    const plugins = releaseConfig.plugins as Plugin[]
+    const pluginNames = plugins.map((plugin) =>
+      Array.isArray(plugin) ? plugin[0] : plugin
+    )
+
+    // The org ruleset rejects GITHUB_TOKEN pushes to main, so no plugin may
+    // write a commit there; the release is the tag + GitHub Release.
+    expect(pluginNames).toEqual([
+      "@semantic-release/commit-analyzer",
+      "@semantic-release/release-notes-generator",
+      "@semantic-release/github",
+    ])
+    expect(releaseConfig.tagFormat).toBe("v${version}")
+  })
+
+  it("deploys the newest tag and never lets the release block the deploy", () => {
+    const baselineIndex = deployWorkflow.indexOf("Establish release baseline")
+    const releaseIndex = deployWorkflow.indexOf(
+      "./node_modules/.bin/semantic-release"
+    )
+    const versionIndex = deployWorkflow.indexOf(
+      "Resolve version to deploy",
+      releaseIndex
+    )
+
+    expect(baselineIndex).toBeGreaterThan(-1)
+    expect(releaseIndex).toBeGreaterThan(baselineIndex)
+    expect(versionIndex).toBeGreaterThan(releaseIndex)
+    expect(deployWorkflow.match(/continue-on-error: true/g)).toHaveLength(2)
+    expect(deployWorkflow).toContain("Report release failures")
+    expect(deployWorkflow).toContain('git push origin "v$package_version"')
+    expect(deployWorkflow).not.toMatch(/git push origin (main|HEAD)/)
+    expect(deployWorkflow).toContain(
+      "VITE_APP_VERSION: ${{ steps.version.outputs.version }}"
+    )
+    // A failed release job falls back to the newest tag, not package.json.
+    expect(deployWorkflow).toContain(
+      "RELEASED: ${{ needs.release.outputs.version }}"
+    )
+    // The release job holds a contents:write token; it never runs on a
+    // persistent self-hosted machine.
+    const releaseJob = deployWorkflow.slice(
+      deployWorkflow.indexOf("  release:"),
+      deployWorkflow.indexOf("  build_and_deploy:")
+    )
+    expect(releaseJob).toContain("runs-on: ubuntu-24.04")
+    expect(releaseJob).not.toMatch(/runs-on: \[?self-hosted/)
+  })
+
+  it("pins the deploy job's third-party actions to commit SHAs", () => {
+    // build_and_deploy holds the Firebase deploy secrets; a moved tag must not
+    // be able to change the setup-bun or checkout code it runs.
+    const deployJob = deployWorkflow.slice(
+      deployWorkflow.indexOf("  build_and_deploy:")
+    )
+    for (const action of ["oven-sh/setup-bun", "actions/checkout"]) {
+      const uses = [
+        ...deployJob.matchAll(new RegExp(`uses: ${action}@(\\S+)`, "g")),
+      ].map((m) => m[1])
+      expect(uses.length, action).toBeGreaterThan(0)
+      for (const ref of uses) expect(ref, action).toMatch(/^[0-9a-f]{40}$/)
+    }
+  })
+
+  it("starts release notes only after release completes on main", () => {
+    expect(notesWorkflow).toContain(
+      'workflows: ["Deploy to Firebase Hosting on merge"]'
+    )
+    expect(notesWorkflow).toContain(
+      "github.event.workflow_run.conclusion == 'success'"
+    )
+    expect(notesWorkflow).toContain(
+      "github.event.workflow_run.head_branch == 'main'"
+    )
+    expect(notesWorkflow).toContain("ref: main")
+  })
+
+  it("syncs package.json to the tag in the release-notes PR, not by the agent", () => {
+    expect(notesWorkflow).toContain("grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$'")
+    expect(notesWorkflow).toContain(
+      'NOTES_FILE="src/components/WhatsNew/versions/${VERSION}.json"'
+    )
+    // The notes range starts at the last change to the notes DATA. The same
+    // directory holds renderer code, and keying on the whole directory let a
+    // one-line code edit there drop every earlier commit from the notes.
+    expect(notesWorkflow).toContain(
+      "NOTES_DATA='src/components/WhatsNew/versions/*.json'"
+    )
+    expect(notesWorkflow).toContain('-- "$NOTES_DATA")')
+    expect(notesWorkflow).not.toMatch(
+      /--format=%H "\$RELEASE_SHA" -- src\/components\/WhatsNew\/versions\)/
+    )
+    expect(notesWorkflow).toContain("Sync package.json to the released version")
+    expect(notesWorkflow).not.toContain("bump the version")
+
+    expect(notesPrompt).toContain("the workflow owns the version")
+    expect(notesWorkflow).toContain(
+      'commit -m "chore(release): v${VERSION} release notes"'
+    )
+    // The agent edits files only; the credentialed step publishes.
+    expect(notesWorkflow).toContain("check-release-notes-diff.ts")
+    const agentStep = notesWorkflow.slice(
+      notesWorkflow.indexOf("- name: Run release-notes agent"),
+      notesWorkflow.indexOf("- name: Upload the draft")
+    )
+    expect(agentStep).not.toContain("GH_TOKEN")
+    expect(agentStep).not.toContain("GITHUB_TOKEN")
+    // The token only ever exists in the separate publish job.
+    const draftJob = notesWorkflow.slice(
+      notesWorkflow.indexOf("  draft:"),
+      notesWorkflow.indexOf("  publish:")
+    )
+    expect(draftJob).not.toMatch(
+      /GH_TOKEN|GITHUB_TOKEN|create-github-app-token/
+    )
+    expect(draftJob).toContain("contents: read")
+  })
+
+  it("gates Android releases on the tag, not on the web deploy's result", () => {
+    // The release job can push a tag and the web build fail afterwards; that
+    // release still has to reach Play, so the gate job must run either way.
+    const gateJob = androidWorkflow.slice(
+      androidWorkflow.indexOf("  gate:"),
+      androidWorkflow.indexOf("runs-on:", androidWorkflow.indexOf("  gate:"))
+    )
+    expect(gateJob).toContain("github.event.workflow_run.head_branch == 'main'")
+    expect(gateJob).not.toContain("workflow_run.conclusion")
+  })
+
+  it("gives the release-notes agent no way to run commands", () => {
+    // The agent can edit the checkout, so any command it may run (a package
+    // script, bunx, even git with an edited .git/config) could run its own
+    // code with the Router key in the environment.
+    const draftJob = notesWorkflow.slice(
+      notesWorkflow.indexOf("  draft:"),
+      notesWorkflow.indexOf("  publish:")
+    )
+    expect(draftJob).toContain('bash: "deny"')
+    expect(draftJob).toContain('shell: "deny"')
+    expect(draftJob).toContain("formatter: false")
+    expect(draftJob).toContain("lsp: false")
+    expect(draftJob).not.toMatch(/runs-on: \[?self-hosted/)
+    // Commit bodies are indented, so a body line shaped like a commit header
+    // cannot start a fake record in the agent's input.
+    expect(draftJob).toContain("--format='%n=== %h %s%n%n%w(0,4,4)%b'")
+    // The agent no longer scaffolds or formats; publish formats instead.
+    expect(notesPrompt).not.toMatch(/generate:whats-new|bunx|git show/)
+    const publishJob = notesWorkflow.slice(notesWorkflow.indexOf("  publish:"))
+    expect(publishJob).toContain('bunx oxfmt "$notes"')
+  })
+
+  it("runs the release-notes agent on the Ditto Router with usable inputs", () => {
+    const draftJob = notesWorkflow.slice(
+      notesWorkflow.indexOf("  draft:"),
+      notesWorkflow.indexOf("  publish:")
+    )
+    // OpenAI-compatible Router endpoint, keyed by its own secret.
+    expect(draftJob).toContain('baseURL: "https://router.heyditto.ai/v1"')
+    expect(draftJob).toContain('apiKey: "{env:DITTO_ROUTER_API_KEY}"')
+    expect(draftJob).toContain("secrets.DITTO_ROUTER_RELEASE_NOTES_KEY")
+    expect(notesWorkflow).not.toContain("OPENCODE_ZEN_API_KEY")
+    // With no shell the agent cannot expand env vars, so the task carries the
+    // real values, and the prompt never asks it to read one.
+    expect(draftJob).not.toContain("\\$COMMITS_FILE")
+    expect(draftJob).toContain("then read ${COMMITS_FILE}")
+    expect(notesPrompt).not.toMatch(/\$(COMMITS_FILE|BASE_SHA|RELEASE_VERSION)/)
+    // opencode grants outside-checkout reads per directory, not per file.
+    expect(draftJob).toContain(
+      '--arg input "${RUNNER_TEMP}/release-notes-input/*"'
+    )
+    expect(draftJob).toContain(
+      '"${RUNNER_TEMP}/release-notes-input/commits.txt"'
+    )
+    // opencode run blocks on an open stdin.
+    expect(draftJob).toMatch(/opencode_bin.*< \/dev\/null/i)
+  })
+})

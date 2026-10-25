@@ -24,6 +24,7 @@ import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import PageLoader from "@/components/ui/loading/PageLoader"
 import LiveMode from "@/components/LiveMode"
+import { LiveModeDock } from "@/components/live/LiveModeDock"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
@@ -53,6 +54,7 @@ import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
 import ViewUrlSync from "@/components/ViewUrlSync"
+import LiveActionBridge from "@/components/LiveActionBridge"
 import { ErrorActionHost } from "@/lib/errors/ErrorActionHost"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
@@ -289,6 +291,7 @@ const FullApp = () => {
                                 component={(props) => (
                                   <RouterErrorBoundary>
                                     <GraphParamProvider>
+                                      <LiveActionBridge />
                                       {props.children}
                                     </GraphParamProvider>
                                   </RouterErrorBoundary>
@@ -595,6 +598,7 @@ const FullApp = () => {
                     </ReadAloudProvider>
                   </ComposeProvider>
                   <LiveMode />
+                  <LiveModeDock />
                 </LiveModeProvider>
               </ChatSocketProvider>
             </AIDataConsentProvider>

@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto"
 import { AI_DATA_CONSENT_VERSION } from "../src/api/aiDataConsentPolicy"
+import { ignoredDatabaseMarkerNote } from "./preview-backend"
 import { parseServiceSelection } from "./preview-services"
 
 /** Reserved non-deliverable domain; the backend refuses it on production. */
@@ -1051,6 +1052,7 @@ export interface CommentInput {
   rosterSource?: RosterSource
   /** `trimmed` or `full`, when the workflow knows which database the preview got. */
   databaseMode?: string
+  prTitle?: string
 }
 
 function rosterSourceNote(
@@ -1073,12 +1075,16 @@ function rosterSourceNote(
 
 function databaseModeNote(mode: string | undefined): string | null {
   if (!mode) return null
+  if (mode === "full-fallback")
+    return "Database: full production clone from a legacy coordinator fallback — not a trimmed preview. Reinstall the trusted coordinator and recreate this preview before QA."
   if (mode === "full")
-    return "Database: full production clone (`[db:full]` or a compatibility lane)."
+    return "Database: full production clone (compatibility lane only)."
+  if (mode !== "trimmed")
+    return "Database: unknown coordinator provenance (" + mode + ")."
   return (
     "Database: trimmed to allowlisted testers — only @omniaura.ai and the " +
-    "Backroom-listed accounts keep their data. Add `[db:full]` to the PR title " +
-    "when a test needs the complete production clone."
+    "Backroom-listed accounts keep their data. Use migration rehearsal " +
+    "for full production-data testing; named previews cannot request a full clone."
   )
 }
 
@@ -1163,6 +1169,7 @@ export function renderComment(input: CommentInput): string {
   const laneNote = sharedLaneNote(input.apiURL)
   const provenance = [
     databaseModeNote(input.databaseMode),
+    ignoredDatabaseMarkerNote(input.prTitle ?? ""),
     rosterSourceNote(input.rosterSource, input.scope),
   ].filter((line): line is string => line !== null)
   const lines = [

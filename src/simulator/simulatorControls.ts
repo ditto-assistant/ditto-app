@@ -1,4 +1,9 @@
-import type { QueryClient } from "@tanstack/solid-query"
+import type { InfiniteData, QueryClient } from "@tanstack/solid-query"
+import {
+  ConnectorMessageSchema,
+  type ConnectorMessagesPage,
+} from "@/api/connectors"
+import { mergeConnectorMessagePages } from "@/lib/connectorChat"
 import {
   type RehearsalOutcome,
   setSimulatorRehearsalScript,
@@ -24,8 +29,10 @@ import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { forgetConnectorScrollAnchors } from "@/components/v2/v2ConnectorScrollMemory"
 import { cancelDraftWrites, clearAllLocalDrafts } from "@/lib/composerDrafts"
 import {
+  loadSimulatorGroupMePage,
   seedSimulatorConnectorThread,
   simulatorConnectorReactionsFor,
+  simulatorGroupMePageState,
   simulatorTypingPingsFor,
 } from "@/simulator/mockChatState"
 import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
@@ -35,6 +42,7 @@ import {
   requestFiles,
   requestFriends,
   requestMainAgent,
+  requestMemories,
   requestNewChat,
   requestSettings,
   setSettingsSurfaceTab,
@@ -140,6 +148,7 @@ declare global {
       openMainThread: () => void
       openNewChat: () => void
       openFilesSurface: () => void
+      openMemoriesSurface: () => void
       openFilesSurfacePreservingThread: () => void
       openFriendsSurface: () => void
       openFilesPreview: (artifactId?: string, agentId?: string) => void
@@ -275,6 +284,8 @@ declare global {
        * stay on screen while the request is in flight.
        */
       refetchConnectorMessages: (sessionId: string) => Promise<void>
+      /** GroupMe fixture's durable rows arriving before its HTTP reply. */
+      publishGroupMeOlderPage: () => void
       /**
        * Forget every mirrored composer draft AND every remembered reading
        * position.
@@ -383,7 +394,10 @@ declare global {
       /** Snapshot query cache state for simulator stability diagnostics. */
       queryStates: () => SimulatorQueryState[]
       sidebarRequests: typeof simulatorSidebarRequests
-      activeChat: () => { threadId: string | null; agentId: string | undefined }
+      activeChat: () => {
+        threadId: string | null
+        agentId: string | undefined
+      }
       /** Exercise a real no-data reset of the currently mounted directory or agent lane. */
       resetChatSidebarLane: (
         lane: "directory" | "agent",
@@ -515,6 +529,9 @@ export function installSimulatorControls(
     openFilesSurface: () => {
       requestFiles()
       threads.setActiveThreadId(null, { invalidateConversations: false })
+    },
+    openMemoriesSurface: () => {
+      requestMemories()
     },
     openFriendsSurface: () => {
       requestFriends()
@@ -1413,6 +1430,26 @@ export function installSimulatorControls(
       await queryClient.invalidateQueries({
         queryKey: ["connector-messages", SIMULATOR_USER_ID, sessionId],
       })
+    },
+    publishGroupMeOlderPage: () => {
+      if (!new URLSearchParams(window.location.search).has("groupmeQA"))
+        throw new Error("GroupMe QA fixture is not enabled")
+      const sessionId = "external:groupme-qa-old"
+      const key = ["connector-messages", SIMULATOR_USER_ID, sessionId]
+      const cached =
+        queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>(key)
+      if (!cached) throw new Error("GroupMe fixture message cache is cold")
+      const page = loadSimulatorGroupMePage(
+        sessionId,
+        simulatorGroupMePageState().nextBeforeId
+      )
+      queryClient.setQueryData(
+        key,
+        mergeConnectorMessagePages(
+          cached,
+          page.messages.map((message) => ConnectorMessageSchema.parse(message))
+        )
+      )
     },
     connectorTypingPings: (sessionId: string) =>
       simulatorTypingPingsFor(sessionId),

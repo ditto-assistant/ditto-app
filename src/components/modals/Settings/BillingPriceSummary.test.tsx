@@ -77,7 +77,9 @@ describe("billing price disclosures", () => {
     expect(region).toHaveTextContent("$147.00 / month")
     expect(region).toHaveTextContent("$80.00 of credits each month")
     expect(region).not.toHaveTextContent(/storage|GB/i)
-    expect(screen.getByText(/Additional usage varies/)).toBeVisible()
+    expect(
+      screen.getByText(/Additional usage uses existing purchased credits/)
+    ).toBeVisible()
     expect(
       screen.getByRole("link", { name: "Full pricing and billing terms" })
     ).toHaveAttribute("href", "https://heyditto.ai/pricing")

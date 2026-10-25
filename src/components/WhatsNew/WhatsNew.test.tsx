@@ -159,13 +159,12 @@ describe("release notes drawer", () => {
 
   it("keeps every release on the shared renderer without decorative emoji", () => {
     const directory = "src/components/WhatsNew/versions"
-    const releases = readdirSync(directory).filter((file) =>
-      /^V\d.*\.tsx$/.test(file)
-    )
+    const files = readdirSync(directory)
+    expect(files.filter((file) => /^V\d.*\.tsx$/.test(file))).toEqual([])
+    const releases = files.filter((file) => /^\d+\.\d+\.\d+\.json$/.test(file))
     expect(releases.length).toBeGreaterThan(0)
     for (const release of releases) {
       const source = readFileSync(`${directory}/${release}`, "utf8")
-      expect(source, release).toContain("VersionSection")
       expect(source, release).not.toMatch(/\p{Extended_Pictographic}/u)
     }
   })

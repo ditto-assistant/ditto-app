@@ -80,6 +80,7 @@ export function v2KindFromServerKind(kind: string): V2NotificationKind {
     case "folder_merge_suggested":
     case "memory_merge_pending":
       return "memory"
+    case "connector_reconnect_required":
     case "mcp_cleanup_suggested":
       return "mcp"
     case "tool_approval_requested":
@@ -749,8 +750,21 @@ function upsertV2NotificationImpl(entry: V2Notification): void {
     enqueueV2NotificationPeek(entry.id)
 }
 
-export function removeV2Notification(id: string): void {
-  untrack(() => removeV2NotificationImpl(id))
+export function removeV2Notification(
+  id: string,
+  options?: { resetReadState?: boolean }
+): void {
+  untrack(() => {
+    removeV2NotificationImpl(id)
+    if (options?.resetReadState && seenIds().has(id)) {
+      setSeenIds((current) => {
+        const next = new Set(current)
+        next.delete(id)
+        return next
+      })
+      persistSeen()
+    }
+  })
 }
 
 function removeV2NotificationImpl(id: string): void {
