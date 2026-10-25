@@ -3,11 +3,11 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import JSZip from "jszip"
 import {
-  newWorkbook,
+  applyEdits,
   calculateWorkbook,
+  newWorkbook,
   readWorkbook,
   writeWorkbook,
-  applyEdits,
 } from "./workbookEngine"
 
 describe("large business workbook round trips", () => {

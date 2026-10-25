@@ -3,8 +3,8 @@ import {
   DOMSerializer,
   Fragment,
   DOMParser as ProseMirrorDOMParser,
-  Slice,
   type Node as ProseMirrorNode,
+  Slice,
 } from "@tiptap/pm/model"
 import { closeHistory } from "@tiptap/pm/history"
 import { EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state"
