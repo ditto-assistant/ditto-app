@@ -114,22 +114,26 @@ jobs:
             exit 0
           fi
 
-          # BASE = last commit that touched the release-notes data; everything
-          # after it is not yet covered by release notes.
+          # BASE = last commit that touched the release-notes data (the
+          # per-version JSON files); everything after it is not yet covered by
+          # release notes. Only the JSON counts: the same directory also holds
+          # the renderer and schema code, and a code edit there would otherwise
+          # move BASE forward and silently drop every commit before it.
           # The range ends at the tagged commit, so commits that landed on main
           # after the release (and are not in it) never reach its notes.
+          NOTES_DATA='src/components/WhatsNew/versions/*.json'
           RELEASE_SHA=$(git rev-parse "${TAG}^{commit}")
-          BASE=$(git log -n1 --format=%H "$RELEASE_SHA" -- src/components/WhatsNew/versions)
+          BASE=$(git log -n1 --format=%H "$RELEASE_SHA" -- "$NOTES_DATA")
           if [ -z "$BASE" ]; then
             # No release notes exist yet — cover the whole history.
             BASE=$(git rev-list --max-parents=0 "$RELEASE_SHA" | tail -1)
           fi
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
-          # The versions directory is excluded from the "user-facing" check so
-          # a manual typo-fix to existing notes doesn't count.
+          # The notes data is excluded from the "user-facing" check so a manual
+          # typo-fix to existing notes doesn't count.
           # grep without -q reads all input, so a long log cannot SIGPIPE
           # git log and flip the pipefail status.
-          if git log --oneline "$BASE".."$RELEASE_SHA" -- 'src/' ':(exclude)src/components/WhatsNew/versions' | grep . >/dev/null; then
+          if git log --oneline "$BASE".."$RELEASE_SHA" -- 'src/' ":(exclude)$NOTES_DATA" | grep . >/dev/null; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             # Source material for the agent, kept outside the checkout so it
             # can never be committed. Each commit's message and changed files

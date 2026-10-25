@@ -119,6 +119,16 @@ describe("semantic-release integration", () => {
     expect(notesWorkflow).toContain(
       'NOTES_FILE="src/components/WhatsNew/versions/${VERSION}.json"'
     )
+    // The notes range starts at the last change to the notes DATA. The same
+    // directory holds renderer code, and keying on the whole directory let a
+    // one-line code edit there drop every earlier commit from the notes.
+    expect(notesWorkflow).toContain(
+      "NOTES_DATA='src/components/WhatsNew/versions/*.json'"
+    )
+    expect(notesWorkflow).toContain('-- "$NOTES_DATA")')
+    expect(notesWorkflow).not.toMatch(
+      /--format=%H "\$RELEASE_SHA" -- src\/components\/WhatsNew\/versions\)/
+    )
     expect(notesWorkflow).toContain("Sync package.json to the released version")
     expect(notesWorkflow).not.toContain("bump the version")
 

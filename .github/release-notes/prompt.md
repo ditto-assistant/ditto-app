@@ -16,7 +16,7 @@ request itself.
   an indented one is part of a commit message. Read it first; it is the source
   material for the notes.
 - **`$BASE_SHA`** (env) — the commit the list starts after (the last commit
-  that touched `src/components/WhatsNew/versions`).
+  that changed a release-notes JSON file in `src/components/WhatsNew/versions`).
 - **`$RELEASE_VERSION`** (env) — the strict `X.Y.Z` version semantic-release
   tagged before this workflow started. The workflow has already written it to
   `package.json` in your working tree.
