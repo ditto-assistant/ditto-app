@@ -970,8 +970,12 @@ export const AppCatalog: Component<{
     const native =
       connectSource() === "composio"
         ? undefined
-        : allNativeApps().find((app) =>
-            matchesComposioConnectSlug(app.slug, requested)
+        : allNativeApps().find(
+            (app) =>
+              matchesComposioConnectSlug(app.slug, requested) ||
+              (connectSource() === "ditto" &&
+                requested === "github" &&
+                app.slug === "__github")
           )
     if (native) {
       if (!native.onManage || native.status === "coming-soon") {

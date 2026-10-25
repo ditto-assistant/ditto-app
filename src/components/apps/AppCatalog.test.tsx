@@ -1362,6 +1362,36 @@ describe("AppCatalog", () => {
     await waitFor(() => expect(window.location.search).toBe(""))
   })
 
+  it("opens the real native GitHub manager from a chat suggestion", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/connections/apps?connect=github&connectSource=ditto"
+    )
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "__github",
+            name: "GitHub",
+            description: "Repositories",
+            categories: ["Developer tools"],
+            connected: false,
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    await waitFor(() => expect(manage).toHaveBeenCalledTimes(1))
+    expect(mocks.connect).not.toHaveBeenCalled()
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+    expect(
+      screen.queryByTestId("connector-deep-link-status")
+    ).not.toBeInTheDocument()
+  })
+
   it("does not route a missing native suggestion to a provider mirror", async () => {
     window.history.replaceState(
       {},
