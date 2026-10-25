@@ -154,6 +154,15 @@ export function restoreFocusOnClose(fallback: () => HTMLElement | null): void {
   })
 }
 
+function mayMovePeek(record: MutationRecord): boolean {
+  if (record.type === "childList") return true
+  const target =
+    record.target instanceof Element
+      ? record.target
+      : record.target.parentElement
+  return !!target?.closest("#v2-top-drawer-root, .v2-top-drawer-peek")
+}
+
 /**
  * Bottom edge (px) of any notification peek pinned to the top of the screen,
  * so the expanded view's status line is never drawn underneath a toast.
@@ -184,8 +193,18 @@ export function useTopPeekClearance(): Accessor<number> {
     // created sibling of #modal-root under <body>, so watch the whole body.
     // This only runs while the expanded view is open, and each burst of
     // mutations costs one coalesced frame that reads the peeks' rects.
-    const observer = new MutationObserver(schedule)
-    observer.observe(document.body, { childList: true, subtree: true })
+    // A mounted peek also grows when its text or classes change in place, so
+    // those count too, but only inside the portal: the orb rewrites its own
+    // styles every frame and must not force a layout read each time.
+    const observer = new MutationObserver((records) => {
+      if (records.some(mayMovePeek)) schedule()
+    })
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+    })
     window.addEventListener("resize", schedule)
     onCleanup(() => {
       observer.disconnect()

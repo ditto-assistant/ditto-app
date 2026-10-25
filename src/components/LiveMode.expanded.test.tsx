@@ -284,4 +284,63 @@ describe("toast clearance", () => {
 
     expect(clearance()).toBe(97)
   })
+
+  it("re-measures when a mounted peek's text or classes change in place", async () => {
+    const root = document.createElement("div")
+    root.id = "v2-top-drawer-root"
+    const peek = document.createElement("section")
+    peek.className = "v2-top-drawer-peek"
+    const copy = document.createElement("p")
+    copy.textContent = "Saved"
+    peek.append(copy)
+    let bottom = 60
+    let reads = 0
+    peek.getBoundingClientRect = () => {
+      reads += 1
+      return {
+        top: 8,
+        bottom,
+        height: bottom - 8,
+        left: 0,
+        right: 390,
+        width: 390,
+      } as DOMRect
+    }
+    root.append(peek)
+    document.body.append(root)
+    onTestFinished(() => root.remove())
+    let clearance!: () => number
+    render(() => {
+      clearance = useTopPeekClearance()
+      return null
+    })
+    await nextFrame()
+    expect(clearance()).toBe(60)
+
+    // Text grows in place: a character-data change, no child added.
+    bottom = 97
+    copy.firstChild!.nodeValue = "Saved, and a longer line that wraps twice"
+    await nextFrame()
+    await nextFrame()
+    expect(clearance()).toBe(97)
+
+    // A class that changes the peek's height, again with no child added.
+    bottom = 120
+    peek.classList.add("has-actions")
+    await nextFrame()
+    await nextFrame()
+    expect(clearance()).toBe(120)
+
+    // Style churn outside the portal (the orb, every frame) reads nothing.
+    const orb = document.createElement("div")
+    document.body.append(orb)
+    onTestFinished(() => orb.remove())
+    await nextFrame()
+    const before = reads
+    orb.style.transform = "scale(1.1)"
+    orb.className = "speaking"
+    await nextFrame()
+    await nextFrame()
+    expect(reads).toBe(before)
+  })
 })
