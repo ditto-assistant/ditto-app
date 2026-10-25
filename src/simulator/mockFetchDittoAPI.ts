@@ -88,6 +88,10 @@ import {
 } from "./routes/connectionsMcp"
 import { withSimulatorComposioAliases } from "./routes/connectionsAppsState"
 import { handleSimulatorRoutes } from "./routes"
+import {
+  simulatorVaultConfigured,
+  simulatorVaultPassphraseMatches,
+} from "./routes/connectionsSecrets"
 import simulatorWorkflowTemplates from "./fixtures/workflowTemplates.json"
 import { simulatorFlagOverrides, WORKFLOW_FLAGS } from "./simulatorFlags"
 import { simulatorConnectedAppTools } from "./simulatorConnectedApps"
@@ -2247,6 +2251,106 @@ const simulatorJourney = (revision = 1) => ({
   updatedAt: simulatorTimestamp,
 })
 
+// --- Memory encryption, and the secrets vault it needs ----------------------
+//
+// Stateful so the simulator can walk the whole flow the panel exists for:
+// no vault → vault setup → enrol → converting (counts down on each poll) →
+// done → concept names / embeddings. The response carries EXACTLY the keys
+// backend #2601 serialises, so a key the panel reads but the backend does not
+// send fails here the same way it would against a real backend.
+type SimulatorEncryptionMode = "plaintext" | "encrypted"
+type SimulatorGraphEncryption = {
+  enrolled: boolean
+  subjectTextMode: SimulatorEncryptionMode
+  embeddingMode: SimulatorEncryptionMode
+  backfillState: "" | "pending" | "running" | "done" | "failed" | "decrypting"
+  unencryptedMemories: number
+}
+
+const SIMULATOR_GRAPH_MEMORY_COUNT = 1240
+const SIMULATOR_EXHAUSTIVE_RESCORE_CAP = 10000
+/** Memories converted per poll, so a walk-through takes a few seconds. */
+const SIMULATOR_BACKFILL_STEP = 500
+
+const simulatorGraphEncryption = new Map<string, SimulatorGraphEncryption>()
+
+const simulatorEncryptionState = (kgId: string): SimulatorGraphEncryption =>
+  simulatorGraphEncryption.get(kgId) ?? {
+    enrolled: false,
+    subjectTextMode: "plaintext",
+    embeddingMode: "plaintext",
+    backfillState: "",
+    unencryptedMemories: 0,
+  }
+
+/** Advance a running conversion by one step, as the backend job would. */
+const advanceSimulatorBackfill = (kgId: string) => {
+  const st = simulatorGraphEncryption.get(kgId)
+  if (!st) return
+  if (st.backfillState === "pending") {
+    st.backfillState = "running"
+  } else if (st.backfillState === "running") {
+    st.unencryptedMemories = Math.max(
+      0,
+      st.unencryptedMemories - SIMULATOR_BACKFILL_STEP
+    )
+    if (st.unencryptedMemories === 0) st.backfillState = "done"
+  }
+}
+
+const simulatorEncryptionBody = (kgId: string) => {
+  const st = simulatorEncryptionState(kgId)
+  const enrolBlockedReason = st.enrolled
+    ? "already_enrolled"
+    : simulatorVaultConfigured()
+      ? ""
+      : "vault_not_configured"
+  return {
+    kgId,
+    enrolled: st.enrolled,
+    tier: "standard",
+    subjectTextMode: st.subjectTextMode,
+    embeddingMode: st.embeddingMode,
+    backfillState: st.backfillState,
+    backfillError: "",
+    exhaustiveRescoreCap: SIMULATOR_EXHAUSTIVE_RESCORE_CAP,
+    memoryCount: SIMULATOR_GRAPH_MEMORY_COUNT,
+    unencryptedMemories: st.unencryptedMemories,
+    vaultConfigured: simulatorVaultConfigured(),
+    unifiedEncryptionAvailable: true,
+    canEnableEncryption: simulatorVaultConfigured(),
+    enableBlockedReason: simulatorVaultConfigured()
+      ? ""
+      : "vault_not_configured",
+    privateSearchIndexAvailable: true,
+    canEnrol: enrolBlockedReason === "",
+    enrolBlockedReason,
+    canManage: st.enrolled,
+    sealedTierAvailable: false,
+    lexicalSearchDisabled: st.enrolled,
+    // notYetProtected is omitempty on the backend and empty today, and the
+    // consequence list is nil while sealing is not offered — so: absent, null.
+    sealedTierConsequences: null,
+  }
+}
+
+/** Every 4xx from the encryption endpoints is problem+json with a `code`. */
+const simulatorEncryptionProblem = (
+  status: number,
+  code: string,
+  detail: string
+): SimulatorResponse => ({
+  handled: true,
+  status,
+  body: {
+    type: `https://heyditto.ai/problems/memory-encryption/${code}`,
+    title: code.replace(/_/g, " "),
+    status,
+    detail,
+    code,
+  },
+})
+
 const handleSimulatorRequest = (
   path: string,
   options: FetchDittoAPIOptions
@@ -3486,6 +3590,144 @@ const handleSimulatorRequest = (
   ) {
     return { handled: true, status: 200, body: { rows: [] } }
   }
+  // --- Memory encryption, for any graph ---
+  // Matched by PATTERN rather than a literal path: the panel asks about
+  // whichever graph is selected, and an unmocked one falls through to a real
+  // backend — which is what the simulator-stability harness fails on
+  // (ERR_CONNECTION_REFUSED against localhost:4100). Every graph starts
+  // unenrolled with no vault, which is every production user today.
+  const encryptionMatch = path.match(
+    /^\/api\/v5\/graphs\/([^/]+)\/encryption(?:\/(enable|subject-text|embeddings|tier))?$/
+  )
+  if (encryptionMatch) {
+    const kgId = decodeURIComponent(encryptionMatch[1])
+    const action = encryptionMatch[2]
+    const body = (options.body ?? {}) as {
+      passphrase?: string
+      tier?: string
+      acknowledgedAnnLoss?: boolean
+    }
+    const ok = (): SimulatorResponse => ({
+      handled: true,
+      status: 200,
+      body: simulatorEncryptionBody(kgId),
+    })
+    const st = simulatorEncryptionState(kgId)
+
+    if (method === "POST" && action === "enable") {
+      if (!simulatorVaultConfigured())
+        return simulatorEncryptionProblem(
+          409,
+          "vault_not_configured",
+          "Set up your secrets vault first."
+        )
+      if (!simulatorVaultPassphraseMatches(body.passphrase ?? ""))
+        return simulatorEncryptionProblem(
+          403,
+          "bad_passphrase",
+          "That isn't your vault passphrase."
+        )
+      if (body.tier !== undefined)
+        return simulatorEncryptionProblem(
+          400,
+          "invalid_request",
+          "Supply only the vault passphrase."
+        )
+      const full =
+        st.enrolled &&
+        st.subjectTextMode === "encrypted" &&
+        st.embeddingMode === "encrypted"
+      simulatorGraphEncryption.set(kgId, {
+        ...st,
+        enrolled: true,
+        subjectTextMode: "encrypted",
+        embeddingMode: "encrypted",
+        backfillState:
+          full && st.backfillState !== "failed" ? st.backfillState : "pending",
+        unencryptedMemories: full
+          ? st.unencryptedMemories
+          : SIMULATOR_GRAPH_MEMORY_COUNT,
+      })
+      return ok()
+    }
+
+    if (method === "GET" && !action) {
+      // Each poll moves a running conversion on, so the panel's headline
+      // walks pending → "N remaining" → done.
+      advanceSimulatorBackfill(kgId)
+      return ok()
+    }
+    if (method === "POST" && !action) {
+      if (body.tier !== undefined && body.tier !== "standard") {
+        return simulatorEncryptionProblem(
+          400,
+          "sealed_tier_unavailable",
+          "Sealing a graph is not available."
+        )
+      }
+      // Idempotent, like the backend: enrolling twice keeps the first key.
+      if (st.enrolled) return ok()
+      if (!simulatorVaultConfigured()) {
+        return simulatorEncryptionProblem(
+          400,
+          "vault_not_configured",
+          "Set up your secrets vault before encrypting memories."
+        )
+      }
+      if (!body.passphrase) {
+        return simulatorEncryptionProblem(
+          400,
+          "bad_passphrase",
+          "That is not your vault passphrase."
+        )
+      }
+      simulatorGraphEncryption.set(kgId, {
+        ...st,
+        enrolled: true,
+        backfillState: "pending",
+        unencryptedMemories: SIMULATOR_GRAPH_MEMORY_COUNT,
+      })
+      return ok()
+    }
+    if (method === "POST" && action) {
+      if (!st.enrolled) {
+        return simulatorEncryptionProblem(
+          400,
+          "invalid_request",
+          "Encrypt this graph before changing how it is stored."
+        )
+      }
+      if (action === "subject-text") {
+        simulatorGraphEncryption.set(kgId, {
+          ...st,
+          subjectTextMode: "encrypted",
+        })
+        return ok()
+      }
+      if (action === "embeddings") {
+        if (!body.acknowledgedAnnLoss) {
+          return simulatorEncryptionProblem(
+            400,
+            "invalid_request",
+            "Encrypting embeddings removes approximate search; acknowledge it to proceed."
+          )
+        }
+        simulatorGraphEncryption.set(kgId, {
+          ...st,
+          embeddingMode: "encrypted",
+        })
+        return ok()
+      }
+      // tier: the only accepted move is back to standard.
+      if (body.tier === "standard") return ok()
+      return simulatorEncryptionProblem(
+        400,
+        "sealed_tier_unavailable",
+        "Sealing a graph is not available."
+      )
+    }
+  }
+
   if (method === "GET" && path === "/api/v5/agent-transfers/incoming") {
     return { handled: true, status: 200, body: { transfers: [] } }
   }

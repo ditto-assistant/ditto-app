@@ -38,7 +38,7 @@ export const backendAliases = new Set([
 ])
 
 export type BackendSelection = {
-  kind: "alias" | "branch"
+  kind: "alias" | "branch" | "preview"
   value: string
   /** True only for the no-marker default, which may fall back to production. */
   implicit?: true
@@ -53,6 +53,13 @@ export function parseBackendSelection(title: string): BackendSelection {
     return { kind: "alias", value: "qa", implicit: true }
   }
   const value = markers[0][1].trim()
+  if (/^preview\/pr-[1-9][0-9]{0,7}$/.test(value)) {
+    return { kind: "preview", value }
+  }
+  if (value.startsWith("preview/"))
+    throw new Error(
+      "Use [backend:preview/pr-N] to share an existing frontend preview"
+    )
   if (backendAliases.has(value.toLowerCase())) {
     return { kind: "alias", value: value.toLowerCase() }
   }

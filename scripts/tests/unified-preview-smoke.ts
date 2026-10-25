@@ -106,6 +106,15 @@ const apiHost = new URL(api).hostname
 const shareHost = new URL(origin("share")).hostname
 const laneHosts = new Set([apiHost, shareHost])
 const firebasePreviewURL = process.env.FIREBASE_PREVIEW_URL
+// Passed only after verifyUnifiedLink validates exact companion metadata and
+// all canonical primary services. Never accept an arbitrary share backlink.
+const linkedAppURL = process.env.PREVIEW_LINKED_APP_URL ?? origin("app")
+if (
+  linkedAppURL !== origin("app") &&
+  !/^https:\/\/ditto-app-dev--[a-z0-9-]+\.web\.app\/?$/.test(linkedAppURL)
+)
+  throw new Error("Invalid validated app backlink origin")
+const shareAppOrigin = new URL(linkedAppURL).origin
 const output = "test-results/unified-preview"
 mkdirSync(output, { recursive: true })
 const checks: Array<{ service: string; status: string; detail?: string }> = []
@@ -802,8 +811,8 @@ try {
     .evaluateAll((anchors) =>
       anchors.map((anchor) => (anchor as HTMLAnchorElement).href)
     )
-  if (!shareLinks.some((href) => new URL(href).origin === origin("app")))
-    throw new Error("Share canonical app backlink missing")
+  if (!shareLinks.some((href) => new URL(href).origin === shareAppOrigin))
+    throw new Error("Share controller-validated app backlink missing")
   const productionHosts = new Set([
     "heyditto.ai",
     "app.heyditto.ai",
@@ -821,7 +830,7 @@ try {
       (shareBridge
         ? `Bridge continued as ${account} from the lane API roster; `
         : "") +
-      "Server-rendered signed-in account roster and canonical app backlink",
+      "Server-rendered signed-in account roster and controller-validated app backlink",
   })
   await sharePage.close()
   if (wrongBackend) throw new Error("Cross-environment API request blocked")
