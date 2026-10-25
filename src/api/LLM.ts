@@ -847,6 +847,44 @@ export async function prompt(opts: {
     const inputText = opts.input
       .map((part) => (typeof part.content === "string" ? part.content : ""))
       .join("\n")
+    // Opt-in recording fixture only. These fictional Drive results never
+    // call an external provider and do not change ordinary simulator turns.
+    if (
+      new URLSearchParams(window.location.search).get("scenario") ===
+        "agents-recording" &&
+      inputText.includes("launch brief")
+    ) {
+      const id = "sim-agents-drive-search"
+      const name = "googledrive__find_file"
+      const args = JSON.stringify({ query: "launch brief" })
+      opts.onToolCallProgress?.({ id, name, arguments: args })
+      await new Promise((resolve) => setTimeout(resolve, 900))
+      opts.onToolCallCompleted?.(id, name)
+      const output = JSON.stringify({
+        files: [
+          {
+            name: "Launch brief",
+            content:
+              "Owner: Maya. Launch: Friday. Pricing page ready. Help docs need review.",
+          },
+        ],
+      })
+      opts.onToolResult?.({ id, output })
+      const text =
+        "I found the launch brief.\n\n**Launch checklist**\n\n1. Maya owns the Friday launch.\n2. The pricing page is ready.\n3. Review the help docs before Friday.\n\n**Next step:** Assign a reviewer for the help docs. I have not changed or sent anything."
+      for (const chunk of text.match(/.{1,24}/gs) ?? [text]) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        opts.textCallback?.(chunk)
+      }
+      const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+      memory.output = [
+        { type: "tool_call", content: "", toolCall: { id, name, args } },
+        { type: "tool_result", content: "", toolCallResponse: { id, output } },
+        { type: "text", content: text },
+      ]
+      opts.onPairID?.(memory.id)
+      return text
+    }
     // A card response (an a2ui submit) answers fast, like the other
     // fixtures. The default stream below is ~150 setTimeout ticks for
     // scroll QA; in a hidden or automated tab Chrome throttles timers to as
