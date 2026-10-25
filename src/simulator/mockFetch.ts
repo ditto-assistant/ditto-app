@@ -322,8 +322,11 @@ export async function fetchWithDittoHeadersForUser(
     method === "POST"
   ) {
     const override = matchSimulatorOverride(path, method)
-    if (override && override.status >= 400)
+    if (override) {
+      if (override.delayMs)
+        await new Promise((resolve) => setTimeout(resolve, override.delayMs))
       return simulatorRawResponse(override.body, { status: override.status })
+    }
     return mockPromptSuggestions(options)
   }
   if (isMockAgentSettingsPath(path)) {
