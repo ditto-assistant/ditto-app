@@ -152,6 +152,7 @@ import { toast } from "@/lib/toast"
 import "@/components/chat-message/ConnectorTranscript.css"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import "./V2ConnectorChat.css"
+import { liveDockObstacleRef } from "@/lib/liveDockObstacles"
 
 const PLATFORM_LABEL: Record<ConnectorPlatform, string> = {
   slack: "Slack",
@@ -4089,6 +4090,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         )}
       </Show>
       <div
+        ref={liveDockObstacleRef}
         class="v2-connector-composer-dock"
         style={props.privateMode ? { display: "none" } : undefined}
       >

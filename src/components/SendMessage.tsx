@@ -34,7 +34,6 @@ import {
   Navigation,
   Paperclip,
   Pencil,
-  PhoneCall,
   Sparkles,
   Square,
   Trash2,
@@ -138,6 +137,8 @@ import {
 } from "@/contexts/ComposeContext"
 import { msg, T, useT, Var } from "@/i18n"
 import { useLiveMode } from "@/contexts/LiveModeContext"
+import { liveDockObstacleRef } from "@/lib/liveDockObstacles"
+import { LiveModeButton } from "@/components/live/LiveModeDock"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
@@ -252,6 +253,11 @@ import {
   writeChatAppRecallPreference,
 } from "@/lib/memorySourcePreferences"
 import { onGenUIResponse } from "@/lib/genUIEvents"
+import {
+  type LivePromptControl,
+  onLivePromptRequest,
+} from "@/lib/livePromptEvents"
+import { createAsideQueue, runAside } from "@/lib/composerAside"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
@@ -729,7 +735,6 @@ function waitForEnqueueAck(
 interface SendMessageProps {
   onCameraOpen: () => void
   onImageCapture: (handler: (imageDataURL: string) => void) => void
-  onTemporaryChatOpen: () => void
   scrollToBottomControl?: ScrollToBottomControl | null
 }
 
@@ -1454,9 +1459,6 @@ export default function SendMessage(props: SendMessageProps) {
       resolveThreadTitlePending(threadID, false)
     }
   }
-  // True on the Temporary Chats surface, where the composer's Temporary button
-  // reads as toggled on: it is no longer an action you still have to take.
-  const isTemporaryContext = createMemo(() => temporaryComposerActive())
   const { viewArtifact } = useArtifactViewer()
   const {
     message,
@@ -6661,26 +6663,56 @@ export default function SendMessage(props: SendMessageProps) {
   // it to draft a report (file_feedback_for_team). Same out-of-band submit as
   // card responses above: the person's draft and attachments are set aside
   // and restored, never sent or consumed.
+  // One aside at a time, each once the composer is free: a second request, or
+  // one arriving mid-reply, would otherwise hit handleSubmit's busy guards
+  // and be dropped. The draft is swapped only when it is this aside's turn.
+  // An open message edit also holds asides back: submitting during it would
+  // take the edit path and replace the message being edited.
+  const enqueueAside = createAsideQueue({
+    isBusy: () =>
+      submitInFlight ||
+      !!editingMessage() ||
+      (!canUseThreadQueue() && isWaitingForResponse()),
+  })
+  const asideComposer = {
+    message,
+    setMessage,
+    mentions: composerMentions,
+    setMentions: (value: ComposerContextMention[]) =>
+      setComposerMentions(value),
+    images,
+    setImages,
+    documents,
+    setDocuments,
+    audios,
+    setAudios,
+    isEditing: () => !!editingMessage(),
+    submit: (options?: { targetThreadID?: string }) =>
+      handleSubmit(undefined, options),
+  }
+  const submitAside = (
+    text: string,
+    options?: { targetThreadID?: string },
+    control?: LivePromptControl
+  ): Promise<ComposeSubmitReceipt> =>
+    enqueueAside(() => runAside(asideComposer, text, options, control))
   onMount(() => {
-    const stopListening = onErrorFeedbackRequest(async ({ prompt }) => {
-      const draft = message()
-      const pendingImages = images()
-      const pendingDocuments = documents()
-      const pendingAudios = audios()
-      try {
-        setImages([])
-        setDocuments([])
-        setAudios([])
-        setMessage(prompt)
-        await Promise.resolve()
-        return await handleSubmit()
-      } finally {
-        setMessage(draft)
-        setImages(pendingImages)
-        setDocuments(pendingDocuments)
-        setAudios(pendingAudios)
-      }
-    })
+    const stopListening = onErrorFeedbackRequest(({ prompt }) =>
+      submitAside(prompt)
+    )
+    onCleanup(stopListening)
+  })
+
+  // Live Mode prompting an agent by voice: the same out-of-band submit, so the
+  // message appears in the feed as the user's own and the draft survives.
+  onMount(() => {
+    const stopListening = onLivePromptRequest(({ text, threadId }, control) =>
+      submitAside(
+        text,
+        threadId ? { targetThreadID: threadId } : undefined,
+        control
+      )
+    )
     onCleanup(stopListening)
   })
 
@@ -7335,11 +7367,6 @@ export default function SendMessage(props: SendMessageProps) {
     setIsVoiceRecording(true)
   }
 
-  const startLiveMode = () => {
-    if (isSimulator) return gate()
-    liveMode.startLiveMode()
-  }
-
   const startMeetingMode = () => {
     if (isSimulator) return gate()
     liveMode.startMeetingMode()
@@ -7945,6 +7972,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   return (
     <div
+      ref={liveDockObstacleRef}
       class="composer-shell-root relative w-full z-200 border-t border-border"
       style={{
         background: "var(--footer-background)",
@@ -9381,17 +9409,6 @@ export default function SendMessage(props: SendMessageProps) {
                           >
                             <Show when={hasAudioInput()}>
                               <DropdownMenuItem
-                                onClick={startLiveMode}
-                                disabled={
-                                  isUploading() || isWaitingForResponse()
-                                }
-                                onPointerDown={vibrateLight}
-                                class="v2-composer-menu-item"
-                              >
-                                <PhoneCall class="v2-icon" />
-                                <span>Live mode</span>
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
                                 onClick={startMeetingMode}
                                 disabled={
                                   isUploading() || isWaitingForResponse()
@@ -9596,30 +9613,6 @@ export default function SendMessage(props: SendMessageProps) {
                                   <Button
                                     variant="ghost"
                                     size="icon"
-                                    onClick={startLiveMode}
-                                    disabled={
-                                      isUploading() || isWaitingForResponse()
-                                    }
-                                    aria-label={t(msg("Live mode"))}
-                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                                    onPointerDown={vibrateLight}
-                                  >
-                                    <PhoneCall class="h-5 w-5" />
-                                  </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                  {isUploading()
-                                    ? t(msg("Uploading files..."))
-                                    : isWaitingForResponse()
-                                      ? t(msg("Waiting for response..."))
-                                      : t(msg("Live mode"))}
-                                </TooltipContent>
-                              </Tooltip>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
                                     onClick={startMeetingMode}
                                     disabled={
                                       isUploading() || isWaitingForResponse()
@@ -9682,19 +9675,6 @@ export default function SendMessage(props: SendMessageProps) {
                             </Tooltip>
                             <DropdownMenuContent align="end">
                               <DropdownMenuItem
-                                onClick={startLiveMode}
-                                disabled={
-                                  isUploading() || isWaitingForResponse()
-                                }
-                                onPointerDown={vibrateLight}
-                                class="h-12"
-                              >
-                                <PhoneCall class="mr-2 h-4 w-4" />
-                                <span>
-                                  <T>Live Mode</T>
-                                </span>
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
                                 onClick={startMeetingMode}
                                 disabled={
                                   isUploading() || isWaitingForResponse()
@@ -9723,45 +9703,6 @@ export default function SendMessage(props: SendMessageProps) {
                         </Show>
                       </Show>
 
-                      <Show when={!codeChromeActive()}>
-                        <div class="v2-composer-temporary-slot">
-                          <Tooltip>
-                            <TooltipTrigger
-                              type="button"
-                              data-testid="composer-temporary-chat"
-                              classList={{ "is-active": isTemporaryContext() }}
-                              aria-label={t(msg("Temporary chat"))}
-                              aria-pressed={isTemporaryContext()}
-                              data-active={isTemporaryContext()}
-                              onClick={() => {
-                                // A toggle: on the surface already, pressing it
-                                // again returns to Chats instead of re-opening
-                                // what is already open.
-                                if (temporaryComposerActive()) {
-                                  track("temporary_chat", {
-                                    action: "close",
-                                    entry: "composer",
-                                  })
-                                  composerSurfaces.openNewChat()
-                                  return
-                                }
-                                track("temporary_chat", {
-                                  action: "view",
-                                  entry: "composer",
-                                })
-                                props.onTemporaryChatOpen()
-                              }}
-                              onPointerDown={vibrateLight}
-                            >
-                              <V2Icon name="temporary-chat" />
-                            </TooltipTrigger>
-                            <TooltipContent>
-                              <T>Temporary chat. Not saved to memory.</T>
-                            </TooltipContent>
-                          </Tooltip>
-                        </div>
-                      </Show>
-
                       {/* Keep Stop reachable beside a follow-up or file draft.
                           An empty streaming composer retains its single Stop. */}
                       <div
@@ -9788,6 +9729,29 @@ export default function SendMessage(props: SendMessageProps) {
                                 <T>Stop generation</T>
                               </TooltipContent>
                             </Tooltip>
+                          </Show>
+                          {/* Live mode sits just left of Send (temporary
+                              chat moved to the header). It steps aside for a
+                              separate Stop so the row never holds three. */}
+                          <Show
+                            when={
+                              !codeChromeActive() &&
+                              !showSeparateStop() &&
+                              hasAudioInput()
+                            }
+                          >
+                            {/* Live may start mid-reply: voice prompts queue
+                                until the composer is free. Not mid-upload: a
+                                voice prompt sets the draft and attachments
+                                aside, which would race the upload. */}
+                            <LiveModeButton
+                              placement="composer"
+                              disabledReason={
+                                isUploading()
+                                  ? t(msg("Uploading files..."))
+                                  : undefined
+                              }
+                            />
                           </Show>
                           <Tooltip>
                             <TooltipTrigger

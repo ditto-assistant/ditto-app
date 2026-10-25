@@ -211,7 +211,7 @@ const pendingCommandScopeKey = (
 // A cache-only scope used while a non-main alias is unresolved. Network reads
 // are disabled in this state; keeping it distinct from "" prevents stale or
 // inaccessible aliases from ever borrowing Personal Main cache entries.
-const UNRESOLVED_GRAPH_SCOPE = "__unresolved_graph_scope__"
+export const UNRESOLVED_GRAPH_SCOPE = "__unresolved_graph_scope__"
 
 /**
  * Pick which pages the visible-message list should flatten.

@@ -17826,17 +17826,13 @@ html.dark
    belongs to the act of composing on desktop, so it sits immediately before
    Send inside this card instead of consuming a fourth sidebar destination.
    Mobile keeps its existing dock and split composer controls. */
-.v2-product-shell .v2-composer-temporary-slot {
-  display: none !important;
-}
-
 @media (min-width: 1024px) {
   .v2-product-shell .composer-form-body,
   html:not(.dark) .v2-product-shell .composer-form-body {
     width: min(calc(100% - 24px), var(--v2-chat-rail)) !important;
-    grid-template-columns:
-      var(--v2-composer-control) minmax(0, 1fr) var(--v2-composer-control)
-      auto;
+    /* Add | field | Live + Send (the send slot holds both). Temporary chat
+       moved to the header. */
+    grid-template-columns: var(--v2-composer-control) minmax(0, 1fr) auto;
     min-height: 56px;
     gap: 4px;
     border: 1px solid var(--v2-line);
@@ -17911,61 +17907,18 @@ html.dark
     line-height: 22px;
   }
 
-  .v2-product-shell .v2-composer-temporary-slot {
-    position: relative;
-    z-index: 2;
-    grid-column: 3;
-    grid-row: 1;
-    display: block !important;
-  }
-
   .v2-product-shell .v2-composer-send-slot {
-    grid-column: 4;
-  }
-
-  .v2-product-shell .v2-composer-temporary-slot button {
-    display: grid;
-    width: var(--v2-composer-control);
-    height: var(--v2-composer-control);
-    min-height: var(--v2-composer-control);
-    place-items: center;
-    border: 0;
-    border-radius: 50%;
-    padding: 0;
-    background: transparent;
-    color: var(--v2-muted);
-    transition:
-      background-color var(--v2-motion-state) var(--v2-ease-out-quart),
-      color var(--v2-motion-state) var(--v2-ease-out-quart);
-  }
-
-  .v2-product-shell
-    .v2-composer-temporary-slot
-    button:is(:hover, :focus-visible) {
-    background: var(--v2-control-hover);
-    color: var(--v2-ink);
-  }
-
-  /* On the Search surface the button is the current place, not a next step:
-     brighten the glyph so it reads as toggled on. */
-  /* Toggled on while the Temporary Chats surface is open: a filled pill, not
-     just a darker glyph, so it reads as "you are here; press to leave". */
-  .v2-product-shell .v2-composer-temporary-slot button[data-active="true"] {
-    background: var(--v2-ink) !important;
-    color: var(--v2-surface, var(--v2-bg)) !important;
-  }
-
-  .v2-product-shell .v2-composer-temporary-slot button:focus-visible {
-    outline: 0;
-    box-shadow: var(--v2-focus-ring);
-  }
-
-  .v2-product-shell .v2-composer-temporary-slot button > .v2-icon {
-    width: 26px;
-    height: 26px;
+    grid-column: 3;
   }
 }
 /* End desktop composer card. */
+
+/* Header Temporary chat toggle: a filled pill while Temporary Chats is open,
+   so "you are here; press to leave" reads at a glance. */
+.v2-product-shell .v2-header-temporary-toggle[data-active="true"] {
+  background: var(--v2-ink) !important;
+  color: var(--v2-surface, var(--v2-bg)) !important;
+}
 
 /* ---------------------------------------------------------------------------
    Temporary Chats (the surface that replaced V2 Search)

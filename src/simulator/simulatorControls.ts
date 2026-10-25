@@ -42,6 +42,7 @@ import {
   requestFiles,
   requestFriends,
   requestMainAgent,
+  requestMemories,
   requestNewChat,
   requestSettings,
   setSettingsSurfaceTab,
@@ -147,6 +148,7 @@ declare global {
       openMainThread: () => void
       openNewChat: () => void
       openFilesSurface: () => void
+      openMemoriesSurface: () => void
       openFilesSurfacePreservingThread: () => void
       openFriendsSurface: () => void
       openFilesPreview: (artifactId?: string, agentId?: string) => void
@@ -527,6 +529,9 @@ export function installSimulatorControls(
     openFilesSurface: () => {
       requestFiles()
       threads.setActiveThreadId(null, { invalidateConversations: false })
+    },
+    openMemoriesSurface: () => {
+      requestMemories()
     },
     openFriendsSurface: () => {
       requestFriends()
