@@ -3096,8 +3096,10 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     const row = rowFor("500")
     const menu = await hold(row)
-    expect(menu.closest('[role="dialog"]')?.getAttribute("aria-modal")).toBe(
-      "true"
+    await waitFor(() =>
+      expect(menu.closest('[role="dialog"]')?.getAttribute("aria-modal")).toBe(
+        "true"
+      )
     )
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Cancel" }))
     expect(screen.queryByTestId("message-menu")).toBeNull()
@@ -3225,6 +3227,7 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     expect(screen.queryByTestId("message-menu")).toBeNull()
     await new Promise((resolve) => setTimeout(resolve, 500))
     const menu = await screen.findByTestId("message-menu")
+    expect(menu.closest('[role="dialog"]')).toBeNull()
     const quickReactions = menu.querySelector(
       ".v2-connector-menu-reactions-quick"
     )
@@ -3235,6 +3238,11 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     expect(fullPicker?.parentElement).toBe(quickReactions?.parentElement)
     expect(menu.textContent).toContain("Reply")
     pointer(row, "pointerup", { x: 120, y: 140 })
+    await waitFor(() =>
+      expect(menu.closest('[role="dialog"]')?.getAttribute("aria-modal")).toBe(
+        "true"
+      )
+    )
     fireEvent.click(fullPicker!)
     expect(screen.getByTestId("reaction-picker")).toBeTruthy()
     expect(screen.queryByTestId("message-menu")).toBeNull()
@@ -3753,6 +3761,18 @@ describe("V2ConnectorChatSurface touch gestures", () => {
       }
     }
   )
+
+  it("closes a desktop menu when focus leaves to the document", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+    fireEvent.keyDown(row, { key: "F10", shiftKey: true })
+    const menu = await screen.findByTestId("message-menu")
+    const reply = within(menu).getByRole("menuitem", { name: "Reply" })
+    reply.focus()
+    reply.blur()
+    await waitFor(() => expect(screen.queryByTestId("message-menu")).toBeNull())
+  })
 
   it("keeps the hover reaction action available while choices load", () => {
     const saved = mocks.reactionOptions

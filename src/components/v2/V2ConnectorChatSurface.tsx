@@ -985,6 +985,7 @@ const MessageActions: Component<{
   const [fullPickerOpen, setFullPickerOpen] = createSignal(false)
   const [reactionSearch, setReactionSearch] = createSignal("")
   const [menuOpen, setMenuOpen] = createSignal(false)
+  const [touchMenuHasFocus, setTouchMenuHasFocus] = createSignal(false)
 
   let menu: HTMLDivElement | undefined = undefined
   let selectedMessage: HTMLDivElement | undefined = undefined
@@ -998,13 +999,23 @@ const MessageActions: Component<{
     focusMenu.querySelector<HTMLElement>(':scope > [role="menuitem"]') ??
     focusMenu.querySelector<HTMLElement>(".v2-connector-menu-reactions-more") ??
     focusMenu.querySelector<HTMLElement>('[role="menuitem"]')
-  const scheduleMenuFocusRecovery = (focusMenu: HTMLDivElement): void => {
+  const scheduleMenuFocusRecovery = (
+    focusMenu: HTMLDivElement,
+    departedAction?: HTMLElement
+  ): void => {
     window.clearTimeout(deferredFocusDismiss)
     deferredFocusDismiss = window.setTimeout(() => {
       deferredFocusDismiss = undefined
       if (menu !== focusMenu || !focusMenu.isConnected) return
       const active = document.activeElement
       if (focusMenu.contains(active) || moreButton?.contains(active)) return
+      // A desktop focusout to the document/browser chrome is a dismissal.
+      // If the item itself disappeared, as Retry does while refetching,
+      // preserve the open menu and move focus to another action instead.
+      if (!props.contextPoint?.touch && departedAction?.isConnected) {
+        close()
+        return
+      }
       // Retry can replace its focused button with loading text; the same
       // happens when an action disappears after a provider permission update.
       // Keep the open menu usable and move focus to a surviving action.
@@ -1017,6 +1028,7 @@ const MessageActions: Component<{
     window.clearTimeout(deferredFocusDismiss)
     touchFocusedAction = undefined
     touchFocusMenu = undefined
+    setTouchMenuHasFocus(false)
     props.onCloseContext()
     setPickerOpen(false)
     setFullPickerOpen(false)
@@ -1092,8 +1104,9 @@ const MessageActions: Component<{
         }
         menuFocusObserver = new MutationObserver(() => {
           if (!touchFocusedAction || touchFocusedAction.isConnected) return
+          const removedAction = touchFocusedAction
           touchFocusedAction = undefined
-          scheduleMenuFocusRecovery(element)
+          scheduleMenuFocusRecovery(element, removedAction)
         })
         menuFocusObserver.observe(element, { childList: true, subtree: true })
       }
@@ -1564,10 +1577,20 @@ const MessageActions: Component<{
         <Show when={menuOpen() || props.contextPoint}>
           <Portal mount={getInteractiveOverlayRoot()}>
             <div
-              role={props.contextPoint?.touch ? "dialog" : undefined}
-              aria-modal={props.contextPoint?.touch ? "true" : undefined}
+              role={
+                props.contextPoint?.touch && touchMenuHasFocus()
+                  ? "dialog"
+                  : undefined
+              }
+              aria-modal={
+                props.contextPoint?.touch && touchMenuHasFocus()
+                  ? "true"
+                  : undefined
+              }
               aria-label={
-                props.contextPoint?.touch ? t(msg("More actions")) : undefined
+                props.contextPoint?.touch && touchMenuHasFocus()
+                  ? t(msg("More actions"))
+                  : undefined
               }
             >
               <div
@@ -1599,6 +1622,11 @@ const MessageActions: Component<{
                   }
                 }}
                 onFocusOut={(event) => {
+                  if (
+                    props.contextPoint?.touch &&
+                    !event.currentTarget.contains(event.relatedTarget as Node)
+                  )
+                    setTouchMenuHasFocus(false)
                   if (moreButton?.contains(event.relatedTarget as Node)) return
                   // Chrome may clear button focus during the compatibility
                   // click following a touch release. Wait for the next task to
@@ -1607,7 +1635,12 @@ const MessageActions: Component<{
                     !event.relatedTarget ||
                     event.relatedTarget === document.body
                   ) {
-                    scheduleMenuFocusRecovery(event.currentTarget)
+                    scheduleMenuFocusRecovery(
+                      event.currentTarget,
+                      event.target instanceof HTMLElement
+                        ? event.target
+                        : undefined
+                    )
                     return
                   }
                   if (
@@ -1618,6 +1651,7 @@ const MessageActions: Component<{
                 onFocusIn={(event) => {
                   const target = event.target
                   if (target instanceof HTMLElement) touchFocusedAction = target
+                  if (props.contextPoint?.touch) setTouchMenuHasFocus(true)
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "Escape") {
