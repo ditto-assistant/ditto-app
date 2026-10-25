@@ -119,6 +119,16 @@ describe("semantic-release integration", () => {
     expect(notesWorkflow).toContain(
       'NOTES_FILE="src/components/WhatsNew/versions/${VERSION}.json"'
     )
+    // The notes range starts at the last change to the notes DATA. The same
+    // directory holds renderer code, and keying on the whole directory let a
+    // one-line code edit there drop every earlier commit from the notes.
+    expect(notesWorkflow).toContain(
+      "NOTES_DATA='src/components/WhatsNew/versions/*.json'"
+    )
+    expect(notesWorkflow).toContain('-- "$NOTES_DATA")')
+    expect(notesWorkflow).not.toMatch(
+      /--format=%H "\$RELEASE_SHA" -- src\/components\/WhatsNew\/versions\)/
+    )
     expect(notesWorkflow).toContain("Sync package.json to the released version")
     expect(notesWorkflow).not.toContain("bump the version")
 
@@ -159,7 +169,7 @@ describe("semantic-release integration", () => {
   it("gives the release-notes agent no way to run commands", () => {
     // The agent can edit the checkout, so any command it may run (a package
     // script, bunx, even git with an edited .git/config) could run its own
-    // code with OPENCODE_API_KEY in the environment.
+    // code with the Router key in the environment.
     const draftJob = notesWorkflow.slice(
       notesWorkflow.indexOf("  draft:"),
       notesWorkflow.indexOf("  publish:")
@@ -176,5 +186,31 @@ describe("semantic-release integration", () => {
     expect(notesPrompt).not.toMatch(/generate:whats-new|bunx|git show/)
     const publishJob = notesWorkflow.slice(notesWorkflow.indexOf("  publish:"))
     expect(publishJob).toContain('bunx oxfmt "$notes"')
+  })
+
+  it("runs the release-notes agent on the Ditto Router with usable inputs", () => {
+    const draftJob = notesWorkflow.slice(
+      notesWorkflow.indexOf("  draft:"),
+      notesWorkflow.indexOf("  publish:")
+    )
+    // OpenAI-compatible Router endpoint, keyed by its own secret.
+    expect(draftJob).toContain('baseURL: "https://router.heyditto.ai/v1"')
+    expect(draftJob).toContain('apiKey: "{env:DITTO_ROUTER_API_KEY}"')
+    expect(draftJob).toContain("secrets.DITTO_ROUTER_RELEASE_NOTES_KEY")
+    expect(notesWorkflow).not.toContain("OPENCODE_ZEN_API_KEY")
+    // With no shell the agent cannot expand env vars, so the task carries the
+    // real values, and the prompt never asks it to read one.
+    expect(draftJob).not.toContain("\\$COMMITS_FILE")
+    expect(draftJob).toContain("then read ${COMMITS_FILE}")
+    expect(notesPrompt).not.toMatch(/\$(COMMITS_FILE|BASE_SHA|RELEASE_VERSION)/)
+    // opencode grants outside-checkout reads per directory, not per file.
+    expect(draftJob).toContain(
+      '--arg input "${RUNNER_TEMP}/release-notes-input/*"'
+    )
+    expect(draftJob).toContain(
+      '"${RUNNER_TEMP}/release-notes-input/commits.txt"'
+    )
+    // opencode run blocks on an open stdin.
+    expect(draftJob).toMatch(/opencode_bin.*< \/dev\/null/i)
   })
 })
