@@ -1,4 +1,4 @@
-import { ChevronDown, Coins } from "@/components/v2/V2AppIcons"
+import { ChevronDown } from "@/components/v2/V2AppIcons"
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
 
 import type { TokenUsage } from "@/api/LLM"
@@ -153,7 +153,6 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
         class="chat-token-usage-trigger relative -mx-1 flex max-w-[calc(100%+0.5rem)] min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left whitespace-nowrap transition-colors before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] hover:bg-muted/40 hover:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
         title={t(msg("Token usage and billing for this message"))}
       >
-        <Coins class="h-3 w-3 flex-none" />
         <span class="chat-token-usage-summary min-w-0 truncate font-medium tabular-nums text-muted-foreground">
           {costLabel()}
         </span>
