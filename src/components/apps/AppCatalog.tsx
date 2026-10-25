@@ -861,6 +861,12 @@ export const AppCatalog: Component<{
   // reloads; use router navigation so Back/Forward and same-surface links agree.
   const [searchParams, setSearchParams] = useSearchParams()
   const rawConnectRequest = () => searchParams.connect
+  const connectSource = () => {
+    const value = searchParams.connectSource
+    return value === undefined || value === "ditto" || value === "composio"
+      ? value
+      : "invalid"
+  }
   const connectRequest = () =>
     normalizeConnectSlug(
       typeof rawConnectRequest() === "string"
@@ -872,18 +878,29 @@ export const AppCatalog: Component<{
   >()
   const [openedConnectRequest, setOpenedConnectRequest] = createSignal("")
   const dismissConnectRequest = () => {
-    setSearchParams({ connect: undefined }, { replace: true, scroll: false })
+    setSearchParams(
+      { connect: undefined, connectSource: undefined },
+      { replace: true, scroll: false }
+    )
   }
   const connectLookup = useComposioApps(() => ({
     slugs: [
       ...new Set([connectRequest(), connectRequest().replace(/-/g, "_")]),
     ],
     limit: 2,
-    enabled: !!connectRequest() && !isComposioCallbackPage(),
+    enabled:
+      !!connectRequest() &&
+      connectSource() !== "ditto" &&
+      connectSource() !== "invalid" &&
+      !isComposioCallbackPage(),
   }))
   let connectRequestKey = ""
   createEffect(() => {
-    const key = JSON.stringify([authUser()?.uid, rawConnectRequest()])
+    const key = JSON.stringify([
+      authUser()?.uid,
+      rawConnectRequest(),
+      connectSource(),
+    ])
     if (key === connectRequestKey) return
     const hadRequest =
       connectRequestKey !== "" && untrack(openedConnectRequest) !== ""
@@ -901,12 +918,16 @@ export const AppCatalog: Component<{
       if (props.connectionDirectory) setDirectoryView("browse")
       setSearchInput(connectRequest().replace(/_/g, " "))
     }
-    if (rawConnectRequest() !== undefined && !connectRequest())
+    if (
+      rawConnectRequest() !== undefined &&
+      (!connectRequest() || connectSource() === "invalid")
+    )
       setConnectIssue("invalid")
   })
   createEffect(() => {
     const requested = connectRequest()
-    if (!requested || isComposioCallbackPage()) return
+    if (!requested || connectSource() === "invalid" || isComposioCallbackPage())
+      return
     if (openedConnectRequest()) {
       // A slug lookup may be the manager's only source while filtered or paged
       // results omit it. Keep account edits/disconnects live after opening.
@@ -940,14 +961,18 @@ export const AppCatalog: Component<{
     // Chat apps and their feature flags can arrive after the catalog. Resolve
     // the normal directory entry first, never a second OAuth representation.
     if (
-      props.nativePending ||
-      ownedAppsQuery.isPending ||
-      ownedAppsQuery.isPlaceholderData
+      connectSource() !== "composio" &&
+      (props.nativePending ||
+        ownedAppsQuery.isPending ||
+        ownedAppsQuery.isPlaceholderData)
     )
       return
-    const native = allNativeApps().find((app) =>
-      matchesComposioConnectSlug(app.slug, requested)
-    )
+    const native =
+      connectSource() === "composio"
+        ? undefined
+        : allNativeApps().find((app) =>
+            matchesComposioConnectSlug(app.slug, requested)
+          )
     if (native) {
       if (!native.onManage || native.status === "coming-soon") {
         setConnectIssue("unavailable")
@@ -958,7 +983,15 @@ export const AppCatalog: Component<{
       untrack(() => native.onManage?.())
       return
     }
-    if (props.nativeError || ownedAppsQuery.isError || connectLookup.isError) {
+    if (connectSource() === "ditto") {
+      setConnectIssue("unavailable")
+      return
+    }
+    if (
+      (connectSource() !== "composio" &&
+        (props.nativeError || ownedAppsQuery.isError)) ||
+      connectLookup.isError
+    ) {
       setConnectIssue("error")
       return
     }

@@ -1317,6 +1317,82 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
+  it("opens a chat suggestion for Composio WhatsApp Business without managing personal WhatsApp", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/connections/apps?connect=whatsapp&connectSource=composio"
+    )
+    mocks.lookupApps = [
+      {
+        ...apps.find((app) => app.slug === "notion")!,
+        slug: "whatsapp",
+        name: "WhatsApp Business",
+        description: "Business messaging",
+      },
+    ]
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativePending
+        nativeApps={[
+          {
+            slug: "whatsapp",
+            name: "WhatsApp",
+            description: "Personal chat",
+            categories: ["Communication"],
+            connected: false,
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    expect(
+      await screen.findByRole("region", {
+        name: "Review WhatsApp Business connection",
+      })
+    ).toBeVisible()
+    expect(manage).not.toHaveBeenCalled()
+    expect(mocks.connect).not.toHaveBeenCalled()
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close connection details" })
+    )
+    await waitFor(() => expect(window.location.search).toBe(""))
+  })
+
+  it("does not route a missing native suggestion to a provider mirror", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/connections/apps?connect=notion&connectSource=ditto"
+    )
+    render(() => <AppCatalog connectionDirectory />)
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("connector-deep-link-status")
+      ).toHaveTextContent("isn't available")
+    )
+    expect(
+      screen.queryByRole("region", { name: "Review Notion connection" })
+    ).not.toBeInTheDocument()
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
+  it("rejects an unknown chat suggestion source without starting authorization", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/connections/apps?connect=notion&connectSource=unknown"
+    )
+    render(() => <AppCatalog connectionDirectory />)
+    expect(screen.getByTestId("connector-deep-link-status")).toHaveTextContent(
+      "Check the connection link"
+    )
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
   it("waits for native entries and opens GroupMe through its normal management action", async () => {
     window.history.replaceState({}, "", "/settings/apps?connect=groupme&tab=x")
     const [pending, setPending] = createSignal(true)
