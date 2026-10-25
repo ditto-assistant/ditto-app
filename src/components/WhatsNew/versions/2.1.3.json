@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More Reliable App Suggestions",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open suggested apps in the right place",
+          "description": "App suggestions from chat now open the matching app in its review panel, including GitHub connections. If a suggestion can't be looked up, you can retry instead of losing the connection request."
+        }
+      ]
+    }
+  ]
+}
