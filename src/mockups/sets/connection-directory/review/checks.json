@@ -1,0 +1,123 @@
+{
+  "initial": [
+    {
+      "body": false,
+      "heading": "Apps & services",
+      "overflow": 0,
+      "rows": 6,
+      "url": "/mockups/connection-directory/today",
+      "width": 390
+    },
+    {
+      "body": true,
+      "heading": "Apps & services",
+      "overflow": 0,
+      "rows": 5,
+      "url": "/mockups/connection-directory/connect-first",
+      "width": 390
+    },
+    {
+      "body": true,
+      "heading": "Apps & services",
+      "overflow": 0,
+      "rows": 11,
+      "url": "/mockups/connection-directory/one-directory",
+      "width": 390
+    },
+    {
+      "body": true,
+      "heading": "Apps & services",
+      "overflow": 0,
+      "rows": 0,
+      "url": "/mockups/connection-directory/connection-desk",
+      "width": 390
+    },
+    {
+      "heading": "Apps & services",
+      "overflow": 0,
+      "url": "/mockups/connection-directory/today",
+      "width": 1440
+    },
+    {
+      "heading": "Apps & services",
+      "overflow": 0,
+      "url": "/mockups/connection-directory/connect-first",
+      "width": 1440
+    },
+    {
+      "heading": "Apps & services",
+      "overflow": 0,
+      "url": "/mockups/connection-directory/one-directory",
+      "width": 1107
+    },
+    {
+      "heading": "Apps & services",
+      "overflow": 0,
+      "url": "/mockups/connection-directory/connection-desk",
+      "width": 1107
+    }
+  ],
+  "final": [
+    {
+      "version": "today",
+      "loadingErrorVisible": true
+    },
+    {
+      "noGroupMe": true,
+      "oneNotice": true,
+      "overflow": 0,
+      "version": "/mockups/connection-directory/today",
+      "width": 390
+    },
+    {
+      "version": "connect-first",
+      "loadingErrorVisible": true
+    },
+    {
+      "noGroupMe": true,
+      "oneNotice": true,
+      "overflow": 0,
+      "version": "/mockups/connection-directory/connect-first",
+      "width": 390
+    },
+    {
+      "version": "one-directory",
+      "loadingErrorVisible": true
+    },
+    {
+      "noGroupMe": true,
+      "oneNotice": true,
+      "overflow": 0,
+      "version": "/mockups/connection-directory/one-directory",
+      "width": 390
+    },
+    {
+      "version": "connection-desk",
+      "loadingErrorVisible": true
+    },
+    {
+      "noGroupMe": true,
+      "oneNotice": true,
+      "overflow": 0,
+      "version": "/mockups/connection-directory/connection-desk",
+      "width": 390
+    }
+  ],
+  "disconnect": {
+    "width": 390,
+    "failureInsideDialog": true,
+    "failureOnTop": true,
+    "successInsideDialog": true,
+    "successOnTop": true,
+    "focusMovedToReceipt": true
+  },
+  "map": {
+    "rows": 64,
+    "overflow": 0
+  },
+  "directEntry": {
+    "connector": "groupme",
+    "survivedReload": true,
+    "mobileListHidden": true
+  }
+}

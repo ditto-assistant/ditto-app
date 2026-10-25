@@ -1,0 +1,64 @@
+{
+  "source": {
+    "url": "https://app.heyditto.ai/connections/apps",
+    "date": "2026-10-21",
+    "categoryCount": 99,
+    "catalogTotal": 1430,
+    "strip": {
+      "width": 880,
+      "scrollWidth": 12150
+    }
+  },
+  "initialPopoverNegativeControl": {
+    "y": -89,
+    "height": 516,
+    "viewportHeight": 900
+  },
+  "desktop": {
+    "choices": 100,
+    "focus": "Find category",
+    "listHeight": 282,
+    "listScrollHeight": 4400,
+    "overflow": 0,
+    "popup": {
+      "height": 414,
+      "width": 384,
+      "x": 896,
+      "y": 13
+    },
+    "viewport": {
+      "height": 900,
+      "width": 1440
+    }
+  },
+  "mobile": {
+    "choices": 100,
+    "listHeight": 380,
+    "listScrollHeight": 4400,
+    "overflow": 0,
+    "popup": {
+      "height": 508.8290100097656,
+      "width": 355.9239807128906,
+      "x": 18.076019287109375,
+      "y": 44.96787643432617
+    },
+    "viewport": {
+      "height": 844,
+      "width": 390
+    }
+  },
+  "lastCategory": {
+    "buttonBottom": 542,
+    "buttonTop": 498,
+    "focus": "Website builders",
+    "insideList": true,
+    "listBottom": 541.796875,
+    "listTop": 162,
+    "scrollTop": 4020
+  },
+  "initialAnimatedLastCategory": {
+    "focus": "Website builders",
+    "insideList": false,
+    "scrollTop": 4020
+  }
+}
