@@ -42,19 +42,38 @@ export const LIVE_PROMPT_CLAIM_TIMEOUT_MS = 80_000
 
 export function requestLivePrompt(
   request: LivePromptRequest,
-  claimTimeoutMs = LIVE_PROMPT_CLAIM_TIMEOUT_MS
+  options: {
+    /** Aborts when Live Mode ends; withdraws a message not yet taken. */
+    signal?: AbortSignal
+    claimTimeoutMs?: number
+  } = {}
 ): Promise<ComposeSubmitReceipt> {
+  const { signal, claimTimeoutMs = LIVE_PROMPT_CLAIM_TIMEOUT_MS } = options
   return new Promise((resolve) => {
     let timer: ReturnType<typeof setTimeout> | undefined
     let accepted = false
     const cancel = new AbortController()
+    const settle = (receipt: ComposeSubmitReceipt) => {
+      clearTimeout(timer)
+      signal?.removeEventListener("abort", onSessionEnd)
+      resolve(receipt)
+    }
+    // A composer may hold a claimed request in its queue for a while. If Live
+    // Mode ends first, withdraw it so the abandoned message is never sent; once
+    // taken it is already on its way and the composer's receipt still counts.
+    const onSessionEnd = () => {
+      if (accepted) return
+      cancel.abort()
+      settle({ status: "cancelled", reason: "Live Mode ended." })
+    }
+    if (signal?.aborted) {
+      resolve({ status: "cancelled", reason: "Live Mode ended." })
+      return
+    }
     const detail: Detail = {
       ...request,
       handled: false,
-      complete: (receipt) => {
-        clearTimeout(timer)
-        resolve(receipt)
-      },
+      complete: settle,
       control: {
         signal: cancel.signal,
         accept: () => {
@@ -67,20 +86,21 @@ export function requestLivePrompt(
       resolve({ status: "unavailable", reason: "The composer is not ready." })
       return
     }
+    signal?.addEventListener("abort", onSessionEnd, { once: true })
     // A claimed request must still end, but "not sent" and "sent, still
     // finishing" are different answers: reporting a sent message as failed
     // invites a duplicate resend. A message never taken is withdrawn, so the
     // composer cannot send it after this has said it failed.
     timer = setTimeout(() => {
       if (accepted) {
-        resolve({
+        settle({
           status: "started",
           reason: "Sent; the composer has not finished confirming it.",
         })
         return
       }
       cancel.abort()
-      resolve({
+      settle({
         status: "failed",
         reason: "The composer did not take the message in time.",
       })
@@ -112,7 +132,9 @@ export async function submitWhenComposerReady(
   const deadline = Date.now() + (options.timeoutMs ?? COMPOSER_READY_TIMEOUT_MS)
   for (;;) {
     if (options.signal?.aborted) return cancelled
-    const receipt = await requestLivePrompt(request)
+    const receipt = await requestLivePrompt(request, {
+      signal: options.signal,
+    })
     if (receipt.status !== "unavailable" || Date.now() >= deadline)
       return receipt
     const resumed = await new Promise<boolean>((resolve) => {
