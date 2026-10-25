@@ -994,19 +994,23 @@ const MessageActions: Component<{
   let deferredFocusDismiss: number | undefined
   let touchFocusedAction: HTMLElement | undefined
   let touchFocusMenu: HTMLDivElement | undefined
-  const scheduleTouchFocusDismiss = (focusMenu: HTMLDivElement): void => {
+  const firstMenuAction = (focusMenu: HTMLDivElement): HTMLElement | null =>
+    focusMenu.querySelector<HTMLElement>(':scope > [role="menuitem"]') ??
+    focusMenu.querySelector<HTMLElement>(".v2-connector-menu-reactions-more") ??
+    focusMenu.querySelector<HTMLElement>('[role="menuitem"]')
+  const scheduleMenuFocusRecovery = (focusMenu: HTMLDivElement): void => {
     window.clearTimeout(deferredFocusDismiss)
     deferredFocusDismiss = window.setTimeout(() => {
       deferredFocusDismiss = undefined
-      if (
-        menu !== focusMenu ||
-        !focusMenu.isConnected ||
-        !props.contextPoint?.touch
-      )
-        return
+      if (menu !== focusMenu || !focusMenu.isConnected) return
       const active = document.activeElement
       if (focusMenu.contains(active) || moreButton?.contains(active)) return
-      close()
+      // Retry can replace its focused button with loading text; the same
+      // happens when an action disappears after a provider permission update.
+      // Keep the open menu usable and move focus to a surviving action.
+      const next = firstMenuAction(focusMenu)
+      if (next) next.focus()
+      else close()
     }, 0)
   }
   const close = (): void => {
@@ -1081,7 +1085,7 @@ const MessageActions: Component<{
     queueMicrotask(() => {
       if (disposed) return
       const element = menu
-      if (requestedPoint?.touch && element?.isConnected) {
+      if (element?.isConnected) {
         if (touchFocusMenu !== element) {
           touchFocusedAction = undefined
           touchFocusMenu = element
@@ -1089,9 +1093,11 @@ const MessageActions: Component<{
         menuFocusObserver = new MutationObserver(() => {
           if (!touchFocusedAction || touchFocusedAction.isConnected) return
           touchFocusedAction = undefined
-          scheduleTouchFocusDismiss(element)
+          scheduleMenuFocusRecovery(element)
         })
         menuFocusObserver.observe(element, { childList: true, subtree: true })
+      }
+      if (requestedPoint?.touch && element?.isConnected) {
         const source = props.sourceRow()
         const syncSelection = (): void => {
           const column = source?.querySelector<HTMLElement>(
@@ -1147,13 +1153,7 @@ const MessageActions: Component<{
       // focused "React with 👍" and a keyboard user pressing Enter after
       // ContextMenu/Shift+F10 sent a reaction to a live chat instead of
       // opening Reply.
-      const firstAction =
-        element.querySelector<HTMLElement>(':scope > [role="menuitem"]') ??
-        element.querySelector<HTMLElement>(
-          ".v2-connector-menu-reactions-more"
-        ) ??
-        element.querySelector<HTMLElement>('[role="menuitem"]')
-      firstAction?.focus()
+      firstMenuAction(element)?.focus()
     })
     const dismiss = (event: Event): void => {
       if (
@@ -1199,6 +1199,8 @@ const MessageActions: Component<{
       sourceObserver?.disconnect()
       menuFocusObserver?.disconnect()
       if (selectionFrame !== undefined) cancelAnimationFrame(selectionFrame)
+      touchFocusedAction = undefined
+      touchFocusMenu = undefined
       document.removeEventListener("pointerdown", dismiss)
       document.removeEventListener("scroll", onScroll, true)
       window.removeEventListener("resize", close)
@@ -1235,6 +1237,13 @@ const MessageActions: Component<{
   )
   const inactiveConnectionError = createMemo(() => {
     if (props.platform === "unknown") return false
+    if (
+      reactionError().code === "connector_inactive" ||
+      reactionError().action === "reconnect"
+    )
+      return true
+    // TODO(DITTO-1433): Remove the legacy text fallback after chatconnect
+    // emits connector_inactive and reactions_unsupported machine fields.
     const technical = reactionError().technical.toLocaleLowerCase()
     const inactiveMatch = technical.match(
       /\bthe ([a-z0-9_]+) connection is not active\b/
@@ -1242,12 +1251,14 @@ const MessageActions: Component<{
     if (inactiveMatch) {
       return inactiveMatch[1] === props.platform
     }
-    return reactionError().action === "reconnect"
+    return false
   })
-  const unavailableReactionError = createMemo(() =>
-    reactionError()
-      .technical.toLocaleLowerCase()
-      .includes("reaction choices aren't available")
+  const unavailableReactionError = createMemo(
+    () =>
+      reactionError().code === "reactions_unsupported" ||
+      reactionError()
+        .technical.toLocaleLowerCase()
+        .includes("reaction choices aren't available")
   )
   const reactionErrorAction = createMemo(() =>
     errorPrimaryAction(reactionError(), t, {
@@ -1339,6 +1350,8 @@ const MessageActions: Component<{
   onCleanup(() => {
     clearTimeout(copiedTimer)
     window.clearTimeout(deferredFocusDismiss)
+    touchFocusedAction = undefined
+    touchFocusMenu = undefined
   })
   createEffect(() => {
     props.message.text
@@ -1551,233 +1564,258 @@ const MessageActions: Component<{
         <Show when={menuOpen() || props.contextPoint}>
           <Portal mount={getInteractiveOverlayRoot()}>
             <div
-              class="v2-connector-message-menu"
-              classList={{ "is-touch-context": !!props.contextPoint?.touch }}
-              role="menu"
-              aria-label={t(msg("More actions"))}
-              data-testid="message-menu"
-              ref={(element) => {
-                menu = element
-              }}
-              style={
-                props.contextPoint?.touch
-                  ? { "z-index": 50 }
-                  : {
-                      position: "fixed",
-                      bottom: "auto",
-                      right: "auto",
-                      "z-index": 50,
-                    }
+              role={props.contextPoint?.touch ? "dialog" : undefined}
+              aria-modal={props.contextPoint?.touch ? "true" : undefined}
+              aria-label={
+                props.contextPoint?.touch ? t(msg("More actions")) : undefined
               }
-              onPointerDown={(event) => {
-                if (
-                  props.contextPoint?.touch &&
-                  event.target === event.currentTarget
-                )
-                  close()
-              }}
-              onFocusOut={(event) => {
-                if (moreButton?.contains(event.relatedTarget as Node)) return
-                // Chrome may clear button focus during the compatibility
-                // click following a touch release. Wait for the next task to
-                // distinguish that transition from an action being removed.
-                if (props.contextPoint?.touch && !event.relatedTarget) {
-                  scheduleTouchFocusDismiss(event.currentTarget)
-                  return
-                }
-                if (!event.currentTarget.contains(event.relatedTarget as Node))
-                  close()
-              }}
-              onFocusIn={(event) => {
-                if (!props.contextPoint?.touch) return
-                const target = event.target
-                if (target instanceof HTMLElement) touchFocusedAction = target
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  const fromContext = !!props.contextPoint
-                  close()
-                  if (fromContext) props.restoreContextFocus()
-                  else moreButton?.focus()
-                } else if (
-                  ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
-                ) {
-                  event.preventDefault()
-                  const items = [
-                    ...event.currentTarget.querySelectorAll<HTMLElement>(
-                      '[role="menuitem"]'
-                    ),
-                  ]
-                  const index = items.indexOf(
-                    document.activeElement as HTMLElement
-                  )
-                  const next =
-                    event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? items.length - 1
-                        : (index +
-                            (event.key === "ArrowUp" ? -1 : 1) +
-                            items.length) %
-                          items.length
-                  items[next]?.focus()
-                }
-              }}
             >
-              {/* Telegram puts the reactions ABOVE the action list, as a
+              <div
+                class="v2-connector-message-menu"
+                classList={{ "is-touch-context": !!props.contextPoint?.touch }}
+                role="menu"
+                aria-label={t(msg("More actions"))}
+                data-testid="message-menu"
+                ref={(element) => {
+                  menu = element
+                }}
+                style={
+                  props.contextPoint?.touch
+                    ? { "z-index": 50 }
+                    : {
+                        position: "fixed",
+                        bottom: "auto",
+                        right: "auto",
+                        "z-index": 50,
+                      }
+                }
+                onClick={(event) => {
+                  if (
+                    props.contextPoint?.touch &&
+                    event.target === event.currentTarget
+                  ) {
+                    close()
+                    props.restoreContextFocus()
+                  }
+                }}
+                onFocusOut={(event) => {
+                  if (moreButton?.contains(event.relatedTarget as Node)) return
+                  // Chrome may clear button focus during the compatibility
+                  // click following a touch release. Wait for the next task to
+                  // distinguish that transition from an action being removed.
+                  if (
+                    !event.relatedTarget ||
+                    event.relatedTarget === document.body
+                  ) {
+                    scheduleMenuFocusRecovery(event.currentTarget)
+                    return
+                  }
+                  if (
+                    !event.currentTarget.contains(event.relatedTarget as Node)
+                  )
+                    close()
+                }}
+                onFocusIn={(event) => {
+                  const target = event.target
+                  if (target instanceof HTMLElement) touchFocusedAction = target
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    const fromContext = !!props.contextPoint
+                    close()
+                    if (fromContext) props.restoreContextFocus()
+                    else moreButton?.focus()
+                  } else if (
+                    ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
+                  ) {
+                    event.preventDefault()
+                    const items = [
+                      ...event.currentTarget.querySelectorAll<HTMLElement>(
+                        '[role="menuitem"]'
+                      ),
+                    ]
+                    const index = items.indexOf(
+                      document.activeElement as HTMLElement
+                    )
+                    const next =
+                      event.key === "Home"
+                        ? 0
+                        : event.key === "End"
+                          ? items.length - 1
+                          : (index +
+                              (event.key === "ArrowUp" ? -1 : 1) +
+                              items.length) %
+                            items.length
+                    items[next]?.focus()
+                  }
+                }}
+              >
+                {/* Telegram puts the reactions ABOVE the action list, as a
                   separate floating bar. It is the most-used thing in the menu,
                   and on a phone the top of the menu is nearest the bubble the
                   user just tapped. */}
-              <Show
-                when={
-                  props.contextPoint &&
-                  allowed().canReact &&
-                  quickReactionChoices().length > 0
-                }
-              >
-                <div
-                  class="v2-connector-menu-reactions"
-                  role="group"
-                  aria-label={t(msg("Add a reaction"))}
+                <Show
+                  when={
+                    props.contextPoint &&
+                    allowed().canReact &&
+                    quickReactionChoices().length > 0
+                  }
                 >
-                  <div class="v2-connector-menu-reactions-quick">
-                    <For each={quickReactionChoices()}>
-                      {(choice) => (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          aria-label={t(msg("React with {{emoji}}"), {
-                            emoji: choice.emoji,
-                          })}
-                          onClick={() => {
-                            close()
-                            triggerGestureHaptic("reaction-added")
-                            props.actions.onReact(props.message, choice.emoji)
-                          }}
-                        >
-                          {choice.emoji}
-                        </button>
-                      )}
-                    </For>
+                  <div
+                    class="v2-connector-menu-reactions"
+                    role="group"
+                    aria-label={t(msg("Add a reaction"))}
+                  >
+                    <div class="v2-connector-menu-reactions-quick">
+                      <For each={quickReactionChoices()}>
+                        {(choice) => (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            aria-label={t(msg("React with {{emoji}}"), {
+                              emoji: choice.emoji,
+                            })}
+                            onClick={() => {
+                              close()
+                              triggerGestureHaptic("reaction-added")
+                              props.actions.onReact(props.message, choice.emoji)
+                            }}
+                          >
+                            {choice.emoji}
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="v2-connector-menu-reactions-more"
+                      aria-label={t(msg("Choose reaction"))}
+                      onClick={() => {
+                        close()
+                        setPickerOpen(true)
+                        setFullPickerOpen(true)
+                        queueMicrotask(() => searchInput?.focus())
+                      }}
+                    >
+                      <SmilePlus size={17} aria-hidden="true" />
+                      {t(msg("React"))}
+                    </button>
                   </div>
+                </Show>
+                <Show
+                  when={
+                    props.contextPoint &&
+                    allowed().canReact &&
+                    quickReactionChoices().length === 0
+                  }
+                >
+                  {reactionStatus()}
+                </Show>
+                <Show when={props.contextPoint?.touch}>
+                  <div
+                    class="v2-connector-touch-selection connector-transcript"
+                    data-platform={props.platform}
+                    aria-hidden="true"
+                    data-testid="selected-message-preview"
+                  >
+                    <div
+                      class="connector-message"
+                      classList={{ "is-own": props.message.isFromSelf }}
+                      inert
+                      ref={(element) => {
+                        selectedMessage = element
+                      }}
+                    />
+                  </div>
+                </Show>
+                <Show when={props.contextPoint && allowed().canReply}>
                   <button
                     type="button"
                     role="menuitem"
-                    class="v2-connector-menu-reactions-more"
-                    aria-label={t(msg("Choose reaction"))}
                     onClick={() => {
-                      setMenuOpen(false)
-                      props.onCloseContext()
-                      setPickerOpen(true)
-                      setFullPickerOpen(true)
-                      queueMicrotask(() => searchInput?.focus())
+                      close()
+                      triggerGestureHaptic("selection")
+                      props.actions.onReply(props.message)
                     }}
                   >
-                    <SmilePlus size={17} aria-hidden="true" />
-                    {t(msg("React"))}
+                    {t(msg("Reply"))}
                   </button>
-                </div>
-              </Show>
-              <Show
-                when={
-                  props.contextPoint &&
-                  allowed().canReact &&
-                  quickReactionChoices().length === 0
-                }
-              >
-                {reactionStatus()}
-              </Show>
-              <Show when={props.contextPoint?.touch}>
-                <div
-                  class="v2-connector-touch-selection connector-transcript"
-                  data-platform={props.platform}
-                  aria-hidden="true"
-                  data-testid="selected-message-preview"
+                </Show>
+                <Show
+                  when={
+                    props.contextPoint && connectorMessageHasText(props.message)
+                  }
                 >
-                  <div
-                    class="connector-message"
-                    classList={{ "is-own": props.message.isFromSelf }}
-                    inert
-                    ref={(element) => {
-                      selectedMessage = element
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      close()
+                      triggerGestureHaptic("selection")
+                      props.actions.onCopy(props.message)
                     }}
-                  />
-                </div>
-              </Show>
-              <Show when={props.contextPoint && allowed().canReply}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    close()
-                    triggerGestureHaptic("selection")
-                    props.actions.onReply(props.message)
-                  }}
-                >
-                  {t(msg("Reply"))}
-                </button>
-              </Show>
-              <Show
-                when={
-                  props.contextPoint && connectorMessageHasText(props.message)
-                }
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    close()
-                    triggerGestureHaptic("selection")
-                    props.actions.onCopy(props.message)
-                  }}
-                  data-testid="action-copy"
-                >
-                  {t(msg("Copy"))}
-                </button>
-              </Show>
-              <Show when={allowed().canEdit}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    close()
-                    props.actions.onEdit(props.message)
-                  }}
-                  data-testid="action-edit"
-                >
-                  {t(msg("Edit"))}
-                </button>
-              </Show>
-              <Show when={allowed().canDeleteForEveryone}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="is-destructive"
-                  onClick={() => {
-                    close()
-                    props.actions.onDelete(props.message, true)
-                  }}
-                  data-testid="action-delete-everyone"
-                >
-                  {t(msg("Delete for everyone"))}
-                </button>
-              </Show>
-              <Show when={allowed().canDelete}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="is-destructive"
-                  onClick={() => {
-                    close()
-                    props.actions.onDelete(props.message, false)
-                  }}
-                  data-testid="action-delete"
-                >
-                  {t(msg("Delete for me"))}
-                </button>
-              </Show>
+                    data-testid="action-copy"
+                  >
+                    {t(msg("Copy"))}
+                  </button>
+                </Show>
+                <Show when={allowed().canEdit}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      close()
+                      props.actions.onEdit(props.message)
+                    }}
+                    data-testid="action-edit"
+                  >
+                    {t(msg("Edit"))}
+                  </button>
+                </Show>
+                <Show when={allowed().canDeleteForEveryone}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="is-destructive"
+                    onClick={() => {
+                      close()
+                      props.actions.onDelete(props.message, true)
+                    }}
+                    data-testid="action-delete-everyone"
+                  >
+                    {t(msg("Delete for everyone"))}
+                  </button>
+                </Show>
+                <Show when={allowed().canDelete}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="is-destructive"
+                    onClick={() => {
+                      close()
+                      props.actions.onDelete(props.message, false)
+                    }}
+                    data-testid="action-delete"
+                  >
+                    {t(msg("Delete for me"))}
+                  </button>
+                </Show>
+                <Show when={props.contextPoint?.touch}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      close()
+                      props.restoreContextFocus()
+                    }}
+                  >
+                    {t(msg("Cancel"))}
+                  </button>
+                </Show>
+              </div>
             </div>
           </Portal>
         </Show>

@@ -5914,7 +5914,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
   }
 }
 
-/** Chromium can remove a focused menu item without dispatching focusout. */
+/** Focus must survive removal even when the browser dispatches no focusout. */
 async function runV2ConnectorTouchFocusedActionRemoval(page: Page) {
   await page.evaluate(
     (id) => window.__dittoSimulator!.openThread(id),
@@ -5972,8 +5972,125 @@ async function runV2ConnectorTouchFocusedActionRemoval(page: Page) {
     document.activeElement?.remove()
     return count
   })
+  await page.waitForFunction(
+    () => {
+      const menu = document.querySelector('[data-testid="message-menu"]')
+      return (
+        !!menu &&
+        menu.querySelector(':scope > [role="menuitem"]') ===
+          document.activeElement
+      )
+    },
+    undefined,
+    { timeout: 2_000 }
+  )
+  return { focusouts, recoveredFocus: true }
+}
+
+/** A dismiss tap on the dim area cannot open a covered media attachment. */
+async function runV2ConnectorTouchBackdropDismiss(page: Page) {
+  await page.evaluate(
+    (id) => window.__dittoSimulator!.openThread(id),
+    "external:telegram-sim-1"
+  )
+  await page
+    .locator("[data-testid=v2-connector-composer] textarea")
+    .waitFor({ state: "visible", timeout: 10_000 })
+  const image = page.locator(
+    '.v2-connector-attachment-image-link:has(img[alt="launch-hero.png"])'
+  )
+  await image.scrollIntoViewIfNeeded()
+  await image.waitFor({ state: "visible" })
+  const row = page
+    .locator(".connector-message[data-message-id]")
+    .filter({ hasText: "🚀🚀🚀" })
+    .first()
+  const bubble = row.locator(".markdown-content").first()
+  const holdBox = await bubble.boundingBox()
+  if (!holdBox) throw new Error("text bubble beside image is not visible")
+  const heldPoint = {
+    x: holdBox.x + holdBox.width / 2,
+    y: holdBox.y + holdBox.height / 2,
+  }
+  const touch = await page.context().newCDPSession(page)
+  try {
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [heldPoint],
+    })
+    await page.waitForTimeout(650)
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    })
+  } finally {
+    await touch.detach()
+  }
+  const menu = page.getByTestId("message-menu")
+  await menu.waitFor({ state: "visible", timeout: 5_000 })
+  const backdropProbe = await page.evaluate(() => {
+    const images = document.querySelectorAll<HTMLButtonElement>(
+      ".v2-connector-attachment-image-link"
+    )
+    const overlay = document.querySelector<HTMLElement>(
+      ".v2-connector-message-menu.is-touch-context"
+    )
+    if (!overlay) return { point: null, rect: null, hits: [] }
+    const hits: string[] = []
+    for (const image of images) {
+      const rect = image.getBoundingClientRect()
+      for (const x of [
+        rect.left + 12,
+        rect.left + rect.width / 2,
+        rect.right - 12,
+      ]) {
+        for (const y of [
+          rect.top + 12,
+          rect.top + rect.height / 2,
+          rect.bottom - 12,
+        ]) {
+          let underlyingImage = false
+          if (document.elementFromPoint(x, y) === overlay) {
+            overlay.style.pointerEvents = "none"
+            underlyingImage =
+              document
+                .elementFromPoint(x, y)
+                ?.closest(".v2-connector-attachment-image-link") === image
+            overlay.style.pointerEvents = ""
+          }
+          hits.push(
+            `${image.querySelector("img")?.alt}:${Math.round(x)},${Math.round(y)}:${document.elementFromPoint(x, y)?.className}:image=${underlyingImage}`
+          )
+          if (
+            x > 0 &&
+            y > 0 &&
+            x < innerWidth &&
+            y < innerHeight &&
+            document.elementFromPoint(x, y) === overlay &&
+            underlyingImage
+          )
+            return { point: { x, y }, rect: rect.toJSON(), hits }
+        }
+      }
+    }
+    return { point: null, rect: null, hits }
+  })
+  const point = backdropProbe.point
+  if (!point)
+    throw new Error(
+      `no dim backdrop point covers a fixture image: ${JSON.stringify(backdropProbe)}`
+    )
+  await page.touchscreen.tap(point.x, point.y)
   await menu.waitFor({ state: "hidden", timeout: 2_000 })
-  return { focusouts }
+  await page.waitForTimeout(100)
+  const viewerCount = await page.locator(".media-viewer-container").count()
+  if (viewerCount !== 0)
+    throw new Error(`backdrop tap opened ${viewerCount} media viewer(s)`)
+  const focusRestored = await row.evaluate(
+    (element) => document.activeElement === element
+  )
+  if (!focusRestored) throw new Error("backdrop did not restore held-row focus")
+  return { point, viewerCount, focusRestored }
 }
 
 async function measureTouchTarget(
@@ -8834,6 +8951,12 @@ async function main() {
       page: touchPortraitPage,
       shell: "v2" as const,
       run: () => runV2ConnectorTouchFocusedActionRemoval(touchPortraitPage),
+    },
+    {
+      id: "v2-connector-touch-backdrop-dismiss",
+      page: touchPortraitPage,
+      shell: "v2" as const,
+      run: () => runV2ConnectorTouchBackdropDismiss(touchPortraitPage),
     },
     {
       id: "v2-mobile-temporary-chat-drafts-are-isolated",
