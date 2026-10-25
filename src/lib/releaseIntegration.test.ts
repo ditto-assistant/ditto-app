@@ -18,6 +18,10 @@ const notesPrompt = readFileSync(
   resolve(root, ".github/release-notes/prompt.md"),
   "utf8"
 )
+const androidWorkflow = readFileSync(
+  resolve(root, ".github/workflows/android-release.yml"),
+  "utf8"
+)
 
 describe("semantic-release integration", () => {
   it("pins the release tooling to a combination that renders notes", () => {
@@ -116,5 +120,16 @@ describe("semantic-release integration", () => {
       /GH_TOKEN|GITHUB_TOKEN|create-github-app-token/
     )
     expect(draftJob).toContain("contents: read")
+  })
+
+  it("gates Android releases on the tag, not on the web deploy's result", () => {
+    // The release job can push a tag and the web build fail afterwards; that
+    // release still has to reach Play, so the gate job must run either way.
+    const gateJob = androidWorkflow.slice(
+      androidWorkflow.indexOf("  gate:"),
+      androidWorkflow.indexOf("runs-on:", androidWorkflow.indexOf("  gate:"))
+    )
+    expect(gateJob).toContain("github.event.workflow_run.head_branch == 'main'")
+    expect(gateJob).not.toContain("workflow_run.conclusion")
   })
 })
