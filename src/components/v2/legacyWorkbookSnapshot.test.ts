@@ -1,9 +1,9 @@
 import ExcelJS from "exceljs"
 import { expect, it } from "vitest"
 import {
+  legacyWorkbookRecoveryWarning,
   parseLegacyWorkbook,
   recoverLegacyWorkbook,
-  legacyWorkbookRecoveryWarning,
 } from "./legacyWorkbookSnapshot"
 it("recovers saved preview cells, formulas, styles and multiple sheets without the engine", () => {
   const snapshot = {

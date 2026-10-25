@@ -74,13 +74,18 @@ def newestReleaseTag = {
         outPump.join(5000)
         if (outPump.isAlive()) return tagLookupFailed('git output not drained')
         if (proc.exitValue() != 0) return tagLookupFailed("git exited ${proc.exitValue()}")
-        // Out-of-range tags are dropped before ranking: semverRank packs each
-        // component into six digits, so a stray v2.1000001.0 would otherwise
-        // outrank a valid package.json version and then fail the bounds check.
+        // Tags the versionCode formula cannot encode are dropped before
+        // ranking: minor or patch of 1000 or more, or a code above Play's
+        // 2100000000 ceiling (a major of 2101+). Otherwise a stray v2.1000001.0
+        // or v2101.0.0 would outrank a valid package.json version and then fail
+        // the bounds checks below.
         def versions = out.toString().readLines()*.trim()
             .findAll { it ==~ /^v\d+\.\d+\.\d+$/ }
             .collect { it.substring(1) }
-            .findAll { v -> v.tokenize('.').drop(1).every { (it as long) < 1000 } }
+            .findAll { v ->
+                def (major, minor, patch) = v.tokenize('.').collect { it as long }
+                minor < 1000 && patch < 1000 && major * 1000000L + minor * 1000L + patch <= 2100000000L
+            }
         return versions ? versions.max(semverRank) : null
     } catch (Exception e) {
         return tagLookupFailed(e.message)

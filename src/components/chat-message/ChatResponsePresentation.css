@@ -218,8 +218,14 @@
   min-width: 0;
 }
 .chat-response-billing-row .chat-token-usage {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
   margin: 0;
+}
+/* Open, the breakdown takes the reply's full width instead of the width of
+   the one-line summary above it. */
+.chat-response-billing-row .chat-token-usage[data-expanded] {
+  flex-basis: 100%;
 }
 .chat-response-billing-row .chat-response-details {
   flex: 0 1 auto;

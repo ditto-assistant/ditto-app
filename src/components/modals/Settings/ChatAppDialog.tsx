@@ -42,8 +42,8 @@ import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
 import {
   SettingsAppDialog,
   SettingsAppSection,
-  SettingsAppStatusPill,
   type SettingsAppStatus,
+  SettingsAppStatusPill,
 } from "./SettingsAppShell"
 import { formatRelative } from "./passport/formatters"
 

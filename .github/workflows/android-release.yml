@@ -229,16 +229,29 @@ jobs:
         with:
           bun-version: 1.3.14
 
-      # AGP 8.x targets JDK 17; the Android SDK setup below installs the
+      # JDK 21: Capacitor 8's Android library compiles with source/target 21
+      # (JavaVersion.VERSION_21), and JDK 17 fails it with "invalid source
+      # release: 21". Android Studio's bundled runtime is 21 too, which is why
+      # local builds passed. The Android SDK setup below installs the
       # command-line tools and accepts licenses on runners that lack them.
       - name: Setup JDK
         uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
+      # The action's default packages are "tools platform-tools", but the
+      # legacy "tools" package no longer exists in current cmdline-tools
+      # (sdkmanager fails "Failed to find package 'tools'"), which broke the
+      # first real release build (v2.1.2). Gradle installs the platforms and
+      # build-tools the project needs itself once licenses are accepted.
       - name: Setup Android SDK
         uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699 # v4.0.1
+        with:
+          packages: platform-tools
+          # Licenses are still accepted; printing every license text just
+          # buries the step's real output in the log.
+          log-accepted-android-sdk-licenses: false
 
       - name: Install dependencies
         run: |

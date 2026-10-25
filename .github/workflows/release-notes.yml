@@ -2,29 +2,37 @@ name: Release Notes
 
 # Automated release-notes PR: after the main deploy/release workflow finishes,
 # a headless OpenCode agent (same pattern as the backend's feedback-triage and
-# mcp-maintenance workflows) takes the version semantic-release just tagged,
-# scaffolds the matching What's New JSON (bun run generate:whats-new) and
-# writes user-facing notes from the merged commits. Full agent instructions
-# live in .github/release-notes/prompt.md. The PR also brings package.json up
-# to the tagged version, because the release job never pushes to main.
+# mcp-maintenance workflows) takes the version semantic-release just tagged
+# and writes the matching What's New JSON from the merged commits. Full agent
+# instructions live in .github/release-notes/prompt.md. The PR also brings
+# package.json up to the tagged version, because the release job never pushes
+# to main.
 #
-# Two jobs, because commit subjects are untrusted input:
-#   - draft runs the agent with no GitHub write access, then uploads only
-#     package.json and the notes JSON as an artifact. Nothing else from that
-#     machine is trusted afterwards: the agent can edit the checkout
-#     (scripts, node_modules, git hooks), so later steps there could run
-#     agent-written code.
+# Two jobs, because commit messages are untrusted input:
+#   - draft runs the agent with no GitHub write access and no shell at all:
+#     it reads files and writes the one notes JSON, nothing else. Any command
+#     it could run would let it run its own code, since it can edit the
+#     checkout (package.json scripts, node_modules, .git/config) and the
+#     command would pick that up with the Router key in its environment. So
+#     the workflow renders the commit history for it up front, and puts the
+#     file's path and the version straight into the task (with no shell, the
+#     agent cannot read environment variables). Only
+#     package.json and the notes JSON leave the job, as an artifact.
 #   - publish starts on a fresh VM from a trusted checkout, overlays just
-#     those files, checks that nothing changed but package.json's version
-#     line and one new notes JSON (scripts/release/check-release-notes-diff.ts
-#     from that trusted checkout), and only then gets a token, pushes a
+#     those files, formats the notes, checks that nothing changed but
+#     package.json's version line and one new notes JSON
+#     (scripts/release/check-release-notes-diff.ts from that trusted
+#     checkout), and only then gets a token, pushes a
 #     release-notes/v<version> branch and opens the PR.
 # Humans review + merge the PR; this workflow never pushes to main directly.
 #
 # Required secrets (human setup):
-#   - OPENCODE_ZEN_API_KEY — OpenCode Zen API key. Already exists in the
-#     backend repo; it must be added to ditto-app (or promoted to an org-level
-#     secret) before this workflow can run.
+#   - DITTO_ROUTER_RELEASE_NOTES_KEY — an API key for the
+#     `ditto-app-release-notes` Ditto Router endpoint (OpenAI-compatible, BYOK
+#     on a GM provider key, memory recall and recording off). Mint or rotate
+#     it straight into this secret, never through a terminal:
+#       heyditto endpoints keys create ditto-app-release-notes \
+#         --gh-secret DITTO_ROUTER_RELEASE_NOTES_KEY --repo ditto-assistant/ditto-app
 #   - RELEASE_NOTES_GITHUB_APP_ID / RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY —
 #     OPTIONAL GitHub App (Contents: R/W + Pull requests: R/W on ditto-app).
 #     Without them the workflow falls back to the default GITHUB_TOKEN, which
@@ -42,8 +50,8 @@ on:
   workflow_dispatch:
     inputs:
       model:
-        description: "Model for the release-notes agent (provider/model)"
-        default: "opencode/kimi-k2.6"
+        description: "Router model for the release-notes agent (ditto/<model id>)"
+        default: "ditto/gm/gpt-6-luna"
         required: false
 
 permissions:
@@ -111,28 +119,40 @@ jobs:
             exit 0
           fi
 
-          # BASE = last commit that touched the release-notes data; everything
-          # after it is not yet covered by release notes.
+          # BASE = last commit that touched the release-notes data (the
+          # per-version JSON files); everything after it is not yet covered by
+          # release notes. Only the JSON counts: the same directory also holds
+          # the renderer and schema code, and a code edit there would otherwise
+          # move BASE forward and silently drop every commit before it.
           # The range ends at the tagged commit, so commits that landed on main
           # after the release (and are not in it) never reach its notes.
+          NOTES_DATA='src/components/WhatsNew/versions/*.json'
           RELEASE_SHA=$(git rev-parse "${TAG}^{commit}")
-          BASE=$(git log -n1 --format=%H "$RELEASE_SHA" -- src/components/WhatsNew/versions)
+          BASE=$(git log -n1 --format=%H "$RELEASE_SHA" -- "$NOTES_DATA")
           if [ -z "$BASE" ]; then
             # No release notes exist yet — cover the whole history.
             BASE=$(git rev-list --max-parents=0 "$RELEASE_SHA" | tail -1)
           fi
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
-          # The versions directory is excluded from the "user-facing" check so
-          # a manual typo-fix to existing notes doesn't count.
+          # The notes data is excluded from the "user-facing" check so a manual
+          # typo-fix to existing notes doesn't count.
           # grep without -q reads all input, so a long log cannot SIGPIPE
           # git log and flip the pipefail status.
-          if git log --oneline "$BASE".."$RELEASE_SHA" -- 'src/' ':(exclude)src/components/WhatsNew/versions' | grep . >/dev/null; then
+          if git log --oneline "$BASE".."$RELEASE_SHA" -- 'src/' ":(exclude)$NOTES_DATA" | grep . >/dev/null; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             # Source material for the agent, kept outside the checkout so it
-            # can never be committed.
-            git log --format='%h %s' "$BASE".."$RELEASE_SHA" > "${RUNNER_TEMP}/release-notes-commits.txt"
+            # can never be committed. Each commit's message and changed files
+            # are rendered here because the agent has no shell to run git.
+            # Only the header starts at column 0: %w indents every body line
+            # (git log's --stat lines are indented already), so a body line
+            # shaped like "=== <sha> <subject>" cannot pass for a header.
+            # It gets a directory of its own because opencode grants read
+            # access outside the checkout per directory (<dir>/*), not per
+            # file, and nothing else may be readable there.
+            mkdir -p "${RUNNER_TEMP}/release-notes-input"
+            git log --stat=120 --format='%n=== %h %s%n%n%w(0,4,4)%b' "$BASE".."$RELEASE_SHA" > "${RUNNER_TEMP}/release-notes-input/commits.txt"
             echo "Commits since last release notes ($BASE):"
-            cat "${RUNNER_TEMP}/release-notes-commits.txt"
+            git log --format='%h %s' "$BASE".."$RELEASE_SHA"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
             echo "No user-facing src/ changes since $BASE; skipping."
@@ -164,26 +184,31 @@ jobs:
 
       - name: Write opencode config
         if: steps.gate.outputs.run == 'true'
+        env:
+          # A dispatch input is caller-controlled text: passed through env and
+          # jq --arg only, and limited to a Router model id.
+          MODEL: ${{ github.event.inputs.model || 'ditto/gm/gpt-6-luna' }}
         run: |
           set -euo pipefail
+          if [[ ! "$MODEL" =~ ^ditto/[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error::Model '$MODEL' is not a ditto/<model id> Router model"
+            exit 1
+          fi
           # Ephemeral, CI-only opencode config (torn down in Cleanup), passed
           # via $OPENCODE_CONFIG — never a committed opencode.json that would
           # apply to anyone running opencode locally. The agent has no GitHub
-          # credentials, and everything is denied except reading, editing
-          # files, and the few commands the prompt needs. Rules are given
-          # under both "bash" and "shell" because opencode has used both names
-          # for the shell tool; the last matching rule wins.
-          shell_rules='{
-            "*": "deny",
-            "git show *": "allow",
-            "git log *": "allow",
-            "git tag --list *": "allow",
-            "bun run generate:whats-new": "allow",
-            "bunx oxfmt *": "allow"
-          }'
+          # credentials and may only read files and write files: no shell
+          # (under both "bash" and "shell", the names opencode has used for
+          # that tool), no web. Built-in formatters and language servers are
+          # off too, because opencode runs them from the checkout after an
+          # edit, and the checkout is agent-writable.
+          # The model runs on the Ditto Router (OpenAI-compatible) through the
+          # ditto-app-release-notes endpoint; its key comes from the
+          # environment of the agent step only.
           jq -n \
-            --arg commits "${RUNNER_TEMP}/release-notes-commits.txt" \
-            --argjson shell "$shell_rules" \
+            --arg input "${RUNNER_TEMP}/release-notes-input/*" \
+            --arg model "$MODEL" \
+            --arg model_id "${MODEL#ditto/}" \
             '{
               "$schema": "https://opencode.ai/config.json",
               permission: {
@@ -193,18 +218,30 @@ jobs:
                 grep: "allow",
                 list: "allow",
                 edit: "allow",
-                bash: $shell,
-                shell: $shell,
+                bash: "deny",
+                shell: "deny",
                 webfetch: "deny",
                 websearch: "deny",
-                external_directory: { "*": "deny", ($commits): "allow" }
+                external_directory: { "*": "deny", ($input): "allow" }
               },
-              provider: { opencode: { options: { apiKey: "{env:OPENCODE_API_KEY}" } } },
+              formatter: false,
+              lsp: false,
+              provider: {
+                ditto: {
+                  npm: "@ai-sdk/openai-compatible",
+                  name: "Ditto Router",
+                  options: {
+                    baseURL: "https://router.heyditto.ai/v1",
+                    apiKey: "{env:DITTO_ROUTER_API_KEY}"
+                  },
+                  models: { ($model_id): { tool_call: true } }
+                }
+              },
               agent: {
                 "release-notes": {
                   description: "Automated release-notes agent (CI only).",
                   mode: "primary",
-                  model: "opencode/kimi-k2.6"
+                  model: $model
                 }
               }
             }' > "${RUNNER_TEMP}/opencode-ci.json"
@@ -227,19 +264,28 @@ jobs:
         # cannot run up hosted minutes.
         timeout-minutes: 20
         env:
-          # OpenCode Zen API key (provider id "opencode"); resolved by the
-          # ephemeral $OPENCODE_CONFIG. Must be added to this repo's secrets —
-          # see the header comment. Deliberately no GitHub token of any kind.
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_ZEN_API_KEY }}
-          MODEL: ${{ github.event.inputs.model || 'opencode/kimi-k2.6' }}
+          # Key for the ditto-app-release-notes Router endpoint, read by the
+          # ephemeral $OPENCODE_CONFIG. See the header comment. Deliberately no
+          # GitHub token of any kind.
+          DITTO_ROUTER_API_KEY: ${{ secrets.DITTO_ROUTER_RELEASE_NOTES_KEY }}
+          MODEL: ${{ github.event.inputs.model || 'ditto/gm/gpt-6-luna' }}
           BASE_SHA: ${{ steps.gate.outputs.base }}
-          COMMITS_FILE: ${{ runner.temp }}/release-notes-commits.txt
+          COMMITS_FILE: ${{ runner.temp }}/release-notes-input/commits.txt
           RELEASE_VERSION: ${{ steps.gate.outputs.version }}
         run: |
           set -euo pipefail
+          if [ -z "$DITTO_ROUTER_API_KEY" ]; then
+            echo "::error::DITTO_ROUTER_RELEASE_NOTES_KEY is not set; see the header comment."
+            exit 1
+          fi
           "$OPENCODE_BIN" --version
-          PROMPT="Read .github/release-notes/prompt.md for your full instructions, then read \$COMMITS_FILE (the commits merged since the last release notes; the range starts after \$BASE_SHA) and prepare the release notes for \$RELEASE_VERSION: scaffold and write the What's New JSON, then format that JSON file. Edit files only; do not create branches, commits or pull requests. If nothing user-facing changed, change nothing."
-          "$OPENCODE_BIN" run --agent release-notes --model "$MODEL" "$PROMPT"
+          # The values are written into the task itself: with no shell, the
+          # agent cannot expand environment variables. All three are
+          # workflow-controlled (a runner path, a commit SHA, and a version the
+          # gate already checked is X.Y.Z), so interpolating them is safe.
+          PROMPT="Read .github/release-notes/prompt.md for your full instructions, then read ${COMMITS_FILE} (the commits merged since the last release notes, with their messages and changed files; the range starts after ${BASE_SHA}) and write src/components/WhatsNew/versions/${RELEASE_VERSION}.json, the What's New notes for ${RELEASE_VERSION}. You can only read and write files. If nothing user-facing changed, change nothing."
+          # stdin closed: with it open, opencode run waits on it.
+          "$OPENCODE_BIN" run --agent release-notes --model "$MODEL" "$PROMPT" < /dev/null
 
       # Untrusted output: publish validates it from a trusted checkout.
       - name: Upload the draft
@@ -256,7 +302,7 @@ jobs:
       - name: Cleanup
         if: always()
         run: |
-          rm -f "${RUNNER_TEMP}/release-notes-commits.txt"
+          rm -rf "${RUNNER_TEMP}/release-notes-input"
           rm -f "${RUNNER_TEMP}/opencode-ci.json" || true
 
   publish:
@@ -332,6 +378,18 @@ jobs:
             fi
           else
             echo "No new release notes for v${RELEASE_VERSION}; nothing to publish."
+          fi
+
+      # Formatting happens here, with this job's trusted oxfmt, because the
+      # agent has no shell and the draft job's node_modules is agent-writable.
+      - name: Format the notes
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          notes="src/components/WhatsNew/versions/${RELEASE_VERSION}.json"
+          if [ -f "$notes" ] && [ -n "$(git status --porcelain -- "$notes")" ]; then
+            bunx oxfmt "$notes"
           fi
 
       # The validator runs from this job's own trusted checkout.

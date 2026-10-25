@@ -15005,26 +15005,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     padding: 4px 2px;
   }
 
-  .v2-product-shell .chat-token-usage {
-    max-width: 100%;
-    overflow: hidden;
-  }
-
-  .v2-product-shell .chat-token-usage-trigger {
-    max-width: 100%;
-  }
-
-  .v2-product-shell .chat-token-usage-summary {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .v2-product-shell .chat-token-usage-chevron {
-    flex: none;
-  }
-
   /*
     The demo composes from three distinct pieces rather than one large frame:
     circular Add / Send controls around a glassy message field. Interactive
