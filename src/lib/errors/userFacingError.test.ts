@@ -28,6 +28,33 @@ function response(
 }
 
 describe("toUserFacingError", () => {
+  it("explains exhausted provider quota without blaming Ditto credits", () => {
+    for (const error of [
+      new DittoBackendError({
+        status: 402,
+        code: "provider_quota_exhausted",
+        action: "update_settings",
+        retryable: false,
+        ref: "quota-ref",
+        message: RAW,
+      }),
+      { code: "provider_quota_exhausted", ref: "quota-ref", error: RAW },
+    ]) {
+      const ue = toUserFacingError(error)
+      expect(ue.title).toBe(
+        "Your AI provider's API credits or quota are exhausted"
+      )
+      expect(ue.message).toContain("provider's billing")
+      expect(ue.message).toContain("another model")
+      expect(ue.action).toBe("update_settings")
+      expect(ue.retryable).toBe(false)
+      expect(ue.reportable).toBe(false)
+      expect(ue.referenceId).toBe("quota-ref")
+      expect(ue.message).not.toContain("billing_ledger")
+      expect(ue.message).not.toContain("Wait")
+    }
+  })
+
   it("offers retry when the provider URL lookup is temporarily unavailable", () => {
     const ue = toUserFacingError(
       new DittoBackendError({
