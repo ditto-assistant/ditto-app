@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs"
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
-import { createSignal, Show, type Component } from "solid-js"
+import { type Component, createSignal, Show } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { LazyShow } from "@/lib/LazyShow"
 import {
-  MediaViewerProvider,
   MediaViewerModalScope,
+  MediaViewerProvider,
   useMediaViewer,
 } from "./useImageViewer"
 

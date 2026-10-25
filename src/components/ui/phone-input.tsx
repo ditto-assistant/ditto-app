@@ -1,6 +1,6 @@
 import {
-  parsePhoneNumberFromString,
   type CountryCode,
+  parsePhoneNumberFromString,
 } from "libphonenumber-js/min"
 import { ChevronDown } from "lucide-solid"
 import { Component, createSignal, For } from "solid-js"

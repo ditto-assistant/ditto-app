@@ -36,8 +36,8 @@ import {
 } from "@/lib/codeThreads"
 import { msg, T, useT } from "@/i18n"
 import {
-  type CodeWorkspace,
   codeTaskPrefs,
+  type CodeWorkspace,
   openCodeTask,
   selectedCodeTask,
   startCodeTask,

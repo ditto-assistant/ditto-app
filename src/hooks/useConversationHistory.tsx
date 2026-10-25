@@ -57,8 +57,8 @@ import {
 } from "@/lib/memoryEvents"
 import {
   type ConversationPageParam,
-  nextConversationPageParam,
   conversationRefreshBoundary,
+  nextConversationPageParam,
   reachesConversationBoundary,
 } from "@/lib/conversationRefresh"
 import { useAuth } from "@/hooks/useAuth"

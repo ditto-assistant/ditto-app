@@ -3,10 +3,10 @@ import {
   createMemo,
   createSignal,
   For,
+  type JSX,
   on,
   onCleanup,
   Show,
-  type JSX,
 } from "solid-js"
 import ChatMessage from "@/components/chat-message/ChatMessage"
 import CustomScrollToBottom from "@/components/CustomScrollToBottom"

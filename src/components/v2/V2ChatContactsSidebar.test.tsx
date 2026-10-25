@@ -1,12 +1,12 @@
 import {
   fireEvent,
-  render as testingRender,
   screen,
+  render as testingRender,
   waitFor,
   within,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createSignal, Show, type JSX } from "solid-js"
+import { createSignal, type JSX, Show } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   clearPendingAgentThread,
