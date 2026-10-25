@@ -372,6 +372,44 @@ describe("TokenUsageDisplay", () => {
     expect(screen.queryByTestId("token-usage-time")).toBeNull()
     expect(screen.getByText(/failed · 1\.2 s/)).toBeInTheDocument()
   })
+
+  it("keeps a lone fallback reason, unlisted tries, and a missing provider visible", () => {
+    const execution = autoExecution("hard")
+    const { finalProvider: _provider, ...withoutProvider } = execution
+    const { unmount } = render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          execution: {
+            ...withoutProvider,
+            totalAttempts: 1,
+            attempts: [
+              {
+                ...execution.attempts[0]!,
+                fallbackReason: "Primary route was saturated",
+              },
+            ],
+          },
+        }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    expect(screen.getByText("Primary route was saturated")).toBeInTheDocument()
+    expect(screen.getByText(/provider unavailable/)).toBeInTheDocument()
+    unmount()
+
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          execution: { ...execution, totalAttempts: 3, attempts: [] },
+        }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    expect(screen.getByText("3 tries")).toBeInTheDocument()
+    expect(screen.queryByText(/provider unavailable/)).toBeNull()
+  })
 })
 
 it("keeps the billing summary shrinkable for narrow chat rails", () => {

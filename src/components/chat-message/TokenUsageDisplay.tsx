@@ -127,14 +127,16 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
   })
   // The single model line repeats what one clean attempt would say, so the
   // attempt list appears only when there is a story to tell: a retry, a
-  // failure, or attempts the backend did not list.
+  // failure, a fallback, or attempts the backend did not list.
   const showAttempts = createMemo(() => {
     const provenance = execution()
     const attempts = provenance?.attempts ?? []
-    if (attempts.length === 0) return false
     if ((provenance?.totalAttempts ?? attempts.length) > 1) return true
     return attempts.some(
-      (attempt) => attempt.outcome !== "succeeded" || attempt.errorSummary
+      (attempt) =>
+        attempt.outcome !== "succeeded" ||
+        attempt.errorSummary ||
+        attempt.fallbackReason
     )
   })
   const answeredModel = () => execution()?.finalModel ?? props.usage.model
@@ -197,7 +199,19 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
               <span class="font-medium text-muted-foreground">
                 {answeredModel()}
               </span>
-              <Show when={execution()?.finalProvider}>
+              {/* With provenance but no provider, say so rather than leave
+                  it looking like the provider was simply not shown. */}
+              <Show
+                when={execution()?.finalProvider}
+                fallback={
+                  <Show when={execution()}>
+                    <span class="text-muted-foreground/60">
+                      {" · "}
+                      {t(msg("provider unavailable"))}
+                    </span>
+                  </Show>
+                }
+              >
                 {(provider) => (
                   <span class="text-muted-foreground/60"> · {provider()}</span>
                 )}
