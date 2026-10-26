@@ -976,7 +976,7 @@ describe("resource plans and voluntary migrations", () => {
     ).toBeDisabled()
     expect(mocks.hostedCheckout).not.toHaveBeenCalled()
   })
-  it("moves a fresh Flex purchase into billing setup and keeps a visible retry", async () => {
+  it("never sends a fresh PAYG buyer into separate card setup even after an old-server error", async () => {
     mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
@@ -992,17 +992,12 @@ describe("resource plans and voluntary migrations", () => {
     })
     await waitFor(() => expect(button).toBeEnabled())
     fireEvent.click(button)
-    await waitFor(() => expect(mocks.fundingSetup).toHaveBeenCalledOnce())
-    const retry = screen.getAllByRole("button", {
-      name: "Add billing details and continue",
-    })[0]
-    expect(retry).toBeEnabled()
+    await waitFor(() => expect(mocks.paygPreview).toHaveBeenCalledOnce())
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(mocks.fundingSetup).not.toHaveBeenCalled()
     expect(
-      screen.getByText(/First, save your billing address and card/)
-    ).toBeTruthy()
-    expect(
-      screen.getByText(/First, save your billing address and card/)
-    ).not.toHaveTextContent("$5")
+      screen.queryByText(/First, save your billing address and card/)
+    ).toBeNull()
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
   it("keeps the selected Pro plan while directing first subscription checkout to billing setup", async () => {

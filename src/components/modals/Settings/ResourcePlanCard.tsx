@@ -344,10 +344,7 @@ const WebResourcePlanCard: Component<{
     } catch (error) {
       if (owner !== identity) return
       const code = getErrorCode(error)
-      if (code === "billing_details_required") {
-        setNeedsBillingDetails(true)
-        await prepareFunding()
-      } else if (
+      if (
         code === "funding_policy_unavailable" ||
         code === "unsupported_payment_rail"
       )
@@ -402,10 +399,7 @@ const WebResourcePlanCard: Component<{
     } catch (error) {
       if (owner !== identity) return
       const code = getErrorCode(error)
-      if (code === "billing_details_required") {
-        setNeedsBillingDetails(true)
-        await prepareFunding()
-      } else if (
+      if (
         code === "funding_policy_unavailable" ||
         code === "unsupported_payment_rail"
       )
@@ -1254,34 +1248,17 @@ const WebResourcePlanCard: Component<{
                         variant="outline"
                         onClick={() => {
                           setFlexSelected(true)
-                          if (needsBillingDetails()) void prepareFunding()
-                          else void previewPayg()
+                          void previewPayg()
                         }}
                         disabled={!paygActionReady()}
                       >
                         <Show
                           when={busy()}
-                          fallback={
-                            <Show
-                              when={needsBillingDetails()}
-                              fallback={<T>Preview Flex deposit</T>}
-                            >
-                              <T>Add billing details and continue</T>
-                            </Show>
-                          }
+                          fallback={<T>Preview Flex deposit</T>}
                         >
                           <T>Preparing payment…</T>
                         </Show>
                       </Button>
-                      <Show when={needsBillingDetails()}>
-                        <p role="status" class="text-sm">
-                          <T>
-                            First, save your billing address and card with
-                            Stripe. You will review the deposit amount and net
-                            credits before paying. Auto-top-up stays off.
-                          </T>
-                        </p>
-                      </Show>
                       <Show when={paygQuote()}>
                         {(payment) => (
                           <>
