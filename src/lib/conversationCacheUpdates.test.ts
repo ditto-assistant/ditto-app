@@ -5,9 +5,9 @@ import {
   finalizePendingPairOutput,
   insertPendingPair,
   mapPendingPairInput,
+  reconcileConfirmedPair,
   removeMemoryFromAllPages,
   removePendingPairFromFirstPage,
-  reconcileConfirmedPair,
   swapPendingPairId,
 } from "./conversationCacheUpdates"
 
