@@ -404,6 +404,12 @@ export default function GroupMeConversationTools(props: {
 
   const draftTime = (scope: DraftScope) =>
     Math.max(Date.now(), (readLocalDraft(scope)?.updatedAt ?? 0) + 1)
+  // Every async continuation must retain the complete persisted ownership
+  // snapshot, including metadata and same-value edits made in another tab.
+  const draftMatches = (
+    scope: DraftScope,
+    snapshot: ReturnType<typeof readLocalDraft>
+  ) => JSON.stringify(readLocalDraft(scope)) === JSON.stringify(snapshot)
   const showPin = (message: ConnectorMessage) => {
     viewGeneration++
     readSequence++
@@ -445,11 +451,7 @@ export default function GroupMeConversationTools(props: {
       )
       // Admission is asynchronous. A newer edit, storage write or selected
       // view must not inherit the clicked operation's old draft snapshot.
-      if (
-        !captured.viewCurrent() ||
-        JSON.stringify(readLocalDraft(scope)) !== JSON.stringify(prior)
-      )
-        return
+      if (!captured.viewCurrent() || !draftMatches(scope, prior)) return
       const { actionId } = intent
       const admittedAt = draftTime(scope)
       const saved = writeLocalDraft(scope, {
@@ -474,6 +476,7 @@ export default function GroupMeConversationTools(props: {
         )
         return
       }
+      const admittedDraft = readLocalDraft(scope)
       const result = await perform(captured.api, actionId)
       if (result.err) {
         if (captured.current()) report(result.err)
@@ -499,8 +502,11 @@ export default function GroupMeConversationTools(props: {
       const clearOrigin =
         captured.sameAccount() &&
         stored?.meta?.connectorSend?.actionId === actionId &&
-        stored.updatedAt === admittedAt &&
-        stored.prompt === (prior?.prompt ?? payload)
+        draftMatches(scope, admittedDraft)
+      const ownsDraft =
+        captured.sameAccount() &&
+        (stored?.meta?.connectorSend?.actionId === actionId ||
+          stored?.meta?.connectorRetry?.actionId === actionId)
       if (clearOrigin) {
         clearLocalDraft(scope)
         // Some browsers permit writes while refusing removal. Replace the
@@ -533,6 +539,14 @@ export default function GroupMeConversationTools(props: {
           if (captured.current()) setDurable(saved)
         }
       }
+      // Pass only an owned post-cleanup snapshot to any additional caller
+      // cleanup. A different batch's draft must never inherit this receipt.
+      const settledDraft =
+        ownsDraft &&
+        JSON.stringify(stored?.meta?.attachments) ===
+          JSON.stringify(admittedDraft?.meta?.attachments)
+          ? readLocalDraft(scope)
+          : undefined
       // A durable confirmation can finish after navigation away and back.
       // Re-check exact draft ownership rather than the old mount generation.
       if (
@@ -627,7 +641,7 @@ export default function GroupMeConversationTools(props: {
         )
           setRestoredFiles([])
       }
-      return { value: result.ok, actionId }
+      return { value: result.ok, actionId, settledDraft }
     } catch (error) {
       if (captured.current()) report(error)
     } finally {
@@ -892,7 +906,7 @@ export default function GroupMeConversationTools(props: {
       if (
         !captured.viewCurrent() ||
         !canAbandonAlbumIntent() ||
-        JSON.stringify(readLocalDraft(scope)) !== JSON.stringify(stored)
+        !draftMatches(scope, stored)
       )
         return
       const meta = { ...stored.meta }
@@ -1082,7 +1096,12 @@ export default function GroupMeConversationTools(props: {
         }
         const scope = draftScope(`media:${selected.value.album.id}`)
         const stored = scope && readLocalDraft(scope)
-        if (scope && stored) {
+        if (
+          scope &&
+          stored &&
+          receipt.settledDraft &&
+          draftMatches(scope, receipt.settledDraft)
+        ) {
           const meta = {
             ...stored.meta,
             attachments: remaining.map((file) => ({

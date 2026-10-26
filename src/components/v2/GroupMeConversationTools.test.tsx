@@ -3728,6 +3728,66 @@ it("starts a deliberately new operation for identical album bytes only after con
   expect(mocks.addMedia.mock.calls[1][2]).toEqual([file])
 })
 
+it("preserves another tab's new album batch after a delayed old upload receipt", async () => {
+  let finish!: (result: unknown) => void
+  mocks.addMedia.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  let view = mount({ request: request("album", "album-one") })
+  await screen.findByText("No photos in this album yet.")
+  stagePhoto(imageFile([1, 2, 3], "old-pending-batch.png"))
+  click("Add photos")
+  await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
+  const scope = albumDraftScope()
+  const original = readLocalDraft(scope)!
+  const previous = original.meta!.connectorRetry!
+  const actual = await vi.importActual<
+    typeof import("@/lib/groupMeToolIntents")
+  >("@/lib/groupMeToolIntents")
+  const old = await actual.beginGroupMeToolIntent(
+    scope,
+    previous.payload,
+    previous.actionId
+  )
+  expect(await actual.confirmGroupMeToolIntent(old)).toBe(true)
+  const payload = JSON.stringify({
+    albumId: "album-one",
+    files: ["different-batch"],
+  })
+  const next = await actual.beginGroupMeToolIntent(scope, payload)
+  writeLocalDraft(scope, {
+    ...original,
+    prompt: "New batch from another tab",
+    updatedAt: original.updatedAt + 1,
+    meta: {
+      composerMode: "thread",
+      attachments: [
+        { name: "new-pending-batch.png", size: 4, type: "image/png" },
+      ],
+      connectorSend: { actionId: next.actionId, payload },
+      connectorRetry: { actionId: next.actionId, payload },
+    },
+  })
+  const newer = readLocalDraft(scope)
+  finish({ ok: album })
+  await waitFor(() =>
+    expect(screen.queryByText("old-pending-batch.png")).toBeNull()
+  )
+  expect(readLocalDraft(scope)).toEqual(newer)
+  expect(mocks.addMedia).toHaveBeenCalledOnce()
+  view.unmount()
+  view = mount({ request: request("album", "album-one") })
+  await screen.findByText(/Attach these photos again/)
+  expect(screen.getByText(/new-pending-batch\.png/)).toBeVisible()
+  expect(readLocalDraft(scope)).toEqual(newer)
+  expect((await actual.beginGroupMeToolIntent(scope, payload)).actionId).toBe(
+    next.actionId
+  )
+})
+
 it.each(["admission", "confirmation"] as const)(
   "preserves another tab's new album batch during deferred abandonment %s",
   async (boundary) => {
