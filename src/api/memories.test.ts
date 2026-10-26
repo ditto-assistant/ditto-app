@@ -207,6 +207,18 @@ describe("MemorySchema", () => {
       reason: "",
       decisionMs: 0,
     })
+    // Auto's saved choice survives the parse, so the finished reply's header
+    // matches the live one.
+    expect(
+      MemorySchema.parse(
+        usage({
+          mode: "auto",
+          level: "quick",
+          model: "openai/gpt-6-luna",
+          effort: "none",
+        })
+      ).tokenUsage?.execution?.routing
+    ).toMatchObject({ model: "openai/gpt-6-luna", effort: "none" })
     // A routing block of the wrong shape is dropped; the memory still parses.
     const odd = MemorySchema.parse(usage({ mode: 7, level: ["quick"] }))
     expect(odd.tokenUsage?.execution?.routing).toBeUndefined()
