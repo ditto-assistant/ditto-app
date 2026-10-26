@@ -52,9 +52,12 @@ export function parseAutoDecision(data: unknown): AutoDecision | null {
 }
 
 /**
- * The decision a finished reply records in its usage provenance: the routing
- * Auto saved, with the model and effort of the attempt that answered. Null for
- * a reply whose model the user picked.
+ * The decision a finished reply records in its usage provenance: the model
+ * and effort Auto chose, as the notice announced them. Not the attempts': they
+ * record what the route sent, which can differ (the native OpenAI route sends
+ * no reasoning with tools), and reading them would change the label as the
+ * reply finished. Replies saved before the routing kept the choice name the
+ * answering model and no effort. Null for a reply whose model the user picked.
  */
 export function savedAutoDecision(
   usage: TokenUsage | undefined
@@ -62,14 +65,11 @@ export function savedAutoDecision(
   const execution = usage?.execution
   const routing = execution?.routing
   if (!usage || routing?.mode !== "auto") return null
-  const model = execution?.finalModel || usage.model
+  const model = routing.model || execution?.finalModel || usage.model
   if (!model) return null
-  const answered =
-    execution?.attempts?.find((attempt) => attempt.finalBilled) ??
-    execution?.attempts?.at(-1)
   return {
     model,
-    effort: answered?.reasoningEffort || undefined,
+    effort: routing.effort || undefined,
     candidates: [model],
     level: routing.level ?? "",
     tier: routing.tier ?? "",

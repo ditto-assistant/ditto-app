@@ -476,7 +476,7 @@ describe("ChatMessage", () => {
     expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
   })
 
-  it("heads the reply with Auto's choice, above Details, live and once saved", () => {
+  it("heads the reply with Auto's choice, above Details, rolling only while it streams", () => {
     const decision = {
       model: "openai/gpt-6-luna",
       effort: "low",
@@ -497,6 +497,7 @@ describe("ChatMessage", () => {
     ))
     const status = screen.getByTestId("auto-decision-status")
     expect(status).toHaveTextContent("GPT-6 Luna")
+    expect(status).toHaveAttribute("data-animate")
     // Passed as the renderer's header, which it draws above Details and the
     // answer (covered in MessagePartsRenderer.test).
     expect(
@@ -505,62 +506,24 @@ describe("ChatMessage", () => {
     ).toBeTruthy()
     unmount()
 
-    // Finished, the choice is read back from the saved usage provenance.
+    // The finished reply is a new instance: it shows the same choice settled
+    // and draws no motion, so the stream ending does not flash the header.
     render(() => (
       <ChatMessage
         timestamp={new Date("2026-05-31T12:00:00Z")}
         isUser={false}
-        outputParts={[
-          { type: "text", content: "Hello" },
-          {
-            type: "token_usage",
-            content: JSON.stringify({
-              model: "openai/gpt-6-luna",
-              agentTurns: 1,
-              inputTokens: 10,
-              outputTokens: 5,
-              costCredits: 1,
-              billed: true,
-              costAvailable: true,
-              execution: {
-                routing: {
-                  mode: "auto",
-                  level: "quick",
-                  tier: "fast",
-                  reason: "simple",
-                  decisionMs: 90,
-                },
-                requestedModel: "openai/gpt-6-luna",
-                finalModel: "openai/gpt-6-luna",
-                totalAttempts: 1,
-                attempts: [
-                  {
-                    ordinal: 1,
-                    routeKind: "native_provider",
-                    requestedModel: "openai/gpt-6-luna",
-                    canonicalModel: "openai/gpt-6-luna",
-                    provider: "openai",
-                    reasoningEffort: "low",
-                    outcome: "succeeded",
-                    finalBilled: true,
-                  },
-                ],
-              },
-            }),
-          },
-        ]}
+        outputParts={[{ type: "text", content: "Hello" }]}
+        autoDecision={decision}
         menuProps={{ id: "message-1" }}
       />
     ))
-    expect(screen.getByTestId("auto-decision-status")).toHaveAttribute(
-      "data-settled"
-    )
-    expect(screen.getByTestId("auto-decision-status")).toHaveTextContent(
-      "GPT-6 Luna · Low reasoning"
-    )
+    const settled = screen.getByTestId("auto-decision-status")
+    expect(settled).toHaveAttribute("data-settled")
+    expect(settled).not.toHaveAttribute("data-animate")
+    expect(settled).toHaveTextContent("GPT-6 Luna · Low reasoning")
   })
 
-  it("draws no Auto header for a reply whose model the user picked", () => {
+  it("draws no Auto header when the feed passes no choice", () => {
     render(() => (
       <ChatMessage
         timestamp={new Date("2026-05-31T12:00:00Z")}

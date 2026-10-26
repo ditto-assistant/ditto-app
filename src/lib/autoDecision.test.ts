@@ -6,6 +6,7 @@ import {
   cachedModelDisplayName,
   parseAutoDecision,
   readableModelName,
+  savedAutoDecision,
   shortModelName,
 } from "./autoDecision"
 
@@ -56,6 +57,51 @@ describe("parseAutoDecision", () => {
     ]) {
       expect(parseAutoDecision(frame)).toBeNull()
     }
+  })
+})
+
+describe("savedAutoDecision", () => {
+  const usage = (routing: Record<string, unknown> | undefined) =>
+    ({
+      model: "openai/gpt-6-luna",
+      execution: {
+        routing,
+        requestedModel: "openai/gpt-6-luna",
+        finalModel: "openai/gpt-6-luna",
+        totalAttempts: 1,
+        attempts: [
+          {
+            ordinal: 1,
+            routeKind: "native_provider",
+            requestedModel: "openai/gpt-6-luna",
+            canonicalModel: "openai/gpt-6-luna",
+            provider: "openai",
+            // The native route sends no reasoning with tools.
+            reasoningEffort: "none",
+            outcome: "succeeded",
+            finalBilled: true,
+          },
+        ],
+      },
+    }) as unknown as Parameters<typeof savedAutoDecision>[0]
+  const auto = { mode: "auto", level: "quick", tier: "fast", reason: "simple" }
+
+  it("reads Auto's own choice, not the effort the route sent", () => {
+    const decision = savedAutoDecision(
+      usage({ ...auto, model: "openai/gpt-6-luna", effort: "low" })
+    )
+    expect(decision?.model).toBe("openai/gpt-6-luna")
+    expect(decision?.effort).toBe("low")
+  })
+
+  it("names the answering model and no effort for older saved replies", () => {
+    const decision = savedAutoDecision(usage(auto))
+    expect(decision?.model).toBe("openai/gpt-6-luna")
+    expect(decision?.effort).toBeUndefined()
+  })
+
+  it("is null for a reply whose model the user picked", () => {
+    expect(savedAutoDecision(usage(undefined))).toBeNull()
   })
 })
 

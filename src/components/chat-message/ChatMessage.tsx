@@ -28,11 +28,7 @@ import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { messageTokenUsage } from "@/lib/messageTokenUsage"
-import {
-  type AutoDecision,
-  sameAutoDecision,
-  savedAutoDecision,
-} from "@/lib/autoDecision"
+import { type AutoDecision } from "@/lib/autoDecision"
 import AutoDecisionStatus from "./AutoDecisionStatus"
 import MarkdownRenderer from "../MarkdownRenderer"
 import ConnectorTranscript from "./ConnectorTranscript"
@@ -113,7 +109,11 @@ interface ChatMessageProps {
   }
   // Progressive image rendering (only for partial images during streaming)
   imagePartial?: string
-  /** What Auto chose for this streaming reply, as announced before its first token. */
+  /**
+   * What Auto chose for this reply, drawn as its header. Rolls into place
+   * while the reply streams (`isOptimistic`); a finished reply shows it
+   * settled. The feed passes it for the latest reply only.
+   */
   autoDecision?: AutoDecision
   // v2 content arrays (already presigned by backend)
   inputParts?: ContentV2[]
@@ -418,15 +418,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     (hasContent() || props.isOptimistic || showUnknownResponse())
   const usageInMenu = () => !!usesRendererFooter() && !isOnboardingMessage()
   const responseUsage = createMemo(() => messageTokenUsage(props.outputParts))
-  // Auto's choice heads the reply: announced live while it streams, read back
-  // from the saved provenance once it is done. Only the live one rolls.
-  const autoDecision = createMemo(
-    () => props.autoDecision ?? savedAutoDecision(responseUsage()) ?? undefined,
-    undefined,
-    // Same choice, same header: a new object for it (the saved provenance
-    // arriving, a refetch) must not remount the row or replay the roll.
-    { equals: sameAutoDecision }
-  )
   const MessageUtility = () => (
     <div
       class={cn(
@@ -753,11 +744,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     saveAsWorkflow={props.saveAsWorkflow}
                                     header={
                                       usesRendererFooter() ? (
-                                        <Show when={autoDecision()} keyed>
+                                        <Show when={props.autoDecision} keyed>
                                           {(decision) => (
                                             <AutoDecisionStatus
                                               decision={decision}
-                                              animate={!!props.autoDecision}
+                                              animate={!!props.isOptimistic}
                                             />
                                           )}
                                         </Show>

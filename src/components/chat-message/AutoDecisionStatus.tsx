@@ -66,9 +66,11 @@ export default function AutoDecisionStatus(props: AutoDecisionStatusProps) {
     return names.get(model)!
   }
   const steps = rollSequence(props.decision).map(nameOf)
-  const [step, setStep] = createSignal(
-    reducedMotion || !props.animate ? steps.length - 1 : 0
-  )
+  // Decided once, at mount: a header that mounts settled (a finished reply,
+  // or one remounted mid-session) draws no motion at all, so a remount reads
+  // as nothing rather than a flash.
+  const animated = !reducedMotion && !!props.animate
+  const [step, setStep] = createSignal(animated ? 0 : steps.length - 1)
   const settled = () => step() >= steps.length - 1
   const effort = () => autoEffortLabel(props.decision.effort, t)
 
@@ -90,6 +92,7 @@ export default function AutoDecisionStatus(props: AutoDecisionStatusProps) {
       class="chat-auto-decision"
       data-testid="auto-decision-status"
       data-settled={settled() ? "" : undefined}
+      data-animate={animated ? "" : undefined}
     >
       <Sparkles class="chat-auto-decision-mark" aria-hidden="true" />
       <span class="chat-auto-decision-label" aria-hidden="true">

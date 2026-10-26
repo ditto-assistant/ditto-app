@@ -141,9 +141,9 @@ export interface TokenUsage {
  * picked the model.
  */
 export interface ModelRouting {
-  /** The model the turn went to. Only on the notice sent before the reply. */
+  /** The model Auto sent the turn to. On the notice and in saved provenance. */
   model?: string
-  /** The reasoning effort Auto asked for. Only on the notice. */
+  /** The reasoning effort Auto asked for. On the notice and in saved provenance. */
   effort?: string
   /** Every model the user's level could have given the turn, fastest first. Only on the notice. */
   candidates?: string[]

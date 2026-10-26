@@ -274,7 +274,7 @@
   height: 14px;
   flex: none;
 }
-.chat-auto-decision:not([data-settled]) .chat-auto-decision-mark {
+.chat-auto-decision[data-animate]:not([data-settled]) .chat-auto-decision-mark {
   animation: chat-auto-decision-pulse 600ms ease-in-out infinite;
 }
 .chat-auto-decision-slot {
@@ -285,11 +285,17 @@
 .chat-auto-decision-model {
   overflow: hidden;
   text-overflow: ellipsis;
-  animation: chat-auto-decision-roll 85ms cubic-bezier(0.2, 0, 0, 1);
 }
 .chat-auto-decision[data-settled] .chat-auto-decision-model {
   color: var(--foreground);
   font-weight: 500;
+}
+/* Motion only for a header that mounted live: one that mounts settled (a
+   finished reply, a remount) must not flash. */
+.chat-auto-decision[data-animate] .chat-auto-decision-model {
+  animation: chat-auto-decision-roll 85ms cubic-bezier(0.2, 0, 0, 1);
+}
+.chat-auto-decision[data-animate][data-settled] .chat-auto-decision-model {
   animation: chat-auto-decision-settle 260ms cubic-bezier(0.2, 0, 0, 1);
 }
 .chat-auto-decision-effort {
@@ -297,6 +303,8 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.chat-auto-decision[data-animate] .chat-auto-decision-effort {
   animation: chat-auto-decision-fade 220ms 80ms ease-out both;
 }
 @keyframes chat-auto-decision-roll {
@@ -323,7 +331,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .chat-auto-decision *,
-  .chat-auto-decision:not([data-settled]) .chat-auto-decision-mark {
+  .chat-auto-decision[data-animate]:not([data-settled])
+    .chat-auto-decision-mark {
     animation: none !important;
   }
 }
