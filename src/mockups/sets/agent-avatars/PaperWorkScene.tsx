@@ -36,19 +36,20 @@ export function sceneFor(activity: WorkState, seed: number): SceneID {
   return "simple"
 }
 
-function Hand(props: {
+export function Hand(props: {
   x: number
   y: number
   class?: string
   down?: boolean
   point?: boolean
+  size?: number
 }) {
   return (
     <svg
       x={props.x}
       y={props.y}
-      width="48"
-      height="52"
+      width={props.size ?? 48}
+      height={((props.size ?? 48) * 52) / 48}
       viewBox="0 0 48 48"
       class={`ps-floating-hand ${props.class ?? ""}`}
       overflow="visible"
