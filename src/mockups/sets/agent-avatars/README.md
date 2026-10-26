@@ -83,7 +83,7 @@ not claims of final accessibility or production acceptance.
 
 - Focused oxlint: zero warnings/errors in the four authored TypeScript files.
 - `bun run check`: passed; five existing warnings elsewhere, no errors;
-  formatting checked 2,913 files.
+  formatting checked 2,914 files.
 - `bun run typecheck`: passed.
 - `bun run build:mockups`: passed; existing simulator dynamic-import warnings.
 - Impeccable detector: no findings in this set.
@@ -94,8 +94,10 @@ not claims of final accessibility or production acceptance.
   the two lenses, with the eye group scaled to 0.64. Checked large and roster
   versions visually.
 - Phone-width Chrome sweep captured Today and eight alternatives before
-  browser navigation stalled on Little totems. Remaining narrow-layout checks
-  are recorded in the handoff when completed. No full device certification.
+  browser navigation stalled on Little totems. Recovered in the in-app browser
+  and checked Little totems and Living initials with the picker's 390px frame:
+  both had three roster columns and no study horizontal overflow. All ten
+  narrow-layout screenshots were inspected together. No full device certification.
 - The local development picker is the review surface. No authenticated backend,
   production avatar storage, provider action, merge, deployment or activation
   is part of this round.
