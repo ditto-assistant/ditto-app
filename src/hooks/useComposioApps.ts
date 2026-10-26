@@ -129,8 +129,8 @@ function useInvalidateComposioCaches() {
   }
 }
 
-export function useConnectComposioApp() {
-  const trackCompletion = useComposioConnectionCompletion()
+export function useConnectComposioApp(completionEnabled?: Accessor<boolean>) {
+  const trackCompletion = useComposioConnectionCompletion(completionEnabled)
   const { user } = useAuth()
   const invalidateCaches = useInvalidateComposioCaches()
 

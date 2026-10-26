@@ -1,6 +1,7 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { createSignal } from "solid-js"
 import {
   assertNoPendingComposioConnection,
   isComposioConnectionPending,
@@ -46,6 +47,36 @@ function mount() {
   ))
   return (slug: string, id: string) => track(slug, id)
 }
+it("does not poll for untouched chat cards, then verifies once enabled", async () => {
+  localStorage.setItem(
+    key,
+    JSON.stringify([{ slug: "outlook", id: "ca-pending", started: Date.now() }])
+  )
+  mocks.complete.mockResolvedValue({
+    ok: { status: "pending", connectedAccountId: "ca-pending", reused: false },
+  })
+  const [enabled, setEnabled] = createSignal(false)
+  const Harness = () => {
+    useComposioConnectionCompletion(enabled)
+    return null
+  }
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Harness />
+    </QueryClientProvider>
+  ))
+  window.dispatchEvent(new Event("focus"))
+  await Promise.resolve()
+  expect(mocks.complete).not.toHaveBeenCalled()
+  setEnabled(true)
+  await waitFor(() =>
+    expect(mocks.complete).toHaveBeenCalledWith(
+      "completion-user",
+      "outlook",
+      "ca-pending"
+    )
+  )
+})
 it("reuses the existing account after completion and refreshes both surfaces", async () => {
   mocks.complete.mockResolvedValueOnce({
     ok: { status: "pending", connectedAccountId: "ca-new", reused: false },

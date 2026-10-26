@@ -10,6 +10,7 @@ import { msg, T, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
+import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
 
 const OfferSchema = z.object({
   slug: z.string().min(1).max(64),
@@ -49,7 +50,7 @@ export function isChatAppDiscoveryTool(name: string | undefined): boolean {
   return name === "search_tools" || name === "discover_apps"
 }
 
-/** Starts at the existing exact-app review; authorization needs the user's next click. */
+/** Composio offers start OAuth on click; native apps retain their own setup. */
 export function ChatAppConnectionsCard(props: {
   apps: ChatAppConnectionOffer[]
 }) {
@@ -98,9 +99,20 @@ export function ChatAppConnectionsCard(props: {
                     {app.name}
                   </span>
                 </div>
-                <Button as="a" href={app.connectUrl} class="min-h-11 shrink-0">
-                  {t(msg("Connect {{appName}}"), { appName: app.name })}
-                </Button>
+                <Show
+                  when={app.source === "composio"}
+                  fallback={
+                    <Button
+                      as="a"
+                      href={app.connectUrl}
+                      class="min-h-11 shrink-0"
+                    >
+                      {t(msg("Connect {{appName}}"), { appName: app.name })}
+                    </Button>
+                  }
+                >
+                  <ChatComposioConnectButton slug={app.slug} name={app.name} />
+                </Show>
               </div>
             )}
           </For>

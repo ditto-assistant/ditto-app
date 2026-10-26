@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createSignal, onCleanup } from "solid-js"
+import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
 import { toast } from "@/lib/toast"
 import { completeComposioConnection } from "@/api/composio"
 import { useAuth } from "@/hooks/useAuth"
@@ -68,7 +68,9 @@ export function releaseComposioAuthorization(uid: string, id: string) {
 
 // Shared by Settings and template setup, including a remounted OAuth callback.
 // Only IDs returned by an explicit connect action enter the completion queue.
-export function useComposioConnectionCompletion() {
+export function useComposioConnectionCompletion(
+  enabled: Accessor<boolean> = () => true
+) {
   const { user } = useAuth()
   const client = useQueryClient()
   let running = false
@@ -118,7 +120,7 @@ export function useComposioConnectionCompletion() {
     }
   }
   createEffect(() => {
-    if (!user()?.uid) return
+    if (!enabled() || !user()?.uid) return
     void refresh()
     const timer = window.setInterval(() => void refresh(), 3000)
     const focus = () => void refresh()

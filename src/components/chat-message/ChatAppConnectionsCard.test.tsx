@@ -25,7 +25,7 @@ afterEach(() => {
 })
 
 it("uses the router's native-anchor interception to reach the exact app review without a document load", async () => {
-  const href = "/connections/apps?connect=outlook&connectSource=composio"
+  const href = "/connections/apps?connect=github&connectSource=ditto"
   const push = vi.spyOn(window.history, "pushState")
   render(() => (
     <Router>
@@ -35,9 +35,9 @@ it("uses the router's native-anchor interception to reach the exact app review w
           <ChatAppConnectionsCard
             apps={[
               {
-                slug: "outlook",
-                name: "Outlook",
-                source: "composio",
+                slug: "github",
+                name: "GitHub",
+                source: "ditto",
                 connectionStatus: "available",
                 connectUrl: href,
               },
@@ -47,16 +47,16 @@ it("uses the router's native-anchor interception to reach the exact app review w
       />
       <Route
         path="/connections/apps"
-        component={() => <div>Outlook connection review route</div>}
+        component={() => <div>GitHub connection review route</div>}
       />
     </Router>
   ))
-  fireEvent.click(screen.getByRole("link", { name: "Connect Outlook" }), {
+  fireEvent.click(screen.getByRole("link", { name: "Connect GitHub" }), {
     button: 0,
   })
   await waitFor(() =>
     expect(
-      screen.getByText("Outlook connection review route")
+      screen.getByText("GitHub connection review route")
     ).toBeInTheDocument()
   )
   expect(push).toHaveBeenCalled()
