@@ -66,10 +66,11 @@ function fixture(mainVersion = "1.0.0", draftVersion = "1.2.0") {
 describe("trusted release notes publication", () => {
   it("applies a multi-release backfill and only the trusted package version line", () => {
     const { cwd, draft, write, plan } = fixture()
-    for (const release of plan.releases) write(draft, release.notes, notes)
-    write(draft, `${NOTES_DIR}/9.0.0.json`, notes)
+    for (const release of plan.releases)
+      write(draft, `${release.version}.json`, notes)
+    write(draft, "9.0.0.json", notes)
     write(draft, ".github/workflows/evil.yml", "untrusted")
-    const applied = applyReleaseNotesDraft(plan, draft, cwd)
+    const applied = applyReleaseNotesDraft(plan, plan, draft, cwd)
     expect(applied).toHaveLength(2)
     expect(readFileSync(join(cwd, "package.json"), "utf8")).toBe(pkg("1.2.0"))
     expect(existsSync(join(cwd, `${NOTES_DIR}/9.0.0.json`))).toBe(false)
@@ -92,8 +93,9 @@ describe("trusted release notes publication", () => {
   it("preserves existing notes and a package version ahead of the tag", () => {
     const { cwd, draft, write, plan } = fixture("2.0.0")
     write(cwd, plan.releases[0].notes, "reviewed notes")
-    for (const release of plan.releases) write(draft, release.notes, notes)
-    expect(applyReleaseNotesDraft(plan, draft, cwd)).toEqual([
+    for (const release of plan.releases)
+      write(draft, `${release.version}.json`, notes)
+    expect(applyReleaseNotesDraft(plan, plan, draft, cwd)).toEqual([
       plan.releases[1].notes,
     ])
     expect(readFileSync(join(cwd, plan.releases[0].notes), "utf8")).toBe(
@@ -104,17 +106,37 @@ describe("trusted release notes publication", () => {
 
   it("does not bump the package when the agent writes no notes", () => {
     const { cwd, draft, plan } = fixture()
-    expect(applyReleaseNotesDraft(plan, draft, cwd)).toEqual([])
+    expect(applyReleaseNotesDraft(plan, plan, draft, cwd)).toEqual([])
     expect(readFileSync(join(cwd, "package.json"), "utf8")).toBe(pkg("1.0.0"))
   })
 
-  it("rejects a stale draft before applying anything", () => {
-    const { cwd, draft, write, plan } = fixture("1.0.0", "1.1.0")
-    write(draft, plan.releases[0].notes, notes)
-    expect(() => applyReleaseNotesDraft(plan, draft, cwd)).toThrow(
-      "release advanced"
+  it("rejects a stale trusted plan even when the agent forges the new package version", () => {
+    const { cwd, draft, write, plan } = fixture("1.0.0", "1.2.0")
+    write(draft, `${plan.releases[0].version}.json`, notes)
+    expect(() =>
+      applyReleaseNotesDraft(plan, { ...plan, version: "1.1.0" }, draft, cwd)
+    ).toThrow("release advanced")
+    expect(existsSync(join(cwd, plan.releases[0].notes))).toBe(false)
+  })
+
+  it("rejects a changed tag range even when the release version is the same", () => {
+    const { cwd, draft, write, plan } = fixture()
+    write(draft, `${plan.releases[0].version}.json`, notes)
+    const draftedPlan = structuredClone(plan)
+    draftedPlan.releases[0].sha = "b".repeat(40)
+    expect(() => applyReleaseNotesDraft(plan, draftedPlan, draft, cwd)).toThrow(
+      "release range changed"
     )
     expect(existsSync(join(cwd, plan.releases[0].notes))).toBe(false)
+  })
+
+  it("accepts a smaller publish plan when some notes merged during drafting", () => {
+    const { cwd, draft, write, plan } = fixture()
+    write(draft, `${plan.releases[1].version}.json`, notes)
+    const current = { ...plan, releases: plan.releases.slice(1) }
+    expect(applyReleaseNotesDraft(current, plan, draft, cwd)).toEqual([
+      plan.releases[1].notes,
+    ])
   })
 
   it("validates every backfilled file and rejects unplanned or edited entries", () => {

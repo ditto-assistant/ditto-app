@@ -17,7 +17,8 @@ name: Release Notes
 #     the workflow renders the commit history for it up front, and puts the
 #     file's path and the version straight into the task (with no shell, the
 #     agent cannot read environment variables). Only
-#     package.json and the notes JSON leave the job, as an artifact.
+#     the notes JSON leaves the agent step as an artifact. The input plan is
+#     uploaded separately, before the agent can edit anything.
 #   - publish starts on a fresh VM from a trusted checkout, overlays just
 #     those files, formats the notes, checks that nothing changed but
 #     package.json's version line and new notes JSON files from a trusted plan
@@ -103,6 +104,17 @@ jobs:
           set -euo pipefail
           bun scripts/release/plan-release-notes.ts "${RUNNER_TEMP}/release-notes-input" | tee -a "$GITHUB_OUTPUT"
 
+      # v4 artifacts are immutable. Capture this before any agent runs so
+      # later edits to the checkout or input directory cannot forge the plan.
+      - name: Preserve the draft-time release plan
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-notes-plan
+          path: ${{ runner.temp }}/release-notes-input/plan.json
+          retention-days: 3
+          if-no-files-found: error
+
       - name: Install dependencies
         if: steps.gate.outputs.run == 'true'
         run: bun install --frozen-lockfile
@@ -187,17 +199,6 @@ jobs:
             }' > "${RUNNER_TEMP}/opencode-ci.json"
           echo "OPENCODE_CONFIG=${RUNNER_TEMP}/opencode-ci.json" >> "$GITHUB_ENV"
 
-      # The release job only tags; the release-notes PR is what brings
-      # package.json up to the released version. Done here, not by the agent,
-      # so the version is never model-written.
-      - name: Sync package.json to the released version
-        if: steps.gate.outputs.run == 'true'
-        env:
-          RELEASE_VERSION: ${{ steps.gate.outputs.version }}
-        run: |
-          set -euo pipefail
-          bun scripts/release/set-package-version.ts "$RELEASE_VERSION"
-
       - name: Run release-notes agent
         if: steps.gate.outputs.run == 'true'
         # Hard ceiling so a hung headless agent (e.g. an unanswered prompt)
@@ -229,9 +230,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-notes-draft
-          path: |
-            package.json
-            src/components/WhatsNew/versions/*.json
+          path: src/components/WhatsNew/versions/*.json
           retention-days: 3
           if-no-files-found: error
 
@@ -287,13 +286,19 @@ jobs:
           name: release-notes-draft
           path: ${{ runner.temp }}/draft
 
+      - name: Download the preserved draft-time plan
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-notes-plan
+          path: ${{ runner.temp }}/draft-plan
+
       # Existing notes and package contents are never taken from the agent.
       # New files must be in this job's own plan; the validator below checks
       # every file and the version line before any write token is minted.
       - name: Apply the draft
         run: |
           set -euo pipefail
-          bun scripts/release/apply-release-notes-draft.ts "${RUNNER_TEMP}/release-notes-input/plan.json" "${RUNNER_TEMP}/draft"
+          bun scripts/release/apply-release-notes-draft.ts "${RUNNER_TEMP}/release-notes-input/plan.json" "${RUNNER_TEMP}/draft-plan/plan.json" "${RUNNER_TEMP}/draft"
 
       - name: Format the new notes
         run: |

@@ -13,7 +13,8 @@ the agent also skips source-only maintenance with no user-facing changes.
 Existing notes, including previously merged rollups, stay unchanged.
 
 The no-shell, read-only-GitHub agent drafts the backlog in one run. A fresh
-publish job recomputes the allowed targets, copies only missing notes, formats
+publish job recomputes the allowed targets, checks them against an immutable
+plan artifact uploaded before the agent ran, copies only missing notes, formats
 and validates every new entry, and updates only package.json's version line.
 If a newer release appeared during drafting, publication fails rather than
 mislabeling the draft. A new trigger or manual rerun plans the latest backlog.
