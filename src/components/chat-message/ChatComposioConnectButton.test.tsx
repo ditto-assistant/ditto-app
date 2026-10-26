@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   mutate: vi.fn(),
   release: vi.fn(),
+  assertPending: vi.fn(),
   error: vi.fn(),
   enabled: undefined as undefined | (() => boolean),
   uid: "chat-user" as string | undefined,
@@ -16,11 +17,12 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useComposioApps", () => ({
   useConnectComposioApp: (enabled: () => boolean) => {
     mocks.enabled = enabled
-    return { mutate: mocks.mutate }
+    return { mutateAsync: mocks.mutate }
   },
 }))
 vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
   releaseComposioAuthorization: mocks.release,
+  assertNoPendingComposioConnection: mocks.assertPending,
 }))
 vi.mock("@/lib/composioConnectFlow", () => ({
   openComposioConnectPopup: mocks.open,
@@ -32,9 +34,18 @@ let popup: {
   close: ReturnType<typeof vi.fn>
   location: { href: string }
 }
+let resolveRequest!: (value: unknown) => void
+let rejectRequest!: (error: Error) => void
 beforeEach(() => {
   vi.useFakeTimers()
   vi.clearAllMocks()
+  mocks.assertPending.mockReset()
+  mocks.mutate.mockReturnValue(
+    new Promise((resolve, reject) => {
+      resolveRequest = resolve
+      rejectRequest = reject
+    })
+  )
   mocks.uid = "chat-user"
   popup = { closed: false, close: vi.fn(), location: { href: "" } }
   mocks.open.mockReturnValue(popup)
@@ -47,13 +58,15 @@ const mount = () =>
   render(() => <ChatComposioConnectButton slug="outlook" name="Outlook" />)
 const click = () =>
   fireEvent.click(screen.getByRole("button", { name: "Connect Outlook" }))
-const succeed = () =>
-  mocks.mutate.mock.calls[0][1].onSuccess({
+const succeed = async () => {
+  resolveRequest({
     redirectUrl: "https://login.microsoftonline.com/authorize",
     connectedAccountId: "ca-outlook",
   })
+  await Promise.resolve()
+}
 
-it("one click reserves OAuth before the request and never navigates the chat", () => {
+it("one click reserves OAuth before the request and never navigates the chat", async () => {
   mount()
   expect(mocks.enabled?.()).toBe(false)
   expect(mocks.open).not.toHaveBeenCalled()
@@ -64,12 +77,9 @@ it("one click reserves OAuth before the request and never navigates the chat", (
   expect(mocks.open.mock.invocationCallOrder[0]).toBeLessThan(
     mocks.mutate.mock.invocationCallOrder[0]
   )
-  expect(mocks.mutate).toHaveBeenCalledWith(
-    { slug: "outlook" },
-    expect.any(Object)
-  )
+  expect(mocks.mutate).toHaveBeenCalledWith({ slug: "outlook" })
   expect(mocks.enabled?.()).toBe(true)
-  succeed()
+  await succeed()
   expect(popup.location.href).toBe(
     "https://login.microsoftonline.com/authorize"
   )
@@ -92,10 +102,11 @@ it("does not create a connection when the popup is blocked", () => {
   expect(mocks.error).toHaveBeenCalledWith("Allow pop-ups to connect Outlook.")
 })
 
-it("closes the reserved popup on failure and allows retry", () => {
+it("closes the reserved popup on failure and allows retry", async () => {
   mount()
   click()
-  mocks.mutate.mock.calls[0][1].onError(new Error("failed"))
+  rejectRequest(new Error("failed"))
+  await Promise.resolve()
   expect(popup.close).toHaveBeenCalledTimes(1)
   expect(mocks.error).toHaveBeenCalledWith(
     "Couldn't start the Outlook connection."
@@ -107,12 +118,12 @@ it("closes the reserved popup on failure and allows retry", () => {
 
 it.each(["closed", "account-switch"])(
   "does not navigate a stale authorization window: %s",
-  (reason) => {
+  async (reason) => {
     mount()
     click()
     if (reason === "closed") popup.closed = true
     else mocks.uid = "different-user"
-    succeed()
+    await succeed()
     expect(popup.location.href).toBe("")
     expect(popup.close).toHaveBeenCalled()
     expect(mocks.release).toHaveBeenCalledWith("chat-user", "ca-outlook")
@@ -125,15 +136,60 @@ it("requires a signed-in account before opening authorization", () => {
   click()
   expect(mocks.open).not.toHaveBeenCalled()
   expect(mocks.mutate).not.toHaveBeenCalled()
+  expect(mocks.error).toHaveBeenCalledWith("Sign in to connect Outlook.")
 })
 
-it("cleans up its popup observer without cancelling the external flow", () => {
+it("releases the authorization after unmount without cancelling the external flow", async () => {
   const { unmount } = mount()
   click()
-  succeed()
+  await succeed()
   unmount()
   popup.closed = true
   vi.advanceTimersByTime(1000)
-  expect(mocks.release).not.toHaveBeenCalled()
+  expect(mocks.release).toHaveBeenCalledWith("chat-user", "ca-outlook")
+  expect(popup.close).not.toHaveBeenCalled()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it("opens the provider even when unmounted before the request settles", async () => {
+  const { unmount } = mount()
+  click()
+  unmount()
+  await succeed()
+  expect(popup.location.href).toBe(
+    "https://login.microsoftonline.com/authorize"
+  )
+  popup.closed = true
+  vi.advanceTimersByTime(250)
+  expect(mocks.release).toHaveBeenCalledWith("chat-user", "ca-outlook")
+  expect(vi.getTimerCount()).toBe(0)
+})
+it("closes a failed reservation even after unmount", async () => {
+  const { unmount } = mount()
+  click()
+  unmount()
+  rejectRequest(new Error("failed"))
+  await Promise.resolve()
+  expect(popup.close).toHaveBeenCalledTimes(1)
+})
+it("explains an overlapping authorization without opening another window", () => {
+  mocks.assertPending.mockImplementation(() => {
+    throw new Error("pending")
+  })
+  mount()
+  click()
+  expect(mocks.open).not.toHaveBeenCalled()
+  expect(mocks.mutate).not.toHaveBeenCalled()
+  expect(mocks.error).toHaveBeenCalledWith(
+    "Finish the current account connection before adding another."
+  )
+})
+it("bounds the popup observer lifetime", async () => {
+  const { unmount } = mount()
+  click()
+  await succeed()
+  unmount()
+  vi.advanceTimersByTime(15 * 60_000)
+  expect(vi.getTimerCount()).toBe(0)
   expect(popup.close).not.toHaveBeenCalled()
 })
