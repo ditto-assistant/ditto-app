@@ -25,7 +25,8 @@ name: Release Notes
 #     (scripts/release/check-release-notes-diff.ts from that trusted
 #     checkout), and only then gets a token, pushes a
 #     release-notes/backfill-v<version> branch and opens the PR.
-# Humans review + merge the PR; this workflow never pushes to main directly.
+# The separate auto-merge controller requests Ditto Review and merges only
+# generated notes after exact-head CI/review gates pass. No direct main push.
 #
 # Required secrets (human setup):
 #   - DITTO_ROUTER_RELEASE_NOTES_KEY — an API key for the
