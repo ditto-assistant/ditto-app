@@ -149,7 +149,13 @@ import {
   MAIN_SESSION_ID,
   withStoppedNotice,
 } from "@/lib/chatSocketBridge"
+import {
+  type AutoDecision,
+  sameAutoDecision,
+  savedAutoDecision,
+} from "@/lib/autoDecision"
 import { buildChatTimeline } from "@/lib/chatTimeline"
+import { messageTokenUsage } from "@/lib/messageTokenUsage"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
 import {
   installScrollResetGuard,
@@ -2906,6 +2912,29 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     return parts
   })
 
+  // Auto's choice heads the latest reply only. The streaming and finished
+  // replies are separate ChatMessage instances, so the choice lives here: the
+  // finished reply keeps the one announced while it streamed (no swap, no
+  // replayed roll), and a reply loaded already finished reads it from its
+  // saved routing.
+  let announcedAutoDecision: AutoDecision | undefined
+  const autoDecision = createMemo<AutoDecision | undefined>(
+    () => {
+      if (props.message.id !== props.latestMessageId) return undefined
+      const live = isPending()
+        ? props.streamingAssistant?.autoDecision
+        : undefined
+      if (live) announcedAutoDecision = live
+      return (
+        announcedAutoDecision ??
+        savedAutoDecision(messageTokenUsage(finalizedOutputParts())) ??
+        undefined
+      )
+    },
+    undefined,
+    { equals: sameAutoDecision }
+  )
+
   const heightFreeze = () => messageHeightFreezes[props.message.id]
 
   // Read by the time-position bar. A feed restored from the persisted cache
@@ -3040,6 +3069,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
                 genUIEnabled={props.genUIEnabled}
                 mcpBrandingEnabled={props.mcpBrandingEnabled}
                 saveAsWorkflow={detailsSaveAsWorkflow()}
+                autoDecision={autoDecision()}
                 afterReply={
                   <Show when={workflowSuggestion()}>
                     {(offer) => (
@@ -3068,6 +3098,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             isUser={false}
             isOptimistic={true}
             imagePartial={props.streamingAssistant!.generatedImagePartial}
+            autoDecision={autoDecision()}
             actorUID={props.actorUID}
             kgID={props.kgID}
             canModerate={props.canModerate}

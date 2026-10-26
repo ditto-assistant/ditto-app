@@ -1400,6 +1400,7 @@ export default function SendMessage(props: SendMessageProps) {
     approvePendingModerationResponse,
     revealPendingModerationResponse,
     flagOptimisticInputForAndroidModeration,
+    setAutoDecision,
     finalizeOptimisticMessage,
     rollbackOptimisticMessage,
     setImagePartial,
@@ -5022,6 +5023,7 @@ export default function SendMessage(props: SendMessageProps) {
           // The stream can outlive an account switch; the notice is for the
           // account that sent the message.
           if (authUser()?.uid !== queuedByUID) return
+          setAutoDecision(routing)
           announceStrongestModel(routing, t)
         },
         onPairID: (id) => {
@@ -6273,6 +6275,7 @@ export default function SendMessage(props: SendMessageProps) {
           },
           onModelRouting: (routing) => {
             if (!sameSubmissionAccount()) return
+            setAutoDecision(routing)
             announceStrongestModel(routing, t)
           },
           onPairID: (id) => {

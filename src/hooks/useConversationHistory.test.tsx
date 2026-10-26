@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createEffect, createRoot, createSignal, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ConversationProvider,
@@ -1650,6 +1650,33 @@ describe("remote stream ingestion", () => {
     )
   })
 
+  it("keeps the first Auto decision of a turn, locally and over the socket", () => {
+    const get = renderProvider()
+    const routing = (model: string) => ({
+      mode: "auto",
+      model,
+      effort: "low",
+      candidates: ["openai/gpt-6-luna", "openai/gpt-6.1-sol"],
+      level: "balanced",
+      tier: "fast",
+      reason: "simple",
+    })
+    // No turn in flight: nothing to attach a decision to.
+    get().setAutoDecision(routing("openai/gpt-6-luna"))
+    expect(get().streamingAssistant()).toBeNull()
+
+    get().addOptimisticMessage([{ type: "text", content: "Hi" }])
+    get().setAutoDecision({ mode: "auto" })
+    expect(get().streamingAssistant()!.autoDecision).toBeUndefined()
+    get().setAutoDecision(routing("openai/gpt-6-luna"))
+    // The notice can arrive twice; a repeat must not restart the roll.
+    get().setAutoDecision(routing("openai/gpt-6.1-sol"))
+    expect(get().streamingAssistant()!.autoDecision).toMatchObject({
+      model: "openai/gpt-6-luna",
+      effort: "low",
+    })
+  })
+
   it("preserves image-result provenance when a later local result updates only its output", () => {
     const get = renderProvider()
     get().addOptimisticMessage([{ type: "text", content: "Make an image" }])
@@ -2129,6 +2156,44 @@ describe("Ditto Router turns", () => {
         ]),
       })
     )
+  })
+
+  it("never lists a finishing queued turn twice while its id is swapped", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const typed = "One sentence about otters"
+    const bubbleID = get().addCommandMessage(
+      [{ type: "text", content: typed }],
+      "main",
+      "queue-turn-otters"
+    )
+    get().startRemoteStream("main", typed, "", { turnID: "queue-turn-otters" })
+    get().appendRemoteStream("main", "Otters hold hands.", "", {
+      turnID: "queue-turn-otters",
+    })
+    const rowsWithPrompt = () =>
+      get()
+        .messages()
+        .filter((message) =>
+          (message.input ?? []).some((part) => part.content.includes(typed))
+        )
+        .map((message) => message.id)
+    // Every state the feed can render between the stream ending and the
+    // cache's deferred id swap: the bridge already names the durable pair, the
+    // cache still has the remote row. Both at once drew the pair twice.
+    const seen: string[][] = []
+    const stop = createRoot((dispose) => {
+      createEffect(() => seen.push(rowsWithPrompt()))
+      return dispose
+    })
+    get().finishRemoteStream("main", "pair-otters", "", {
+      turnID: "queue-turn-otters",
+    })
+    seen.push(rowsWithPrompt())
+    await vi.waitFor(() => expect(rowsWithPrompt()).toEqual(["pair-otters"]))
+    stop()
+    expect(seen.every((ids) => ids.length === 1)).toBe(true)
+    expect(seen[0]).toEqual([bubbleID])
   })
 
   it("replaces the follow-up bubble it answers instead of keeping both", async () => {

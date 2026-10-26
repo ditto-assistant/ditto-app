@@ -103,10 +103,12 @@ vi.mock("./MessagePartsRenderer", () => ({
   isGenUIPart: () => false,
   default: (props: {
     parts?: Array<{ type: string; content: string }>
+    header?: JSX.Element
     footer?: JSX.Element
   }) => (
     <div data-testid="message-parts">
-      <span>
+      {props.header}
+      <span data-testid="message-parts-text">
         {props.parts
           ?.filter((part) => part.type === "text")
           .map((part) => part.content)
@@ -472,6 +474,91 @@ describe("ChatMessage", () => {
     ))
 
     expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+  })
+
+  it("heads the reply with Auto's choice, above Details, animating only while it streams", () => {
+    const decision = {
+      model: "openai/gpt-6-luna",
+      effort: "low",
+      candidates: ["openai/gpt-6-luna"],
+      level: "quick",
+      tier: "fast",
+      reason: "simple",
+    }
+    const { unmount } = render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[{ type: "text", content: "Hel" }]}
+        autoDecision={decision}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    const status = screen.getByTestId("auto-decision-status")
+    expect(status).toHaveTextContent("GPT-6 Luna")
+    expect(status).toHaveAttribute("data-animate")
+    // Passed as the renderer's header, which it draws above Details and the
+    // answer (covered in MessagePartsRenderer.test).
+    expect(
+      status.compareDocumentPosition(screen.getByTestId("message-parts-text")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    unmount()
+
+    // The finished reply is a new instance: it shows the same choice settled
+    // and draws no motion, so the stream ending does not flash the header.
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        outputParts={[{ type: "text", content: "Hello" }]}
+        autoDecision={decision}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    const settled = screen.getByTestId("auto-decision-status")
+    expect(settled).not.toHaveAttribute("data-animate")
+    expect(settled).toHaveTextContent("GPT-6 Luna")
+    expect(screen.getByTestId("auto-decision-effort")).toHaveAttribute(
+      "title",
+      "Low reasoning"
+    )
+  })
+
+  it("shows Auto's choice before the reply's first part", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[]}
+        autoDecision={{
+          model: "openai/gpt-6-luna",
+          effort: "low",
+          candidates: ["openai/gpt-6-luna"],
+          level: "quick",
+          tier: "fast",
+          reason: "simple",
+        }}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.getByTestId("auto-decision-status")).toHaveTextContent(
+      "GPT-6 Luna"
+    )
+  })
+
+  it("draws no Auto header when the feed passes no choice", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        outputParts={[{ type: "text", content: "Hello" }]}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.queryByTestId("auto-decision-status")).toBeNull()
   })
 
   it("offers Edit on the latest user message pair", () => {

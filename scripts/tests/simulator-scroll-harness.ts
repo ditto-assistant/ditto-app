@@ -7991,10 +7991,12 @@ async function main() {
           await sendMessage(page, "usage footer race")
 
           const latestPair = page.locator(".message-pair").last()
-          const usageFooter = latestPair.locator(
-            'button[title="Token usage and billing for this message"]'
-          )
-          await usageFooter.waitFor({ state: "visible", timeout: 45_000 })
+          // The reply is final once its ⋯ menu exists; its usage lives there,
+          // not under the answer.
+          const moreActions = latestPair
+            .getByRole("button", { name: "More actions", exact: true })
+            .last()
+          await moreActions.waitFor({ state: "visible", timeout: 45_000 })
           await page.waitForTimeout(500)
 
           const rendered = await latestPair.evaluate((pair, expected) => {
@@ -8003,24 +8005,9 @@ async function main() {
             )
             const children = Array.from(messageParts?.children ?? [])
             return {
-              footerCount: pair.querySelectorAll(
-                'button[title="Token usage and billing for this message"]'
+              inlinePricing: pair.querySelectorAll(
+                ".chat-token-usage, .chat-response-billing-row"
               ).length,
-              footerIsLast:
-                !!children.at(-1)?.matches(".chat-response-billing-row") &&
-                !!children.at(-1)?.querySelector(".chat-token-usage"),
-              answerBeforePricing: (() => {
-                const answer = pair.querySelector(".markdown-content")
-                const pricing = pair.querySelector(".chat-token-usage")
-                return (
-                  !!answer &&
-                  !!pricing &&
-                  !!(
-                    answer.compareDocumentPosition(pricing) &
-                    Node.DOCUMENT_POSITION_FOLLOWING
-                  )
-                )
-              })(),
               detailsCount: pair.querySelectorAll(".chat-response-details")
                 .length,
               continuousTextBlock: children.some(
@@ -8030,19 +8017,23 @@ async function main() {
             }
           }, expectedResponse)
 
-          if (rendered.footerCount !== 1) {
+          if (rendered.inlinePricing !== 0) {
             throw new Error(
-              `expected one usage footer, got ${rendered.footerCount}`
+              `pricing was drawn on the reply instead of its menu: ${JSON.stringify(rendered.parts)}`
             )
           }
-          if (!rendered.footerIsLast) {
-            throw new Error(
-              `pricing did not appear once beneath the answer: ${JSON.stringify(rendered.parts)}`
-            )
+          if (rendered.detailsCount !== 0) {
+            throw new Error("a plain reply should not render empty Details")
           }
-          if (!rendered.answerBeforePricing || rendered.detailsCount !== 0) {
+          await moreActions.focus()
+          await page.keyboard.press("ArrowDown")
+          const usageItem = page.getByTestId("message-usage-menu-item")
+          await usageItem.waitFor({ state: "visible", timeout: 5_000 })
+          const usageText = (await usageItem.textContent()) ?? ""
+          await page.keyboard.press("Escape")
+          if (!/\$|No Ditto charge|covered|provider/.test(usageText)) {
             throw new Error(
-              "a plain reply should lead to pricing without empty Details"
+              `the reply's menu did not carry its usage: ${usageText}`
             )
           }
           if (!rendered.continuousTextBlock) {

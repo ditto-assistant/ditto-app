@@ -63,7 +63,7 @@ import {
 import { msg, Plural, T, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
-import type { TokenUsage } from "@/api/LLM"
+import { parseMessageTokenUsage } from "@/lib/messageTokenUsage"
 import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
 import {
   isAskUserQuestionResult,
@@ -598,6 +598,11 @@ function getToolMeta(name: string): {
 }
 
 interface MessagePartsRendererProps {
+  /**
+   * What happened before the reply's work began (Auto choosing its model),
+   * above its execution Details.
+   */
+  header?: import("solid-js").JSX.Element
   /** Message actions stay after the answer, outside its execution disclosure. */
   footer?: import("solid-js").JSX.Element
   parts: ContentV2[]
@@ -614,6 +619,8 @@ interface MessagePartsRendererProps {
   isMessageStreaming?: boolean
   /** Assistant transcript: execution Details above output, pricing beneath it. */
   compactAssistant?: boolean
+  /** The reply's ⋯ menu owns pricing, so no billing row is drawn under it. */
+  usageInMenu?: boolean
   /**
    * The saved turn this reply belongs to. When set, a finished turn that used
    * two or more tools offers "Save as workflow" on its Details row.
@@ -2799,22 +2806,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Collapsible>
         )
       case "token_usage": {
-        let usage: TokenUsage
-        try {
-          usage = JSON.parse(part.content ?? "")
-        } catch {
-          return null
-        }
-        if (
-          typeof usage?.inputTokens !== "number" ||
-          typeof usage?.outputTokens !== "number" ||
-          typeof usage?.model !== "string" ||
-          typeof usage?.agentTurns !== "number" ||
-          typeof usage?.costCredits !== "number" ||
-          typeof usage?.billed !== "boolean" ||
-          typeof usage?.costAvailable !== "boolean"
-        )
-          return null
+        const usage = parseMessageTokenUsage(part.content ?? "")
+        if (!usage) return null
         return <TokenUsageDisplay usage={usage} />
       }
       case "seed_memories":
@@ -3372,12 +3365,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         when={!hideExplicitContent()}
         fallback={
           <div class="mb-2">
+            {props.header}
             <AndroidExplicitContentPlaceholder />
             {footer()}
           </div>
         }
       >
         <div class="chat-message-parts mb-2 space-y-2">
+          {props.header}
           <Show when={compactDetails()}>
             {(group) => (
               <ActivityGroup groupKey={group().key} items={group().items} />
@@ -3442,7 +3437,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               </div>
             </Show>
           </Show>
-          <Show when={props.compactAssistant && compactUsageItems().length > 0}>
+          <Show
+            when={
+              props.compactAssistant &&
+              !props.usageInMenu &&
+              compactUsageItems().length > 0
+            }
+          >
             <div class="chat-response-billing-row not-prose">
               <Key each={compactUsageItems()} by="key">
                 {(item) => {

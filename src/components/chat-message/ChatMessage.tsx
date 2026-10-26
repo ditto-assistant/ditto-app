@@ -27,6 +27,9 @@ import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
+import { messageTokenUsage } from "@/lib/messageTokenUsage"
+import { type AutoDecision } from "@/lib/autoDecision"
+import AutoDecisionStatus from "./AutoDecisionStatus"
 import MarkdownRenderer from "../MarkdownRenderer"
 import ConnectorTranscript from "./ConnectorTranscript"
 import "./ConnectorTranscript.css"
@@ -106,6 +109,12 @@ interface ChatMessageProps {
   }
   // Progressive image rendering (only for partial images during streaming)
   imagePartial?: string
+  /**
+   * What Auto chose for this reply, drawn as its header. Rolls into place
+   * while the reply streams (`isOptimistic`); a finished reply shows it
+   * settled. The feed passes it for the latest reply only.
+   */
+  autoDecision?: AutoDecision
   // v2 content arrays (already presigned by backend)
   inputParts?: ContentV2[]
   outputParts?: ContentV2[]
@@ -407,6 +416,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     !isRealtimeSummary() &&
     !isArtifactEdit() &&
     (hasContent() || props.isOptimistic || showUnknownResponse())
+  const usageInMenu = () => !!usesRendererFooter() && !isOnboardingMessage()
+  const responseUsage = createMemo(() => messageTokenUsage(props.outputParts))
   const MessageUtility = () => (
     <div
       class={cn(
@@ -506,6 +517,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           <Show when={!isOnboardingMessage()}>
             <MessageActions
               isUser={props.isUser}
+              usage={usageInMenu() ? responseUsage() : undefined}
               timestampLabel={formatChatTimestamp(props.timestamp)}
               canCopy={
                 !isAndroidExplicitContentHidden() &&
@@ -728,7 +740,23 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     genUIEnabled={props.genUIEnabled}
                                     isMessageStreaming={props.isOptimistic}
                                     compactAssistant
+                                    usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
+                                    // Also before the first part: Auto
+                                    // decides before the reply has any.
+                                    header={
+                                      usesRendererFooter() ||
+                                      props.isOptimistic ? (
+                                        <Show when={props.autoDecision} keyed>
+                                          {(decision) => (
+                                            <AutoDecisionStatus
+                                              decision={decision}
+                                              animate={!!props.isOptimistic}
+                                            />
+                                          )}
+                                        </Show>
+                                      ) : undefined
+                                    }
                                     footer={
                                       usesRendererFooter() ? (
                                         <MessageUtility />

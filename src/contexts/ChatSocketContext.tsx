@@ -708,10 +708,18 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           )
         } else if (streamPlan.phase === "model-routing") {
           // A turn this device did not send (another tab, a queued or
-          // connector turn) is going to the strongest model. The sender's own
-          // tab hears it on its send stream. A frame from a socket whose
-          // account is no longer signed in is not this user's to hear.
+          // connector turn) had its model chosen by Auto: show the choice on
+          // its streaming reply, and warn when it went to the strongest
+          // model. The sender's own tab hears it on its send stream. A frame
+          // from a socket whose account is no longer signed in is not this
+          // user's to hear.
           if (auth.user()?.uid === uid) {
+            conversation.setRemoteAutoDecision(
+              streamPlan.sessionId,
+              streamPlan.data,
+              streamPlan.graphId,
+              streamPlan.identity
+            )
             announceStrongestModel(streamPlan.data, t)
           }
         } else if (streamPlan.phase === "tool-call-progress") {
