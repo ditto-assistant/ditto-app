@@ -1,0 +1,44 @@
+{
+  "sections": [
+    {
+      "title": "Protect Your Memories",
+      "features": [
+        {
+          "type": "new",
+          "title": "Encrypt saved memories",
+          "description": "You can now protect a personal Memory with a passphrase from Settings. Ditto explains how protection affects search before you begin, and shows when your memories are still being encrypted."
+        },
+        {
+          "type": "new",
+          "title": "Keep a recovery kit",
+          "description": "Save a recovery kit as a PDF or QR image, then scan it or upload it when restoring your vault. You can also restore from a recovery PDF, with scanning handled on your device."
+        }
+      ]
+    },
+    {
+      "title": "A Clearer Chat Experience",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See what Auto chose",
+          "description": "When Auto selects a model, chat now shows the model and reasoning level as the reply starts. Find the full usage breakdown in the reply’s More menu, without a running cost meter under every answer."
+        },
+        {
+          "type": "new",
+          "title": "Connect apps from chat",
+          "description": "When Ditto finds apps you can connect, their icons and direct Connect buttons appear in the conversation. Open the matching connection review without searching through your app list."
+        }
+      ]
+    },
+    {
+      "title": "More Control Over Refills",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Authorize pay-as-you-go refills",
+          "description": "Review and authorize automatic credit refills during checkout, and set a monthly charge limit. This makes it clearer how refills work and how much they can charge."
+        }
+      ]
+    }
+  ]
+}
