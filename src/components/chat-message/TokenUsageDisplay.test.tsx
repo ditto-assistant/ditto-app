@@ -229,7 +229,7 @@ describe("TokenUsageDisplay", () => {
     fireEvent.click(screen.getByRole("button"))
 
     const auto = screen.getByTestId("token-usage-auto")
-    expect(auto).toHaveTextContent("Auto · Quick")
+    expect(auto).toHaveTextContent("Tuned by Auto · Quick")
     expect(auto).toHaveTextContent("A hard question, so a stronger model.")
     // The model that answered and the time it took stay in plain view.
     expect(screen.getAllByText(/openai\/gpt-6\.1-sol/).length).toBeGreaterThan(
@@ -238,6 +238,24 @@ describe("TokenUsageDisplay", () => {
     expect(screen.getByTestId("token-usage-time")).toHaveTextContent("4.2 s")
     // The model was chosen, not fallen back to: no fallback notice.
     expect(screen.queryByText(/after provider fallback/)).toBeNull()
+  })
+
+  it("lists the reasoning Auto chose in the details", () => {
+    const execution = autoExecution("simple")
+    render(() => (
+      <TokenUsageDisplay
+        detailsOnly
+        usage={{
+          ...baseUsage,
+          execution: {
+            ...execution,
+            routing: { ...execution.routing, effort: "medium" },
+          },
+        }}
+      />
+    ))
+    expect(screen.getByText("Reasoning")).toBeInTheDocument()
+    expect(screen.getByText("Medium")).toBeInTheDocument()
   })
 
   it.each([

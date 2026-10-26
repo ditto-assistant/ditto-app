@@ -1,18 +1,22 @@
-import { For, Show } from "solid-js"
-
 import {
-  Popover,
-  PopoverContent,
-  PopoverPortal,
-  PopoverTrigger,
-} from "@/components/ui/popover"
+  createEffect,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
+
 import { msg, useT } from "@/i18n"
 import {
   AUTO_EFFORT_LEVELS,
+  AUTO_LEVELS,
+  AUTO_TIER_LEVELS,
   type AutoDecision,
   autoEffortLabel,
   autoEffortLevel,
-  autoEffortName,
+  autoLevelStep,
+  autoTierLevel,
   modelNameReader,
   useOptionalQueryClient,
 } from "@/lib/autoDecision"
@@ -20,19 +24,25 @@ import {
 interface AutoDecisionStatusProps {
   decision: AutoDecision
   /**
-   * Bring the choice in: the model slides in, then the reasoning meter fills.
-   * Only while the reply the choice was announced for is being written; a
-   * finished reply shows it at rest.
+   * The agent has started on the reply (its first text, reasoning or tool
+   * step). The indicator has done its job then and gets out of the way.
    */
-  animate?: boolean
+  started: boolean
 }
 
+// The knobs' slide: three 240ms moves, 60ms apart.
+const TUNE_MS = 360
+// The least time the indicator stays, so the tune always finishes and reads.
+const MIN_VISIBLE_MS = 1400
+// The collapse, matching the CSS transition.
+const LEAVE_MS = 240
+
 /** The reasoning meter: equal segments, filled up to the effort's level. */
-function ReasoningMeter(props: { level: number; testId?: string }) {
+function ReasoningMeter(props: { level: number }) {
   return (
     <span
       class="chat-auto-decision-effort"
-      data-testid={props.testId}
+      data-testid="auto-decision-effort"
       data-level={props.level}
       aria-hidden="true"
     >
@@ -49,93 +59,144 @@ function ReasoningMeter(props: { level: number; testId?: string }) {
   )
 }
 
+// Knob travel inside the 14px glyph, as the left edge of a 3px square knob.
+const knobX = (level: number, levels: number) =>
+  `${1.5 + (8 * Math.min(level, levels)) / levels}px`
+
 /**
- * Auto's choice, at the head of the reply: it is made before any of the
- * reply's work, so it reads above Details the way "New conversation" reads
- * above the turn it starts. Two values, nothing else: the model, then how
- * much reasoning it was given as a short meter. Tapping either opens the
- * same two values spelled out, since a meter alone does not say "low" to
- * everyone. The decision is real (the backend's `model.routing` notice, sent
- * before the first token).
+ * The Settings three-slider glyph, with square-dot knobs: Auto's level, the
+ * model's rung and the reasoning. The knobs slide from rest to where Auto set
+ * them, one after another: Ditto dialing in the request.
+ */
+function TuneGlyph(props: { level: number; tier: number; effort: number }) {
+  const knobs = () => [
+    { y: 1.5, x: knobX(props.level, AUTO_LEVELS) },
+    { y: 5.5, x: knobX(props.tier, AUTO_TIER_LEVELS) },
+    { y: 9.5, x: knobX(props.effort, AUTO_EFFORT_LEVELS) },
+  ]
+  return (
+    <svg
+      class="chat-auto-decision-glyph"
+      viewBox="0 0 14 14"
+      width="14"
+      height="14"
+      aria-hidden="true"
+    >
+      <For each={knobs()}>
+        {(knob, index) => (
+          <>
+            <line
+              class="chat-auto-decision-track"
+              x1="1.5"
+              y1={knob.y + 1.5}
+              x2="12.5"
+              y2={knob.y + 1.5}
+            />
+            <rect
+              class="chat-auto-decision-knob"
+              y={knob.y}
+              width="3"
+              height="3"
+              rx="0.6"
+              style={{ "--knob-x": knob.x, "--knob-index": index() }}
+            />
+          </>
+        )}
+      </For>
+    </svg>
+  )
+}
+
+/**
+ * Ditto tuning the request: a brief indicator at the head of a reply that
+ * Auto set up, shown as the reply starts. The Settings sliders dial in to
+ * Auto's level, rung and reasoning, then it names the model beside the
+ * reasoning meter. Once the agent starts it collapses away: the chat
+ * stays clean, and the ⋯ menu keeps the details. The decision is real (the
+ * backend's `model.routing` notice, sent before the first token).
  */
 export default function AutoDecisionStatus(props: AutoDecisionStatusProps) {
   const t = useT()
   const reducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-  // Decided once, at mount: a header that mounts at rest (a finished reply,
-  // or one remounted mid-session) draws no motion, so a remount reads as
-  // nothing rather than a flash.
-  const animated = !reducedMotion && !!props.animate
   // Read once: the name must not change because a catalog page landed.
   const model = modelNameReader(useOptionalQueryClient())(props.decision.model)
   const effort = () => autoEffortLabel(props.decision.effort, t)
-  const effortName = () => autoEffortName(props.decision.effort, t)
   const level = () => autoEffortLevel(props.decision.effort)
-  const choice = () => {
-    const label = effort()
-    return label
-      ? t(msg("Auto chose {{model}} · {{effort}}"), { model, effort: label })
-      : t(msg("Auto chose {{model}}"), { model })
+  const tier = () => autoTierLevel(props.decision.tier)
+
+  const [tuned, setTuned] = createSignal(reducedMotion)
+  const [phase, setPhase] = createSignal<"shown" | "leaving" | "gone">("shown")
+  const mountedAt = performance.now()
+  const timers: ReturnType<typeof setTimeout>[] = []
+  const later = (fn: () => void, ms: number) => {
+    timers.push(setTimeout(fn, Math.max(0, ms)))
   }
+  onCleanup(() => timers.forEach(clearTimeout))
+
+  onMount(() => {
+    if (!reducedMotion) later(() => setTuned(true), TUNE_MS)
+  })
+
+  // Leave once the agent has started and the tune has had its moment.
+  let leaveScheduled = false
+  const scheduleLeave = () => {
+    if (leaveScheduled) return
+    leaveScheduled = true
+    const wait = reducedMotion
+      ? 0
+      : MIN_VISIBLE_MS - (performance.now() - mountedAt)
+    later(() => {
+      if (reducedMotion) return setPhase("gone")
+      setPhase("leaving")
+      later(() => setPhase("gone"), LEAVE_MS)
+    }, wait)
+  }
+  createEffect(() => {
+    if (props.started) scheduleLeave()
+  })
 
   return (
-    <div
-      class="chat-auto-decision"
-      data-testid="auto-decision-status"
-      data-animate={animated ? "" : undefined}
-    >
-      <Popover placement="bottom-start" gutter={6} fitViewport>
-        <PopoverTrigger
-          class="chat-auto-decision-trigger"
-          data-testid="auto-decision-trigger"
-          aria-label={choice()}
-        >
-          <span class="chat-auto-decision-model" aria-hidden="true">
-            {model}
+    <Show when={phase() !== "gone"}>
+      <div
+        class="chat-auto-decision"
+        data-testid="auto-decision-status"
+        data-animate={reducedMotion ? undefined : ""}
+        data-tuned={tuned() ? "" : undefined}
+        data-leaving={phase() === "leaving" ? "" : undefined}
+      >
+        <div class="chat-auto-decision-row">
+          <TuneGlyph
+            level={autoLevelStep(props.decision.level) ?? 1}
+            tier={tier() ?? 0}
+            effort={level() ?? 0}
+          />
+          <span class="chat-auto-decision-label" aria-hidden="true">
+            <Show when={tuned()} fallback={t(msg("Tuning"))}>
+              <span class="chat-auto-decision-label-tuned">
+                {t(msg("Tuned"))}
+              </span>
+            </Show>
           </span>
-          <Show when={level() !== undefined}>
-            <ReasoningMeter level={level()!} testId="auto-decision-effort" />
+          <Show when={tuned()}>
+            <span class="chat-auto-decision-model" aria-hidden="true">
+              {model}
+            </span>
+            <Show when={level() !== undefined}>
+              <ReasoningMeter level={level()!} />
+            </Show>
           </Show>
-        </PopoverTrigger>
-        <PopoverPortal>
-          <PopoverContent
-            class="chat-auto-decision-details v2-portal-scope"
-            data-testid="auto-decision-details"
-          >
-            <p class="chat-auto-decision-details-title">
-              {t(msg("Chosen by Auto"))}
-            </p>
-            <dl class="chat-auto-decision-details-list">
-              <div>
-                <dt>{t(msg("Model"))}</dt>
-                <dd>{model}</dd>
-              </div>
-              <Show when={effortName()}>
-                {(name) => (
-                  <div>
-                    <dt>{t(msg("Reasoning"))}</dt>
-                    <dd>
-                      <ReasoningMeter level={level() ?? 0} />
-                      {name()}
-                    </dd>
-                  </div>
-                )}
-              </Show>
-            </dl>
-            <p class="chat-auto-decision-details-note">
-              {t(
-                msg(
-                  "Auto picks the model and how much it reasons for each message."
-                )
-              )}
-            </p>
-          </PopoverContent>
-        </PopoverPortal>
-      </Popover>
-      <span class="sr-only" role="status">
-        {choice()}
-      </span>
-    </div>
+        </div>
+        <span class="sr-only" role="status">
+          {effort()
+            ? t(msg("Tuned by Auto: {{model}} · {{effort}}"), {
+                model,
+                effort: effort()!,
+              })
+            : t(msg("Tuned by Auto: {{model}}"), { model })}
+        </span>
+      </div>
+    </Show>
   )
 }

@@ -228,6 +228,43 @@ export function autoEffortName(
   return undefined
 }
 
+/** How many steps above Quick the Auto level slider has. */
+export const AUTO_LEVELS = 2
+
+/** Where the user's Auto level sits: 0 quick, 1 balanced, 2 thorough. */
+export function autoLevelStep(level: string | undefined): number | undefined {
+  switch (level) {
+    case "quick":
+      return 0
+    case "balanced":
+      return 1
+    case "thorough":
+      return 2
+  }
+  return undefined
+}
+
+/** How many steps above the fastest rung the model slider has. */
+export const AUTO_TIER_LEVELS = 3
+
+/**
+ * Where Auto's rung sits on the model slider, 0 (fast) to AUTO_TIER_LEVELS
+ * (strongest); undefined for a rung this app does not know.
+ */
+export function autoTierLevel(tier: string | undefined): number | undefined {
+  switch (tier) {
+    case "fast":
+      return 0
+    case "capable":
+      return 1
+    case "strong":
+      return 2
+    case "strongest":
+      return 3
+  }
+  return undefined
+}
+
 /** How many steps the reasoning meter has. */
 export const AUTO_EFFORT_LEVELS = 4
 
