@@ -69,6 +69,17 @@
 
 No cross-tenant data exposure, missing auth check, IDOR, over-broad storage/DB access, or unauthorized export path was found in the data-access/API/export focus area. Only the three issues above were evidenced.
 
+## Independent re-verification (workflow d5611431, role data-access-and-export)
+
+A second, independent clone of the repository at the same SHA (`f9768d1e0da882cddcfc7d06be8b3f5ea91d6af3`) reproduced every result above from scratch:
+
+- `grep -rn "http.Error(w, err.Error()" pkg/api/` returned exactly **40 sites**, with the same per-file distribution listed in Finding 1 (`pkg/api/v1/tools.go` ×9, `pkg/api/v5/browser_sessions.go` ×8, `pkg/api/v1/user-conversations.go` ×8, `pkg/api/v1/apiv1.go` ×6, `pkg/api/v2/automations.go:414,539,593`, `pkg/api/v1/presign-url.go:29,66`, three billing files ×1, `pkg/api/v3/chat.go:107`).
+- `pkg/api/v1/presign-url.go:83-88` logs `upload_url`/`file_url` at Debug level, verbatim as excerpted in Finding 2.
+- All three uncapped-limit handlers re-read at the SHA: `pkg/api/v1/user-conversations.go:35-40`, `pkg/api/v2/user.go:188-193`, `pkg/api/v3/sessions.go:32-37`; the only guard on the forwarded value is `limit <= 0` in `pkg/services/memorystore/conversation_pagination.go:28-30,48-50` (`ListConversationsPage`/`ListConversationsPageForActor`), confirming Finding 3's forwarding chain.
+- v5 passport export re-confirmed scoped: all six handlers resolve the caller via `authenticatedUserID` (`pkg/api/v5/passport.go:279,384,457,500,540,593`), and `OpenExport` is userID-keyed with `checkJobAccess` + `JobKindExport`/`JobStatusDone` gating (`pkg/services/passport/service.go:759-774`).
+
+Path provenance note for future auditors: older audit notes referenced `pkg/memorystore/...` and `pkg/passport/...`; at this SHA those packages live at `pkg/services/memorystore/` and `pkg/services/passport/`. Line numbers in external notes written against older bases should be re-checked.
+
 ## Assumptions / limitations
 
 - Shallow clone (depth 50); history beyond that was not reviewed. Audit covers the code at the SHA above only.
