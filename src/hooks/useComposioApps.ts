@@ -140,12 +140,17 @@ export function useConnectComposioApp(completionEnabled?: Accessor<boolean>) {
     ConnectComposioAppVariables
   >(() => ({
     mutationFn: async ({ slug, alias }) => {
-      assertNoPendingComposioConnection(user()!.uid, slug)
-      return unwrap(
-        await connectComposioApp(user()!.uid, slug, {
+      const uid = user()?.uid
+      if (!uid) throw new Error("Sign in to connect an app.")
+      assertNoPendingComposioConnection(uid, slug)
+      const result = unwrap(
+        await connectComposioApp(uid, slug, {
           ...(alias ? { alias } : {}),
         })
       )
+      // Do not enqueue the previous account's authorization under a new user.
+      if (user()?.uid !== uid) throw new Error("The signed-in account changed.")
+      return result
     },
     onSuccess: (result, variables) => {
       trackCompletion(variables.slug, result.connectedAccountId)

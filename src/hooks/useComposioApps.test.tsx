@@ -17,10 +17,12 @@ const mocks = vi.hoisted(() => ({
   connectComposioApp: vi.fn(),
   disconnectComposioApp: vi.fn(),
   updateComposioConnectionAlias: vi.fn(),
+  uid: "user-1",
+  trackCompletion: vi.fn(),
 }))
 
 vi.mock("./useComposioConnectionCompletion", () => ({
-  useComposioConnectionCompletion: () => vi.fn(),
+  useComposioConnectionCompletion: () => mocks.trackCompletion,
   assertNoPendingComposioConnection: vi.fn(),
 }))
 
@@ -32,7 +34,7 @@ vi.mock("@/api/composio", () => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
 }))
 
 const firstPage = {
@@ -52,6 +54,8 @@ describe("useComposioApps", () => {
   let queryClient: QueryClient
 
   beforeEach(() => {
+    mocks.uid = "user-1"
+    mocks.trackCompletion.mockReset()
     queryClient = new QueryClient({
       defaultOptions: {
         mutations: { retry: false },
@@ -162,6 +166,33 @@ describe("useComposioApps", () => {
       queryKey: ["automation-tools"],
     })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["agent-tools"] })
+  })
+
+  it("does not track an old account's pending connection after an account switch", async () => {
+    let finish!: (value: unknown) => void
+    mocks.connectComposioApp.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    const connect = renderWithClient(() => useConnectComposioApp())
+    const request = connect().mutateAsync({ slug: "outlook" })
+    await waitFor(() =>
+      expect(mocks.connectComposioApp).toHaveBeenCalledWith(
+        "user-1",
+        "outlook",
+        {}
+      )
+    )
+    mocks.uid = "user-2"
+    finish({
+      ok: {
+        redirectUrl: "https://app.composio.dev/link/old",
+        connectedAccountId: "ca-old",
+      },
+    })
+    await expect(request).rejects.toThrow("The signed-in account changed.")
+    expect(mocks.trackCompletion).not.toHaveBeenCalled()
   })
 
   it("disconnects and invalidates every catalog that exposes app tools", async () => {
