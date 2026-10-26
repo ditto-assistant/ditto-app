@@ -164,7 +164,7 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
           <For each={sources()}>
             {(source) => (
               <DropdownMenuItem
-                onClick={() => open(source)}
+                onSelect={() => open(source)}
                 disabled={!!blocked(source)}
                 // The label stays the label; the reason it cannot be used
                 // belongs in the tooltip, not in place of the name.
