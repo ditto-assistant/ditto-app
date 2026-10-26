@@ -1,0 +1,117 @@
+# Agent avatar studies
+
+Design round [DITTO-1491](https://omniaura-team.atlassian.net/browse/DITTO-1491).
+Ten alternatives plus Today. These are selection mockups, not a production
+avatar system. Sample agents and conversations are illustrative. Customization
+is local to the mounted study; switching versions resets it.
+
+Peyton asked for Grok-like, mildly customizable identities for every agent,
+grounded in Ditto's Live Mode face and the retired landing avatar. Their
+direction is to explore broadly, from subtle faces to playful characters.
+Follow-up: the glasses needed improvement. Frames now fit each face's eye
+centers, use a thin continuous rim and bridge, and shrink Paper Ditto's eyes
+and catchlights together to leave clear lens space.
+
+![Ten avatar directions](review/contact-sheet.png)
+
+## Run
+
+```sh
+bun install --frozen-lockfile
+MOCKUPS_PORT=3027 bun run mockups
+```
+
+Open `http://127.0.0.1:3027/mockups/agent-avatars/paper-family`.
+Each version has its own URL. Today is `/mockups/agent-avatars/today`.
+The picker offers keyboard navigation, playback, and a narrow viewport.
+
+The unchanged picker shell comes from open PR
+[ditto-app#3358](https://github.com/ditto-assistant/ditto-app/pull/3358),
+merged into this task branch as a dependency. Authored UI stays inside this set.
+This draft must not be merged as product code.
+
+## What the source actually does
+
+Inspected against app main `0e084d060515` and landing main `dd018933d907`.
+
+- `src/components/LiveModeFace.tsx` mounts `paperditto-live.svg`. Connecting,
+  reconnecting and tool calls map to its loading expression; listening,
+  speaking and unavailable-resume have their own expressions. Playback
+  amplitude drives mouth opening. Paper family uses this real component.
+- `src/components/brand/DittoGlyph.tsx` references the frozen resting face for
+  compact avatars. Today uses it directly.
+- `src/components/v2/V2StudioSidebar.tsx` renders agent group headers with an
+  expand arrow, optional connector logo, and name. The general per-agent
+  character is missing. Today's rows explain this source shape; the app
+  context below each alternative is a mockup-local composition using real
+  V2 marks/icons and buttons, not a live sidebar or composer.
+- Landing's `src/components/Hero/DittoHead.ts` creates a Three.js head, renders
+  it into a downsampled canvas, then draws a character grid. It includes brows,
+  catchlights, a forehead motif, pointer-following and surprise triggers.
+  The old Hero component still imports it; this says nothing about whether
+  the current public entry route uses that hero. ASCII heads is a new flat
+  interpretation of that technique, not an exact rendering of the 3D rig.
+- Colors and type inherit the app's canonical brand integration. Brand-kit
+  reference `a7674893a7b5` / `v2026.09.10-18-ga767489` was read only.
+
+## Acceptance
+
+1. Every sample agent has a small, recognizable identity.
+2. A few bounded choices change the avatar immediately across its portrait,
+   roster, conversation and size samples.
+3. Compare 16/24/32/48 px and several identities in one color.
+4. Keep the app's calm visual grammar while exploring distinct character forms.
+5. Judge the same agents and expression sequence across all ten directions.
+
+All ten address 1–5. The smallest-size risks below remain design trade-offs,
+not claims of final accessibility or production acceptance.
+
+| URL suffix    | Idea                                | Bounded controls                         | Main trade-off                                      |
+| ------------- | ----------------------------------- | ---------------------------------------- | --------------------------------------------------- |
+| paper-family  | Extend the actual Live Mode face    | Tint, glasses/sprout, expression         | Best continuity; details need restraint at 16px     |
+| ascii-heads   | A face drawn in characters          | Ink, density, seeded head width          | Strong retro identity; texture disappears small     |
+| pocket-bot    | A tiny chassis and screen face      | Shell color, chassis/antenna, expression | Distinct personalities; explicitly robotic          |
+| pixel-sprites | Strict pixel-grid characters        | Color, silhouette, expression            | Crisp tiny; commits to a game-like voice            |
+| soft-pebbles  | Full, rounded character silhouettes | Color, shape, glasses/sprout             | Warm and calm; needs shape variety                  |
+| ink-faces     | Faces in one thin stroke            | Ink, outline, brow geometry              | Quietest; less recognizable from color alone        |
+| folded-notes  | An expressive folded square         | Paper color, fold, expression            | Memory/paper connection; may read as a file         |
+| orbitals      | A central face and orbit            | Color, orbit angle, satellite            | Distinct abstract form; detail needs simplification |
+| totems        | Two stacked geometric pieces        | Color, top/base geometry, expression     | Strong silhouette; more mascot than portrait        |
+| monograms     | Agent initials with a little face   | Color, container shape, expression       | Restrained; duplicate initials need distinction     |
+
+## Validation and limits
+
+- Focused oxlint: zero warnings/errors in the four authored TypeScript files.
+- `bun run check`: passed; five existing warnings elsewhere, no errors;
+  formatting checked 2,913 files.
+- `bun run typecheck`: passed.
+- `bun run build:mockups`: passed; existing simulator dynamic-import warnings.
+- Impeccable detector: no findings in this set.
+- Browser: Today plus all ten at 1440px; six agent choices in every alternative,
+  ten comparison links, no study horizontal overflow; color/reset controls
+  exercised. Desktop screenshots inspected as a batched review.
+- Real Paper Ditto glasses: DOM geometry confirmed both eyes are fully inside
+  the two lenses, with the eye group scaled to 0.64. Checked large and roster
+  versions visually.
+- Phone-width Chrome sweep captured Today and eight alternatives before
+  browser navigation stalled on Little totems. Remaining narrow-layout checks
+  are recorded in the handoff when completed. No full device certification.
+- The local development picker is the review surface. No authenticated backend,
+  production avatar storage, provider action, merge, deployment or activation
+  is part of this round.
+- Design tooling is pinned to Impeccable 4.6.0; the version check reported 4.7.0.
+  Product context also reports legacy schema/native-platform ambiguity. Updating
+  the pin or running `init` is a separate optional maintenance task.
+
+## Workspace handoff
+
+Task workspace:
+`/Users/peyton/.codex/worktrees/0d00/heyditto-stack/workspaces/agent-avatars-20261026-142131-7be5b8`.
+Clones: ditto-app, landing-astro, brand-kit. Shared task branch:
+`mockup/agent-avatars`. Only ditto-app changed; the other clones were read only.
+Scratch screenshots and check logs are under the app clone's ignored `.tmp/`.
+The comparison sheet is committed here for durable review.
+
+Next step belongs to Peyton: choose or combine directions. Record the choice
+on DITTO-1491 and create a separate implementation issue with identity storage,
+defaults, duplicate-name behavior, small-size simplification and state mapping.
