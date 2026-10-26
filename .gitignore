@@ -72,3 +72,6 @@ pglite-debug.log
 
 # Local Python virtualenv (e.g. for helper scripts) — never committed.
 .venv/
+
+# Throwaway mockup sets (mockup-picker skill); committed sets live in src/mockups/sets/
+/src/mockups/tmp/
