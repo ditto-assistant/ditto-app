@@ -88,6 +88,13 @@ const WebResourcePlanCard: Component<{
   const [quote, setQuote] = createSignal<SubscriptionChangeQuote>()
   const [consent, setConsent] = createSignal(false)
   const [paygConsent, setPaygConsent] = createSignal(false)
+  const [paygMonthlyLimit, setPaygMonthlyLimit] = createSignal("")
+  const paygLimitCents = () => {
+    const limit = Number(paygMonthlyLimit())
+    return Number.isInteger(limit) && limit >= 25 && limit <= 10000
+      ? limit * 100
+      : 0
+  }
   const [paygQuote, setPaygQuote] = createSignal<PaygQuote>()
   const [quoteError, setQuoteError] = createSignal("")
   const [paygQuoteExpired, setPaygQuoteExpired] = createSignal(false)
@@ -357,7 +364,13 @@ const WebResourcePlanCard: Component<{
     }
   }
   const purchasePayg = async () => {
-    if (!paygActionReady() || !paygConsent() || !paygQuote()) return
+    if (
+      !paygActionReady() ||
+      !paygConsent() ||
+      !paygQuote() ||
+      !paygLimitCents()
+    )
+      return
     const authorizedQuote = paygQuote()!
     if (new Date(authorizedQuote.expiresAt).getTime() <= Date.now()) {
       setPaygQuote(undefined)
@@ -369,7 +382,12 @@ const WebResourcePlanCard: Component<{
     setFundingRecoveryIntent("deposit")
     setBusy(true)
     try {
-      const session = await startPaygCheckout(authorizedQuote.quoteId)
+      const session = await startPaygCheckout(authorizedQuote.quoteId, {
+        consent: true,
+        amountCents: 2500,
+        thresholdCents: 200,
+        monthlyBudgetCents: paygLimitCents(),
+      })
       if (owner === identity) {
         if (import.meta.env.VITE_SIMULATOR) {
           const { showDemoHandoff } = await import("@/simulator/demoHandoff")
@@ -1271,8 +1289,21 @@ const WebResourcePlanCard: Component<{
                               <T>
                                 Deposit:{" "}
                                 <Var>{money(payment().depositAmountCents)}</Var>
-                                . Payment total including tax:{" "}
-                                <Var>{money(payment().grossCents)}</Var>.
+                                .{" "}
+                                <Show
+                                  when={payment().taxCalculatedAtCheckout}
+                                  fallback={
+                                    <>
+                                      <T>Payment total including tax:</T>{" "}
+                                      <Var>{money(payment().grossCents)}</Var>.
+                                    </>
+                                  }
+                                >
+                                  <T>
+                                    Tax is calculated on the Stripe checkout
+                                    page.
+                                  </T>
+                                </Show>{" "}
                                 Payment fee reserve:{" "}
                                 <Var>{money(payment().feeReserveCents)}</Var>.
                                 Net usage credits:{" "}
@@ -1286,6 +1317,31 @@ const WebResourcePlanCard: Component<{
                                 <Var>{date(payment().expiresAt)}</Var>.
                               </T>
                             </p>
+                            <label class="flex flex-col gap-1 text-sm">
+                              <T>Monthly automatic-charge limit (USD)</T>
+                              <input
+                                type="number"
+                                min="25"
+                                max="10000"
+                                step="1"
+                                required
+                                value={paygMonthlyLimit()}
+                                onInput={(event) => {
+                                  setPaygMonthlyLimit(event.currentTarget.value)
+                                  setPaygConsent(false)
+                                }}
+                                class="h-11 rounded-md border bg-background px-3"
+                              />
+                            </label>
+                            <p class="text-sm">
+                              <T>
+                                After the initial $5 payment, automatically add
+                                $25 of credits when your balance falls below $2.
+                                Applicable tax counts toward your monthly
+                                automatic-charge limit. You can change the limit
+                                or turn refills off in Plans & usage.
+                              </T>
+                            </p>
                             <label class="flex items-start gap-2 text-sm">
                               <input
                                 type="checkbox"
@@ -1296,10 +1352,10 @@ const WebResourcePlanCard: Component<{
                               />
                               <span>
                                 <T>
-                                  I authorize the quoted one-time Flex payment
-                                  and accept the disclosed fee reserve and net
-                                  usage credits. Auto-top-up remains off unless
-                                  I enable it.
+                                  I authorize the initial payment and saving my
+                                  card for $25 automatic refills below a $2
+                                  balance, within my monthly limit. I accept the
+                                  disclosed payment reserve and net credits.
                                 </T>
                               </span>
                             </label>
@@ -1308,6 +1364,7 @@ const WebResourcePlanCard: Component<{
                               disabled={
                                 !purchaseReady() ||
                                 !paygConsent() ||
+                                !paygLimitCents() ||
                                 !paygQuery.isSuccess ||
                                 !paygQuery.data.available
                               }
