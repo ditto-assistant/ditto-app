@@ -81,6 +81,9 @@ jobs:
       contents: read
     outputs:
       run: ${{ steps.gate.outputs.run }}
+      # Unique per attempt so a failed agent job can retry without replacing
+      # its earlier immutable plan. A publish-only retry retains this value.
+      plan_artifact: release-notes-plan-${{ github.run_attempt }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -110,7 +113,7 @@ jobs:
         if: steps.gate.outputs.run == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: release-notes-plan
+          name: release-notes-plan-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-notes-input/plan.json
           retention-days: 3
           if-no-files-found: error
@@ -289,7 +292,7 @@ jobs:
       - name: Download the preserved draft-time plan
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: release-notes-plan
+          name: ${{ needs.draft.outputs.plan_artifact }}
           path: ${{ runner.temp }}/draft-plan
 
       # Existing notes and package contents are never taken from the agent.

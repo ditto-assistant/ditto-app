@@ -167,13 +167,20 @@ describe("semantic-release integration", () => {
       preserve,
       notesWorkflow.indexOf("- name: Install dependencies", preserve)
     )
-    expect(preservationStep).toContain("name: release-notes-plan")
+    expect(preservationStep).toContain(
+      "name: release-notes-plan-${{ github.run_attempt }}"
+    )
     expect(preservationStep).toContain(
       "path: ${{ runner.temp }}/release-notes-input/plan.json"
     )
     expect(preservationStep).not.toContain("overwrite:")
     const publishJob = notesWorkflow.slice(notesWorkflow.indexOf("  publish:"))
-    expect(publishJob).toContain("name: release-notes-plan")
+    expect(publishJob).toContain(
+      "name: ${{ needs.draft.outputs.plan_artifact }}"
+    )
+    expect(notesWorkflow).toContain(
+      "plan_artifact: release-notes-plan-${{ github.run_attempt }}"
+    )
     expect(publishJob).toContain('"${RUNNER_TEMP}/draft-plan/plan.json"')
     const draftUpload = notesWorkflow.slice(
       notesWorkflow.indexOf("- name: Upload the draft"),
