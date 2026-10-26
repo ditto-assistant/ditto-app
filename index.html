@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ditto Telegram Chat</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: #0e1621; color: #e7e7e7;
+      display: flex; justify-content: center; align-items: center;
+    }
+
+    /* Phone-like chat frame */
+    #app {
+      width: 100%; max-width: 480px; height: 100vh; max-height: 860px;
+      display: flex; flex-direction: column;
+      background: #0e1621;
+      box-shadow: 0 0 40px rgba(0,0,0,.5);
+      overflow: hidden;
+    }
+
+    /* Header */
+    header {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 16px; background: #17212b;
+      border-bottom: 1px solid #0e1621; flex-shrink: 0;
+    }
+    .avatar {
+      width: 40px; height: 40px; border-radius: 50%;
+      background: linear-gradient(135deg, #5288c1, #766ac8);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 700; color: #fff; font-size: 18px; flex-shrink: 0;
+    }
+    .who { flex: 1; min-width: 0; }
+    .who .name { font-weight: 600; font-size: 15px; }
+    .who .status { font-size: 13px; color: #708396; }
+    .who .status.typing { color: #5288c1; }
+
+    /* Messages */
+    #messages {
+      flex: 1; overflow-y: auto;
+      padding: 16px 12px 8px;
+      display: flex; flex-direction: column; gap: 4px;
+      scroll-behavior: smooth;
+    }
+    .msg {
+      max-width: 72%; padding: 8px 12px; border-radius: 14px;
+      font-size: 14.5px; line-height: 1.4; width: fit-content;
+      word-wrap: break-word; position: relative;
+    }
+    .msg.in {
+      align-self: flex-start;             /* LEFT side, like incoming Telegram messages */
+      background: #182533; border-bottom-left-radius: 4px;
+    }
+    .msg.out {
+      align-self: flex-end;               /* RIGHT side, like outgoing messages */
+      background: #2b5278; border-bottom-right-radius: 4px;
+    }
+    .msg .time {
+      font-size: 11px; color: rgba(255,255,255,.45);
+      float: right; margin: 6px 0 0 8px;
+    }
+
+    /* Typing indicator — must live INSIDE the message flow, on the incoming
+       (left) side, styled like a normal incoming bubble. Never centered,
+       never on the right, never overlapping other messages. */
+    .msg.typing {
+      display: flex; align-items: center; gap: 5px;
+      padding: 12px 14px; margin-top: 2px;
+    }
+    .msg.typing .dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: #708396; animation: bounce 1.2s infinite ease-in-out;
+    }
+    .msg.typing .dot:nth-child(2) { animation-delay: .15s; }
+    .msg.typing .dot:nth-child(3) { animation-delay: .3s; }
+    @keyframes bounce {
+      0%, 60%, 100% { transform: translateY(0); opacity: .5; }
+      30% { transform: translateY(-4px); opacity: 1; }
+    }
+    .hidden { display: none !important; }
+
+    /* Input bar */
+    footer {
+      display: flex; gap: 8px; padding: 10px 12px;
+      background: #17212b; flex-shrink: 0;
+    }
+    #input {
+      flex: 1; background: #242f3d; border: none; outline: none;
+      color: #e7e7e7; font-size: 15px; padding: 11px 14px;
+      border-radius: 22px;
+    }
+    #send {
+      background: #5288c1; color: #fff; border: none; cursor: pointer;
+      width: 42px; height: 42px; border-radius: 50%; font-size: 18px;
+      flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+    }
+    #send:disabled { opacity: .5; cursor: default; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <header>
+      <div class="avatar">D</div>
+      <div class="who">
+        <div class="name">Ditto Bot</div>
+        <div class="status" id="status">online</div>
+      </div>
+    </header>
+
+    <div id="messages"></div>
+
+    <footer>
+      <input id="input" type="text" placeholder="Message" autocomplete="off">
+      <button id="send" title="Send">➤</button>
+    </footer>
+  </div>
+
+  <script>
+    const messagesEl = document.getElementById("messages");
+    const statusEl = document.getElementById("status");
+    const inputEl = document.getElementById("input");
+    const sendBtn = document.getElementById("send");
+
+    // Typing indicator element: an incoming-style bubble that sits in the
+    // normal message flow (left-aligned), right below the last message.
+    const typingEl = document.createElement("div");
+    typingEl.className = "msg in typing hidden";
+    typingEl.id = "typing";
+    typingEl.innerHTML = '<span class="dot"></span><span class="dot"></span><span class="dot"></span>';
+    messagesEl.appendChild(typingEl);
+
+    function scrollDown() {
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function timeStr() {
+      return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    }
+
+    function addMessage(text, kind) {
+      const el = document.createElement("div");
+      el.className = "msg " + kind;
+      el.textContent = text;
+      const t = document.createElement("span");
+      t.className = "time";
+      t.textContent = timeStr();
+      el.appendChild(t);
+      // keep the indicator always at the bottom of the flow
+      messagesEl.insertBefore(el, typingEl);
+      scrollDown();
+    }
+
+    function setTyping(on) {
+      typingEl.classList.toggle("hidden", !on);
+      statusEl.textContent = on ? "typing…" : "online";
+      statusEl.classList.toggle("typing", on);
+      if (on) scrollDown();
+    }
+
+    let busy = false;
+    async function send() {
+      const text = inputEl.value.trim();
+      if (!text || busy) return;
+      busy = true;
+      sendBtn.disabled = true;
+      inputEl.value = "";
+
+      addMessage(text, "out");
+      setTyping(true); // indicator appears in-place, left side
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text })
+        });
+        const data = await res.json();
+        setTyping(false);
+        addMessage(data.reply, "in");
+      } catch (e) {
+        setTyping(false);
+        addMessage("⚠️ Connection error. Try again.", "in");
+      } finally {
+        busy = false;
+        sendBtn.disabled = false;
+        inputEl.focus();
+      }
+    }
+
+    sendBtn.addEventListener("click", send);
+    inputEl.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+    inputEl.focus();
+
+    // Greeting
+    fetch("/api/greeting")
+      .then(r => r.json())
+      .then(d => addMessage(d.reply, "in"))
+      .catch(() => {});
+  </script>
+</body>
+</html>
