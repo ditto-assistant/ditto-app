@@ -520,9 +520,8 @@ describe("ChatMessage", () => {
     const settled = screen.getByTestId("auto-decision-status")
     expect(settled).not.toHaveAttribute("data-animate")
     expect(settled).toHaveTextContent("GPT-6 Luna")
-    expect(screen.getByTestId("auto-decision-effort")).toHaveAttribute(
-      "title",
-      "Low reasoning"
+    expect(screen.getByTestId("auto-decision-trigger")).toHaveAccessibleName(
+      "Auto chose GPT-6 Luna · Low reasoning"
     )
   })
 

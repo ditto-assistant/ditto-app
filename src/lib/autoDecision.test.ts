@@ -4,6 +4,7 @@ import type { TranslateFn } from "@/i18n"
 import {
   autoEffortLabel,
   autoEffortLevel,
+  autoEffortName,
   cachedModelDisplayName,
   parseAutoDecision,
   readableModelName,
@@ -138,6 +139,13 @@ describe("labels", () => {
     expect(autoEffortLabel("xhigh", t)).toBe("Extra high reasoning")
     expect(autoEffortLabel("ultra", t)).toBeUndefined()
     expect(autoEffortLabel(undefined, t)).toBeUndefined()
+  })
+
+  it("names the effort alone for the details' Reasoning row", () => {
+    expect(
+      ["none", "low", "medium", "high", "max"].map((e) => autoEffortName(e, t))
+    ).toEqual(["None", "Low", "Medium", "High", "Extra high"])
+    expect(autoEffortName("ultra", t)).toBeUndefined()
   })
 
   it("places each effort on the reasoning meter", () => {

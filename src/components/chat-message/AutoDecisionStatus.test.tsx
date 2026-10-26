@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AutoDecision } from "@/lib/autoDecision"
 import AutoDecisionStatus from "./AutoDecisionStatus"
@@ -39,9 +39,8 @@ describe("AutoDecisionStatus", () => {
     )
     // No "Auto" label and no reasoning words on screen: the meter says it.
     expect(status.querySelector(":not(.sr-only) > svg")).toBeNull()
-    expect(screen.getByTestId("auto-decision-effort")).toHaveAttribute(
-      "title",
-      "Low reasoning"
+    expect(screen.getByTestId("auto-decision-trigger")).toHaveAccessibleName(
+      "Auto chose GPT-6 Luna · Low reasoning"
     )
     expect(filledBars()).toBe(1)
     expect(screen.getByRole("status")).toHaveTextContent(
@@ -60,10 +59,28 @@ describe("AutoDecisionStatus", () => {
       <AutoDecisionStatus decision={{ ...decision, effort: "none" }} />
     ))
     expect(filledBars()).toBe(0)
-    expect(screen.getByTestId("auto-decision-effort")).toHaveAttribute(
-      "title",
-      "No reasoning"
-    )
+  })
+
+  it("spells the choice out when tapped", async () => {
+    setReducedMotion(false)
+    render(() => <AutoDecisionStatus decision={decision} />)
+    expect(screen.queryByTestId("auto-decision-details")).toBeNull()
+    fireEvent.click(screen.getByTestId("auto-decision-trigger"))
+    const details = await screen.findByTestId("auto-decision-details")
+    expect(details).toHaveTextContent("Chosen by Auto")
+    expect(details).toHaveTextContent("ModelGPT-6 Luna")
+    expect(details).toHaveTextContent("ReasoningLow")
+  })
+
+  it("names no reasoning in the details too", async () => {
+    setReducedMotion(false)
+    render(() => (
+      <AutoDecisionStatus decision={{ ...decision, effort: "none" }} />
+    ))
+    fireEvent.click(screen.getByTestId("auto-decision-trigger"))
+    expect(
+      await screen.findByTestId("auto-decision-details")
+    ).toHaveTextContent("ReasoningNone")
   })
 
   it("draws no meter for an effort it does not know", () => {

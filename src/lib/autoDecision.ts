@@ -203,6 +203,31 @@ export function autoEffortLabel(
   return undefined
 }
 
+/**
+ * The effort on its own, for a "Reasoning" row that already names it:
+ * "Low", not "Low reasoning". Undefined for an effort this app does not know.
+ */
+export function autoEffortName(
+  effort: string | undefined,
+  t: TranslateFn
+): string | undefined {
+  switch (effort) {
+    case "none":
+      return t(msg("None"))
+    case "minimal":
+    case "low":
+      return t(msg("Low"))
+    case "medium":
+      return t(msg("Medium"))
+    case "high":
+      return t(msg("High"))
+    case "xhigh":
+    case "max":
+      return t(msg("Extra high"))
+  }
+  return undefined
+}
+
 /** How many steps the reasoning meter has. */
 export const AUTO_EFFORT_LEVELS = 4
 
