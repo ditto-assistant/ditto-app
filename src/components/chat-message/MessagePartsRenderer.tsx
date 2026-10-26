@@ -1,3 +1,4 @@
+import { useFeature } from "@/hooks/useFeatures"
 import type { DittoAppIcon } from "@/components/v2/V2AppIcons"
 import { Key } from "@solid-primitives/keyed"
 import {
@@ -35,6 +36,11 @@ import {
   Wrench,
 } from "@/components/v2/V2AppIcons"
 import { ExternalLink } from "lucide-solid"
+import {
+  ChatAppConnectionsCard,
+  isChatAppDiscoveryTool,
+  parseChatAppConnectionOffers,
+} from "./ChatAppConnectionsCard"
 import {
   Accessor,
   children,
@@ -675,7 +681,7 @@ const getInteractiveToolResultRecord = (
   })
 }
 
-const isGenerativeToolResult = (part: ContentV2) => {
+const isOtherGenerativeToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
   return (
     isGenerativeCardOutput(part.toolCallResponse?.output) ||
@@ -716,6 +722,35 @@ const AndroidExplicitContentPlaceholder: Component = () => (
 
 const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const t = useT()
+  // Map tool call IDs to their tool names (for looking up names in tool_result rendering)
+  const toolCallNames = createMemo(() => {
+    const map = new Map<string, string>()
+    for (const p of props.parts) {
+      if (p.type === "tool_call" && p.toolCall?.id && p.toolCall?.name) {
+        map.set(p.toolCall.id, p.toolCall.name)
+      }
+    }
+    return map
+  })
+
+  const chatDiscoveryEnabled = useFeature("chat_app_discovery")
+  const getConnectionOffers = (part: ContentV2) => {
+    if (
+      !chatDiscoveryEnabled() ||
+      part.type !== "tool_result" ||
+      !part.toolCallResponse
+    )
+      return []
+    const origin =
+      toolCallNames().get(part.toolCallResponse.id) ??
+      part.toolCallResponse.originToolName
+    return isChatAppDiscoveryTool(origin)
+      ? parseChatAppConnectionOffers(part.toolCallResponse.output)
+      : []
+  }
+  const isGenerativeToolResult = (part: ContentV2) =>
+    isOtherGenerativeToolResult(part) || getConnectionOffers(part).length > 0
+
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
 
@@ -1027,17 +1062,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         )
       : []
   )
-
-  // Map tool call IDs to their tool names (for looking up names in tool_result rendering)
-  const toolCallNames = createMemo(() => {
-    const map = new Map<string, string>()
-    for (const p of props.parts) {
-      if (p.type === "tool_call" && p.toolCall?.id && p.toolCall?.name) {
-        map.set(p.toolCall.id, p.toolCall.name)
-      }
-    }
-    return map
-  })
 
   const toolCallArgsById = createMemo(() => {
     const map = new Map<string, unknown>()
@@ -1893,6 +1917,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (isAbsorbedToolResult(part)) return null
         const { rawOutput, output, parsedOutput, isStringFallback } =
           parseToolResultOutput(part)
+
+        const connectionOffers = getConnectionOffers(part)
+        if (connectionOffers.length > 0) {
+          return <ChatAppConnectionsCard apps={connectionOffers} />
+        }
 
         // Huge generic payloads are deferred until asked for; rendering them
         // inline stalls the transcript.
