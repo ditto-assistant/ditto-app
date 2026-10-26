@@ -29,6 +29,74 @@ afterEach(() => {
 })
 
 describe("v2Notifications", () => {
+  it.each(["info", "warning", "loading", "error"] as const)(
+    "does not restore a legacy %s update action as notification history",
+    (status) => {
+      const row = {
+        id: "app-update:pending",
+        kind: "system" as const,
+        title: "Updating Ditto",
+        body: "Drafts are kept.",
+        timestamp: 1,
+        action: "apply_update" as const,
+        feedback: {
+          status,
+          retention: "history" as const,
+          dismissible: false,
+          duration: Infinity,
+        },
+      }
+      localStorage.setItem(
+        "ditto:v2-notifications-history:reader",
+        JSON.stringify([
+          row,
+          { ...row, id: "unrelated", action: undefined, title: "Upload" },
+          {
+            ...row,
+            id: "app-updated:2.1.3",
+            action: undefined,
+            title: "Ditto updated",
+            feedback: { ...row.feedback, status: "success" },
+          },
+        ])
+      )
+      setV2NotificationScope("reader")
+      expect(
+        v2Notifications()
+          .map((entry) => entry.id)
+          .sort()
+      ).toEqual(["app-updated:2.1.3", "unrelated"])
+      expect(v2NotificationPeekQueue()).toEqual([])
+    }
+  )
+
+  it("keeps a live update actionable in history but never persists it across loads", () => {
+    setV2NotificationScope("reader")
+    upsertV2Notification({
+      id: "app-update:pending",
+      kind: "system",
+      title: "Update available",
+      body: "Drafts are kept.",
+      timestamp: 1,
+      action: "apply_update",
+      feedback: {
+        status: "info",
+        retention: "history",
+        dismissible: true,
+        duration: 6000,
+      },
+    })
+    expect(v2Notifications()).toHaveLength(1)
+    expect(v2Notifications()[0].action).toBe("apply_update")
+    expect(v2NotificationPeek()?.id).toBe("app-update:pending")
+    expect(
+      JSON.parse(localStorage.getItem("ditto:v2-notifications-history:reader")!)
+    ).toEqual([])
+    setV2NotificationScope("other")
+    setV2NotificationScope("reader")
+    expect(v2Notifications()).toEqual([])
+  })
+
   it("keeps MCP cleanup distinct from general memory suggestions", () => {
     expect(v2KindFromServerKind("mcp_cleanup_suggested")).toBe("mcp")
     expect(v2KindFromServerKind("memory_merge_pending")).toBe("memory")

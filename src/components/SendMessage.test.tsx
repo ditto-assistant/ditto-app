@@ -1607,7 +1607,13 @@ beforeEach(() => {
   cancelQueuedConversationMove()
   setPersonalMainIsEmpty(false)
   agentThreads.kgID = undefined
-  agentThreads.ensureSpaceMain.mockReset()
+  // Unrelated graph tests retain an existing server-owned legacy Main.
+  // Canonical Main and resolution races provide their own responses below.
+  agentThreads.ensureSpaceMain
+    .mockReset()
+    .mockImplementation(async (_uid: string, kgID: string) => ({
+      ok: { id: "main", agentId: "main", kgID, threadKind: "main" },
+    }))
   homePlacement.enabled = false
   homePlacement.resolve.mockReset().mockResolvedValue({ kind: "main" })
   agentThreads.create.mockReset().mockResolvedValue({
@@ -8750,7 +8756,7 @@ describe("SendMessage", () => {
           target: expect.objectContaining({ threadID: "historical-agent" }),
         })
       )
-      expect(mockSetActiveThreadId).toHaveBeenCalledWith(null, {
+      expect(mockSetActiveThreadId).toHaveBeenCalledWith("main", {
         invalidateConversations: false,
       })
     })
@@ -11425,6 +11431,213 @@ describe("local card submission", () => {
       invalidateConversations: false,
     })
     expect(pendingAgentThread()).toBeNull()
+  })
+
+  describe("Space Main alias sends", () => {
+    const kgID = "app_design_test-user-123"
+    const mainID = `main:${kgID}`
+    const selectSpace = () => {
+      agentThreads.kgID = kgID
+      Object.assign(mockActiveGraph.state, {
+        alias: "design",
+        kgID,
+        status: "resolved",
+        ready: true,
+      })
+      agentThreads.ensureSpaceMain.mockResolvedValue({
+        ok: { id: mainID, agentId: mainID, kgID, threadKind: "main" },
+      })
+    }
+
+    for (const commandDriven of [false, true]) {
+      it.each([null, "main"])(
+        `resolves %s before upload and ${commandDriven ? "queued" : "streamed"} submission`,
+        async (alias) => {
+          selectSpace()
+          mockCommandProtocolEnabled[1](commandDriven)
+          mockActiveThreadId[1](alias)
+          const file = createTestFile("diagram.png", "image/png")
+          mockImages[1]([file])
+          mockMessage[1]("Build the defensive workflow")
+          mockSocketExecuteCommand.mockImplementationOnce(async () => ({
+            type: "command.ack",
+            data: {
+              turnID: "space-main-turn",
+              messageID: "space-main-turn",
+              disposition: "starting",
+              message: mockQueueRestEvent(mainID, {
+                id: "space-main-turn",
+                graphID: kgID,
+                status: "running",
+              }),
+            },
+          }))
+          renderSendMessage()
+          fireEvent.click(screen.getByLabelText("Send message"))
+
+          await waitFor(() =>
+            expect(
+              commandDriven ? mockSocketExecuteCommand : mockPrompt
+            ).toHaveBeenCalledOnce()
+          )
+          expect(agentThreads.ensureSpaceMain).toHaveBeenCalledExactlyOnceWith(
+            "test-user-123",
+            kgID
+          )
+          expect(agentThreads.create).not.toHaveBeenCalled()
+          expect(mockUploadImage).toHaveBeenCalledWith(file, {
+            sessionId: mainID,
+            user: mockAuthUser[0](),
+          })
+          expect(mockSetActiveThreadId).toHaveBeenCalledWith(mainID, {
+            invalidateConversations: false,
+          })
+          if (commandDriven) {
+            await waitFor(() =>
+              expect(mockAddCommandMessage).toHaveBeenCalledOnce()
+            )
+            expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+              expect.objectContaining({
+                name: "turn.submit",
+                target: expect.objectContaining({
+                  threadID: mainID,
+                  graphID: kgID,
+                }),
+              })
+            )
+            expect(mockAddCommandMessage).toHaveBeenCalledWith(
+              expect.any(Array),
+              mainID,
+              "space-main-turn",
+              { codeTask: false }
+            )
+            expect(mockStartRemoteStream).toHaveBeenCalledWith(
+              mainID,
+              "Build the defensive workflow",
+              kgID,
+              { turnID: "space-main-turn" },
+              expect.any(Array),
+              true
+            )
+            expect(mockPrompt).not.toHaveBeenCalled()
+          } else {
+            expect(mockPrompt.mock.calls[0]![0]).toMatchObject({
+              sessionId: mainID,
+            })
+            expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+              expect.any(Array),
+              mainID,
+              expect.any(String)
+            )
+          }
+        }
+      )
+    }
+
+    it("uses a server-returned legacy Main instead of inventing an identity", async () => {
+      selectSpace()
+      agentThreads.ensureSpaceMain.mockResolvedValue({
+        ok: { id: "main", agentId: "main", kgID, threadKind: "main" },
+      })
+      mockMessage[1]("Continue the existing legacy Main")
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(mockPrompt.mock.calls[0]![0]).toMatchObject({ sessionId: "main" })
+      expect(mockSetActiveThreadId).not.toHaveBeenCalledWith(
+        mainID,
+        expect.anything()
+      )
+    })
+
+    it("keeps the draft and attachments when Main resolution fails", async () => {
+      selectSpace()
+      agentThreads.ensureSpaceMain.mockResolvedValueOnce({
+        err: new Error("Failed to fetch"),
+      })
+      const file = createTestFile("private.png", "image/png")
+      mockImages[1]([file])
+      mockMessage[1]("Keep this workflow request")
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => expect(filedErrors()).not.toHaveLength(0))
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+      expect(mockUploadImage).not.toHaveBeenCalled()
+      expect(mockMessage[0]()).toBe("Keep this workflow request")
+      expect(mockImages[0]()).toEqual([file])
+    })
+
+    it.each([false, true])(
+      "keeps a cancelled Main draft without duplicating its owned copy (displaced: %s)",
+      async (displaced) => {
+        selectSpace()
+        const resolution = createDeferred<{ ok: { id: string } }>()
+        agentThreads.ensureSpaceMain.mockReturnValueOnce(resolution.promise)
+        mockMessage[1]("Original workflow draft")
+        renderSendMessage()
+        const submit = mockRegisterSubmitCallback.mock.calls.at(
+          -1
+        )![0] as () => Promise<{ status: string }>
+        const submission = submit()
+        await waitFor(() =>
+          expect(agentThreads.ensureSpaceMain).toHaveBeenCalledOnce()
+        )
+        if (displaced) mockMessage[1]("Newer workflow draft")
+        // A changed pending target cancels the send even when the visible
+        // composer still owns the complete original draft in the same scope.
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        resolution.resolve({ ok: { id: mainID } })
+
+        expect((await submission).status).toBe("blocked")
+        expect(mockPrompt).not.toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+        expect(mockMessage[0]()).toBe(
+          displaced ? "Newer workflow draft" : "Original workflow draft"
+        )
+        const recovery = document.querySelector("[data-failed-submission]")
+        if (displaced)
+          expect(recovery?.textContent).toContain("Original workflow draft")
+        else expect(recovery).toBeNull()
+      }
+    )
+
+    it.each(["thread", "graph", "account", "draft"])(
+      "does not send or upload after a %s change during Main resolution",
+      async (change) => {
+        selectSpace()
+        const resolution = createDeferred<{ ok: { id: string } }>()
+        agentThreads.ensureSpaceMain.mockReturnValueOnce(resolution.promise)
+        const originalFile = createTestFile("private.png", "image/png")
+        mockImages[1]([originalFile])
+        mockMessage[1]("Keep the original draft private")
+        renderSendMessage()
+        const submit = mockRegisterSubmitCallback.mock.calls.at(
+          -1
+        )![0] as () => Promise<{ status: string }>
+        const submission = submit()
+        await waitFor(() =>
+          expect(agentThreads.ensureSpaceMain).toHaveBeenCalledOnce()
+        )
+        mockMessage[1]("Newer draft")
+        if (change === "thread") mockActiveThreadId[1]("another-thread")
+        if (change === "graph")
+          Object.assign(mockActiveGraph.state, {
+            alias: "other",
+            kgID: "app_other_owner",
+          })
+        if (change === "account") mockAuthUser[1]({ uid: "another-user" })
+        if (change === "draft")
+          startNewAgentThread({ agentId: "other", agentName: "Other agent" })
+        resolution.resolve({ ok: { id: mainID } })
+        expect((await submission).status).toBe("blocked")
+        expect(mockPrompt).not.toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+        expect(mockUploadImage).not.toHaveBeenCalled()
+        expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+        expect(mockMessage[0]()).toBe("Newer draft")
+      }
+    )
   })
 
   describe("chat placement from Home", () => {

@@ -50,6 +50,24 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("update notifications", () => {
+  it("clears an earlier pending update on an ordinary same-version load", () => {
+    render(() => <UpdateNotification />)
+    expect(mocks.remove).toHaveBeenCalledWith("app-update:pending")
+    expect(mocks.upsert).not.toHaveBeenCalled()
+  })
+
+  it("keeps a genuinely pending update even when the installed version just changed", () => {
+    Object.assign(mocks.state, { justUpdated: true, needsRefresh: true })
+    render(() => <UpdateNotification />)
+    expect(mocks.remove).not.toHaveBeenCalled()
+    expect(mocks.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "app-update:pending",
+        action: "apply_update",
+      })
+    )
+  })
+
   it("publishes ready and required updates to one actionable row without a separate popup", () => {
     const { container } = render(() => <UpdateNotification />)
     window.dispatchEvent(
