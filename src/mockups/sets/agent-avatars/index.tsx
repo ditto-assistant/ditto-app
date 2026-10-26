@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button"
 import { V2AppMark, V2Icon } from "@/components/v2/V2Brand"
 import { defineMockupSet, usePlayback } from "../../define"
 import Avatar from "./Avatar"
+import PaperStudio from "./PaperStudio"
 import { agents, type Direction, directions, tones } from "./data"
 import { createScenario, type FaceState } from "./scenario"
 import "./avatars.css"
@@ -405,7 +406,12 @@ export default defineMockupSet({
       id: direction.id,
       label: direction.name,
       idea: direction.idea,
-      component: () => <Study direction={direction} />,
+      component: () =>
+        direction.id === "paper-family" ? (
+          <PaperStudio />
+        ) : (
+          <Study direction={direction} />
+        ),
     })),
   ],
 })

@@ -1,0 +1,136 @@
+[
+  {
+    "classes": [
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_eye",
+      "_2wE0bW_eye"
+    ],
+    "elementCounts": {
+      "circle": 11,
+      "clipPath": 1,
+      "defs": 1,
+      "g": 4,
+      "path": 9
+    },
+    "state": "idle"
+  },
+  {
+    "classes": [
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_eye",
+      "_2wE0bW_eye"
+    ],
+    "elementCounts": {
+      "circle": 11,
+      "clipPath": 1,
+      "defs": 1,
+      "g": 4,
+      "path": 9
+    },
+    "state": "working"
+  },
+  {
+    "classes": [
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_eye",
+      "_2wE0bW_eye"
+    ],
+    "elementCounts": {
+      "circle": 11,
+      "clipPath": 1,
+      "defs": 1,
+      "g": 4,
+      "path": 9
+    },
+    "state": "bored"
+  },
+  {
+    "classes": [
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_eye",
+      "_2wE0bW_eye"
+    ],
+    "elementCounts": {
+      "circle": 11,
+      "clipPath": 1,
+      "defs": 1,
+      "g": 4,
+      "path": 9
+    },
+    "state": "alerting"
+  },
+  {
+    "classes": [
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_eye",
+      "_2wE0bW_eye"
+    ],
+    "elementCounts": {
+      "circle": 11,
+      "clipPath": 1,
+      "defs": 1,
+      "g": 4,
+      "path": 9
+    },
+    "state": "thinking"
+  },
+  {
+    "classes": [
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_head",
+      "_2wE0bW_eye",
+      "_2wE0bW_eye"
+    ],
+    "elementCounts": {
+      "circle": 11,
+      "clipPath": 1,
+      "defs": 1,
+      "g": 4,
+      "linearGradient": 1,
+      "path": 11,
+      "stop": 5
+    },
+    "state": "celebrate"
+  }
+]

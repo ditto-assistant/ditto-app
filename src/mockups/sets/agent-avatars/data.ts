@@ -3,7 +3,7 @@ export const directions = [
     id: "paper-family",
     name: "Paper family",
     line: "The face you know, with a little more you.",
-    idea: "Extend the real Live Mode face with a paper tint and one tiny accessory.",
+    idea: "Customize Paper Ditto’s accessories and expressions, then watch an agent work and hand off messages.",
     control: "Paper tint · accessory · expression",
     tradeoff:
       "Strongest connection to Ditto today; accessories must stay quiet at small sizes.",

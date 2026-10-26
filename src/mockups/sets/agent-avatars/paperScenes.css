@@ -1,0 +1,424 @@
+/* Paper puppets: fixed identity, detached hands, and objects with contact. */
+.ps-stage {
+  min-height: 360px;
+  perspective: 680px;
+  overflow: visible;
+}
+.ps-actor {
+  position: relative;
+  z-index: 2;
+  transform-style: preserve-3d;
+  transform: rotateY(var(--ps-view-y, 0deg));
+  transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ps-character {
+  transform-style: preserve-3d;
+}
+.ps-silhouette {
+  transform: translateZ(2px);
+}
+.ps-depth {
+  transform: translateZ(-6px);
+}
+.ps-depth * {
+  fill: var(--ps-fold);
+}
+.ps-face {
+  transform: translateZ(5px);
+}
+.ps-character .ps-accessories {
+  transform: translateZ(8px);
+}
+.ps-actor[data-scene="computer"],
+.ps-actor[data-scene="teacher"] {
+  transform: translateX(-32px) rotateY(var(--ps-view-y, 32deg)) rotateZ(-3deg);
+}
+.ps-actor[data-scene="mail"] {
+  position: absolute;
+  top: 207px;
+  clip-path: inset(80px 0 0 0);
+  left: calc(50% - 130px);
+  padding: 0;
+  transform-origin: 0 0;
+  transform: scale(0.48) rotateY(var(--ps-view-y, 0deg));
+  z-index: 3;
+}
+.ps-work-scene {
+  --scene-paper: var(--ditto-paper);
+  --scene-ink: var(--ditto-paper-ink);
+  --scene-fold: var(--ditto-selection);
+  --scene-canvas: var(--av-surface);
+  --scene-muted: var(--av-muted);
+  --scene-rule: var(--av-line);
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  translate: -50% 0;
+  width: 320px;
+  max-width: 100%;
+  height: 220px;
+  z-index: 3;
+  pointer-events: none;
+}
+.ps-work-scene > svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.ps-floating-hand {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.ps-type-left {
+  animation: ps-hand-type-left 700ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+.ps-type-right {
+  animation: ps-hand-type-right 850ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+.ps-scene-key {
+  animation: ps-key-contact 1.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation-delay: calc(var(--key) * 110ms);
+}
+.ps-monitor-line {
+  stroke-dasharray: 120;
+  animation: ps-screen-work 3s steps(9, end) infinite;
+}
+.ps-monitor-cursor {
+  animation: ps-caret 900ms steps(2, end) infinite;
+}
+.ps-write-hand {
+  transform-box: view-box;
+  transform-origin: 187px 144px;
+  animation: ps-hand-write 2.8s linear infinite;
+}
+.ps-written-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: ps-ink-arrive 2.8s linear infinite;
+}
+.ps-hold-page {
+  transform: rotate(-9deg);
+}
+.ps-conductor-left {
+  transform-origin: 57px 101px;
+  animation: ps-conduct-left 1.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+.ps-conductor-right {
+  transform-origin: 263px 101px;
+  animation: ps-conduct-right 2.1s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+.ps-subagent-trio {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: -9px;
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+}
+.ps-subagent-trio > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+.ps-subagent-trio > div > span:last-child {
+  font-size: 10px;
+  color: var(--av-muted);
+}
+.ps-subagent-trio > div:nth-child(2) {
+  transform: translateY(-8px);
+}
+.ps-marshal-left {
+  transform-origin: 59px 103px;
+  animation: ps-marshal-left 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+.ps-marshal-right {
+  transform-origin: 259px 103px;
+  animation: ps-marshal-right 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+.ps-wand-light {
+  filter: blur(2px);
+}
+.ps-incoming-plane {
+  transform-origin: 160px 165px;
+  animation: ps-plane-arrive 3.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.ps-road {
+  animation: ps-road-move 2s linear infinite;
+}
+.ps-mail-handoff {
+  animation: ps-mail-pass 2.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.ps-work-scene[data-delivery="waiting"] .ps-mail-handoff {
+  animation: none;
+  transform: translate(20px, -14px);
+  opacity: 0.65;
+}
+.ps-work-scene[data-delivery="confirmed"] .ps-mail-handoff {
+  animation: none;
+  opacity: 0;
+}
+.ps-work-scene[data-delivery="waiting"] .ps-road,
+.ps-work-scene[data-delivery="confirmed"] .ps-road {
+  animation-play-state: paused;
+}
+.ps-mail-provider {
+  position: absolute;
+  right: -2px;
+  top: 24px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  background: var(--av-surface);
+  border: 1px solid var(--av-line);
+  border-radius: 10px;
+}
+.ps-mail-provider > span:last-child:not(:first-child) {
+  position: absolute;
+  right: -4px;
+  bottom: -5px;
+  width: 17px;
+  height: 17px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--av-text);
+  color: var(--av-ground);
+}
+.ps-adjust-glasses {
+  transform-origin: 78px 29px;
+  animation: ps-push-glasses 3.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+.ps-hold-map {
+  transform: rotate(14deg);
+}
+.ps-survey-marker {
+  transform-origin: 147px 140px;
+  animation: ps-place-marker 2.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+.ps-teacher-point {
+  transform-origin: 127px 142px;
+  animation: ps-point-lesson 3s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+.ps-board-lesson {
+  stroke-dasharray: 290;
+  animation: ps-screen-work 4s steps(10, end) infinite;
+}
+.ps-work-scene[data-motion="paused"] *,
+.ps-stage[data-motion="paused"] .ps-actor * {
+  animation-play-state: paused !important;
+}
+.ps-view-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--av-line);
+}
+.ps-view-options button {
+  min-height: 44px;
+  padding: 8px;
+  font-size: 11px;
+  color: var(--av-muted);
+  border: 1px solid transparent;
+  border-radius: 7px;
+}
+.ps-view-options button[aria-pressed="true"] {
+  color: var(--av-text);
+  border-color: var(--av-line);
+}
+.ps-view-options .ps-surprises {
+  margin-left: auto;
+}
+@keyframes ps-hand-type-left {
+  0%,
+  100% {
+    transform: translate(-3px, -4px) rotate(7deg);
+  }
+  45% {
+    transform: translate(2px, 8px) rotate(-5deg);
+  }
+}
+@keyframes ps-hand-type-right {
+  0%,
+  100% {
+    transform: translate(3px, 6px) rotate(-7deg);
+  }
+  45% {
+    transform: translate(-2px, -5px) rotate(6deg);
+  }
+}
+@keyframes ps-key-contact {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  35% {
+    opacity: 1;
+  }
+}
+@keyframes ps-screen-work {
+  0% {
+    stroke-dashoffset: 120;
+  }
+  75%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes ps-hand-write {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0);
+  }
+  18% {
+    transform: translate(8px, -2px) rotate(3deg);
+  }
+  35% {
+    transform: translate(14px, 1px) rotate(-2deg);
+  }
+  55% {
+    transform: translate(2px, 7px) rotate(2deg);
+  }
+  75% {
+    transform: translate(15px, 6px) rotate(-3deg);
+  }
+}
+@keyframes ps-ink-arrive {
+  0% {
+    stroke-dashoffset: 1;
+  }
+  85%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes ps-conduct-left {
+  0%,
+  100% {
+    transform: rotate(-24deg);
+  }
+  35% {
+    transform: rotate(22deg);
+  }
+  60% {
+    transform: rotate(-8deg);
+  }
+}
+@keyframes ps-conduct-right {
+  0%,
+  100% {
+    transform: rotate(24deg);
+  }
+  25% {
+    transform: rotate(-20deg);
+  }
+  65% {
+    transform: rotate(8deg);
+  }
+}
+@keyframes ps-marshal-left {
+  0%,
+  100% {
+    transform: rotate(-36deg);
+  }
+  40%,
+  60% {
+    transform: rotate(12deg);
+  }
+}
+@keyframes ps-marshal-right {
+  0%,
+  100% {
+    transform: rotate(36deg);
+  }
+  40%,
+  60% {
+    transform: rotate(-12deg);
+  }
+}
+@keyframes ps-plane-arrive {
+  0% {
+    transform: translateY(85px) scale(0.35);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+@keyframes ps-road-move {
+  to {
+    stroke-dashoffset: -62;
+  }
+}
+@keyframes ps-mail-pass {
+  0% {
+    transform: translate(-30px, 35px) rotate(-12deg);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  80%,
+  100% {
+    transform: translate(20px, -14px) rotate(0);
+    opacity: 1;
+  }
+}
+@keyframes ps-push-glasses {
+  0%,
+  100% {
+    transform: translate(-6px, 20px) rotate(-18deg);
+  }
+  35%,
+  60% {
+    transform: translate(3px, -8px) rotate(6deg);
+  }
+}
+@keyframes ps-place-marker {
+  0%,
+  100% {
+    transform: translate(0, -18px);
+  }
+  40%,
+  70% {
+    transform: translate(0, 5px);
+  }
+}
+@keyframes ps-point-lesson {
+  0%,
+  100% {
+    transform: rotate(-8deg);
+  }
+  35% {
+    transform: rotate(7deg);
+  }
+  60% {
+    transform: rotate(-3deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ps-work-scene *,
+  .ps-stage .ps-actor {
+    animation: none !important;
+    transition: none !important;
+  }
+  .ps-mail-handoff {
+    transform: translate(20px, -14px);
+    opacity: 1;
+  }
+  .ps-written-line {
+    stroke-dashoffset: 0;
+  }
+  .ps-incoming-plane {
+    opacity: 1;
+  }
+}

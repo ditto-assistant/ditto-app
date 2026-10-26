@@ -1,5 +1,65 @@
 # Agent avatar studies
 
+## Paper family, second round
+
+The Paper family URL now opens a larger character and motion studio. The other
+nine directions and Today remain in the picker. This incorporates Peyton’s
+requests for independent body shapes, more accessories and expressions, literal
+floating hands, contextual surprise scenes, and side views.
+
+- Bodies: the original Paper face, Turned corner, Bookmark, Concertina, Scroll,
+  Ticket, and Paper stack. Body, color, eyewear, headwear, extras and expression
+  are independent choices, retained separately for each sample agent while mounted.
+- Accessories: studio/round glasses, sunshades; sprout, cap, beanie, bow, halo,
+  crown; headphones, freckles and a star pin. Scholar scenes can temporarily put
+  glasses on without changing the saved study look.
+- Expressions: Content, Curious, Focused, Skeptical, Surprised, Sleepy and
+  Delighted. Auto follows the activity.
+- Work scenes: conductor, ground crew with lighted batons, a mail truck, typing at
+  a computer, pen-and-paper writing, scholar, surveyor, teacher. Detached paper
+  hands contact keys, pens, pages, pointers, surveying markers and messages.
+- Auto/Front/Left/Right views use CSS perspective and layered paper geometry.
+  Surprises choose task-relevant variants on activity entry; turning them off
+  gives a fixed mapping. Direct scene buttons always select the named scene.
+- The shared 50.7-second sequence has 20 moments: listening, thinking, memory,
+  web, files, code, calendar, orchestration, writing, typing, approval, sending,
+  waiting, confirmation, attention and completion. Slack and Telegram each have
+  separate sending/waiting/confirmed states. Only confirmation gets a check.
+
+Use **Play workday**, the picker’s playback bar, or a direct scene/activity
+button. Pause freezes CSS motion as well as the scenario clock. Hidden or
+offscreen scenes stop moving. Reduced motion keeps the status/cues legible with
+static props. These are local illustrative states; no tools/providers are called.
+
+![Paper agents at work](review/paper-at-work.gif)
+
+### Grok comparison
+
+A user-requested research subagent inspected official Grok screenshots and all
+six lifecycle demos. The first generic Round/Pebble/Squircle/Capsule/Cloud
+body proposal overlapped Grok’s family and was replaced with actual folded,
+notched, rolled and layered contours. Ditto retains its outlined circular eyes,
+catchlights, eyebrows and mouth. Detached hands operating tangible props also
+differ from the inspected lifecycle examples.
+
+See [the research report](review/grok-comparison.md) and its primary screenshot
+references. Final visual review found no close matched silhouette in the inspected
+references. The authenticated Grok editor and complete accessory catalog were
+not inspected; this is a bounded design comparison.
+
+### Second-round verification
+
+Focused lint, app typecheck and mockups build pass. Mechanical design detection
+reports no findings. Browser checks cover the eight named scene buttons and
+correct choreography, live hand-matrix changes and exact pause freezing, 3D
+view matrices, independent look choices retained across agent switches, and
+all six Slack/Telegram receipt phases (checks absent while sending/waiting).
+Reduced-motion emulation yields no hand animation while retaining the activity
+caption. Mobile and complete playback observations are recorded with the PR.
+The GIF is an actual browser recording of five scenes, not an imagined render.
+
+The first-round inventory and evidence below remain for historical comparison.
+
 Design round [DITTO-1491](https://omniaura-team.atlassian.net/browse/DITTO-1491).
 Ten alternatives plus Today. These are selection mockups, not a production
 avatar system. Sample agents and conversations are illustrative. Customization
