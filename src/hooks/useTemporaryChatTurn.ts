@@ -10,6 +10,7 @@ import { uploadImage } from "@/api/userContent"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import {
+  requestV2TemporaryChatImageRestore,
   setV2TemporaryChatStreaming,
   type TemporaryChatImage,
 } from "@/components/v2/v2TemporaryChatComposer"
@@ -201,8 +202,14 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
     setV2TemporaryChatStreaming(false)
   }
 
+  // Uploads for the send that has not started its turn yet. Aborted by Stop,
+  // a newer send or unmount so abandoned images stop uploading.
+  let uploadAbort: AbortController | null = null
+
   onCleanup(() => {
     disposed = true
+    uploadAbort?.abort()
+    uploadAbort = null
     if (promptInFlight) {
       promptInFlight = false
       void cancelPrompt()
@@ -214,6 +221,8 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
     const chatID = activeTemporaryChatID()
     const messageID = streamingMessageID()
     requestSeq += 1
+    uploadAbort?.abort()
+    uploadAbort = null
     if (promptInFlight) {
       promptInFlight = false
       void cancelPrompt()
@@ -236,7 +245,7 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
     // A second send while one is running supersedes it: the backend holds a
     // single-prompt lock, and without stopping the old stream the new request
     // would be refused (208) while the old one kept writing.
-    if (promptInFlight) cancel()
+    if (promptInFlight || uploadAbort) cancel()
 
     let chat = (() => {
       const id = activeTemporaryChatID()
@@ -258,11 +267,23 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
         kind: "temporary_chat" as const,
         expiresAt: chat.expiresAt,
       }
+      const abort = new AbortController()
+      uploadAbort = abort
       const uploads = await Promise.all(
-        images.map((image) => uploadImage(image, { temporary }))
+        images.map((image) =>
+          uploadImage(image, { temporary, signal: abort.signal }).catch(
+            (caught: unknown) =>
+              caught instanceof Error ? caught : new Error(String(caught))
+          )
+        )
       )
+      if (uploadAbort === abort) uploadAbort = null
       if (!isCurrent()) return
       if (uploads.some((upload) => upload instanceof Error)) {
+        // Hand the images back so a retry doesn't mean picking them again.
+        // Any that did upload are temporary uploads, deleted at the chat's
+        // expiry like the rest.
+        requestV2TemporaryChatImageRestore(images)
         const failedID = beginTemporaryChatTurn(chatID, [
           { type: "text", content: trimmed },
         ])

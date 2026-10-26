@@ -22,6 +22,8 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 }))
 
 const { useTemporaryChatTurn } = await import("./useTemporaryChatTurn")
+const { v2TemporaryChatImageRestore } =
+  await import("@/components/v2/v2TemporaryChatComposer")
 const {
   activeTemporaryChatID,
   findTemporaryChat,
@@ -66,6 +68,7 @@ describe("useTemporaryChatTurn images", () => {
     const chat = findTemporaryChat(activeTemporaryChatID()!)!
     expect(options).toEqual({
       temporary: { kind: "temporary_chat", expiresAt: chat.expiresAt },
+      signal: expect.any(AbortSignal),
     })
     expect(promptMock).toHaveBeenCalledTimes(1)
     const input = promptMock.mock.calls[0]![0].input
@@ -105,6 +108,38 @@ describe("useTemporaryChatTurn images", () => {
     expect(message?.error).toContain("couldn't be uploaded")
     // The raw failure never reaches the screen.
     expect(message?.error).not.toContain("HTTP 500")
+  })
+
+  it("hands the images back to the composer when an upload fails", async () => {
+    const picked = new File(["x"], "a.png", { type: "image/png" })
+    uploadImageMock.mockRejectedValueOnce(new Error("network"))
+    const before = v2TemporaryChatImageRestore().seq
+
+    await runTurn("look", [picked])
+
+    expect(v2TemporaryChatImageRestore().seq).toBe(before + 1)
+    expect(v2TemporaryChatImageRestore().images).toEqual([picked])
+    expect(promptMock).not.toHaveBeenCalled()
+  })
+
+  it("aborts in-flight uploads when the turn is stopped", async () => {
+    let signal: AbortSignal | undefined
+    uploadImageMock.mockImplementationOnce(
+      (_image: unknown, options: { signal: AbortSignal }) => {
+        signal = options.signal
+        return new Promise(() => {})
+      }
+    )
+
+    await createRoot(async (dispose) => {
+      const turn = useTemporaryChatTurn()
+      void turn.send("look", [new File(["x"], "a.png", { type: "image/png" })])
+      await Promise.resolve()
+      turn.cancel()
+      expect(signal?.aborted).toBe(true)
+      dispose()
+    })
+    expect(promptMock).not.toHaveBeenCalled()
   })
 
   it("keeps text-only turns unchanged", async () => {

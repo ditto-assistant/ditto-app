@@ -35,6 +35,23 @@ export function requestV2TemporaryChatSend(
   setSendRequest((current) => ({ seq: current.seq + 1, text, images }))
 }
 
+const [imageRestore, setImageRestore] = createSignal<{
+  seq: number
+  images: readonly TemporaryChatImage[]
+}>({ seq: 0, images: [] })
+
+/**
+ * Bumped when a temporary turn could not upload its images, carrying them back
+ * so the composer can re-attach what it cleared on submit.
+ */
+export const v2TemporaryChatImageRestore = imageRestore
+
+export function requestV2TemporaryChatImageRestore(
+  images: readonly TemporaryChatImage[]
+): void {
+  setImageRestore((current) => ({ seq: current.seq + 1, images }))
+}
+
 /** Bumped when the composer's Stop control is pressed on the surface. */
 const [stopRequest, setStopRequest] = createSignal(0)
 
