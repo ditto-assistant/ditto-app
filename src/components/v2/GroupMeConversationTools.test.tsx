@@ -24,6 +24,7 @@ import GroupMeConversationTools, {
 const mocks = vi.hoisted(() => ({
   user: { uid: "tools-owner" },
   userSource: undefined as (() => { uid: string }) | undefined,
+  admissionPause: undefined as (() => Promise<void>) | undefined,
   version: 1,
   versionSource: undefined as (() => number) | undefined,
   pins: vi.fn(),
@@ -60,6 +61,20 @@ vi.mock("@/hooks/useMemoryViewer", () => ({
 vi.mock("@/hooks/useSubjectViewer", () => ({
   useSubjectViewer: () => ({ viewSubjectById: vi.fn() }),
 }))
+vi.mock("@/lib/groupMeToolIntents", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/groupMeToolIntents")>()
+  return {
+    ...actual,
+    beginGroupMeToolIntent: async (
+      ...args: Parameters<typeof actual.beginGroupMeToolIntent>
+    ) => {
+      const intent = await actual.beginGroupMeToolIntent(...args)
+      await mocks.admissionPause?.()
+      return intent
+    },
+  }
+})
 vi.mock("@/api/groupme", () => ({
   listGroupMePins: (...args: unknown[]) => mocks.pins(...args),
   listGroupMePolls: (...args: unknown[]) => mocks.polls(...args),
@@ -120,6 +135,7 @@ const request = (
   accountVersion: 1,
 })
 beforeEach(() => {
+  mocks.admissionPause = undefined
   Object.defineProperty(globalThis, "indexedDB", {
     configurable: true,
     writable: true,
@@ -165,6 +181,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 const mount = (
   props: {
@@ -3700,4 +3717,105 @@ it("starts a deliberately new operation for identical album bytes only after con
   await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(2))
   expect(mocks.addMedia.mock.calls[1][3]).not.toBe(first)
   expect(mocks.addMedia.mock.calls[1][2]).toEqual([file])
+})
+
+it.each([
+  "form-edit",
+  "another-tab",
+  "same-value",
+  "ABA",
+  "another-tab-same-value",
+] as const)(
+  "preserves a newer draft during deferred durable admission: %s",
+  async (change) => {
+    let release!: () => void
+    const pause = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve
+        })
+    )
+    mocks.admissionPause = pause
+    let view = mount()
+    await beginPoll()
+    input("Title", "Clicked poll A")
+    input("Options, one per line", "A\nB")
+    submit("Create poll")
+    await waitFor(() => expect(pause).toHaveBeenCalledOnce())
+    const scope = {
+      uid: "tools-owner",
+      accountVersion: 1,
+      agentID: "__groupme-tools__:chat-a:create:polls",
+      kgID: null,
+      localOnly: true,
+    }
+    const expectedTitle = [
+      "same-value",
+      "ABA",
+      "another-tab-same-value",
+    ].includes(change)
+      ? "Clicked poll A"
+      : "Newer poll B"
+    if (change === "form-edit") input("Title", expectedTitle)
+    else if (change === "same-value") input("Title", "Clicked poll A")
+    else if (change === "ABA") {
+      input("Title", "Intermediate edit")
+      input("Title", "Clicked poll A")
+    } else {
+      const stored = readLocalDraft(scope)!
+      writeLocalDraft(scope, {
+        ...stored,
+        prompt: JSON.stringify({
+          ...JSON.parse(stored.prompt),
+          title: expectedTitle,
+        }),
+        updatedAt: stored.updatedAt + 1,
+      })
+    }
+    const newer = readLocalDraft(scope)
+    release()
+    await waitFor(() => {
+      const submit = screen.queryByRole("button", {
+        name: "Create poll",
+      }) as HTMLButtonElement | null
+      expect(
+        mocks.createPoll.mock.calls.length > 0 || (!!submit && !submit.disabled)
+      ).toBe(true)
+    })
+    expect(mocks.createPoll).not.toHaveBeenCalled()
+    expect(readLocalDraft(scope)).toEqual(newer)
+    view.unmount()
+    view = mount()
+    await beginPoll()
+    expect(screen.getByLabelText("Title")).toHaveValue(expectedTitle)
+  }
+)
+
+it("preserves a restored event's displayed timezone after traveling to another device zone", async () => {
+  vi.stubEnv("TZ", "America/New_York")
+  expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(
+    "America/New_York"
+  )
+  let view = mount()
+  await beginCreation(creationCases[1])
+  input("Title", "Travel-safe event")
+  input("Starts", "2026-12-01T12:00")
+  input("Ends (optional)", "2026-12-01T13:00")
+  view.unmount()
+  vi.stubEnv("TZ", "America/Los_Angeles")
+  expect(new Date("2026-12-01T12:00").toISOString()).toBe(
+    "2026-12-01T20:00:00.000Z"
+  )
+  view = mount()
+  await beginCreation(creationCases[1])
+  expect(screen.getByText(/America\/New_York/)).toHaveTextContent(
+    "America/New_York"
+  )
+  submit("Create event")
+  await waitFor(() => expect(mocks.createEvent).toHaveBeenCalledOnce())
+  expect(mocks.createEvent.mock.calls[0][1]).toMatchObject({
+    startsAt: "2026-12-01T17:00:00.000Z",
+    endsAt: "2026-12-01T18:00:00.000Z",
+    timeZone: "America/New_York",
+  })
 })

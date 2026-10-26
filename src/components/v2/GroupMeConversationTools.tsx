@@ -54,6 +54,7 @@ import {
   beginGroupMeToolIntent,
   confirmGroupMeToolIntent,
 } from "@/lib/groupMeToolIntents"
+import { groupMeDateTimeToISO } from "@/lib/groupMeDateTime"
 import type { Result } from "@/types/common"
 import { V2Icon } from "./V2Brand"
 import {
@@ -105,8 +106,6 @@ const emptyForm = (): FormState => ({
   reminders: "",
 })
 const kinds: GroupMeTab[] = ["pins", "polls", "events", "albums"]
-const localDateToISO = (value: string) =>
-  value ? new Date(value).toISOString() : ""
 const fieldClass = "min-h-11 text-base"
 const reminderMinutes = new Set([0, 5, 15, 30, 60, 120, 1440, 2880, 10080])
 
@@ -444,7 +443,13 @@ export default function GroupMeConversationTools(props: {
         payload,
         retry?.payload === payload ? retry.actionId : undefined
       )
-      if (!captured.current()) return
+      // Admission is asynchronous. A newer edit, storage write or selected
+      // view must not inherit the clicked operation's old draft snapshot.
+      if (
+        !captured.viewCurrent() ||
+        JSON.stringify(readLocalDraft(scope)) !== JSON.stringify(prior)
+      )
+        return
       const { actionId } = intent
       const admittedAt = draftTime(scope)
       const saved = writeLocalDraft(scope, {
@@ -718,7 +723,12 @@ export default function GroupMeConversationTools(props: {
           multipleChoice: draft.multipleChoice,
           public: draft.public,
           ...(draft.expiresAt
-            ? { expiresAt: localDateToISO(draft.expiresAt) }
+            ? {
+                expiresAt: groupMeDateTimeToISO(
+                  draft.expiresAt,
+                  draft.timeZone
+                ),
+              }
             : {}),
         }
         await mutate(
@@ -737,10 +747,9 @@ export default function GroupMeConversationTools(props: {
           setValidation(t(msg("Choose an event start time.")))
           return
         }
-        if (
-          draft.endsAt &&
-          new Date(draft.endsAt) <= new Date(draft.startsAt)
-        ) {
+        const startsAt = groupMeDateTimeToISO(draft.startsAt, draft.timeZone)
+        const endsAt = groupMeDateTimeToISO(draft.endsAt, draft.timeZone)
+        if (endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) {
           setValidation(t(msg("Choose an end time after the start time.")))
           return
         }
@@ -766,8 +775,8 @@ export default function GroupMeConversationTools(props: {
         const body = {
           title,
           description: draft.description,
-          startsAt: localDateToISO(draft.startsAt),
-          ...(draft.endsAt ? { endsAt: localDateToISO(draft.endsAt) } : {}),
+          startsAt,
+          ...(endsAt ? { endsAt } : {}),
           location: draft.location,
           timeZone: draft.timeZone,
           isAllDay: draft.isAllDay,
@@ -1442,6 +1451,11 @@ export default function GroupMeConversationTools(props: {
                   />
                 </label>
               </Show>
+              <Show when={tab() === "polls" && form().expiresAt}>
+                <p class="text-xs text-muted-foreground">
+                  {t(msg("Times use this time zone."))} {form().timeZone}
+                </p>
+              </Show>
               <Show when={tab() === "events"}>
                 <label class="block space-y-1 text-sm">
                   <span>{t(msg("Description"))}</span>
@@ -1479,8 +1493,7 @@ export default function GroupMeConversationTools(props: {
                   </label>
                 </div>
                 <p class="text-xs text-muted-foreground">
-                  {t(msg("Times use your device's time zone."))}{" "}
-                  {form().timeZone}
+                  {t(msg("Times use this time zone."))} {form().timeZone}
                 </p>
                 <label class="block space-y-1 text-sm">
                   <span>{t(msg("Location"))}</span>
@@ -1711,17 +1724,14 @@ export default function GroupMeConversationTools(props: {
                           !props.canWrite ||
                           selectedOptions().length === 0
                         }
-                        onClick={() =>
+                        onClick={() => {
+                          const id = poll().id
+                          const optionIds = [...selectedOptions()]
                           void mutate(
-                            `vote:${poll().id}`,
-                            JSON.stringify({ optionIds: selectedOptions() }),
+                            `vote:${id}`,
+                            JSON.stringify({ optionIds }),
                             (scope, actionId) =>
-                              voteGroupMePoll(
-                                scope,
-                                poll().id,
-                                selectedOptions(),
-                                actionId
-                              ),
+                              voteGroupMePoll(scope, id, optionIds, actionId),
                             (value) => {
                               setDetail({ kind: "poll", value })
                               setSelectedOptions(
@@ -1731,7 +1741,7 @@ export default function GroupMeConversationTools(props: {
                               )
                             }
                           )
-                        }
+                        }}
                       >
                         {busy() ? t(msg("Saving…")) : t(msg("Vote"))}
                       </Button>
@@ -1785,20 +1795,16 @@ export default function GroupMeConversationTools(props: {
                               class="min-h-11"
                               aria-pressed={event().rsvp === rsvp}
                               disabled={busy() || !props.canWrite}
-                              onClick={() =>
+                              onClick={() => {
+                                const id = event().id
                                 void mutate(
-                                  `rsvp:${event().id}`,
+                                  `rsvp:${id}`,
                                   JSON.stringify({ rsvp }),
                                   (scope, actionId) =>
-                                    rsvpGroupMeEvent(
-                                      scope,
-                                      event().id,
-                                      rsvp,
-                                      actionId
-                                    ),
+                                    rsvpGroupMeEvent(scope, id, rsvp, actionId),
                                   (value) => setDetail({ kind: "event", value })
                                 )
-                              }
+                              }}
                             >
                               {rsvp === "going"
                                 ? t(msg("Going"))
