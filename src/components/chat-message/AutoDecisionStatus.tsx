@@ -17,6 +17,7 @@ import {
   autoEffortLevel,
   autoLevelStep,
   autoTierLevel,
+  autoTierName,
   modelNameReader,
   useOptionalQueryClient,
 } from "@/lib/autoDecision"
@@ -110,7 +111,8 @@ function TuneGlyph(props: { level: number; tier: number; effort: number }) {
 /**
  * Ditto tuning the request: a brief indicator at the head of a reply that
  * Auto set up, shown as the reply starts. The Settings sliders dial in to
- * Auto's level, rung and reasoning, then it names the model beside the
+ * Auto's level, rung and reasoning, then it names the rung (a chip that
+ * charges up harder the more capable the model), the model and the
  * reasoning meter. Once the agent starts it collapses away: the chat
  * stays clean, and the ⋯ menu keeps the details. The decision is real (the
  * backend's `model.routing` notice, sent before the first token).
@@ -125,6 +127,9 @@ export default function AutoDecisionStatus(props: AutoDecisionStatusProps) {
   const effort = () => autoEffortLabel(props.decision.effort, t)
   const level = () => autoEffortLevel(props.decision.effort)
   const tier = () => autoTierLevel(props.decision.tier)
+  const tierName = () => autoTierName(props.decision.tier, t)
+  const summary = () =>
+    [tierName(), model, effort()].filter(Boolean).join(" · ")
 
   const [tuned, setTuned] = createSignal(reducedMotion)
   const [phase, setPhase] = createSignal<"shown" | "leaving" | "gone">("shown")
@@ -180,6 +185,18 @@ export default function AutoDecisionStatus(props: AutoDecisionStatusProps) {
             </Show>
           </span>
           <Show when={tuned()}>
+            <Show when={tierName()}>
+              <span
+                class="chat-auto-decision-tier"
+                data-testid="auto-decision-tier"
+                data-tier={tier()}
+                data-label={tierName()}
+                style={{ "--tier-index": tier() ?? 0 }}
+                aria-hidden="true"
+              >
+                {tierName()}
+              </span>
+            </Show>
             <span class="chat-auto-decision-model" aria-hidden="true">
               {model}
             </span>
@@ -189,12 +206,7 @@ export default function AutoDecisionStatus(props: AutoDecisionStatusProps) {
           </Show>
         </div>
         <span class="sr-only" role="status">
-          {effort()
-            ? t(msg("Tuned by Auto: {{model}} · {{effort}}"), {
-                model,
-                effort: effort()!,
-              })
-            : t(msg("Tuned by Auto: {{model}}"), { model })}
+          {t(msg("Tuned by Auto: {{summary}}"), { summary: summary() })}
         </span>
       </div>
     </Show>

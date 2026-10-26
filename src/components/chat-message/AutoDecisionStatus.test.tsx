@@ -49,6 +49,37 @@ describe("AutoDecisionStatus", () => {
     ).toHaveTextContent(/^GPT-6 Luna$/)
     expect(filledBars()).toBe(1)
     expect(screen.getByRole("status")).toHaveTextContent(
+      "Tuned by Auto: Fast · GPT-6 Luna · Low reasoning"
+    )
+  })
+
+  it("names the rung in a chip that gains weight with capability", () => {
+    setReducedMotion(true)
+    const tiers = ["fast", "capable", "strong", "strongest"]
+    tiers.forEach((tier, index) => {
+      render(() => (
+        <AutoDecisionStatus decision={{ ...decision, tier }} started={false} />
+      ))
+      const chip = screen.getByTestId("auto-decision-tier")
+      expect(chip).toHaveAttribute("data-tier", String(index))
+      expect(chip).toHaveTextContent(/^(Fast|Capable|Strong|Strongest)$/)
+      expect(chip.style.getPropertyValue("--tier-index")).toBe(String(index))
+      // Strongest's inverted layer repeats the label from this attribute.
+      expect(chip).toHaveAttribute("data-label", chip.textContent!)
+      cleanup()
+    })
+  })
+
+  it("leaves out the chip for a rung it does not know", () => {
+    setReducedMotion(true)
+    render(() => (
+      <AutoDecisionStatus
+        decision={{ ...decision, tier: "galaxy-brain" }}
+        started={false}
+      />
+    ))
+    expect(screen.queryByTestId("auto-decision-tier")).toBeNull()
+    expect(screen.getByRole("status")).toHaveTextContent(
       "Tuned by Auto: GPT-6 Luna · Low reasoning"
     )
   })
@@ -118,7 +149,7 @@ describe("AutoDecisionStatus", () => {
     ))
     expect(screen.queryByTestId("auto-decision-effort")).toBeNull()
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Tuned by Auto: GPT-6 Luna"
+      /^Tuned by Auto: Fast · GPT-6 Luna$/
     )
   })
 })

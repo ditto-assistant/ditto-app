@@ -48,6 +48,7 @@ import { usageCostLabel } from "./TokenUsageDisplay"
 import UsageDetailsDialog from "./UsageDetailsDialog"
 import {
   autoEffortLabel,
+  autoTierName,
   modelNameReader,
   savedAutoDecision,
   useOptionalQueryClient,
@@ -189,9 +190,12 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const tunedSummary = () => {
     const decision = savedAutoDecision(props.usage)
     if (!decision) return ""
-    const effort = autoEffortLabel(decision.effort, t)
-    return effort
-      ? t(msg("Tuned by Auto · {{effort}}"), { effort })
+    const parts = [
+      autoTierName(decision.tier, t),
+      autoEffortLabel(decision.effort, t),
+    ].filter(Boolean)
+    return parts.length
+      ? t(msg("Tuned by Auto · {{choice}}"), { choice: parts.join(" · ") })
       : t(msg("Tuned by Auto"))
   }
   const [linkPending, setLinkPending] = createSignal(false)

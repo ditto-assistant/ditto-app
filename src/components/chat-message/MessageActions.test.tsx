@@ -250,7 +250,7 @@ describe("MessageActions - Report menu", () => {
     ))
     const menu = await openMoreMenu()
     expect(within(menu).getByTestId("message-usage-tuned")).toHaveTextContent(
-      "Tuned by Auto · Low reasoning"
+      "Tuned by Auto · Fast · Low reasoning"
     )
   })
 

@@ -4,7 +4,7 @@ import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
 import type { TokenUsage } from "@/api/LLM"
 import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
 import { formatCompactTokens, formatMessageCost } from "@/lib/billingFormat"
-import { autoEffortName } from "@/lib/autoDecision"
+import { autoEffortName, autoTierLevel, autoTierName } from "@/lib/autoDecision"
 import { cn } from "@/lib/utils"
 
 interface TokenUsageDisplayProps {
@@ -251,6 +251,20 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                 </div>
                 <div class="text-muted-foreground/70">{autoReasonLabel()}</div>
               </div>
+            </Show>
+            <Show when={autoTierName(routing()?.tier, t)}>
+              {(tier) => (
+                <DetailRow label={t(msg("Capability"))}>
+                  <span
+                    class="chat-auto-decision-tier"
+                    data-testid="token-usage-tier"
+                    data-tier={autoTierLevel(routing()?.tier)}
+                    data-label={tier()}
+                  >
+                    {tier()}
+                  </span>
+                </DetailRow>
+              )}
             </Show>
             <Show when={autoEffortName(routing()?.effort, t)}>
               {(effort) => (

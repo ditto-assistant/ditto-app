@@ -258,6 +258,19 @@ describe("TokenUsageDisplay", () => {
     expect(screen.getByText("Medium")).toBeInTheDocument()
   })
 
+  it("names the capability Auto chose, weighted by rung", () => {
+    render(() => (
+      <TokenUsageDisplay
+        detailsOnly
+        usage={{ ...baseUsage, execution: autoExecution("hard") }}
+      />
+    ))
+    expect(screen.getByText("Capability")).toBeInTheDocument()
+    const tier = screen.getByTestId("token-usage-tier")
+    expect(tier).toHaveTextContent(/^Strong$/)
+    expect(tier).toHaveAttribute("data-tier", "2")
+  })
+
   it.each([
     ["simple", "A simple message, so the fastest model."],
     ["standard", "Everyday work at this Auto level."],

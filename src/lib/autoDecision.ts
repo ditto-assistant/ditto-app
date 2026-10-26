@@ -265,6 +265,27 @@ export function autoTierLevel(tier: string | undefined): number | undefined {
   return undefined
 }
 
+/**
+ * The name of the model rung Auto chose: how capable a model the message
+ * called for. Undefined for a rung this app does not know.
+ */
+export function autoTierName(
+  tier: string | undefined,
+  t: TranslateFn
+): string | undefined {
+  switch (tier) {
+    case "fast":
+      return t(msg("Fast"))
+    case "capable":
+      return t(msg("Capable"))
+    case "strong":
+      return t(msg("Strong"))
+    case "strongest":
+      return t(msg("Strongest"))
+  }
+  return undefined
+}
+
 /** How many steps the reasoning meter has. */
 export const AUTO_EFFORT_LEVELS = 4
 
