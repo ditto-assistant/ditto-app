@@ -68,6 +68,38 @@ export function reserveComposioConnectionRequest(uid: string, slug: string) {
   return () => inFlight.delete(key)
 }
 
+// Web Locks serialize the pre-response gap across same-origin tabs. Hold the
+// lock until the response has entered the shared pending queue; never queue a
+// second OAuth attempt behind an authorization the user is already reviewing.
+export async function withComposioConnectionRequest<T>(
+  uid: string,
+  slug: string,
+  request: () => Promise<T>
+): Promise<T> {
+  const release = reserveComposioConnectionRequest(uid, slug)
+  try {
+    if (!navigator.locks?.request) return await request()
+    return await navigator.locks.request(
+      `apps:connect-composio:${JSON.stringify([uid, slug])}`,
+      { ifAvailable: true },
+      async (lock) => {
+        if (
+          !lock ||
+          read(uid).some(
+            (row) => row.slug === slug && row.authorizing !== false
+          )
+        )
+          throw new Error(
+            "Finish the current account connection before adding another."
+          )
+        return request()
+      }
+    )
+  } finally {
+    release()
+  }
+}
+
 // Closing a popup releases the overlap guard, but keeps verification queued:
 // popup closure alone is not proof of either success or cancellation.
 export function releaseComposioAuthorization(uid: string, id: string) {

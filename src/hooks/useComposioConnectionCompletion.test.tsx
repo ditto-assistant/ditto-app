@@ -7,6 +7,7 @@ import {
   isComposioConnectionPending,
   releaseComposioAuthorization,
   useComposioConnectionCompletion,
+  withComposioConnectionRequest,
 } from "./useComposioConnectionCompletion"
 
 const mocks = vi.hoisted(() => ({
@@ -33,6 +34,97 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   client.clear()
+  vi.unstubAllGlobals()
+})
+
+it("reserves requests across isolated tab modules until pending state is written", async () => {
+  const held = new Set<string>()
+  vi.stubGlobal("navigator", {
+    locks: {
+      request: async (
+        name: string,
+        _options: unknown,
+        callback: (lock: object | null) => Promise<unknown>
+      ) => {
+        if (held.has(name)) return callback(null)
+        held.add(name)
+        try {
+          return await callback({ name })
+        } finally {
+          held.delete(name)
+        }
+      },
+    },
+  })
+  vi.resetModules()
+  const otherTab = await import("./useComposioConnectionCompletion")
+  let finish!: () => void
+  const firstRequest = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve
+      })
+  )
+  const secondRequest = vi.fn(async () => "second")
+  const first = withComposioConnectionRequest(
+    "completion-user",
+    "outlook",
+    async () => {
+      await firstRequest()
+      localStorage.setItem(
+        key,
+        JSON.stringify([
+          {
+            slug: "outlook",
+            id: "ca-cross-tab",
+            started: Date.now(),
+            authorizing: true,
+          },
+        ])
+      )
+    }
+  )
+  await expect(
+    otherTab.withComposioConnectionRequest(
+      "completion-user",
+      "outlook",
+      secondRequest
+    )
+  ).rejects.toThrow("Finish the current account connection")
+  expect(firstRequest).toHaveBeenCalledTimes(1)
+  expect(secondRequest).not.toHaveBeenCalled()
+  finish()
+  await first
+  expect(held.size).toBe(0)
+  await expect(
+    otherTab.withComposioConnectionRequest(
+      "completion-user",
+      "outlook",
+      secondRequest
+    )
+  ).rejects.toThrow("Finish the current account connection")
+  otherTab.releaseComposioAuthorization("completion-user", "ca-cross-tab")
+  await expect(
+    otherTab.withComposioConnectionRequest(
+      "completion-user",
+      "outlook",
+      secondRequest
+    )
+  ).resolves.toBe("second")
+  const failed = vi.fn(async () => {
+    throw new Error("request failed")
+  })
+  await expect(
+    withComposioConnectionRequest("completion-user", "gmail", failed)
+  ).rejects.toThrow("request failed")
+  await expect(
+    otherTab.withComposioConnectionRequest(
+      "completion-user",
+      "gmail",
+      secondRequest
+    )
+  ).resolves.toBe("second")
+  expect(held.size).toBe(0)
 })
 function mount() {
   let track!: (slug: string, id: string) => void

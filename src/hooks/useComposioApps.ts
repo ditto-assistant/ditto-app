@@ -1,6 +1,6 @@
 import {
-  reserveComposioConnectionRequest,
   useComposioConnectionCompletion,
+  withComposioConnectionRequest,
 } from "./useComposioConnectionCompletion"
 import {
   useInfiniteQuery,
@@ -142,8 +142,7 @@ export function useConnectComposioApp(completionEnabled?: Accessor<boolean>) {
     mutationFn: async ({ slug, alias }) => {
       const uid = user()?.uid
       if (!uid) throw new Error("Sign in to connect an app.")
-      const release = reserveComposioConnectionRequest(uid, slug)
-      try {
+      return withComposioConnectionRequest(uid, slug, async () => {
         const result = unwrap(
           await connectComposioApp(uid, slug, {
             ...(alias ? { alias } : {}),
@@ -154,9 +153,7 @@ export function useConnectComposioApp(completionEnabled?: Accessor<boolean>) {
           throw new Error("The signed-in account changed.")
         trackCompletion(slug, result.connectedAccountId)
         return result
-      } finally {
-        release()
-      }
+      })
     },
     onSuccess: () => {
       invalidateCaches()
