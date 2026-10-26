@@ -18,6 +18,14 @@ const notesPrompt = readFileSync(
   resolve(root, ".github/release-notes/prompt.md"),
   "utf8"
 )
+const notesPlanner = readFileSync(
+  resolve(root, "scripts/release/plan-release-notes.ts"),
+  "utf8"
+)
+const notesPublisher = readFileSync(
+  resolve(root, "scripts/release/apply-release-notes-draft.ts"),
+  "utf8"
+)
 const androidWorkflow = readFileSync(
   resolve(root, ".github/workflows/android-release.yml"),
   "utf8"
@@ -115,26 +123,19 @@ describe("semantic-release integration", () => {
   })
 
   it("syncs package.json to the tag in the release-notes PR, not by the agent", () => {
-    expect(notesWorkflow).toContain("grep -E '^v[0-9]+\\.[0-9]+\\.[0-9]+$'")
+    // Both jobs compute their own plan. The draft never controls the publish
+    // allowlist or package.json; runtime cases live beside these scripts.
+    expect(
+      notesWorkflow.match(/bun scripts\/release\/plan-release-notes.ts/g)
+    ).toHaveLength(2)
     expect(notesWorkflow).toContain(
-      'NOTES_FILE="src/components/WhatsNew/versions/${VERSION}.json"'
+      "RELEASE_NOTES_PLAN: ${{ runner.temp }}/release-notes-input/plan.json"
     )
-    // The notes range starts at the last change to the notes DATA. The same
-    // directory holds renderer code, and keying on the whole directory let a
-    // one-line code edit there drop every earlier commit from the notes.
+    expect(notesPublisher).toContain("setPackageVersion(before, plan.version)")
+    expect(notesPublisher).not.toContain('join(draft, "package.json")')
+    expect(notesPrompt).toContain("Only create notes paths named in the plan")
     expect(notesWorkflow).toContain(
-      "NOTES_DATA='src/components/WhatsNew/versions/*.json'"
-    )
-    expect(notesWorkflow).toContain('-- "$NOTES_DATA")')
-    expect(notesWorkflow).not.toMatch(
-      /--format=%H "\$RELEASE_SHA" -- src\/components\/WhatsNew\/versions\)/
-    )
-    expect(notesWorkflow).toContain("Sync package.json to the released version")
-    expect(notesWorkflow).not.toContain("bump the version")
-
-    expect(notesPrompt).toContain("the workflow owns the version")
-    expect(notesWorkflow).toContain(
-      'commit -m "chore(release): v${VERSION} release notes"'
+      'commit -m "chore(release): v${VERSION} release notes and backfill"'
     )
     // The agent edits files only; the credentialed step publishes.
     expect(notesWorkflow).toContain("check-release-notes-diff.ts")
@@ -153,6 +154,51 @@ describe("semantic-release integration", () => {
       /GH_TOKEN|GITHUB_TOKEN|create-github-app-token/
     )
     expect(draftJob).toContain("contents: read")
+  })
+
+  it("captures the input plan immutably before the agent can edit it", () => {
+    const preserve = notesWorkflow.indexOf(
+      "- name: Preserve the draft-time release plan"
+    )
+    const agent = notesWorkflow.indexOf("- name: Run release-notes agent")
+    expect(preserve).toBeGreaterThan(-1)
+    expect(preserve).toBeLessThan(agent)
+    const preservationStep = notesWorkflow.slice(
+      preserve,
+      notesWorkflow.indexOf("- name: Install dependencies", preserve)
+    )
+    expect(preservationStep).toContain(
+      "name: release-notes-plan-${{ github.run_attempt }}"
+    )
+    expect(preservationStep).toContain(
+      "path: ${{ runner.temp }}/release-notes-input/plan.json"
+    )
+    expect(preservationStep).not.toContain("overwrite:")
+    const publishJob = notesWorkflow.slice(notesWorkflow.indexOf("  publish:"))
+    expect(publishJob).toContain(
+      "name: ${{ needs.draft.outputs.plan_artifact }}"
+    )
+    expect(publishJob).toContain(
+      "name: ${{ needs.draft.outputs.draft_artifact }}"
+    )
+    expect(notesWorkflow).toContain(
+      "plan_artifact: release-notes-plan-${{ github.run_attempt }}"
+    )
+    expect(publishJob).toContain('"${RUNNER_TEMP}/draft-plan/plan.json"')
+    const draftUpload = notesWorkflow.slice(
+      notesWorkflow.indexOf("- name: Upload the draft"),
+      notesWorkflow.indexOf("- name: Cleanup")
+    )
+    expect(draftUpload).toContain(
+      "path: src/components/WhatsNew/versions/*.json"
+    )
+    expect(draftUpload).toContain(
+      "name: release-notes-draft-${{ github.run_attempt }}"
+    )
+    expect(notesWorkflow).toContain(
+      "draft_artifact: release-notes-draft-${{ github.run_attempt }}"
+    )
+    expect(notesPublisher).toContain("join(draft, `${release.version}.json`)")
   })
 
   it("gates Android releases on the tag, not on the web deploy's result", () => {
@@ -181,11 +227,11 @@ describe("semantic-release integration", () => {
     expect(draftJob).not.toMatch(/runs-on: \[?self-hosted/)
     // Commit bodies are indented, so a body line shaped like a commit header
     // cannot start a fake record in the agent's input.
-    expect(draftJob).toContain("--format='%n=== %h %s%n%n%w(0,4,4)%b'")
+    expect(notesPlanner).toContain("--format=%n=== %h %s%n%n%w(0,4,4)%b")
     // The agent no longer scaffolds or formats; publish formats instead.
     expect(notesPrompt).not.toMatch(/generate:whats-new|bunx|git show/)
     const publishJob = notesWorkflow.slice(notesWorkflow.indexOf("  publish:"))
-    expect(publishJob).toContain('bunx oxfmt "$notes"')
+    expect(publishJob).toContain('bunx oxfmt "${notes[@]}"')
   })
 
   it("runs the release-notes agent on the Ditto Router with usable inputs", () => {
@@ -200,15 +246,15 @@ describe("semantic-release integration", () => {
     expect(notesWorkflow).not.toContain("OPENCODE_ZEN_API_KEY")
     // With no shell the agent cannot expand env vars, so the task carries the
     // real values, and the prompt never asks it to read one.
-    expect(draftJob).not.toContain("\\$COMMITS_FILE")
-    expect(draftJob).toContain("then read ${COMMITS_FILE}")
+    expect(draftJob).not.toContain("\\$PLAN_FILE")
+    expect(draftJob).toContain("then read ${PLAN_FILE}")
     expect(notesPrompt).not.toMatch(/\$(COMMITS_FILE|BASE_SHA|RELEASE_VERSION)/)
     // opencode grants outside-checkout reads per directory, not per file.
     expect(draftJob).toContain(
       '--arg input "${RUNNER_TEMP}/release-notes-input/*"'
     )
     expect(draftJob).toContain(
-      '"${RUNNER_TEMP}/release-notes-input/commits.txt"'
+      "PLAN_FILE: ${{ runner.temp }}/release-notes-input/plan.json"
     )
     // opencode run blocks on an open stdin.
     expect(draftJob).toMatch(/opencode_bin.*< \/dev\/null/i)
