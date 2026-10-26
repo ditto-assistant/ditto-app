@@ -1,0 +1,39 @@
+{
+  "sections": [
+    {
+      "title": "Connect Apps from Chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect a suggested app in one step",
+          "description": "When Ditto suggests an app you can connect, use its button in the conversation to open that app's connection setup directly. Review and approve the connection before it is added."
+        }
+      ]
+    },
+    {
+      "title": "More Control Over Memory Privacy",
+      "features": [
+        {
+          "type": "new",
+          "title": "Protect saved memories with encryption",
+          "description": "Turn on encryption for an eligible personal Memory from Settings. Ditto explains the trade-offs before you confirm: keyword search becomes unavailable, while search by meaning remains available and may take longer."
+        },
+        {
+          "type": "improved",
+          "title": "Save and restore your vault recovery kit",
+          "description": "Download a recovery kit as a PDF or save its QR image, then scan a kit when restoring your vault. Keep the kit somewhere private so you can regain access if needed."
+        }
+      ]
+    },
+    {
+      "title": "Clearer Pay-as-you-go Refills",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Authorize automatic refills at checkout",
+          "description": "When starting pay-as-you-go, review the initial deposit and set a monthly limit for automatic refills before authorizing payment. You can change the limit or turn refills off later in Plans & usage."
+        }
+      ]
+    }
+  ]
+}
