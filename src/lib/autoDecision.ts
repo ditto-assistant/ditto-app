@@ -178,9 +178,38 @@ export function autoEffortLabel(
     case "medium":
       return t(msg("Medium reasoning"))
     case "high":
+      return t(msg("High reasoning"))
     case "xhigh":
     case "max":
-      return t(msg("High reasoning"))
+      return t(msg("Extra high reasoning"))
+  }
+  return undefined
+}
+
+/** How many steps the reasoning meter has. */
+export const AUTO_EFFORT_LEVELS = 4
+
+/**
+ * Where an effort sits on the reasoning meter, 0 (none) to
+ * AUTO_EFFORT_LEVELS; undefined for an effort the meter does not know, which
+ * then draws no meter rather than a wrong one.
+ */
+export function autoEffortLevel(
+  effort: string | undefined
+): number | undefined {
+  switch (effort) {
+    case "none":
+      return 0
+    case "minimal":
+    case "low":
+      return 1
+    case "medium":
+      return 2
+    case "high":
+      return 3
+    case "xhigh":
+    case "max":
+      return 4
   }
   return undefined
 }

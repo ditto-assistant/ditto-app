@@ -476,7 +476,7 @@ describe("ChatMessage", () => {
     expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
   })
 
-  it("heads the reply with Auto's choice, above Details, rolling only while it streams", () => {
+  it("heads the reply with Auto's choice, above Details, animating only while it streams", () => {
     const decision = {
       model: "openai/gpt-6-luna",
       effort: "low",
@@ -518,9 +518,12 @@ describe("ChatMessage", () => {
       />
     ))
     const settled = screen.getByTestId("auto-decision-status")
-    expect(settled).toHaveAttribute("data-settled")
     expect(settled).not.toHaveAttribute("data-animate")
-    expect(settled).toHaveTextContent("GPT-6 Luna · Low reasoning")
+    expect(settled).toHaveTextContent("GPT-6 Luna")
+    expect(screen.getByTestId("auto-decision-effort")).toHaveAttribute(
+      "title",
+      "Low reasoning"
+    )
   })
 
   it("draws no Auto header when the feed passes no choice", () => {

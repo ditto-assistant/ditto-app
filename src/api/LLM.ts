@@ -1031,19 +1031,22 @@ export async function prompt(opts: {
     ).join("\n\n")
     // Auto's decision arrives before the first token, as the backend's
     // `model.routing` notice does, so the reply shows the choice being made.
-    opts.onModelRouting?.({
+    const routing: ModelRouting = {
       mode: "auto",
       model: "openai/gpt-5.6-luna",
       effort: "low",
+      level: "balanced",
+      tier: "fast",
+      reason: "simple",
+      decisionMs: 140,
+    }
+    opts.onModelRouting?.({
+      ...routing,
       candidates: [
         "openai/gpt-5.6-luna",
         "anthropic/claude-sonnet-5",
         "anthropic/claude-opus-5",
       ],
-      level: "balanced",
-      tier: "fast",
-      reason: "simple",
-      decisionMs: 140,
     })
     const chunks = text.match(/.{1,32}(?:\s|$)/g) ?? [text]
     for (const chunk of chunks) {
@@ -1053,6 +1056,27 @@ export async function prompt(opts: {
       opts.textCallback?.(chunk)
     }
     const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+    // As the backend does, the reply's usage (live `chat.usage`, and the saved
+    // pair) keeps Auto's choice in its routing, so the finished reply reads the
+    // same header back.
+    memory.tokenUsage = {
+      pairID: memory.id,
+      model: routing.model!,
+      agentTurns: 1,
+      inputTokens: 0,
+      outputTokens: 0,
+      costCredits: 0,
+      billed: false,
+      costAvailable: false,
+      execution: {
+        routing,
+        requestedModel: "ditto/auto",
+        finalModel: routing.model,
+        totalAttempts: 1,
+        attempts: [],
+      },
+    }
+    opts.onUsage?.(memory.tokenUsage)
     opts.onPairID?.(memory.id)
     return text
   }

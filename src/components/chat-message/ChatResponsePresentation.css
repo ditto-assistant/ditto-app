@@ -262,77 +262,62 @@
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding-block: 2px;
   color: var(--muted-foreground);
   font-size: 13px;
   line-height: 1.3;
   white-space: nowrap;
 }
-.chat-auto-decision-mark {
-  width: 14px;
-  height: 14px;
-  flex: none;
-}
-.chat-auto-decision[data-animate]:not([data-settled]) .chat-auto-decision-mark {
-  animation: chat-auto-decision-pulse 600ms ease-in-out infinite;
-}
-.chat-auto-decision-slot {
-  display: inline-flex;
+.chat-auto-decision-model {
   min-width: 0;
   overflow: hidden;
-}
-.chat-auto-decision-model {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.chat-auto-decision[data-settled] .chat-auto-decision-model {
   color: var(--foreground);
   font-weight: 500;
-}
-/* Motion only for a header that mounted live: one that mounts settled (a
-   finished reply, a remount) must not flash. */
-.chat-auto-decision[data-animate] .chat-auto-decision-model {
-  animation: chat-auto-decision-roll 85ms cubic-bezier(0.2, 0, 0, 1);
-}
-.chat-auto-decision[data-animate][data-settled] .chat-auto-decision-model {
-  animation: chat-auto-decision-settle 260ms cubic-bezier(0.2, 0, 0, 1);
-}
-.chat-auto-decision-effort {
-  flex: 0 1000 auto;
-  min-width: 0;
-  overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The reasoning meter: equal segments, filled up to the effort. */
+.chat-auto-decision-effort {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.chat-auto-decision-bar {
+  width: 3px;
+  height: 10px;
+  border-radius: 1px;
+  background: color-mix(in oklab, currentColor 22%, transparent);
+}
+.chat-auto-decision-bar[data-filled] {
+  background: currentColor;
+}
+/* Motion only for a header that mounted live: one that mounts at rest (a
+   finished reply, a remount) must not flash. The model slides in, then the
+   meter's filled segments come in one after another. */
+.chat-auto-decision[data-animate] .chat-auto-decision-model {
+  animation: chat-auto-decision-in 240ms cubic-bezier(0.2, 0, 0, 1) both;
+}
 .chat-auto-decision[data-animate] .chat-auto-decision-effort {
-  animation: chat-auto-decision-fade 220ms 80ms ease-out both;
+  animation: chat-auto-decision-in 240ms 140ms cubic-bezier(0.2, 0, 0, 1) both;
 }
-@keyframes chat-auto-decision-roll {
+.chat-auto-decision[data-animate] .chat-auto-decision-bar[data-filled] {
+  animation: chat-auto-decision-fill 160ms calc(260ms + var(--bar-index) * 70ms)
+    ease-out both;
+}
+@keyframes chat-auto-decision-in {
   from {
     opacity: 0;
-    transform: translateY(60%);
+    transform: translateX(-6px);
   }
 }
-@keyframes chat-auto-decision-settle {
+@keyframes chat-auto-decision-fill {
   from {
-    opacity: 0.4;
-    transform: translateY(40%);
-  }
-}
-@keyframes chat-auto-decision-fade {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes chat-auto-decision-pulse {
-  50% {
-    opacity: 0.45;
+    background: color-mix(in oklab, currentColor 22%, transparent);
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .chat-auto-decision *,
-  .chat-auto-decision[data-animate]:not([data-settled])
-    .chat-auto-decision-mark {
+  .chat-auto-decision * {
     animation: none !important;
   }
 }

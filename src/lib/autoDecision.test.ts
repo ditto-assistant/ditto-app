@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import type { TranslateFn } from "@/i18n"
 import {
   autoEffortLabel,
+  autoEffortLevel,
   cachedModelDisplayName,
   parseAutoDecision,
   readableModelName,
@@ -123,9 +124,20 @@ describe("labels", () => {
     expect(autoEffortLabel("none", t)).toBe("No reasoning")
     expect(autoEffortLabel("low", t)).toBe("Low reasoning")
     expect(autoEffortLabel("medium", t)).toBe("Medium reasoning")
-    expect(autoEffortLabel("xhigh", t)).toBe("High reasoning")
+    expect(autoEffortLabel("high", t)).toBe("High reasoning")
+    expect(autoEffortLabel("xhigh", t)).toBe("Extra high reasoning")
     expect(autoEffortLabel("ultra", t)).toBeUndefined()
     expect(autoEffortLabel(undefined, t)).toBeUndefined()
+  })
+
+  it("places each effort on the reasoning meter", () => {
+    expect(
+      ["none", "minimal", "low", "medium", "high", "xhigh", "max"].map(
+        autoEffortLevel
+      )
+    ).toEqual([0, 1, 1, 2, 3, 4, 4])
+    expect(autoEffortLevel("ultra")).toBeUndefined()
+    expect(autoEffortLevel(undefined)).toBeUndefined()
   })
 })
 
