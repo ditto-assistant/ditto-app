@@ -30,6 +30,19 @@ const DraftMetadataSchema = z.object({
     })
     .optional(),
   editingMessageId: z.string().optional(),
+  // Local editor context for an owned target outside the currently loaded page.
+  // Keep only identity/ownership/time; never persist attachment URLs or bodies.
+  editingMessage: z
+    .object({
+      id: z.string(),
+      messageId: z.string(),
+      isFromSelf: z.literal(true),
+      sentAt: z.string(),
+      senderId: z.string(),
+      senderName: z.string(),
+      editedAt: z.string(),
+    })
+    .optional(),
   mentions: z
     .array(z.object({ userId: z.string(), label: z.string() }))
     .optional(),
