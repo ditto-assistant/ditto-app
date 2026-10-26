@@ -844,7 +844,7 @@ export default function GroupMeConversationTools(props: {
       view: viewGeneration,
     })
   }
-  const abandonCurrentAlbumUpload = () => {
+  const abandonCurrentAlbumUpload = async () => {
     const requested = abandonAlbumIntent()
     const selected = detail()
     // Re-read durable identity at the event boundary, including between flushes.
@@ -860,35 +860,62 @@ export default function GroupMeConversationTools(props: {
     const scope = draftScope(`media:${selected.value.album.id}`)
     const stored = scope && readLocalDraft(scope)
     if (!scope || !stored) return
-    const meta = { ...stored.meta }
-    if (meta.connectorSend?.actionId === requested.actionId)
-      delete meta.connectorSend
-    if (meta.connectorRetry?.actionId === requested.actionId)
-      delete meta.connectorRetry
-    const files = [...albumFiles()]
-    if (files.length)
-      meta.attachments = files.map((file) => ({
-        name: file.name,
-        size: file.size,
-        type: file.type,
-      }))
-    else delete meta.attachments
-    const saved = writeLocalDraft(scope, {
-      prompt: stored.prompt,
-      updatedAt: draftTime(scope),
-      dirty: true,
-      meta,
-    })
-    setDurable(saved)
-    if (!saved) return
-    // This is a deliberate local abandonment, never a provider receipt/delete.
-    if (files.length) stagedAlbumFiles.set(selected.value.album.id, files)
-    else stagedAlbumFiles.delete(selected.value.album.id)
-    setAlbumFiles(files)
-    setRestoredFiles([])
-    setAbandonAlbumIntent(null)
-    setValidation("")
+    const captured = capture()
+    const priorIntent =
+      stored.meta?.connectorRetry ?? stored.meta?.connectorSend
+    if (!captured || priorIntent?.actionId !== requested.actionId) return
+    setBusy(true)
+    try {
+      // The warning explicitly authorizes a different operation, even for the
+      // same bytes. Retire its opaque fence before dropping the private marker.
+      const intent = await beginGroupMeToolIntent(
+        scope,
+        priorIntent.payload,
+        requested.actionId
+      )
+      if (
+        intent.actionId !== requested.actionId ||
+        !(await confirmGroupMeToolIntent(intent))
+      ) {
+        if (captured.current()) setDurable(false)
+        return
+      }
+      if (!captured.viewCurrent() || !canAbandonAlbumIntent()) return
+      const meta = { ...stored.meta }
+      if (meta.connectorSend?.actionId === requested.actionId)
+        delete meta.connectorSend
+      if (meta.connectorRetry?.actionId === requested.actionId)
+        delete meta.connectorRetry
+      const files = [...albumFiles()]
+      if (files.length)
+        meta.attachments = files.map((file) => ({
+          name: file.name,
+          size: file.size,
+          type: file.type,
+        }))
+      else delete meta.attachments
+      const saved = writeLocalDraft(scope, {
+        prompt: stored.prompt,
+        updatedAt: draftTime(scope),
+        dirty: true,
+        meta,
+      })
+      setDurable(saved)
+      if (!saved) return
+      // This is a deliberate local abandonment, never a provider receipt/delete.
+      if (files.length) stagedAlbumFiles.set(selected.value.album.id, files)
+      else stagedAlbumFiles.delete(selected.value.album.id)
+      setAlbumFiles(files)
+      setRestoredFiles([])
+      setAbandonAlbumIntent(null)
+      setValidation("")
+    } catch (error) {
+      if (captured.current()) report(error)
+    } finally {
+      if (captured.current()) setBusy(false)
+    }
   }
+
   const unresolvedAlbumMessage = () =>
     t(
       msg(

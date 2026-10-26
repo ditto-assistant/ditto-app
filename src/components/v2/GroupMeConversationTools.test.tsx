@@ -7,7 +7,7 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
-import { IDBFactory, IDBObjectStore as FakeObjectStore } from "fake-indexeddb"
+import { IDBObjectStore as FakeObjectStore, IDBFactory } from "fake-indexeddb"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -2351,6 +2351,9 @@ it("deliberately abandons a restored uncertain upload when original bytes are un
   )
   expect(readLocalDraft(scope)?.meta?.connectorRetry?.actionId).toBe(actionId)
   click("Continue with a new upload")
+  await waitFor(() =>
+    expect(readLocalDraft(scope)?.meta?.connectorRetry).toBeUndefined()
+  )
   expect(mocks.addMedia).toHaveBeenCalledOnce()
   expect(screen.queryByText(/Attach these photos again/)).toBeNull()
   expect(readLocalDraft(scope)).toMatchObject({
@@ -2409,6 +2412,11 @@ it("preserves deliberately staged replacement photos when abandoning the prior u
   expect(mocks.addMedia).toHaveBeenCalledOnce()
   click("Start a different upload")
   click("Continue with a new upload")
+  await waitFor(() =>
+    expect(
+      readLocalDraft(albumDraftScope())?.meta?.connectorRetry
+    ).toBeUndefined()
+  )
   expect(mocks.addMedia).toHaveBeenCalledOnce()
   expect(screen.getByText("deliberate-new.png")).toBeVisible()
   expect(
@@ -3347,9 +3355,11 @@ it.each(["type", "count", "bytes", "empty", "accepted"] as const)(
         screen.getByRole("button", { name: "Continue with a new upload" })
       ).toBeVisible()
     click("Continue with a new upload")
-    expect(
-      readLocalDraft(albumDraftScope())?.meta?.connectorRetry
-    ).toBeUndefined()
+    await waitFor(() =>
+      expect(
+        readLocalDraft(albumDraftScope())?.meta?.connectorRetry
+      ).toBeUndefined()
+    )
     expect(mocks.addMedia).toHaveBeenCalledOnce()
     if (selection !== "accepted")
       stagePhoto(imageFile([8, 8, 8], "replacement.png"))
@@ -3664,4 +3674,30 @@ it("retains an uncertain album upload across the real account-pruning effect and
   await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(2))
   expect(mocks.addMedia.mock.calls[1][3]).toBe(original)
   client.clear()
+})
+
+it("starts a deliberately new operation for identical album bytes only after confirmed abandonment", async () => {
+  mocks.addMedia.mockResolvedValue({
+    err: new Error("Synthetic uncertain upload"),
+  })
+  mount({ request: request("album", "album-one") })
+  await screen.findByText("No photos in this album yet.")
+  const file = imageFile([1, 2, 3], "same-photo.png")
+  stagePhoto(file)
+  click("Add photos")
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+  const first = mocks.addMedia.mock.calls[0][3]
+  click("Remove selected photos")
+  stagePhoto(file)
+  click("Start a different upload")
+  click("Continue with a new upload")
+  await waitFor(() =>
+    expect(
+      readLocalDraft(albumDraftScope())?.meta?.connectorRetry
+    ).toBeUndefined()
+  )
+  click("Add photos")
+  await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(2))
+  expect(mocks.addMedia.mock.calls[1][3]).not.toBe(first)
+  expect(mocks.addMedia.mock.calls[1][2]).toEqual([file])
 })

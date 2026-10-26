@@ -111,7 +111,7 @@ export const beginGroupMeToolIntent = async (
   })
 }
 
-/** A durable receipt supersedes stale draft IDs even when removeItem is refused. */
+/** A receipt or explicit abandonment retires this exact operation durably. */
 export const confirmGroupMeToolIntent = async (
   intent: GroupMeToolIntent
 ): Promise<boolean> => {
