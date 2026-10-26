@@ -5609,6 +5609,52 @@ export default function SendMessage(props: SendMessageProps) {
           }
         }
       }
+      // Home and old /chat/main links can address a Space's Main before its
+      // directory metadata has loaded. Resolve that alias before uploads,
+      // optimistic rows and stream subscriptions capture a different chat ID.
+      if (
+        target.kgID &&
+        (targetThreadId === MAIN_SESSION_ID ||
+          (!targetThreadId &&
+            (!pendingAgent || draftWritesMain || homePlacement === "main")))
+      ) {
+        const resolvingThread = activeThreadId()
+        const resolvingDraft = pendingAgentThread()
+        const ensured = await ensureSpaceMain(userID, target.kgID)
+        if (
+          !sameSubmissionAccount() ||
+          !activeGraphTargetMatches(target, activeGraph()) ||
+          activeThreadId() !== resolvingThread ||
+          pendingAgentThread() !== resolvingDraft
+        ) {
+          if (
+            !composerRevisions.owns(
+              submissionRevision,
+              observeComposerRevision()
+            )
+          ) {
+            retainFailedSubmission(
+              submissionRevision,
+              submittedDraft,
+              submittedMentions
+            )
+          }
+          return {
+            status: "blocked",
+            reason:
+              "The chat target changed before the message was sent. Your original draft is kept for recovery.",
+          }
+        }
+        if (ensured.err || !ensured.ok) {
+          notifyError(ensured.err, t, {
+            operation: t(msg("Couldn't start the chat")),
+            where: "Chat composer",
+          })
+          return { status: "blocked", reason: "Couldn't start the chat." }
+        }
+        targetThreadId = ensured.ok.id
+        registerThreadMetadata(ensured.ok)
+      }
       // The turn starts a new conversation in a thread that already holds one,
       // so the feed marks where it begins.
       const conversationStart: ConversationStart | undefined = homePlacement
@@ -5708,28 +5754,6 @@ export default function SendMessage(props: SendMessageProps) {
       if (homePlacement) {
         // Placed: the target is an existing thread, so nothing is created.
       } else if (pendingAgent && draftWritesMain) {
-        if (target.kgID) {
-          const ensured = await ensureSpaceMain(userID, target.kgID)
-          if (ensured.err || !ensured.ok) {
-            notifyError(ensured.err, t, {
-              operation: t(msg("Couldn't start the chat")),
-              where: "Chat composer",
-            })
-            return { status: "blocked", reason: "Couldn't start the chat." }
-          }
-          if (
-            authUser()?.uid !== userID ||
-            !activeGraphTargetMatches(target, activeGraph()) ||
-            pendingAgentThread() !== pendingAgent
-          ) {
-            return {
-              status: "blocked",
-              reason: "The chat target changed before the message was sent.",
-            }
-          }
-          targetThreadId = ensured.ok.id
-          registerThreadMetadata(ensured.ok)
-        }
         // Personal Main stays the `main` alias; that send creates its row.
         clearPendingAgentThread()
         queryClient.invalidateQueries({ queryKey: ["sessions"] })
