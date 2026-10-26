@@ -5,7 +5,7 @@ import { Plug } from "@/components/v2/V2AppIcons"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
 import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
-import { parseStructuredRecord } from "@/lib/structuredToolOutput"
+import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 
 const OfferSchema = z.object({
   slug: z.string().min(1).max(64),
@@ -20,7 +20,10 @@ export type ChatAppConnectionOffer = z.infer<typeof OfferSchema>
 export function parseChatAppConnectionOffers(
   value: unknown
 ): ChatAppConnectionOffer[] {
-  const record = parseStructuredRecord(value)
+  const record = findStructuredOutputRecord(
+    value,
+    (record) => record.kind === "chat_discovery"
+  )
   if (
     record?.kind !== "chat_discovery" ||
     record.showConnectActions !== true ||

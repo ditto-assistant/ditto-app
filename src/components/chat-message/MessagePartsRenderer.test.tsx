@@ -3596,6 +3596,41 @@ describe("chat app connection actions", () => {
     }
   )
 
+  it.each([
+    (value: unknown) => ({ result: value }),
+    (value: unknown) => ({
+      content: [{ type: "text", text: JSON.stringify(value) }],
+    }),
+    (value: unknown) => JSON.stringify(value),
+  ])("renders verified offers through supported transport wrappers", (wrap) => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts("search_tools", wrap(result()))}
+        keyPrefix="wrapped"
+        compactAssistant
+      />
+    ))
+    expect(screen.getByRole("link", { name: "Connect Outlook" })).toBeVisible()
+  })
+
+  it.each(["search_tools", "mcp__other__search_tools"])(
+    "retains generic result details when no card is admitted for %s",
+    (tool) => {
+      setTestFlags({ chat_app_discovery: tool !== "search_tools" })
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts(tool)}
+          keyPrefix="fallback"
+          compactAssistant
+        />
+      ))
+      fireEvent.click(screen.getByRole("button", { name: /Details/i }))
+      fireEvent.click(screen.getByRole("button", { expanded: false }))
+      expect(screen.getByText(/showConnectActions/)).toBeInTheDocument()
+      expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+    }
+  )
+
   it("hides a replayed action immediately when the flag turns off", () => {
     render(() => (
       <MessagePartsRenderer parts={parts()} keyPrefix="flag" compactAssistant />
