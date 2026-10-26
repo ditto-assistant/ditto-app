@@ -55,7 +55,9 @@ correct choreography, live hand-matrix changes and exact pause freezing, 3D
 view matrices, independent look choices retained across agent switches, and
 all six Slack/Telegram receipt phases (checks absent while sending/waiting).
 Reduced-motion emulation yields no hand animation while retaining the activity
-caption. Mobile and complete playback observations are recorded with the PR.
+caption. All eight scenes fit the picker's 390px phone frame without horizontal
+overflow. Automatic playback reached 50.7 seconds, showed All done and stopped
+motion; this confirms the terminal state, rather than every intermediate frame.
 The GIF is an actual browser recording of five scenes, not an imagined render.
 
 The first-round inventory and evidence below remain for historical comparison.

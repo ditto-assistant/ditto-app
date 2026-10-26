@@ -1,0 +1,7 @@
+{
+  "activity": "done",
+  "clockMs": 50700,
+  "heading": "All done",
+  "motion": "paused",
+  "observation": "Automatic playback reached its terminal state in a separate local browser tab. Intermediate states were exercised through direct controls; not every frame of the automatic sequence was observed."
+}
