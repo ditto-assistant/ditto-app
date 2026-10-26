@@ -9,6 +9,9 @@ import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
 } from "@/lib/androidModeration"
 
+vi.mock("@/hooks/useComposioApps", () => ({
+  useConnectComposioApp: () => ({ mutate: vi.fn() }),
+}))
 const mockViewArtifact = vi.fn()
 vi.mock("./GenUIBillingControl", () => ({
   GenUIBillingControl: () => <button>Local billing consent controls</button>,
@@ -3655,9 +3658,9 @@ describe("chat app connection actions", () => {
           compactAssistant
         />
       ))
-      const link = screen.getByRole("link", { name: "Connect Outlook" })
+      const link = screen.getByRole("button", { name: "Connect Outlook" })
       expect(link).toBeVisible()
-      expect(link).toHaveAttribute("href", offer.connectUrl)
+      expect(link).not.toHaveAttribute("href")
       expect(link.closest('[data-testid="chat-app-connections"]')).toBeTruthy()
       const details = screen.getByRole("button", { name: /Details/i })
       expect(details).toHaveAttribute("aria-expanded", "false")
@@ -3678,7 +3681,9 @@ describe("chat app connection actions", () => {
         compactAssistant
       />
     ))
-    expect(screen.getByRole("link", { name: "Connect Outlook" })).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Connect Outlook" })
+    ).toBeVisible()
   })
 
   it.each(["search_tools", "mcp__other__search_tools"])(
@@ -3695,7 +3700,9 @@ describe("chat app connection actions", () => {
       fireEvent.click(screen.getByRole("button", { name: /Details/i }))
       fireEvent.click(screen.getByRole("button", { expanded: false }))
       expect(screen.getByText(/showConnectActions/)).toBeInTheDocument()
-      expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Connect Outlook" })
+      ).toBeNull()
     }
   )
 
@@ -3703,9 +3710,11 @@ describe("chat app connection actions", () => {
     render(() => (
       <MessagePartsRenderer parts={parts()} keyPrefix="flag" compactAssistant />
     ))
-    expect(screen.getByRole("link", { name: "Connect Outlook" })).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Connect Outlook" })
+    ).toBeVisible()
     setTestFlags({})
-    expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
   })
 
   it("does not show the action with the flag off initially", () => {
@@ -3713,7 +3722,7 @@ describe("chat app connection actions", () => {
     render(() => (
       <MessagePartsRenderer parts={parts()} keyPrefix="off" compactAssistant />
     ))
-    expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
   })
 
   it("does not trust a lookalike tool or its claimed origin", () => {
@@ -3726,7 +3735,7 @@ describe("chat app connection actions", () => {
         compactAssistant
       />
     ))
-    expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
   })
 
   it.each(["connected", "unknown", "connecting", "needs_attention"])(
@@ -3742,7 +3751,9 @@ describe("chat app connection actions", () => {
           compactAssistant
         />
       ))
-      expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Connect Outlook" })
+      ).toBeNull()
     }
   )
 
@@ -3763,7 +3774,7 @@ describe("chat app connection actions", () => {
         compactAssistant
       />
     ))
-    expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
   })
 
   it("requires the backend action contract on historical discovery results", () => {
@@ -3777,6 +3788,6 @@ describe("chat app connection actions", () => {
         compactAssistant
       />
     ))
-    expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
   })
 })

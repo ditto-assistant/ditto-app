@@ -1,11 +1,13 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { createSignal } from "solid-js"
 import {
   assertNoPendingComposioConnection,
   isComposioConnectionPending,
   releaseComposioAuthorization,
   useComposioConnectionCompletion,
+  withComposioConnectionRequest,
 } from "./useComposioConnectionCompletion"
 
 const mocks = vi.hoisted(() => ({
@@ -32,6 +34,97 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   client.clear()
+  vi.unstubAllGlobals()
+})
+
+it("reserves requests across isolated tab modules until pending state is written", async () => {
+  const held = new Set<string>()
+  vi.stubGlobal("navigator", {
+    locks: {
+      request: async (
+        name: string,
+        _options: unknown,
+        callback: (lock: object | null) => Promise<unknown>
+      ) => {
+        if (held.has(name)) return callback(null)
+        held.add(name)
+        try {
+          return await callback({ name })
+        } finally {
+          held.delete(name)
+        }
+      },
+    },
+  })
+  vi.resetModules()
+  const otherTab = await import("./useComposioConnectionCompletion")
+  let finish!: () => void
+  const firstRequest = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve
+      })
+  )
+  const secondRequest = vi.fn(async () => "second")
+  const first = withComposioConnectionRequest(
+    "completion-user",
+    "outlook",
+    async () => {
+      await firstRequest()
+      localStorage.setItem(
+        key,
+        JSON.stringify([
+          {
+            slug: "outlook",
+            id: "ca-cross-tab",
+            started: Date.now(),
+            authorizing: true,
+          },
+        ])
+      )
+    }
+  )
+  await expect(
+    otherTab.withComposioConnectionRequest(
+      "completion-user",
+      "outlook",
+      secondRequest
+    )
+  ).rejects.toThrow("Finish the current account connection")
+  expect(firstRequest).toHaveBeenCalledTimes(1)
+  expect(secondRequest).not.toHaveBeenCalled()
+  finish()
+  await first
+  expect(held.size).toBe(0)
+  await expect(
+    otherTab.withComposioConnectionRequest(
+      "completion-user",
+      "outlook",
+      secondRequest
+    )
+  ).rejects.toThrow("Finish the current account connection")
+  otherTab.releaseComposioAuthorization("completion-user", "ca-cross-tab")
+  await expect(
+    otherTab.withComposioConnectionRequest(
+      "completion-user",
+      "outlook",
+      secondRequest
+    )
+  ).resolves.toBe("second")
+  const failed = vi.fn(async () => {
+    throw new Error("request failed")
+  })
+  await expect(
+    withComposioConnectionRequest("completion-user", "gmail", failed)
+  ).rejects.toThrow("request failed")
+  await expect(
+    otherTab.withComposioConnectionRequest(
+      "completion-user",
+      "gmail",
+      secondRequest
+    )
+  ).resolves.toBe("second")
+  expect(held.size).toBe(0)
 })
 function mount() {
   let track!: (slug: string, id: string) => void
@@ -46,6 +139,36 @@ function mount() {
   ))
   return (slug: string, id: string) => track(slug, id)
 }
+it("does not poll for untouched chat cards, then verifies once enabled", async () => {
+  localStorage.setItem(
+    key,
+    JSON.stringify([{ slug: "outlook", id: "ca-pending", started: Date.now() }])
+  )
+  mocks.complete.mockResolvedValue({
+    ok: { status: "pending", connectedAccountId: "ca-pending", reused: false },
+  })
+  const [enabled, setEnabled] = createSignal(false)
+  const Harness = () => {
+    useComposioConnectionCompletion(enabled)
+    return null
+  }
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Harness />
+    </QueryClientProvider>
+  ))
+  window.dispatchEvent(new Event("focus"))
+  await Promise.resolve()
+  expect(mocks.complete).not.toHaveBeenCalled()
+  setEnabled(true)
+  await waitFor(() =>
+    expect(mocks.complete).toHaveBeenCalledWith(
+      "completion-user",
+      "outlook",
+      "ca-pending"
+    )
+  )
+})
 it("reuses the existing account after completion and refreshes both surfaces", async () => {
   mocks.complete.mockResolvedValueOnce({
     ok: { status: "pending", connectedAccountId: "ca-new", reused: false },
