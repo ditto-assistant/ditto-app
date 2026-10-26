@@ -259,6 +259,21 @@
     border-color: var(--v2-line) !important;
   }
 
+  /* Private Ditto controls share the card's upper edge with the context or
+     history shelf. The connector frame's border shorthand and rounded corners
+     must not redraw a second top edge through that shelf, including on focus. */
+  .v2-product-shell
+    .has-inline-connector
+    .v2-composer-frame.composer-form-body:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
+    ) {
+    border-top-color: transparent !important;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+
   .v2-product-shell
     .has-inline-connector
     .v2-composer-frame.composer-form-body[data-v2-composer-layout="idle"] {
