@@ -665,14 +665,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             <T>No reply was saved.</T>
                           </p>
                         </Show>
-                        {/* Show skeleton placeholder for optimistic messages without content */}
-                        <Show when={props.isOptimistic && !hasContent()}>
-                          <div class="flex flex-col gap-2 animate-pulse min-w-[120px]">
-                            <div class="h-3 bg-muted-foreground/20 rounded w-3/4"></div>
-                            <div class="h-3 bg-muted-foreground/20 rounded w-1/2"></div>
-                          </div>
-                        </Show>
-
                         {/* Render v2 parts if provided (images/files already presigned) */}
                         <Show when={props.inputParts && props.isUser}>
                           <Show
