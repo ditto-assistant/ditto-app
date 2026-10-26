@@ -50,6 +50,10 @@ import {
   readLocalDraft,
   writeLocalDraft,
 } from "@/lib/composerDrafts"
+import {
+  beginGroupMeToolIntent,
+  confirmGroupMeToolIntent,
+} from "@/lib/groupMeToolIntents"
 import type { Result } from "@/types/common"
 import { V2Icon } from "./V2Brand"
 import {
@@ -432,37 +436,57 @@ export default function GroupMeConversationTools(props: {
     }
     const prior = readLocalDraft(scope)
     const retry = prior?.meta?.connectorRetry ?? prior?.meta?.connectorSend
-    const actionId =
-      retry?.payload === payload ? retry.actionId : crypto.randomUUID()
     setBusy(true)
     setValidation("")
-    const admittedAt = draftTime(scope)
-    const saved = writeLocalDraft(scope, {
-      prompt: prior?.prompt ?? payload,
-      updatedAt: admittedAt,
-      dirty: true,
-      meta: {
-        ...prior?.meta,
-        connectorSend: { actionId, payload },
-        connectorRetry: { actionId, payload },
-      },
-    })
-    setDurable(saved)
-    if (!saved) {
-      setBusy(false)
-      setValidation(
-        t(
-          msg(
-            "Your changes couldn't be saved on this device. Try again before submitting."
+    try {
+      const intent = await beginGroupMeToolIntent(
+        scope,
+        payload,
+        retry?.payload === payload ? retry.actionId : undefined
+      )
+      if (!captured.current()) return
+      const { actionId } = intent
+      const admittedAt = draftTime(scope)
+      const saved = writeLocalDraft(scope, {
+        prompt: prior?.prompt ?? payload,
+        updatedAt: admittedAt,
+        dirty: true,
+        meta: {
+          ...prior?.meta,
+          connectorSend: { actionId, payload },
+          connectorRetry: { actionId, payload },
+        },
+      })
+      setDurable(saved)
+      if (!saved) {
+        setBusy(false)
+        setValidation(
+          t(
+            msg(
+              "Your changes couldn't be saved on this device. Try again before submitting."
+            )
           )
         )
-      )
-      return
-    }
-    try {
+        return
+      }
       const result = await perform(captured.api, actionId)
       if (result.err) {
         if (captured.current()) report(result.err)
+        return
+      }
+      // Retire the opaque operation before clearing private draft state. A
+      // storage failure must leave the same exact identity available to retry.
+      if (!(await confirmGroupMeToolIntent(intent))) {
+        if (captured.current()) {
+          setDurable(false)
+          setValidation(
+            t(
+              msg(
+                "This change was saved, but its retry state couldn't be cleared on this device. Keep this page open and retry to confirm it before starting another change."
+              )
+            )
+          )
+        }
         return
       }
       // Clear only this intent. A user may have edited the form or opened another chat meanwhile.
@@ -472,8 +496,19 @@ export default function GroupMeConversationTools(props: {
         stored?.meta?.connectorSend?.actionId === actionId &&
         stored.updatedAt === admittedAt &&
         stored.prompt === (prior?.prompt ?? payload)
-      if (clearOrigin) clearLocalDraft(scope)
-      else if (captured.sameAccount() && stored) {
+      if (clearOrigin) {
+        clearLocalDraft(scope)
+        // Some browsers permit writes while refusing removal. Replace the
+        // stale form/ID with an empty mirror rather than silently rehydrating it.
+        if (readLocalDraft(scope)) {
+          const saved = writeLocalDraft(scope, {
+            prompt: "",
+            updatedAt: draftTime(scope),
+            dirty: true,
+          })
+          if (captured.current()) setDurable(saved)
+        }
+      } else if (captured.sameAccount() && stored) {
         const meta = { ...stored.meta }
         if (meta.connectorSend?.actionId === actionId) delete meta.connectorSend
         if (meta.connectorRetry?.actionId === actionId)
@@ -493,6 +528,25 @@ export default function GroupMeConversationTools(props: {
           if (captured.current()) setDurable(saved)
         }
       }
+      // A durable confirmation can finish after navigation away and back.
+      // Re-check exact draft ownership rather than the old mount generation.
+      if (
+        clearOrigin &&
+        creating() &&
+        scope.agentID === draftScope(`create:${tab()}`)?.agentID &&
+        JSON.stringify(form()) === prior?.prompt
+      )
+        setForm(emptyForm())
+      else if (
+        clearOrigin &&
+        detail()?.kind === "album" &&
+        scope.agentID ===
+          draftScope(
+            `media:${(detail() as Extract<Detail, { kind: "album" }>).value.album.id}`
+          )?.agentID &&
+        !albumFiles().length
+      )
+        setRestoredFiles([])
       if (captured.current()) {
         const collection = suffix.startsWith("create:")
           ? (suffix.slice(7) as GroupMeTab)

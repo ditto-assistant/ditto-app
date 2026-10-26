@@ -7,6 +7,9 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
+import { IDBFactory, IDBObjectStore as FakeObjectStore } from "fake-indexeddb"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { useComposerDraft } from "@/hooks/useComposerDraft"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import {
   draftStorageKey,
@@ -117,6 +120,11 @@ const request = (
   accountVersion: 1,
 })
 beforeEach(() => {
+  Object.defineProperty(globalThis, "indexedDB", {
+    configurable: true,
+    writable: true,
+    value: new IDBFactory(),
+  })
   mocks.versionSource = undefined
   localStorage.clear()
   mocks.user = { uid: "tools-owner" }
@@ -425,7 +433,7 @@ it("clears a confirmed originating form after navigating to another conversation
   await Promise.resolve()
   setChat("chat-a")
   await beginPoll()
-  expect(screen.getByLabelText("Title")).toHaveValue("")
+  await waitFor(() => expect(screen.getByLabelText("Title")).toHaveValue(""))
 })
 it("accepts a detail receipt after its principal object changes within the same UID and account version", async () => {
   let finish!: (value: { ok: typeof poll }) => void
@@ -3483,3 +3491,177 @@ it.each([1, 2])(
     expect(mocks.vote).not.toHaveBeenCalled()
   }
 )
+
+for (const entry of creationCases) {
+  it(`retains uncertain ${entry.label} identity through the real composer account-pruning effect`, async () => {
+    const [account, setAccount] = createSignal({
+      uid: "tools-owner",
+      version: 1,
+    })
+    mocks.userSource = () => ({ uid: account().uid })
+    mocks.versionSource = () => account().version
+    entry.mock.mockResolvedValue({
+      err: new Error("Provider accepted; receipt lost"),
+    })
+    const client = new QueryClient()
+    const AccountPruner = () => {
+      useComposerDraft({
+        agentID: () => "private-account-pruning-probe",
+        kgID: () => null,
+        localOnly: true,
+        enabled: () => false,
+      })
+      return null
+    }
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AccountPruner />
+        <GroupMeConversationTools sessionId="chat-a" canWrite />
+      </QueryClientProvider>
+    ))
+    await beginCreation(entry)
+    fillCreation(entry.kind)
+    submit(`Create ${entry.label}`)
+    await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+    const original = creationAction(entry, 0)
+    const oldScope = {
+      accountVersion: 1,
+      uid: "tools-owner",
+      agentID: `__groupme-tools__:chat-a:create:${entry.kind}`,
+      kgID: null,
+      localOnly: true,
+    }
+    expect(readLocalDraft(oldScope)?.meta?.connectorSend?.actionId).toBe(
+      original
+    )
+    setAccount({ uid: "another-owner", version: 2 })
+    await waitFor(() => expect(readLocalDraft(oldScope)).toBeNull())
+    setAccount({ uid: "tools-owner", version: 3 })
+    await beginCreation(entry)
+    fillCreation(entry.kind)
+    submit(`Create ${entry.label}`)
+    await waitFor(() => expect(entry.mock).toHaveBeenCalledTimes(2))
+    expect(creationAction(entry, 1)).toBe(original)
+    client.clear()
+  })
+
+  it(`retires a confirmed ${entry.label} identity when storage refuses removals but permits writes`, async () => {
+    mount()
+    await beginCreation(entry)
+    fillCreation(entry.kind)
+    const backing = localStorage
+    vi.stubGlobal("localStorage", {
+      get length() {
+        return backing.length
+      },
+      key: (index: number) => backing.key(index),
+      getItem: (key: string) => backing.getItem(key),
+      setItem: (key: string, value: string) => backing.setItem(key, value),
+      removeItem: () => {
+        throw new Error("Synthetic remove refusal")
+      },
+      clear: () => backing.clear(),
+    })
+    submit(`Create ${entry.label}`)
+    await waitFor(() => expect(entry.mock).toHaveBeenCalledOnce())
+    const first = creationAction(entry, 0)
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("form", { name: `Create ${entry.label}` })
+      ).toBeNull()
+    )
+    fireEvent.click(
+      screen
+        .getAllByRole("button", {
+          name: entry.kind[0].toUpperCase() + entry.kind.slice(1),
+        })
+        .find((button) => button.getAttribute("aria-current") === "page")!
+    )
+    await screen.findByRole("button", { name: `Create ${entry.label}` })
+    click(`Create ${entry.label}`)
+    expect(screen.getByLabelText("Title")).toHaveValue("")
+    fillCreation(entry.kind)
+    submit(`Create ${entry.label}`)
+    await waitFor(() => expect(entry.mock).toHaveBeenCalledTimes(2))
+    expect(creationAction(entry, 1)).not.toBe(first)
+  })
+}
+
+it("keeps a known accepted creation fenced when durable receipt confirmation fails", async () => {
+  mount()
+  await beginPoll()
+  fillCreation("polls")
+  const originalPut = FakeObjectStore.prototype.put
+  const blocked = vi
+    .spyOn(FakeObjectStore.prototype, "put")
+    .mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey
+    ) {
+      if ((value as { confirmed?: boolean }).confirmed)
+        throw new Error("Synthetic receipt storage refusal")
+      return originalPut.call(this, value, key)
+    })
+  submit("Create poll")
+  await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
+  const first = mocks.createPoll.mock.calls[0][1].actionId
+  await screen.findByText(
+    "This change was saved, but its retry state couldn't be cleared on this device. Keep this page open and retry to confirm it before starting another change."
+  )
+  expect(screen.getByRole("form", { name: "Create poll" })).toBeVisible()
+  blocked.mockRestore()
+  submit("Create poll")
+  await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledTimes(2))
+  expect(mocks.createPoll.mock.calls[1][1].actionId).toBe(first)
+  await waitFor(() =>
+    expect(screen.queryByRole("form", { name: "Create poll" })).toBeNull()
+  )
+})
+
+it("retains an uncertain album upload across the real account-pruning effect and reselected identical bytes", async () => {
+  const [account, setAccount] = createSignal({ uid: "tools-owner", version: 1 })
+  mocks.userSource = () => ({ uid: account().uid })
+  mocks.versionSource = () => account().version
+  const [target, setTarget] = createSignal(request("album", "album-one"))
+  mocks.addMedia.mockResolvedValue({
+    err: new Error("Upload accepted; receipt lost"),
+  })
+  const client = new QueryClient()
+  const AccountPruner = () => {
+    useComposerDraft({
+      agentID: () => "private-account-pruning-probe",
+      kgID: () => null,
+      localOnly: true,
+      enabled: () => false,
+    })
+    return null
+  }
+  render(() => (
+    <QueryClientProvider client={client}>
+      <AccountPruner />
+      <GroupMeConversationTools
+        sessionId="chat-a"
+        canWrite
+        request={target()}
+      />
+    </QueryClientProvider>
+  ))
+  await screen.findByText("No photos in this album yet.")
+  stagePhoto(imageFile([1, 2, 3], "same-owned-photo.png"))
+  click("Add photos")
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+  const original = mocks.addMedia.mock.calls[0][3]
+  const oldScope = albumDraftScope()
+  expect(readLocalDraft(oldScope)?.meta?.connectorSend?.actionId).toBe(original)
+  setAccount({ uid: "another-owner", version: 2 })
+  await waitFor(() => expect(readLocalDraft(oldScope)).toBeNull())
+  setAccount({ uid: "tools-owner", version: 3 })
+  setTarget({ ...request("album", "album-one"), accountVersion: 3 })
+  await screen.findByText("No photos in this album yet.")
+  stagePhoto(imageFile([1, 2, 3], "same-owned-photo.png"))
+  click("Add photos")
+  await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(2))
+  expect(mocks.addMedia.mock.calls[1][3]).toBe(original)
+  client.clear()
+})
