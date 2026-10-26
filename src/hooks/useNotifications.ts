@@ -232,16 +232,18 @@ export function handleIncomingNotification(
       "auto_topup_needs_attention",
     ].includes(notification.kind || notification.type)
   ) {
-    bumpUnreadCount(1)
+    if (!notification.read) {
+      bumpUnreadCount(1)
+      presentForegroundNotification({
+        id: notification.notificationId,
+        kind: notification.kind || notification.type,
+        eyebrow: "Billing",
+        title: notification.title || "Billing update",
+        body: notification.body,
+        severity: notification.severity,
+      })
+    }
     refreshUnreadCount()
-    presentForegroundNotification({
-      id: notification.notificationId,
-      kind: notification.kind || notification.type,
-      eyebrow: "Billing",
-      title: notification.title || "Billing update",
-      body: notification.body,
-      severity: notification.severity,
-    })
   } else if (notification.type === "friend_request") {
     const actor = notification.actorName || "Someone"
     const title = notification.title || "Friend request"

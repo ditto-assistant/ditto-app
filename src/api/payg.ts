@@ -19,6 +19,7 @@ export function getPayg() {
 }
 
 export const PaygQuoteSchema = z.object({
+  minimumAutoTopupBudgetCents: z.number().int().positive().optional(),
   taxCalculatedAtCheckout: z.boolean().optional(),
   quoteId: z.string().min(1),
   currency: z.literal("usd"),

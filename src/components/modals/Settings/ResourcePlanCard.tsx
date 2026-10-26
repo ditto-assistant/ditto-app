@@ -88,11 +88,15 @@ const WebResourcePlanCard: Component<{
   const [quote, setQuote] = createSignal<SubscriptionChangeQuote>()
   const [consent, setConsent] = createSignal(false)
   const [paygConsent, setPaygConsent] = createSignal(false)
-  const [paygMonthlyLimit, setPaygMonthlyLimit] = createSignal("")
+  const [paygMonthlyLimit, setPaygMonthlyLimit] = createSignal("100")
   const paygLimitCents = () => {
     const limit = Number(paygMonthlyLimit())
-    return Number.isInteger(limit) && limit >= 25 && limit <= 10000
-      ? limit * 100
+    const cents = Math.round(limit * 100)
+    return Number.isFinite(limit) &&
+      Math.abs(limit * 100 - cents) < 0.000001 &&
+      cents >= (paygQuote()?.minimumAutoTopupBudgetCents ?? 3250) &&
+      cents <= 1000000
+      ? cents
       : 0
   }
   const [paygQuote, setPaygQuote] = createSignal<PaygQuote>()
@@ -123,6 +127,7 @@ const WebResourcePlanCard: Component<{
       setQuoteError("")
       setConsent(false)
       setPaygConsent(false)
+      setPaygMonthlyLimit("100")
       setPaygQuote(undefined)
       setPaygQuoteExpired(false)
       setBusy(false)
@@ -1298,9 +1303,12 @@ const WebResourcePlanCard: Component<{
                               <T>Monthly automatic-charge limit (USD)</T>
                               <input
                                 type="number"
-                                min="25"
+                                min={
+                                  (paygQuote()?.minimumAutoTopupBudgetCents ??
+                                    3250) / 100
+                                }
                                 max="10000"
-                                step="1"
+                                step="0.01"
                                 required
                                 value={paygMonthlyLimit()}
                                 onInput={(event) => {
@@ -1310,6 +1318,18 @@ const WebResourcePlanCard: Component<{
                                 class="h-11 rounded-md border bg-background px-3"
                               />
                             </label>
+                            <p class="text-sm text-muted-foreground">
+                              <T>
+                                Minimum monthly limit:{" "}
+                                <Var>
+                                  {money(
+                                    payment().minimumAutoTopupBudgetCents ??
+                                      3250
+                                  )}
+                                </Var>
+                                , so one refill has room for applicable tax.
+                              </T>
+                            </p>
                             <p class="text-sm">
                               <T>
                                 After the initial $5 payment, automatically add

@@ -47,6 +47,23 @@ beforeEach(() => {
 afterEach(() => resetV2NotificationsForTest())
 
 describe("PAYG refill lifecycle notifications", () => {
+  it("keeps an already-read billing notification in history without a popup", () => {
+    handleNotificationEvent({
+      type: "notification",
+      data: {
+        notificationId: "billing-read",
+        type: "auto_topup_succeeded",
+        title: "Credits added",
+        body: "Charged",
+        read: true,
+        createdAt: "2026-10-25T21:00:00Z",
+      },
+    } as ChatSocketEvent)
+    expect(
+      fileNotifications().find((n) => n.notificationId === "billing-read")?.read
+    ).toBe(true)
+    expect(v2NotificationPeekQueue()).toEqual([])
+  })
   it.each([
     "billing_low_balance",
     "auto_topup_started",
