@@ -2,6 +2,7 @@ import { simulatorCodeRouterFeatures } from "./simulatorCodeRouter"
 import { feedbackReviewResponse } from "./feedbackReviewRequests"
 import { handleMockChatSections } from "./mockChatSections"
 import { handleMockLibrary } from "./mockLibrary"
+import { handleMockGroupMeFeatures } from "./mockGroupMeFeatures"
 /**
  * Simulator-mode replacement for @/lib/fetchDittoAPI.
  * Uses mockFetch directly — no Firebase, no BASE_URL from firebaseConfig.
@@ -2164,6 +2165,30 @@ let simulatorConnections: SimulatorConnection[] = isEmptyAccountScenario()
       },
     ]
 
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("groupmeQA")
+) {
+  simulatorConnections.push({
+    id: "groupme-native-synthetic",
+    provider: "groupme",
+    name: "Synthetic GroupMe account",
+    displayName: "Synthetic GroupMe account",
+    status: "active",
+    graphId: "app_groupme_simulator",
+    agentId: "sim-agent-groupme",
+    messageCount: 2,
+    lastSyncedAt: simulatorTimestamp,
+    lastError: "",
+    logoKey: "groupme",
+    capabilities: {
+      canSend: true,
+      sendHint: "Synthetic account; no GroupMe requests are sent.",
+      sendMode: "user",
+    },
+  })
+}
+
 const simulatorConnectorUnread = new Map<string, number>([
   ["external:telegram-sim-1", 4],
   ["external:slack-sim-frontend", 2],
@@ -2375,6 +2400,9 @@ const handleSimulatorRequest = (
       delayMs: override.delayMs,
     }
   }
+
+  const groupMeFeatures = handleMockGroupMeFeatures(path, options)
+  if (groupMeFeatures.handled) return groupMeFeatures
 
   // Opt-in GroupMe fixture owns its account-management requests as well as
   // chat sends. It never opens OAuth or falls through to a real provider.
@@ -4279,6 +4307,13 @@ const handleSimulatorRequest = (
             connection.capabilities.sendHint ||
             "Sending is disabled for this app",
         },
+      }
+    }
+    if (provider === "groupme" && Array.from(text).length > 4000) {
+      return {
+        handled: true,
+        status: 422,
+        body: { error: "GroupMe messages support up to 4,000 characters" },
       }
     }
     // Deterministic failure hook for toast testing: "[fail]" anywhere in the
