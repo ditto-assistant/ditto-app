@@ -22,8 +22,7 @@ import {
   Show,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { AppResponse, GraphShare } from "@/api/appStore"
 import type { Company } from "@/api/companies"
@@ -62,13 +61,12 @@ import GraphSwitcher from "@/components/GraphSwitcher"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import {
   accessibleGraphToApp,
-  applyOptimisticCompanyShare,
   canManageAccessibleGraph,
   guestShareDisplayName,
   guestShareInput,
   isProvisionedAppGraph,
 } from "@/components/modals/Settings/knowledgeGraphsAccess"
-import DedicatedGraphsSection from "@/components/modals/Settings/DedicatedGraphsSection"
+import { GraphEncryptionPanel } from "@/components/modals/Settings/GraphEncryptionPanel"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useDismissKnowledgeGraphShare,
@@ -87,8 +85,7 @@ import {
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
-import { FLAG_DEDICATED_GRAPHS } from "@/api/features"
-import { useFeature } from "@/hooks/useFeatures"
+import { serviceURL } from "@/lib/previewEnvironment"
 
 function createRetainedQueryList<T, D>(
   query: { isSuccess: boolean; data?: D; error?: unknown },
@@ -494,198 +491,12 @@ const PeopleAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
   )
 }
 
-// CompanyAccessManager is the "Company access" block of the sharing panel
-// (Google-Docs "share with a group"): for each company the user belongs to, set
-// the company's role on this graph (No access / Viewer / Editor / Admin). Backed
-// by resource_acl shares. Members inherit the company's role; Editor+ can mint
-// read-write keys, Viewer can mint read-only keys.
-const COMPANY_ROLE_OPTIONS: { value: string; label: string }[] = [
+const ACCESS_ROLE_OPTIONS: { value: string; label: string }[] = [
   { value: "none", label: msg("No access") },
   { value: "viewer", label: msg("Viewer") },
   { value: "editor", label: msg("Editor") },
   { value: "admin", label: msg("Admin") },
 ]
-
-const CompanyAccessManager: Component<{
-  appId: Accessor<string>
-  ownerCompanyId: Accessor<string>
-}> = (props) => {
-  const t = useT()
-  const companies = useCompanies()
-  const sharesQuery = useGraphShares(props.appId)
-  const share = useShareGraph(props.appId)
-  const revoke = useRevokeGraphShare(props.appId)
-  const queryClient = useQueryClient()
-  // The per-company change in flight, so only its own selector shows a spinner /
-  // disables — the rest stay interactive.
-  const [pendingCompany, setPendingCompany] = createSignal<string | null>(null)
-
-  const retainedCompanies = createRetainedQueryList(
-    companies,
-    () => "companies",
-    (data) => data.companies,
-    "id"
-  )
-  const retainedShares = createRetainedQueryList(
-    sharesQuery,
-    props.appId,
-    (data) => data.shares,
-    "id"
-  )
-  const myCompanies = createMemo(() =>
-    retainedCompanies.filter((c) => c.kind === "company")
-  )
-  const companyShares = createMemo(() =>
-    retainedShares.filter((s) => s.subjectType === "company")
-  )
-  const shareFor = (companyId: string) =>
-    companyShares().find((s) => s.subjectId === companyId)
-
-  // Prefix-matched key (useDittoQuery appends the userId), so optimistic writes
-  // and rollback hit the same cache entry the query reads.
-  const sharesKey = () => ["graphShares", props.appId()]
-
-  // Wire the selector to the share mutation with an optimistic cache update,
-  // a success toast, and rollback + refetch on error. Persistence is the
-  // resource_acl grant (upserted server-side), so it survives a refresh.
-  const setRole = (companyId: string, role: string) => {
-    const existing = shareFor(companyId)
-    const current = existing?.role ?? "none"
-    if (role === current) return
-
-    const snapshot = queryClient.getQueriesData<{ shares: GraphShare[] }>({
-      queryKey: sharesKey(),
-    })
-    queryClient.setQueriesData<{ shares: GraphShare[] }>(
-      { queryKey: sharesKey() },
-      (old) =>
-        old
-          ? {
-              ...old,
-              shares: applyOptimisticCompanyShare(
-                old.shares,
-                companyId,
-                role,
-                `optimistic-${companyId}`
-              ),
-            }
-          : old
-    )
-    setPendingCompany(companyId)
-
-    const callbacks = {
-      onError: () =>
-        snapshot.forEach(([key, data]) => queryClient.setQueryData(key, data)),
-      onSuccess: () => toast.success(t(msg("Company access updated"))),
-      onSettled: () => {
-        setPendingCompany(null)
-        queryClient.invalidateQueries({ queryKey: sharesKey() })
-      },
-    }
-
-    if (role === "none") {
-      if (existing) revoke.mutate(existing.id, callbacks)
-      else setPendingCompany(null)
-      return
-    }
-    share.mutate({ companyId, role }, callbacks)
-  }
-
-  return (
-    <Show when={myCompanies().length > 0}>
-      <div class="space-y-3 border-t border-border/60 pt-3">
-        <div>
-          <h4 class="flex items-center gap-1.5 text-sm font-medium">
-            <Building2 class="h-4 w-4" /> <T>Company access</T>
-          </h4>
-          <p class="mt-1 text-xs text-muted-foreground">
-            <T>
-              The owning company always keeps owner access. You can share this
-              group with another company as Viewer, Editor, or Admin.
-            </T>
-          </p>
-        </div>
-        <Show
-          when={sharesQuery.isError && companyShares().length === 0}
-          fallback={
-            <ul class="space-y-2" aria-label={t(msg("Company access"))}>
-              <For each={myCompanies()}>
-                {(c) => {
-                  const ownsGroup = () => c.id === props.ownerCompanyId()
-                  const role = () => shareFor(c.id)?.role ?? "none"
-                  const pending = () => pendingCompany() === c.id
-                  const selectId = `company-access-${c.id}`
-                  return (
-                    <li class="flex flex-col gap-2 rounded-lg border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div class="min-w-0">
-                        <p class="truncate text-sm font-medium">{c.name}</p>
-                        <p class="truncate text-xs text-muted-foreground">
-                          @{c.slug}
-                        </p>
-                      </div>
-                      <Show
-                        when={ownsGroup()}
-                        fallback={
-                          <div class="flex items-center gap-2 sm:shrink-0">
-                            <label
-                              for={selectId}
-                              class="text-xs text-muted-foreground"
-                            >
-                              <T>Access</T>
-                            </label>
-                            <div class="relative flex-1 sm:flex-none">
-                              <select
-                                id={selectId}
-                                class="h-9 w-full rounded-md border border-input bg-background px-3 pr-8 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:w-40"
-                                value={role()}
-                                disabled={pending()}
-                                onChange={(e) =>
-                                  setRole(c.id, e.currentTarget.value)
-                                }
-                                aria-label={t(
-                                  msg("Company access for {{name}}"),
-                                  { name: c.name }
-                                )}
-                              >
-                                <For each={COMPANY_ROLE_OPTIONS}>
-                                  {(o) => (
-                                    <option value={o.value}>
-                                      {t(o.label)}
-                                    </option>
-                                  )}
-                                </For>
-                              </select>
-                              <Show when={pending()}>
-                                <Loader2 class="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />
-                              </Show>
-                            </div>
-                          </div>
-                        }
-                      >
-                        <div class="text-right sm:shrink-0">
-                          <Badge variant="outline">
-                            <T>Owner</T>
-                          </Badge>
-                          <p class="mt-1 text-xs text-muted-foreground">
-                            <T>Owns this Space</T>
-                          </p>
-                        </div>
-                      </Show>
-                    </li>
-                  )
-                }}
-              </For>
-            </ul>
-          }
-        >
-          <p class="text-sm text-destructive">
-            <T>Could not load company access.</T>
-          </p>
-        </Show>
-      </div>
-    </Show>
-  )
-}
 
 // A group is also an ACL principal: members of the selected group inherit its
 // role on this group. The backend resolves membership recursively and rejects
@@ -795,7 +606,7 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
                           name: group.name || group.alias,
                         })}
                       >
-                        <For each={COMPANY_ROLE_OPTIONS}>
+                        <For each={ACCESS_ROLE_OPTIONS}>
                           {(option) => (
                             <option value={option.value}>
                               {t(option.label)}
@@ -821,10 +632,7 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
 
 // Exported for tests (zero-mutation guarantees while source queries are
 // pending/error); rendered via KnowledgeGraphsTabContent in the app.
-export function GraphSharingPanel(props: {
-  kg: Accessor<string>
-  ownerCompanyId: Accessor<string>
-}) {
+export function GraphSharingPanel(props: { kg: Accessor<string> }) {
   const t = useT()
   const settingsQuery = useKnowledgeGraphSharingSettings(props.kg)
   const updateSettings = useUpdateKnowledgeGraphSharingSettings(props.kg)
@@ -1030,8 +838,9 @@ export function GraphSharingPanel(props: {
         <FriendShareManager shares={shares()} kg={props.kg} />
       </Show>
 
-      {/* Company access (Google-Docs "share with a group") — dedicated graphs
-          only; main memory (kg="") has no app to share. */}
+      {/* People and group access — dedicated graphs only; main memory (kg="")
+          has no app to share. Organization access is managed in the Admin
+          console. */}
       <Show when={props.kg() !== ""}>
         <div class="space-y-3 border-t border-border/60 pt-4">
           <div>
@@ -1046,11 +855,21 @@ export function GraphSharingPanel(props: {
             </p>
           </div>
           <PeopleAccessManager appId={props.kg} />
-          <CompanyAccessManager
-            appId={props.kg}
-            ownerCompanyId={props.ownerCompanyId}
-          />
           <GroupAccessManager appId={props.kg} />
+          <p class="text-xs text-muted-foreground">
+            <T>
+              To share this group with an organization, use the{" "}
+              <a
+                class="underline underline-offset-2"
+                href={serviceURL("admin")}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Admin console
+              </a>
+              .
+            </T>
+          </p>
         </div>
       </Show>
     </section>
@@ -1493,7 +1312,6 @@ function AppGraphsPanel() {
 }
 
 export default function KnowledgeGraphsTabContent() {
-  const dedicatedGraphsEnabled = useFeature(FLAG_DEDICATED_GRAPHS)
   const t = useT()
   const { user } = useAuth()
   const accessibleQuery = useAccessibleKnowledgeGraphs()
@@ -1589,12 +1407,7 @@ export default function KnowledgeGraphsTabContent() {
     <V2SettingsPage class="v2-settings-groups-page">
       <V2SettingsGroup
         title={<T>Active Memory</T>}
-        description={
-          <T>
-            Manage the address and sharing for your Main Memory or another
-            Memory you manage.
-          </T>
-        }
+        description={<T>Choose a Memory to manage its privacy and access.</T>}
         bodyClass="v2-settings-form-body"
       >
         <GraphSwitcher />
@@ -1645,6 +1458,15 @@ export default function KnowledgeGraphsTabContent() {
             </div>
           }
         >
+          {/* Put protection first after the Memory picker. Encryption routes
+              require the actual kg_id, not the app id used for sharing. */}
+          <Show when={user()?.uid} keyed>
+            {(_uid) => (
+              <GraphEncryptionPanel
+                kg={() => activeAccessGraph()?.kgID ?? ""}
+              />
+            )}
+          </Show>
           {/* Personal and company child graphs use their authoritative graph
               slug. Only a company main graph is addressed by the company handle. */}
           <Show
@@ -1663,8 +1485,16 @@ export default function KnowledgeGraphsTabContent() {
                 <p class="text-sm text-muted-foreground">
                   <T>
                     This company Space uses the company handle: @
-                    <Var>{company().slug}</Var>. Change it in Settings →
-                    Companies.
+                    <Var>{company().slug}</Var>. Change it in the{" "}
+                    <a
+                      class="underline underline-offset-2"
+                      href={serviceURL("admin")}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Admin console
+                    </a>
+                    .
                   </T>
                 </p>
               </section>
@@ -1673,30 +1503,24 @@ export default function KnowledgeGraphsTabContent() {
 
           {/* Visibility + subscribers for the SELECTED graph (main or a graph you
               own) — same controls as your main memory, per graph. */}
-          <GraphSharingPanel
-            kg={selectedAppId}
-            ownerCompanyId={() => activeAccessGraph()?.companyID ?? ""}
-          />
+          <GraphSharingPanel kg={selectedAppId} />
           <SubscribersList kg={selectedAppId} />
         </Show>
       </Show>
 
-      {/* Graphs you follow — these are about you as a subscriber, independent of
-          which of your own graphs is selected above. */}
-      <div class="space-y-8 border-t pt-6">
-        <SharedWithYouPanel />
-        <SubscribePanel />
-        <SubscriptionsList />
-        <AppGraphsPanel />
-      </div>
-
-      {/* Dedicated graphs (a developer tool) live last — create + manage
-          single-purpose graphs for agents/CI, below the everyday sharing UI. */}
-      <Show when={dedicatedGraphsEnabled()}>
-        <div class="border-t pt-6">
-          <DedicatedGraphsSection />
+      {/* Less frequent subscription controls stay available without crowding
+          the selected Memory's settings or the user's own Memory list. */}
+      <details class="border-t pt-4">
+        <summary class="cursor-pointer py-3 text-sm font-semibold">
+          <T>Shared memories</T>
+        </summary>
+        <div class="space-y-6 pt-3">
+          <SharedWithYouPanel />
+          <SubscribePanel />
+          <SubscriptionsList />
+          <AppGraphsPanel />
         </div>
-      </Show>
+      </details>
     </V2SettingsPage>
   )
 }

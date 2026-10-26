@@ -680,11 +680,11 @@ describe("Models settings controls", () => {
       expect(options).toHaveAttribute("aria-expanded", "true")
       expect(payment).toBeVisible()
       expect(payment).toHaveAttribute("data-provider", "openrouter")
-      const routing = within(setup).getByRole("button", {
+      const routing = within(setup).getByRole("link", {
         name: "Model routing",
       })
-      fireEvent.click(routing)
-      expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("endpoints")
+      expect(routing.getAttribute("href")).toMatch(/\/endpoints$/)
+      expect(routing).toHaveAttribute("target", "_blank")
       mocks.writeFilters!({ ...mocks.filters, catalogProvider: "engy" })
       expect(payment).toHaveAttribute("data-provider", "engy")
 

@@ -125,7 +125,6 @@ describe("GenerativeCardRuntime", () => {
       "workflow_card",
       "recipe_update_proposal",
       "artifact_delete_proposal",
-      "capability_walkthrough",
       "composio_action_proposal",
       // show_<kind> answers, drawn through the A2UI catalog by viewBridge.
       "view",
@@ -145,6 +144,26 @@ describe("GenerativeCardRuntime", () => {
   it("leaves unknown tool results to the generic renderer", () => {
     expect(matchGenerativeCard({ kind: "future_card" })).toBeNull()
   })
+
+  it.each(["capability_walkthrough", "capability_discovery"])(
+    "keeps %s reference data out of answer cards and the attention deck",
+    (kind) => {
+      const value = {
+        kind,
+        capabilities: [
+          {
+            title: "Plans & pricing",
+            summary: "Public plan facts",
+            category: "about",
+            how_to: ["Use these facts to explain a suitable plan."],
+          },
+        ],
+      }
+      expect(matchGenerativeCard(value)).toBeNull()
+      expect(matchGenerativeCard({ result: { output: value } })).toBeNull()
+      expect(renderGenerativeCard(value)).toBeNull()
+    }
+  )
 
   it("marks every rendered card with the shared chat-card boundary", () => {
     render(() =>

@@ -219,6 +219,21 @@ describe("deleteAgentProject", () => {
 })
 
 describe("listAgentArtifactsPage", () => {
+  it("sends a Files surface with the same page request", async () => {
+    fetchDittoAPIOrThrowMock.mockResolvedValue({ items: [] })
+
+    await listAgentArtifactsPage("main", {
+      surface: "documents",
+      page: 2,
+      pageSize: 1000,
+      compact: true,
+    })
+
+    expect(fetchDittoAPIOrThrowMock.mock.calls[0][0]()).toBe(
+      "/api/v5/agents/main/artifacts?page=2&pageSize=1000&surface=documents&compact=true"
+    )
+  })
+
   it("combines exact path and projectDir filters with encoded values", async () => {
     fetchDittoAPIOrThrowMock.mockResolvedValue({ items: [] })
 

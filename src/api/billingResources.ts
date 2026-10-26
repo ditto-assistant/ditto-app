@@ -3,6 +3,7 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 export const BillingFeaturesSchema = z.object({
   review: z.boolean(),
+  parallelReviews: z.boolean().optional(),
   customDomains: z.boolean(),
   remoteControl: z.boolean(),
   manualModels: z.boolean().optional(),
@@ -40,6 +41,7 @@ export const BillingPlanSchema = z.object({
 })
 export const BillingPlansSchema = z.object({
   enabled: z.boolean(),
+  hostedSubscriptions: z.boolean().optional(),
   planVersion: z.string().optional(),
   billingModel: z.literal("flexible_credits").optional(),
   creditUnitsPerUSD: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
@@ -155,6 +157,9 @@ export function flexiblePlanRestricts(
   feature: "manualModels" | "paidChatConnections"
 ): boolean {
   if (!snapshot) return true
+  // An org with no owner Pro plan reports no billing model, but the server
+  // still refuses manual models there; offering them breaks every turn.
+  if (feature === "manualModels" && snapshot.status === "unfunded") return true
   if (
     feature === "manualModels" &&
     snapshot.billingModel === "flexible_credits" &&
@@ -227,7 +232,7 @@ export function dollarsToCreditUnits(
     BigInt(creditUnitsPerUSD)
   // Reject inexact input rather than silently changing the chosen cap.
   // A positive fractional unit must never truncate to a zero spending budget.
-  // Exact zero is valid: it blocks paid overage while leaving included usage available.
+  // Exact zero is valid for an optional team credit allowance.
   if (amount % scale !== 0n) return null
   const units = amount / scale
   return units <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(units) : null

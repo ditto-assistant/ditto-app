@@ -7,15 +7,9 @@ import {
   onMount,
   Show,
 } from "solid-js"
-import { PanelLeftClose, PanelLeftOpen } from "lucide-solid"
+import { Portal } from "solid-js/web"
+import { PanelRightClose, PanelRightOpen } from "lucide-solid"
 import { msg, useT } from "@/i18n"
-import {
-  Popover,
-  PopoverContent,
-  PopoverPortal,
-  PopoverTrigger,
-} from "@/components/ui/popover"
-import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import "./V2DocumentWorkspace.css"
 
 interface DocumentHeading {
@@ -26,15 +20,18 @@ interface DocumentHeading {
 
 /** The outline reads the rendered Markdown, so duplicate titles, inline
  * formatting, setext headings and fenced code follow the editor exactly. */
-export default function V2DocumentWorkspace(props: { children: JSX.Element }) {
+export default function V2DocumentWorkspace(props: {
+  children: JSX.Element
+  controlsHost?: HTMLElement
+}) {
   const t = useT()
   const outlineId = createUniqueId()
   const [expanded, setExpanded] = createSignal(false)
   const [narrow, setNarrow] = createSignal(false)
   const [mobileOpen, setMobileOpen] = createSignal(false)
-  let pendingHeading: HTMLElement | undefined
   const [headings, setHeadings] = createSignal<DocumentHeading[]>([])
   const [current, setCurrent] = createSignal<HTMLElement>()
+  let outlineToggle: HTMLButtonElement | undefined
   let contentRef: HTMLDivElement | undefined
   let workspaceRef: HTMLDivElement | undefined
   let scrollOwner: HTMLElement | undefined
@@ -99,6 +96,29 @@ export default function V2DocumentWorkspace(props: { children: JSX.Element }) {
   }
   onMount(() => {
     readHeadings()
+    const closeOutline = (event: KeyboardEvent) => {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        !narrow() ||
+        !mobileOpen()
+      )
+        return
+      if (
+        !(event.target instanceof Node) ||
+        !(
+          workspaceRef?.contains(event.target) ||
+          props.controlsHost?.contains(event.target)
+        )
+      )
+        return
+      event.preventDefault()
+      event.stopPropagation()
+      setMobileOpen(false)
+      outlineToggle?.focus()
+    }
+    document.addEventListener("keydown", closeOutline)
+    onCleanup(() => document.removeEventListener("keydown", closeOutline))
     const sizeOutline = () => {
       const width = workspaceRef?.clientWidth ?? 0
       setNarrow(width < 900)
@@ -153,7 +173,7 @@ export default function V2DocumentWorkspace(props: { children: JSX.Element }) {
   const HeadingList = (listProps: {
     onNavigate: (heading: HTMLElement) => void
   }) => (
-    <nav id={outlineId} aria-label={t(msg("Document outline"))}>
+    <nav aria-label={t(msg("Document outline"))}>
       <Show
         when={headings().length}
         fallback={
@@ -184,80 +204,81 @@ export default function V2DocumentWorkspace(props: { children: JSX.Element }) {
     </nav>
   )
 
+  const OutlineToggle = () => (
+    <button
+      ref={(element) => {
+        outlineToggle = element
+      }}
+      type="button"
+      class="v2-document-outline-toggle v2-document-outline-entry"
+      aria-label={
+        (narrow() ? mobileOpen() : expanded())
+          ? t(msg("Hide document outline"))
+          : t(msg("Show document outline"))
+      }
+      aria-expanded={narrow() ? mobileOpen() : expanded()}
+      aria-controls={
+        (narrow() ? mobileOpen() : expanded()) ? outlineId : undefined
+      }
+      onClick={() => {
+        outlineChosen = true
+        if (narrow()) setMobileOpen(!mobileOpen())
+        else setExpanded(!expanded())
+      }}
+    >
+      <Show
+        when={narrow() ? mobileOpen() : expanded()}
+        fallback={<PanelRightOpen size={20} aria-hidden="true" />}
+      >
+        <PanelRightClose size={20} aria-hidden="true" />
+      </Show>
+    </button>
+  )
+
   return (
     <div
       class="v2-document-workspace"
       classList={{
-        "is-outline-collapsed": narrow() || !expanded(),
+        "is-outline-collapsed": !(narrow() ? mobileOpen() : expanded()),
+        "is-outline-open": narrow() ? mobileOpen() : expanded(),
         "is-outline-narrow": narrow(),
       }}
       ref={(element) => {
         workspaceRef = element
       }}
     >
-      <Show
-        when={!narrow()}
-        fallback={
-          <Popover
-            open={mobileOpen()}
-            onOpenChange={setMobileOpen}
-            placement="bottom-start"
-          >
-            <PopoverTrigger
-              class="v2-document-outline-toggle v2-document-outline-entry"
-              aria-label={t(msg("Show document outline"))}
-            >
-              <PanelLeftOpen size={20} aria-hidden="true" />
-            </PopoverTrigger>
-            <PopoverPortal mount={getInteractiveOverlayRoot()}>
-              <PopoverContent
-                class="v2-document-outline-popover"
-                aria-label={t(msg("Document outline"))}
-                onCloseAutoFocus={(event) => {
-                  if (pendingHeading) {
-                    event.preventDefault()
-                    navigate(pendingHeading)
-                    pendingHeading = undefined
-                  }
-                }}
-              >
-                <strong>{t(msg("Outline"))}</strong>
-                <HeadingList
-                  onNavigate={(heading) => {
-                    pendingHeading = heading
-                    setMobileOpen(false)
-                  }}
-                />
-              </PopoverContent>
-            </PopoverPortal>
-          </Popover>
-        }
-      >
-        <button
-          type="button"
-          class="v2-document-outline-toggle v2-document-outline-entry"
-          aria-label={
-            expanded()
-              ? t(msg("Hide document outline"))
-              : t(msg("Show document outline"))
-          }
-          aria-expanded={expanded()}
-          aria-controls={outlineId}
-          onClick={() => {
-            outlineChosen = true
-            setExpanded(!expanded())
+      <Show when={props.controlsHost} fallback={<OutlineToggle />}>
+        {(host) => (
+          <Portal mount={host()}>
+            <OutlineToggle />
+          </Portal>
+        )}
+      </Show>
+      <Show when={narrow() ? mobileOpen() : expanded()}>
+        <aside
+          id={outlineId}
+          class="v2-document-outline"
+          aria-label={t(msg("Outline"))}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && narrow()) {
+              event.preventDefault()
+              event.stopPropagation()
+              setMobileOpen(false)
+              props.controlsHost
+                ?.querySelector<HTMLButtonElement>("button")
+                ?.focus()
+            }
           }}
         >
-          <Show
-            when={expanded()}
-            fallback={<PanelLeftOpen size={20} aria-hidden="true" />}
-          >
-            <PanelLeftClose size={20} aria-hidden="true" />
-          </Show>
-        </button>
-        <aside class="v2-document-outline" hidden={!expanded()}>
-          <div class="v2-document-outline-heading">{t(msg("Outline"))}</div>
-          <HeadingList onNavigate={navigate} />
+          <div class="v2-document-outline-heading">
+            <strong>{t(msg("Outline"))}</strong>
+          </div>
+          <HeadingList
+            onNavigate={(heading) => {
+              navigate(heading)
+              if (narrow()) setMobileOpen(false)
+            }}
+          />
         </aside>
       </Show>
       <div

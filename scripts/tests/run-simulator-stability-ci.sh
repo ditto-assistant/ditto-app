@@ -9,7 +9,7 @@ fi
 # Merge gate: one representative per distinct V2 navigation, layout, state,
 # and connected-chat failure mode. All other scenarios remain runnable with
 # `bun run test:simulator-stability` against a local simulator server.
-STABILITY_HARNESS_SCENARIOS="v2-mobile-chat-navigation-phone-390,v2-narrow-chat-layout-phone-390-light,v2-agent-chats-deep-link-mobile,settings-apps-google-toggle-keeps-panel-shell,settings-usage-reset-refetch-preserves-drafts-selection-layout,v2-mobile-models-filters-preserve-list-height,v2-persisted-reload-features-refetch-keeps-main-content,v2-mobile-sidebar-cold-settings-keeps-main-content,v2-connector-reply-survives-remount-without-navigation,v2-connector-message-parity,v2-mobile-temporary-chat-drafts-are-isolated,oauth-consent-scrolls-and-separates-mcp-from-app-permissions"
+STABILITY_HARNESS_SCENARIOS="v2-mobile-chat-navigation-phone-390,v2-narrow-chat-layout-phone-390-light,v2-agent-chats-deep-link-mobile,settings-apps-google-toggle-keeps-panel-shell,settings-usage-reset-refetch-preserves-drafts-selection-layout,v2-mobile-models-filters-preserve-list-height,v2-persisted-reload-features-refetch-keeps-main-content,v2-mobile-sidebar-cold-settings-keeps-main-content,v2-connector-reply-survives-remount-without-navigation,v2-connector-message-parity,v2-connector-hover-geometry,v2-mobile-temporary-chat-drafts-are-isolated,oauth-consent-scrolls-and-separates-mcp-from-app-permissions"
 export STABILITY_HARNESS_SCENARIOS
 
 # Mirrors run-simulator-scroll-ci.sh: build the production simulator bundle,
@@ -168,3 +168,6 @@ grep -Eq '^Result: [1-9][0-9]*/[1-9][0-9]* passed$' "$HARNESS_REPORT"
 # development CSS delivery separately.
 SIMULATOR_URL="$SIMULATOR_URL" \
   node --experimental-strip-types scripts/tests/run-browser-test.ts scripts/tests/simulator-file-preview-safe-area.ts 2>&1 | tee -a "$HARNESS_REPORT"
+# Exercise actual browser imports and downloads: Node/unit tests alone cannot
+# catch bundler interop failures in the lazily loaded PDF library.
+SIMULATOR_URL="$SIMULATOR_URL" bun scripts/tests/recovery-kit-browser-smoke.ts

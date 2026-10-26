@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   keys: [] as KeyStorageStatus[],
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: {
     success: mocks.toastSuccess,
     error: mocks.toastError,

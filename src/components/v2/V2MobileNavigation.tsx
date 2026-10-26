@@ -110,6 +110,8 @@ function destinationIcon(destination: V2PrimaryDestination): V2IconName {
       return "code-mode"
     case "files":
       return "doc"
+    case "studio":
+      return "image"
     case "ai":
       return "customize"
     case "connections":
@@ -132,6 +134,8 @@ function destinationDescription(destination: V2PrimaryDestination): string {
       return msg("People and shared context")
     case "files":
       return msg("Files, folders, and tasks")
+    case "studio":
+      return msg("Start documents and continue in Library")
     case "ai":
       return msg("Agents, workflows, models, apps, and tools")
     case "connections":

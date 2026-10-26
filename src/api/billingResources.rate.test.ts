@@ -62,4 +62,16 @@ it("keeps unknown entitlements fail closed and honors explicit legacy rights", (
       "manualModels"
     )
   ).toBe(false)
+  // An unfunded org snapshot carries no billingModel; the server refuses
+  // manual models there, so the picker must not offer them.
+  expect(
+    flexiblePlanRestricts(
+      resourcesFixture({
+        status: "unfunded",
+        payerScope: "company",
+        billingModel: undefined,
+      }),
+      "manualModels"
+    )
+  ).toBe(true)
 })

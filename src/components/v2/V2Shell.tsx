@@ -11,6 +11,7 @@ import {
   Show,
   Suspense,
 } from "solid-js"
+import { setTopDrawerHeaderBusy } from "@/lib/topDrawer"
 import QuickSearch from "@/components/QuickSearch"
 import type { LoadOlderMessagesControl } from "@/components/ChatFeed"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
@@ -21,6 +22,7 @@ import {
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
 import { V2AppMark, V2Icon } from "@/components/v2/V2Brand"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { V2GroupMeAvatar } from "./V2GroupMeAvatar"
 import V2MobileAppMenu from "@/components/v2/V2MobileAppMenu"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import V2StudioSidebar from "./V2StudioSidebar"
@@ -48,6 +50,7 @@ import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { installNativeKeyboardMotion } from "@/lib/nativeKeyboardMotion"
 import { track } from "@/lib/analytics"
+import { LiveModeHeaderButton } from "@/components/live/LiveModeDock"
 import {
   captureChatScrollState,
   restoreChatScrollState,
@@ -949,6 +952,9 @@ function V2ShellHeader(props: {
   let headerRef: HTMLElement | undefined
   const headerSearchOpen = () => props.quickSearchOpen
   const isThread = () => mainSurface() === "chat"
+  const chatComposerSurface = () =>
+    ["chat", "new-chat", "temporary"].includes(mainSurface())
+  const temporaryActive = () => mainSurface() === "temporary"
   const contextDrawerOpen = () =>
     ["chat", "new-chat", "temporary"].includes(mainSurface()) &&
     rightSidebarOpen()
@@ -1111,6 +1117,7 @@ function V2ShellHeader(props: {
         "agent-tasks": "Tasks",
         browser: "Browser",
         files: "Library",
+        studio: "Studio",
         friends: "Friends",
         memories: "Memories",
         "new-chat": "Chats",
@@ -1150,6 +1157,12 @@ function V2ShellHeader(props: {
     memoryDrawerOpen() || v2NotificationsPopoverOpen() || contextDrawerOpen()
       ? null
       : historyControl()
+  createEffect(() =>
+    setTopDrawerHeaderBusy(
+      headerSearchOpen() || memoryDrawerOpen() || contextDrawerOpen()
+    )
+  )
+  onCleanup(() => setTopDrawerHeaderBusy(false))
   const headerDrawerLayout = () =>
     headerSearchOpen()
       ? "search"
@@ -1265,11 +1278,24 @@ function V2ShellHeader(props: {
                   fallback={<V2AppMark size={24} />}
                 >
                   {(session) => (
-                    <ConnectorLogo
-                      logoKey={session().metadata?.logoKey}
-                      provider={session().metadata?.provider}
-                      size={24}
-                    />
+                    <Show
+                      when={
+                        session().metadata?.provider?.toLowerCase() ===
+                        "groupme"
+                      }
+                      fallback={
+                        <ConnectorLogo
+                          logoKey={session().metadata?.logoKey}
+                          provider={session().metadata?.provider}
+                          size={24}
+                        />
+                      }
+                    >
+                      <V2GroupMeAvatar
+                        source={session().metadata?.avatarUrl}
+                        title={session().title ?? "GroupMe"}
+                      />
+                    </Show>
                   )}
                 </Show>
               </span>
@@ -1300,6 +1326,33 @@ function V2ShellHeader(props: {
       >
         <V2Icon name="search" />
       </button>
+      {/* Temporary chat is a header toggle (ChatGPT convention), so the
+        composer's slot beside Send can hold Live mode. Pressed while the
+        Temporary Chats surface is open; pressing it again returns to Chats. */}
+      <Show when={chatComposerSurface()}>
+        <button
+          type="button"
+          class="v2-studio-icon-button v2-header-temporary-toggle"
+          data-testid="header-temporary-chat"
+          aria-label={t(msg("Temporary chat"))}
+          title={t(msg("Temporary chat. Not saved to memory."))}
+          aria-pressed={temporaryActive()}
+          data-active={temporaryActive() ? "true" : undefined}
+          onClick={() => {
+            if (temporaryActive()) {
+              track("temporary_chat", { action: "close", entry: "header" })
+              surfaces.openNewChat()
+              return
+            }
+            track("temporary_chat", { action: "view", entry: "header" })
+            surfaces.openTemporaryChats({ focus: true })
+          }}
+        >
+          <V2Icon name="temporary-chat" />
+        </button>
+      </Show>
+      {/* Surfaces without a composer start live mode from here. */}
+      <LiveModeHeaderButton class="v2-studio-icon-button v2-header-live-button" />
       <Show when={showWorkspaceInHeader()}>
         <V2HeaderWorkspaceBoundary
           drawerOpen={memoryDrawerOpen()}

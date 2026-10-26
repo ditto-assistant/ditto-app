@@ -37,6 +37,7 @@ import type { ContentV2 } from "@/types/memory"
 import {
   FLAG_CHAT_CONNECTORS,
   FLAG_GEN_UI,
+  FLAG_MCP_AUTO_ROUTING,
   FLAG_NOTIFICATIONS,
   FLAG_WORKFLOW_FROM_CHAT,
   FLAG_WORKFLOW_INLINE_SUGGESTIONS,
@@ -177,6 +178,7 @@ import {
 } from "./skeletons/SurfaceSkeletons"
 import V2FriendsSurface from "@/components/v2/V2FriendsSurface"
 import V2FilesSurface from "@/components/v2/V2FilesSurface"
+import V2StudioEntrySurface from "@/components/v2/V2StudioEntrySurface"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import V2AccountSurface from "@/components/v2/V2AccountSurface"
 import { V2Glyph } from "@/components/v2/V2Brand"
@@ -204,7 +206,6 @@ import {
 } from "@/hooks/useConnectorMessages"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import { type V2AttentionCard } from "@/components/v2/v2AttentionCard"
-import { V2CardReceipts } from "@/components/v2/V2CardReceipts"
 import { GenUICardModal } from "@/components/v2/GenUICardModal"
 import { openV2CardModal, v2OpenCardModalID } from "@/components/v2/v2CardModal"
 import { V2NotificationsSurface } from "@/components/v2/V2NotificationsPanel"
@@ -253,6 +254,7 @@ export interface LoadOlderMessagesControl {
 
 interface ChatFeedProps {
   sendMessage: JSX.Element
+  composerSupportsCompactionDrawer: boolean
   onScrollToBottomControlChange?: (
     control: ScrollToBottomControl | null
   ) => void
@@ -313,6 +315,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const userQuery = useUser()
   const userAvatarSource = useUserAvatarSource()
   const featuresQuery = useFeatures()
+  const mcpBrandingEnabled = useFeature(FLAG_MCP_AUTO_ROUTING)
   const genUIEnabled = useFeature(FLAG_GEN_UI)
   // Conversation → workflow ships behind flags; with one off, its part of the
   // chat is simply not there (useFeature reads the cache and fails closed, so
@@ -378,7 +381,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     () =>
       chatConnectorsEnabled() ? (activeConnectorSession()?.id ?? null) : null,
     () =>
-      activeConnectorSession()?.metadata?.provider?.toLowerCase() === "whatsapp"
+      ["whatsapp", "groupme"].includes(
+        activeConnectorSession()?.metadata?.provider?.toLowerCase() ?? ""
+      )
   )
   const connectorDittoSession = createMemo(() => {
     const session = activeConnectorSession()
@@ -446,6 +451,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     v2CardSurfaceView() !== "cards"
   const keepComposerMounted = () =>
     showComposer() || (mainSurface() === "new-chat" && !isDesktop())
+  const hasMobileCompactionDrawer = () =>
+    !isDesktop() &&
+    mainSurface() === "chat" &&
+    showComposer() &&
+    props.composerSupportsCompactionDrawer &&
+    !pendingAgentThread()
   const attentionCardCache = new Map<
     string,
     { fingerprint: string; card: V2AttentionCard }
@@ -469,9 +480,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const queryClient = useQueryClient()
   const chatSocket = useChatSocket()
   const activeAgentID = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
-  // Thread compaction: the history (markers in the timeline where each pass
-  // folded the conversation) and the live pass progress (indicator at the
-  // bottom of the feed).
+  // Desktop keeps compaction history in the timeline. On mobile the composer
+  // owns both its history entry and live progress in the attached bottom drawer.
   const threadCompaction = useThreadCompactions(activeAgentID)
   // Queue rows are the durable source for failed prompts. Fetch them for every
   // visible thread (not only while a response is streaming), then share the
@@ -597,7 +607,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // on every surface at once.
   useNotificationInbox()
   // Broken chat-app connections surface in the same inbox. Client-derived
-  // rather than durable because no backend producer emits connector errors —
+  // from durable connection state, refreshed by connection events —
   // see useConnectorAttention. Mounted here for the same reason as the inbox:
   // it must run whether or not Settings is open, and it never reads .data
   // during render.
@@ -1357,6 +1367,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   onCleanup(() => setActiveChatFeedKey(null))
 
   const showFiles = createMemo(() => mainSurface() === "files")
+  const showStudio = createMemo(() => mainSurface() === "studio")
   const showFriends = createMemo(() => mainSurface() === "friends")
   const showTemporary = createMemo(() => mainSurface() === "temporary")
   const showBrowser = browserOpen
@@ -1517,16 +1528,24 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
 
   let feedRoot: HTMLDivElement | undefined
+  const composerSpaces = {
+    sessionId: "",
+    native: 0,
+    nativeNatural: 0,
+    private: 0,
+  }
   createEffect(() => {
-    if (!connectorChatSession() || !feedRoot) return
+    const sessionId = connectorChatSession()?.id
+    if (!sessionId || !feedRoot) return
+    if (composerSpaces.sessionId !== sessionId) {
+      composerSpaces.sessionId = sessionId
+      composerSpaces.native = 0
+      composerSpaces.nativeNatural = 0
+      composerSpaces.private = 0
+    }
     const root = feedRoot
-    let nativeHeight = 0
-    let privateHeight = 0
     const measured = new Set<Element>()
     const measure = () => {
-      // Private context drawers can grow while focused. Returning to the
-      // provider must reclaim that space rather than leave an empty shelf.
-      if (!connectorDittoSession()) privateHeight = 0
       const bottom = root.getBoundingClientRect().bottom
       const destination = root.querySelector<HTMLElement>(
         ".connector-destination-shelf"
@@ -1570,14 +1589,49 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         if (isPrivate) privateContent = Math.max(privateContent, height)
         else nativeContent = Math.max(nativeContent, height)
       }
-      // Retain the hidden destination's natural height, not the largest draft
-      // ever typed. Clearing a draft can reclaim space without mode jumps.
-      if (nativeContent) nativeHeight = nativeContent
-      if (privateContent) privateHeight = privateContent
+      const nativeComposer = root.querySelector<HTMLElement>(
+        ".v2-connector-composer"
+      )
+      const nativeBounds = nativeComposer?.getBoundingClientRect()
+      if (nativeComposer && !measured.has(nativeComposer)) {
+        measured.add(nativeComposer)
+        observer.observe(nativeComposer)
+      }
+      // The idle state removes its destination shelf padding. Measuring that
+      // short state as the natural focused height makes the first focus paint
+      // overlap 64px too far, then jump when ResizeObserver publishes 121px.
+      const expandedNativeDock =
+        nativeComposer?.parentElement &&
+        Number.parseFloat(
+          getComputedStyle(nativeComposer.parentElement).minHeight
+        ) >= 188
+      if (
+        expandedNativeDock &&
+        nativeComposer &&
+        nativeBounds?.width &&
+        nativeBounds.height
+      ) {
+        const style = getComputedStyle(nativeComposer)
+        const outerHeight =
+          nativeBounds.height +
+          Number.parseFloat(style.marginTop) +
+          Number.parseFloat(style.marginBottom)
+        composerSpaces.nativeNatural = Math.ceil(outerHeight)
+        nativeContent = Math.max(nativeContent, composerSpaces.nativeNatural)
+      }
+      if (composerSpaces.nativeNatural)
+        root.style.setProperty(
+          "--connector-native-natural-space",
+          `${composerSpaces.nativeNatural}px`
+        )
+      // Keep both destinations' measured heights across a toggle while
+      // allowing a changed draft to replace its previous measurement.
+      if (nativeContent) composerSpaces.native = nativeContent
+      if (privateContent) composerSpaces.private = privateContent
       const reserved = Math.max(
         isDesktop() ? 86 : 64,
-        nativeHeight,
-        privateHeight
+        composerSpaces.native,
+        composerSpaces.private
       )
       root.style.setProperty("--connector-composer-space", `${reserved}px`)
     }
@@ -1590,6 +1644,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       mutations.disconnect()
       root.style.removeProperty("--connector-composer-space")
       root.style.removeProperty("--connector-destination-space")
+      root.style.removeProperty("--connector-native-natural-space")
     })
   })
 
@@ -1599,7 +1654,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         feedRoot = element
       }}
       class="chat-feed-container"
-      classList={{ "has-inline-connector": !!connectorChatSession() }}
+      classList={{
+        "has-inline-connector": !!connectorChatSession(),
+        "is-private-connector": !!connectorDittoSession(),
+      }}
     >
       {/*
         Coarse, polite status announcer. The transcript itself is held quiet
@@ -1631,6 +1689,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           <Match when={showFiles()}>
             <Suspense fallback={<V2SurfaceSkeleton />}>
               <V2FilesSurface />
+            </Suspense>
+          </Match>
+
+          <Match when={showStudio()}>
+            <Suspense fallback={<V2SurfaceSkeleton />}>
+              <V2StudioEntrySurface />
             </Suspense>
           </Match>
 
@@ -1751,6 +1815,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                       kgID={activeKgID()}
                       canModerate={canModerateActiveGraph()}
                       genUIEnabled={genUIEnabled()}
+                      mcpBrandingEnabled={mcpBrandingEnabled()}
                       workflowFromChat={false}
                       workflowSuggestions={false}
                       latestMessageId={chatDisplayMessages().at(-1)?.id}
@@ -1914,6 +1979,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           kgID={activeKgID()}
                           canModerate={canModerateActiveGraph()}
                           genUIEnabled={genUIEnabled()}
+                          mcpBrandingEnabled={mcpBrandingEnabled()}
                           workflowFromChat={workflowFromChatEnabled()}
                           workflowSuggestions={
                             workflowFromChatEnabled() &&
@@ -1928,8 +1994,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                             )
                           }
                           isSummarizing={liveMode.isSummarizing()}
-                          compactions={threadCompaction.entries()}
-                          liveCompaction={threadCompaction.live()}
+                          compactions={
+                            hasMobileCompactionDrawer()
+                              ? []
+                              : threadCompaction.entries()
+                          }
+                          liveCompaction={
+                            hasMobileCompactionDrawer()
+                              ? null
+                              : threadCompaction.live()
+                          }
                           hasEarlierMessages={
                             conversationHistory.hasNextPage() ||
                             conversationHistory.hasUnrevealedPages()
@@ -1950,9 +2024,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                         />
                       </Match>
                     </Switch>
-                    <Show when={hasGenUICardSurface()}>
-                      <V2CardReceipts />
-                    </Show>
                   </Suspense>
                 </CustomScrollToBottom>
               </div>
@@ -2124,6 +2195,7 @@ interface MessagesListProps {
   kgID?: string
   canModerate?: boolean
   genUIEnabled: boolean
+  mcpBrandingEnabled: boolean
   /** "Save as workflow" is switched on (the workflow_from_chat flag). */
   workflowFromChat: boolean
   /**
@@ -2625,6 +2697,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         kgID={props.kgID}
         canModerate={props.canModerate}
         genUIEnabled={props.genUIEnabled}
+        mcpBrandingEnabled={props.mcpBrandingEnabled}
         workflowFromChat={props.workflowFromChat}
         workflowSuggestions={props.workflowSuggestions}
         sessionId={props.sessionId}
@@ -2715,6 +2788,7 @@ interface ServerMessagesProps {
   kgID?: string
   canModerate?: boolean
   genUIEnabled: boolean
+  mcpBrandingEnabled: boolean
   workflowFromChat: boolean
   workflowSuggestions: boolean
   /** Server id of the conversation ("main" for the main chat). */
@@ -2745,6 +2819,7 @@ interface MessageRowProps {
   kgID?: string
   canModerate?: boolean
   genUIEnabled: boolean
+  mcpBrandingEnabled: boolean
   workflowFromChat: boolean
   workflowSuggestions: boolean
   /** Server id of the conversation ("main" for the main chat). */
@@ -2920,6 +2995,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             timestamp={props.message.timestamp}
             isUser={true}
             source={props.message.source}
+            memoryMetadata={props.message.metadata}
             isAgentSaved={isAgentSavedMemory()}
             inference={inferenceContext()}
             userAvatarSrc={props.userAvatarSrc}
@@ -2929,6 +3005,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             kgID={props.kgID}
             canModerate={props.canModerate}
             genUIEnabled={props.genUIEnabled}
+            mcpBrandingEnabled={props.mcpBrandingEnabled}
             isLatestMessagePair={isLatestEditablePair()}
             menuProps={{
               id: props.message.id,
@@ -2961,6 +3038,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
                 kgID={props.kgID}
                 canModerate={props.canModerate}
                 genUIEnabled={props.genUIEnabled}
+                mcpBrandingEnabled={props.mcpBrandingEnabled}
                 saveAsWorkflow={detailsSaveAsWorkflow()}
                 afterReply={
                   <Show when={workflowSuggestion()}>
@@ -2994,6 +3072,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             kgID={props.kgID}
             canModerate={props.canModerate}
             genUIEnabled={props.genUIEnabled}
+            mcpBrandingEnabled={props.mcpBrandingEnabled}
             menuProps={{
               id: props.message.id,
             }}
@@ -3116,6 +3195,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                   kgID={props.kgID}
                   canModerate={props.canModerate}
                   genUIEnabled={props.genUIEnabled}
+                  mcpBrandingEnabled={props.mcpBrandingEnabled}
                   workflowFromChat={props.workflowFromChat}
                   workflowSuggestions={props.workflowSuggestions}
                   sessionId={props.sessionId}

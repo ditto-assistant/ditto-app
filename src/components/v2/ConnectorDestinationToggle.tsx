@@ -8,6 +8,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   telegram: "Telegram",
   discord: "Discord",
   whatsapp: "WhatsApp",
+  groupme: "GroupMe",
   googlemessages: "Google Messages",
 }
 

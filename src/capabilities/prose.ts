@@ -1,5 +1,9 @@
 import type { SettingsSurfaceTab } from "../hooks/useHomeScreen"
-import type { CapabilityCategory, Platform } from "./schema"
+import type {
+  CapabilityAvailability,
+  CapabilityCategory,
+  Platform,
+} from "./schema"
 
 /**
  * Authored capability content. This is the ONLY file a human edits to describe
@@ -26,6 +30,8 @@ export type AuthoredSettingsTab = {
   keywords?: string[]
   requires?: string[]
   platforms?: Platform[]
+  availability?: CapabilityAvailability
+  constraints?: string[]
 }
 
 export type AuthoredCapability = {
@@ -39,7 +45,10 @@ export type AuthoredCapability = {
   howTo?: string[]
   keywords?: string[]
   requires?: string[]
+  requiresAny?: string[]
   platforms?: Platform[]
+  availability?: CapabilityAvailability
+  constraints?: string[]
 }
 
 /**
@@ -472,43 +481,37 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
   },
   {
-    tab: "endpoints",
-    category: "integrations",
+    tab: "consoles",
+    category: "account",
     summary:
-      "Ditto Router: configure the OpenAI/Anthropic-compatible API endpoints your coding tools use, and see how much Ditto saved on inference.",
+      "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents and API/MCP keys. These consoles replaced the app's Companies, App development and Model routing pages.",
     exampleQueries: [
+      "create a company",
+      "invite someone to my team",
       "create an inference endpoint",
-      "how much has Ditto saved me on inference",
-      "what's my endpoint base URL",
+      "publish an app",
+      "where did Companies go",
     ],
     howTo: [
-      "Open Agents & AI → Model routing",
-      "Create or pick an endpoint, then copy its base URL and key into your tool",
-      "Open an endpoint's settings to see the cost-savings breakdown",
+      "Open Settings → Admin & developer",
+      "Choose Admin console for organizations and members, or Developer console for Router endpoints, apps and keys",
+      "The console opens in a new tab, signed in with the same account",
     ],
     keywords: [
+      "admin console",
+      "developer console",
+      "company",
+      "team",
+      "organization",
+      "org",
+      "members",
       "router",
       "ditto router",
       "endpoint",
       "inference",
-      "base url",
+      "publish",
       "api key",
-      "savings",
-      "cost",
-      "openai compatible",
-      "anthropic compatible",
     ],
-  },
-  {
-    tab: "developer",
-    category: "integrations",
-    summary: "Developer tools — API keys, app publishing, and admin controls.",
-    exampleQueries: [
-      "create an API key",
-      "publish an app",
-      "developer settings",
-    ],
-    howTo: ["Open Settings → Developer", "Manage keys and apps"],
   },
   {
     tab: "import",
@@ -548,6 +551,10 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
   },
   {
     tab: "dev",
+    availability: "internal",
+    constraints: [
+      "Environment switching is for development and testing, not a customer product capability.",
+    ],
     category: "account",
     summary:
       "Developer-only: switch the API base for testing against different environments.",
@@ -568,24 +575,6 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     summary: "Danger zone — permanently delete your account.",
     exampleQueries: ["delete my account", "close my account"],
     howTo: ["Open Settings → Danger Zone", "Follow the deletion flow"],
-  },
-  {
-    tab: "companies",
-    category: "account",
-    summary:
-      "Create and manage companies (teams/organizations) — members and their roles, verified email domains, and invites to bring people onto your team's shared workspace.",
-    exampleQueries: [
-      "create a company",
-      "invite someone to my team",
-      "manage company members",
-      "add a company domain",
-    ],
-    howTo: [
-      "Open Settings → Companies",
-      "Create a company, then invite members or add a verified domain for auto-join",
-      "Assign each member a role (owner, admin, member, or viewer)",
-    ],
-    keywords: ["company", "team", "organization", "org", "members", "invite"],
   },
 ]
 
@@ -830,6 +819,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
   },
   {
     id: "action.workflow-from-chat",
+    requires: ["feature:workflow_from_chat"],
     title: "Save a chat as a workflow",
     summary:
       "When Ditto has just done a task you will want again, you can turn that chat into a workflow. Ditto offers it under longer answers, and Save as workflow is also on the row above any reply. The draft opens for you to review, try and create.",

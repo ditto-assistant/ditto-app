@@ -17,7 +17,7 @@ import {
   Switch,
 } from "solid-js"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { msg, T, useT, Var } from "@/i18n"
 import { ThoughtTrainSeedItem } from "@/api/sessions"
 import { isMainThread } from "@/components/threads/agentFolders"
@@ -1084,7 +1084,10 @@ export function NewThreadModal() {
         </div>
 
         {/* Footer */}
-        <div class="v2-agent-editor-footer flex shrink-0 justify-end gap-3 border-t border-border bg-background px-5 py-4 sm:px-6">
+        <div
+          data-slot="dialog-footer"
+          class="v2-agent-editor-footer flex shrink-0 gap-3 border-t border-border bg-background px-5 py-4 sm:px-6"
+        >
           <Button
             variant="outline"
             class="min-h-12 px-5"

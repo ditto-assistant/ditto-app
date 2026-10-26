@@ -28,7 +28,7 @@ import {
   untrack,
 } from "solid-js"
 import { createStore } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   AI_DATA_CONSENT_PRIVACY_POLICY_URL,
   AI_DATA_CONSENT_VERSION,
@@ -373,55 +373,55 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       class="space-y-5"
       classList={{ "v2-studio-profile-form": !!props.embedded }}
     >
-      <div class="flex min-w-0 items-start gap-3">
-        <SettingsAccountAvatar
-          src={props.avatar()}
-          label={profileForm.firstName}
-          class="h-12 w-12 shrink-0 rounded-full bg-muted object-cover"
+      <div class="flex min-w-0 flex-wrap items-center gap-3">
+        <span class="shrink-0" hidden={props.embedded}>
+          <SettingsAccountAvatar
+            src={props.avatar()}
+            label={profileForm.firstName}
+            class="h-12 w-12 rounded-full bg-muted object-cover"
+          />
+        </span>
+        <AvatarControls
+          user={props.user}
+          currentAvatarURL={props.currentAvatarURL}
         />
-        <div class="min-w-0 flex-1 space-y-3">
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div class="space-y-2">
-              <Label for={firstNameId}>
-                <T>First name</T>
-              </Label>
-              <Input
-                ref={(element) => {
-                  firstNameInput = element
-                }}
-                id={firstNameId}
-                name="firstName"
-                autocomplete="given-name"
-                placeholder={t(msg("First name"))}
-                value={profileForm.firstName}
-                required
-                class="h-9"
-                onInput={(event) =>
-                  setProfileForm("firstName", event.currentTarget.value)
-                }
-              />
-            </div>
-            <div class="space-y-2">
-              <Label for={lastNameId}>
-                <T>Last name</T>
-              </Label>
-              <Input
-                id={lastNameId}
-                name="lastName"
-                autocomplete="family-name"
-                placeholder={t(msg("Last name"))}
-                value={profileForm.lastName}
-                required
-                class="h-9"
-                onInput={(event) =>
-                  setProfileForm("lastName", event.currentTarget.value)
-                }
-              />
-            </div>
-          </div>
-          <AvatarControls
-            user={props.user}
-            currentAvatarURL={props.currentAvatarURL}
+      </div>
+      <div class="grid min-w-0 gap-3 sm:grid-cols-2">
+        <div class="space-y-2">
+          <Label for={firstNameId}>
+            <T>First name</T>
+          </Label>
+          <Input
+            ref={(element) => {
+              firstNameInput = element
+            }}
+            id={firstNameId}
+            name="firstName"
+            autocomplete="given-name"
+            placeholder={t(msg("First name"))}
+            value={profileForm.firstName}
+            required
+            class="h-9"
+            onInput={(event) =>
+              setProfileForm("firstName", event.currentTarget.value)
+            }
+          />
+        </div>
+        <div class="space-y-2">
+          <Label for={lastNameId}>
+            <T>Last name</T>
+          </Label>
+          <Input
+            id={lastNameId}
+            name="lastName"
+            autocomplete="family-name"
+            placeholder={t(msg("Last name"))}
+            value={profileForm.lastName}
+            required
+            class="h-9"
+            onInput={(event) =>
+              setProfileForm("lastName", event.currentTarget.value)
+            }
           />
         </div>
       </div>

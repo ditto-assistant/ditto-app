@@ -170,6 +170,9 @@ jobs:
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
 
+      - name: Check notification surfaces
+        run: bun run check:notification-surfaces
+
       - name: Run typecheck (tsgo)
         run: bun typecheck
 
@@ -196,7 +199,7 @@ jobs:
       - name: Setup Node 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.23.4
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
@@ -238,7 +241,7 @@ jobs:
       - name: Setup Node 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.23.4
 
       - name: Install dependencies
         run: |
@@ -254,7 +257,7 @@ jobs:
         run: bun run test:lint-rules
 
       - name: Verify CI gates and mutation evidence handling
-        run: bun test ./scripts/ci ./scripts/tests/ui-stability-mutation-utils.test.ts ./scripts/tests/backroomPreviewOAuth.test.ts
+        run: bun test ./scripts/ci ./scripts/tests/ui-stability-mutation-utils.test.ts ./scripts/tests/backroomPreviewOAuth.test.ts ./scripts/tests/sessionCookieScope.test.ts ./scripts/tests/shareBridgeDiagnosis.test.ts
 
   friend-search-layout:
     needs: changes
@@ -279,7 +282,7 @@ jobs:
       - name: Setup Node 22 for the Vite server
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.23.4
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
@@ -322,7 +325,7 @@ jobs:
       - name: Setup Node 22 for the Vite server
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.23.4
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
@@ -380,7 +383,7 @@ jobs:
       - name: Setup Node 22 for the Vite server
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.23.4
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
@@ -431,7 +434,7 @@ jobs:
       - name: Setup Node 22 for the Vite server
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.23.4
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
@@ -469,7 +472,7 @@ jobs:
       - name: Setup Node 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 22.23.4
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache

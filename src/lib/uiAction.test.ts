@@ -46,6 +46,7 @@ describe("uiAction", () => {
     expect(settingsTabForUIActionTarget("preferences.theme")).toBe(
       "preferences"
     )
+    expect(settingsTabForUIActionTarget("memory.controls")).toBe("groups")
     expect(settingsTabForUIActionTarget("unknown.target")).toBeNull()
   })
 })

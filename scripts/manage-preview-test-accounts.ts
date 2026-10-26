@@ -101,6 +101,8 @@ import {
   unknownFeaturesFromRejection,
   unknownFeaturesMessage,
 } from "./preview-test-accounts"
+import { listFirebaseUsers } from "./firebase-auth-users"
+import { scopeLogins, scopePR } from "./preview-account-sweep-core"
 import {
   provisionConcurrently,
   revalidateReadyAccounts,
@@ -1138,6 +1140,7 @@ async function seed() {
     loginURL,
     rosterSource,
     databaseMode,
+    prTitle: process.env.PR_TITLE,
   })
   if (!target) {
     writeCommentFallback(comment, "no token for the target PR")
@@ -1222,6 +1225,20 @@ async function destroy() {
     )
   }
   for (const uid of cleanup.uids) uids.add(uid)
+  // The comment and roster only name handles that exist today. A handle that
+  // was minted earlier and then dropped from the roster would otherwise outlive
+  // the preview (DITTO-1051), so also delete every login Firebase holds for
+  // this scope. `local-*` scopes are excluded: their prefixes can overlap.
+  let listingError: unknown
+  if (scopePR(scope)) {
+    try {
+      for (const user of scopeLogins(await listFirebaseUsers(admin), scope))
+        uids.add(user.uid)
+    } catch (error) {
+      listingError = error
+      log("preview-accounts: cannot list Firebase users (" + error + ")")
+    }
+  }
   let removed = 0
   for (const uid of uids) {
     if (!uid.startsWith("preview-" + scope + "-")) continue
@@ -1233,6 +1250,9 @@ async function destroy() {
       " Firebase user(s) for scope " +
       scope
   )
+  // The known uids are gone; fail the step so the scope is not reported clean
+  // while logins the roster no longer names may remain.
+  if (listingError) throw listingError
 }
 
 applyLocalDefaults()

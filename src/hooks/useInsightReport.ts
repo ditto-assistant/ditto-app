@@ -1,6 +1,6 @@
 import { createEffect, createSignal } from "solid-js"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { notify } from "@/lib/notify"
 import {
   DAILY_ON_DEMAND_INSIGHT_LIMIT,

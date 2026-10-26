@@ -204,6 +204,17 @@ describe("resource billing simulator", () => {
     expect(
       result.ok?.plans.map((plan) => [plan.planKey, plan.features.review])
     ).toEqual([
+      ["free", true],
+      ["payg", true],
+      ["solo", true],
+      ["pro", true],
+    ])
+    expect(
+      result.ok?.plans.map((plan) => [
+        plan.planKey,
+        plan.features.parallelReviews,
+      ])
+    ).toEqual([
       ["free", false],
       ["payg", true],
       ["solo", true],

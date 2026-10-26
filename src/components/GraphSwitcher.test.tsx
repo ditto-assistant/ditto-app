@@ -87,7 +87,7 @@ vi.mock("@/hooks/useCompanies", () => ({
 
 vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
 vi.mock("@/hooks/useAppStore", () => ({
-  useCreateDedicatedGraph: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useCreateSpace: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }))
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({ isLoading: false, isPending: false, data: {} }),
@@ -103,7 +103,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   setSettingsSurfaceTab: vi.fn(),
 }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
@@ -113,9 +113,18 @@ import GraphSwitcher, {
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   accessibleQueryOverride = undefined
   authUserAccessor = () => ({ uid: "me" })
 })
+
+// restoreFocusAfterModalClose only focuses a target with layout, and jsdom
+// lays nothing out.
+function giveElementsLayout() {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 120, 32)
+  )
+}
 
 describe("GraphSwitcher backdrop dismissal", () => {
   it("consumes pointer-down before closing so taps cannot activate the page below", () => {
@@ -136,6 +145,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
   })
 
   it("mounts as a modal dialog, closes on Escape, and restores trigger focus", async () => {
+    giveElementsLayout()
     render(() => <GraphSwitcher />)
     const trigger = screen.getByRole("button", {
       name: /Space: Main Memory/i,
@@ -152,6 +162,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
   })
 
   it("offers a discoverable Close button and restores trigger focus", async () => {
+    giveElementsLayout()
     render(() => <GraphSwitcher />)
     const trigger = screen.getByRole("button", {
       name: /Space: Main Memory/i,
@@ -235,34 +246,64 @@ describe("GraphSwitcher backdrop dismissal", () => {
     }
   )
 
-  it("closes a transient parent modal before opening and restores safe focus", async () => {
-    // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-    let parent: HTMLDivElement | undefined
-    const onBeforeOpen = vi.fn(() => parent?.setAttribute("inert", ""))
+  it.each([
+    ["inert", ""],
+    ["aria-hidden", "true"],
+  ])(
+    "closes a transient parent modal before opening and restores safe focus (%s)",
+    async (attr, value) => {
+      // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+      let parent: HTMLDivElement | undefined
+      const onBeforeOpen = vi.fn(() => parent?.setAttribute(attr, value))
+      giveElementsLayout()
 
-    render(() => (
-      <>
-        <button type="button" data-modal-return-focus-default="true">
-          Open menu
-        </button>
-        <div ref={parent}>
-          <GraphSwitcher onBeforeOpen={onBeforeOpen} />
-        </div>
-      </>
-    ))
+      render(() => (
+        <>
+          <button type="button" data-modal-return-focus-default="true">
+            Open menu
+          </button>
+          <div ref={parent}>
+            <GraphSwitcher onBeforeOpen={onBeforeOpen} />
+          </div>
+        </>
+      ))
 
-    const trigger = screen.getByRole("button", {
-      name: /Space: Main Memory/i,
-    })
-    fireEvent.click(trigger)
+      const trigger = screen.getByRole("button", {
+        name: /Space: Main Memory/i,
+      })
+      fireEvent.click(trigger)
 
-    expect(onBeforeOpen).toHaveBeenCalledOnce()
-    const dialog = screen.getByRole("dialog", { name: "Switch Space" })
-    fireEvent.keyDown(dialog, { key: "Escape" })
+      expect(onBeforeOpen).toHaveBeenCalledOnce()
+      const dialog = screen.getByRole("dialog", { name: "Switch Space" })
+      fireEvent.keyDown(dialog, { key: "Escape" })
 
-    const fallback = screen.getByRole("button", { name: "Open menu" })
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    await waitFor(() => expect(document.activeElement).toBe(fallback))
+      const fallback = screen.getByRole("button", { name: "Open menu" })
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      await waitFor(() => expect(document.activeElement).toBe(fallback))
+    }
+  )
+
+  it("returns focus to the trigger when the document root was focused", async () => {
+    giveElementsLayout()
+    const root = document.documentElement
+    root.tabIndex = -1
+    try {
+      render(() => <GraphSwitcher />)
+      root.focus()
+      expect(document.activeElement).toBe(root)
+
+      const trigger = screen.getByRole("button", {
+        name: /Space: Main Memory/i,
+      })
+      fireEvent.click(trigger)
+      const dialog = screen.getByRole("dialog", { name: "Switch Space" })
+      fireEvent.keyDown(dialog, { key: "Escape" })
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      await waitFor(() => expect(document.activeElement).toBe(trigger))
+    } finally {
+      root.removeAttribute("tabindex")
+    }
   })
 
   it("dismisses a mounted backdrop without activating underlying UI", async () => {
@@ -276,8 +317,14 @@ describe("GraphSwitcher backdrop dismissal", () => {
       </>
     ))
     fireEvent.click(screen.getByRole("button", { name: /Space: Main Memory/i }))
-    const backdrop = screen.getByTestId("graph-switcher-backdrop")
-    fireEvent.pointerDown(backdrop)
+    // The shared Dialog owns the backdrop.
+    const backdrop = document.querySelector<HTMLElement>(
+      "[data-slot='dialog-overlay']"
+    )
+    expect(backdrop).not.toBeNull()
+    // Kobalte attaches its outside-pointer listener after the open settles.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    fireEvent.pointerDown(backdrop!)
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(underlying).not.toHaveBeenCalled()
@@ -396,7 +443,7 @@ it.each([false, true])(
     const { registerSurfaceLeaveGuard } =
       await import("@/lib/surfaceLeaveGuard")
     const { setActiveGraphAlias } = await import("@/hooks/activeGraphParam")
-    const { toast } = await import("sonner-solid")
+    const { toast } = await import("@/lib/toast")
     vi.mocked(setActiveGraphAlias).mockClear()
     vi.mocked(toast.success).mockClear()
     render(() => <GraphSwitcher />)

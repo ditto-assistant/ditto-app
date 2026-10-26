@@ -31,7 +31,19 @@ export const featuresLoaded = (query: {
 }): boolean =>
   query.isSuccess && Object.keys(query.data?.features ?? {}).length > 0
 
+/** Explicit access UI needs to distinguish a disabled flag from a fetch failure. */
+export function useFeatureAccess() {
+  return useDittoQuery({
+    queryKey: FEATURE_ACCESS_QUERY_KEY,
+    url: "/api/v5/features",
+    schema: FeaturesResponseSchema,
+    staleTime: 30 * 1000,
+    retry: false,
+  })
+}
+
 export const FEATURES_QUERY_KEY = "features"
+export const FEATURE_ACCESS_QUERY_KEY = "feature-access"
 
 /**
  * The EXACT cache key for a uid's feature map, mirroring `useDittoQuery`'s own

@@ -15,6 +15,7 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { msg, Plural, T, useT } from "@/i18n"
 import { DittoHTTPError, ResponseValidationError } from "@/types/errors"
 import { clusterColor } from "./map/colors"
+import { useMemoryViewMode } from "./useMemoryViewMode"
 
 const MemoryMapView = lazy(() => import("./MemoryMapView"))
 
@@ -34,12 +35,7 @@ const MemoryGraphOverview: Component<{
   const t = useT()
   const activeKgID = useActiveGraphKgID()
   const [selected, setSelected] = createSignal<Selection | null>(null)
-  const [topicView, setTopicView] = createSignal<"list" | "map">(
-    typeof window !== "undefined" &&
-      window.matchMedia?.("(min-width: 768px)")?.matches
-      ? "map"
-      : "list"
-  )
+  const [topicView, setTopicView] = useMemoryViewMode("ditto:memory-topic-view")
   const [topicSearch, setTopicSearch] = createSignal("")
   createEffect(on(activeKgID, () => setTopicSearch(""), { defer: true }))
   const [staleGraph, setStaleGraph] = createSignal<string | null>(null)

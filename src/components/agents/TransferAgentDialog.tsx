@@ -282,7 +282,7 @@ export const TransferAgentDialog: Component<{
           }
         >
           {(transfer) => (
-            <div class="space-y-1 rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+            <div role="status" class="v2-feedback-callout space-y-1">
               <p class="font-medium">
                 <T>
                   Waiting for @
@@ -324,7 +324,6 @@ export const TransferAgentDialog: Component<{
           >
             <Button
               variant="outline"
-              class="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
               disabled={cancel.isPending}
               onClick={cancelPending}
             >

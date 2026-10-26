@@ -1,18 +1,17 @@
 import { TranslationProvider } from "solid-translate"
 import { resetActivityIslandPresentationForTests } from "@/lib/activityIslandDevice"
 import { render, waitFor } from "@solidjs/testing-library"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { nativeNotificationPermission } from "@/lib/nativeNotificationPermission"
 import NativeNotificationsController from "./NativeNotificationsController"
 import {
+  getV2Notification,
+  isV2NotificationUnread,
   resetV2NotificationsForTest,
   setV2VisibleThread,
+  v2NotificationPeekQueue,
   v2UnreadNotificationCount,
 } from "./v2/v2Notifications"
-import {
-  activityIslandNotifications,
-  resetActivityIslandNotificationsForTests,
-} from "@/lib/activityIslandNotifications"
 import {
   presentForegroundNotification,
   resetForegroundNotificationsForTest,
@@ -23,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   getToken: vi.fn(),
   registerDevice: vi.fn(),
   listeners: new Map<string, (event: any) => void>(),
+  markRead: vi.fn(),
   addListener: vi.fn(async (name: string, callback: (event: any) => void) => {
     mocks.listeners.set(name, callback)
     return { remove: vi.fn() }
@@ -66,6 +66,10 @@ vi.mock("@/lib/useDittoQuery", () => ({
 vi.mock("@/hooks/useNotificationInbox", () => ({
   refreshNotificationInbox: vi.fn(),
 }))
+vi.mock("@/api/notifications", async (importActual) => ({
+  ...(await importActual<typeof import("@/api/notifications")>()),
+  markNotificationRead: mocks.markRead,
+}))
 vi.mock("@/hooks/useNotifications", () => ({
   handleIncomingNotification: vi.fn(),
   openFileNotification: vi.fn(),
@@ -82,12 +86,14 @@ beforeEach(() => {
   mocks.checkPermissions.mockResolvedValue({ receive: "prompt" })
   mocks.getToken.mockResolvedValue({ token: "same-token" })
   mocks.registerDevice.mockResolvedValue(undefined)
+  mocks.markRead.mockResolvedValue(undefined)
   mocks.listeners.clear()
   resetActivityIslandPresentationForTests(true)
   resetV2NotificationsForTest()
   resetForegroundNotificationsForTest()
-  resetActivityIslandNotificationsForTests()
 })
+
+afterEach(() => resetV2NotificationsForTest())
 
 async function mount() {
   render(() => (
@@ -122,12 +128,45 @@ function receive(
   })
 }
 
+describe("tapped notifications", () => {
+  it("still refreshes the inbox when marking the tapped alert read fails", async () => {
+    const { refreshNotificationInbox } =
+      await import("@/hooks/useNotificationInbox")
+    const unhandled = vi.fn()
+    process.on("unhandledRejection", unhandled)
+    try {
+      // Offline taps fail the read request; that must not surface as an
+      // unhandled rejection.
+      mocks.markRead.mockRejectedValueOnce(new Error("offline"))
+      await mount()
+      await waitFor(() =>
+        expect(mocks.listeners.has("notificationActionPerformed")).toBe(true)
+      )
+      mocks.listeners.get("notificationActionPerformed")!({
+        notification: {
+          id: "n-9",
+          title: "Ada",
+          body: "Shared",
+          data: { notification_id: "n-9", kind: "notification" },
+        },
+      })
+      await waitFor(() => expect(refreshNotificationInbox).toHaveBeenCalled())
+      expect(mocks.markRead).toHaveBeenCalledWith("n-9")
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(unhandled).not.toHaveBeenCalled()
+    } finally {
+      process.off("unhandledRejection", unhandled)
+    }
+  })
+})
+
 describe("native foreground completion delivery", () => {
   it("suppresses the visible thread through the real FCM callback and deduplicates a later socket delivery", async () => {
     await mount()
     setV2VisibleThread("graph-a", "main")
     receive("active")
-    expect(activityIslandNotifications()).toHaveLength(0)
+    expect(v2NotificationPeekQueue()).toEqual([])
+    expect(isV2NotificationUnread("srv:active")).toBe(false)
     expect(v2UnreadNotificationCount()).toBe(0)
     setV2VisibleThread("", "")
     expect(
@@ -154,7 +193,12 @@ describe("native foreground completion delivery", () => {
         scenario === "other-graph" ? "graph-b" : "graph-a",
         scenario === "task" ? "agent_job_completed" : "turn_completed"
       )
-      expect(activityIslandNotifications()).toHaveLength(1)
+      expect(v2NotificationPeekQueue()).toEqual([`srv:${scenario}`])
+      expect(getV2Notification(`srv:${scenario}`)).toMatchObject({
+        severity: "info",
+        feedback: { status: "info", retention: "history" },
+      })
+      expect(isV2NotificationUnread(`srv:${scenario}`)).toBe(true)
       expect(v2UnreadNotificationCount()).toBe(1)
     }
   )
@@ -164,12 +208,18 @@ describe("native foreground completion delivery", () => {
     setV2VisibleThread("graph-a", "main")
     mocks.listeners.get("appStateChange")!({ isActive: false })
     receive("background")
+    expect(v2NotificationPeekQueue()).toEqual([])
+    expect(isV2NotificationUnread("srv:background")).toBe(true)
     expect(v2UnreadNotificationCount()).toBe(1)
-    expect(activityIslandNotifications()).toHaveLength(0)
     setV2VisibleThread("", "")
     mocks.listeners.get("appStateChange")!({ isActive: true })
     receive("background")
-    expect(activityIslandNotifications()).toHaveLength(1)
+    expect(v2NotificationPeekQueue()).toEqual(["srv:background"])
+    expect(getV2Notification("srv:background")).toMatchObject({
+      severity: "info",
+      feedback: { status: "info", retention: "history" },
+    })
+    expect(isV2NotificationUnread("srv:background")).toBe(true)
   })
 })
 

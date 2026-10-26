@@ -1,89 +1,64 @@
+vi.unmock("@/lib/toast")
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-
-// vi.mock is hoisted above every top-level binding, so the spies have to be
-// created INSIDE the factory and read back through the mocked module.
-vi.mock("sonner-solid", () => {
-  const fn = vi.fn()
-  return {
-    toast: Object.assign(fn, { error: vi.fn(), warning: vi.fn() }),
-  }
-})
-
-import { toast } from "sonner-solid"
 import { notify } from "./notify"
+import { toastNotificationId } from "./toast"
 import {
+  getV2Notification,
   resetV2NotificationsForTest,
   setV2NotificationScope,
+  v2NotificationPeek,
   v2Notifications,
+  v2UnreadNotificationCount,
 } from "@/components/v2/v2Notifications"
 
 beforeEach(() => {
+  localStorage.clear()
   setV2NotificationScope("user-1")
 })
-
 afterEach(() => {
   resetV2NotificationsForTest()
-  vi.clearAllMocks()
-  try {
-    localStorage.clear()
-  } catch {
-    /* jsdom without storage */
-  }
+  localStorage.clear()
 })
 
 describe("notify", () => {
-  it("defaults to a toast and records nothing", () => {
+  it("defaults to a transient drawer receipt without an unread badge", () => {
     notify({ title: "Copied" })
-    expect(toast as unknown as ReturnType<typeof vi.fn>).toHaveBeenCalledTimes(
-      1
-    )
-    expect(v2Notifications()).toHaveLength(0)
+    expect(v2NotificationPeek()?.title).toBe("Copied")
+    expect(v2NotificationPeek()?.feedback?.retention).toBe("transient")
+    expect(v2UnreadNotificationCount()).toBe(0)
   })
-
-  it("notification-only records without interrupting", () => {
-    notify({ surface: "notification", title: "Report ready", body: "Open it." })
-    expect(toast as unknown as ReturnType<typeof vi.fn>).not.toHaveBeenCalled()
-    expect(v2Notifications()).toHaveLength(1)
-    expect(v2Notifications()[0].title).toBe("Report ready")
-  })
-
-  it("both interrupts now and keeps it for later", () => {
-    notify({ surface: "both", title: "Task finished" })
-    expect(toast as unknown as ReturnType<typeof vi.fn>).toHaveBeenCalledTimes(
-      1
-    )
-    expect(v2Notifications()).toHaveLength(1)
-  })
-
-  it("routes severity to the matching toast variant", () => {
-    notify({ surface: "toast", severity: "critical", title: "Failed" })
-    expect(toast.error).toHaveBeenCalledTimes(1)
-    notify({ surface: "toast", severity: "warning", title: "Slow" })
-    expect(toast.warning).toHaveBeenCalledTimes(1)
-  })
-
-  it("a stable id updates in place instead of stacking", () => {
+  it.each(["notification", "both"] as const)(
+    "keeps %s events in drawer history",
+    (surface) => {
+      notify({ surface, title: "Report ready", body: "Open it." })
+      expect(v2Notifications()).toHaveLength(1)
+      expect(v2NotificationPeek()?.feedback?.retention).toBe("history")
+      expect(v2UnreadNotificationCount()).toBe(1)
+    }
+  )
+  it("preserves severity and actions on a stable local row", () => {
     notify({ id: "job-7", surface: "notification", title: "Running" })
     notify({
       id: "job-7",
-      surface: "notification",
-      title: "Running",
-      body: "Done",
+      severity: "critical",
+      title: "Failed",
+      body: "Try again",
+      action: { label: "Retry", onClick: () => {} },
     })
     expect(v2Notifications()).toHaveLength(1)
-    expect(v2Notifications()[0].body).toBe("Done")
+    expect(v2Notifications()[0]).toMatchObject({
+      id: "feedback:notify:job-7",
+      body: "Try again",
+      severity: "critical",
+      feedback: { actions: [{ label: "Retry" }] },
+    })
   })
-
-  it("local entries are prefixed so a server refresh cannot collide with them", () => {
-    notify({ id: "job-7", surface: "notification", title: "Running" })
-    // `local:` vs the `srv:` prefix durable rows use — replaceV2ServerNotifications
-    // wipes every srv: entry, and must never take a local one with it.
-    expect(v2Notifications()[0].id).toBe("local:job-7")
-  })
-
-  it("without an id, repeated calls stack as separate entries", () => {
-    notify({ surface: "notification", title: "One" })
-    notify({ surface: "notification", title: "Two" })
-    expect(v2Notifications()).toHaveLength(2)
+  it("gives unrelated events separate identities", () => {
+    const first = notify({ title: "One" })
+    const second = notify({ title: "Two" })
+    expect(first).not.toBe(second)
+    expect(getV2Notification(toastNotificationId(first))?.title).toBe("One")
+    expect(getV2Notification(toastNotificationId(second))?.title).toBe("Two")
+    expect(v2Notifications()).toHaveLength(0)
   })
 })

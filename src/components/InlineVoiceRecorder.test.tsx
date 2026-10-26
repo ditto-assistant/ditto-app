@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import InlineVoiceRecorder from "./InlineVoiceRecorder"
 

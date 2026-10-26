@@ -66,7 +66,11 @@ import {
   Switch,
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
-import { toast } from "sonner-solid"
+import { toast, type ToastId } from "@/lib/toast"
+import {
+  getV2NotificationScopeRevision,
+  onV2NotificationScopeReset,
+} from "@/components/v2/v2Notifications"
 import {
   type AgentArtifact,
   type AgentArtifactAttachment,
@@ -95,6 +99,7 @@ import {
   redeployAgentApp,
 } from "@/api/agentJobs"
 import type { ContentV2 } from "@/api/getMemories"
+import { fetchMemoryBySourcePairID } from "@/api/getSingleMemory"
 import {
   type ArtifactPresentedEventData,
   prompt,
@@ -296,6 +301,7 @@ import {
   artifactActionCapabilities,
   artifactDisplayKind,
   artifactViewerCapabilities,
+  deployedAppFrameURL,
   isAudioArtifact,
   isBookmarkArtifact,
   isCsvArtifact,
@@ -307,6 +313,7 @@ import {
   isMarkdownArtifact,
   isPdfArtifact,
   getArtifactKindLabel,
+  legacyHtmlFrameSandbox,
 } from "@/lib/artifactTypes"
 import {
   csvColumnCount,
@@ -985,6 +992,7 @@ const getBookmarkPreview = (artifact: AgentArtifact) =>
   truncateText(
     metadataString(artifact, "assistantMessage") ||
       metadataString(artifact, "userMessage") ||
+      artifact.title ||
       artifact.path,
     180
   )
@@ -1978,7 +1986,7 @@ const ArtifactAssistantPanel: Component<{
   </div>
 )
 
-const ArtifactFloatingAssistant: Component<{
+export const ArtifactFloatingAssistant: Component<{
   open: boolean
   disabled: boolean
   isBusy: boolean
@@ -2007,62 +2015,102 @@ const ArtifactFloatingAssistant: Component<{
   ) => Promise<void>
 }> = (props) => {
   const t = useT()
+  let receiptId: ToastId | undefined
+  let deliveredKey = ""
+  let disposed = false
+  const clearReceipt = () => {
+    if (receiptId !== undefined) toast.dismiss(receiptId)
+    receiptId = undefined
+  }
+  const stopScopeReset = onV2NotificationScopeReset(() => {
+    clearReceipt()
+    // A parent can rerender before its old account data is cleared. Keep the
+    // delivered key suppressed until a new reply or cleared unread state.
+  })
+  createEffect(
+    on(
+      [
+        () => props.writeScopeKey,
+        () => props.hasUnread,
+        () => props.lastAssistantMessage,
+        () => Boolean(props.pending),
+      ],
+      ([scope, unread, message, pending]) => {
+        if (!unread || !message || pending) {
+          clearReceipt()
+          if (!unread) deliveredKey = ""
+          return
+        }
+        const key = JSON.stringify([scope, message])
+        if (key === deliveredKey) return
+        clearReceipt()
+        deliveredKey = key
+        const accountRevision = getV2NotificationScopeRevision()
+        const stillCurrent = () =>
+          !disposed &&
+          accountRevision === getV2NotificationScopeRevision() &&
+          props.writeScopeKey === scope &&
+          props.lastAssistantMessage === message &&
+          props.hasUnread &&
+          !props.pending
+        receiptId = toast.info("Ditto", {
+          id: `artifact-assistant:${scope}`,
+          description: message,
+          retention: "transient",
+          action: {
+            label: t(msg("Show more")),
+            onClick: () => {
+              if (!stillCurrent()) return
+              props.onDismissUnread()
+              props.onOpenHistory()
+            },
+          },
+          cancel: {
+            label: t(msg("Dismiss")),
+            onClick: () => {
+              if (stillCurrent()) props.onDismissUnread()
+            },
+          },
+          // Expiry only retracts the drawer. The unread indicator remains
+          // until the person explicitly dismisses or opens the reply.
+        })
+      }
+    )
+  )
+  onCleanup(() => {
+    disposed = true
+    stopScopeReset()
+    clearReceipt()
+  })
   return (
     <div class="pointer-events-none absolute inset-x-0 bottom-4 z-[70] flex justify-center px-4">
       <Show
-        when={props.open || props.hasUnread}
+        when={props.open || props.pending || props.isBusy}
         fallback={
           <button
             type="button"
             class="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground shadow-xl backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={() => props.onOpenChange(true)}
-            aria-label={t(msg("Edit this file"))}
+            aria-label={
+              props.hasUnread
+                ? t(msg("Edit this file. Unread assistant reply."))
+                : t(msg("Edit this file"))
+            }
           >
             <PencilLine class="h-4 w-4 text-primary" />
             <span>
               <T>Edit</T>
             </span>
+            <Show when={props.hasUnread}>
+              <span
+                class="h-1.5 w-1.5 rounded-full bg-current"
+                aria-hidden="true"
+              />
+            </Show>
           </button>
         }
       >
         <div class="pointer-events-auto w-full max-w-2xl">
-          <Show
-            when={
-              props.hasUnread && props.lastAssistantMessage && !props.pending
-            }
-          >
-            <div class="mx-auto mb-2 w-full max-w-md rounded-xl border border-border bg-card shadow-xl">
-              <div class="flex items-start gap-3 px-4 pt-3 pb-2">
-                <img
-                  src={DITTO_AVATAR}
-                  alt="Ditto"
-                  class="h-6 w-6 shrink-0 rounded-full mt-0.5"
-                />
-                <p class="min-w-0 flex-1 text-sm leading-relaxed text-foreground line-clamp-3">
-                  {props.lastAssistantMessage}
-                </p>
-              </div>
-              <div class="flex items-center justify-end gap-2 border-t border-border/50 px-3 py-2">
-                <button
-                  type="button"
-                  class="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-                  onClick={() => props.onDismissUnread()}
-                >
-                  <T>Dismiss</T>
-                </button>
-                <button
-                  type="button"
-                  class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-                  onClick={() => {
-                    props.onDismissUnread()
-                    props.onOpenHistory()
-                  }}
-                >
-                  <T>Show more</T>
-                </button>
-              </div>
-            </div>
-          </Show>
           <Show when={props.pending}>
             {(pending) => (
               <div class="mb-2">
@@ -4434,18 +4482,15 @@ export const ArtifactsWorkspace: Component<{
   const artifactListFilters = (): AgentArtifactListFilters => {
     switch (filter()) {
       case "markdown":
-        // The Docs tree needs every path to build the folder hierarchy but
-        // renders no previews, so fetch compact (no presigning) — that lets the
-        // whole corpus, including a 1000-file project, load in one request.
-        return { compact: true }
+        // Keep every Docs path for the folder tree while filtering out other
+        // categories before the server cuts each page.
+        return { surface: "documents", compact: true }
       case "image_generation":
-        // Server-side media filter so the Images grid loads only images (with
-        // presigned thumbnails) instead of scanning the whole corpus.
-        return { kind: "image" }
+        return { surface: "images" }
       case "audio":
-        return { kind: "audio" }
+        return { surface: "audio" }
       case "bookmark":
-        return { artifactType: "bookmark", compact: true }
+        return { surface: "bookmarks", compact: true }
       case "projects":
         return { project: true }
       case "compactions":
@@ -11140,13 +11185,61 @@ const SavedItemListItem: Component<{
   )
 }
 
+const bookmarkPairText = (parts: ContentV2[] | undefined) =>
+  parts
+    ?.filter((part) => part.type === "text")
+    .map((part) => part.content ?? "")
+    .join("")
+    .trim() || undefined
+
 const BookmarkArtifactBody: Component<{
   artifact: AgentArtifact
   class?: string
 }> = (props) => {
-  const userMessage = () => metadataString(props.artifact, "userMessage")
-  const assistantMessage = () =>
+  const storedUserMessage = () => metadataString(props.artifact, "userMessage")
+  const storedAssistantMessage = () =>
     metadataString(props.artifact, "assistantMessage")
+  // A bookmark in an encrypted graph keeps no copy of the exchange: its
+  // metadata is not sealed, so the server stores only the pair's id. Read the
+  // text from the memory pair itself, which the server opens for the viewer.
+  const [pairText, setPairText] = createSignal<{
+    user?: string
+    assistant?: string
+  }>()
+  const [pairLoading, setPairLoading] = createSignal(false)
+  createEffect(
+    on(
+      () =>
+        storedUserMessage() || storedAssistantMessage()
+          ? ""
+          : props.artifact.sourcePairID,
+      (sourcePairID) => {
+        setPairText(undefined)
+        setPairLoading(false)
+        if (!sourcePairID) return
+        let live = true
+        onCleanup(() => {
+          live = false
+        })
+        setPairLoading(true)
+        fetchMemoryBySourcePairID(sourcePairID)
+          .then((memory) => {
+            if (!live) return
+            setPairText({
+              user: bookmarkPairText(memory.input),
+              assistant: bookmarkPairText(memory.output),
+            })
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            if (live) setPairLoading(false)
+          })
+      }
+    )
+  )
+  const userMessage = () => storedUserMessage() || pairText()?.user
+  const assistantMessage = () =>
+    storedAssistantMessage() || pairText()?.assistant
 
   return (
     <div
@@ -11177,7 +11270,19 @@ const BookmarkArtifactBody: Component<{
           </section>
         </Show>
 
-        <Show when={!userMessage() && !assistantMessage()}>
+        <Show when={pairLoading()}>
+          <div
+            role="status"
+            class="flex min-h-[260px] items-center justify-center rounded-md border border-border bg-card p-8"
+          >
+            <Loader2 class="h-5 w-5 animate-spin text-muted-foreground" />
+            <span class="sr-only">
+              <T>Loading bookmark</T>
+            </span>
+          </div>
+        </Show>
+
+        <Show when={!pairLoading() && !userMessage() && !assistantMessage()}>
           <div class="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-md border border-border bg-card p-8 text-center">
             <BookmarkCheck class="h-10 w-10 text-muted-foreground/50" />
             <p class="text-sm font-medium">
@@ -11777,7 +11882,7 @@ const CsvTablePreview: Component<{
   )
 }
 
-const ArtifactBody: Component<{
+export const ArtifactBody: Component<{
   artifact: AgentArtifact
   readLoading: boolean
   readError: Error | null
@@ -11837,6 +11942,15 @@ const ArtifactBody: Component<{
   const generatedPdfSource = createMemo(() =>
     isGeneratedPdfArtifact(props.artifact)
   )
+  // Share this decision between the editor gate and live preview. Rejected
+  // metadata must neither load as a live app nor suppress the HTML editor.
+  const serviceUrl = createMemo(() => {
+    const raw = props.artifact.metadata?.serviceUrl
+    return (
+      deployedAppFrameURL(typeof raw === "string" ? raw : undefined) ||
+      undefined
+    )
+  })
   const nativeBottomReachabilityClass = () =>
     props.nativeBottomReachability
       ? "native-bottom-reachability-scroll"
@@ -11911,8 +12025,7 @@ const ArtifactBody: Component<{
           displayKind() === "html" &&
           props.viewMode === "edit" &&
           props.canEdit &&
-          !((props.artifact.metadata as Record<string, unknown> | undefined)
-            ?.serviceUrl as string | undefined)
+          !serviceUrl()
         }
       >
         <SourceCodeEditor
@@ -11924,13 +12037,6 @@ const ArtifactBody: Component<{
       </Match>
       <Match when={displayKind() === "html"}>
         {(() => {
-          // Memoize serviceUrl so iframe doesn't reload on every query refetch
-          const serviceUrl = createMemo(() => {
-            const m = props.artifact.metadata as
-              | Record<string, unknown>
-              | undefined
-            return (m?.serviceUrl as string | undefined) || undefined
-          })
           const meta = () =>
             props.artifact.metadata as Record<string, unknown> | undefined
           // A Space-only app refuses its own URL; it loads through a session
@@ -12021,37 +12127,59 @@ const ArtifactBody: Component<{
                   </div>
                 </Show>
               </div>
-              {/* While a live app's address resolves there is nothing to
-                  load yet: say so rather than show an empty frame. */}
+              {/* A srcdoc frame would share the app's origin, so inline HTML
+                  never gets allow-same-origin. serviceUrl has already passed
+                  deployedAppFrameURL. A public app loads that run.app URL; a
+                  Space-only one loads a member's session URL on the API
+                  (DITTO-818), which keeps its origin on the same terms
+                  (deployedAppSessionFrameURL). These full-stack apps keep
+                  their origin for relative fetches, storage and cookies. One
+                  frame per address, so a stale srcdoc never covers a live
+                  URL and changed sandbox flags apply. */}
               <Show
-                when={!serviceUrl() || liveSrc() !== undefined}
+                when={serviceUrl()}
                 fallback={
-                  <div
-                    class="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"
-                    role="status"
-                  >
-                    <Loader2 class="h-4 w-4 animate-spin" />
-                    <T>Opening the live app…</T>
-                  </div>
+                  <iframe
+                    sandbox={legacyHtmlFrameSandbox()}
+                    class="flex-1 border-0 bg-white"
+                    srcdoc={extractHtmlFromCodeBlock(props.content)}
+                    title={t(msg("HTML Preview"))}
+                  />
                 }
               >
-                <iframe
-                  sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
-                  class="flex-1 border-0 bg-white"
-                  src={serviceUrl() ? (liveSrc() ?? undefined) : undefined}
-                  srcdoc={
-                    serviceUrl()
-                      ? liveSrc() === null
-                        ? privateAppNotice(
-                            t(msg("This app is private to its Space."))
-                          )
-                        : undefined
-                      : extractHtmlFromCodeBlock(props.content)
-                  }
-                  title={
-                    serviceUrl() ? t(msg("Live App")) : t(msg("HTML Preview"))
-                  }
-                />
+                <Switch>
+                  {/* While the address resolves there is nothing to load
+                      yet: say so rather than show an empty frame. */}
+                  <Match when={liveSrc() === undefined}>
+                    <div
+                      class="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"
+                      role="status"
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                      <T>Opening the live app…</T>
+                    </div>
+                  </Match>
+                  <Match when={liveSrc() === null}>
+                    <iframe
+                      sandbox={legacyHtmlFrameSandbox()}
+                      class="flex-1 border-0 bg-white"
+                      srcdoc={privateAppNotice(
+                        t(msg("This app is private to its Space."))
+                      )}
+                      title={t(msg("Live App"))}
+                    />
+                  </Match>
+                  <Match when={liveSrc()} keyed>
+                    {(url) => (
+                      <iframe
+                        sandbox={legacyHtmlFrameSandbox(url)}
+                        class="flex-1 border-0 bg-white"
+                        src={url}
+                        title={t(msg("Live App"))}
+                      />
+                    )}
+                  </Match>
+                </Switch>
               </Show>
             </div>
           )

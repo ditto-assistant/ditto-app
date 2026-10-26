@@ -1,4 +1,5 @@
 import type { V2FileCategory } from "@/components/v2/v2FilesState"
+import { studioPreviewEnabled } from "@/lib/studioPreview"
 import {
   type FilesMemoryView,
   type MainSurface,
@@ -28,6 +29,7 @@ import {
  *   /friends             friends
  *   /browser             persistent remote browser
  *   /files               files
+ *   /studio              Studio internal preview (when enabled)
  *   /files/memories      Memories folder and graph files
  *   /files/graph         memory graph
  *   /files/insights      memory insights
@@ -158,6 +160,13 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
         settingsTab: null,
         memoriesTab: null,
       }
+    case "studio":
+      return {
+        surface: studioPreviewEnabled ? "studio" : "new-chat",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+      }
     case "browser":
       return {
         surface: "browser",
@@ -177,6 +186,15 @@ export function parsePathToView(pathname: string, search = ""): ParsedView {
     case "ai":
     case "connections": {
       const tab = normalizeSettingsSurfaceTab(sub)
+      // Model routing used to live at /ai/router; it moved to the developer
+      // console, so old links land on the Settings page that links there.
+      if (tab === "consoles")
+        return {
+          surface: "settings",
+          threadId: null,
+          settingsTab: "consoles",
+          memoriesTab: null,
+        }
       return {
         surface: head,
         threadId: null,
@@ -286,6 +304,8 @@ export function buildViewPath(args: {
         : "/files"
     case "friends":
       return "/friends"
+    case "studio":
+      return studioPreviewEnabled ? "/studio" : "/"
     case "browser":
       return "/browser"
     case "temporary":

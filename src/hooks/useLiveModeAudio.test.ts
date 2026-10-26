@@ -1,7 +1,7 @@
 import { cleanup, render } from "@solidjs/testing-library"
 import { createComponent } from "solid-js/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { useLiveModeAudio } from "./useLiveModeAudio"
 
 const mocks = vi.hoisted(() => ({

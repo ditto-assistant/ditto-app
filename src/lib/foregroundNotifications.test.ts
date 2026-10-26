@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   native: true,
@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   warning: vi.fn(),
   error: vi.fn(),
-  island: vi.fn(),
 }))
 
 vi.mock("@/lib/platform", () => ({
@@ -20,12 +19,7 @@ vi.mock("@/lib/activityIslandDevice", () => ({
     mocks.physical ? "physical" : "software",
 }))
 
-vi.mock("@/lib/activityIslandNotifications", () => ({
-  enqueueActivityIslandNotification: mocks.island,
-  liquidActivityIslandAlertsEnabled: () => mocks.ios,
-}))
-
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: Object.assign(mocks.toast, {
     warning: mocks.warning,
     error: mocks.error,
@@ -40,6 +34,13 @@ import {
   suppressForegroundNotification,
 } from "./foregroundNotifications"
 import { setVisibleNotificationThread } from "./notificationPresence"
+import {
+  getV2Notification,
+  resetV2NotificationsForTest,
+  v2NotificationPeek,
+  v2Notifications,
+} from "@/components/v2/v2Notifications"
+afterEach(() => resetV2NotificationsForTest())
 
 describe("foreground native notification policy", () => {
   beforeEach(() => {
@@ -66,8 +67,7 @@ describe("foreground native notification policy", () => {
         sessionId: "main",
       }
       expect(presentForegroundNotification(completion)).toBe(false)
-      expect(mocks.toast).not.toHaveBeenCalled()
-      expect(mocks.island).not.toHaveBeenCalled()
+      expect(v2Notifications()).toHaveLength(0)
       setVisibleNotificationThread("", "")
       expect(presentForegroundNotification(completion)).toBe(false)
     }
@@ -81,7 +81,7 @@ describe("foreground native notification policy", () => {
       body:
         "### Dinners\n- **Mon:** Sheet-pan chicken\n" + "- more\n".repeat(80),
     })
-    const shown = mocks.toast.mock.calls.at(-1)?.[1].description as string
+    const shown = getV2Notification("srv:n-markdown")!.body
     expect(shown.startsWith("Dinners Mon: Sheet-pan chicken")).toBe(true)
     expect(shown.length).toBeLessThanOrEqual(181)
     presentForegroundNotification({
@@ -90,7 +90,7 @@ describe("foreground native notification policy", () => {
       title: "Result",
       body: "```json\n{}\n```",
     })
-    expect(mocks.toast.mock.calls.at(-1)?.[1].description).not.toBe("")
+    expect(getV2Notification("srv:n-fence")!.body).not.toBe("")
   })
 
   it("renders during foreground startup before lifecycle state resolves", () => {
@@ -102,7 +102,7 @@ describe("foreground native notification policy", () => {
         body: "Review the pending task.",
       })
     ).toBe(true)
-    expect(mocks.toast).toHaveBeenCalledTimes(1)
+    expect(v2Notifications()).toHaveLength(1)
   })
 
   it("keeps a hidden web tab's completion eligible instead of treating it as witnessed", () => {
@@ -122,7 +122,7 @@ describe("foreground native notification policy", () => {
           sessionId: "main",
         })
       ).toBe(true)
-      expect(mocks.toast).toHaveBeenCalledOnce()
+      expect(v2Notifications()).toHaveLength(1)
     } finally {
       visibility.mockRestore()
     }
@@ -138,7 +138,7 @@ describe("foreground native notification policy", () => {
         body: "Ready when you are.",
       })
     ).toBe(false)
-    expect(mocks.toast).not.toHaveBeenCalled()
+    expect(v2Notifications()).toHaveLength(0)
 
     setNativeNotificationAppActive(true)
     expect(
@@ -149,7 +149,7 @@ describe("foreground native notification policy", () => {
         body: "Ready when you are.",
       })
     ).toBe(true)
-    expect(mocks.toast).toHaveBeenCalledTimes(1)
+    expect(v2Notifications()).toHaveLength(1)
   })
 
   it("deduplicates a background alert when native delivery already showed it", () => {
@@ -165,7 +165,7 @@ describe("foreground native notification policy", () => {
         body: "Open Ditto for details.",
       })
     ).toBe(false)
-    expect(mocks.toast).not.toHaveBeenCalled()
+    expect(v2Notifications()).toHaveLength(0)
   })
 
   it("renders once in-app while active and deduplicates FCM against WebSocket", () => {
@@ -179,12 +179,12 @@ describe("foreground native notification policy", () => {
 
     expect(presentForegroundNotification(notification)).toBe(true)
     expect(presentForegroundNotification(notification)).toBe(false)
-    expect(mocks.toast).toHaveBeenCalledTimes(1)
+    expect(v2Notifications()).toHaveLength(1)
   })
 })
 
 it.each([true, false])(
-  "only delivers liquid alerts with a physical island (%s)",
+  "uses the same drawer with or without a physical island (%s)",
   (physical) => {
     resetForegroundNotificationsForTest()
     vi.clearAllMocks()
@@ -196,12 +196,19 @@ it.each([true, false])(
       title: "Ready",
       body: "Done",
     })
-    expect(mocks.island).toHaveBeenCalledTimes(physical ? 1 : 0)
-    expect(mocks.toast).toHaveBeenCalledTimes(physical ? 0 : 1)
+    expect(v2NotificationPeek()?.title).toBe("Ready")
   }
 )
 
 describe("socketNotificationPresentsInForeground", () => {
+  it.each([
+    "billing_low_balance",
+    "auto_topup_started",
+    "auto_topup_succeeded",
+    "auto_topup_needs_attention",
+  ])("leaves %s presentation to the app-wide billing handler", (kind) => {
+    expect(socketNotificationPresentsInForeground(kind)).toBe(false)
+  })
   it("never pops an error entry: its own device already showed the toast", () => {
     expect(socketNotificationPresentsInForeground("error")).toBe(false)
     expect(socketNotificationPresentsInForeground("file_shared")).toBe(false)

@@ -3,6 +3,7 @@ import { render, screen, within } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Recipe } from "@/api/recipes"
+import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 
 // A guide's page reads as a guide because the workflow IS one (runsInChat),
 // not because its instructions happen to be loaded.
@@ -109,12 +110,14 @@ const run = {
 
 const show = (recipe = row()) =>
   render(() => (
-    <RecipeDetail
-      recipe={recipe}
-      onBack={() => {}}
-      onSelectRun={() => {}}
-      onDeleted={() => {}}
-    />
+    <ConfirmationDialogProvider>
+      <RecipeDetail
+        recipe={recipe}
+        onBack={() => {}}
+        onSelectRun={() => {}}
+        onDeleted={() => {}}
+      />
+    </ConfirmationDialogProvider>
   ))
 const section = (title: string) =>
   screen.getByText(title).closest("section") as HTMLElement

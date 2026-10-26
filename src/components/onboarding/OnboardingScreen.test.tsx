@@ -43,6 +43,10 @@ const mocks = vi.hoisted(() => ({
   patch: vi.fn(),
   signOut: vi.fn(() => Promise.resolve()),
   tosAccepted: null as unknown as () => boolean,
+  tosStatus: { has_accepted: false } as {
+    has_accepted: boolean
+    ever_accepted?: boolean
+  },
   setTosAccepted: null as unknown as (value: boolean) => void,
   profile: null as unknown as OnboardingProfile,
   handle: "",
@@ -61,7 +65,9 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/hooks/useTermsOfService", () => ({
   useTermsOfService: () => ({
-    status: { has_accepted: false },
+    get status() {
+      return mocks.tosStatus
+    },
     tos: { id: 1, version: "2.0", content: "", published_at: "" },
     tosLoading: false,
     statusLoading: false,
@@ -115,7 +121,11 @@ vi.mock("@/hooks/useOnboarding", () => ({
     data: undefined,
   }),
 }))
-vi.mock("@/lib/platform", () => ({ isNativePlatform: () => false }))
+const platform = vi.hoisted(() => ({ isPWA: false }))
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: () => false,
+  getPlatformInfo: () => ({ isPWA: platform.isPWA }),
+}))
 vi.mock("@/components/brand/DittoLogo", () => ({ default: () => <span /> }))
 vi.mock("@/components/brand/DittoStepDots", () => ({
   default: () => <span />,
@@ -132,7 +142,15 @@ vi.mock("@/screens/TemplateOnboarding", () => ({
   }),
 }))
 
-vi.mock("./steps/TermsStep", () => stepMock("terms", "onAccepted"))
+vi.mock("./steps/TermsStep", () => ({
+  // Records whether the step was asked for re-acceptance only, which is what
+  // hides the signup email choices.
+  default: (props: StepProps & { updateOnly?: unknown }) => {
+    const root = stepMock("terms", "onAccepted").default(props)
+    root.dataset.updateOnly = String(props.updateOnly)
+    return root
+  },
+}))
 vi.mock("./steps/RoleStep", () => ({
   default: (props: { onSubmit: (role: string, detail: string) => void }) => (
     <div data-testid="step-role">
@@ -192,11 +210,16 @@ describe("OnboardingScreen", () => {
     mocks.params = {}
     mocks.profile = { ...EMPTY_ONBOARDING_PROFILE }
     mocks.handle = ""
+    mocks.tosStatus = { has_accepted: false }
     const [accepted, setAccepted] = createSignal(false)
     mocks.tosAccepted = accepted
     mocks.setTosAccepted = setAccepted
   })
-  afterEach(() => cleanup())
+  afterEach(() => {
+    cleanup()
+    platform.isPWA = false
+    vi.unstubAllGlobals()
+  })
 
   it("starts a brand-new account on the terms, with no way to skip them", () => {
     render(() => <OnboardingScreen />)
@@ -256,6 +279,36 @@ describe("OnboardingScreen", () => {
     expect(screen.getByTestId("step-handle")).toBeInTheDocument()
   })
 
+  it("asks about device notifications in an installed web app, not a browser tab", () => {
+    // A browser that supports Web Push either way; only installation differs.
+    vi.stubGlobal("PushManager", function PushManager() {})
+    vi.stubGlobal("Notification", { permission: "default" })
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: new EventTarget(),
+    })
+    mocks.setTosAccepted(true)
+    mocks.handle = "fresh"
+    mocks.profile = {
+      ...EMPTY_ONBOARDING_PROFILE,
+      exists: true,
+      role: "sales",
+      steps: {
+        terms: "completed",
+        role: "completed",
+        handle: "completed",
+        apps: "completed",
+      },
+    }
+    render(() => <OnboardingScreen />)
+    expect(screen.getByTestId("step-done")).toBeInTheDocument()
+    cleanup()
+
+    platform.isPWA = true
+    render(() => <OnboardingScreen />)
+    expect(screen.getByTestId("step-notifications")).toBeInTheDocument()
+  })
+
   it("replaces the generic apps step with the template's setup", () => {
     mocks.setTosAccepted(true)
     mocks.params = { template: "google-docs-notion" }
@@ -285,6 +338,20 @@ describe("OnboardingScreen", () => {
       replace: true,
     })
     expect(mocks.patch).not.toHaveBeenCalled()
+  })
+
+  it("offers a new account the signup emails even when it only accepts the terms", () => {
+    // A brand-new account that lands on a deep link or an app sign-in.
+    mocks.params = { return: "/chat/abc" }
+    mocks.tosStatus = { has_accepted: false, ever_accepted: false }
+    render(() => <OnboardingScreen />)
+    expect(screen.getByTestId("step-terms").dataset.updateOnly).toBe("false")
+  })
+
+  it("does not offer signup emails to an account accepting revised terms", () => {
+    mocks.tosStatus = { has_accepted: false, ever_accepted: true }
+    render(() => <OnboardingScreen />)
+    expect(screen.getByTestId("step-terms").dataset.updateOnly).toBe("true")
   })
 
   it("lets a consented account skip the rest of setup", async () => {

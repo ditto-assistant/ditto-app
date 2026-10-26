@@ -21,7 +21,6 @@ import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import { ThemeProvider } from "@/components/theme-provider"
-import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
@@ -54,6 +53,7 @@ import { installSimulatorScrollProbe } from "./simulatorScrollProbe"
 import { installSimulatorSnapshotController } from "./snapshotController"
 
 const HomeScreen = lazy(() => import("@/components/HomeScreen"))
+const StudioPrototype = lazy(() => import("@/simulator/studio/StudioPrototype"))
 
 function applySnapshotThemeOverride() {
   if (typeof window === "undefined") return
@@ -103,9 +103,6 @@ const modalRegistry: ModalRegistry = {
         {(PersonalityOverlay) => <PersonalityOverlay />}
       </LazyShow>
     ),
-  },
-  [ModalId.whatsNew]: {
-    component: () => <WhatsNew />,
   },
   [ModalId.artifacts]: {
     component: () => (
@@ -169,7 +166,13 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                                                   fallback={<AppSkeleton />}
                                                 >
                                                   <Layout class="main-layout simulator-layout">
-                                                    <HomeScreen />
+                                                    {window.location
+                                                      .pathname ===
+                                                    "/studio-prototype" ? (
+                                                      <StudioPrototype />
+                                                    ) : (
+                                                      <HomeScreen />
+                                                    )}
                                                   </Layout>
                                                 </Suspense>
                                                 <Portal

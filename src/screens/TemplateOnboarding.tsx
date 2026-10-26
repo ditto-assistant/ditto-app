@@ -25,7 +25,7 @@ import {
   untrack,
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { OnboardingTemplateSchema } from "@/api/onboarding"
 import { Button } from "@/components/ui/button"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"

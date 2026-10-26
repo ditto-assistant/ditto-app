@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import test from "node:test"
 
 type Step = {
@@ -9,6 +9,7 @@ type Step = {
   run?: string
   if?: string
   with?: Record<string, string>
+  env?: Record<string, string>
 }
 type Job = {
   needs?: string | string[]
@@ -25,7 +26,7 @@ type Workflow = {
 const read = (file: string) =>
   readFileSync(new URL(`../../${file}`, import.meta.url), "utf8")
 const workflows = Object.fromEntries(
-  ["github", "depot"].map((provider) => [
+  ["depot"].map((provider) => [
     provider,
     Bun.YAML.parse(
       read(`.${provider}/workflows/firebase-hosting-pull-request.yml`)
@@ -35,8 +36,26 @@ const workflows = Object.fromEntries(
 const routeScript = (workflow: Workflow) =>
   workflow.jobs.route.steps[0].with!.script
 
+test("shared-session QA uses the controller-validated companion backlink", () => {
+  for (const workflow of Object.values(workflows)) {
+    const steps = workflow.jobs.build_and_preview.steps
+    const link = steps.find(
+      (step) => step.name === "Link ephemeral backend to this frontend"
+    )!
+    const qa = steps.find(
+      (step) => step.name === "QA shared session across app and consoles"
+    )!
+    assert.equal(link.id, "unified_link")
+    assert.equal(
+      qa.env?.PREVIEW_LINKED_APP_URL,
+      "${{ steps.unified_link.outputs.linked_app_url }}"
+    )
+    assert.ok(steps.indexOf(link) < steps.indexOf(qa))
+  }
+})
+
 // Execute the actual inline action with a mocked GitHub API. The PR's copy of
-// the switch must never influence the owner; both providers share main's copy.
+// the switch must never influence the owner; Depot reads main's copy.
 async function resolveOwner(
   content: unknown,
   status?: number,
@@ -91,12 +110,19 @@ async function resolveOwner(
   return result
 }
 
-test("both providers use the same trusted switch with an explicit rollout state", () => {
-  assert.equal(routeScript(workflows.github), routeScript(workflows.depot))
-  assert.ok(
-    ["github", "paused", "depot"].includes(
-      JSON.parse(read(".github/preview-deployer.json")).provider
-    )
+test("Depot owns previews without a GitHub Actions routing workflow", () => {
+  assert.equal(
+    existsSync(
+      new URL(
+        "../../.github/workflows/firebase-hosting-pull-request.yml",
+        import.meta.url
+      )
+    ),
+    false
+  )
+  assert.equal(
+    JSON.parse(read(".github/preview-deployer.json")).provider,
+    "depot"
   )
 })
 
@@ -197,19 +223,29 @@ test("deployment and cleanup are gated together, including forks and close event
 test("Depot retains the preview lifecycle with Linux browser dependencies", () => {
   for (const job of Object.values(workflows.depot.jobs))
     assert.match(job["runs-on"] as string, /^depot-ubuntu-24\.04(?:-4)?$/)
-  for (const name of ["changes", "build_and_preview"]) {
-    const depotSteps = structuredClone(workflows.depot.jobs[name].steps)
-    const browser = depotSteps.find(
-      (step) => step.name === "Install browser for unified preview QA"
-    )
-    if (browser) {
-      assert.equal(browser.run, "bunx playwright install --with-deps chromium")
-      browser.run = "bunx playwright install chromium"
-    }
-    // Guards, account provisioning, Firebase URL identity, SSH lifecycle calls,
-    // and cleanup ordering must stay identical to the working GitHub path.
-    assert.deepEqual(depotSteps, workflows.github.jobs[name].steps, name)
+  const steps = workflows.depot.jobs.build_and_preview.steps
+  assert.equal(
+    steps.find((step) => step.name === "Install browser for unified preview QA")
+      ?.run,
+    "bunx playwright install --with-deps chromium"
+  )
+  // Assert the deployed path directly now that the GitHub mirror is retired.
+  let previous = -1
+  for (const name of [
+    "Provision selected backend",
+    "Link ephemeral backend to this frontend",
+    "Mint preview test accounts",
+    "QA shared session across app and consoles",
+  ]) {
+    const index = steps.findIndex((step) => step.name === name)
+    assert.ok(index > previous, name)
+    previous = index
   }
+  assert.ok(
+    steps.some(
+      (step) => step.uses === "omniaura/firebase-action-hosting-deploy@v1"
+    )
+  )
 })
 
 const dedupeScript = (workflow: Workflow) =>
@@ -245,7 +281,7 @@ async function dedupe(options: {
     "github",
     "context",
     "core",
-    `return (async () => { ${dedupeScript(workflows[provider])} })()`
+    `return (async () => { ${dedupeScript(workflows.depot)} })()`
   )
   const listForRef = async () => {}
   const listEventsForTimeline = async () => {}
@@ -299,8 +335,7 @@ async function dedupe(options: {
   }
 }
 
-test("both providers share the preview dedupe step", () => {
-  assert.equal(dedupeScript(workflows.github), dedupeScript(workflows.depot))
+test("Depot applies preview dedupe before change detection", () => {
   for (const workflow of Object.values(workflows)) {
     const steps = workflow.jobs.changes.steps
     const detect = steps.find(

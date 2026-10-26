@@ -39,7 +39,7 @@ import {
   onCleanup,
   useContext,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   type ChatSocketClient,
   type ChatSocketEvent,
@@ -85,6 +85,7 @@ import {
   connectorTypingEventNotices,
   createQueryInvalidationQueue,
   finalizedEventScope,
+  invalidateConnectorQuery,
   isPairFinalizedEvent,
   isTerminalQueueMessage,
   MAIN_SESSION_ID,
@@ -209,10 +210,12 @@ export function applyConnectorRealtimeEvent(
 
   if (
     event.type !== "connector.messages.updated" &&
-    event.type !== "connector.threads.updated"
+    event.type !== "connector.threads.updated" &&
+    event.type !== "connector.connection.updated"
   ) {
     return false
   }
+  if (event.topic !== userTopic(uid)) return false
   publishConnectorProjectionUpdated()
   return true
 }
@@ -230,7 +233,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   const [client, setClient] = createSignal<ChatSocketClient | null>(null)
   const [capabilities, setCapabilities] = createSignal<readonly string[]>([])
   const connectorInvalidations = createQueryInvalidationQueue((queryKey) =>
-    queryClient.invalidateQueries({ queryKey })
+    invalidateConnectorQuery(queryClient, queryKey)
   )
 
   // Lifecycle state lives OUTSIDE signals so the create/teardown effect does

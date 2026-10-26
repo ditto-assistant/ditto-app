@@ -1,5 +1,5 @@
 import { type ClassValue, clsx } from "clsx"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { twMerge } from "tailwind-merge"
 
 const MIME_BY_EXTENSION: Record<string, string> = {

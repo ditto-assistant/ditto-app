@@ -19,6 +19,8 @@ export function getPayg() {
 }
 
 export const PaygQuoteSchema = z.object({
+  minimumAutoTopupBudgetCents: z.number().int().positive().optional(),
+  taxCalculatedAtCheckout: z.boolean().optional(),
   quoteId: z.string().min(1),
   currency: z.literal("usd"),
   depositAmountCents: z.number().int().positive(),
@@ -37,13 +39,27 @@ export function previewPaygDeposit() {
   )
 }
 
-export function startPaygCheckout(quoteId: string) {
+export type PaygAutoTopupTerms = {
+  consent: true
+  amountCents: number
+  thresholdCents: number
+  monthlyBudgetCents: number
+}
+
+export function startPaygCheckout(
+  quoteId: string,
+  autoTopup?: PaygAutoTopupTerms
+) {
   return fetchDittoAPIOrThrow(
     (uid) => `/api/v5/users/${encodeURIComponent(uid)}/billing/payg/checkout`,
     z.object({ url: HttpsUrlSchema }),
     {
       method: "POST",
-      body: { returnUrl: checkoutReturnUrl(), quoteId },
+      body: {
+        returnUrl: checkoutReturnUrl(),
+        quoteId,
+        ...(autoTopup ? { autoTopup } : {}),
+      },
     }
   )
 }

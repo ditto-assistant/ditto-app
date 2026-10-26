@@ -9,7 +9,7 @@ import {
   Sparkles,
 } from "lucide-solid"
 import { createSignal, For, type JSX, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
 import { AIDataConsentDetails } from "@/components/AIDataConsentDialog"
 import MarkdownRenderer from "@/components/MarkdownRenderer"

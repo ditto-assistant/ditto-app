@@ -38,7 +38,7 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: mocks.toastSuccess, info: mocks.toastInfo, error: vi.fn() },
 }))
 

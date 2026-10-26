@@ -221,7 +221,26 @@ describe("renderComment provenance", () => {
     })
     expect(text).toMatch(/edited in Backroom/)
     expect(text).toMatch(/trimmed to allowlisted testers/)
-    expect(text).toMatch(/\[db:full\]/)
+    expect(text).toMatch(/migration rehearsal/)
+    expect(text).not.toContain("Add `[db:full]`")
+  })
+
+  it("explains ignored stale markers in the sticky comment", () => {
+    const text = renderComment({
+      ...base,
+      databaseMode: "trimmed",
+      prTitle: "feat: preview [database:full]",
+    })
+    expect(text).toMatch(/Database title markers are ignored/)
+    expect(text).toMatch(/migration rehearsal/)
+  })
+
+  it("does not misreport a legacy full fallback as trimmed", () => {
+    const text = renderComment({ ...base, databaseMode: "full-fallback" })
+    expect(text).toMatch(
+      /full production clone from a legacy coordinator fallback/
+    )
+    expect(text).not.toContain("Database: trimmed")
   })
 
   it("names the full clone and the repo fallback", () => {

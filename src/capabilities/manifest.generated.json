@@ -1,7 +1,8 @@
 {
-  "version": "1",
+  "version": "2",
   "generatedFrom": [
     "settingsNav.tsx",
+    "settingsFeatureFlags.ts",
     "prose.ts"
   ],
   "capabilities": [
@@ -9,6 +10,8 @@
       "id": "about.code-agents",
       "title": "How Ditto Code runs tasks",
       "summary": "Ditto Code is an autonomous coding agent: it plans a task, you approve it, then it works in an isolated sandbox with your repo and hands back reviewable changes.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "exampleQueries": [
@@ -31,6 +34,7 @@
         "jobs"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -42,6 +46,8 @@
       "id": "about.code-mode",
       "title": "How Code Mode works",
       "summary": "Code Mode lets Ditto call your tools from a small sandboxed JavaScript program instead of one-at-a-time tool calls — it searches your tool catalog on demand, chains many calls in one pass, and keeps prompts small even with hundreds of connected tools. It also powers script steps in workflows.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "exampleQueries": [
@@ -63,6 +69,7 @@
         "mcp"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -74,6 +81,8 @@
       "id": "about.dreaming",
       "title": "How Ditto processes memory in the background",
       "summary": "Between conversations, Ditto quietly tidies your memory — building connections, merging duplicate topics, and setting aside trivial chatter so the graph stays clean.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "exampleQueries": [
@@ -96,6 +105,7 @@
         "cleanup"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -107,6 +117,8 @@
       "id": "about.insights",
       "title": "How memory insights are made",
       "summary": "Ditto can look across your knowledge graph and write up the themes, distinctive topics, and patterns it sees — always linking back to the memories behind them.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "exampleQueries": [
@@ -128,6 +140,7 @@
         "reports"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -139,6 +152,8 @@
       "id": "about.knowledge-graph",
       "title": "How the knowledge graph works",
       "summary": "Ditto organizes your memories into a knowledge graph — the people, topics, and ideas in your life, and how they connect.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "exampleQueries": [
@@ -160,6 +175,7 @@
         "atlas"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -171,6 +187,8 @@
       "id": "about.mcp",
       "title": "How Ditto connects to other AI tools",
       "summary": "Ditto exposes your memory through the Model Context Protocol (MCP), so other AI tools and agents can read and write it — with you controlling exactly what each one can access.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "exampleQueries": [
@@ -192,6 +210,7 @@
         "memory hub"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -203,6 +222,8 @@
       "id": "about.memory",
       "title": "How Ditto's memory works",
       "summary": "Ditto automatically remembers the meaningful parts of your conversations — no manual saving — and brings them back when they're relevant.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "exampleQueries": [
@@ -224,6 +245,7 @@
         "store"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -235,6 +257,8 @@
       "id": "about.models",
       "title": "How Ditto uses AI models",
       "summary": "Ditto doesn't run its own models — it routes each request to the best of 100+ models from labs like Anthropic, OpenAI, and Google, and you choose which to use.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "exampleQueries": [
@@ -260,6 +284,7 @@
         "byok"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -271,6 +296,8 @@
       "id": "about.portability",
       "title": "How memory portability works",
       "summary": "Your memory belongs to you: import it from other assistants, and export the whole graph as a signed, portable bundle you can verify or move.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "exampleQueries": [
@@ -293,6 +320,7 @@
         "backup"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -304,6 +332,8 @@
       "id": "about.pricing",
       "title": "How credits and pricing work",
       "summary": "Ditto-billed services use their listed price, including the standard 15% service markup. Supported BYOK operations use your provider account with no Ditto markup or credit charge.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "deepLink": "/settings/usage",
@@ -337,6 +367,7 @@
         "priority"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -348,6 +379,8 @@
       "id": "about.privacy",
       "title": "How Ditto handles your data",
       "summary": "Your conversations, the topics Ditto learns, and your usage are stored to power memory; data is encrypted in transit, and you can delete memories or your whole account anytime.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "exampleQueries": [
@@ -371,6 +404,7 @@
         "gdpr"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -382,6 +416,8 @@
       "id": "about.recall",
       "title": "How Ditto finds the right memories",
       "summary": "When you ask something, Ditto ranks your memories by meaning, recency, and how related their topics are — then refines the top results so the most relevant ones surface.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "exampleQueries": [
@@ -403,6 +439,7 @@
         "ranking"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -414,6 +451,8 @@
       "id": "about.sharing",
       "title": "How sharing and multiple Spaces work",
       "summary": "A Space organizes agents, their chats, files, and memories with its own access controls. Create separate Spaces for different projects or teams and share specific ones with friends or apps. Ditto is your assistant; a Space is where your agents work.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "exampleQueries": [
@@ -440,6 +479,7 @@
         "private"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -451,6 +491,8 @@
       "id": "about.voice",
       "title": "How voice works",
       "summary": "Ditto can listen and speak: your voice is transcribed to text, handled like any other message, and replies can be read aloud in a voice you choose.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "exampleQueries": [
@@ -471,6 +513,7 @@
         "audio"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -482,6 +525,8 @@
       "id": "about.what-is-ditto",
       "title": "What Ditto is",
       "summary": "Ditto is an AI assistant with a long-term memory that's yours — it learns from your conversations, connects them into a personal knowledge graph, and works across chat, voice, code, and your connected apps.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "exampleQueries": [
@@ -502,6 +547,7 @@
         "assistant"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -513,6 +559,8 @@
       "id": "about.workflow-approvals",
       "title": "Why a workflow waits for approval",
       "summary": "Ditto does not send, post, or change things in your connected apps on its own unless you said it may. When you save a workflow, Ditto lists what it would do without asking; allow it and scheduled runs finish by themselves, otherwise each run waits at that step until you approve.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "deepLink": "/ai/workflows",
@@ -537,6 +585,7 @@
         "permission"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -548,6 +597,8 @@
       "id": "about.workflow-guides",
       "title": "What a guide is",
       "summary": "A guide is a workflow that runs as a conversation instead of as fixed steps. It holds one set of instructions, and when you start it Ditto follows them with you in a chat, asking as it goes. Use one for work that depends on your answers along the way, such as planning a trip or preparing for a meeting.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "deepLink": "/ai/workflows",
@@ -575,6 +626,7 @@
         "coach"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -586,6 +638,8 @@
       "id": "about.workflows",
       "title": "How workflows work",
       "summary": "A workflow is a saved job Ditto can do again: a short list of steps, each either gathering something, having Ditto think and write, or delivering a result. Ditto writes the steps from your description, so you never have to. It can use the web, your memories, and the apps you have connected, and it runs when you start it or on a schedule.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "about",
       "kind": "concept",
       "deepLink": "/ai/workflows",
@@ -613,6 +667,7 @@
         "what is"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -624,6 +679,8 @@
       "id": "action.artifacts",
       "title": "Files & documents",
       "summary": "Browse, edit, share, and download files Ditto generates or you upload — code, docs, images, and agent outputs (artifacts).",
+      "availability": "shipped",
+      "constraints": [],
       "category": "files",
       "kind": "screen",
       "exampleQueries": [
@@ -643,6 +700,7 @@
         "share"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -654,6 +712,8 @@
       "id": "action.attach-files",
       "title": "Attach images, PDFs, and audio",
       "summary": "Drop in images, PDFs, markdown, or audio files and ask Ditto about them.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "chat",
       "kind": "action",
       "exampleQueries": [
@@ -672,6 +732,7 @@
         "multimodal"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -683,6 +744,8 @@
       "id": "action.auto-model",
       "title": "Auto model",
       "summary": "Let Ditto pick the model for each message instead of choosing one yourself. Ditto judges how demanding the message is and answers with the fastest model that can handle it. Three levels: Quick (fastest and cheapest, steps up only for hard questions), Balanced (a stronger model for everyday work), Thorough (the strongest model for hard questions; slowest and costs the most). You pay for the model that answered, and every reply shows which model Auto picked and why. Also available per step in workflows.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "models",
       "kind": "action",
       "exampleQueries": [
@@ -709,6 +772,7 @@
         "thorough"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -720,6 +784,8 @@
       "id": "action.bookmarks",
       "title": "Bookmark messages",
       "summary": "Save standout question-and-answer pairs to a bookmarks collection you can revisit anytime.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "chat",
       "kind": "action",
       "exampleQueries": [
@@ -739,6 +805,7 @@
         "library"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -750,6 +817,8 @@
       "id": "action.camera",
       "title": "Take a photo",
       "summary": "Snap a photo with your camera and send it straight into the chat for Ditto to look at.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "chat",
       "kind": "action",
       "exampleQueries": [
@@ -767,6 +836,7 @@
         "webcam"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -778,6 +848,8 @@
       "id": "action.expand-composer",
       "title": "Expand the composer",
       "summary": "Pop the message box into a full-screen editor for writing longer prompts.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "chat",
       "kind": "action",
       "exampleQueries": [
@@ -795,6 +867,7 @@
         "long message"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -806,6 +879,8 @@
       "id": "action.feedback",
       "title": "Rate and report responses",
       "summary": "Give a thumbs up/down on Ditto's replies, add a comment, or flag a response that was off — it helps tune quality.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "chat",
       "kind": "action",
       "exampleQueries": [
@@ -826,6 +901,7 @@
         "flag"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -837,6 +913,8 @@
       "id": "action.fusion",
       "title": "Fusion mode (blend models)",
       "summary": "Ask several AI models at once and let Ditto blend their answers into one response.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "models",
       "kind": "action",
       "exampleQueries": [
@@ -855,6 +933,7 @@
         "multiple models"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -866,6 +945,8 @@
       "id": "action.live-mode",
       "title": "Live voice mode",
       "summary": "Have a real-time, two-way spoken conversation with Ditto — talk and listen, with a live transcript and optional camera.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "voice",
       "kind": "action",
       "exampleQueries": [
@@ -886,6 +967,7 @@
         "conversation"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -897,6 +979,8 @@
       "id": "action.message-actions",
       "title": "Edit, retry, and copy messages",
       "summary": "Edit a message and resend it, regenerate Ditto's reply, copy text, or branch a new thread from any point.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "chat",
       "kind": "action",
       "exampleQueries": [
@@ -918,6 +1002,7 @@
         "resend"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -929,6 +1014,8 @@
       "id": "action.model-switch",
       "title": "Switch models",
       "summary": "Change which AI model answers — per chat or per role — from 100+ options.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "models",
       "kind": "action",
       "deepLink": "/ai/models",
@@ -948,6 +1035,7 @@
         "gemini"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -959,6 +1047,8 @@
       "id": "action.read-aloud",
       "title": "Read responses aloud",
       "summary": "Have Ditto read its replies out loud in a voice you choose.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "voice",
       "kind": "action",
       "deepLink": "/settings/voice",
@@ -975,6 +1065,7 @@
         "audio"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -986,6 +1077,8 @@
       "id": "action.repo-mention",
       "title": "Mention a connected source",
       "summary": "Type @ in chat to select a connected app, MCP server, or GitHub repository and give Ditto strong context for the turn.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "chat",
       "kind": "action",
       "exampleQueries": [
@@ -1008,6 +1101,7 @@
         "github"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1019,6 +1113,8 @@
       "id": "action.share-artifacts",
       "title": "Share & publish files",
       "summary": "Publish a file Ditto made as a private, friend-shared, or public link — under your own Ditto handle.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "files",
       "kind": "action",
       "exampleQueries": [
@@ -1041,6 +1137,7 @@
         "visibility"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1052,6 +1149,8 @@
       "id": "action.threads",
       "title": "Multiple conversations",
       "summary": "Run separate chat threads, name them, switch between them, and archive ones you're done with.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "chat",
       "kind": "action",
       "exampleQueries": [
@@ -1069,6 +1168,7 @@
         "sidebar"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1080,6 +1180,8 @@
       "id": "action.voice-input",
       "title": "Voice input",
       "summary": "Speak instead of typing — Ditto transcribes your voice to text.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "voice",
       "kind": "action",
       "exampleQueries": [
@@ -1097,6 +1199,7 @@
         "speech"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1108,6 +1211,8 @@
       "id": "action.workflow-from-chat",
       "title": "Save a chat as a workflow",
       "summary": "When Ditto has just done a task you will want again, you can turn that chat into a workflow. Ditto offers it under longer answers, and Save as workflow is also on the row above any reply. The draft opens for you to review, try and create.",
+      "availability": "conditional",
+      "constraints": [],
       "category": "code",
       "kind": "action",
       "deepLink": "/ai/workflows",
@@ -1129,7 +1234,10 @@
         "again",
         "from chat"
       ],
-      "requires": [],
+      "requires": [
+        "feature:workflow_from_chat"
+      ],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1141,6 +1249,8 @@
       "id": "action.workflow-import-skill",
       "title": "Import a skill as a workflow",
       "summary": "Have a skill written for Claude or another AI agent (a SKILL.md file)? Ditto turns it into a workflow that does the same job. Where the job fits fixed steps it becomes an ordinary workflow, with what the skill asks as a form; where it is a conversation it becomes a guide you start in a chat. Ditto tells you which, and what was not brought over, before anything is saved.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "code",
       "kind": "action",
       "deepLink": "/ai/workflows",
@@ -1168,6 +1278,7 @@
         "agent skill"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1179,6 +1290,8 @@
       "id": "action.workflow-questions",
       "title": "A workflow that asks you questions",
       "summary": "A workflow can stop partway and ask you something before it carries on: a short answer, a few sentences, a choice from a list, yes or no, a date or a number. The questions come as one form. The run waits, marked Waiting for your answer, and continues from the next step as soon as you send your answers, which the later steps then use.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "code",
       "kind": "action",
       "deepLink": "/ai/workflows",
@@ -1206,6 +1319,7 @@
         "interview"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1217,6 +1331,8 @@
       "id": "action.workflow-run-in-chat",
       "title": "Run a workflow from a chat",
       "summary": "Start any saved workflow without leaving the conversation: type @ in the message box, pick it under Run a workflow, and send. Picking it is your go-ahead, so it starts straight away. Ditto's reply carries a card that follows the run: the step it is on, any question it asks, and the result when it finishes.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "code",
       "kind": "action",
       "deepLink": "/ai/workflows",
@@ -1245,6 +1361,7 @@
         "picker"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1256,6 +1373,8 @@
       "id": "action.workflow-runs",
       "title": "See a workflow's runs and results",
       "summary": "Every run of a workflow is kept. A run's page shows how long it took, who or what started it, the result at the top, and each step with what it returned; the workflow's page lists its run history with the cost of each run. A run that fails says which step stopped and why.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "code",
       "kind": "action",
       "deepLink": "/ai/workflows",
@@ -1282,6 +1401,7 @@
         "cost"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1293,6 +1413,8 @@
       "id": "action.workflow-templates",
       "title": "Start from a ready-made workflow",
       "summary": "The New workflow screen lists ready-made workflows by category: Everyday, Work, Home & family, Money, Health & habits, Learning, Small business, Creators, Research & writing, and For developers. Picking one opens it as an outline you can change before saving.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "code",
       "kind": "action",
       "deepLink": "/ai/workflows",
@@ -1317,6 +1439,7 @@
         "examples"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1328,6 +1451,8 @@
       "id": "action.workflow-try",
       "title": "Try a workflow before it runs for real",
       "summary": "Try it runs a workflow once, right now, without posting or sending anything, and it is free. You see how the try went, what each step came back with, and a suggested fix when something fell short. Anything that would send or post is held back and listed.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "code",
       "kind": "action",
       "deepLink": "/ai/workflows",
@@ -1351,6 +1476,7 @@
         "preview"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1362,6 +1488,8 @@
       "id": "agent.automations",
       "title": "Run a workflow on a schedule",
       "summary": "A workflow can run only when you start it, once at a set time, or on a repeating schedule (hourly, daily, weekly, monthly, or custom) in your timezone. Say when in the same sentence as the job and Ditto fills the schedule in. Scheduled runs happen without you; anything that sends, posts or deletes waits for your approval unless you allowed it when you saved the workflow.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "code",
       "kind": "agent-tool",
       "deepLink": "/ai/workflows",
@@ -1391,6 +1519,7 @@
         "pause"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1402,6 +1531,8 @@
       "id": "agent.code-jobs",
       "title": "Run code tasks (Ditto Code)",
       "summary": "Hand Ditto a coding task and it runs an autonomous agent job — refactor a folder, build an app, add tests, or audit a repo. Ask for a one-off and it runs once, for you to approve; ask for something repeatable or scheduled and Ditto puts the same coding agent inside a workflow instead, so it can re-run, run on a timer, or fan out across several agents at once.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "code",
       "kind": "agent-tool",
       "deepLink": "/connections/ditto-code",
@@ -1429,6 +1560,7 @@
         "one-off"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1440,6 +1572,8 @@
       "id": "agent.image-edit",
       "title": "Edit images",
       "summary": "Ditto can refine an existing image — change colors, add or remove elements, adjust composition — instead of regenerating it from scratch.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "chat",
       "kind": "agent-tool",
       "exampleQueries": [
@@ -1459,6 +1593,7 @@
         "restyle"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1470,6 +1605,8 @@
       "id": "agent.image-generation",
       "title": "Generate images",
       "summary": "Ditto can create images from a text description, right inside the chat.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "chat",
       "kind": "agent-tool",
       "exampleQueries": [
@@ -1489,6 +1626,7 @@
         "illustration"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1500,6 +1638,8 @@
       "id": "agent.manage-billing",
       "title": "Review billing in chat",
       "summary": "Ditto can show current usage, compare account plans, and open credit purchase or auto-top-up controls in chat. You review current prices and authorize payments yourself.",
+      "availability": "conditional",
+      "constraints": [],
       "category": "account",
       "kind": "agent-tool",
       "deepLink": "/settings/usage",
@@ -1525,6 +1665,7 @@
       "requires": [
         "authenticated"
       ],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1536,6 +1677,8 @@
       "id": "agent.recipes",
       "title": "Build a workflow by describing it",
       "summary": "Describe a job in plain words, in chat or on the Workflows page, and Ditto drafts the workflow: steps that gather what is needed (from the web, your memories, or your connected apps), a step where Ditto thinks and writes, and a step that delivers the result. You read it as an outline of sentences, try it once, and save it. More involved flows can branch, loop, or run steps side by side.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "code",
       "kind": "agent-tool",
       "deepLink": "/ai/workflows",
@@ -1569,6 +1712,7 @@
         "graph"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1580,6 +1724,8 @@
       "id": "agent.web-search",
       "title": "Search the web",
       "summary": "Ditto can search the web for current information and cite what it finds.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "chat",
       "kind": "agent-tool",
       "exampleQueries": [
@@ -1598,6 +1744,7 @@
         "news"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1609,6 +1756,8 @@
       "id": "agent.workflows",
       "title": "Run a team of agents in parallel",
       "summary": "For bigger one-off jobs Ditto can dispatch several Ditto Code agents at once and merge their results — e.g. a security + performance + correctness audit, or building schema + backend + frontend together. This is a single parallel job on the Tasks surface: it runs once, now. The same parallel coding agents can instead be one step of a saved workflow when the work should be re-runnable or scheduled (see 'Build a workflow by describing it'); the agents are identical, only what orchestrates them differs.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "code",
       "kind": "agent-tool",
       "exampleQueries": [
@@ -1629,6 +1778,7 @@
         "audit"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1640,6 +1790,8 @@
       "id": "code.agent-tasks",
       "title": "Tasks",
       "summary": "Queue, watch, and review Ditto Code jobs — live progress, event logs, and approval cards all in one place.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "code",
       "kind": "screen",
       "exampleQueries": [
@@ -1659,6 +1811,7 @@
         "logs"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1670,6 +1823,8 @@
       "id": "code.byok",
       "title": "Bring your own provider key (BYOK)",
       "summary": "Route each supported provider-backed operation through your own account. Your provider's rates, quotas, and charges apply; Ditto adds no markup or credit charge to that operation.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "models",
       "kind": "action",
       "deepLink": "/settings/usage",
@@ -1701,6 +1856,7 @@
         "live mode"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1712,6 +1868,8 @@
       "id": "discovery.edge-swipe-nav",
       "title": "Swipe to go back",
       "summary": "On the iOS and Android apps, swipe in from the left edge to go back — the same native gesture you use elsewhere on your phone.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "discovery",
       "kind": "action",
       "exampleQueries": [
@@ -1731,6 +1889,7 @@
         "edge"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "ios",
         "android"
@@ -1741,6 +1900,8 @@
       "id": "discovery.install-app",
       "title": "Install Ditto as an app",
       "summary": "Install Ditto on your phone or desktop as an app (PWA), with offline shell and update prompts; native iOS and Android apps are also available.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "discovery",
       "kind": "action",
       "exampleQueries": [
@@ -1763,6 +1924,7 @@
         "desktop"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1774,6 +1936,8 @@
       "id": "discovery.keyboard-shortcuts",
       "title": "Keyboard shortcuts",
       "summary": "See the full list of keyboard shortcuts for moving around Ditto fast.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "discovery",
       "kind": "action",
       "exampleQueries": [
@@ -1792,6 +1956,7 @@
         "keybindings"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1803,6 +1968,8 @@
       "id": "discovery.quick-search",
       "title": "Quick Search (⌘K)",
       "summary": "Press ⌘K to jump to any thread, setting, memory, subject, or feature.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "discovery",
       "kind": "action",
       "exampleQueries": [
@@ -1820,6 +1987,7 @@
         "search"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1831,6 +1999,8 @@
       "id": "discovery.whats-new",
       "title": "What's new",
       "summary": "Release notes and feature announcements, shown when Ditto updates.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "discovery",
       "kind": "screen",
       "exampleQueries": [
@@ -1848,6 +2018,7 @@
         "announcements"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1859,6 +2030,8 @@
       "id": "integration.calendar",
       "title": "Google Calendar",
       "summary": "Once connected, Ditto can list, create, update, and search your calendar events.",
+      "availability": "conditional",
+      "constraints": [],
       "category": "integrations",
       "kind": "integration",
       "deepLink": "/connections/apps",
@@ -1881,6 +2054,7 @@
       "requires": [
         "calendar-connected"
       ],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1892,6 +2066,8 @@
       "id": "integration.docs",
       "title": "Google Docs",
       "summary": "Once connected, Ditto can create, read, update, and search your Google Docs.",
+      "availability": "conditional",
+      "constraints": [],
       "category": "integrations",
       "kind": "integration",
       "deepLink": "/connections/apps",
@@ -1909,6 +2085,7 @@
       "requires": [
         "docs-connected"
       ],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1920,6 +2097,8 @@
       "id": "integration.github",
       "title": "GitHub",
       "summary": "Connect GitHub so Ditto Code can read your repos and run coding tasks against them.",
+      "availability": "conditional",
+      "constraints": [],
       "category": "integrations",
       "kind": "integration",
       "deepLink": "/connections/apps",
@@ -1942,6 +2121,7 @@
       "requires": [
         "github-connected"
       ],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1953,6 +2133,8 @@
       "id": "integration.gmail",
       "title": "Gmail",
       "summary": "Once connected, Ditto can draft and send emails for you.",
+      "availability": "conditional",
+      "constraints": [],
       "category": "integrations",
       "kind": "integration",
       "deepLink": "/connections/apps",
@@ -1973,6 +2155,7 @@
       "requires": [
         "gmail-connected"
       ],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -1984,6 +2167,8 @@
       "id": "integration.sheets",
       "title": "Google Sheets",
       "summary": "Once connected, Ditto can create, read, update, and search your spreadsheets.",
+      "availability": "conditional",
+      "constraints": [],
       "category": "integrations",
       "kind": "integration",
       "deepLink": "/connections/apps",
@@ -2001,6 +2186,7 @@
       "requires": [
         "sheets-connected"
       ],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2012,6 +2198,8 @@
       "id": "memory.atlas",
       "title": "Memory map (Atlas)",
       "summary": "A visual knowledge graph of your memories and how they connect.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "memory",
       "kind": "screen",
       "exampleQueries": [
@@ -2029,6 +2217,7 @@
         "map"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2040,6 +2229,8 @@
       "id": "memory.automatic",
       "title": "Automatic memory",
       "summary": "Ditto remembers what matters from your conversations and recalls it later — no manual saving needed.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "memory",
       "kind": "agent-tool",
       "exampleQueries": [
@@ -2056,6 +2247,7 @@
         "context"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2067,6 +2259,8 @@
       "id": "memory.insights",
       "title": "Memory insights",
       "summary": "AI-generated insights about your memories — themes, distinctive topics, and activity patterns.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "memory",
       "kind": "screen",
       "exampleQueries": [
@@ -2082,6 +2276,7 @@
         "patterns"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2093,6 +2288,8 @@
       "id": "memory.manage-nodes",
       "title": "View & edit individual memories",
       "summary": "Open any single memory to read it in full, edit it, or delete it — you stay in control of what Ditto keeps.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "memory",
       "kind": "screen",
       "exampleQueries": [
@@ -2113,6 +2310,7 @@
         "remove"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2124,6 +2322,8 @@
       "id": "memory.personality",
       "title": "Personality assessments",
       "summary": "Generate MBTI, Big Five, and DISC personality profiles from what Ditto has learned about you, with visual results.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "memory",
       "kind": "screen",
       "exampleQueries": [
@@ -2143,6 +2343,7 @@
         "assessment"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2154,6 +2355,8 @@
       "id": "memory.subjects",
       "title": "Browse memory subjects",
       "summary": "Browse, edit, and manage the subjects/topics Ditto has learned about you.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "memory",
       "kind": "screen",
       "exampleQueries": [
@@ -2168,6 +2371,7 @@
         "subjects"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2179,6 +2383,8 @@
       "id": "settings.about",
       "title": "About Ditto",
       "summary": "App version, build info, and credits.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/settings/about",
@@ -2197,6 +2403,7 @@
         "build"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2208,6 +2415,8 @@
       "id": "settings.agents",
       "title": "Agent integrations",
       "summary": "Connect developer agents — Claude Code, OpenClaw, Hermes, and the MCP server — and manage their API keys.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "integrations",
       "kind": "settings-tab",
       "deepLink": "/ai/agents",
@@ -2233,6 +2442,7 @@
         "api key"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2244,6 +2454,8 @@
       "id": "settings.apps",
       "title": "Apps & services",
       "summary": "Browse and connect the full app catalog, alongside chat apps whose history syncs into your memory and GitHub for Ditto Code, so Ditto can act across the services you use.",
+      "availability": "conditional",
+      "constraints": [],
       "category": "integrations",
       "kind": "settings-tab",
       "deepLink": "/connections/apps",
@@ -2296,6 +2508,10 @@
         "rcs"
       ],
       "requires": [],
+      "requiresAny": [
+        "feature:apps",
+        "feature:chat_connectors"
+      ],
       "platforms": [
         "web",
         "ios",
@@ -2307,6 +2523,8 @@
       "id": "settings.archived",
       "title": "Archived",
       "summary": "View, restore, or permanently delete archived conversations.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "chat",
       "kind": "settings-tab",
       "deepLink": "/chat/archive",
@@ -2326,6 +2544,7 @@
         "stored"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2334,33 +2553,63 @@
       "source": "settingsNav"
     },
     {
-      "id": "settings.companies",
-      "title": "Companies",
-      "summary": "Create and manage companies (teams/organizations) — members and their roles, verified email domains, and invites to bring people onto your team's shared workspace.",
+      "id": "settings.consoles",
+      "title": "Admin & developer consoles",
+      "summary": "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents and API/MCP keys. These consoles replaced the app's Companies, App development and Model routing pages.",
+      "availability": "conditional",
+      "constraints": [],
       "category": "account",
       "kind": "settings-tab",
-      "deepLink": "/settings/companies",
+      "deepLink": "/settings/consoles",
       "exampleQueries": [
         "create a company",
         "invite someone to my team",
-        "manage company members",
-        "add a company domain"
+        "create an inference endpoint",
+        "publish an app",
+        "where did Companies go"
       ],
       "howTo": [
-        "Open Settings → Companies",
-        "Create a company, then invite members or add a verified domain for auto-join",
-        "Assign each member a role (owner, admin, member, or viewer)"
+        "Open Settings → Admin & developer",
+        "Choose Admin console for organizations and members, or Developer console for Router endpoints, apps and keys",
+        "The console opens in a new tab, signed in with the same account"
       ],
       "keywords": [
-        "companies",
+        "admin & developer",
+        "consoles",
+        "console",
+        "admin",
+        "admin console",
+        "developer",
+        "developer console",
         "company",
+        "companies",
         "team",
         "organization",
         "org",
         "members",
-        "invite"
+        "invite",
+        "app development",
+        "apps",
+        "publish",
+        "api keys",
+        "admin keys",
+        "router",
+        "ditto router",
+        "model routing",
+        "endpoints",
+        "inference",
+        "inference endpoints",
+        "api endpoints",
+        "cost savings",
+        "savings",
+        "endpoint",
+        "api key"
       ],
       "requires": [],
+      "requiresAny": [
+        "feature:companies",
+        "feature:apps"
+      ],
       "platforms": [
         "web",
         "ios",
@@ -2372,6 +2621,8 @@
       "id": "settings.danger",
       "title": "Privacy & account",
       "summary": "Danger zone — permanently delete your account.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/settings/danger",
@@ -2389,6 +2640,7 @@
         "delete account"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2400,6 +2652,10 @@
       "id": "settings.dev",
       "title": "Dev",
       "summary": "Developer-only: switch the API base for testing against different environments.",
+      "availability": "internal",
+      "constraints": [
+        "Environment switching is for development and testing, not a customer product capability."
+      ],
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/settings/dev",
@@ -2421,37 +2677,7 @@
       "requires": [
         "dev-mode"
       ],
-      "platforms": [
-        "web",
-        "ios",
-        "android"
-      ],
-      "source": "settingsNav"
-    },
-    {
-      "id": "settings.developer",
-      "title": "App development",
-      "summary": "Developer tools — API keys, app publishing, and admin controls.",
-      "category": "integrations",
-      "kind": "settings-tab",
-      "deepLink": "/settings/developer",
-      "exampleQueries": [
-        "create an API key",
-        "publish an app",
-        "developer settings"
-      ],
-      "howTo": [
-        "Open Settings → Developer",
-        "Manage keys and apps"
-      ],
-      "keywords": [
-        "app development",
-        "developer",
-        "api keys",
-        "apps",
-        "publish"
-      ],
-      "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2463,6 +2689,8 @@
       "id": "settings.ditto-code",
       "title": "Ditto Code",
       "summary": "Configure Ditto Code agent jobs — the model used for coding tasks and custom instructions.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "code",
       "kind": "settings-tab",
       "deepLink": "/connections/ditto-code",
@@ -2481,48 +2709,7 @@
         "developer"
       ],
       "requires": [],
-      "platforms": [
-        "web",
-        "ios",
-        "android"
-      ],
-      "source": "settingsNav"
-    },
-    {
-      "id": "settings.endpoints",
-      "title": "Model routing",
-      "summary": "Ditto Router: configure the OpenAI/Anthropic-compatible API endpoints your coding tools use, and see how much Ditto saved on inference.",
-      "category": "integrations",
-      "kind": "settings-tab",
-      "deepLink": "/ai/router",
-      "exampleQueries": [
-        "create an inference endpoint",
-        "how much has Ditto saved me on inference",
-        "what's my endpoint base URL"
-      ],
-      "howTo": [
-        "Open Agents & AI → Model routing",
-        "Create or pick an endpoint, then copy its base URL and key into your tool",
-        "Open an endpoint's settings to see the cost-savings breakdown"
-      ],
-      "keywords": [
-        "model routing",
-        "endpoints",
-        "router",
-        "ditto router",
-        "inference",
-        "inference endpoints",
-        "api endpoints",
-        "cost savings",
-        "savings",
-        "endpoint",
-        "base url",
-        "api key",
-        "cost",
-        "openai compatible",
-        "anthropic compatible"
-      ],
-      "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2534,6 +2721,8 @@
       "id": "settings.feedback",
       "title": "Feedback",
       "summary": "See every bug report, feature request and piece of feedback you've sent the Ditto team, its ticket number (FB-12), whether the team has triaged it and whether engineering has shipped it, and follow up with messages or files.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/settings/feedback",
@@ -2560,6 +2749,7 @@
         "report a bug"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2571,6 +2761,8 @@
       "id": "settings.friends",
       "title": "Friends",
       "summary": "Add friends and manage who you share memory and Space access with.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/friends",
@@ -2589,6 +2781,7 @@
         "social"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2600,6 +2793,8 @@
       "id": "settings.general",
       "title": "Profile",
       "summary": "Manage your Ditto account — display name, handle, email, and password.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/settings/general",
@@ -2621,6 +2816,7 @@
         "name"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2632,6 +2828,8 @@
       "id": "settings.groups",
       "title": "Memory settings",
       "summary": "Create and manage Spaces for agents, chats, and memories, with separate access controls, keys, and transfers between accounts.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "memory",
       "kind": "settings-tab",
       "deepLink": "/ai/groups",
@@ -2657,6 +2855,7 @@
         "workspace"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2668,6 +2867,8 @@
       "id": "settings.import",
       "title": "Import",
       "summary": "Import your memory from other assistants — Claude, ChatGPT, Gemini, Notion, Readwise, or pasted JSON.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "memory",
       "kind": "settings-tab",
       "deepLink": "/settings/import",
@@ -2693,6 +2894,7 @@
         "readwise"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2704,6 +2906,8 @@
       "id": "settings.instructions",
       "title": "Instructions",
       "summary": "Write scoped instructions for your account or a Ditto agent. Save response preferences, retain local drafts, and manage evidence-based Instruction keeper updates.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "chat",
       "kind": "settings-tab",
       "deepLink": "/ai/instructions",
@@ -2726,6 +2930,7 @@
         "writing style"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2737,6 +2942,8 @@
       "id": "settings.keyboard",
       "title": "Keyboard Shortcuts",
       "summary": "View and customize Ditto's app-wide keyboard shortcuts with platform- and browser-aware key bindings on Apple, Windows, and Linux.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/settings/keyboard",
@@ -2765,6 +2972,7 @@
         "key combination"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2776,6 +2984,8 @@
       "id": "settings.mcp",
       "title": "MCP servers & tools",
       "summary": "Connect Ditto to MCP clients like Codex, Cursor, and Claude, and add custom MCP servers with per-key tool permissions.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "integrations",
       "kind": "settings-tab",
       "deepLink": "/connections/mcp",
@@ -2809,6 +3019,7 @@
         "client"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2820,6 +3031,8 @@
       "id": "settings.models",
       "title": "Models",
       "summary": "Choose which LLMs Ditto uses for chat, coding, and image generation across 100+ models and many vendors.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "models",
       "kind": "settings-tab",
       "deepLink": "/ai/models",
@@ -2844,6 +3057,7 @@
         "anthropic"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2855,6 +3069,8 @@
       "id": "settings.notifications",
       "title": "Notifications",
       "summary": "Choose which background events wait for you in the notification bell — replies that finish while you're elsewhere, agent tasks, workflow runs, friend requests, shared files, and file-organization suggestions. Anything switched off is never recorded, not merely hidden.",
+      "availability": "conditional",
+      "constraints": [],
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/settings/notifications",
@@ -2883,6 +3099,9 @@
       "requires": [
         "notifications"
       ],
+      "requiresAny": [
+        "feature:notifications"
+      ],
       "platforms": [
         "web",
         "ios",
@@ -2894,6 +3113,8 @@
       "id": "settings.passport",
       "title": "Export & backup",
       "summary": "Export your entire memory graph as a signed, portable ZIP you can verify or move to another account.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "memory",
       "kind": "settings-tab",
       "deepLink": "/settings/passport",
@@ -2917,6 +3138,7 @@
         "portable"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2928,6 +3150,8 @@
       "id": "settings.preferences",
       "title": "Appearance",
       "summary": "Personalize Ditto with app language; System, Light, Dark, and advanced themes; a custom palette; text size and spacing; interface density and corner shape; and Enter key behavior. Voice choices live in Settings; model choices live in Agents & AI.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/settings/preferences",
@@ -2962,6 +3186,7 @@
         "look"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -2973,6 +3198,8 @@
       "id": "settings.referrals",
       "title": "Referrals",
       "summary": "Share your invite link and earn Ditto credits when friends subscribe. Your friend gets credits on their first payment; you get part of your reward then, the rest at day 30 once they have used Ditto on 7 days and connected an app or imported memories, and a Stayed Bonus if they are still subscribed at day 90.",
+      "availability": "conditional",
+      "constraints": [],
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/settings/referrals",
@@ -3004,6 +3231,9 @@
       "requires": [
         "referrals"
       ],
+      "requiresAny": [
+        "feature:referrals"
+      ],
       "platforms": [
         "web",
         "ios",
@@ -3015,6 +3245,8 @@
       "id": "settings.secrets",
       "title": "Secrets",
       "summary": "Store API keys, tokens, and website logins that Ditto can use on your behalf, encrypted with a passphrase Ditto never stores.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/connections/secrets",
@@ -3055,6 +3287,7 @@
         "environment variable"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -3066,6 +3299,8 @@
       "id": "settings.storage",
       "title": "Private Storage",
       "summary": "Connect your own Hippius S3 bucket so new Ditto uploads and generated files are stored in private storage you control.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "files",
       "kind": "settings-tab",
       "deepLink": "/connections/storage",
@@ -3094,6 +3329,7 @@
         "private files"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -3105,6 +3341,8 @@
       "id": "settings.teleport",
       "title": "Teleport",
       "summary": "Teleport moves a coding session and its repos between your machines and Ditto Cloud: push a capsule from the CLI, resume it in a Ditto Code cloud session, mirror it to your own buckets, and offload projects from a full disk once every mirror is verified.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "files",
       "kind": "settings-tab",
       "deepLink": "/connections/teleport",
@@ -3130,6 +3368,7 @@
         "move my project"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -3141,6 +3380,8 @@
       "id": "settings.usage",
       "title": "Plans & usage",
       "summary": "Manage your balance, plan, and provider keys. Supported BYOK operations use your provider account with no Ditto markup; Ditto-billed services use their listed price, including the standard 15% service markup.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/settings/usage",
@@ -3173,6 +3414,7 @@
         "live mode"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -3184,6 +3426,8 @@
       "id": "settings.voice",
       "title": "Voice & audio",
       "summary": "Choose Fast or Smart Gemini Live mode, then pick and preview Ditto's read-aloud voice from 30+ options.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "voice",
       "kind": "settings-tab",
       "deepLink": "/settings/voice",
@@ -3212,6 +3456,7 @@
         "gemini"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",
@@ -3223,6 +3468,8 @@
       "id": "settings.workflows",
       "title": "Workflows",
       "summary": "Create and manage workflows. A workflow is work Ditto does for you again and again: you describe the job once, Ditto drafts it as a few plain steps, and it runs when you start it or on a schedule. The page lists every workflow with its schedule and last run, and is where you try, edit, pause, and review runs.",
+      "availability": "shipped",
+      "constraints": [],
       "category": "code",
       "kind": "settings-tab",
       "deepLink": "/ai/workflows",
@@ -3260,6 +3507,7 @@
         "recurring task"
       ],
       "requires": [],
+      "requiresAny": [],
       "platforms": [
         "web",
         "ios",

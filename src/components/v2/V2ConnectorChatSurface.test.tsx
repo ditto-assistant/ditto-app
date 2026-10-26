@@ -91,6 +91,10 @@ const draftMocks = vi.hoisted(() => ({
   uid: "user-a",
   clock: 1_000,
   server: {} as Record<string, ServerDraft | undefined>,
+  mirrorWrites: [] as Array<{
+    prompt: string
+    meta?: import("@/lib/composerDrafts").DraftMeta
+  }>,
   save: vi.fn(
     async (..._args: unknown[]) => ({ ok: {} }) as { ok?: unknown; err?: Error }
   ),
@@ -100,17 +104,29 @@ const draftMocks = vi.hoisted(() => ({
 }))
 
 vi.mock("./ConnectorRecoveryDialog", () => ({
-  default: (props: { provider: string; onClose: () => void }) => (
-    <div role="dialog" aria-label={`Manage ${props.provider}`}>
+  default: (props: {
+    provider: string
+    providerLabel?: string
+    onClose: () => void
+  }) => (
+    <div
+      role="dialog"
+      aria-label={`Manage ${props.provider}`}
+      data-provider-label={props.providerLabel}
+    >
       <button onClick={props.onClose}>Close recovery</button>
     </div>
   ),
 }))
 
+const authMocks = vi.hoisted(() => ({
+  principal: { uid: "user-a" },
+  version: (): number => 0,
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ uid: "connector-test-user" }),
-    accountScopedStateVersion: () => 0,
+    user: () => authMocks.principal,
+    accountScopedStateVersion: () => authMocks.version(),
   }),
 }))
 
@@ -140,7 +156,7 @@ vi.mock("@/hooks/useComposerDraft", async () => {
     }) => {
       const [revision, setRevision] = solid.createSignal(0)
       const scope = () => ({
-        accountVersion: 0,
+        accountVersion: authMocks.version(),
         uid: draftMocks.uid,
         agentID: options.agentID(),
         kgID: options.kgID(),
@@ -160,6 +176,10 @@ vi.mock("@/hooks/useComposerDraft", async () => {
         isLoading: () => false,
         isDurable: () => true,
         save: (prompt: string, meta?: unknown) => {
+          draftMocks.mirrorWrites.push({
+            prompt,
+            meta: meta as import("@/lib/composerDrafts").DraftMeta | undefined,
+          })
           store.saveDraft(scope(), {
             prompt,
             updatedAt: (draftMocks.clock += 10),
@@ -170,6 +190,21 @@ vi.mock("@/hooks/useComposerDraft", async () => {
         discard: () => {
           store.discardDraft(scope())
           setRevision((value) => value + 1)
+        },
+        discardSent: (
+          captured: import("@/lib/composerDrafts").DraftScope,
+          actionId: string
+        ) => {
+          if (
+            captured.uid !== authMocks.principal.uid ||
+            captured.accountVersion !== authMocks.version() ||
+            store.readLocalDraft(captured)?.meta?.connectorSend?.actionId !==
+              actionId
+          )
+            return false
+          store.discardDraft(captured)
+          setRevision((value) => value + 1)
+          return true
         },
       }
     },
@@ -237,7 +272,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
     isPending: false,
     data: [mocks.connection],
   }),
-  useConnectorAutoSync: () => {},
+  useConnectorAutoSync: () => () => false,
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
@@ -317,12 +352,15 @@ beforeEach(() => {
   mocks.updateMediaGalleryItem.mockClear()
   localStorage.clear()
   draftMocks.uid = "user-a"
+  authMocks.principal = { uid: "user-a" }
+  authMocks.version = () => 0
   draftMocks.clock = 1_000
+  draftMocks.mirrorWrites = []
   draftMocks.server = {}
   draftMocks.save.mockClear()
   draftMocks.remove.mockClear()
   mocks.messagesSource = undefined
-  mocks.threadSend.mockClear()
+  mocks.threadSend.mockReset()
   mocks.threadReact.mockClear()
   mocks.threadEdit.mockClear()
   mocks.threadRemove.mockClear()
@@ -1220,7 +1258,7 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
     submitViaEnter()
     expect(mocks.threadSend).toHaveBeenCalledWith("shipping now", {
       files: [],
-      retryActionId: undefined,
+      retryActionId: expect.any(String),
       replyToMessageId: "",
       mentions: [],
     })
@@ -1278,38 +1316,93 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
 
     type("ship release")
     submitViaEnter()
-    mocks.threadOnSendError?.("ship release", active.id, "action-1", [])
+    const original = mocks.threadSend.mock.calls[0][1].retryActionId
+    mocks.threadOnSendError?.("ship release", active.id, original, [])
     expect(field().value).toBe("ship release")
 
     submitViaEnter()
     expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", {
       files: [],
-      retryActionId: "action-1",
+      retryActionId: original,
       replyToMessageId: "",
       mentions: [],
     })
 
-    mocks.threadOnSendError?.("ship release", active.id, "action-1", [])
-    type(" ship release")
+    mocks.threadOnSendError?.("ship release", active.id, original, [])
+    type("ship release tomorrow")
     submitViaEnter()
-    expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", {
+    expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).not.toBe(
+      original
+    )
+    expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release tomorrow", {
       files: [],
-      retryActionId: undefined,
+      retryActionId: expect.any(String),
       replyToMessageId: "",
       mentions: [],
     })
 
-    mocks.threadOnSendError?.("ship release", active.id, "action-1", [])
+    const edited = mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId
+    mocks.threadOnSendError?.("ship release tomorrow", active.id, edited, [])
     type("ship release!")
     type("ship release")
     submitViaEnter()
+    expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).not.toBe(
+      edited
+    )
     expect(mocks.threadSend).toHaveBeenLastCalledWith("ship release", {
       files: [],
-      retryActionId: undefined,
+      retryActionId: expect.any(String),
       replyToMessageId: "",
       mentions: [],
     })
   })
+
+  it.each(["no-op input", "round-trip input"])(
+    "keeps the uncertain operation through %s and remount",
+    async (change) => {
+      const active = session()
+      let view = render(() => <V2ConnectorChatSurface session={active} />)
+      type("Uncertain original")
+      submitViaEnter()
+      const sent = mocks.threadSend.mock.calls[0]
+      if (change === "round-trip input") type("Temporary change")
+      type("Uncertain original")
+      mocks.threadOnSendError?.(sent[0], active.id, sent[1].retryActionId, [])
+      view.unmount()
+      view = render(() => <V2ConnectorChatSurface session={active} />)
+      expect(field().value).toBe("Uncertain original")
+      submitViaEnter()
+      expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).toBe(
+        sent[1].retryActionId
+      )
+    }
+  )
+
+  it.each([false, true])(
+    "keeps Escape's reply dismissal across reload and only retries the exact reply payload, restore=%s",
+    async (restore) => {
+      const active = session()
+      let view = render(() => <V2ConnectorChatSurface session={active} />)
+      fireEvent.click(screen.getByTestId("action-reply"))
+      type("Uncertain reply")
+      submitViaEnter()
+      const sent = mocks.threadSend.mock.calls[0]
+      fireEvent.keyDown(field(), { key: "Escape" })
+      mocks.threadOnSendError?.(sent[0], active.id, sent[1].retryActionId, [])
+      expect(screen.queryByTestId("composer-context")).toBeNull()
+      view.unmount()
+      view = render(() => <V2ConnectorChatSurface session={active} />)
+      expect(screen.queryByTestId("composer-context")).toBeNull()
+      if (restore) fireEvent.click(screen.getByTestId("action-reply"))
+      submitViaEnter()
+      const retried = mocks.threadSend.mock.calls.at(-1)![1]
+      expect(retried.replyToMessageId).toBe(
+        restore ? platformMessage.messageId : ""
+      )
+      if (restore) expect(retried.retryActionId).toBe(sent[1].retryActionId)
+      else expect(retried.retryActionId).not.toBe(sent[1].retryActionId)
+    }
+  )
 
   it("clears the draft when the surface switches to another thread", () => {
     const [current, setCurrent] = createSignal(session())
@@ -1358,7 +1451,7 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
     submitViaEnter()
     expect(mocks.threadSend).toHaveBeenCalledWith("shipping now", {
       files: [],
-      retryActionId: undefined,
+      retryActionId: expect.any(String),
       replyToMessageId: "",
       mentions: [],
     })
@@ -1402,7 +1495,7 @@ describe("V2ConnectorChatSurface Slack and Discord send parity", () => {
     submitViaEnter()
     expect(mocks.threadSend).toHaveBeenCalledWith("hello from Ditto", {
       files: [],
-      retryActionId: undefined,
+      retryActionId: expect.any(String),
       replyToMessageId: "",
       mentions: [],
     })
@@ -1422,7 +1515,238 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     fireEvent.paste(field(), { clipboardData: { files } })
   }
 
-  it("stages a pasted screenshot and sends it with the typed caption", () => {
+  it("does not dispatch a provider send when private mode takes ownership during attachment hashing", async () => {
+    let finishHash!: (value: ArrayBuffer) => void
+    const digest = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishHash = resolve
+        })
+    )
+    onTestFinished(() => digest.mockRestore())
+    const open = session()
+    const [privateMode, setPrivateMode] = createSignal(false)
+    render(() => (
+      <V2ConnectorChatSurface session={open} privateMode={privateMode()} />
+    ))
+    pasteFiles([png("owned.png")])
+    type("provider caption")
+    submitViaEnter()
+    await waitFor(() => expect(digest).toHaveBeenCalledOnce())
+    setPrivateMode(true)
+    const store = await import("@/lib/composerDrafts")
+    const scope = {
+      accountVersion: 0,
+      uid: draftMocks.uid,
+      agentID: open.id,
+      kgID: null,
+    }
+    store.saveDraft(scope, {
+      prompt: "new private question",
+      updatedAt: 9000,
+      meta: { composerMode: "ditto" },
+    })
+    finishHash(new ArrayBuffer(32))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+    expect(store.readLocalDraft(scope)?.prompt).toBe("new private question")
+  })
+
+  it("cancels a reply send when Escape dismisses its target during attachment hashing", async () => {
+    let finishHash!: (value: ArrayBuffer) => void
+    const digest = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishHash = resolve
+        })
+    )
+    onTestFinished(() => digest.mockRestore())
+    const open = session()
+    render(() => <V2ConnectorChatSurface session={open} />)
+    fireEvent.click(screen.getAllByTestId("action-reply")[0])
+    pasteFiles([png("reply.png")])
+    type("saved caption")
+    submitViaEnter()
+    await waitFor(() => expect(digest).toHaveBeenCalledOnce())
+    fireEvent.keyDown(field(), { key: "Escape" })
+    expect(screen.queryByTestId("composer-context")).toBeNull()
+    finishHash(new ArrayBuffer(32))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+    expect(field().value).toBe("saved caption")
+    expect(screen.getByTestId("composer-attachments")).toHaveTextContent(
+      "reply.png"
+    )
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    expect(mocks.threadSend.mock.calls[0][1].replyToMessageId).toBe("")
+  })
+
+  it("cancels an attachment send when the user starts editing during hashing", async () => {
+    let finishHash!: (value: ArrayBuffer) => void
+    const digest = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishHash = resolve
+        })
+    )
+    onTestFinished(() => digest.mockRestore())
+    const open = session()
+    mocks.messages = [
+      { ...platformMessage, isFromSelf: true, text: "Existing owned message" },
+    ]
+    render(() => <V2ConnectorChatSurface session={open} />)
+    pasteFiles([png("unsent.png")])
+    type("unsent caption")
+    submitViaEnter()
+    await waitFor(() => expect(digest).toHaveBeenCalledOnce())
+    fireEvent.click(screen.getAllByTestId("action-more")[0])
+    fireEvent.click(screen.getByTestId("action-edit"))
+    finishHash(new ArrayBuffer(32))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+    expect(field().value).toBe("Existing owned message")
+    expect(screen.getByTestId("composer-context")).toHaveTextContent(
+      "Editing your message"
+    )
+  })
+
+  it.each([false, true])(
+    "keeps Discord recovery scoped to the exact principal after an account version change, renewed=%s",
+    (renewed) => {
+      mocks.connection.provider = "discord"
+      mocks.connection.capabilities = {
+        canSend: true,
+        sendHint: "Posts via a bot webhook",
+        sendMode: "webhook",
+      }
+      const [version, setVersion] = createSignal(0)
+      authMocks.version = version
+      const active = session({
+        metadata: { provider: "discord", connectorThreadKind: "group" },
+      })
+      render(() => <V2ConnectorChatSurface session={active} />)
+      type("original intent")
+      submitViaEnter()
+      const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
+      if (renewed) authMocks.principal = { uid: draftMocks.uid }
+      setVersion(1)
+      type("newer current draft")
+      const saves = draftMocks.save.mock.calls.length
+      const action = mocks.threadOnSendError?.(
+        "original intent",
+        active.id,
+        actionId,
+        [],
+        new Error(
+          "discord: the Ditto bot can't manage webhooks in this channel"
+        )
+      )
+      expect(field().value).toBe("newer current draft")
+      expect(draftMocks.save.mock.calls).toHaveLength(saves)
+      if (renewed) {
+        expect(action).toBeUndefined()
+        expect(
+          screen.getByTestId("thread-send-disclosure")
+        ).not.toHaveTextContent("Ditto needs Manage Webhooks permission")
+      } else {
+        expect(action).toMatchObject({ label: "Copy invite link" })
+        expect(screen.getByTestId("thread-send-disclosure")).toHaveTextContent(
+          "Ditto needs Manage Webhooks permission"
+        )
+      }
+    }
+  )
+
+  it.each([false, true])(
+    "ignores an older error after a newer identical send, renewed=%s",
+    (renewed) => {
+      mocks.connection.provider = "discord"
+      mocks.connection.capabilities = {
+        canSend: true,
+        sendHint: "Posts via a bot webhook",
+        sendMode: "webhook",
+      }
+      const [version, setVersion] = createSignal(0)
+      authMocks.version = version
+      const active = session({
+        metadata: { provider: "discord", connectorThreadKind: "group" },
+      })
+      const view = render(() => <V2ConnectorChatSurface session={active} />)
+      type("same words")
+      submitViaEnter()
+      const older = mocks.threadSend.mock.calls[0][1].retryActionId
+      if (renewed) {
+        authMocks.principal = { uid: draftMocks.uid }
+        setVersion(1)
+      }
+      type("same words next")
+      submitViaEnter()
+      const newer = mocks.threadSend.mock.calls[1][1].retryActionId
+      expect(newer).not.toBe(older)
+      const action = mocks.threadOnSendError?.(
+        "same words",
+        active.id,
+        older,
+        [],
+        new Error(
+          "discord: the Ditto bot can't manage webhooks in this channel"
+        )
+      )
+      expect(action).toBeUndefined()
+      expect(
+        screen.getByTestId("thread-send-disclosure")
+      ).not.toHaveTextContent("Ditto needs Manage Webhooks permission")
+      view.unmount()
+      render(() => <V2ConnectorChatSurface session={active} />)
+      expect(field().value).toBe("same words next")
+      submitViaEnter()
+      expect(mocks.threadSend.mock.calls[2][1].retryActionId).toBe(newer)
+    }
+  )
+
+  it.each([false, true])(
+    "compares re-attached bytes before retrying a restored send, changed=%s",
+    async (changed) => {
+      const open = session()
+      const first = render(() => <V2ConnectorChatSurface session={open} />)
+      pasteFiles([png("owned-diagram.png")])
+      type("same caption")
+      submitViaEnter()
+      await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(1))
+      const original = mocks.threadSend.mock.calls[0][1].retryActionId
+      first.unmount()
+      render(() => <V2ConnectorChatSurface session={open} />)
+      await waitFor(() => expect(field().value).toBe("same caption"))
+      expect(
+        screen.getByRole("button", { name: "Send message" })
+      ).toBeDisabled()
+      pasteFiles([
+        changed
+          ? new File([new Uint8Array([3, 2, 1])], "owned-diagram.png", {
+              type: "image/png",
+            })
+          : png("owned-diagram.png"),
+      ])
+      if (changed) {
+        // Different bytes are a replacement, not proof the missing original
+        // was reattached. Explicitly dismiss that original requirement.
+        fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+      }
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Send message" })
+        ).not.toBeDisabled()
+      )
+      submitViaEnter()
+      await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(2))
+      const retried = mocks.threadSend.mock.calls[1][1].retryActionId
+      if (changed) expect(retried).not.toBe(original)
+      else expect(retried).toBe(original)
+    }
+  )
+
+  it("stages a pasted screenshot and sends it with the typed caption", async () => {
     const active = session()
     render(() => <V2ConnectorChatSurface session={active} />)
 
@@ -1432,6 +1756,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
 
     type("look at this")
     submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(1))
 
     expect(mocks.threadSend).toHaveBeenCalledTimes(1)
     const [text, options] = mocks.threadSend.mock.calls[0]
@@ -1444,20 +1769,22 @@ describe("V2ConnectorChatSurface thread attachments", () => {
       ...options,
       text,
       sessionID: active.id,
-      actionId: "sent-1",
+      actionId: options.retryActionId,
     })
     expect(screen.queryByTestId("composer-attachments")).toBeNull()
     expect(field().value).toBe("")
   })
 
-  it("sends an attachment with no text at all", () => {
-    render(() => <V2ConnectorChatSurface session={session()} />)
+  it("sends an attachment with no text at all", async () => {
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
 
     pasteFiles([png("diagram.png")])
     const send = screen.getByRole("button", { name: "Send message" })
     expect(send.hasAttribute("disabled")).toBe(false)
 
     fireEvent.click(send)
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(1))
     const [text, options] = mocks.threadSend.mock.calls[0]
     expect(text).toBe("")
     expect(options.files).toHaveLength(1)
@@ -1472,8 +1799,9 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     ).toBe(true)
   })
 
-  it("removes a staged file without sending it", () => {
-    render(() => <V2ConnectorChatSurface session={session()} />)
+  it("removes a staged file without sending it", async () => {
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
 
     pasteFiles([png("one.png"), png("two.png")])
     expect(screen.getByTestId("composer-attachments").children).toHaveLength(2)
@@ -1483,34 +1811,103 @@ describe("V2ConnectorChatSurface thread attachments", () => {
 
     type("just this one")
     submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(1))
     expect(mocks.threadSend.mock.calls[0][1].files).toHaveLength(1)
   })
 
-  it("does not reuse a failed file-only receipt for a changed attachment batch", () => {
+  it.each(["matching", "different", "legacy"])(
+    "only removes a content-verified restored reference when removing a %s file",
+    async (kind) => {
+      const active = session()
+      const store = await import("@/lib/composerDrafts")
+      const scope = {
+        accountVersion: 0,
+        uid: draftMocks.uid,
+        agentID: active.id,
+        kgID: null,
+      }
+      const originalHash =
+        "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81"
+      store.saveDraft(scope, {
+        prompt: "Keep the original requirement",
+        updatedAt: 100,
+        meta: {
+          composerMode: "thread",
+          attachments: [
+            {
+              name: "owned-diagram.png",
+              size: 3,
+              type: "image/png",
+              ...(kind === "legacy" ? {} : { sha256: originalHash }),
+            },
+          ],
+        },
+      })
+      render(() => <V2ConnectorChatSurface session={active} />)
+      pasteFiles([
+        kind === "different"
+          ? new File([new Uint8Array([3, 2, 1])], "owned-diagram.png", {
+              type: "image/png",
+            })
+          : png("owned-diagram.png"),
+      ])
+      fireEvent.click(
+        screen.getByRole("button", { name: "Remove owned-diagram.png" })
+      )
+      await waitFor(() =>
+        expect(screen.queryByTestId("composer-attachments")).toBeNull()
+      )
+      if (kind === "matching") {
+        await waitFor(() =>
+          expect(
+            screen.queryByTestId("composer-restored-attachments")
+          ).toBeNull()
+        )
+        expect(
+          screen.getByRole("button", { name: "Send message" })
+        ).not.toBeDisabled()
+      } else {
+        expect(
+          screen.getByTestId("composer-restored-attachments")
+        ).toHaveTextContent("owned-diagram.png")
+        expect(
+          screen.getByRole("button", { name: "Send message" })
+        ).toBeDisabled()
+        expect(store.readLocalDraft(scope)?.meta?.attachments).toHaveLength(1)
+      }
+      expect(field().value).toBe("Keep the original requirement")
+      expect(mocks.threadSend).not.toHaveBeenCalled()
+    }
+  )
+
+  it("does not reuse a failed file-only receipt for a changed attachment batch", async () => {
     const active = session()
     render(() => <V2ConnectorChatSurface session={active} />)
     pasteFiles([png("first.png")])
     submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(1))
     const sentFiles = mocks.threadSend.mock.calls[0][1].files as File[]
-    mocks.threadOnSendError?.("", active.id, "file-action", sentFiles)
+    const original = mocks.threadSend.mock.calls[0][1].retryActionId
+    mocks.threadOnSendError?.("", active.id, original, sentFiles)
     submitViaEnter()
-    expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).toBe(
-      "file-action"
-    )
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(2))
+    expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).toBe(original)
     pasteFiles([png("second.png")])
     submitViaEnter()
-    expect(
-      mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId
-    ).toBeUndefined()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(3))
+    expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).not.toBe(
+      original
+    )
     expect(mocks.threadSend.mock.calls.at(-1)?.[1].files).toHaveLength(2)
   })
 
-  it("preserves new content when an older send succeeds", () => {
+  it("preserves new content when an older send succeeds", async () => {
     const active = session()
     render(() => <V2ConnectorChatSurface session={active} />)
     pasteFiles([png("first.png")])
     type("first caption")
     submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(1))
     const [text, options] = mocks.threadSend.mock.calls[0]
     type("next caption")
     pasteFiles([png("next.png")])
@@ -1518,7 +1915,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
       ...options,
       text,
       sessionID: active.id,
-      actionId: "first-action",
+      actionId: options.retryActionId,
     })
     expect(field().value).toBe("next caption")
     expect(screen.getByTestId("composer-attachments").textContent).toContain(
@@ -1542,15 +1939,21 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     expect(mocks.threadSend).not.toHaveBeenCalled()
   })
 
-  it("gives the files back when the platform send fails", () => {
+  it("gives the files back when the platform send fails", async () => {
     const active = session()
     render(() => <V2ConnectorChatSurface session={active} />)
 
     pasteFiles([png("retry-me.png")])
     submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(1))
     const sentFiles = mocks.threadSend.mock.calls[0][1].files as File[]
 
-    mocks.threadOnSendError?.("", active.id, "action-1", sentFiles)
+    mocks.threadOnSendError?.(
+      "",
+      active.id,
+      mocks.threadSend.mock.calls[0][1].retryActionId,
+      sentFiles
+    )
     expect(screen.getByTestId("composer-attachments").textContent).toContain(
       "retry-me.png"
     )
@@ -2075,7 +2478,7 @@ describe("V2ConnectorChatSurface message actions", () => {
     submitViaEnter()
     expect(mocks.threadSend).toHaveBeenCalledWith("on it", {
       files: [],
-      retryActionId: undefined,
+      retryActionId: expect.any(String),
       replyToMessageId: "500",
       mentions: [],
     })
@@ -2289,7 +2692,7 @@ describe("V2ConnectorChatSurface @mentions", () => {
     submitViaEnter()
     expect(mocks.threadSend).toHaveBeenCalledWith("hey @maya can you look", {
       files: [],
-      retryActionId: undefined,
+      retryActionId: expect.any(String),
       replyToMessageId: "",
       mentions: [{ userId: "1", label: "@maya" }],
     })
@@ -2538,6 +2941,7 @@ describe("V2ConnectorChatSurface draft durability", () => {
     first.unmount()
 
     draftMocks.uid = "user-b"
+    authMocks.principal = { uid: "user-b" }
     render(() => <V2ConnectorChatSurface session={open} />)
     await waitFor(() => expect(field().value).toBe(""))
     expect(field().value).not.toContain("account A")
@@ -2558,6 +2962,40 @@ describe("V2ConnectorChatSurface draft durability", () => {
     await waitFor(() => expect(field().value).toBe("the newest thing I typed"))
   })
 
+  it("preserves composer state on a cross-principal success before the draft scope advances", async () => {
+    const active = session()
+    const store = await import("@/lib/composerDrafts")
+    render(() => <V2ConnectorChatSurface session={active} />)
+    type("Owner A pending send")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    const sent = mocks.threadSend.mock.calls[0]
+    const scope = {
+      accountVersion: 0,
+      uid: draftMocks.uid,
+      agentID: active.id,
+      kgID: null,
+    }
+    const before = store.readLocalDraft(scope)
+    const writes = draftMocks.mirrorWrites.length
+    // Authentication and draft-scope advancement are independent events.
+    authMocks.principal = { uid: "user-b" }
+    const { useAuth } = await import("@/hooks/useAuth")
+    expect(useAuth().user()?.uid).toBe("user-b")
+    expect(draftMocks.uid).toBe("user-a")
+    mocks.threadOnSendSuccess?.({
+      sessionID: active.id,
+      actionId: sent[1].retryActionId,
+      text: sent[0],
+      files: [],
+      replyToMessageId: "",
+      mentions: [],
+    })
+    expect(field().value).toBe("Owner A pending send")
+    expect(draftMocks.mirrorWrites).toHaveLength(writes)
+    expect(store.readLocalDraft(scope)).toEqual(before)
+  })
+
   it("clears the draft only after the send is confirmed", async () => {
     const open = session()
     render(() => <V2ConnectorChatSurface session={open} />)
@@ -2565,14 +3003,23 @@ describe("V2ConnectorChatSurface draft durability", () => {
     submitViaEnter()
     await waitFor(() => expect(mocks.threadSend).toHaveBeenCalled())
     // Optimistically blanked, but nothing is confirmed yet.
+    draftMocks.mirrorWrites = []
     mocks.threadOnSendSuccess?.({
       sessionID: open.id,
+      actionId: mocks.threadSend.mock.calls.at(-1)![1].retryActionId,
       text: "going to Telegram",
       files: [],
       replyToMessageId: "",
       mentions: [],
     })
     await waitFor(() => expect(field().value).toBe(""))
+    // No intermediate save may carry the acknowledged operation back into
+    // durable state, even when its receipt tombstone eventually expires.
+    expect(
+      draftMocks.mirrorWrites.every(
+        (record) => !record.meta?.connectorSend && !record.meta?.connectorRetry
+      )
+    ).toBe(true)
 
     // A remount after a confirmed send must NOT bring the sent text back.
     screen.getByTestId("v2-connector-composer")
@@ -2592,7 +3039,7 @@ describe("V2ConnectorChatSurface draft durability", () => {
     mocks.threadOnSendError?.(
       "this send is going to fail",
       open.id,
-      "action-1",
+      mocks.threadSend.mock.calls[0][1].retryActionId,
       []
     )
     // A failed send leaves the text in the composer, and it is still durable:
@@ -2601,6 +3048,36 @@ describe("V2ConnectorChatSurface draft durability", () => {
     render(() => <V2ConnectorChatSurface session={open} />)
     await waitFor(() =>
       expect(field().value).toBe("this send is going to fail")
+    )
+  })
+
+  it("retains the exact operation identity of an uncertain legacy send-only draft", async () => {
+    const active = session()
+    const store = await import("@/lib/composerDrafts")
+    store.saveDraft(
+      {
+        accountVersion: 0,
+        uid: draftMocks.uid,
+        agentID: active.id,
+        kgID: null,
+      },
+      {
+        prompt: "Legacy uncertain text",
+        updatedAt: 100,
+        meta: {
+          composerMode: "thread",
+          connectorSend: {
+            actionId: "legacy-uncertain-operation",
+            payload: JSON.stringify(["Legacy uncertain text", "", [], []]),
+          },
+        },
+      }
+    )
+    render(() => <V2ConnectorChatSurface session={active} />)
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenCalledWith(
+      "Legacy uncertain text",
+      expect.objectContaining({ retryActionId: "legacy-uncertain-operation" })
     )
   })
 
@@ -2623,6 +3100,8 @@ describe("V2ConnectorChatSurface draft durability", () => {
     )
     first.unmount()
 
+    // The provider parent may no longer be in the first loaded page.
+    mocks.messages = []
     render(() => <V2ConnectorChatSurface session={open} />)
     await waitFor(() => expect(field().value).toBe("answering that question"))
     // The reply chip comes back too: restoring only the text would turn a
@@ -2692,6 +3171,7 @@ describe("V2ConnectorChatSurface draft durability", () => {
     expect(screen.queryByTestId("composer-restored-attachments")).toBeNull()
     // Dismissing has nothing to dismiss, and sending proceeds normally.
     submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(1))
     expect(mocks.threadSend).toHaveBeenCalledTimes(1)
   })
 
@@ -2736,12 +3216,13 @@ describe("V2ConnectorChatSurface draft durability", () => {
     )
     type("miners showing love")
     submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(1))
     const [text, options] = mocks.threadSend.mock.calls[0]
     mocks.threadOnSendSuccess?.({
       ...options,
       text,
       sessionID: open.id,
-      actionId: "sent-restore-1",
+      actionId: options.retryActionId,
     })
     expect(screen.queryByTestId("composer-restored-attachments")).toBeNull()
     expect(field().value).toBe("")
@@ -2860,6 +3341,115 @@ describe("V2ConnectorChatSurface reply-target durability", () => {
  * were delivered, and leaving them has the user send them twice.
  */
 describe("V2ConnectorChatSurface send-completion ownership", () => {
+  it("preserves a newer private question when a provider send confirms", async () => {
+    const open = session()
+    const [privateMode, setPrivateMode] = createSignal(false)
+    render(() => (
+      <V2ConnectorChatSurface session={open} privateMode={privateMode()} />
+    ))
+    type("outbound to the group")
+    submitViaEnter()
+    const options = mocks.threadSend.mock.calls.at(-1)![1]
+    setPrivateMode(true)
+    const store = await import("@/lib/composerDrafts")
+    const scope = {
+      accountVersion: 0,
+      uid: draftMocks.uid,
+      agentID: open.id,
+      kgID: null,
+    }
+    store.saveDraft(scope, {
+      prompt: "private question for Ditto",
+      updatedAt: 9000,
+      meta: { composerMode: "ditto" },
+    })
+    mocks.threadOnSendSuccess?.({
+      ...options,
+      actionId: options.retryActionId,
+      text: "outbound to the group",
+      sessionID: open.id,
+    })
+    expect(store.readLocalDraft(scope)?.prompt).toBe(
+      "private question for Ditto"
+    )
+    setPrivateMode(false)
+    await waitFor(() => expect(field().value).toBe(""))
+    expect(store.readLocalDraft(scope)?.meta?.composerMode).toBe("ditto")
+  })
+
+  it("clears a confirmed originating draft after switching chats and preserves the destination draft", async () => {
+    const alpha = session({ title: "Alpha" })
+    const beta = session({ title: "Beta" })
+    const [current, setCurrent] = createSignal(alpha)
+    render(() => <V2ConnectorChatSurface session={current()} />)
+    type("delivered to Alpha")
+    submitViaEnter()
+    const options = mocks.threadSend.mock.calls.at(-1)![1]
+    setCurrent(beta)
+    type("still composing in Beta")
+    mocks.threadOnSendSuccess?.({
+      ...options,
+      actionId: options.retryActionId,
+      sessionID: alpha.id,
+      text: "delivered to Alpha",
+    })
+    expect(field().value).toBe("still composing in Beta")
+    setCurrent(alpha)
+    await waitFor(() => expect(field().value).toBe(""))
+    setCurrent(beta)
+    expect(field().value).toBe("still composing in Beta")
+  })
+
+  it.each(["uncertain", "failed"])(
+    "reuses the original logical send after a %s remount",
+    async (outcome) => {
+      const providerOperations = new Set<string>()
+      mocks.threadSend.mockImplementation((_text, options) => {
+        providerOperations.add(options.retryActionId ?? crypto.randomUUID())
+      })
+      const open = session()
+      const first = render(() => <V2ConnectorChatSurface session={open} />)
+      type("possibly delivered once")
+      submitViaEnter()
+      const original = [...providerOperations][0]
+      if (outcome === "failed") {
+        mocks.threadOnSendError?.(
+          "possibly delivered once",
+          open.id,
+          original,
+          []
+        )
+      }
+      first.unmount()
+      render(() => <V2ConnectorChatSurface session={open} />)
+      await waitFor(() => expect(field().value).toBe("possibly delivered once"))
+      submitViaEnter()
+      expect(providerOperations.size).toBe(1)
+    }
+  )
+
+  it("preserves a newer identical draft when the original chat is revisited before confirmation", async () => {
+    const alpha = session({ title: "Alpha" })
+    const beta = session({ title: "Beta" })
+    const [current, setCurrent] = createSignal(alpha)
+    render(() => <V2ConnectorChatSurface session={current()} />)
+    type("same words, new intent")
+    submitViaEnter()
+    const options = mocks.threadSend.mock.calls.at(-1)![1]
+    setCurrent(beta)
+    setCurrent(alpha)
+    type("same words, new intent")
+    setCurrent(beta)
+    mocks.threadOnSendSuccess?.({
+      ...options,
+      actionId: options.retryActionId,
+      sessionID: alpha.id,
+      text: "same words, new intent",
+    })
+    setCurrent(alpha)
+    await waitFor(() => expect(field().value).toBe("same words, new intent"))
+  })
+
   it("keeps a reply target re-chosen while an older send was in flight", async () => {
     const open = session()
     mocks.messages = [platformMessage]
@@ -2897,7 +3487,7 @@ describe("V2ConnectorChatSurface send-completion ownership", () => {
       ...options,
       text: sentText,
       sessionID: open.id,
-      actionId: "older-send",
+      actionId: options.retryActionId,
     })
 
     await waitFor(() =>
@@ -2926,7 +3516,7 @@ describe("V2ConnectorChatSurface send-completion ownership", () => {
       ...options,
       text: sentText,
       sessionID: open.id,
-      actionId: "older-send",
+      actionId: options.retryActionId,
     })
 
     // String equality would clear this; the revision knows it is a new "ok".
@@ -3430,3 +4020,119 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     expect(focused?.textContent).toBe("Reply")
   })
 })
+
+describe("GroupMe restored draft restrictions", () => {
+  it.each(["groupme", "GroupMe"])(
+    "keeps an oversized restored %s draft without posting",
+    async (provider) => {
+      mocks.connection.provider = provider
+      const open = session({
+        metadata: {
+          source: provider,
+          provider,
+          connector: "GroupMe",
+          chat: "Synthetic GroupMe group",
+        },
+      })
+      draftMocks.server[open.id] = {
+        prompt: "x".repeat(4001),
+        updatedAt: 2000,
+        meta: { composerMode: "thread" },
+      }
+      render(() => <V2ConnectorChatSurface session={open} />)
+      await waitFor(() => expect(field().value).toHaveLength(4001))
+      expect(field().maxLength).toBe(-1)
+      submitViaEnter()
+      expect(mocks.threadSend).not.toHaveBeenCalled()
+      expect(field().value).toHaveLength(4001)
+      type("Shortened owned message")
+      submitViaEnter()
+      expect(mocks.threadSend).toHaveBeenCalledWith(
+        "Shortened owned message",
+        expect.anything()
+      )
+    }
+  )
+})
+
+it("accepts 4000 GroupMe emoji and retains a draft over 4000 code points", () => {
+  mocks.connection.provider = "groupme"
+  render(() => (
+    <V2ConnectorChatSurface
+      session={session({
+        metadata: {
+          provider: "groupme",
+          connector: "",
+          chat: "Synthetic GroupMe group",
+        },
+      })}
+    />
+  ))
+  expect(field().maxLength).toBe(-1)
+  type("🙂".repeat(4000))
+  submitViaEnter()
+  expect(mocks.threadSend).toHaveBeenCalledWith(
+    "🙂".repeat(4000),
+    expect.anything()
+  )
+  type("🙂".repeat(4001))
+  submitViaEnter()
+  expect(mocks.threadSend).toHaveBeenCalledTimes(1)
+  expect(field().value).toBe("🙂".repeat(4001))
+})
+
+it("labels GroupMe transcripts and recovery when connector metadata is empty", async () => {
+  render(() => (
+    <V2ConnectorChatSurface
+      session={session({
+        metadata: {
+          provider: "groupme",
+          connector: "",
+          chat: "Synthetic GroupMe group",
+        },
+      })}
+    />
+  ))
+  expect(
+    screen.getByRole("log", {
+      name: "GroupMe conversation in Synthetic GroupMe group",
+    })
+  ).toBeTruthy()
+  fireEvent.click(screen.getByRole("button", { name: "Manage connection" }))
+  await waitFor(() =>
+    expect(screen.getByRole("dialog").getAttribute("data-provider-label")).toBe(
+      "GroupMe"
+    )
+  )
+})
+
+it("shows a retry state when empty GroupMe history failed to load", () => {
+  mocks.messages = []
+  mocks.messagesError = true
+  render(() => (
+    <V2ConnectorChatSurface
+      session={session({ metadata: { provider: "groupme" } })}
+    />
+  ))
+  expect(screen.getByText("Couldn't load messages. Try again.")).toBeTruthy()
+  expect(
+    screen.queryByText("This conversation has no saved messages yet.")
+  ).toBeNull()
+  expect(screen.getByRole("button", { name: "Load messages" })).toBeTruthy()
+})
+
+it.each(["groupme", "GroupMe"])(
+  "keeps %s DMs read only when only connectorThreadKind identifies the DM",
+  (provider) => {
+    mocks.connection.provider = "groupme"
+    render(() => (
+      <V2ConnectorChatSurface
+        session={session({ metadata: { provider, connectorThreadKind: "dm" } })}
+      />
+    ))
+    expect(
+      screen.getByText("GroupMe direct messages are read-only")
+    ).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled()
+  }
+)

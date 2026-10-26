@@ -1,7 +1,7 @@
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
 import { Capacitor } from "@capacitor/core"
 import { Auth, User } from "firebase/auth"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   Accessor,
   batch,
@@ -55,6 +55,7 @@ import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { userQueryKey } from "./useUser"
 import { preloadAvatar } from "./useUserAvatar"
 import { getDeviceID } from "@/lib/deviceId"
+import { isWebPushSupported } from "@/lib/webPush"
 
 type AuthContextType = {
   user: Accessor<User | null>
@@ -232,16 +233,25 @@ export const AuthProvider = (props: AuthProviderProps) => {
     if (hydrated || !sharedSessionSupported()) return
     hydrated = true
     let shared = await readSharedSession()
-    const rosterUIDs = new Set(
-      (shared?.accounts ?? []).map((account) => account.userID)
-    )
+    // A roster that could not be read is not an empty one. Enrolling against
+    // it would re-mint the cookie of every account it already holds.
+    if (!shared) return
+    const rosterUIDs = new Set(shared.accounts.map((account) => account.userID))
     let enrolled = 0
     for (const { user: signedInUser } of await listSignedInUsers()) {
       if (rosterUIDs.has(signedInUser.uid)) continue
-      if (await enrollAccount(signedInUser)) {
+      const outcome = await enrollAccount(signedInUser)
+      if (outcome === "enrolled") {
         rosterUIDs.add(signedInUser.uid)
         enrolled += 1
+        continue
       }
+      // A 401 is normally about this account's own token and says nothing
+      // about the next one. A full roster (the backend's 409), any other
+      // refusal and a request that got no answer would repeat for every
+      // later account, and each attempt still fetches an ID token and sends
+      // the whole cookie jar, so stop.
+      if (outcome !== "failed") break
     }
     if (enrolled > 0) shared = await readSharedSession()
     if (!shared || shared.accounts.length === 0) return
@@ -317,7 +327,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
   }
 
   const unregisterNativeNotifications = async (action: string) => {
-    if (!Capacitor.isNativePlatform()) return
+    if (!Capacitor.isNativePlatform() && !isWebPushSupported()) return
     await unregisterNativeNotificationDevice(getDeviceID()).catch((err) => {
       // Logout/account switching must still complete when the network is down.
       // The token is also deleted locally by NativeNotificationsController,
@@ -404,8 +414,8 @@ export const AuthProvider = (props: AuthProviderProps) => {
     const accountID = activeAccountID()
     const signedOutUID = uidForAccount(accountID) || user()?.uid || ""
 
+    await unregisterNativeNotifications("during sign out")
     if (Capacitor.isNativePlatform()) {
-      await unregisterNativeNotifications("during sign out")
       await logOutRevenueCatPurchases()
       await resetNativeAuthSession("during sign out")
     }

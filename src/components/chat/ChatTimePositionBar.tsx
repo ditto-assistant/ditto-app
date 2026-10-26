@@ -70,7 +70,7 @@ const topVisibleRow = (container: HTMLElement): HTMLElement | undefined => {
   return found
 }
 
-/** The days in the loaded window, newest first, each with its first row. */
+/** The days in the loaded window, oldest first, each with its first row. */
 const loadedDays = (container: HTMLElement): ChatDay[] => {
   const days: ChatDay[] = []
   let currentKey = ""
@@ -84,7 +84,7 @@ const loadedDays = (container: HTMLElement): ChatDay[] => {
     currentKey = key
     days.push({ key, at, messageId })
   }
-  return days.reverse()
+  return days
 }
 
 /**
@@ -191,7 +191,11 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
         class="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-3 animate-in fade-in-0 slide-in-from-top-1 duration-150"
         data-testid="chat-time-position"
       >
-        <DropdownMenu open={open()} onOpenChange={onOpenChange}>
+        <DropdownMenu
+          open={open()}
+          onOpenChange={onOpenChange}
+          placement="bottom"
+        >
           <DropdownMenuTrigger
             type="button"
             data-testid="chat-time-position-trigger"
@@ -230,11 +234,13 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
             class="max-h-80 min-w-[13rem]"
             data-testid="chat-time-position-menu"
           >
-            <DropdownMenuItem onSelect={() => props.scrollToLatest()}>
-              <ArrowDown aria-hidden="true" />
-              <T>Latest</T>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
+            <Show when={older()?.available}>
+              <DropdownMenuItem onSelect={() => older()?.activate()}>
+                <ArrowUp aria-hidden="true" />
+                <T>Load older messages</T>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </Show>
             <For each={days()}>
               {(day) => (
                 <DropdownMenuItem
@@ -249,13 +255,13 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
                 </DropdownMenuItem>
               )}
             </For>
-            <Show when={older()?.available}>
+            <Show when={days().length > 0}>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => older()?.activate()}>
-                <ArrowUp aria-hidden="true" />
-                <T>Load older messages</T>
-              </DropdownMenuItem>
             </Show>
+            <DropdownMenuItem onSelect={() => props.scrollToLatest()}>
+              <ArrowDown aria-hidden="true" />
+              <T>Latest</T>
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

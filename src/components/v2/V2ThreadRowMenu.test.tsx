@@ -31,7 +31,7 @@ vi.mock("@/hooks/useModal", () => ({
   ModalId: { newThread: "newThread" },
   useModal: () => ({ createOpenHandler: () => mocks.openNewThreadModal }),
 }))
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),
@@ -142,7 +142,7 @@ describe("V2ThreadRowMenu", () => {
         expect(mocks.toastLoading).toHaveBeenCalledWith(
           "Drafting a workflow from this chat…",
           expect.objectContaining({
-            action: expect.objectContaining({ label: "Cancel" }),
+            cancel: expect.objectContaining({ label: "Cancel" }),
           })
         ),
       { timeout: 2000 }
@@ -205,9 +205,9 @@ describe("V2ThreadRowMenu", () => {
     })
     const [, options] = mocks.toastLoading.mock.calls[0] as unknown as [
       string,
-      { action: { onClick: () => void } },
+      { cancel: { onClick: () => void } },
     ]
-    options.action.onClick()
+    options.cancel.onClick()
     await waitFor(() =>
       expect(mocks.toastDismiss).toHaveBeenCalledWith("drafting")
     )

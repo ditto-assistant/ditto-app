@@ -1,7 +1,8 @@
 import { createHotkeyRecorder } from "@tanstack/solid-hotkeys"
 import { RotateCcw } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { msg, useT } from "@/i18n"
+import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import {
   V2SettingsGroup,
@@ -26,6 +27,46 @@ import {
 import { cn } from "@/lib/utils"
 
 const shortcutGroups: KeyboardShortcutGroup[] = ["Navigation", "Chat"]
+
+const shortcutCopy = {
+  "show-shortcuts": [
+    msg("Show shortcut reference"),
+    msg("Open the quick keyboard shortcut guide."),
+  ],
+  "quick-search": [
+    msg("Quick search"),
+    msg("Find conversations, settings, and actions."),
+  ],
+  "search-chats": [
+    msg("Search chats"),
+    msg("Jump to the chat directory and search conversations."),
+  ],
+  "switch-workspace": [
+    msg("Switch workspace"),
+    msg("Move between your personal and shared workspaces."),
+  ],
+  "open-settings": [
+    msg("Open settings"),
+    msg("Jump straight to your settings."),
+  ],
+  "new-chat": [msg("New chat"), msg("Start a fresh conversation.")],
+  "switch-model": [
+    msg("Switch model"),
+    msg("Open the model picker from the composer."),
+  ],
+  "focus-chat-input": [
+    msg("Focus chat input"),
+    msg("Move focus back to the message composer."),
+  ],
+  "toggle-live-mode": [
+    msg("Start or end live mode"),
+    msg("Talk to Ditto by voice from anywhere in the app."),
+  ],
+} as const satisfies Record<KeyboardShortcutAction, readonly [string, string]>
+const groupLabels = {
+  Navigation: msg("Navigation"),
+  Chat: msg("Chat"),
+} satisfies Record<KeyboardShortcutGroup, string>
 
 function ShortcutKeys(props: { binding: string; isMac: boolean }) {
   const parts = () => shortcutDisplayParts(props.binding, props.isMac)
@@ -56,6 +97,7 @@ function ShortcutKeys(props: { binding: string; isMac: boolean }) {
 }
 
 const KeyboardShortcutsTabContent: Component = () => {
+  const t = useT()
   const platform = getPlatformInfo()
   const [editingAction, setEditingAction] =
     createSignal<KeyboardShortcutAction | null>(null)
@@ -74,14 +116,20 @@ const KeyboardShortcutsTabContent: Component = () => {
       if (!action) return
 
       if (!binding || !isCompleteKeyboardShortcut(binding)) {
-        setRecordingError("Add Command, Ctrl, Alt, or Shift to the shortcut.")
+        setRecordingError(
+          t(msg("Add Command, Ctrl, Alt, or Shift to the shortcut."))
+        )
         queueMicrotask(() => recorder.startRecording())
         return
       }
 
       const conflict = findKeyboardShortcutConflict(action, binding)
       if (conflict) {
-        setRecordingError(`Already used by ${conflict.label}. Try another.`)
+        setRecordingError(
+          t(msg("Already used by {{label}}. Try another."), {
+            label: t(shortcutCopy[conflict.id][0]),
+          })
+        )
         queueMicrotask(() => recorder.startRecording())
         return
       }
@@ -90,7 +138,13 @@ const KeyboardShortcutsTabContent: Component = () => {
       const shortcut = KEYBOARD_SHORTCUT_DEFINITIONS.find(
         (definition) => definition.id === action
       )
-      toast.success(`${shortcut?.label ?? "Shortcut"} updated`)
+      toast.success(
+        t(msg("{{label}} updated"), {
+          label: shortcut
+            ? t(shortcutCopy[shortcut.id][0])
+            : t(msg("Shortcut")),
+        })
+      )
       setRecordingError(null)
       setEditingAction(null)
     },
@@ -110,20 +164,24 @@ const KeyboardShortcutsTabContent: Component = () => {
   const resetShortcut = (action: KeyboardShortcutAction) => {
     if (editingAction() === action) recorder.cancelRecording()
     resetKeyboardShortcut(action)
-    toast.success("Shortcut restored to its default")
+    toast.success(t(msg("Shortcut restored to its default")))
   }
 
   const resetAll = () => {
     recorder.cancelRecording()
     resetAllKeyboardShortcuts()
-    toast.success("All shortcuts restored to their defaults")
+    toast.success(t(msg("All shortcuts restored to their defaults")))
   }
 
   return (
     <V2SettingsPage>
       <V2SettingsIntro
-        title="Shortcut bindings"
-        description="Choose the key combinations that keep Ditto close at hand. Bindings are saved on this device."
+        title={t(msg("Shortcut bindings"))}
+        description={t(
+          msg(
+            "Choose the key combinations that keep Ditto close at hand. Bindings are saved on this device."
+          )
+        )}
         action={
           <Button
             variant="outline"
@@ -132,7 +190,7 @@ const KeyboardShortcutsTabContent: Component = () => {
             onClick={resetAll}
           >
             <RotateCcw class="h-3.5 w-3.5" />
-            Reset all
+            {t(msg("Reset all"))}
           </Button>
         }
       />
@@ -141,7 +199,7 @@ const KeyboardShortcutsTabContent: Component = () => {
         <For each={shortcutGroups}>
           {(group) => (
             <V2SettingsGroup
-              title={group}
+              title={t(groupLabels[group])}
               labelledBy={`keyboard-shortcut-group-${group}`}
             >
               <For
@@ -153,26 +211,26 @@ const KeyboardShortcutsTabContent: Component = () => {
                   const isEditing = () => editingAction() === shortcut.id
                   return (
                     <div class="v2-settings-shortcut-item">
-                      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div class="min-w-0 pr-2">
-                          <div class="flex flex-wrap items-center gap-2">
+                      <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1">
+                        <div class="contents">
+                          <div class="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-2">
                             <h4 class="text-sm font-semibold text-foreground">
-                              {shortcut.label}
+                              {t(shortcutCopy[shortcut.id][0])}
                             </h4>
                             <Show
                               when={isKeyboardShortcutCustomized(shortcut.id)}
                             >
                               <span class="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
-                                Custom
+                                {t(msg("Custom"))}
                               </span>
                             </Show>
                           </div>
-                          <p class="mt-0.5 text-sm leading-5 text-muted-foreground">
-                            {shortcut.description}
+                          <p class="col-span-2 col-start-1 row-start-2 mt-0.5 text-sm leading-5 text-muted-foreground">
+                            {t(shortcutCopy[shortcut.id][1])}
                           </p>
                         </div>
 
-                        <div class="flex min-h-11 shrink-0 items-center gap-1.5">
+                        <div class="col-start-2 row-start-1 flex min-h-11 shrink-0 items-center gap-1.5">
                           <button
                             type="button"
                             class={cn(
@@ -182,10 +240,18 @@ const KeyboardShortcutsTabContent: Component = () => {
                                 : "border-border bg-muted/30 hover:bg-muted"
                             )}
                             onClick={() => startEditing(shortcut.id)}
-                            aria-label={`Change ${shortcut.label} shortcut, currently ${shortcutAriaLabel(
-                              keyboardShortcut(shortcut.id),
-                              platform.isMac
-                            )}`}
+                            aria-label={t(
+                              msg(
+                                "Change {{label}} shortcut, currently {{binding}}"
+                              ),
+                              {
+                                label: t(shortcutCopy[shortcut.id][0]),
+                                binding: shortcutAriaLabel(
+                                  keyboardShortcut(shortcut.id),
+                                  platform.isMac
+                                ),
+                              }
+                            )}
                             aria-describedby={
                               isEditing()
                                 ? "shortcut-recording-help"
@@ -196,7 +262,7 @@ const KeyboardShortcutsTabContent: Component = () => {
                               when={!isEditing()}
                               fallback={
                                 <span class="text-xs font-semibold">
-                                  Press new keys…
+                                  {t(msg("Press new keys…"))}
                                 </span>
                               }
                             >
@@ -214,8 +280,10 @@ const KeyboardShortcutsTabContent: Component = () => {
                               size="icon"
                               class="h-11 w-11 text-muted-foreground hover:text-foreground"
                               onClick={() => resetShortcut(shortcut.id)}
-                              aria-label={`Reset ${shortcut.label} shortcut`}
-                              title="Reset to default"
+                              aria-label={t(msg("Reset {{label}} shortcut"), {
+                                label: t(shortcutCopy[shortcut.id][0]),
+                              })}
+                              title={t(msg("Reset to default"))}
                             >
                               <RotateCcw class="h-4 w-4" />
                             </Button>
@@ -232,7 +300,11 @@ const KeyboardShortcutsTabContent: Component = () => {
                         >
                           <Show
                             when={recordingError()}
-                            fallback="Hold at least one modifier, then press a key. Press Escape to cancel."
+                            fallback={t(
+                              msg(
+                                "Hold at least one modifier, then press a key. Press Escape to cancel."
+                              )
+                            )}
                           >
                             {(error) => (
                               <span class="font-medium text-destructive">
@@ -252,8 +324,11 @@ const KeyboardShortcutsTabContent: Component = () => {
       </div>
 
       <p class="px-1 text-xs leading-5 text-muted-foreground">
-        App shortcuts work with desktop and hardware keyboards. Some
-        combinations may remain reserved by your browser or operating system.
+        {t(
+          msg(
+            "App shortcuts work with desktop and hardware keyboards. Some combinations may remain reserved by your browser or operating system."
+          )
+        )}
       </p>
     </V2SettingsPage>
   )

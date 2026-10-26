@@ -24,6 +24,7 @@ export const NotificationRunQuestion: Component<{
       {(_stepRunId) => (
         <RunQuestionForm
           embedded
+          notification
           form={untrack(() => question()!.form)}
           pending={answer.isPending}
           onAnswer={(answers) =>

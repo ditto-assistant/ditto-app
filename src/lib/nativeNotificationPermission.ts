@@ -1,7 +1,13 @@
 import { FirebaseMessaging } from "@capacitor-firebase/messaging"
 import { createSignal } from "solid-js"
 import { isNativePlatform } from "@/lib/platform"
+import { isWebPushSupported } from "@/lib/webPush"
 
+/**
+ * Device notification permission for this install: the native app's OS
+ * permission, or the browser's Notification permission in an installed web app
+ * that supports push. Everywhere else it is "unavailable".
+ */
 export type NativeNotificationPermission =
   | "unavailable"
   | "prompt"
@@ -17,8 +23,11 @@ function normalizePermission(permission: string): NativeNotificationPermission {
 
 export async function refreshNativeNotificationPermission(): Promise<NativeNotificationPermission> {
   if (!isNativePlatform()) {
-    setNativeNotificationPermission("unavailable")
-    return "unavailable"
+    const permission = isWebPushSupported()
+      ? normalizePermission(Notification.permission)
+      : "unavailable"
+    setNativeNotificationPermission(permission)
+    return permission
   }
 
   try {
@@ -35,7 +44,20 @@ export async function refreshNativeNotificationPermission(): Promise<NativeNotif
 }
 
 export async function requestNativeNotificationPermission(): Promise<NativeNotificationPermission> {
-  if (!isNativePlatform()) return "unavailable"
+  if (!isNativePlatform()) {
+    if (!isWebPushSupported()) return "unavailable"
+    try {
+      // Must run inside the user's tap: iOS rejects a request without one.
+      const permission = normalizePermission(
+        await Notification.requestPermission()
+      )
+      setNativeNotificationPermission(permission)
+      return permission
+    } catch (error) {
+      console.warn("[notifications] Unable to request web permission", error)
+      return refreshNativeNotificationPermission()
+    }
+  }
   try {
     const permission = normalizePermission(
       (await FirebaseMessaging.requestPermissions()).receive

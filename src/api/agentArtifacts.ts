@@ -149,6 +149,8 @@ export interface ListAgentArtifactsOptions {
   fileType?: string
   contentType?: string
   path?: string
+  // Files category applied by the backend before pagination.
+  surface?: "documents" | "images" | "audio" | "bookmarks"
   // When true, the server returns only artifacts that belong to a project
   // (metadata.projectDir is set). Keeps the Projects view from downloading the
   // entire artifact corpus and filtering client-side.
@@ -228,6 +230,7 @@ export function listAgentArtifactsPage(
   if (options.fileType) params.set("fileType", options.fileType)
   if (options.contentType) params.set("contentType", options.contentType)
   if (options.path) params.set("path", options.path)
+  if (options.surface) params.set("surface", options.surface)
   if (options.q) params.set("q", options.q)
   if (options.project) params.set("project", "true")
   if (options.projectDir) params.set("projectDir", options.projectDir)

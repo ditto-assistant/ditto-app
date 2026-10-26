@@ -35,7 +35,7 @@
  * reverted build it fails twice, once for the missing shimmer and once for
  * "New chat" painting ~80 times. Do not read a `fast`-only pass as proof.
  */
-import { chromium, type Browser, type Page } from "playwright"
+import { type Browser, chromium, type Page } from "playwright"
 
 const url = process.env.SIMULATOR_URL
 if (!url) throw new Error("SIMULATOR_URL is required")

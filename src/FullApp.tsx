@@ -11,6 +11,9 @@ import {
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
+import WebPushNotificationsController, {
+  WebPushLaunchTap,
+} from "@/components/WebPushNotificationsController"
 import { GraphParamProvider } from "@/hooks/activeGraphParam"
 import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
@@ -20,8 +23,8 @@ import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkelet
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import PageLoader from "@/components/ui/loading/PageLoader"
-import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import LiveMode from "@/components/LiveMode"
+import { LiveModeDock } from "@/components/live/LiveModeDock"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
@@ -51,6 +54,7 @@ import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
 import ViewUrlSync from "@/components/ViewUrlSync"
+import LiveActionBridge from "@/components/LiveActionBridge"
 import { ErrorActionHost } from "@/lib/errors/ErrorActionHost"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
@@ -186,9 +190,6 @@ const modalRegistry: ModalRegistry = {
       </LazyShow>
     ),
   },
-  [ModalId.whatsNew]: {
-    component: () => <WhatsNew />,
-  },
   [ModalId.artifacts]: {
     component: () => (
       <LazyShow
@@ -279,6 +280,7 @@ const FullApp = () => {
                           <BookmarkProvider>
                             <SimulatorSnapshotController />
                             <NativeNotificationsController />
+                            <WebPushNotificationsController />
                             <TimezoneSync />
                             <ReferralClaimSync />
                             <MemoryLinkHandler />
@@ -289,6 +291,7 @@ const FullApp = () => {
                                 component={(props) => (
                                   <RouterErrorBoundary>
                                     <GraphParamProvider>
+                                      <LiveActionBridge />
                                       {props.children}
                                     </GraphParamProvider>
                                   </RouterErrorBoundary>
@@ -577,6 +580,7 @@ const FullApp = () => {
                                         >
                                           <Layout class="main-layout">
                                             <ViewUrlSync />
+                                            <WebPushLaunchTap />
                                             <ErrorActionHost />
                                             <HomeScreen />
                                           </Layout>
@@ -594,6 +598,7 @@ const FullApp = () => {
                     </ReadAloudProvider>
                   </ComposeProvider>
                   <LiveMode />
+                  <LiveModeDock />
                 </LiveModeProvider>
               </ChatSocketProvider>
             </AIDataConsentProvider>

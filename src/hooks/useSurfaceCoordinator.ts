@@ -23,6 +23,7 @@ import {
   requestMemories,
   requestNewChat,
   requestSettings,
+  requestStudio,
   requestTemporaryChats,
   returnFromSettings,
   setFilesMemoryView,
@@ -44,12 +45,14 @@ import {
 } from "@/hooks/usePendingAgentThread"
 import type { ParsedView } from "@/lib/viewRoutes"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { studioPreviewEnabled } from "@/lib/studioPreview"
 
 export type PrimarySurfaceDestination =
   | "chats"
   | "code"
   | "friends"
   | "files"
+  | "studio"
   | "temporary"
   | "ai"
   | "connections"
@@ -101,6 +104,7 @@ export interface SurfaceCoordinator {
   openMainAgent: () => void
   openThread: (threadId: string) => void
   openFiles: (options?: RequestFilesOptions) => void
+  openStudio: () => void
   openFriends: () => void
   openFriendSearch: () => void
   closeFriendSearch: () => void
@@ -219,6 +223,12 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     requestFiles(options)
   }
 
+  const openStudio = (): void => {
+    if (!studioPreviewEnabled) return
+    leaveCardSurface()
+    requestStudio()
+  }
+
   const openFriends = (): void => {
     leaveCardSurface()
     requestFriends()
@@ -314,6 +324,9 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "files":
         openFiles({ workspaceId: null, view: "recents", navigation: "browse" })
         break
+      case "studio":
+        openStudio()
+        break
       case "temporary":
         openTemporaryChats()
         break
@@ -345,6 +358,9 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
         })
         openFiles()
         setFilesMemoryView("closed")
+        break
+      case "studio":
+        openStudio()
         break
       case "friends":
         openFriends()
@@ -409,6 +425,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     openMainAgent: guarded(openMainAgent),
     openThread: guarded(openThread),
     openFiles: guarded(openFiles),
+    openStudio: guarded(openStudio),
     openFriends: guarded(openFriends),
     openFriendSearch: guarded(openFriendSearch),
     closeFriendSearch,

@@ -10,9 +10,10 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { type JSX, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import WorkflowsSurface from "./WorkflowsSurface"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { openWorkflowTarget } from "./workflowNavigation"
 
 type Deferred<T> = {
@@ -365,9 +366,11 @@ async function configure(name: RegExp) {
 function renderSurface(client: QueryClient) {
   return render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={<p data-testid="settings-suspended">Loading</p>}>
-        <WorkflowsSurface />
-      </Suspense>
+      <ConfirmationDialogProvider>
+        <Suspense fallback={<p data-testid="settings-suspended">Loading</p>}>
+          <WorkflowsSurface />
+        </Suspense>
+      </ConfirmationDialogProvider>
     </QueryClientProvider>
   ))
 }

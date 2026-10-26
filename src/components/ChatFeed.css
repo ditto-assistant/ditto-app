@@ -2,8 +2,9 @@
 @import "../styles/animations.css";
 
 /* Both destinations reserve the same dock, so switching composers never
-   moves the shared destination control or swaps its buttons under a pointer. */
-.v2-product-shell .has-inline-connector .v2-connector-composer,
+   moves the shared destination control or swaps its buttons under a pointer.
+   Keep unused dock height outside the visible native composer. */
+.v2-product-shell .has-inline-connector .v2-connector-composer-dock,
 .v2-product-shell
   .has-inline-connector
   > .v2-mobile-command-region:not(.is-composer-hidden) {
@@ -15,6 +16,35 @@
     var(--connector-destination-space, 60px) + env(safe-area-inset-bottom)
   );
   box-sizing: border-box;
+}
+
+.v2-product-shell .has-inline-connector .v2-connector-composer-dock {
+  padding-bottom: 0;
+}
+
+.v2-product-shell .has-inline-connector .v2-connector-composer {
+  padding-bottom: calc(
+    var(--connector-destination-space, 60px) + env(safe-area-inset-bottom)
+  );
+}
+
+.v2-product-shell .has-inline-connector {
+  --connector-dock-overlap: 0px;
+}
+
+.v2-product-shell .has-inline-connector .v2-connector-composer-dock,
+.v2-product-shell
+  .has-inline-connector
+  > .v2-mobile-command-region:not(.is-composer-hidden) {
+  margin-top: calc(-1 * var(--connector-dock-overlap));
+}
+
+/* Private controls occupy the transparent overlap. Keep the final message
+   scrollable above those controls. */
+.v2-product-shell
+  .has-inline-connector.is-private-connector
+  .v2-connector-chat-scroll {
+  padding-bottom: calc(16px + var(--connector-dock-overlap));
 }
 
 .connector-destination-shelf {
@@ -66,7 +96,7 @@
       .v2-connector-composer-help.is-action-needed
     )
   )
-  .v2-connector-composer,
+  .v2-connector-composer-dock,
 .chat-feed-container.has-inline-connector:not(
     :has(
       .v2-connector-composer:focus-within,
@@ -84,6 +114,21 @@
   flex-shrink: 0;
 }
 
+/* The idle native field must collapse with its dock. The focused selector
+   below restores the destination shelf reserve. */
+.chat-feed-container.has-inline-connector:not(
+    :has(
+      .v2-connector-composer:focus-within,
+      .v2-primary-compose-shell:focus-within,
+      .connector-destination-shelf:focus-within,
+      .v2-connector-composer[data-composer-disabled="true"],
+      .v2-connector-composer-help.is-action-needed
+    )
+  )
+  .v2-connector-composer {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
 /* Both focused destinations need the private context row's full dock. A
    focused/open Memory control retains that dock while the reader inspects it. */
 .v2-product-shell
@@ -95,7 +140,7 @@
     .v2-connector-composer-help.is-action-needed
   )
   :is(
-    .v2-connector-composer,
+    .v2-connector-composer-dock,
     .v2-mobile-command-region:not(.is-composer-hidden)
   ),
 .v2-product-shell:has(
@@ -104,10 +149,32 @@
   )
   .has-inline-connector
   :is(
-    .v2-connector-composer,
+    .v2-connector-composer-dock,
     .v2-mobile-command-region:not(.is-composer-hidden)
   ) {
   min-height: max(var(--connector-composer-space, 86px), 188px);
+}
+
+.v2-product-shell
+  .chat-feed-container.has-inline-connector:has(
+    .v2-connector-composer:focus-within,
+    .v2-primary-compose-shell:focus-within,
+    .connector-destination-shelf:focus-within,
+    .v2-connector-composer[data-composer-disabled="true"],
+    .v2-connector-composer-help.is-action-needed
+  ),
+.v2-product-shell:has(
+    .v2-workspace-trigger:focus,
+    .v2-header-memory-drawer[data-active="true"]
+  )
+  .has-inline-connector {
+  --connector-dock-overlap: max(
+    0px,
+    calc(
+      max(var(--connector-composer-space, 86px), 188px) -
+        var(--connector-native-natural-space, 121px)
+    )
+  );
 }
 
 /* The idle caption is a measured row above the private input. It must not
@@ -154,10 +221,13 @@
   /* Match the native composer card's vertical footprint and command rail.
      The private composer otherwise gives the transcript a different viewport
      and grows 80px wider when the destination changes. */
+  .v2-product-shell .has-inline-connector .v2-connector-composer-dock,
   .v2-product-shell
     .has-inline-connector
     > .v2-mobile-command-region:not(.is-composer-hidden) {
-    margin-top: calc(8px + var(--v2-command-inset));
+    margin-top: calc(
+      8px + var(--v2-command-inset) - var(--connector-dock-overlap)
+    );
   }
 
   .v2-product-shell .has-inline-connector .composer-form-body,
@@ -187,6 +257,21 @@
 
   .v2-product-shell .has-inline-connector .v2-composer-frame:focus-within {
     border-color: var(--v2-line) !important;
+  }
+
+  /* Private Ditto controls share the card's upper edge with the context or
+     history shelf. The connector frame's border shorthand and rounded corners
+     must not redraw a second top edge through that shelf, including on focus. */
+  .v2-product-shell
+    .has-inline-connector
+    .v2-composer-frame.composer-form-body:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
+    ) {
+    border-top-color: transparent !important;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
   }
 
   .v2-product-shell

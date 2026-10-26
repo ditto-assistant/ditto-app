@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, on, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { SecretMetadata } from "@/api/secrets"
 import { Button } from "@/components/ui/button"
 import {

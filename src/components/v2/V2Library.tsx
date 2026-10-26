@@ -9,7 +9,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { GOOGLE_APP_ICONS } from "@/components/apps/GoogleIcons"
 import {
   DropdownMenu,
@@ -346,6 +346,14 @@ function V2LibraryNewMenu() {
               <V2Icon name="file-doc" />
             </span>
             <span>{t(msg("Document"))}</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => void directory.createDocument("spreadsheet")}
+          >
+            <span class="v2-library-menu-glyph is-document">
+              <V2Icon name="file-doc" />
+            </span>
+            <span>{t(msg("Spreadsheet"))}</span>
           </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />

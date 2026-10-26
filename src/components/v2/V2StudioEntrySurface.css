@@ -1,0 +1,147 @@
+.v2-studio-shell .v2-studio-entry {
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(24px, 6vw, 72px);
+  color: var(--v2-ink);
+}
+
+.v2-studio-entry-content {
+  width: min(100%, 620px);
+  margin: 64px auto 0;
+  padding-top: 40px;
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-studio-entry-eyebrow {
+  margin: 0 0 16px;
+  color: var(--v2-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.v2-studio-entry h1,
+.v2-studio-entry-content > h2 {
+  margin: 0 0 16px;
+  font-size: clamp(2rem, 4vw, 3.25rem);
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  line-height: 1.08;
+}
+
+.v2-studio-entry-intro {
+  max-width: 54ch;
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+.v2-studio-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 28px 0 16px;
+}
+
+.v2-studio-entry-actions button {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--v2-line);
+  border-radius: 12px;
+  font-weight: 600;
+}
+
+.v2-studio-entry-actions button:focus-visible {
+  outline: 2px solid var(--v2-action);
+  outline-offset: 2px;
+}
+
+.v2-studio-entry-primary {
+  color: var(--v2-surface);
+  background: var(--v2-ink);
+}
+
+.v2-studio-entry-primary:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.v2-studio-entry-secondary {
+  color: var(--v2-ink);
+  background: var(--v2-surface);
+}
+
+.v2-studio-entry-access,
+.v2-studio-entry-scope {
+  margin: 14px 0 0;
+  color: var(--v2-muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.v2-studio-entry-scope {
+  margin-top: 48px;
+  padding-top: 16px;
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-studio-entry-recents {
+  margin-top: 48px;
+}
+
+.v2-studio-entry-recents h2 {
+  margin: 0 0 16px;
+  font-size: 1.25rem;
+  font-weight: 650;
+}
+
+.v2-studio-entry-draft {
+  padding: 20px;
+  border: 1px solid var(--v2-line);
+  border-radius: 16px;
+  background: var(--v2-surface);
+}
+
+.v2-studio-entry-draft + .v2-studio-entry-draft {
+  margin-top: 12px;
+}
+
+.v2-studio-entry-draft h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.v2-studio-entry-draft > p {
+  margin: 6px 0 18px;
+  color: var(--v2-muted);
+  font-size: 0.875rem;
+}
+
+.v2-studio-entry-draft label {
+  display: grid;
+  gap: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.v2-studio-entry-draft textarea {
+  min-height: 88px;
+  padding: 10px 12px;
+  border: 1px solid var(--v2-line);
+  border-radius: 10px;
+  color: var(--v2-ink);
+  background: var(--v2-raised);
+  resize: vertical;
+}
+
+.v2-studio-entry-draft textarea:focus-visible {
+  outline: 2px solid var(--v2-action);
+  outline-offset: 2px;
+}
+
+.v2-studio-entry-draft .v2-studio-entry-actions {
+  margin: 14px 0 0;
+}

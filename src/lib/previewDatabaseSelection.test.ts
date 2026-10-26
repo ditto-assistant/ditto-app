@@ -1,51 +1,39 @@
 import { describe, expect, it } from "vitest"
 import {
   describeDatabaseMode,
+  ignoredDatabaseMarkerNote,
   parseBackendSelection,
-  parseDatabaseSelection,
 } from "../../scripts/preview-backend"
 
-describe("parseDatabaseSelection", () => {
-  it("defaults to the trimmed tester database", () => {
-    expect(parseDatabaseSelection("fix: something")).toBe("trimmed")
-    expect(parseDatabaseSelection("")).toBe("trimmed")
-  })
-
-  it("opts into the full production clone with [db:full] or [database:full]", () => {
-    expect(parseDatabaseSelection("feat: x [db:full]")).toBe("full")
-    expect(parseDatabaseSelection("feat: x [DATABASE: Full]")).toBe("full")
-    expect(parseDatabaseSelection("feat: x [db=full]")).toBe("full")
-  })
-
-  it("accepts the explicit trimmed spellings", () => {
-    expect(parseDatabaseSelection("[db:trimmed] x")).toBe("trimmed")
-    expect(parseDatabaseSelection("[db:testers] x")).toBe("trimmed")
-  })
-
-  it("coexists with the backend marker without confusing either parser", () => {
-    const title = "feat: t [backend:feat/teleport-capsules] [db:full]"
-    expect(parseDatabaseSelection(title)).toBe("full")
-    expect(parseBackendSelection(title)).toEqual({
-      kind: "branch",
-      value: "feat/teleport-capsules",
-    })
-    expect(parseBackendSelection("[db:full] plain")).toEqual({
+describe("removed database title markers", () => {
+  it.each([
+    "[db:full]",
+    "[database:full]",
+    "[DATABASE: Full]",
+    "[db=full]",
+    "[db:full] [db:full]",
+    "[db:full",
+    "[db:everything]",
+  ])("ignores %s without changing backend selection", (marker) => {
+    expect(ignoredDatabaseMarkerNote(marker)).toMatch(
+      /ignored.*migration rehearsal/
+    )
+    expect(parseBackendSelection(marker)).toEqual({
       kind: "alias",
       value: "qa",
       implicit: true,
     })
+    expect(parseBackendSelection(`[backend:feature/test] ${marker}`)).toEqual({
+      kind: "branch",
+      value: "feature/test",
+    })
   })
-
-  it("rejects duplicate, unclosed and unknown markers", () => {
-    expect(() => parseDatabaseSelection("[db:full] [db:full]")).toThrow(
-      /only one/
-    )
-    expect(() => parseDatabaseSelection("[db:full")).toThrow(/Unclosed/)
-    expect(() => parseDatabaseSelection("[db:everything]")).toThrow(/Invalid/)
+  it("does not claim a marker was ignored when none exists", () => {
+    expect(ignoredDatabaseMarkerNote("fix: preview")).toBeNull()
   })
-
-  it("describes both modes for summaries", () => {
-    expect(describeDatabaseMode("full")).toMatch(/full production clone/)
-    expect(describeDatabaseMode("trimmed")).toMatch(/\[db:full\]/)
+  it("describes trimmed previews and full compatibility lanes without offering an opt-in", () => {
+    expect(describeDatabaseMode("full")).toMatch(/compatibility lane only/)
+    expect(describeDatabaseMode("trimmed")).toMatch(/migration rehearsal/)
+    expect(describeDatabaseMode("trimmed")).not.toContain("[db:full]")
   })
 })

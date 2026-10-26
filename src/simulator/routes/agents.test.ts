@@ -128,6 +128,7 @@ import {
 } from "@/api/recipes"
 import { approveToolApproval, rejectToolApproval } from "@/api/toolApprovals"
 import { AgentConnectionAccessRequestSchema } from "@/api/agentTools"
+import { deployedAppFrameURL } from "@/lib/artifactTypes"
 import { getErrorStatus } from "@/types/errors"
 import * as simulatorFetch from "../mockFetch"
 import * as simulatorFetchDittoAPI from "../mockFetchDittoAPI"
@@ -671,6 +672,9 @@ describe("files and app routes", () => {
     const seeded = (await projects()).find(
       (project) => project.projectDir === "sim-chat-agent"
     )
+    // The Live App view refuses anything but a Cloud Run-shaped URL
+    // (DITTO-400); a seed it refuses leaves the simulator without that view.
+    expect(deployedAppFrameURL(seeded?.serviceURL)).not.toBe("")
     // ArtifactsModal's Unpublish reads the Cloud Run service name off the URL.
     const serviceName = seeded?.serviceURL.match(/(ditto-app-[a-f0-9]+)/)?.[1]
     expect(serviceName).toBeDefined()
@@ -693,8 +697,12 @@ describe("files and app routes", () => {
       `${api}/apps/sim-chat-agent/redeploy?kg=`,
       { method: "POST" }
     )
-    const result = (await deployed.json()) as { serviceName: string }
+    const result = (await deployed.json()) as {
+      serviceName: string
+      serviceUrl: string
+    }
     expect(result.serviceName).toMatch(/^ditto-app-[a-f0-9]{12}$/)
+    expect(deployedAppFrameURL(result.serviceUrl)).not.toBe("")
     const projects = async () =>
       (
         await fetchDittoAPI(

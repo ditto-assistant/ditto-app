@@ -61,6 +61,7 @@ const topicButtons = () =>
   screen.queryAllByRole("button", { name: /^Explore / })
 
 beforeEach(() => {
+  sessionStorage.clear()
   mocks.overview.mockReset()
   mocks.activeKg.mockReset().mockReturnValue("")
 })
@@ -70,6 +71,17 @@ afterEach(() => {
 })
 
 describe("MemoryGraphOverview search and map", () => {
+  it("keeps an explicit topic view after the overview remounts", async () => {
+    await open([cluster(1, "Travel")])
+    fireEvent.click(screen.getByRole("button", { name: "Map view" }))
+    cleanup()
+    await open([cluster(1, "Travel")])
+    expect(screen.getByRole("button", { name: "Map view" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+  })
+
   it("counts the filtered results, including no matches and clearing search", async () => {
     const search = await open([cluster(1, "Travel"), cluster(2, "Cooking")])
     expect(count(2)).toBeVisible()

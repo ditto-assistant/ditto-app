@@ -10,7 +10,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import ChatFeed, { type LoadOlderMessagesControl } from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
@@ -30,10 +30,8 @@ import {
   isRemoteControlled,
   useSessionControl,
 } from "@/hooks/useSessionControl"
-import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
-import useWhatsNew from "@/hooks/useWhatsNew"
 import {
   normalizeSettingsSurfaceTab,
   requestSettings,
@@ -46,13 +44,11 @@ import { captureNativeCameraPhoto } from "@/lib/nativeCameraCapture"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import { isNativePlatform } from "@/lib/platform"
 import { prefetchModals } from "@/lib/prefetchModals"
-import { getUpdateState } from "@/lib/updateService"
 
 export default function HomeScreen() {
   const location = useLocation()
   const t = useT()
   const modal = useModal()
-  const shellSurfaces = useSurfaceCoordinator()
   // Keep unresolved access distinct from read-only access. Writes stay blocked
   // until the workspace resolves, but the UI must not claim it is read-only
   // while the authoritative permissions query is still pending.
@@ -60,7 +56,6 @@ export default function HomeScreen() {
   const tosCheck = useTOSCheck()
   const showTOS = tosCheck.showTOS
   const aiDataConsent = useAIDataConsent()
-  const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -149,7 +144,8 @@ export default function HomeScreen() {
     }
   })
 
-  // Handle showing What's New modal when app is reloaded after update
+  // Refresh the mobile viewport after an update. Update announcements and
+  // release notes are owned by the shared notification drawer.
   createEffect(() => {
     const forceReloadLazy = localStorage.getItem("force-reload-lazy") === "true"
     if (forceReloadLazy) {
@@ -171,19 +167,9 @@ export default function HomeScreen() {
         }, delay)
       })
 
-      // Show What's New modal when app is reloaded after update
-      const storedVersionToShow = localStorage.getItem("show-whats-new-version")
-      if (storedVersionToShow) {
-        // Use the stored version that was saved before the update
-        openWhatsNew(storedVersionToShow)
-        localStorage.removeItem("show-whats-new-version")
-      } else {
-        // Fallback to current version from updateState
-        const updateState = getUpdateState()
-        if (updateState.currentVersion) {
-          openWhatsNew(updateState.currentVersion)
-        }
-      }
+      // Retire the old handoff flag. Its value was the pre-update version;
+      // UpdateNotification publishes the installed version after boot instead.
+      localStorage.removeItem("show-whats-new-version")
     }
   })
 
@@ -280,6 +266,12 @@ export default function HomeScreen() {
               <div class="min-h-0 flex-1">
                 <ChatFeedErrorBoundary>
                   <ChatFeed
+                    composerSupportsCompactionDrawer={
+                      activeGraph().ready &&
+                      activeGraph().canWrite &&
+                      !isCameraOpen() &&
+                      !(remoteControlled() && sessionControl.control())
+                    }
                     onScrollToBottomControlChange={setScrollToBottomControl}
                     onLoadOlderMessagesControlChange={
                       setLoadOlderMessagesControl
@@ -339,11 +331,6 @@ export default function HomeScreen() {
                           >
                             <SendMessage
                               onCameraOpen={handleCameraOpen}
-                              onTemporaryChatOpen={() =>
-                                shellSurfaces.openTemporaryChats({
-                                  focus: true,
-                                })
-                              }
                               scrollToBottomControl={scrollToBottomControl()}
                               onImageCapture={(handler) => {
                                 imageCaptureHandlerRef = handler

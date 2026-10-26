@@ -12,7 +12,7 @@ import {
 } from "solid-js"
 import { Layers, Plus, Search, Terminal, X } from "lucide-solid"
 import { Portal } from "solid-js/web"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { AgentJob } from "@/api/agentJobs"
 import type { AgentWorkflow } from "@/api/agentWorkflows"
 import {
@@ -358,14 +358,9 @@ export function AgentJobsList(
             </T>
           </div>
           <Show when={prompt}>
-            {/* Padding lives on the wrapper: line-clamp's overflow:hidden clips
-                at the padding edge, so a padded clamped element lets the next
-                line bleed into the bottom padding. */}
-            <div class="mt-2.5 rounded-md bg-black/20 px-2.5 py-1.5">
-              <div class="line-clamp-2 text-[13px] leading-snug opacity-70">
-                {prompt}
-              </div>
-            </div>
+            <p class="mt-2.5 line-clamp-2 text-sm leading-snug text-[var(--v2-muted)]">
+              {prompt}
+            </p>
           </Show>
         </div>
       ),

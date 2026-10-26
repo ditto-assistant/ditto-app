@@ -232,6 +232,115 @@ const openActivity = () => {
 }
 
 describe("MessagePartsRenderer activity grouping", () => {
+  it.each([
+    ["capability_walkthrough", false],
+    ["capability_walkthrough", true],
+    ["capability_discovery", false],
+    ["capability_discovery", true],
+  ] as const)(
+    "keeps direct and Code Mode %s results collapsed with compactAssistant=%s",
+    async (kind, compactAssistant) => {
+      const discovery = {
+        kind,
+        capabilities: [
+          {
+            title: "Plans & pricing",
+            summary: "Reference facts for choosing a plan",
+            category: "about",
+            kind: "concept",
+            how_to: ["Plan reference details remain inspectable"],
+            deep_link: "/settings/usage",
+          },
+        ],
+      }
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          keyPrefix="discovery-details"
+          compactAssistant={compactAssistant}
+          parts={[
+            {
+              type: "tool_call",
+              content: "",
+              toolCall: {
+                id: "discovery",
+                name: "discover_capabilities",
+                args: "{}",
+              },
+            },
+            {
+              type: "tool_result",
+              content: "",
+              toolCallResponse: {
+                id: "discovery",
+                output: JSON.stringify(discovery),
+              },
+            },
+            {
+              type: "tool_call",
+              content: "",
+              toolCall: {
+                id: "code",
+                name: "run_code",
+                args: JSON.stringify({
+                  code: "return mcp.discover_capabilities({query: 'plans'});",
+                }),
+              },
+            },
+            {
+              type: "tool_result",
+              content: "",
+              toolCallResponse: {
+                id: "code",
+                output: JSON.stringify({
+                  return: discovery,
+                  tool_calls: 1,
+                }),
+              },
+            },
+            {
+              type: "text",
+              content: "My plan recommendation is in this answer.",
+            },
+          ]}
+        />
+      ))
+      expect(
+        screen.getByText("My plan recommendation is in this answer.")
+      ).toBeVisible()
+      expect(
+        container.querySelector(
+          '[data-generative-card-kind="capability_walkthrough"]'
+        )
+      ).toBeNull()
+      expect(
+        screen.queryByRole("tablist", { name: "Matching features" })
+      ).toBeNull()
+      const details = screen.getByRole("button", { name: /Details/i })
+      expect(details).toHaveAttribute("aria-expanded", "false")
+      expect(container).not.toHaveTextContent(
+        "Plan reference details remain inspectable"
+      )
+      fireEvent.click(details)
+      const result = screen.getByRole("button", {
+        name: /^Looked up Ditto features/i,
+      })
+      fireEvent.click(result)
+      expect(container).toHaveTextContent(
+        "Plan reference details remain inspectable"
+      )
+      const ranCode = screen.getByRole("button", { name: /^Ran code/i })
+      fireEvent.click(ranCode)
+      const output = screen.getByRole("button", { name: "Output" })
+      expect(output).toHaveAttribute("aria-expanded", "false")
+      fireEvent.click(output)
+      expect(container.querySelectorAll("pre").length).toBeGreaterThan(1)
+      expect(
+        container.querySelector(
+          '[data-generative-card-kind="capability_walkthrough"]'
+        )
+      ).toBeNull()
+    }
+  )
   it.each([false, true])(
     "keeps compaction snapshots inspectable with compactAssistant=%s",
     (compactAssistant) => {
@@ -2004,6 +2113,440 @@ describe("MessagePartsRenderer attachments", () => {
   })
 })
 
+it("renders generated images unwrapped at their natural aspect ratio", () => {
+  const { container } = render(() => (
+    <MessagePartsRenderer
+      keyPrefix="generated-image"
+      parts={[
+        {
+          type: "tool_result_image",
+          content: "https://images.example/montreal.png",
+          toolCallResponse: {
+            id: "create-image-1",
+            output: JSON.stringify({
+              title: "Montreal with a Giant Crescent Roll",
+              artifactId: "artifact-1",
+            }),
+          },
+        },
+      ]}
+    />
+  ))
+
+  const image = screen.getByAltText("Montreal with a Giant Crescent Roll")
+
+  expect(container.querySelector("[data-chat-image-frame]")).toBeNull()
+  expect(image).toHaveClass("block", "h-auto", "max-w-full")
+  expect(image).toHaveClass("max-h-[min(70dvh,38rem)]")
+})
+
+it.each([
+  ["data:image/png;base64,cGFydGlhbA==", "Generating image..."],
+  ["https://images.example/complete.png", "Image generation completed"],
+])(
+  "includes generated-image status in the toggle name for %s",
+  (content, status) => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        compactAssistant
+        keyPrefix={`image-status-${status}`}
+        parts={[
+          {
+            type: "tool_result_image",
+            content,
+            toolCallResponse: {
+              id: `image-status-${status}`,
+              output: JSON.stringify({ title: "Status image" }),
+            },
+          },
+        ]}
+      />
+    ))
+
+    const disclosure = container.querySelector(
+      ".chat-generated-image-disclosure"
+    )!
+    const toggle = disclosure.querySelector(".chat-generated-image-toggle")
+    expect(disclosure.querySelectorAll("button")).toHaveLength(1)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(toggle).toHaveAccessibleName(`Status image ${status}`)
+  }
+)
+
+it.each(["unchanged", "before-load", "between-frames", "detached"])(
+  "respects %s reading intent when a delayed generated image loads",
+  (intent) => {
+    const callbacks: FrameRequestCallback[] = []
+    const frame = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        callbacks.push(callback)
+        return callbacks.length
+      })
+    const scroll = document.createElement("div")
+    const unrelatedScroll = document.createElement("div")
+    unrelatedScroll.className = "messages-scroll-view"
+    unrelatedScroll.scrollTop = 200
+    document.body.appendChild(unrelatedScroll)
+    scroll.className = "messages-scroll-view"
+    scroll.scrollTop = 500
+    Object.defineProperty(scroll, "scrollHeight", { value: 3000 })
+    Object.defineProperty(scroll, "clientHeight", { value: 600 })
+    scroll.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect
+    const anchor = document.createElement("div")
+    anchor.className = "message-pair"
+    anchor.dataset.messageId = "reading-anchor"
+    let layoutShift = 0
+    anchor.getBoundingClientRect = () =>
+      ({
+        top: 520 + layoutShift - scroll.scrollTop,
+        bottom: 700 + layoutShift - scroll.scrollTop,
+      }) as DOMRect
+    scroll.appendChild(anchor)
+    document.body.appendChild(scroll)
+    const host = document.createElement("div")
+    scroll.appendChild(host)
+    const rendered = render(
+      () => (
+        <MessagePartsRenderer
+          compactAssistant
+          keyPrefix={`delayed-image-${intent}`}
+          parts={[
+            {
+              type: "tool_result_image",
+              content: "https://images.example/delayed.png",
+              toolCallResponse: {
+                id: "delayed-image",
+                output: JSON.stringify({ title: "Delayed image" }),
+              },
+            },
+          ]}
+        />
+      ),
+      { container: host }
+    )
+    const image = screen.getByAltText("Delayed image")
+    layoutShift = 300
+    if (intent === "before-load") {
+      scroll.scrollTop = 700
+      fireEvent.scroll(scroll)
+    }
+    if (intent === "detached") host.remove()
+    fireEvent.load(image)
+    if (intent === "between-frames") scroll.scrollTop = 700
+    while (callbacks.length) callbacks.shift()!(0)
+    expect(scroll.scrollTop).toBe(
+      intent === "unchanged" ? 800 : intent === "detached" ? 500 : 700
+    )
+    rendered.unmount()
+    scroll.remove()
+    unrelatedScroll.remove()
+    frame.mockRestore()
+  }
+)
+
+it("keeps the reading anchor when a collapsed generated image loads after reopening", () => {
+  const callbacks: FrameRequestCallback[] = []
+  const frame = vi
+    .spyOn(window, "requestAnimationFrame")
+    .mockImplementation((callback) => {
+      callbacks.push(callback)
+      return callbacks.length
+    })
+  const runFrames = () => {
+    while (callbacks.length) callbacks.shift()!(0)
+  }
+  const scroll = document.createElement("div")
+  scroll.className = "messages-scroll-view"
+  scroll.scrollTop = 500
+  Object.defineProperty(scroll, "scrollHeight", { value: 3000 })
+  Object.defineProperty(scroll, "clientHeight", { value: 600 })
+  scroll.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect
+  const anchor = document.createElement("div")
+  anchor.className = "message-pair"
+  anchor.dataset.messageId = "collapsed-image-anchor"
+  let layoutShift = 0
+  anchor.getBoundingClientRect = () =>
+    ({
+      top: 520 + layoutShift - scroll.scrollTop,
+      bottom: 700 + layoutShift - scroll.scrollTop,
+    }) as DOMRect
+  scroll.appendChild(anchor)
+  document.body.appendChild(scroll)
+  const host = document.createElement("div")
+  scroll.appendChild(host)
+  const rendered = render(
+    () => (
+      <MessagePartsRenderer
+        compactAssistant
+        keyPrefix="collapsed-generated-image"
+        parts={[
+          {
+            type: "tool_result_image",
+            content: "https://images.example/collapsed.png",
+            toolCallResponse: {
+              id: "collapsed-image",
+              output: JSON.stringify({ title: "Collapsed image" }),
+            },
+          },
+        ]}
+      />
+    ),
+    { container: host }
+  )
+
+  fireEvent.click(host.querySelector(".chat-generated-image-toggle")!)
+  runFrames()
+  scroll.scrollTop = 650
+  fireEvent.click(host.querySelector(".chat-generated-image-toggle")!)
+  runFrames()
+  const image = screen.getByAltText("Collapsed image")
+  layoutShift = 300
+  fireEvent.load(image)
+  runFrames()
+
+  expect(scroll.scrollTop).toBe(950)
+  rendered.unmount()
+  scroll.remove()
+  frame.mockRestore()
+})
+
+it("uses the latest reader anchor when a generated image loads after scrolling", () => {
+  const scroll = document.createElement("div")
+  scroll.className = "messages-scroll-view"
+  scroll.scrollTop = 500
+  Object.defineProperty(scroll, "scrollHeight", { value: 3000 })
+  Object.defineProperty(scroll, "clientHeight", { value: 600 })
+  scroll.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect
+  let layoutShift = 0
+  const imageRow = document.createElement("div")
+  imageRow.className = "message-pair"
+  imageRow.dataset.messageId = "image-row"
+  imageRow.getBoundingClientRect = () =>
+    ({
+      top: 520 - scroll.scrollTop,
+      bottom: 950 + layoutShift - scroll.scrollTop,
+    }) as DOMRect
+  scroll.appendChild(imageRow)
+  const readerRow = document.createElement("div")
+  readerRow.className = "message-pair"
+  readerRow.dataset.messageId = "later-anchor"
+  readerRow.getBoundingClientRect = () =>
+    ({
+      top: 950 + layoutShift - scroll.scrollTop,
+      bottom: 1130 + layoutShift - scroll.scrollTop,
+    }) as DOMRect
+  scroll.appendChild(readerRow)
+  document.body.appendChild(scroll)
+  const host = document.createElement("div")
+  imageRow.appendChild(host)
+  const rendered = render(
+    () => (
+      <MessagePartsRenderer
+        compactAssistant
+        keyPrefix="reader-moved-before-image-load"
+        parts={[
+          {
+            type: "tool_result_image",
+            content: "https://images.example/delayed-reader.png",
+            toolCallResponse: {
+              id: "delayed-reader-image",
+              output: JSON.stringify({ title: "Delayed reader image" }),
+            },
+          },
+        ]}
+      />
+    ),
+    { container: host }
+  )
+  const image = screen.getByAltText("Delayed reader image")
+  Object.defineProperty(image, "complete", { value: false, configurable: true })
+
+  scroll.scrollTop = 800
+  scroll.dispatchEvent(new Event("scroll"))
+  layoutShift = 300
+  fireEvent.load(image)
+
+  expect(scroll.scrollTop).toBe(1100)
+  rendered.unmount()
+  scroll.remove()
+})
+
+it("places generated-image artifact actions in the message utility row", () => {
+  const artifactId = "11111111-1111-4111-8111-111111111111"
+  const { container } = render(() => (
+    <MessagePartsRenderer
+      keyPrefix="generated-image-actions"
+      compactAssistant
+      parts={[
+        {
+          type: "tool_result_image",
+          content: "https://images.example/montreal.png",
+          toolCallResponse: {
+            id: "create-image-2",
+            output: JSON.stringify({
+              title: "Montreal with a Giant Crescent Roll",
+              artifactId,
+            }),
+          },
+        },
+      ]}
+      footer={<button>Copy answer</button>}
+    />
+  ))
+
+  const utilityRow = container.querySelector(".chat-response-utility-row")
+  const openArtifact = screen.getByRole("button", {
+    name: "Open artifact Montreal with a Giant Crescent Roll",
+  })
+  expect(utilityRow).toContainElement(
+    screen.getByRole("button", { name: "Copy answer" })
+  )
+  expect(utilityRow).toContainElement(openArtifact)
+  expect(openArtifact).toHaveClass("chat-image-result-open")
+  expect(container.querySelector(".bg-green-50")).toBeNull()
+  expect(container.querySelector("[data-chat-image-frame]")).toBeNull()
+
+  fireEvent.click(openArtifact)
+  expect(mockViewArtifact).toHaveBeenCalledWith(artifactId)
+})
+
+it("uses metadata agent scope for generated-image navigation", () => {
+  const artifactId = "11111111-1111-4111-8111-111111111111"
+  render(() => (
+    <MessagePartsRenderer
+      keyPrefix="scoped-generated-image"
+      compactAssistant
+      parts={[
+        {
+          type: "tool_result_image",
+          content: "https://images.example/scoped.png",
+          toolCallResponse: {
+            id: "scoped-image",
+            output: JSON.stringify({
+              title: "Scoped image",
+              artifactId,
+              agentId: "agent-42",
+            }),
+          },
+        },
+      ]}
+    />
+  ))
+  fireEvent.click(
+    screen.getByRole("button", { name: "Open artifact Scoped image" })
+  )
+  expect(mockViewArtifact).toHaveBeenLastCalledWith(artifactId, "agent-42")
+  fireEvent.click(screen.getByAltText("Scoped image"))
+  expect(mockViewArtifact).toHaveBeenLastCalledWith(artifactId, "agent-42")
+})
+
+it("keeps the ordinary footer layout when an image has no artifact action", () => {
+  const { container } = render(() => (
+    <MessagePartsRenderer
+      keyPrefix="generated-image-without-artifact"
+      compactAssistant
+      parts={[
+        {
+          type: "tool_result_image",
+          content: "https://images.example/standalone.png",
+          toolCallResponse: {
+            id: "standalone-image",
+            output: JSON.stringify({ title: "Standalone image" }),
+          },
+        },
+      ]}
+      footer={<button>Copy answer</button>}
+    />
+  ))
+  expect(screen.getByRole("button", { name: "Copy answer" })).toBeVisible()
+  expect(container.querySelector(".chat-response-utility-row")).toBeNull()
+})
+
+it("keeps the generated-image footer mounted as artifact metadata arrives and disappears", () => {
+  const artifactId = "11111111-1111-4111-8111-111111111111"
+  const imagePart = (id?: string): ContentV2 => ({
+    type: "tool_result_image",
+    content: "https://images.example/streaming.png",
+    toolCallResponse: {
+      id: "streaming-image",
+      output: JSON.stringify({ title: "Streaming image", artifactId: id }),
+    },
+  })
+  const [parts, setParts] = createSignal<ContentV2[]>([imagePart()])
+  const { container } = render(() => (
+    <MessagePartsRenderer
+      keyPrefix="streaming-image-footer"
+      compactAssistant
+      parts={parts()}
+      footer={<button>Copy answer</button>}
+    />
+  ))
+
+  const footer = screen.getByRole("button", { name: "Copy answer" })
+  expect(container.querySelector(".chat-response-utility-row")).toBeNull()
+
+  setParts([imagePart(artifactId)])
+  const utilityRow = container.querySelector(".chat-response-utility-row")
+  expect(utilityRow).toContainElement(footer)
+  expect(utilityRow).toContainElement(
+    screen.getByRole("button", { name: "Open artifact Streaming image" })
+  )
+  expect(screen.getByRole("button", { name: "Copy answer" })).toBe(footer)
+
+  setParts([imagePart()])
+  expect(container.querySelector(".chat-response-utility-row")).toBeNull()
+  expect(screen.getByRole("button", { name: "Copy answer" })).toBe(footer)
+  expect(
+    screen.queryByRole("button", { name: "Open artifact Streaming image" })
+  ).toBeNull()
+})
+
+it("keeps the keyboard-accessible artifact card outside compact assistant mode", () => {
+  const artifactId = "11111111-1111-4111-8111-111111111111"
+  render(() => (
+    <MessagePartsRenderer
+      keyPrefix="full-image-artifact"
+      parts={[
+        {
+          type: "tool_result_image",
+          content: "https://images.example/image.png",
+          toolCallResponse: {
+            id: "image",
+            output: JSON.stringify({ title: "Generated image", artifactId }),
+          },
+        },
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: {
+            id: "present",
+            name: "artifacts",
+            args: JSON.stringify({
+              artifact_id: artifactId,
+              operation: "present",
+            }),
+          },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: "present",
+            output: JSON.stringify({
+              artifact_id: artifactId,
+              operation: "present",
+            }),
+          },
+        },
+      ]}
+    />
+  ))
+  openActivity()
+  fireEvent.click(screen.getByText("Open"))
+  expect(mockViewArtifact).toHaveBeenCalledWith(artifactId)
+})
+
 describe("MessagePartsRenderer run_code rendering", () => {
   it("shows the code with a Code label and a labeled Output/Result/Console", async () => {
     const parts: ContentV2[] = [
@@ -2351,7 +2894,7 @@ describe("compact assistant transcript", () => {
     }
   )
 
-  it("puts closed execution Details before the answer and pricing beneath it", async () => {
+  it("puts closed execution Details before the answer and pricing after it", async () => {
     const { container } = render(() => (
       <MessagePartsRenderer
         parts={[recall, { type: "text", content: "The useful answer." }, usage]}
@@ -2365,11 +2908,18 @@ describe("compact assistant transcript", () => {
       name: /No Ditto charge/i,
     })
     expect(
-      details.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
-    expect(
       answer.compareDocumentPosition(pricing) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
+    expect(
+      details.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(details.closest(".chat-response-billing-row")).toBeNull()
+    expect(
+      container.querySelector(".chat-token-usage-summary")
+    ).not.toHaveClass("min-w-max")
+    expect(
+      container.querySelector(".chat-token-usage-summary")
+    ).not.toHaveClass("shrink-0")
     expect(details).toHaveAttribute("aria-expanded", "false")
     expect(details).toHaveTextContent(/^Details$/)
     expect(screen.queryByText("1 recalled memory")).not.toBeInTheDocument()
@@ -2386,7 +2936,7 @@ describe("compact assistant transcript", () => {
 
   it("keeps message actions after the answer and outside expanded Details", async () => {
     const onCopy = vi.fn()
-    const { container } = render(() => (
+    render(() => (
       <MessagePartsRenderer
         parts={[recall, { type: "text", content: "Answer" }, usage]}
         keyPrefix="utility-row"
@@ -2397,9 +2947,8 @@ describe("compact assistant transcript", () => {
     const copy = screen.getByRole("button", { name: "Copy answer" })
     const details = screen.getByRole("button", { name: /^Details(?:\s|$)/ })
     const answer = screen.getByText("Answer")
-    const rail = container.querySelector(".chat-response-utility-row")!
-    expect(rail).toContainElement(details)
-    expect(rail).not.toContainElement(copy)
+    expect(details.closest(".chat-response-billing-row")).toBeNull()
+    expect(copy.closest(".chat-response-billing-row")).toBeNull()
     expect(
       details.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
@@ -2414,6 +2963,69 @@ describe("compact assistant transcript", () => {
     await fireEvent.click(details)
     expect(screen.getByRole("button", { name: "Copy answer" })).toBe(copy)
   })
+
+  it.each(
+    (["text", "image", "tool_result_image"] as const).flatMap((type) =>
+      [true, false].map((streaming) => ({ type, streaming }))
+    )
+  )(
+    "keeps execution details before $type output while streaming=$streaming",
+    ({ type, streaming }) => {
+      const output: ContentV2 = {
+        type,
+        content:
+          type === "text"
+            ? "Placement answer"
+            : "https://images.example/placement.png",
+        ...(type === "tool_result_image"
+          ? {
+              toolCallResponse: {
+                id: "placement-image",
+                output: JSON.stringify({ title: "Placement image" }),
+              },
+            }
+          : {}),
+      }
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          parts={[
+            {
+              type: "reasoning",
+              content: "Inspecting the response",
+              isStreaming: streaming,
+            },
+            output,
+            ...(!streaming ? [usage] : []),
+          ]}
+          keyPrefix={`placement-${type}`}
+          compactAssistant
+          isMessageStreaming={streaming}
+          footer={<button>Copy answer</button>}
+        />
+      ))
+      const details = screen.getByRole("button", {
+        name: /^(Working|Details)(?:\s|$)/,
+      })
+      const answer =
+        type === "text"
+          ? screen.getByText("Placement answer")
+          : container.querySelector("img")
+      expect(answer).not.toBeNull()
+      expect(
+        details.compareDocumentPosition(answer!) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+      const copy = screen.getByRole("button", { name: "Copy answer" })
+      expect(
+        answer!.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+      expect(
+        screen.getAllByRole("button", { name: /^(Working|Details)(?:\s|$)/ })
+      ).toHaveLength(1)
+      expect(details.closest(".chat-response-billing-row")).toBeNull()
+      expect(copy.closest(".chat-response-details")).toBeNull()
+    }
+  )
 
   it("keeps actions available when a reply has no activity details", () => {
     render(() => (
@@ -2830,5 +3442,273 @@ describe("MessagePartsRenderer view rows", () => {
     expect(screen.queryByTestId("view-card")).not.toBeInTheDocument()
     openActivity()
     expect(screen.getAllByText("Laid out a table").length).toBeGreaterThan(0)
+  })
+})
+
+it.each(["Enter", " "])(
+  "opens a standalone generated artifact image with keyboard %s",
+  (key) => {
+    const artifactId = "11111111-1111-4111-8111-111111111111"
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        keyPrefix="standalone-keyboard"
+        parts={[
+          {
+            type: "tool_result_image",
+            content: "https://images.example/image.png",
+            toolCallResponse: {
+              id: "image",
+              output: JSON.stringify({ title: "Keyboard image", artifactId }),
+            },
+          },
+        ]}
+      />
+    ))
+    const image = container.querySelector<HTMLElement>('img[role="button"]')!
+    expect(image).toHaveAttribute("aria-label", "Keyboard image")
+    expect(image).toHaveAttribute("tabindex", "0")
+    image.focus()
+    expect(image).toHaveFocus()
+    fireEvent.keyDown(image, { key })
+    expect(mockViewArtifact).toHaveBeenCalledWith(artifactId, undefined)
+  }
+)
+
+it.each([false, true])(
+  "suppresses generated-only artifact cards but preserves mixed lists=%s",
+  (mixed) => {
+    const imageId = "11111111-1111-4111-8111-111111111111"
+    const otherId = "22222222-2222-4222-8222-222222222222"
+    const image = {
+      id: imageId,
+      title: "Generated image",
+      path: "images/a.png",
+    }
+    const listed = mixed
+      ? [image, { id: otherId, title: "Other document", path: "docs/b.md" }]
+      : [image]
+    render(() => (
+      <MessagePartsRenderer
+        compactAssistant
+        keyPrefix="mixed-image-list"
+        parts={[
+          {
+            type: "tool_result_image",
+            content: "https://images.example/a.png",
+            toolCallResponse: {
+              id: "generated",
+              output: JSON.stringify({
+                artifactId: imageId,
+                title: "Generated image",
+              }),
+            },
+          },
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: { id: "list-artifacts", name: "artifacts", args: "{}" },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: "list-artifacts",
+              output: JSON.stringify({ artifact: image, artifacts: listed }),
+            },
+          },
+        ]}
+      />
+    ))
+    const activity = screen.getByRole("button", {
+      name: /^(Working|Details)$/i,
+    })
+    if (activity.getAttribute("aria-expanded") === "false")
+      fireEvent.click(activity)
+    expect(activity).toHaveAttribute("aria-expanded", "true")
+    const expand = screen.queryByRole("button", {
+      name: "Toggle artifact result details",
+    })
+    if (!mixed) {
+      expect(expand).toBeNull()
+      expect(
+        screen.getByRole("button", { name: "Open artifact Generated image" })
+      ).toBeVisible()
+    } else {
+      expect(expand).not.toBeNull()
+      fireEvent.click(expand!)
+      fireEvent.click(screen.getByRole("button", { name: /Other document/ }))
+      expect(mockViewArtifact).toHaveBeenCalledWith(otherId)
+    }
+  }
+)
+
+describe("chat app connection actions", () => {
+  const offer = {
+    slug: "outlook",
+    name: "Outlook",
+    source: "composio",
+    connectionStatus: "available",
+    connectUrl: "/connections/apps?connect=outlook&connectSource=composio",
+  }
+  const result = (app = offer) => ({
+    kind: "chat_discovery",
+    showConnectActions: true,
+    apps: [app],
+  })
+  const parts = (
+    tool = "search_tools",
+    output: unknown = result()
+  ): ContentV2[] => [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id: "discovery", name: tool, args: '{"query":"outlook"}' },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "discovery", output: JSON.stringify(output) },
+    },
+    {
+      type: "text",
+      content: "Outlook is available. Use the button to connect.",
+    },
+  ]
+  beforeEach(() => setTestFlags({ chat_app_discovery: true }))
+  afterEach(() => setTestFlags({}))
+
+  it.each(["search_tools", "discover_apps"])(
+    "shows Connect Outlook outside collapsed details for %s",
+    (tool) => {
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts(tool)}
+          keyPrefix="connect"
+          compactAssistant
+        />
+      ))
+      const link = screen.getByRole("link", { name: "Connect Outlook" })
+      expect(link).toBeVisible()
+      expect(link).toHaveAttribute("href", offer.connectUrl)
+      expect(link.closest('[data-testid="chat-app-connections"]')).toBeTruthy()
+      const details = screen.getByRole("button", { name: /Details/i })
+      expect(details).toHaveAttribute("aria-expanded", "false")
+    }
+  )
+
+  it.each([
+    (value: unknown) => ({ result: value }),
+    (value: unknown) => ({
+      content: [{ type: "text", text: JSON.stringify(value) }],
+    }),
+    (value: unknown) => JSON.stringify(value),
+  ])("renders verified offers through supported transport wrappers", (wrap) => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts("search_tools", wrap(result()))}
+        keyPrefix="wrapped"
+        compactAssistant
+      />
+    ))
+    expect(screen.getByRole("link", { name: "Connect Outlook" })).toBeVisible()
+  })
+
+  it.each(["search_tools", "mcp__other__search_tools"])(
+    "retains generic result details when no card is admitted for %s",
+    (tool) => {
+      setTestFlags({ chat_app_discovery: tool !== "search_tools" })
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts(tool)}
+          keyPrefix="fallback"
+          compactAssistant
+        />
+      ))
+      fireEvent.click(screen.getByRole("button", { name: /Details/i }))
+      fireEvent.click(screen.getByRole("button", { expanded: false }))
+      expect(screen.getByText(/showConnectActions/)).toBeInTheDocument()
+      expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+    }
+  )
+
+  it("hides a replayed action immediately when the flag turns off", () => {
+    render(() => (
+      <MessagePartsRenderer parts={parts()} keyPrefix="flag" compactAssistant />
+    ))
+    expect(screen.getByRole("link", { name: "Connect Outlook" })).toBeVisible()
+    setTestFlags({})
+    expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+  })
+
+  it("does not show the action with the flag off initially", () => {
+    setTestFlags({})
+    render(() => (
+      <MessagePartsRenderer parts={parts()} keyPrefix="off" compactAssistant />
+    ))
+    expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+  })
+
+  it("does not trust a lookalike tool or its claimed origin", () => {
+    const forged = parts("mcp__other__search_tools")
+    forged[1].toolCallResponse!.originToolName = "search_tools"
+    render(() => (
+      <MessagePartsRenderer
+        parts={forged}
+        keyPrefix="forged"
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+  })
+
+  it.each(["connected", "unknown", "connecting", "needs_attention"])(
+    "never offers a connection for %s",
+    (status) => {
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts(
+            "search_tools",
+            result({ ...offer, connectionStatus: status })
+          )}
+          keyPrefix="state"
+          compactAssistant
+        />
+      ))
+      expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+    }
+  )
+
+  it.each([
+    { ...offer, connectUrl: "https://evil.example/connect" },
+    {
+      ...offer,
+      connectUrl: "/connections/apps?connect=gmail&connectSource=composio",
+    },
+    { ...offer, source: "other" },
+    { ...offer, slug: "../outlook" },
+    { ...offer, slug: "Outlook" },
+  ])("rejects invalid connection routes and catalog identities: %j", (app) => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts("search_tools", result(app))}
+        keyPrefix="invalid"
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+  })
+
+  it("requires the backend action contract on historical discovery results", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts("search_tools", {
+          ...result(),
+          showConnectActions: undefined,
+        })}
+        keyPrefix="old"
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
   })
 })

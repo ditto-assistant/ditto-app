@@ -12,12 +12,13 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   onMount,
   Show,
   untrack,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   createBillingPortalSession,
   createSubscriptionCheckoutSession,
@@ -44,7 +45,12 @@ import {
   getInitialBillingStoreEnvironment,
   loadBillingStoreEnvironment,
 } from "@/lib/billingEnvironment"
-import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
+import {
+  getPlatformInfo,
+  isNativeIOSPlatform,
+  isNativePlatform,
+} from "@/lib/platform"
+import { notifyError } from "@/lib/errors"
 import { planTierDisplayName } from "@/lib/planTierNames"
 import {
   canShowTestFlightBillingFields,
@@ -63,6 +69,9 @@ import AutoTopUpCard from "./AutoTopUpCard"
 import NativeBillingLink from "./NativeBillingLink"
 import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
 import ReferralInviteNote from "./ReferralInviteNote"
+
+// Reuse only for an immediate handoff retry; later visits get a fresh session.
+const PORTAL_REOPEN_WINDOW_MS = 60_000
 
 function monthlyPriceForTier(tier?: SubscriptionTier) {
   return tier?.prices.find((item) => item.interval === "month")
@@ -86,6 +95,7 @@ const WebBillingTabContent: Component<{
   showBalance?: boolean
 }> = (props) => {
   const t = useT()
+  const isPWA = getPlatformInfo().isPWA
   const { user: authUser } = useAuth()
   const userQuery = useUser()
   let retainedUserID = authUser()?.uid
@@ -162,9 +172,20 @@ const WebBillingTabContent: Component<{
   const [billingAction, setBillingAction] = createSignal<
     "checkout" | "portal" | null
   >(null)
+  // Keep the portal link only in this mounted account scope, never in storage.
+  const [portalHandoff, setPortalHandoff] = createSignal<{
+    userID: string
+    url: string
+    createdAt: number
+  } | null>(null)
+  const portalURL = () => {
+    const handoff = portalHandoff()
+    return handoff?.userID === authUser()?.uid ? handoff?.url : undefined
+  }
   const [billingEnvironment, setBillingEnvironment] = createSignal(
     getInitialBillingStoreEnvironment()
   )
+  const portalDescriptionID = createUniqueId()
 
   const user = () => {
     if (userQuery.isError) return undefined
@@ -315,23 +336,55 @@ const WebBillingTabContent: Component<{
 
   const handleManageSubscription = async () => {
     if (import.meta.env.VITE_SIMULATOR) return showDemoHandoff()
-    if (!isUserReady()) {
+    if (billingAction() !== null) return
+    const userID = authUser()?.uid
+    if (!userID || !isUserReady()) {
       toast.error(t(msg("Your billing profile is not available yet")))
       return
     }
+    setPortalHandoff(null)
     setBillingAction("portal")
     try {
       const session = await createBillingPortalSession({
         stripeCustomerID: user()?.stripeCustomerID,
       })
+      if (authUser()?.uid !== userID) return
       window.location.assign(session.url)
+      if (isPWA)
+        setPortalHandoff({
+          userID,
+          url: session.url,
+          createdAt: Date.now(),
+        })
     } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(msg("Unable to open subscription portal"))
-      )
+      if (authUser()?.uid !== userID) return
       setBillingAction(null)
+      notifyError(error, t, {
+        operation: t(msg("Unable to open subscription portal")),
+        where: "Settings › Billing",
+      })
+    } finally {
+      // Only installed apps stay on this page after an external handoff.
+      // A normal tab keeps its loading state until navigation commits.
+      if (isPWA || authUser()?.uid !== userID) setBillingAction(null)
+    }
+  }
+
+  const handleOpenPortalAgain = () => {
+    const url = portalURL()
+    if (!url || billingAction() !== null) return
+    const age = Date.now() - portalHandoff()!.createdAt
+    if (age < 0 || age >= PORTAL_REOPEN_WINDOW_MS) {
+      void handleManageSubscription()
+      return
+    }
+    try {
+      window.location.assign(url)
+    } catch (error) {
+      notifyError(error, t, {
+        operation: t(msg("Unable to open subscription portal")),
+        where: "Settings › Billing",
+      })
     }
   }
 
@@ -354,7 +407,8 @@ const WebBillingTabContent: Component<{
         </summary>
         <CreditTopUpCard showBalance={props.showBalance} />
       </details>
-      {/* This surface is personal; OrgUsageSection mounts a company-scoped card. */}
+      {/* This surface is personal; organization billing lives in the Admin
+          console. */}
       <div id="personal-auto-top-up" tabIndex={-1}>
         <AutoTopUpCard />
       </div>
@@ -524,6 +578,7 @@ const WebBillingTabContent: Component<{
                             const planLabelID = `billing-plan-${tier.planTier}-label`
                             const planDescriptionID = `billing-plan-${tier.planTier}-description`
                             const planPriceID = `billing-plan-${tier.planTier}-price`
+                            const planStateID = `billing-plan-${tier.planTier}-state`
                             return (
                               <V2SettingsRow
                                 as="li"
@@ -538,7 +593,12 @@ const WebBillingTabContent: Component<{
                                       type="button"
                                       class="v2-settings-row-open cursor-pointer bg-transparent"
                                       aria-labelledby={`${planLabelID} ${planPriceID}`}
-                                      aria-describedby={planDescriptionID}
+                                      aria-describedby={
+                                        isSelected() ||
+                                        currentPlanTier() === tier.planTier
+                                          ? `${planDescriptionID} ${planStateID}`
+                                          : planDescriptionID
+                                      }
                                       aria-pressed={isSelected()}
                                       onClick={() =>
                                         setSelectedPlanTier(tier.planTier)
@@ -594,10 +654,15 @@ const WebBillingTabContent: Component<{
                                         currentPlanTier() === tier.planTier
                                       }
                                     >
-                                      <span class="flex items-center gap-1 text-xs font-medium text-primary">
+                                      <span
+                                        id={planStateID}
+                                        class="flex items-center gap-1 text-xs font-medium text-primary"
+                                      >
                                         <Check class="h-3.5 w-3.5" />
                                         {currentPlanTier() === tier.planTier ? (
                                           <T>Current plan</T>
+                                        ) : canManageStripeSubscription() ? (
+                                          <T>Previewing</T>
                                         ) : (
                                           <T>Selected</T>
                                         )}
@@ -662,30 +727,56 @@ const WebBillingTabContent: Component<{
                     </Show>
                   }
                 >
-                  <V2SettingsRow
-                    class="[&>.v2-settings-row-action]:w-full"
-                    action={
-                      <Button
-                        class="w-full"
-                        variant="outline"
-                        disabled={billingAction() !== null || !isUserReady()}
-                        onClick={handleManageSubscription}
-                      >
-                        <Show
-                          when={billingAction() === "portal"}
-                          fallback={
-                            <>
-                              <ExternalLink class="h-4 w-4" />
-                              <T>Manage subscription</T>
-                            </>
+                  <>
+                    <V2SettingsRow
+                      class="[&>.v2-settings-row-action]:w-full"
+                      description={
+                        <span id={portalDescriptionID}>
+                          <T>
+                            Plan selections here are for comparison. Choose and
+                            confirm changes in the billing portal.
+                          </T>
+                        </span>
+                      }
+                      action={
+                        <Button
+                          class="w-full"
+                          aria-describedby={portalDescriptionID}
+                          variant="outline"
+                          disabled={billingAction() !== null || !isUserReady()}
+                          onClick={() =>
+                            portalURL()
+                              ? handleOpenPortalAgain()
+                              : void handleManageSubscription()
                           }
                         >
-                          <Loader2 class="h-4 w-4 animate-spin" />
-                          <T>Opening portal</T>
-                        </Show>
-                      </Button>
-                    }
-                  />
+                          <Show
+                            when={billingAction() === "portal"}
+                            fallback={
+                              <>
+                                <ExternalLink class="h-4 w-4" />
+                                <Show
+                                  when={portalURL()}
+                                  fallback={<T>Manage subscription</T>}
+                                >
+                                  <T>Open again</T>
+                                </Show>
+                              </>
+                            }
+                          >
+                            <Loader2 class="h-4 w-4 animate-spin" />
+                            <T>Opening portal</T>
+                          </Show>
+                        </Button>
+                      }
+                    />
+                    <Show when={portalURL()}>
+                      <V2SettingsRow
+                        role="status"
+                        title={<T>Continue on Stripe in your browser</T>}
+                      />
+                    </Show>
+                  </>
                 </Show>
               </>
             }

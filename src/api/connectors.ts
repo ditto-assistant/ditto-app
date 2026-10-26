@@ -20,7 +20,7 @@ import { Result } from "@/types/common"
 // Degrade the one connector instead of the page; `unknown` has no form branch,
 // so it renders read-only and existing switches stay exhaustive.
 export const ConnectorAuthKindSchema = z
-  .enum(["token", "phone", "oauth", "qr", "cookies", "unknown"])
+  .enum(["token", "phone", "oauth", "qr", "cookies", "account", "unknown"])
   .catch("unknown")
 export type ConnectorAuthKind = z.infer<typeof ConnectorAuthKindSchema>
 
@@ -45,6 +45,10 @@ export const ConnectorSchema = z.object({
   risk: ConnectorRiskSchema.optional(),
   setupSummary: z.string().optional().default(""),
   setupUrl: z.string().optional().default(""),
+  // Tokens this account can still earn by connecting this app for the first
+  // time (the chat app bonus). Not part of the catalog entry on the wire:
+  // listConnectors copies it in from the response's connectionBonuses map.
+  connectionBonus: z.number().nonnegative().optional().default(0),
 })
 export type Connector = z.infer<typeof ConnectorSchema>
 
@@ -53,6 +57,11 @@ export const ConnectorListSchema = z.object({
     .array(ConnectorSchema)
     .nullable()
     .transform((v) => v ?? []),
+  connectionBonuses: z
+    .record(z.string(), z.number().nonnegative())
+    .nullable()
+    .optional()
+    .transform((v) => v ?? {}),
 })
 
 export const ConnectionStatusSchema = z.enum([
@@ -115,6 +124,7 @@ export const ConnectionSchema = z.object({
   lastSyncedAt: z.coerce.date().nullable().optional(),
   lastCheckedAt: z.coerce.date().nullable().optional(),
   isCatchingUp: z.boolean().optional().default(false),
+  needsReconnect: z.boolean().optional(),
   lastError: z.string().optional().default(""),
   logoKey: z.string().optional().default(""),
   capabilities: ConnectionCapabilitiesSchema.optional(),
@@ -152,6 +162,9 @@ export type Challenge = z.infer<typeof ChallengeSchema>
 export const ConnectOutcomeSchema = z.object({
   connection: ConnectionSchema.optional(),
   challenge: ChallengeSchema.optional(),
+  // Tokens granted by the chat app bonus for this connection; 0 when none
+  // (a reconnect, an app already rewarded, or an older backend).
+  connectionBonus: z.number().nonnegative().optional().default(0),
 })
 export type ConnectOutcome = z.infer<typeof ConnectOutcomeSchema>
 
@@ -182,7 +195,16 @@ export function listConnectors(): Promise<Result<Connector[]>> {
   return fetchDittoAPI(
     (uid) => `/api/v5/users/${encodeURIComponent(uid)}/connectors`,
     ConnectorListSchema
-  ).then((r) => (r.err ? r : { ok: r.ok.connectors }))
+  ).then((r) =>
+    r.err
+      ? r
+      : {
+          ok: r.ok.connectors.map((c) => ({
+            ...c,
+            connectionBonus: r.ok.connectionBonuses[c.id] ?? 0,
+          })),
+        }
+  )
 }
 
 /**
@@ -325,7 +347,28 @@ export type ConnectorMessage = z.infer<typeof ConnectorMessageSchema>
 
 // Newest-first page; `nextCursor` (opaque, present while hasMore) goes back as
 // `?cursor=` to page older.
+export const GroupMePageStateSchema = z.object({
+  hydrated: z.boolean(),
+  hasMore: z.boolean(),
+  nextBeforeId: z.string(),
+})
+export function loadGroupMePage(
+  sessionID: string,
+  beforeId = "",
+  refresh = false
+) {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/groupme-page`,
+    GroupMePageStateSchema.extend({
+      messages: z.array(ConnectorMessageSchema),
+    }),
+    { method: "POST", body: { beforeId, refresh } }
+  )
+}
+
 export const ConnectorMessagesPageSchema = z.object({
+  groupMePage: GroupMePageStateSchema.optional(),
   messages: z
     .array(ConnectorMessageSchema)
     .nullable()

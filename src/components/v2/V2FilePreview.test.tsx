@@ -2,12 +2,13 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderWithDOM,
   screen,
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { batch, createSignal } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { Editor } from "@tiptap/core"
 import {
   afterAll,
@@ -21,6 +22,7 @@ import {
 } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { DittoHTTPError } from "@/types/errors"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import { readV2FileDraft, writeV2FileDraft } from "@/lib/v2FileDrafts"
 import V2FilePreview, { DOCUMENT_AUTOSAVE_DELAY_MS } from "./V2FilePreview"
 
@@ -47,6 +49,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   readArtifact: vi.fn(),
+  releaseWorkbook: undefined as (() => void) | undefined,
   refetch: vi.fn(),
   openImage: vi.fn(),
   viewMemory: vi.fn(),
@@ -76,6 +79,21 @@ const mocks = vi.hoisted(() => ({
     }
   >(),
 }))
+
+vi.mock("./WorkbookEditor", async () => {
+  await new Promise<void>((resolve) => {
+    mocks.releaseWorkbook = resolve
+  })
+  return {
+    default: (props: { sourceId?: string; artifactId?: string }) => (
+      <div
+        data-testid="workbook-ready"
+        data-source-id={props.sourceId}
+        data-artifact-id={props.artifactId}
+      />
+    ),
+  }
+})
 
 vi.mock("@/hooks/useArtifactFileDownload", () => ({
   useArtifactFileDownload: () => ({
@@ -111,6 +129,22 @@ vi.mock("@/hooks/useFriends", () => ({
 
 vi.mock("@/hooks/useImageViewerHandler", () => ({
   useImageViewerHandler: () => ({ handleImageClick: mocks.openImage }),
+}))
+
+vi.mock("@/hooks/useDocumentAssistant", () => ({
+  useDocumentAssistant: () => ({
+    busy: () => false,
+    error: () => null,
+    failedInstructions: () => [],
+    failedRequestLimitReached: () => false,
+    discardFailedInstruction: vi.fn(),
+    result: () => null,
+    messages: () => [],
+    submit: vi.fn(async () => null),
+    stop: vi.fn(),
+    dismissResult: vi.fn(),
+    recordOutcome: vi.fn(),
+  }),
 }))
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
@@ -173,13 +207,24 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   useRevokeShareAccess: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 
+const render = (ui: () => import("solid-js").JSX.Element) =>
+  renderWithDOM(() => (
+    <QueryClientProvider client={new QueryClient()}>{ui()}</QueryClientProvider>
+  ))
+
 function renderPreview(onBack = vi.fn()) {
   render(() => (
-    <V2FilePreview
-      target={{ artifactId: artifact.id, agentId: artifact.agentId, artifact }}
-      onBack={onBack}
-      focusDocument
-    />
+    <QueryClientProvider client={new QueryClient()}>
+      <V2FilePreview
+        target={{
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+          artifact,
+        }}
+        onBack={onBack}
+        focusDocument
+      />
+    </QueryClientProvider>
   ))
   return onBack
 }
@@ -260,6 +305,93 @@ describe("V2FilePreview", () => {
 
   // The point of the redesign: chrome is one bar, not header + segmented
   // control + footer.
+  it("retains preview actions for legacy XLSX without workbook metadata or a source URL", async () => {
+    const legacy = {
+      ...artifact,
+      title: "Legacy.xlsx",
+      path: "Legacy.xlsx",
+      fileType: "xlsx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      content: "",
+      editable: false,
+    }
+    mocks.read.data = { artifact: legacy }
+    render(() => (
+      <V2FilePreview
+        target={{
+          artifactId: legacy.id,
+          agentId: legacy.agentId,
+          artifact: legacy,
+        }}
+        onBack={() => {}}
+      />
+    ))
+    await waitFor(() =>
+      expect(document.querySelector(".v2-file-preview")).not.toHaveClass(
+        "has-workbook"
+      )
+    )
+    expect(document.querySelector(".v2-preview-bar")).toBeInTheDocument()
+  })
+  it("shows a workbook loading state until the editor chunk resolves", async () => {
+    const workbook = {
+      ...artifact,
+      title: "Budget.xlsx",
+      metadata: { workbookFormat: "xlsx" },
+    }
+    mocks.read.data = { artifact: workbook, content: "", revision: 3 }
+    render(() => (
+      <V2FilePreview
+        target={{
+          artifactId: workbook.id,
+          agentId: workbook.agentId,
+          artifact: workbook,
+        }}
+        onBack={() => {}}
+      />
+    ))
+    try {
+      await waitFor(() => expect(mocks.releaseWorkbook).toBeTypeOf("function"))
+      expect(screen.getByText("Opening workbook…")).toHaveAttribute(
+        "role",
+        "status"
+      )
+    } finally {
+      mocks.releaseWorkbook?.()
+    }
+    expect(await screen.findByTestId("workbook-ready")).toBeInTheDocument()
+  })
+  it("passes a stable legacy attachment identity without making it a writable artifact target", async () => {
+    const workbook = {
+      ...artifact,
+      title: "Same.xlsx",
+      path: "Same.xlsx",
+      fileType: "xlsx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      fileURL: "https://example.com/source.xlsx",
+    }
+    mocks.read.data = { artifact: workbook, content: "", revision: 3 }
+    render(() => (
+      <V2FilePreview
+        target={{
+          artifactId: workbook.id,
+          agentId: workbook.agentId,
+          artifact: workbook,
+        }}
+        onBack={() => {}}
+      />
+    ))
+    await waitFor(() => expect(mocks.releaseWorkbook).toBeTypeOf("function"))
+    mocks.releaseWorkbook?.()
+    const editor = await screen.findByTestId("workbook-ready")
+    expect(editor).toHaveAttribute(
+      "data-source-id",
+      JSON.stringify([workbook.agentId, workbook.id])
+    )
+    expect(editor).not.toHaveAttribute("data-artifact-id")
+  })
   it("spends a single bar on chrome", () => {
     renderPreview()
     expect(document.querySelectorAll(".v2-preview-bar")).toHaveLength(1)
@@ -816,6 +948,42 @@ describe("V2FilePreview", () => {
     expect(editor).toHaveTextContent("Revised brief")
   })
 
+  it("closes a narrow outline with Escape while focus remains on its toggle", async () => {
+    renderPreview()
+    const toggle = screen.getByRole("button", { name: "Show document outline" })
+    toggle.focus()
+    await fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toBe(
+      document.querySelector(".v2-document-outline")
+    )
+    await fireEvent.keyDown(toggle, { key: "Escape" })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(document.activeElement).toBe(toggle)
+    expect(
+      screen.getByRole("textbox", { name: "Document content" })
+    ).toBeVisible()
+  })
+
+  it("keeps the live editor mounted while an edit autosaves", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    renderPreview()
+    const editor = screen.getByRole("textbox", {
+      name: "Document content",
+    })
+    await replaceEditorHTML(editor, "<h1>Revised brief</h1>")
+    expect(screen.getByRole("textbox", { name: "Document content" })).toBe(
+      editor
+    )
+
+    await vi.advanceTimersByTimeAsync(DOCUMENT_AUTOSAVE_DELAY_MS)
+    expect(mocks.update).toHaveBeenCalledOnce()
+    expect(screen.getByRole("textbox", { name: "Document content" })).toBe(
+      editor
+    )
+    expect(editor).toHaveTextContent("Revised brief")
+  })
+
   it("navigates duplicate headings in the document scroll owner without moving the shell", async () => {
     vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1000)
     mocks.read.data = {
@@ -974,6 +1142,63 @@ describe("V2FilePreview", () => {
     expect(
       screen.getByRole("button", { name: "Show visual editor" })
     ).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("keeps the document assistant open when the same file refetches after saving", async () => {
+    const [read, setRead] = createSignal(mocks.read)
+    mocks.readAccessor.mockImplementation(read)
+    renderPreview()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Edit with Ditto" })
+      ).toBeEnabled()
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("dialog", { name: "Edit with Ditto" })
+      ).toBeVisible()
+    )
+    setRead({
+      ...mocks.read,
+      data: {
+        artifact: { ...artifact, updatedAt: "2026-07-26T12:01:00Z" },
+        content: "# Brief",
+        revision: 4,
+      },
+    })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("dialog", { name: "Edit with Ditto" })
+      ).toBeVisible()
+    )
+  })
+
+  it("closes the document assistant when the active graph changes", async () => {
+    const [graph, setGraph] = createSignal("")
+    mocks.activeKgIDAccessor.mockImplementation(graph)
+    renderPreview()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Edit with Ditto" })
+      ).toBeEnabled()
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Edit with Ditto" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("dialog", { name: "Edit with Ditto" })
+      ).toBeVisible()
+    )
+    setGraph("app_other_owner")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Edit with Ditto" })
+      ).toBeNull()
+    )
   })
 
   it("saves the visual Markdown draft on Cmd+S", async () => {
@@ -1655,6 +1880,166 @@ describe("V2FilePreview", () => {
     ).toBeInTheDocument()
   })
 
+  // A file preview must never run artifact HTML as the app: with
+  // allow-scripts, allow-same-origin on an app-origin frame would let the file
+  // read the app's storage, including the Firebase refresh token.
+  describe("HTML frame origin (DITTO-400)", () => {
+    const htmlFile = (
+      previewURL: string,
+      content = "",
+      metadata?: Record<string, unknown>
+    ) =>
+      ({
+        ...artifact,
+        title: "page.html",
+        path: "site/page.html",
+        artifactType: "html",
+        fileType: "html",
+        contentType: "text/html",
+        content,
+        previewURL,
+        ...(metadata ? { metadata } : {}),
+      }) as AgentArtifact
+
+    const showHtmlFile = async (file: AgentArtifact) => {
+      mocks.read = {
+        ...mocks.read,
+        data: { artifact: file, content: file.content, revision: 3 },
+      }
+      render(() => (
+        <V2FilePreview
+          target={{
+            artifactId: file.id,
+            agentId: file.agentId,
+            artifact: file,
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+      return waitFor(() => {
+        const frames = document.querySelectorAll("iframe.v2-html-preview")
+        expect(frames).toHaveLength(1)
+        return frames[0]!
+      })
+    }
+    const sandboxTokens = (frame: Element) =>
+      (frame.getAttribute("sandbox") ?? "").split(/\s+/).filter(Boolean)
+
+    // A service URL loads whatever watchDeployedAppUrl resolves (DITTO-818):
+    // the URL itself for a public app or one that is not a Ditto deployment.
+    beforeEach(() => {
+      mocks.watchApp.mockImplementation((url, onUrl) => {
+        onUrl(url)
+        return () => {}
+      })
+    })
+
+    it("renders stored HTML without the app's origin", async () => {
+      const frame = await showHtmlFile(
+        htmlFile("", "<script>void parent.localStorage.length</script>")
+      )
+      expect(frame.hasAttribute("srcdoc")).toBe(true)
+      expect(sandboxTokens(frame)).toContain("allow-scripts")
+      expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
+    })
+
+    it.each([
+      ["an app-origin URL", `${window.location.origin}/files/page.html`],
+      ["a relative path", "/files/page.html"],
+      ["a blob: URL", `blob:${window.location.origin}/0b3c5f1e`],
+    ])("never gives %s the app's origin", async (_label, previewURL) => {
+      const frame = await showHtmlFile(htmlFile(previewURL))
+      expect(frame.getAttribute("src")).toBe(
+        new URL(previewURL, window.location.href).href
+      )
+      expect(sandboxTokens(frame)).toContain("allow-scripts")
+      expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
+    })
+
+    it("keeps a generic file on another origin opaque", async () => {
+      const frame = await showHtmlFile(
+        htmlFile("https://files.example/site/page.html")
+      )
+      expect(frame).toHaveAttribute(
+        "src",
+        "https://files.example/site/page.html"
+      )
+      expect(sandboxTokens(frame)).toContain("allow-scripts")
+      expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
+    })
+
+    // metadata.serviceUrl is client-writable and wins over the file's own
+    // preview URL, so it must go through the same origin check. The preview
+    // URL here is on another origin: a frame that took its sandbox from it, or
+    // that special-cased the service URL, would keep allow-same-origin.
+    const OTHER_ORIGIN_PREVIEW = "https://files.example/site/page.html"
+    it.each([
+      ["serviceUrl", "an app-origin URL", `${window.location.origin}/app/`],
+      ["serviceUrl", "a relative path", "/__/auth/handler"],
+      ["serviceUrl", "a blob: URL", `blob:${window.location.origin}/0b3c5f1e`],
+      ["serviceURL", "an app-origin URL", `${window.location.origin}/app/`],
+      [
+        "serviceUrl",
+        "an arbitrary external URL",
+        "https://attacker.example/app",
+      ],
+      [
+        "serviceUrl",
+        "a same-site URL",
+        "https://share.heyditto.ai/artifact/page",
+      ],
+      [
+        "serviceURL",
+        "an arbitrary external URL",
+        "https://attacker.example/app",
+      ],
+    ])(
+      "never gives metadata.%s set to %s the app's origin",
+      async (key, _label, serviceUrl) => {
+        const frame = await showHtmlFile(
+          htmlFile(OTHER_ORIGIN_PREVIEW, "", { [key]: serviceUrl })
+        )
+        expect(frame.getAttribute("src")).toBe(
+          new URL(serviceUrl, window.location.href).href
+        )
+        expect(sandboxTokens(frame)).toContain("allow-scripts")
+        expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
+      }
+    )
+
+    it("lets a Space-only app's session URL keep its own origin", async () => {
+      const session =
+        new URL(getAPIBaseURL()).origin +
+        "/api/v2/apps/ditto-app-0123456789ab/~s." +
+        "a".repeat(64) +
+        "/"
+      mocks.watchApp.mockImplementation((_url, onUrl) => {
+        onUrl(session)
+        return () => {}
+      })
+      const frame = await showHtmlFile(
+        htmlFile(OTHER_ORIGIN_PREVIEW, "", {
+          serviceUrl: "https://ditto-app-0123456789ab-uc.a.run.app/",
+        })
+      )
+      expect(frame).toHaveAttribute("src", session)
+      expect(sandboxTokens(frame)).toEqual(
+        expect.arrayContaining(["allow-scripts", "allow-same-origin"])
+      )
+    })
+
+    it("lets a deployed app in metadata.serviceUrl keep its own origin", async () => {
+      const live = "https://ditto-app-0123456789ab-uc.a.run.app/"
+      const frame = await showHtmlFile(
+        htmlFile(OTHER_ORIGIN_PREVIEW, "", { serviceUrl: live })
+      )
+      expect(frame).toHaveAttribute("src", live)
+      expect(sandboxTokens(frame)).toEqual(
+        expect.arrayContaining(["allow-scripts", "allow-same-origin"])
+      )
+    })
+  })
+
   it("tells the directory which file resolved, so Recents can record it", () => {
     const onArtifactResolved = vi.fn()
     render(() => (
@@ -1998,6 +2383,148 @@ describe("V2FilePreview", () => {
   }
   const advanceAutosave = () =>
     vi.advanceTimersByTimeAsync(DOCUMENT_AUTOSAVE_DELAY_MS)
+
+  it.each(["before debounce", "while saving"] as const)(
+    "preserves document mode intent through cache acknowledgement and refetch when Reading is selected %s",
+    async (selectionTime) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      const [read, setRead] = createSignal(mocks.read)
+      mocks.readAccessor.mockImplementation(read)
+      let acknowledge!: (value: unknown) => void
+      let saveSettled = false
+      mocks.update.mockReturnValueOnce(
+        new Promise((resolve) => {
+          acknowledge = (value) => {
+            saveSettled = true
+            resolve(value)
+          }
+        })
+      )
+      renderPreview()
+      const source = await openSource()
+      await fireEvent.input(source, { target: { value: "Edited brief" } })
+      const selectReading = () =>
+        fireEvent.click(
+          screen.getByRole("button", { name: "Switch to reading mode" })
+        )
+      if (selectionTime === "before debounce") await selectReading()
+      await advanceAutosave()
+      expect(mocks.update).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ content: "Edited brief", baseRevision: 3 })
+      )
+      expect(saveSettled).toBe(false)
+      if (selectionTime === "while saving") await selectReading()
+      const expectReading = () => {
+        expect(
+          screen.getByRole("button", { name: "Switch to editing mode" })
+        ).toHaveTextContent("Reading")
+        expect(
+          screen.getByRole("textbox", { name: "Read Project brief" })
+        ).toHaveAttribute("readonly")
+        expect(
+          screen.getByRole("textbox", { name: "Read Project brief" })
+        ).toHaveValue("Edited brief")
+        expect(
+          screen.queryByRole("textbox", { name: "Edit Project brief" })
+        ).not.toBeInTheDocument()
+      }
+      expectReading()
+      // Real mutation onSuccess replaces the artifact object in the query cache
+      // before mutateAsync settles. Preserve that ordering and object identity.
+      const acknowledgedArtifact = {
+        ...artifact,
+        content: "Edited brief",
+        updatedAt: "2026-07-26T12:01:00Z",
+        revision: 4,
+      }
+      setRead({
+        ...read(),
+        data: {
+          artifact: acknowledgedArtifact,
+          content: "Edited brief",
+          revision: 4,
+        },
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(saveSettled).toBe(false)
+      expectReading()
+      acknowledge(acknowledgedArtifact)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(readV2FileDraft(scope)).toBeNull()
+      expectReading()
+      setRead({
+        ...read(),
+        data: {
+          artifact: { ...acknowledgedArtifact },
+          content: "Edited brief",
+          revision: 4,
+        },
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      expectReading()
+      expect(mocks.update).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it.each(["document", "account"] as const)(
+    "resets document mode intent to Editing on an actual %s transition",
+    async (transition) => {
+      const [read, setRead] = createSignal(mocks.read)
+      const [user, setUser] = createSignal({ uid: "user-1" })
+      const [targetArtifact, setTargetArtifact] = createSignal(artifact)
+      mocks.readAccessor.mockImplementation(read)
+      mocks.userAccessor.mockImplementation(user)
+      render(() => (
+        <V2FilePreview
+          target={{
+            get artifactId() {
+              return targetArtifact().id
+            },
+            get agentId() {
+              return targetArtifact().agentId
+            },
+            get artifact() {
+              return targetArtifact()
+            },
+          }}
+          onBack={vi.fn()}
+          focusDocument
+        />
+      ))
+      await openSource()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Switch to reading mode" })
+      )
+      expect(
+        screen.getByRole("textbox", { name: "Read Project brief" })
+      ).toHaveAttribute("readonly")
+      const nextArtifact = {
+        ...artifact,
+        id: transition === "document" ? "artifact-2" : artifact.id,
+        userId: transition === "account" ? "user-2" : artifact.userId,
+        content: "# New context",
+      }
+      batch(() => {
+        if (transition === "account") setUser({ uid: "user-2" })
+        setTargetArtifact(nextArtifact)
+        setRead({
+          ...read(),
+          data: {
+            artifact: nextArtifact,
+            content: "# New context",
+            revision: 3,
+          },
+        })
+      })
+      expect(
+        screen.getByRole("button", { name: "Switch to reading mode" })
+      ).toHaveTextContent("Editing")
+      expect(
+        screen.getByRole("textbox", { name: "Document content" })
+      ).toHaveTextContent("New context")
+      expect(mocks.update).not.toHaveBeenCalled()
+    }
+  )
 
   it("debounces document edits and only reports Saved after acknowledgement", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })

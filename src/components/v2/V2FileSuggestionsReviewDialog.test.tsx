@@ -58,20 +58,29 @@ describe("V2 file suggestion review dialog", () => {
       name: "Review file organization",
     })
 
-    expect(dialog).toHaveAttribute("open")
-    expect(dialog).toHaveAttribute("data-fallback", "true")
-    expect(shell.inert).toBe(true)
-    expect(shell).toHaveStyle({ pointerEvents: "none" })
-    expect(shell).toHaveAttribute("aria-hidden", "true")
-    expect(document.documentElement).toHaveStyle({ overflow: "hidden" })
-    expect(screen.getByRole("button", { name: "Close review" })).toHaveFocus()
+    // The shared Dialog never calls showModal, so the review stays modal and
+    // isolates the shell on WebViews that lack it.
+    expect(dialog).toHaveAttribute("aria-modal", "true")
+    // The shared lock isolates the shell's top-level root and the page.
+    const background = view.container as HTMLElement & { inert?: boolean }
+    expect(background.inert).toBe(true)
+    expect(shell.closest('[aria-hidden="true"]')).not.toBeNull()
+    expect(document.body).toHaveStyle({
+      pointerEvents: "none",
+      overflow: "hidden",
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Close review" })).toHaveFocus()
+    )
 
-    await fireEvent.keyDown(document, { key: "Escape" })
+    await fireEvent.keyDown(document.activeElement ?? document, {
+      key: "Escape",
+    })
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
-    expect(shell.inert).toBe(false)
-    expect(shell).not.toHaveAttribute("aria-hidden")
-    expect(shell.style.pointerEvents).toBe("")
-    expect(document.documentElement.style.overflow).toBe("")
+    expect(background.inert).toBe(false)
+    expect(shell.closest('[aria-hidden="true"]')).toBeNull()
+    expect(document.body.style.pointerEvents).toBe("")
+    expect(document.body.style.overflow).toBe("")
 
     view.unmount()
   })

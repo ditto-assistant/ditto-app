@@ -8,7 +8,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { ComposioApp } from "@/api/composio"
 import { useComposioApps, useConnectComposioApp } from "@/hooks/useComposioApps"
 import {
@@ -244,10 +244,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
           <Show
             when={!props.bundle.isError()}
             fallback={
-              <div
-                class="rounded-lg border border-destructive/30 bg-destructive/5 p-4"
-                role="alert"
-              >
+              <div class="v2-feedback-callout" role="alert">
                 <p class="text-sm font-medium text-foreground">
                   <T>We couldn't load your Google apps.</T>
                 </p>

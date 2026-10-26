@@ -138,9 +138,9 @@ it("waits for loaded, accepted consent and both dialogs to close without spendin
   expect(screen.queryByRole("dialog")).toBeNull()
   setTosOpen(false)
   expect(
-    await screen.findByRole("button", { name: "Allow" })
+    await screen.findByRole("button", { name: "Allow notifications" })
   ).toBeInTheDocument()
-  fireEvent.click(screen.getByRole("button", { name: "Ignore for now" }))
+  fireEvent.click(screen.getByRole("button", { name: "Not now" }))
   setTosOpen(true)
   setTosOpen(false)
   expect(screen.queryByRole("dialog")).toBeNull()

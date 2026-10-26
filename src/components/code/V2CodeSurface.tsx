@@ -1,7 +1,7 @@
 import "./V2Code.css"
 import { createEffect, type JSX, on, onCleanup, onMount, Show } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { type AgentJob, createAgentJob } from "@/api/agentJobs"
 import { FLAG_CODE_TASK_REPO_URLS } from "@/api/features"
 import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
@@ -139,11 +139,10 @@ export function V2CodeSurface(props: {
             await deleteJob(jobId)
             back()
           } catch (err) {
-            toast.error(
-              err instanceof Error
-                ? err.message
-                : t(msg("Failed to delete task"))
-            )
+            notifyError(err, t, {
+              operation: t(msg("Couldn't delete the task")),
+              where: "Code › delete task",
+            })
           }
         })()
       },

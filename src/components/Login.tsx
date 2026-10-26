@@ -22,6 +22,7 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle,
+  ExternalLink,
   Mail,
   MailCheck,
 } from "lucide-solid"
@@ -40,13 +41,13 @@ import {
   untrack,
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
 import { SignedInAccountsList } from "@/components/ActingAccountChooser"
 import { LanguageMenu } from "@/components/LanguageMenu"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/ui/password-input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
@@ -60,6 +61,7 @@ import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { withActionCodeSettingsFallback } from "@/lib/authActionCodeSettings"
 import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { emailInboxLinks } from "@/lib/emailInboxProviders"
 import { auth, listAccountSessions } from "@/lib/firebase"
 import {
   beginGoogleRedirectSignIn,
@@ -74,6 +76,8 @@ import {
   setPendingRedirect,
 } from "@/lib/pendingRedirect"
 import { getPlatformInfo } from "@/lib/platform"
+import { cn } from "@/lib/utils"
+import { makePopupOriginValidationRetryable } from "@/lib/popupOriginValidation"
 import {
   firstNameFromDisplayName,
   lastNameFromDisplayName,
@@ -676,6 +680,7 @@ const Login = () => {
   const handleSocialSignIn = async (provider: AuthProvider, method: string) => {
     setSocialProviderLoading(method)
     try {
+      makePopupOriginValidationRetryable(auth)
       const result = await signInWithPopup(auth, provider)
       await handlePostSocialSignIn(result.user, method)
     } catch (error) {
@@ -1167,7 +1172,7 @@ const Login = () => {
   return (
     <div
       data-login-scroll-root
-      class="v2-auth-shell flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6"
+      class="v2-auth-shell v2-portal-scope flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6"
     >
       <div class="v2-auth-card my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-surface">
         <div class="v2-auth-header relative border-b border-border bg-muted/35 px-5 py-[clamp(1rem,3dvh,1.75rem)] sm:px-8 sm:py-7">
@@ -1269,6 +1274,33 @@ const Login = () => {
                     </T>
                   </p>
                 </div>
+                <nav
+                  aria-label={t(msg("Open your inbox"))}
+                  class="flex flex-wrap justify-center gap-2"
+                >
+                  <For each={emailInboxLinks(createdAccountEmail() ?? "")}>
+                    {(inbox) => (
+                      <a
+                        href={inbox.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={t(msg("Open {{provider}}"), {
+                          provider: inbox.name,
+                        })}
+                        class={cn(
+                          buttonVariants({ variant: "outline" }),
+                          "h-11 gap-1.5 rounded-full px-4 text-sm font-semibold"
+                        )}
+                        onClick={() =>
+                          track("signup_open_inbox", { provider: inbox.id })
+                        }
+                      >
+                        {inbox.name}
+                        <ExternalLink class="size-3.5" aria-hidden="true" />
+                      </a>
+                    )}
+                  </For>
+                </nav>
                 <Button
                   type="button"
                   variant="outline"
