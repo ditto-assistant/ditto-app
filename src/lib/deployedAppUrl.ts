@@ -153,10 +153,14 @@ export async function resolveDeployedAppUrl(
  * forward while it is in use. A change of signed-in account delivers null at
  * once, then the new account's address. Returns a stop function; nothing is delivered
  * after it is called.
+ *
+ * onUrl receives undefined while the address is being resolved again for a
+ * different account: the previous account's session must leave the page at
+ * once, but that is not a refusal.
  */
 export function watchDeployedAppUrl(
   serviceUrl: string,
-  onUrl: (url: string | null) => void
+  onUrl: (url: string | null | undefined) => void
 ): () => void {
   let stopped = false
   // Only the latest resolution is delivered.
@@ -179,13 +183,17 @@ export function watchDeployedAppUrl(
   // whether by an in-app switch (a different active Auth instance) or a
   // sign-in or sign-out within the active one, the page already holding the
   // old session is cleared at once, then resolved again for the new account.
-  // undefined: an account was just selected and has not reported its user.
-  let uid: string | undefined = signedInUID()
+  // undefined: the account is not known yet, either because one was just
+  // selected or because Firebase is still restoring the persisted user on
+  // first load (currentUser null until then). Nothing resolves until the
+  // observer reports it, which Firebase does once that state is known:
+  // resolving as though signed out could load a space app's refusing URL.
+  let uid: string | undefined = signedInUID() || undefined
   const accountIs = (next: string) => {
     if (next === uid) return
     const shown = uid !== undefined
     uid = next
-    if (shown && !stopped) onUrl(null)
+    if (shown && !stopped) onUrl(undefined)
     resolve()
   }
   const watchUser = (activeAuth: ReturnType<typeof getActiveAuth>) =>
@@ -200,10 +208,10 @@ export function watchDeployedAppUrl(
     // a space app's refusing URL as though signed out.
     uid = undefined
     generation++
-    if (!stopped) onUrl(null)
+    if (!stopped) onUrl(undefined)
     unsubscribeUser = watchUser(nextAuth)
   })
-  resolve()
+  if (uid !== undefined) resolve()
   return () => {
     stopped = true
     unsubscribeActive()
@@ -267,6 +275,8 @@ export async function openDeployedAppInNewTab(
   tab.opener = null
   // Whatever happens, the tab this opened goes somewhere.
   const url = await resolveDeployedAppUrl(serviceUrl).catch(() => serviceUrl)
+  // Closed while the lookup ran: navigating a closed window can throw.
+  if (tab.closed) return
   if (!url) {
     tab.close()
     toast.error(t(msg("This app is private to its Space.")))

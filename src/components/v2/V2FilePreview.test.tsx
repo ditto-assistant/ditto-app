@@ -1545,6 +1545,33 @@ describe("V2FilePreview", () => {
       expect(document.querySelector("iframe")).toBeNull()
     })
 
+    it("does not resolve the address when stored HTML renders instead", async () => {
+      const html = "<!doctype html><title>Dashboard</title><p>stored</p>"
+      mocks.read = {
+        ...mocks.read,
+        data: {
+          artifact: { ...liveApp, content: html },
+          content: html,
+          revision: 3,
+        },
+      }
+      render(() => (
+        <V2FilePreview
+          target={{
+            artifactId: liveApp.id,
+            agentId: liveApp.agentId,
+            artifact: { ...liveApp, content: html },
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+      await waitFor(() =>
+        expect(document.querySelector("iframe.v2-html-preview")).not.toBeNull()
+      )
+      // Resolving can open a space session; nothing here would load it.
+      expect(mocks.watchApp).not.toHaveBeenCalled()
+    })
+
     // safeBrowserURL answers "" (not undefined) for an address it refuses,
     // so the preview leaves the pending state for the no-preview fallback.
     it("does not stay pending on an address it will not load", async () => {

@@ -2114,8 +2114,12 @@ function V2ArtifactPreview(props: {
   // backend opens for a member (DITTO-818). Resolved in an effect so the
   // preview never suspends on it.
   const [liveURL, setLiveURL] = createSignal<string | null>()
+  // Only when the live frame is what renders: stored HTML and other kinds
+  // never load it, and resolving can open a space session.
+  const liveServiceURL = () =>
+    props.displayKind === "html" && !storedHtml() ? serviceURL() : ""
   createEffect(
-    on(serviceURL, (url) => {
+    on(liveServiceURL, (url) => {
       setLiveURL(undefined)
       if (!url) return
       // Pending until resolved: loading the stored URL first would flash the
@@ -2123,7 +2127,11 @@ function V2ArtifactPreview(props: {
       // before it expires.
       onCleanup(
         watchDeployedAppUrl(url, (resolved) =>
-          setLiveURL(resolved === null ? null : safeBrowserURL(resolved))
+          setLiveURL(
+            resolved === null || resolved === undefined
+              ? resolved
+              : safeBrowserURL(resolved)
+          )
         )
       )
     })

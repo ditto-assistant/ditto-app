@@ -198,6 +198,20 @@ describe("openDeployedAppInNewTab", () => {
     expect(tab.location.href).toBe(RUN_APP)
   })
 
+  it("leaves a tab the person closed during the lookup alone", async () => {
+    let release: (v: unknown) => void = () => {}
+    openDeployedApp.mockReturnValue(new Promise((r) => (release = r)))
+    const location = {} as { href?: string }
+    const tab = { opener: {} as unknown, closed: false, location }
+    vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window)
+    const pending = openDeployedAppInNewTab(RUN_APP, t)
+    tab.closed = true
+    release({ url: SESSION, access: "space" })
+    await expect(pending).resolves.toBeUndefined()
+    expect(location.href).toBeUndefined()
+    expect(toastError).not.toHaveBeenCalled()
+  })
+
   it("asks for pop-ups instead of opening outside the click", async () => {
     const open = vi.spyOn(window, "open").mockReturnValue(null)
     await openDeployedAppInNewTab(RUN_APP, t)
@@ -298,7 +312,7 @@ describe("watchDeployedAppUrl", () => {
       access: "space",
       expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     })
-    const urls: (string | null)[] = []
+    const urls: (string | null | undefined)[] = []
     watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
     await vi.advanceTimersByTimeAsync(24 * 3_600_000)
     expect(urls).toEqual([SESSION])
@@ -310,7 +324,7 @@ describe("watchDeployedAppUrl", () => {
       access: "space",
       expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     })
-    const urls: (string | null)[] = []
+    const urls: (string | null | undefined)[] = []
     const stop = watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
     await new Promise((r) => setTimeout(r, 0))
     // Made public: the session URL would hand the app its token.
@@ -333,7 +347,7 @@ describe("watchDeployedAppUrl", () => {
       access: "space",
       expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     })
-    const urls: (string | null)[] = []
+    const urls: (string | null | undefined)[] = []
     const stop = watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
     await new Promise((r) => setTimeout(r, 0))
     // Firebase reports the same account again (token refresh): nothing moves.
@@ -343,9 +357,9 @@ describe("watchDeployedAppUrl", () => {
     // Another account that is not a member: member-a's session goes first.
     openDeployedApp.mockRejectedValue(new DittoHTTPError(404, "app not found"))
     switchAccount("member-b")
-    expect(urls).toEqual([SESSION, null])
+    expect(urls).toEqual([SESSION, undefined])
     await new Promise((r) => setTimeout(r, 0))
-    expect(urls).toEqual([SESSION, null, null])
+    expect(urls).toEqual([SESSION, undefined, null])
     expect(openDeployedApp).toHaveBeenCalledTimes(2)
     stop()
     expect(auth.listeners.size).toBe(0)
@@ -357,24 +371,24 @@ describe("watchDeployedAppUrl", () => {
       access: "space",
       expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     })
-    const urls: (string | null)[] = []
+    const urls: (string | null | undefined)[] = []
     const stop = watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
     await new Promise((r) => setTimeout(r, 0))
     // member-b is not a member: member-a's session goes at once.
     openDeployedApp.mockRejectedValue(new DittoHTTPError(404, "app not found"))
     const previous = selectAccount("member-b")
-    expect(urls).toEqual([SESSION, null])
+    expect(urls).toEqual([SESSION, undefined])
     // Only the selected instance is watched from now on.
     expect(previous.size).toBe(0)
     // Its observer reports the user (Firebase calls it once the state is known).
     switchAccount("member-b")
     await new Promise((r) => setTimeout(r, 0))
-    expect(urls).toEqual([SESSION, null, null])
+    expect(urls).toEqual([SESSION, undefined, null])
     // member-b signing out inside the selected instance is still seen.
     switchAccount(null)
-    expect(urls).toEqual([SESSION, null, null, null])
+    expect(urls).toEqual([SESSION, undefined, null, undefined])
     await new Promise((r) => setTimeout(r, 0))
-    expect(urls).toEqual([SESSION, null, null, null, RUN_APP])
+    expect(urls).toEqual([SESSION, undefined, null, undefined, RUN_APP])
     stop()
     expect(auth.listeners.size).toBe(0)
     expect(auth.activeListeners.size).toBe(0)
@@ -386,20 +400,47 @@ describe("watchDeployedAppUrl", () => {
       access: "space",
       expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
     })
-    const urls: (string | null)[] = []
+    const urls: (string | null | undefined)[] = []
     const stop = watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
     await new Promise((r) => setTimeout(r, 0))
     // member-b's persisted session is still being restored: no current user.
     selectAccount(null)
     await new Promise((r) => setTimeout(r, 0))
     // Cleared, but not resolved as though signed out (the refusing URL).
-    expect(urls).toEqual([SESSION, null])
+    expect(urls).toEqual([SESSION, undefined])
     expect(openDeployedApp).toHaveBeenCalledTimes(1)
     const sessionB = SESSION.replace("~s.a", "~s.b")
     openDeployedApp.mockResolvedValue({ url: sessionB, access: "space" })
     switchAccount("member-b")
     await new Promise((r) => setTimeout(r, 0))
-    expect(urls).toEqual([SESSION, null, sessionB])
+    expect(urls).toEqual([SESSION, undefined, sessionB])
+    stop()
+  })
+
+  it("waits for the persisted user to restore on first load", async () => {
+    openDeployedApp.mockResolvedValue({ url: SESSION, access: "space" })
+    // Firebase has not restored member-a yet: no current user.
+    auth.uid = null
+    const urls: (string | null | undefined)[] = []
+    const stop = watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
+    await new Promise((r) => setTimeout(r, 0))
+    // Not resolved as though signed out (the space app's refusing URL).
+    expect(urls).toEqual([])
+    switchAccount("member-a")
+    await new Promise((r) => setTimeout(r, 0))
+    expect(urls).toEqual([SESSION])
+    stop()
+  })
+
+  it("resolves a visitor who really is signed out", async () => {
+    auth.uid = null
+    const urls: (string | null | undefined)[] = []
+    const stop = watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
+    // Firebase reports the restored state: nobody.
+    switchAccount(null)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(urls).toEqual([RUN_APP])
+    expect(openDeployedApp).not.toHaveBeenCalled()
     stop()
   })
 
