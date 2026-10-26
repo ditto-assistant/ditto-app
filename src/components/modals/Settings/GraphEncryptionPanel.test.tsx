@@ -163,6 +163,18 @@ describe("one Memory encryption flow", () => {
     expect(screen.queryByText(/SYNTHETIC-SENSITIVE-DETAIL/)).toBeNull()
     expect(screen.getByRole("button").textContent).toBe("Encrypt my memories")
   })
+  it("directs a sealed Memory to background-access recovery rather than retry", () => {
+    setServer(
+      graph({ enrolled: true, tier: "sealed", canEnableEncryption: false })
+    )
+    mount()
+    expect(
+      screen.getByText(
+        "This Memory is sealed. Its owner can restore background access under About encryption."
+      )
+    ).toBeTruthy()
+    expect(screen.queryByText(/Encryption needs another try/)).toBeNull()
+  })
   it("keeps first-time Memory setup free of vault terminology", () => {
     setServer(
       graph({

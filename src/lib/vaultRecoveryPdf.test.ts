@@ -45,6 +45,12 @@ describe("local recovery PDF import", () => {
     ).toEqual([code])
     expect(recoveryCodesInText(`${code}\n${code}`)).toEqual([code])
   })
+  it("does not append unrelated hex after a complete recovery code", () => {
+    expect(recoveryCodesInText(`${code}\ndeadbeef`)).toEqual([code])
+    expect(
+      recoveryCodesInText(`${code.slice(0, 48)}\n${code.slice(48)}\ndeadbeef`)
+    ).toEqual([code])
+  })
   it.each([
     `https://example.com/#${code}`,
     code + "f",

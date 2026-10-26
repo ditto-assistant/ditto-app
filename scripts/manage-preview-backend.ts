@@ -454,7 +454,10 @@ if (selection.kind === "preview") {
   if (
     manifest.status !== "ready" ||
     manifest.api_url !== api ||
-    !/^[a-f0-9]{40}$/.test(String(manifest.sha))
+    !/^[a-f0-9]{40}$/.test(String(manifest.sha)) ||
+    !manifest.app_url ||
+    !manifest.database ||
+    !manifest.generation
   ) {
     throw new Error(
       "The referenced preview must already be ready with an exact backend commit"
@@ -468,7 +471,7 @@ if (selection.kind === "preview") {
       backend_label: "shared pr-" + ownerPR,
       backend_sha: String(manifest.sha),
       mint: "false",
-      database_mode: String(manifest.database_mode ?? "unknown"),
+      database_mode: reportedDatabaseMode(manifest, databaseMode),
     })
     summarize(
       "Sharing " +
@@ -493,6 +496,7 @@ if (selection.kind === "preview") {
       | undefined
     if (
       linked.api_url !== api ||
+      linked.app_url !== manifest.app_url ||
       linked.sha !== manifest.sha ||
       linked.database !== manifest.database ||
       linked.generation !== manifest.generation ||

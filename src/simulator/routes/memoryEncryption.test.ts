@@ -6,7 +6,10 @@ import {
   RecoverPassphraseResponseSchema,
   SetupKeyringResponseSchema,
 } from "@/api/secrets"
-import { fetchDittoAPI } from "../mockFetchDittoAPI"
+import {
+  fetchDittoAPI,
+  resetSimulatorGraphEncryption,
+} from "../mockFetchDittoAPI"
 import { resetSimulatorScenarioCache } from "../simulatorScenario"
 import { resetSimulatorVault } from "./connectionsSecrets"
 afterEach(() => {
@@ -14,9 +17,44 @@ afterEach(() => {
   window.sessionStorage.clear()
   resetSimulatorScenarioCache()
   resetSimulatorVault()
+  resetSimulatorGraphEncryption()
   vi.unstubAllGlobals()
 })
 describe("encryption shares the canonical simulator vault", () => {
+  it("rejects incorrect legacy enrollment passphrases and resets graph state", async () => {
+    window.history.replaceState(null, "", "/?scenario=new-user")
+    window.sessionStorage.clear()
+    resetSimulatorScenarioCache()
+    resetSimulatorVault()
+    const path = "/api/v5/graphs/resettable-memory/encryption"
+    const passphrase = "synthetic reset test passphrase"
+    const setup = await fetchDittoAPI(
+      "/api/v5/secrets/keyring",
+      SetupKeyringResponseSchema,
+      {
+        method: "POST",
+        body: { passphrase },
+      }
+    )
+    expect(setup.err).toBeFalsy()
+    const refused = await fetchDittoAPI(path, GraphEncryptionSchema, {
+      method: "POST",
+      body: { passphrase: "wrong" },
+    })
+    expect(refused.err).toBeTruthy()
+    expect(
+      (await fetchDittoAPI(path, GraphEncryptionSchema)).ok?.enrolled
+    ).toBe(false)
+    const enrolled = await fetchDittoAPI(path, GraphEncryptionSchema, {
+      method: "POST",
+      body: { passphrase },
+    })
+    expect(enrolled.ok?.enrolled).toBe(true)
+    resetSimulatorGraphEncryption()
+    expect(
+      (await fetchDittoAPI(path, GraphEncryptionSchema)).ok?.enrolled
+    ).toBe(false)
+  })
   it.each(["new-user", "empty"])(
     "starts the %s scenario with no vault to unlock",
     async (scenario) => {

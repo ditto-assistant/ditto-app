@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
+import { DittoHTTPError } from "@/types/errors"
 
 /**
  * Memory content encryption (backend roadmap 2026-09-memory-encryption).
@@ -189,13 +190,21 @@ export async function hideGraphSearchData(
   let result = await fetchDittoAPI(encryptionPath(kgID), GraphEncryptionSchema)
   if (result.err) return result
   if (!result.ok.canManage)
-    return { err: new Error("Search privacy is not available") }
+    return {
+      err: new DittoHTTPError(403, "Search privacy is not available", {
+        payload: { code: "not_owner" },
+      }),
+    }
   if (
     result.ok.embeddingMode !== "encrypted" &&
     !result.ok.privateSearchIndexAvailable &&
     result.ok.memoryCount > result.ok.exhaustiveRescoreCap
   ) {
-    return { err: new Error("Search privacy size limit exceeded") }
+    return {
+      err: new DittoHTTPError(400, "Search privacy size limit exceeded", {
+        payload: { code: "search_privacy_size_limit" },
+      }),
+    }
   }
   if (result.ok.subjectTextMode !== "encrypted") {
     result = await setGraphSubjectTextEncryption(kgID)

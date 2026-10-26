@@ -7,7 +7,11 @@ export function recoveryCodesInText(text: string): string[] {
   for (let index = 0; index < lines.length; index++) {
     if (!lines[index].startsWith("ditto_rec_")) continue
     let candidate = lines[index].replace(/\s/g, "")
-    while (index + 1 < lines.length && /^[0-9a-f\s]+$/.test(lines[index + 1]))
+    while (
+      candidate.length < "ditto_rec_".length + 64 &&
+      index + 1 < lines.length &&
+      /^[0-9a-f\s]+$/.test(lines[index + 1])
+    )
       candidate += lines[++index].replace(/\s/g, "")
     const code = parseRecoveryScan(candidate)
     if (code) codes.add(code)

@@ -28,6 +28,9 @@ const CODE_COPY: Record<string, string> = {
   private_search_unavailable: msg(
     "Memory encryption isn't available on your account yet."
   ),
+  search_privacy_size_limit: msg(
+    "This Memory needs private search indexes before its search data can be encrypted. Choose a smaller Memory or contact support."
+  ),
   vault_not_configured: msg(
     "Create a passphrase first to protect your memories."
   ),

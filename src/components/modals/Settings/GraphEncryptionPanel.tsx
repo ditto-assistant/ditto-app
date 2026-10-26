@@ -196,10 +196,20 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
             </Show>
             <Show when={status() === "attention"}>
               <p class="text-sm text-destructive">
-                <T>
-                  Encryption needs another try. Enter your passphrase to
-                  continue, or contact support if it stops again.
-                </T>
+                <Show
+                  when={s().tier === "sealed"}
+                  fallback={
+                    <T>
+                      Encryption needs another try. Enter your passphrase to
+                      continue, or contact support if it stops again.
+                    </T>
+                  }
+                >
+                  <T>
+                    This Memory is sealed. Its owner can restore background
+                    access under About encryption.
+                  </T>
+                </Show>
               </p>
             </Show>
             <Show

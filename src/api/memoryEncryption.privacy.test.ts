@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { hideGraphSearchData } from "./memoryEncryption"
+import { memoryEncryptionErrorMessage } from "./memoryEncryptionErrors"
 const fetchAPI = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPI: fetchAPI }))
 const state = (overrides = {}) => ({
@@ -50,6 +51,20 @@ describe("search privacy preset", () => {
     async (overrides) => {
       fetchAPI.mockResolvedValueOnce({ ok: state(overrides) })
       expect((await hideGraphSearchData("a")).err).toBeInstanceOf(Error)
+      expect(fetchAPI).toHaveBeenCalledTimes(1)
+    }
+  )
+  it.each([
+    [{ canManage: false }, /Only this Memory's owner/],
+    [{ memoryCount: 10001 }, /needs private search indexes/],
+  ])(
+    "explains a local refusal without suggesting a retry: %j",
+    async (overrides, copy) => {
+      fetchAPI.mockResolvedValueOnce({ ok: state(overrides) })
+      const result = await hideGraphSearchData("a")
+      const message = memoryEncryptionErrorMessage(result.err, (key) => key)
+      expect(message).toMatch(copy)
+      expect(message).not.toMatch(/try again/i)
       expect(fetchAPI).toHaveBeenCalledTimes(1)
     }
   )

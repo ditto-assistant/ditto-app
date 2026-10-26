@@ -108,7 +108,7 @@ const laneHosts = new Set([apiHost, shareHost])
 const firebasePreviewURL = process.env.FIREBASE_PREVIEW_URL
 // Passed only after verifyUnifiedLink validates exact companion metadata and
 // all canonical primary services. Never accept an arbitrary share backlink.
-const linkedAppURL = process.env.PREVIEW_LINKED_APP_URL ?? origin("app")
+const linkedAppURL = process.env.PREVIEW_LINKED_APP_URL || origin("app")
 if (
   linkedAppURL !== origin("app") &&
   !/^https:\/\/ditto-app-dev--[a-z0-9-]+\.web\.app\/?$/.test(linkedAppURL)

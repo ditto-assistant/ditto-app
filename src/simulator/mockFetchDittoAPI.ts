@@ -2274,6 +2274,10 @@ const SIMULATOR_BACKFILL_STEP = 500
 
 const simulatorGraphEncryption = new Map<string, SimulatorGraphEncryption>()
 
+export function resetSimulatorGraphEncryption() {
+  simulatorGraphEncryption.clear()
+}
+
 const simulatorEncryptionState = (kgId: string): SimulatorGraphEncryption =>
   simulatorGraphEncryption.get(kgId) ?? {
     enrolled: false,
@@ -3674,9 +3678,9 @@ const handleSimulatorRequest = (
           "Set up your secrets vault before encrypting memories."
         )
       }
-      if (!body.passphrase) {
+      if (!simulatorVaultPassphraseMatches(body.passphrase ?? "")) {
         return simulatorEncryptionProblem(
-          400,
+          403,
           "bad_passphrase",
           "That is not your vault passphrase."
         )
