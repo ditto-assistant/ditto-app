@@ -417,6 +417,32 @@ describe("watchDeployedAppUrl", () => {
     stop()
   })
 
+  it("does not let an access change resolve while the account is restoring", async () => {
+    openDeployedApp.mockResolvedValue({ url: SESSION, access: "space" })
+    const urls: (string | null | undefined)[] = []
+    const stop = watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
+    await new Promise((r) => setTimeout(r, 0))
+    // After a switch to an account that is still restoring...
+    selectAccount(null)
+    forgetDeployedApp("ditto-app-0123456789ab")
+    await new Promise((r) => setTimeout(r, 0))
+    // ...the access change does not load the stored (refusing) URL.
+    expect(urls).toEqual([SESSION, undefined])
+    switchAccount("member-b")
+    await new Promise((r) => setTimeout(r, 0))
+    expect(urls).toEqual([SESSION, undefined, SESSION])
+    stop()
+
+    // The same on first load, before Firebase restores the persisted user.
+    urls.length = 0
+    auth.uid = null
+    const stop2 = watchDeployedAppUrl(RUN_APP, (url) => urls.push(url))
+    forgetDeployedApp("ditto-app-0123456789ab")
+    await new Promise((r) => setTimeout(r, 0))
+    expect(urls).toEqual([])
+    stop2()
+  })
+
   it("waits for the persisted user to restore on first load", async () => {
     openDeployedApp.mockResolvedValue({ url: SESSION, access: "space" })
     // Firebase has not restored member-a yet: no current user.

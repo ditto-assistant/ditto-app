@@ -165,7 +165,22 @@ export function watchDeployedAppUrl(
   let stopped = false
   // Only the latest resolution is delivered.
   let generation = 0
+  // A space session is the signed-in member's. When the account changes,
+  // whether by an in-app switch (a different active Auth instance) or a
+  // sign-in or sign-out within the active one, the page already holding the
+  // old session is cleared at once, then resolved again for the new account.
+  // undefined: the account is not known yet, either because one was just
+  // selected or because Firebase is still restoring the persisted user on
+  // first load (currentUser null until then). Nothing resolves until the
+  // observer reports it, which Firebase does once that state is known:
+  // resolving as though signed out could load a space app's refusing URL.
+  let uid: string | undefined = signedInUID() || undefined
+  // Every path resolves through here, including an access change
+  // (forgetDeployedApp), so none of them can run while the account is
+  // unknown. The observer's report resolves afterwards, and forgetting has
+  // already cleared the cache it would read.
   const resolve = () => {
+    if (uid === undefined) return
     const mine = ++generation
     const deliver = (url: string | null) => {
       if (!stopped && mine === generation) onUrl(url)
@@ -179,16 +194,6 @@ export function watchDeployedAppUrl(
     if (changed === service) resolve()
   }
   if (service) changeListeners.add(listener)
-  // A space session is the signed-in member's. When the account changes,
-  // whether by an in-app switch (a different active Auth instance) or a
-  // sign-in or sign-out within the active one, the page already holding the
-  // old session is cleared at once, then resolved again for the new account.
-  // undefined: the account is not known yet, either because one was just
-  // selected or because Firebase is still restoring the persisted user on
-  // first load (currentUser null until then). Nothing resolves until the
-  // observer reports it, which Firebase does once that state is known:
-  // resolving as though signed out could load a space app's refusing URL.
-  let uid: string | undefined = signedInUID() || undefined
   const accountIs = (next: string) => {
     if (next === uid) return
     const shown = uid !== undefined
@@ -211,7 +216,7 @@ export function watchDeployedAppUrl(
     if (!stopped) onUrl(undefined)
     unsubscribeUser = watchUser(nextAuth)
   })
-  if (uid !== undefined) resolve()
+  resolve()
   return () => {
     stopped = true
     unsubscribeActive()
