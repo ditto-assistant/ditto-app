@@ -65,6 +65,10 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
 
 ## Versioning & Releases
 
+Release-notes automation backfills every missing tagged release in the existing
+archive, preserving merged notes. See [release notes and backfill](docs/release-notes.md)
+for planning, manual reruns and publication checks.
+
 - **semantic-release**: every merge to main runs the `release` job in
   `.github/workflows/firebase-hosting-merge.yml`, which calculates the next
   version from conventional-commit headers (feat → minor, fix/perf → patch,
