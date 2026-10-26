@@ -3757,6 +3757,41 @@ describe("chat app connection actions", () => {
     }
   )
 
+  it("renders a verified mixed-state lookup with a connected receipt and one connection action", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts("search_tools", {
+          kind: "chat_discovery",
+          showConnectActions: true,
+          apps: [
+            offer,
+            {
+              slug: "notion",
+              name: "Notion",
+              source: "composio",
+              connectionStatus: "connected",
+            },
+          ],
+        })}
+        keyPrefix="mixed-states"
+        compactAssistant
+      />
+    ))
+    expect(
+      screen.getByRole("button", { name: "Connect Outlook" })
+    ).toBeVisible()
+    const connected = screen.getByRole("group", { name: "Notion, connected" })
+    expect(connected).toBeVisible()
+    expect(
+      connected.closest('[data-testid="chat-app-connections"]')
+    ).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Connect Notion" })).toBeNull()
+    expect(screen.getByRole("button", { name: /Details/i })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    )
+  })
+
   it.each([
     { ...offer, connectUrl: "https://evil.example/connect" },
     {

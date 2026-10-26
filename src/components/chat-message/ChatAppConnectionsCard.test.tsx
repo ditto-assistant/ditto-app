@@ -8,7 +8,10 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { setTestFlags } from "@/test/featureFlags"
-import { ChatAppConnectionsCard } from "./ChatAppConnectionsCard"
+import {
+  ChatAppConnectionsCard,
+  parseChatAppDiscoveryApps,
+} from "./ChatAppConnectionsCard"
 
 vi.mock(
   "@/hooks/useFeatures",
@@ -90,4 +93,101 @@ it("puts the app identity inside the single semantic connection control", () => 
   expect(tile.querySelector("img")).toHaveAttribute("alt", "")
   expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
   expect(tile.querySelector("button,a")).toBeNull()
+})
+
+it("shows connected apps beside available apps without an OAuth action", () => {
+  const popup = vi.spyOn(window, "open").mockReturnValue(null)
+  render(() => (
+    <ChatAppConnectionsCard
+      apps={[
+        {
+          slug: "notion",
+          name: "Notion",
+          source: "composio",
+          connectionStatus: "connected",
+        },
+        {
+          slug: "outlook",
+          name: "Outlook",
+          source: "composio",
+          connectionStatus: "available",
+          connectUrl:
+            "/connections/apps?connect=outlook&connectSource=composio",
+        },
+      ]}
+    />
+  ))
+  const connected = screen.getByRole("group", { name: "Notion, connected" })
+  expect(connected).toContainElement(
+    screen.getByText("Connected", { exact: true })
+  )
+  expect(connected.querySelector("svg")).toHaveAttribute("aria-hidden", "true")
+  expect(connected.querySelector("button,a")).toBeNull()
+  fireEvent.click(connected)
+  expect(popup).not.toHaveBeenCalled()
+  expect(screen.queryByRole("button", { name: "Connect Notion" })).toBeNull()
+  expect(screen.getByRole("button", { name: "Connect Outlook" })).toBeVisible()
+  expect(screen.getByText("Apps for this request")).toBeVisible()
+  expect(screen.queryByText("Available to connect")).toBeNull()
+  popup.mockRestore()
+})
+
+it("admits connected snapshots without trusting a supplied connect URL", () => {
+  const apps = parseChatAppDiscoveryApps({
+    kind: "chat_discovery",
+    showConnectActions: true,
+    apps: [
+      {
+        slug: "notion",
+        name: "Notion",
+        source: "composio",
+        connectionStatus: "connected",
+        connectUrl: "https://evil.example",
+      },
+      {
+        slug: "../notion",
+        name: "Bad slug",
+        source: "composio",
+        connectionStatus: "connected",
+      },
+      {
+        slug: "notion",
+        name: "Bad source",
+        source: "other",
+        connectionStatus: "connected",
+      },
+      {
+        slug: "outlook",
+        name: "Outlook",
+        source: "composio",
+        connectionStatus: "available",
+        connectUrl: "https://evil.example",
+      },
+    ],
+  })
+  expect(apps).toEqual([
+    {
+      slug: "notion",
+      name: "Notion",
+      source: "composio",
+      connectionStatus: "connected",
+    },
+  ])
+})
+
+it("keeps connected-only panels behind the existing flag", () => {
+  setTestFlags({})
+  render(() => (
+    <ChatAppConnectionsCard
+      apps={[
+        {
+          slug: "slack",
+          name: "Slack",
+          source: "ditto",
+          connectionStatus: "connected",
+        },
+      ]}
+    />
+  ))
+  expect(screen.queryByRole("group", { name: "Slack, connected" })).toBeNull()
 })

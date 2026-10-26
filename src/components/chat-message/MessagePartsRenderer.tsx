@@ -39,7 +39,7 @@ import { ExternalLink } from "lucide-solid"
 import {
   ChatAppConnectionsCard,
   isChatAppDiscoveryTool,
-  parseChatAppConnectionOffers,
+  parseChatAppDiscoveryApps,
 } from "./ChatAppConnectionsCard"
 import {
   Accessor,
@@ -752,7 +752,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       toolCallNames().get(part.toolCallResponse.id) ??
       part.toolCallResponse.originToolName
     return isChatAppDiscoveryTool(origin)
-      ? parseChatAppConnectionOffers(part.toolCallResponse.output)
+      ? parseChatAppDiscoveryApps(part.toolCallResponse.output)
       : []
   }
   const isGenerativeToolResult = (part: ContentV2) =>
