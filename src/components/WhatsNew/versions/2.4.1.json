@@ -1,0 +1,49 @@
+{
+  "sections": [
+    {
+      "title": "Protect Your Memories",
+      "features": [
+        {
+          "type": "new",
+          "title": "Encrypt saved memories with a passphrase",
+          "description": "Turn on encryption for a personal Memory in Settings. Search by meaning still works, but keyword search is unavailable, and Ditto can still read your memories to answer you."
+        },
+        {
+          "type": "new",
+          "title": "Save and restore a recovery kit",
+          "description": "Download a recovery kit as a PDF or save its QR image, then scan or upload it when restoring your vault. Keep the kit private: anyone with it can unlock your vault."
+        }
+      ]
+    },
+    {
+      "title": "Connect Apps from Chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect suggested apps right where they appear",
+          "description": "When Ditto finds an app you can connect, use its button in chat to open the matching connection review. You stay in control and authorize the connection before it is added."
+        }
+      ]
+    },
+    {
+      "title": "Safer File Previews",
+      "features": [
+        {
+          "type": "improved",
+          "title": "HTML previews are isolated from your account",
+          "description": "HTML files now open in a more restricted preview, so their scripts cannot access your Ditto account data. Deployed apps can still run with their own origin."
+        }
+      ]
+    },
+    {
+      "title": "Clearer Pay-as-you-go Checkout",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Authorize automatic refills up front",
+          "description": "Flex checkout now explains the initial payment, automatic refill amount and trigger, and monthly charge limit before you continue. Review and authorize these terms in checkout."
+        }
+      ]
+    }
+  ]
+}
