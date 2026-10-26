@@ -1,0 +1,7 @@
+{
+  "name": "Ditto Telegram Chat",
+  "description": "Security audit workspace — read-only data-access-and-export audit report for ditto-assistant/backend @ f9768d1e (see audit-data-access-and-export.md); includes the Telegram-style chat app shell.",
+  "type": "app",
+  "entrypoint": "index.html",
+  "created": "2026-10-03"
+}
