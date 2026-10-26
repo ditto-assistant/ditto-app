@@ -4,8 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
   CROSS_ORIGIN_HTML_FRAME_SANDBOX,
-  htmlFrameSandbox,
-  OPAQUE_HTML_FRAME_SANDBOX,
+  legacyHtmlFrameSandbox,
 } from "@/lib/artifactTypes"
 import { ArtifactBody } from "./ArtifactsModal"
 
@@ -87,16 +86,20 @@ const expectOpaqueSandbox = (frame: HTMLIFrameElement) => {
   expect(sandboxTokens(frame)).toContain("allow-scripts")
   expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
   expect(sandboxTokens(frame)).not.toContain("allow-popups-to-escape-sandbox")
+  expect(sandboxTokens(frame)).toContain("allow-downloads")
 }
 
 // A deployed app is on its own run.app origin. Its relative fetch("/api/...")
 // calls, storage and cookies need that origin, and allow-same-origin cannot
 // give it the app's, so the live frame uses the same sandbox as V2.
 const expectLiveAppSandbox = (frame: HTMLIFrameElement) => {
-  expect(frame.getAttribute("sandbox")).toBe(htmlFrameSandbox(LIVE_APP))
-  expect(frame.getAttribute("sandbox")).toBe(CROSS_ORIGIN_HTML_FRAME_SANDBOX)
+  expect(frame.getAttribute("sandbox")).toBe(legacyHtmlFrameSandbox(LIVE_APP))
+  expect(frame.getAttribute("sandbox")).toBe(
+    `${CROSS_ORIGIN_HTML_FRAME_SANDBOX} allow-downloads`
+  )
   expect(sandboxTokens(frame)).toContain("allow-same-origin")
   expect(sandboxTokens(frame)).not.toContain("allow-popups-to-escape-sandbox")
+  expect(sandboxTokens(frame)).toContain("allow-downloads")
 }
 
 function expectOpaqueInlineFrame(frame: HTMLIFrameElement) {
@@ -142,12 +145,14 @@ describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
   it("keeps inline HTML opaque while a deployed app keeps its origin", () => {
     renderBody(() => htmlArtifact())
     const inline = onlyFrame()
-    expect(inline.getAttribute("sandbox")).toBe(OPAQUE_HTML_FRAME_SANDBOX)
+    expect(inline.getAttribute("sandbox")).toBe(legacyHtmlFrameSandbox())
     cleanup()
 
     renderBody(() => htmlArtifact({ serviceUrl: LIVE_APP }))
-    expect(htmlFrameSandbox(LIVE_APP)).not.toBe(OPAQUE_HTML_FRAME_SANDBOX)
-    expect(onlyFrame().getAttribute("sandbox")).toBe(htmlFrameSandbox(LIVE_APP))
+    expect(legacyHtmlFrameSandbox(LIVE_APP)).not.toBe(legacyHtmlFrameSandbox())
+    expect(onlyFrame().getAttribute("sandbox")).toBe(
+      legacyHtmlFrameSandbox(LIVE_APP)
+    )
   })
 
   it.each([

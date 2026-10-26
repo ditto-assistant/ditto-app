@@ -16,6 +16,7 @@ import {
   htmlFrameSandbox,
   isDocxArtifact,
   isHtmlWrappedArtifact,
+  legacyHtmlFrameSandbox,
   OPAQUE_HTML_FRAME_SANDBOX,
   uploadArtifactPlan,
 } from "./artifactTypes"
@@ -508,6 +509,24 @@ describe("HTML frame sandboxes (DITTO-400)", () => {
       "allow-popups-to-escape-sandbox"
     )
   })
+
+  it.each([
+    "",
+    "https://attacker.example/app",
+    "https://ditto-app-0123456789ab-uc.a.run.app",
+  ])(
+    "preserves legacy downloads without broadening the origin policy: %s",
+    (value) => {
+      expect(tokens(legacyHtmlFrameSandbox(value))).toContain("allow-downloads")
+      expect(
+        legacyHtmlFrameSandbox(value).replace(" allow-downloads", "")
+      ).toBe(htmlFrameSandbox(value))
+      expect(tokens(htmlFrameSandbox(value))).not.toContain("allow-downloads")
+      expect(tokens(legacyHtmlFrameSandbox(value))).not.toContain(
+        "allow-popups-to-escape-sandbox"
+      )
+    }
+  )
 
   it.each([
     "javascript:alert(document.domain)",

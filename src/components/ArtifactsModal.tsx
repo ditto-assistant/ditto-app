@@ -308,8 +308,7 @@ import {
   isMarkdownArtifact,
   isPdfArtifact,
   getArtifactKindLabel,
-  htmlFrameSandbox,
-  OPAQUE_HTML_FRAME_SANDBOX,
+  legacyHtmlFrameSandbox,
 } from "@/lib/artifactTypes"
 import {
   csvColumnCount,
@@ -12111,7 +12110,7 @@ export const ArtifactBody: Component<{
                 keyed
                 fallback={
                   <iframe
-                    sandbox={OPAQUE_HTML_FRAME_SANDBOX}
+                    sandbox={legacyHtmlFrameSandbox()}
                     class="flex-1 border-0 bg-white"
                     srcdoc={extractHtmlFromCodeBlock(props.content)}
                     title={t(msg("HTML Preview"))}
@@ -12120,7 +12119,7 @@ export const ArtifactBody: Component<{
               >
                 {(url) => (
                   <iframe
-                    sandbox={htmlFrameSandbox(url)}
+                    sandbox={legacyHtmlFrameSandbox(url)}
                     class="flex-1 border-0 bg-white"
                     src={url}
                     title={t(msg("Live App"))}

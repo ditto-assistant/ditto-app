@@ -340,6 +340,10 @@ export const htmlFrameSandbox = (src: string): string =>
     ? CROSS_ORIGIN_HTML_FRAME_SANDBOX
     : OPAQUE_HTML_FRAME_SANDBOX
 
+/** Preserve the legacy viewer's exports without widening V2 iframe permissions. */
+export const legacyHtmlFrameSandbox = (src = ""): string =>
+  `${htmlFrameSandbox(src)} allow-downloads`
+
 /**
  * The best URL for showing or downloading a file, preferring a render-ready
  * preview over the raw original.
