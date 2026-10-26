@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Apps from Chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect a suggested app right from its chat card",
+          "description": "When Ditto offers an app connection in chat, use the card's connection button to start setup directly. Suggestions retain the right app and provide a fallback when connection details are unavailable."
+        }
+      ]
+    }
+  ]
+}

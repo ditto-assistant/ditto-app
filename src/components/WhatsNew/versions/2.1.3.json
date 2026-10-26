@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Better App Connection Suggestions",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Suggested apps open the matching connection panel",
+          "description": "App suggestions in chat now preserve which service they refer to, including native connections such as GitHub. If a suggestion cannot be looked up, you can retry instead of losing it."
+        }
+      ]
+    }
+  ]
+}
