@@ -4,7 +4,10 @@ import type { TokenUsage } from "@/api/LLM"
 import type { OpenRouterModel } from "@/api/openRouterModels"
 import type { LLMModel } from "@/api/schemas/model"
 import { msg, type TranslateFn } from "@/i18n"
-import { normalizeModelDisplayName } from "@/lib/model-display-names"
+import {
+  normalizeModelDisplayName,
+  stripProviderNamePrefix,
+} from "@/lib/model-display-names"
 
 /**
  * What Auto chose for a turn, as the backend announces it before the reply
@@ -146,7 +149,8 @@ export function cachedModelDisplayName(
       if (row) return normalizeModelDisplayName(row) || readableModelName(model)
     }
   }
-  // OpenRouter's catalog pages hold `models`, named "Vendor: Model".
+  // OpenRouter's catalog pages hold `models`, named "Vendor: Model"; the
+  // picker drops only the vendor prefixes it knows.
   for (const [, data] of queryClient.getQueriesData<{
     pages?: { models?: OpenRouterModel[] }[]
   }>({ queryKey: ["openRouterModels"] })) {
@@ -154,7 +158,7 @@ export function cachedModelDisplayName(
       const row = page.models?.find(
         (item) => item.id === model || item.canonicalSlug === model
       )
-      const name = row?.name.replace(/^[^:]+:\s*/, "").trim()
+      const name = row && stripProviderNamePrefix(row.name)
       if (name) return name
     }
   }

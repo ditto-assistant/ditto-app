@@ -186,5 +186,12 @@ describe("cachedModelDisplayName", () => {
     expect(cachedModelDisplayName(queryClient, "moonshotai/kimi-k3")).toBe(
       "Kimi K3"
     )
+    // A vendor the picker does not know keeps its prefix, as in the picker.
+    queryClient.setQueryData(["openRouterModels", "other"], {
+      pages: [{ models: [{ id: "acme/rocket-1", name: "Acme: Rocket 1" }] }],
+    })
+    expect(cachedModelDisplayName(queryClient, "acme/rocket-1")).toBe(
+      "Acme: Rocket 1"
+    )
   })
 })
