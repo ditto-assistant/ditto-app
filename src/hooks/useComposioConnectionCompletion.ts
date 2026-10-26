@@ -14,6 +14,7 @@ const prefix = "apps:pending-composio:"
 const lifetime = 15 * 60_000
 const [revision, setRevision] = createSignal(0)
 const memory = new Map<string, Pending[]>()
+const inFlight = new Set<string>()
 
 function read(uid: string): Pending[] {
   try {
@@ -48,11 +49,23 @@ export function isComposioConnectionPending(uid: string, id: string) {
 }
 
 export function assertNoPendingComposioConnection(uid: string, slug: string) {
-  if (read(uid).some((row) => row.slug === slug && row.authorizing !== false)) {
+  if (
+    inFlight.has(JSON.stringify([uid, slug])) ||
+    read(uid).some((row) => row.slug === slug && row.authorizing !== false)
+  ) {
     throw new Error(
       "Finish the current account connection before adding another."
     )
   }
+}
+
+// Mutation instances share a synchronous reservation until a response has
+// entered the durable pending queue, closing the pre-response double-click gap.
+export function reserveComposioConnectionRequest(uid: string, slug: string) {
+  assertNoPendingComposioConnection(uid, slug)
+  const key = JSON.stringify([uid, slug])
+  inFlight.add(key)
+  return () => inFlight.delete(key)
 }
 
 // Closing a popup releases the overlap guard, but keeps verification queued:

@@ -1,4 +1,4 @@
-import { createSignal, onCleanup } from "solid-js"
+import { createSignal, onCleanup, type JSX } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
@@ -9,11 +9,14 @@ import {
 import { msg, useT } from "@/i18n"
 import { openComposioConnectPopup } from "@/lib/composioConnectFlow"
 import { toast } from "@/lib/toast"
+import { cn } from "@/lib/utils"
 
 /** A deliberate chat click starts the existing OAuth flow without leaving chat. */
 export function ChatComposioConnectButton(props: {
   slug: string
   name: string
+  children?: JSX.Element
+  class?: string
 }) {
   const t = useT()
   const { user } = useAuth()
@@ -92,8 +95,14 @@ export function ChatComposioConnectButton(props: {
   }
 
   return (
-    <Button class="min-h-11 shrink-0" disabled={busy()} onClick={start}>
-      {t(msg("Connect {{appName}}"), { appName: props.name })}
+    <Button
+      variant="outline"
+      class={cn("min-h-11 shrink-0", props.class)}
+      aria-label={t(msg("Connect {{appName}}"), { appName: props.name })}
+      disabled={busy()}
+      onClick={start}
+    >
+      {props.children ?? t(msg("Connect {{appName}}"), { appName: props.name })}
     </Button>
   )
 }

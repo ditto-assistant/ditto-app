@@ -68,56 +68,68 @@ export function ChatAppConnectionsCard(props: {
           <Plug size={16} aria-hidden="true" />
           <T>Available to connect</T>
         </div>
-        <div class="space-y-3">
+        <div class="grid auto-rows-fr grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2">
           <For each={props.apps}>
             {(app) => (
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <div class="flex min-w-0 flex-1 items-center gap-3">
-                  <Show
-                    when={app.source === "composio" || app.slug === "teamsnap"}
-                    fallback={
-                      <span class="flex h-10 w-10 shrink-0 items-center justify-center">
-                        <ConnectorLogo
-                          provider={app.slug}
-                          size={32}
-                          decorative
-                        />
-                      </span>
-                    }
+              <Show
+                when={app.source === "composio"}
+                fallback={
+                  <Button
+                    as="a"
+                    variant="outline"
+                    href={app.connectUrl}
+                    class={connectionTileClass}
+                    aria-label={t(msg("Connect {{appName}}"), {
+                      appName: app.name,
+                    })}
                   >
-                    <AppIcon
-                      url={
-                        app.source === "composio"
-                          ? `${getAPIBaseURL()}/api/v2/composio/apps/${encodeURIComponent(app.slug)}/icon`
-                          : TEAMSNAP_ICON_URL
-                      }
-                      alt=""
-                      class="h-10 w-10"
-                    />
-                  </Show>
-                  <span class="min-w-0 break-words text-sm font-medium">
-                    {app.name}
-                  </span>
-                </div>
-                <Show
-                  when={app.source === "composio"}
-                  fallback={
-                    <Button
-                      as="a"
-                      href={app.connectUrl}
-                      class="min-h-11 shrink-0"
-                    >
-                      {t(msg("Connect {{appName}}"), { appName: app.name })}
-                    </Button>
-                  }
+                    <ChatAppTileIdentity app={app} />
+                  </Button>
+                }
+              >
+                <ChatComposioConnectButton
+                  slug={app.slug}
+                  name={app.name}
+                  class={connectionTileClass}
                 >
-                  <ChatComposioConnectButton slug={app.slug} name={app.name} />
-                </Show>
-              </div>
+                  <ChatAppTileIdentity app={app} />
+                </ChatComposioConnectButton>
+              </Show>
             )}
           </For>
         </div>
       </section>
     </Show>
+  )
+}
+
+const connectionTileClass =
+  "h-full min-h-24 w-full min-w-0 flex-col gap-2 whitespace-normal rounded-xl border-border bg-background px-3 py-3 text-foreground shadow-none [&_svg:not([class*='size-'])]:size-8"
+
+function ChatAppTileIdentity(props: { app: ChatAppConnectionOffer }) {
+  return (
+    <>
+      <Show
+        when={props.app.source === "composio" || props.app.slug === "teamsnap"}
+        fallback={
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center">
+            <ConnectorLogo provider={props.app.slug} size={32} decorative />
+          </span>
+        }
+      >
+        <AppIcon
+          url={
+            props.app.source === "composio"
+              ? `${getAPIBaseURL()}/api/v2/composio/apps/${encodeURIComponent(props.app.slug)}/icon`
+              : TEAMSNAP_ICON_URL
+          }
+          alt=""
+          class="h-10 w-10"
+        />
+      </Show>
+      <span class="max-w-full min-w-0 break-words text-sm font-medium">
+        {props.app.name}
+      </span>
+    </>
   )
 }

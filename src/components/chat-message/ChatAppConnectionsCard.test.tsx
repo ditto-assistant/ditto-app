@@ -14,6 +14,12 @@ vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock
 )
+vi.mock("@/hooks/useComposioApps", () => ({
+  useConnectComposioApp: () => ({ mutateAsync: vi.fn() }),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "tile-user" }) }),
+}))
 beforeEach(() => {
   window.history.replaceState(null, "", "/")
   setTestFlags({ chat_app_discovery: true })
@@ -62,4 +68,26 @@ it("uses the router's native-anchor interception to reach the exact app review w
   expect(push).toHaveBeenCalled()
   expect(window.location.pathname + window.location.search).toBe(href)
   push.mockRestore()
+})
+
+it("puts the app identity inside the single semantic connection control", () => {
+  render(() => (
+    <ChatAppConnectionsCard
+      apps={[
+        {
+          slug: "outlook",
+          name: "Outlook",
+          source: "composio",
+          connectionStatus: "available",
+          connectUrl:
+            "/connections/apps?connect=outlook&connectSource=composio",
+        },
+      ]}
+    />
+  ))
+  const tile = screen.getByRole("button", { name: "Connect Outlook" })
+  expect(tile).toContainElement(screen.getByText("Outlook", { exact: true }))
+  expect(tile.querySelector("img")).toHaveAttribute("alt", "")
+  expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+  expect(tile.querySelector("button,a")).toBeNull()
 })
