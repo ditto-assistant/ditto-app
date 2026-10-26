@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   user: { uid: "tools-owner" },
   userSource: undefined as (() => { uid: string }) | undefined,
   admissionPause: undefined as (() => Promise<void>) | undefined,
+  confirmationPause: undefined as (() => Promise<void>) | undefined,
   version: 1,
   versionSource: undefined as (() => number) | undefined,
   pins: vi.fn(),
@@ -72,6 +73,13 @@ vi.mock("@/lib/groupMeToolIntents", async (importOriginal) => {
       const intent = await actual.beginGroupMeToolIntent(...args)
       await mocks.admissionPause?.()
       return intent
+    },
+    confirmGroupMeToolIntent: async (
+      ...args: Parameters<typeof actual.confirmGroupMeToolIntent>
+    ) => {
+      const confirmed = await actual.confirmGroupMeToolIntent(...args)
+      await mocks.confirmationPause?.()
+      return confirmed
     },
   }
 })
@@ -136,6 +144,7 @@ const request = (
 })
 beforeEach(() => {
   mocks.admissionPause = undefined
+  mocks.confirmationPause = undefined
   Object.defineProperty(globalThis, "indexedDB", {
     configurable: true,
     writable: true,
@@ -3718,6 +3727,82 @@ it("starts a deliberately new operation for identical album bytes only after con
   expect(mocks.addMedia.mock.calls[1][3]).not.toBe(first)
   expect(mocks.addMedia.mock.calls[1][2]).toEqual([file])
 })
+
+it.each(["admission", "confirmation"] as const)(
+  "preserves another tab's new album batch during deferred abandonment %s",
+  async (boundary) => {
+    mocks.addMedia.mockResolvedValue({
+      err: new Error("Uncertain original upload"),
+    })
+    let view = mount({ request: request("album", "album-one") })
+    await screen.findByText("No photos in this album yet.")
+    stagePhoto(imageFile([1, 2, 3], "original-batch.png"))
+    click("Add photos")
+    await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+    const scope = albumDraftScope()
+    const original = readLocalDraft(scope)!
+    const originalIntent = original.meta!.connectorRetry!
+    let release!: () => void
+    const pause = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve
+        })
+    )
+    if (boundary === "admission") mocks.admissionPause = pause
+    else mocks.confirmationPause = pause
+    click("Start a different upload")
+    click("Continue with a new upload")
+    await waitFor(() => expect(pause).toHaveBeenCalledOnce())
+    // A second tab explicitly retires A, then starts an uncertain different B.
+    // Its private record changes without invalidating this view's memoized intent.
+    const actual = await vi.importActual<
+      typeof import("@/lib/groupMeToolIntents")
+    >("@/lib/groupMeToolIntents")
+    const old = await actual.beginGroupMeToolIntent(
+      scope,
+      originalIntent.payload,
+      originalIntent.actionId
+    )
+    expect(await actual.confirmGroupMeToolIntent(old)).toBe(true)
+    const payload = JSON.stringify({
+      albumID: "album-one",
+      photos: ["new-batch"],
+    })
+    const next = await actual.beginGroupMeToolIntent(scope, payload)
+    expect(next.actionId).not.toBe(originalIntent.actionId)
+    writeLocalDraft(scope, {
+      ...original,
+      prompt: "Newer batch note",
+      updatedAt: original.updatedAt + 1,
+      meta: {
+        composerMode: "thread",
+        attachments: [{ name: "new-batch.png", size: 4, type: "image/png" }],
+        connectorSend: { actionId: next.actionId, payload },
+        connectorRetry: { actionId: next.actionId, payload },
+      },
+    })
+    const newer = readLocalDraft(scope)
+    release()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", {
+          name: "Add photos",
+        })
+      ).not.toBeDisabled()
+    )
+    expect(readLocalDraft(scope)).toEqual(newer)
+    expect(mocks.addMedia).toHaveBeenCalledOnce()
+    view.unmount()
+    view = mount({ request: request("album", "album-one") })
+    await screen.findByText(/Attach these photos again/)
+    expect(screen.getByText(/new-batch\.png/)).toBeVisible()
+    expect(readLocalDraft(scope)).toEqual(newer)
+    expect((await actual.beginGroupMeToolIntent(scope, payload)).actionId).toBe(
+      next.actionId
+    )
+  }
+)
 
 it.each([
   "form-edit",

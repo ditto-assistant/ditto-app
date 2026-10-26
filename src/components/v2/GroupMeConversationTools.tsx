@@ -889,7 +889,12 @@ export default function GroupMeConversationTools(props: {
         if (captured.current()) setDurable(false)
         return
       }
-      if (!captured.viewCurrent() || !canAbandonAlbumIntent()) return
+      if (
+        !captured.viewCurrent() ||
+        !canAbandonAlbumIntent() ||
+        JSON.stringify(readLocalDraft(scope)) !== JSON.stringify(stored)
+      )
+        return
       const meta = { ...stored.meta }
       if (meta.connectorSend?.actionId === requested.actionId)
         delete meta.connectorSend
