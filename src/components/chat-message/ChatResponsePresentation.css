@@ -255,18 +255,18 @@
   box-shadow: none !important;
 }
 
-/* Auto's choice, shown where the reply's actions will land while it streams.
-   It holds the action rail's height so the rail replaces it without moving
-   the reply. */
+/* Auto's choice heads the reply, above Details: it is made before any of the
+   reply's work. One quiet line in the Details row's type, so it reads as the
+   turn's provenance rather than as content. */
 .chat-auto-decision {
   display: flex;
-  min-height: var(--v2-target-min, 32px);
   min-width: 0;
   align-items: center;
   gap: 6px;
+  padding-block: 2px;
   color: var(--muted-foreground);
-  font-size: 12px;
-  line-height: 1.2;
+  font-size: 13px;
+  line-height: 1.3;
   white-space: nowrap;
 }
 .chat-auto-decision-mark {

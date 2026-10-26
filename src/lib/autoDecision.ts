@@ -1,5 +1,6 @@
 import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
 
+import type { TokenUsage } from "@/api/LLM"
 import type { LLMModel } from "@/api/schemas/model"
 import { msg, type TranslateFn } from "@/i18n"
 import { normalizeModelDisplayName } from "@/lib/model-display-names"
@@ -48,6 +49,42 @@ export function parseAutoDecision(data: unknown): AutoDecision | null {
     tier: typeof routing.tier === "string" ? routing.tier : "",
     reason: typeof routing.reason === "string" ? routing.reason : "",
   }
+}
+
+/**
+ * The decision a finished reply records in its usage provenance: the routing
+ * Auto saved, with the model and effort of the attempt that answered. Null for
+ * a reply whose model the user picked.
+ */
+export function savedAutoDecision(
+  usage: TokenUsage | undefined
+): AutoDecision | null {
+  const execution = usage?.execution
+  const routing = execution?.routing
+  if (!usage || routing?.mode !== "auto") return null
+  const model = execution?.finalModel || usage.model
+  if (!model) return null
+  const answered =
+    execution?.attempts?.find((attempt) => attempt.finalBilled) ??
+    execution?.attempts?.at(-1)
+  return {
+    model,
+    effort: answered?.reasoningEffort || undefined,
+    candidates: [model],
+    level: routing.level ?? "",
+    tier: routing.tier ?? "",
+    reason: routing.reason ?? "",
+  }
+}
+
+/** Whether two decisions name the same choice, for keeping a header in place. */
+export function sameAutoDecision(
+  a: AutoDecision | undefined,
+  b: AutoDecision | undefined
+): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return a.model === b.model && (a.effort ?? "") === (b.effort ?? "")
 }
 
 /** A model id without its vendor prefix: "openai/gpt-6-luna" → "gpt-6-luna". */

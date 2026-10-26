@@ -2934,6 +2934,27 @@ describe("compact assistant transcript", () => {
     ).toHaveLength(1)
   })
 
+  it("draws its header above Details and the answer", () => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={[recall, { type: "text", content: "Answer" }]}
+        keyPrefix="header-order"
+        compactAssistant
+        header={<div data-testid="reply-header">Auto</div>}
+      />
+    ))
+    const header = screen.getByTestId("reply-header")
+    const details = container.querySelector(".chat-response-details")!
+    expect(details).not.toBeNull()
+    expect(
+      header.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      header.compareDocumentPosition(screen.getByText("Answer")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
   it.each([true, false])(
     "leaves pricing to the reply's menu while streaming=%s",
     (streaming) => {

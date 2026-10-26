@@ -11,6 +11,12 @@ import {
 
 interface AutoDecisionStatusProps {
   decision: AutoDecision
+  /**
+   * Roll through the candidates before settling: only while the reply that
+   * the choice was announced for is being written. A finished reply shows the
+   * result.
+   */
+  animate?: boolean
 }
 
 // One roll step. Short enough that the whole roll stays under half a second,
@@ -38,11 +44,13 @@ export function rollSequence(decision: AutoDecision): string[] {
 }
 
 /**
- * Auto making its choice, shown where the reply's actions will appear while the
- * reply streams: the models it could pick roll past and settle on the one it
- * picked, then the reasoning it was given. The decision is real (the backend's
- * `model.routing` notice, sent before the first token); only the roll is
- * staged, so the choice is seen happening rather than reported afterwards.
+ * Auto's choice, at the head of the reply: it is made before any of the
+ * reply's work, so it reads above Details the way "New conversation" reads
+ * above the turn it starts. While the reply is being written the models Auto
+ * could pick roll past and settle on the one it picked, then the reasoning it
+ * was given. The decision is real (the backend's `model.routing` notice, sent
+ * before the first token); only the roll is staged, so the choice is seen
+ * happening rather than reported afterwards.
  */
 export default function AutoDecisionStatus(props: AutoDecisionStatusProps) {
   const t = useT()
@@ -58,7 +66,9 @@ export default function AutoDecisionStatus(props: AutoDecisionStatusProps) {
     return names.get(model)!
   }
   const steps = rollSequence(props.decision).map(nameOf)
-  const [step, setStep] = createSignal(reducedMotion ? steps.length - 1 : 0)
+  const [step, setStep] = createSignal(
+    reducedMotion || !props.animate ? steps.length - 1 : 0
+  )
   const settled = () => step() >= steps.length - 1
   const effort = () => autoEffortLabel(props.decision.effort, t)
 

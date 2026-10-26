@@ -592,6 +592,11 @@ function getToolMeta(name: string): {
 }
 
 interface MessagePartsRendererProps {
+  /**
+   * What happened before the reply's work began (Auto choosing its model),
+   * above its execution Details.
+   */
+  header?: import("solid-js").JSX.Element
   /** Message actions stay after the answer, outside its execution disclosure. */
   footer?: import("solid-js").JSX.Element
   parts: ContentV2[]
@@ -3337,6 +3342,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         }
       >
         <div class="chat-message-parts mb-2 space-y-2">
+          {props.header}
           <Show when={compactDetails()}>
             {(group) => (
               <ActivityGroup groupKey={group().key} items={group().items} />

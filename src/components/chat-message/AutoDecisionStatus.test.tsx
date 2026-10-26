@@ -49,7 +49,7 @@ describe("AutoDecisionStatus", () => {
 
   it("rolls, then settles on the chosen model and its reasoning", () => {
     setReducedMotion(false)
-    render(() => <AutoDecisionStatus decision={decision} />)
+    render(() => <AutoDecisionStatus decision={decision} animate />)
     const status = screen.getByTestId("auto-decision-status")
     expect(status).not.toHaveAttribute("data-settled")
     expect(screen.queryByText(/Low reasoning/)).toBeNull()
@@ -63,9 +63,17 @@ describe("AutoDecisionStatus", () => {
     )
   })
 
+  it("shows the choice at once on a finished reply", () => {
+    setReducedMotion(false)
+    render(() => <AutoDecisionStatus decision={decision} />)
+    expect(screen.getByTestId("auto-decision-status")).toHaveAttribute(
+      "data-settled"
+    )
+  })
+
   it("shows the choice at once under reduced motion", () => {
     setReducedMotion(true)
-    render(() => <AutoDecisionStatus decision={decision} />)
+    render(() => <AutoDecisionStatus decision={decision} animate />)
     expect(screen.getByTestId("auto-decision-status")).toHaveAttribute(
       "data-settled"
     )
