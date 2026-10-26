@@ -1,9 +1,18 @@
 import { createSignal, onCleanup } from "solid-js"
-import { cancelPrompt, prompt, type ToolCallInfo } from "@/api/LLM"
+import {
+  cancelPrompt,
+  prompt,
+  type PromptV2Content,
+  type ToolCallInfo,
+} from "@/api/LLM"
 import { TEMPORARY_CHAT_SURFACE_CONTEXT } from "@/api/sessions"
+import { uploadImage } from "@/api/userContent"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
-import { setV2TemporaryChatStreaming } from "@/components/v2/v2TemporaryChatComposer"
+import {
+  setV2TemporaryChatStreaming,
+  type TemporaryChatImage,
+} from "@/components/v2/v2TemporaryChatComposer"
 import {
   activeTemporaryChatID,
   beginTemporaryChatTurn,
@@ -54,6 +63,28 @@ export function temporaryChatTranscriptContext(
       .map((turn) => `User: ${turn.asked}\nDitto: ${turn.answered}`)
       .join("\n---\n")
   )
+}
+
+/** Sent when the person attaches images without typing anything. */
+const IMAGES_ONLY_TEXT = "Please see the attached files in this message"
+
+/**
+ * The turn's input: the message first (the backend embeds the FIRST text part
+ * for retrieval), then the images, then the transcript as a separate part so
+ * the model sees the chat without mistaking it for something just pasted.
+ */
+export function temporaryChatTurnInput(
+  text: string,
+  imageURLs: readonly string[],
+  context: string | null
+): PromptV2Content[] {
+  return [
+    { type: "text", content: text },
+    ...imageURLs.map(
+      (url): PromptV2Content => ({ type: "image", content: url })
+    ),
+    ...(context ? [{ type: "text" as const, content: context }] : []),
+  ]
 }
 
 /** Append streamed text to the trailing text part, or start one. */
@@ -127,10 +158,12 @@ export interface TemporaryChatTurn {
   /** The message currently streaming, if any. */
   streamingMessageID: () => string | null
   /**
-   * Send a message into the active temporary chat, creating one if none is
-   * active (or the active one has expired). Resolves when the turn ends.
+   * Send a message, with any images, into the active temporary chat, creating
+   * one if none is active (or the active one has expired). Images are uploaded
+   * as temporary uploads that the backend deletes when the chat expires.
+   * Resolves when the turn ends.
    */
-  send: (text: string) => Promise<void>
+  send: (text: string, images?: readonly TemporaryChatImage[]) => Promise<void>
   /** Abandon the running turn. What arrived so far stays on screen. */
   cancel: () => void
 }
@@ -192,8 +225,11 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
     markIdle()
   }
 
-  const send = async (text: string): Promise<void> => {
-    const trimmed = text.trim()
+  const send = async (
+    text: string,
+    images: readonly TemporaryChatImage[] = []
+  ): Promise<void> => {
+    const trimmed = text.trim() || (images.length > 0 ? IMAGES_ONLY_TEXT : "")
     if (!trimmed) return
     if (!user()?.uid) return
 
@@ -212,9 +248,41 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
 
     const seq = ++requestSeq
     const isCurrent = (): boolean => seq === requestSeq && !disposed
-    const messageID = beginTemporaryChatTurn(chatID, [
-      { type: "text", content: trimmed },
-    ])
+
+    // Upload before the turn starts so the message lands with its images. Stop
+    // shows meanwhile, and a cancel or a newer send makes this one bow out.
+    let imageURLs: string[] = []
+    if (images.length > 0) {
+      setV2TemporaryChatStreaming(true)
+      const temporary = {
+        kind: "temporary_chat" as const,
+        expiresAt: chat.expiresAt,
+      }
+      const uploads = await Promise.all(
+        images.map((image) => uploadImage(image, { temporary }))
+      )
+      if (!isCurrent()) return
+      if (uploads.some((upload) => upload instanceof Error)) {
+        const failedID = beginTemporaryChatTurn(chatID, [
+          { type: "text", content: trimmed },
+        ])
+        finishTemporaryChatTurn(chatID, failedID, {
+          status: "error",
+          error:
+            images.length === 1
+              ? "Your image couldn't be uploaded, so this wasn't sent. Try again."
+              : "Your images couldn't be uploaded, so this wasn't sent. Try again.",
+        })
+        markIdle()
+        return
+      }
+      imageURLs = uploads as string[]
+    }
+
+    const messageID = beginTemporaryChatTurn(
+      chatID,
+      temporaryChatTurnInput(trimmed, imageURLs, null)
+    )
     setStreamingMessageID(messageID)
     setV2TemporaryChatStreaming(true)
     const edit = (update: (output: ContentV2[]) => void): void => {
@@ -224,16 +292,7 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
     promptInFlight = true
     try {
       await prompt({
-        // The message must be the FIRST text part: the backend takes the
-        // first text part as "the" query for retrieval embedding. Context is
-        // a separate part so the model sees the chat without it being
-        // mistaken for something the user just pasted.
-        input: context
-          ? [
-              { type: "text", content: trimmed },
-              { type: "text", content: context },
-            ]
-          : [{ type: "text", content: trimmed }],
+        input: temporaryChatTurnInput(trimmed, imageURLs, context),
         // No session: with the temporary-chat surface context the backend
         // reads memories for the turn but persists nothing.
         sessionId: null,

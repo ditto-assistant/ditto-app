@@ -5315,11 +5315,28 @@ export default function SendMessage(props: SendMessageProps) {
     // state machine — and the conversation store — out of it entirely.
     if (temporaryComposerActive()) {
       const text = currentComposerMessage().trim()
-      if (!text) {
+      const pendingImages = [...images()]
+      if (!text && pendingImages.length === 0) {
         return { status: "blocked", reason: "There is no message to send." }
       }
-      requestV2TemporaryChatSend(text)
+      // Only images can be sent temporarily (they are stored apart from your
+      // files and deleted with the chat). Say so rather than drop the rest.
+      if (documents().length > 0 || audios().length > 0) {
+        const reason = t(
+          msg(
+            "Temporary chats can only send images. Remove other files to send."
+          )
+        )
+        toast.info(reason)
+        return { status: "blocked", reason }
+      }
+      if (pendingImages.length > 0) {
+        const reason = imageInputDisabledReason()
+        if (rejectUnsupportedImageInput()) return { status: "blocked", reason }
+      }
+      requestV2TemporaryChatSend(text, pendingImages)
       setComposerText("")
+      setImages([])
       if (!isMobile) scheduleTextareaFocusBurst()
       return { status: "started" }
     }

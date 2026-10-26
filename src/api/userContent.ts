@@ -63,13 +63,28 @@ const CreatePresignedUploadRequestSchema = z.object({
   fileSize: z.number().optional(),
   filename: z.string().optional(),
   sessionId: z.string().optional(),
+  retention: z.literal("temporary_chat").optional(),
+  expiresAt: z.string().optional(),
 })
 type CreatePresignedUploadRequest = z.infer<
   typeof CreatePresignedUploadRequestSchema
 >
 
+/**
+ * An upload made from a Temporary Chat. The backend stores it apart from the
+ * person's files and deletes it at `expiresAt` (capped at 24 hours), so the
+ * chat's "nothing is saved" promise covers its images too.
+ */
+export type TemporaryUploadRetention = {
+  kind: "temporary_chat"
+  /** The chat's own expiry, ms since epoch. */
+  expiresAt: number
+}
+
 type UploadImageOptions = {
   sessionId?: string | null
+  /** Store as a temporary upload instead of a saved attachment. */
+  temporary?: TemporaryUploadRetention
   /** Firebase principal captured before any async preprocessing. */
   user?: User
   /** Cancels preprocessing follow-ups, presigning, upload, and fallback signing. */
@@ -98,13 +113,20 @@ async function createPresignedUpload(
   filename?: string,
   sessionId?: string | null,
   user?: User,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  temporary?: TemporaryUploadRetention
 ): Promise<PresignedUploadResponse | Error> {
   const requestBody: CreatePresignedUploadRequest = {}
   if (contentType) requestBody.contentType = contentType
   if (fileSize) requestBody.fileSize = fileSize
   if (filename) requestBody.filename = filename
-  if (sessionId) requestBody.sessionId = sessionId
+  if (temporary) {
+    // A temporary upload belongs to no thread, so no session rides along.
+    requestBody.retention = temporary.kind
+    requestBody.expiresAt = new Date(temporary.expiresAt).toISOString()
+  } else if (sessionId) {
+    requestBody.sessionId = sessionId
+  }
 
   const result = await fetchDittoAPI(
     (userId) => `/api/v2/users/${userId}/upload/presigned`,
@@ -231,7 +253,8 @@ export async function uploadImage(
       file.name,
       options.sessionId,
       uploadUser,
-      options.signal
+      options.signal,
+      options.temporary
     )
 
     if (presignedResponse instanceof Error) {
