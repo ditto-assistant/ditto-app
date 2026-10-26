@@ -201,6 +201,14 @@ it.each([true, false])(
 )
 
 describe("socketNotificationPresentsInForeground", () => {
+  it.each([
+    "billing_low_balance",
+    "auto_topup_started",
+    "auto_topup_succeeded",
+    "auto_topup_needs_attention",
+  ])("leaves %s presentation to the app-wide billing handler", (kind) => {
+    expect(socketNotificationPresentsInForeground(kind)).toBe(false)
+  })
   it("never pops an error entry: its own device already showed the toast", () => {
     expect(socketNotificationPresentsInForeground("error")).toBe(false)
     expect(socketNotificationPresentsInForeground("file_shared")).toBe(false)

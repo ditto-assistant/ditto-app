@@ -976,7 +976,7 @@ describe("resource plans and voluntary migrations", () => {
     ).toBeDisabled()
     expect(mocks.hostedCheckout).not.toHaveBeenCalled()
   })
-  it("moves a fresh Flex purchase into billing setup and keeps a visible retry", async () => {
+  it("never sends a fresh PAYG buyer into separate card setup even after an old-server error", async () => {
     mocks.plans.mockResolvedValue(plansFixture())
     mocks.subscription.mockResolvedValue(
       subscriptionFixture({ legacy: false, status: "none", planKey: "free" })
@@ -992,17 +992,12 @@ describe("resource plans and voluntary migrations", () => {
     })
     await waitFor(() => expect(button).toBeEnabled())
     fireEvent.click(button)
-    await waitFor(() => expect(mocks.fundingSetup).toHaveBeenCalledOnce())
-    const retry = screen.getAllByRole("button", {
-      name: "Add billing details and continue",
-    })[0]
-    expect(retry).toBeEnabled()
+    await waitFor(() => expect(mocks.paygPreview).toHaveBeenCalledOnce())
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(mocks.fundingSetup).not.toHaveBeenCalled()
     expect(
-      screen.getByText(/First, save your billing address and card/)
-    ).toBeTruthy()
-    expect(
-      screen.getByText(/First, save your billing address and card/)
-    ).not.toHaveTextContent("$5")
+      screen.queryByText(/First, save your billing address and card/)
+    ).toBeNull()
     expect(mocks.paygCheckout).not.toHaveBeenCalled()
   })
   it("keeps the selected Pro plan while directing first subscription checkout to billing setup", async () => {
@@ -1153,14 +1148,26 @@ describe("resource plans and voluntary migrations", () => {
       expect(screen.getByText(/Payment fee reserve:/)).toHaveTextContent(
         "Payment fee reserve: $1.14. Net usage credits: $3.86"
       )
+      fireEvent.input(
+        screen.getByLabelText("Monthly automatic-charge limit (USD)"),
+        { target: { value: "100" } }
+      )
       fireEvent.click(
-        screen.getByLabelText(/I authorize the quoted one-time Flex payment/)
+        screen.getByLabelText(
+          /I authorize the initial payment and saving my card/
+        )
       )
       await waitFor(() => expect(button).toBeEnabled())
       fireEvent.click(button)
       await waitFor(() =>
         expect(mocks.paygCheckout).toHaveBeenCalledExactlyOnceWith(
-          "payg-bound-quote"
+          "payg-bound-quote",
+          {
+            consent: true,
+            amountCents: 2500,
+            thresholdCents: 200,
+            monthlyBudgetCents: 10000,
+          }
         )
       )
       expect(mocks.checkout).not.toHaveBeenCalled()
@@ -1184,8 +1191,14 @@ describe("resource plans and voluntary migrations", () => {
     await waitFor(() => expect(preview).toBeEnabled())
     fireEvent.click(preview)
     await screen.findByText(/Payment fee reserve:/)
+    fireEvent.input(
+      screen.getByLabelText("Monthly automatic-charge limit (USD)"),
+      { target: { value: "100" } }
+    )
     fireEvent.click(
-      screen.getByLabelText(/I authorize the quoted one-time Flex payment/)
+      screen.getByLabelText(
+        /I authorize the initial payment and saving my card/
+      )
     )
     await choosePlan("Plus")
     expect(screen.queryByText(/Payment fee reserve:/)).toBeNull()
@@ -1292,8 +1305,14 @@ describe("resource plans and voluntary migrations", () => {
     await waitFor(() => expect(preview).toBeEnabled())
     fireEvent.click(preview)
     expect(await screen.findByText(/Net usage credits: \$3.86/)).toBeTruthy()
+    fireEvent.input(
+      screen.getByLabelText("Monthly automatic-charge limit (USD)"),
+      { target: { value: "100" } }
+    )
     fireEvent.click(
-      screen.getByLabelText(/I authorize the quoted one-time Flex payment/)
+      screen.getByLabelText(
+        /I authorize the initial payment and saving my card/
+      )
     )
     fireEvent.click(
       screen.getByRole("button", { name: "Continue to Flex Checkout" })
@@ -1377,16 +1396,26 @@ describe("resource plans and voluntary migrations", () => {
       name: "Continue to Flex Checkout",
     })
     expect(checkout).toBeDisabled()
+    fireEvent.input(
+      screen.getByLabelText("Monthly automatic-charge limit (USD)"),
+      { target: { value: "100" } }
+    )
     fireEvent.click(
       screen.getByRole("checkbox", {
-        name: /I authorize the quoted one-time Flex payment/,
+        name: /I authorize the initial payment and saving my card/,
       })
     )
     await waitFor(() => expect(checkout).toBeEnabled())
     fireEvent.click(checkout)
     await waitFor(() =>
       expect(mocks.paygCheckout).toHaveBeenCalledExactlyOnceWith(
-        "payg-bound-quote"
+        "payg-bound-quote",
+        {
+          consent: true,
+          amountCents: 2500,
+          thresholdCents: 200,
+          monthlyBudgetCents: 10000,
+        }
       )
     )
     expect(mocks.checkout).not.toHaveBeenCalled()
