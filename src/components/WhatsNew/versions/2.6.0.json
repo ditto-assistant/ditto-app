@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Apps from Chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See app connections alongside chat suggestions",
+          "description": "When apps are suggested for a request, chat can show their connection options together in one place. Connected apps are clearly marked, and you can start connecting an available app directly from its tile."
+        }
+      ]
+    }
+  ]
+}
