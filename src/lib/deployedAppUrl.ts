@@ -1,4 +1,4 @@
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { openDeployedApp } from "@/api/deployedApps"
 import { msg, type TranslateFn } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"

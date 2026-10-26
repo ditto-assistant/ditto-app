@@ -8,7 +8,7 @@ vi.mock("@/api/deployedApps", () => ({
 const toastError = vi.fn()
 const toastInfo = vi.fn()
 const toastSuccess = vi.fn()
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: {
     error: (m: string) => toastError(m),
     info: (m: string) => toastInfo(m),

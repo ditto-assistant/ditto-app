@@ -23,7 +23,7 @@ vi.mock("@/lib/deployedAppUrl", () => ({
   openDeployedAppInNewTab: mocks.openInNewTab,
 }))
 vi.mock("@/lib/errors", () => ({ notifyError: mocks.notifyError }))
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: mocks.toastSuccess, info: mocks.toastInfo },
 }))
 
