@@ -11258,8 +11258,14 @@ const BookmarkArtifactBody: Component<{
         </Show>
 
         <Show when={pairLoading()}>
-          <div class="flex min-h-[260px] items-center justify-center rounded-md border border-border bg-card p-8">
+          <div
+            role="status"
+            class="flex min-h-[260px] items-center justify-center rounded-md border border-border bg-card p-8"
+          >
             <Loader2 class="h-5 w-5 animate-spin text-muted-foreground" />
+            <span class="sr-only">
+              <T>Loading bookmark</T>
+            </span>
           </div>
         </Show>
 
