@@ -2166,9 +2166,9 @@ function V2ArtifactPreview(props: {
         }
       >
         {(url) => (
-          // Only another origin may keep `allow-same-origin`. Keyed so each
-          // address gets a fresh frame: a changed sandbox applies only from
-          // the next navigation (DITTO-400).
+          // Generic URLs stay opaque, including across redirects or frame
+          // self-navigation. Only recognized full-stack deployment URLs keep
+          // their origin. Keyed: changed sandbox flags apply on navigation.
           <Show when={url()} keyed>
             {(src) => (
               <iframe

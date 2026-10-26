@@ -11932,6 +11932,15 @@ export const ArtifactBody: Component<{
   const generatedPdfSource = createMemo(() =>
     isGeneratedPdfArtifact(props.artifact)
   )
+  // Share this decision between the editor gate and live preview. Rejected
+  // metadata must neither load as a live app nor suppress the HTML editor.
+  const serviceUrl = createMemo(() => {
+    const raw = props.artifact.metadata?.serviceUrl
+    return (
+      deployedAppFrameURL(typeof raw === "string" ? raw : undefined) ||
+      undefined
+    )
+  })
   const nativeBottomReachabilityClass = () =>
     props.nativeBottomReachability
       ? "native-bottom-reachability-scroll"
@@ -12006,8 +12015,7 @@ export const ArtifactBody: Component<{
           displayKind() === "html" &&
           props.viewMode === "edit" &&
           props.canEdit &&
-          !((props.artifact.metadata as Record<string, unknown> | undefined)
-            ?.serviceUrl as string | undefined)
+          !serviceUrl()
         }
       >
         <SourceCodeEditor
@@ -12019,19 +12027,6 @@ export const ArtifactBody: Component<{
       </Match>
       <Match when={displayKind() === "html"}>
         {(() => {
-          // Memoize serviceUrl so iframe doesn't reload on every query refetch.
-          // Anyone who can write the Space can set this metadata, so only a
-          // deployed app's https URL counts as a live app (DITTO-400).
-          const serviceUrl = createMemo(() => {
-            const m = props.artifact.metadata as
-              | Record<string, unknown>
-              | undefined
-            const raw = m?.serviceUrl
-            return (
-              deployedAppFrameURL(typeof raw === "string" ? raw : undefined) ||
-              undefined
-            )
-          })
           const meta = () =>
             props.artifact.metadata as Record<string, unknown> | undefined
           return (
@@ -12107,9 +12102,9 @@ export const ArtifactBody: Component<{
               {/* A srcdoc frame would share the app's origin, so inline HTML
                   never gets allow-same-origin. serviceUrl has already passed
                   deployedAppFrameURL, so the live frame is always an https
-                  run.app page on another origin: allow-same-origin gives it
-                  only its own origin, which its relative fetches, storage and
-                  cookies need. One frame per mode, so a stale srcdoc never
+                  run.app URL with the supported deployment shape. These
+                  full-stack apps keep their origin for relative fetches,
+                  storage and cookies. One frame per mode, so a stale srcdoc never
                   covers a live URL. */}
               <Show
                 when={serviceUrl()}

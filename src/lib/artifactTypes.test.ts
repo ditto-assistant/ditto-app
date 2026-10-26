@@ -528,13 +528,24 @@ describe("HTML frame sandboxes (DITTO-400)", () => {
     expect(crossOriginFrameURL("")).toBe("")
   })
 
-  it("lets an http(s) URL on another origin keep that origin", () => {
+  it("lets a recognized full-stack deployment keep its origin", () => {
     const live = "https://ditto-app-0123456789ab-uc.a.run.app"
     expect(crossOriginFrameURL(live)).toBe(`${live}/`)
     expect(htmlFrameSandbox(live)).toBe(CROSS_ORIGIN_HTML_FRAME_SANDBOX)
     expect(tokens(CROSS_ORIGIN_HTML_FRAME_SANDBOX)).toContain(
       "allow-same-origin"
     )
+  })
+
+  it.each([
+    "https://attacker.example/app",
+    "http://files.example/page.html",
+    "https://share.heyditto.ai/artifact/page?render=html",
+    "https://a.dittousercontent.com/artifact/page",
+    "https://ditto-app-0123456789ab.run.app.example/page",
+  ])("keeps a generic cross-origin preview opaque: %s", (value) => {
+    expect(crossOriginFrameURL(value)).toBe(new URL(value).href)
+    expect(htmlFrameSandbox(value)).toBe(OPAQUE_HTML_FRAME_SANDBOX)
   })
 
   it.each([

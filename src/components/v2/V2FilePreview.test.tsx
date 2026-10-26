@@ -1855,7 +1855,7 @@ describe("V2FilePreview", () => {
       expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
     })
 
-    it("lets a file on another origin keep its own origin", async () => {
+    it("keeps a generic file on another origin opaque", async () => {
       const frame = await showHtmlFile(
         htmlFile("https://files.example/site/page.html")
       )
@@ -1863,9 +1863,8 @@ describe("V2FilePreview", () => {
         "src",
         "https://files.example/site/page.html"
       )
-      expect(sandboxTokens(frame)).toEqual(
-        expect.arrayContaining(["allow-scripts", "allow-same-origin"])
-      )
+      expect(sandboxTokens(frame)).toContain("allow-scripts")
+      expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
     })
 
     // metadata.serviceUrl is client-writable and wins over the file's own
@@ -1878,6 +1877,21 @@ describe("V2FilePreview", () => {
       ["serviceUrl", "a relative path", "/__/auth/handler"],
       ["serviceUrl", "a blob: URL", `blob:${window.location.origin}/0b3c5f1e`],
       ["serviceURL", "an app-origin URL", `${window.location.origin}/app/`],
+      [
+        "serviceUrl",
+        "an arbitrary external URL",
+        "https://attacker.example/app",
+      ],
+      [
+        "serviceUrl",
+        "a same-site URL",
+        "https://share.heyditto.ai/artifact/page",
+      ],
+      [
+        "serviceURL",
+        "an arbitrary external URL",
+        "https://attacker.example/app",
+      ],
     ])(
       "never gives metadata.%s set to %s the app's origin",
       async (key, _label, serviceUrl) => {

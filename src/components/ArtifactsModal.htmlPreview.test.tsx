@@ -54,17 +54,17 @@ const htmlArtifact = (metadata: Record<string, unknown> = {}) =>
     metadata,
   }) as unknown as AgentArtifact
 
-function renderBody(artifact: () => AgentArtifact) {
+function renderBody(artifact: () => AgentArtifact, edit = false) {
   render(() => (
     <ArtifactBody
       artifact={artifact()}
       readLoading={false}
       readError={null}
-      viewMode="preview"
+      viewMode={edit ? "edit" : "preview"}
       content={PAYLOAD}
       setContent={vi.fn()}
       onSave={vi.fn()}
-      canEdit={false}
+      canEdit={edit}
       editorRestoreToken={0}
       imageHydrationToken={0}
       editorFocusToken={0}
@@ -148,6 +148,41 @@ describe("legacy ArtifactBody HTML preview sandbox (DITTO-400)", () => {
     renderBody(() => htmlArtifact({ serviceUrl: LIVE_APP }))
     expect(htmlFrameSandbox(LIVE_APP)).not.toBe(OPAQUE_HTML_FRAME_SANDBOX)
     expect(onlyFrame().getAttribute("sandbox")).toBe(htmlFrameSandbox(LIVE_APP))
+  })
+
+  it.each([
+    "https://attacker.example/app",
+    "javascript:alert(1)",
+    "/files/page.html",
+    `${window.location.origin}/app/`,
+    42,
+    { url: LIVE_APP },
+  ])(
+    "keeps HTML source editable when serviceUrl is rejected: %s",
+    (serviceUrl) => {
+      renderBody(() => htmlArtifact({ serviceUrl }), true)
+      const editor = document.querySelector(".cm-editor")
+      expect(editor).not.toBeNull()
+      expect(editor?.textContent).toContain(PAYLOAD)
+      expect(frames()).toHaveLength(0)
+    }
+  )
+
+  it("shares the validated live-app decision between edit mode and preview", () => {
+    const [artifact, setArtifact] = createSignal(
+      htmlArtifact({ serviceUrl: LIVE_APP })
+    )
+    renderBody(artifact, true)
+    expect(document.querySelector(".cm-editor")).toBeNull()
+    expectLiveAppSandbox(onlyFrame())
+
+    setArtifact(htmlArtifact({ serviceUrl: "https://attacker.example/app" }))
+    expect(document.querySelector(".cm-editor")).not.toBeNull()
+    expect(frames()).toHaveLength(0)
+
+    setArtifact(htmlArtifact({ serviceUrl: LIVE_APP }))
+    expect(document.querySelector(".cm-editor")).toBeNull()
+    expectLiveAppSandbox(onlyFrame())
   })
 
   // One frame per mode: a frame that kept its element across a publish or a
