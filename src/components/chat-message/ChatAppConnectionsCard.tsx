@@ -1,9 +1,13 @@
 import { For, Show } from "solid-js"
 import { z } from "zod"
+import AppIcon from "@/components/apps/AppIcon"
+import { TEAMSNAP_ICON_URL } from "@/components/apps/nativeAppBranding"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
 import { Plug } from "@/components/v2/V2AppIcons"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 
@@ -67,9 +71,33 @@ export function ChatAppConnectionsCard(props: {
           <For each={props.apps}>
             {(app) => (
               <div class="flex flex-wrap items-center justify-between gap-3">
-                <span class="min-w-0 break-words text-sm font-medium">
-                  {app.name}
-                </span>
+                <div class="flex min-w-0 flex-1 items-center gap-3">
+                  <Show
+                    when={app.source === "composio" || app.slug === "teamsnap"}
+                    fallback={
+                      <span class="flex h-10 w-10 shrink-0 items-center justify-center">
+                        <ConnectorLogo
+                          provider={app.slug}
+                          size={32}
+                          decorative
+                        />
+                      </span>
+                    }
+                  >
+                    <AppIcon
+                      url={
+                        app.source === "composio"
+                          ? `${getAPIBaseURL()}/api/v2/composio/apps/${encodeURIComponent(app.slug)}/icon`
+                          : TEAMSNAP_ICON_URL
+                      }
+                      alt=""
+                      class="h-10 w-10"
+                    />
+                  </Show>
+                  <span class="min-w-0 break-words text-sm font-medium">
+                    {app.name}
+                  </span>
+                </div>
                 <Button as="a" href={app.connectUrl} class="min-h-11 shrink-0">
                   {t(msg("Connect {{appName}}"), { appName: app.name })}
                 </Button>
