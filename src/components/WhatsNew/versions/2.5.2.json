@@ -1,0 +1,44 @@
+{
+  "sections": [
+    {
+      "title": "Connect Apps from Chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Connect an app right from its chat card",
+          "description": "App suggestions now include clear connection buttons and icons. Choose one to start authorization directly, and return to chat without losing the handoff."
+        }
+      ]
+    },
+    {
+      "title": "More Control Over Your Memories",
+      "features": [
+        {
+          "type": "new",
+          "title": "Protect a personal graph with encryption",
+          "description": "You can now encrypt memories in an eligible personal graph from Settings. Set up a vault and save a downloadable recovery kit so you can restore access if needed."
+        }
+      ]
+    },
+    {
+      "title": "Clearer Chat Details",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See which model Auto chose",
+          "description": "When Auto selects a model, its choice and reasoning level appear with the reply as it starts. Reply costs are tucked into the message menu, where you can open a detailed usage breakdown."
+        }
+      ]
+    },
+    {
+      "title": "Smoother Pay-as-You-Go Refills",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Authorize refills during checkout",
+          "description": "Set up pay-as-you-go refills as part of checkout, without a separate card setup step. Ditto also keeps refill notices visible when the app is in the foreground."
+        }
+      ]
+    }
+  ]
+}
