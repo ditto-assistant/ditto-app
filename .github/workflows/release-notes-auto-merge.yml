@@ -1,0 +1,88 @@
+name: Release Notes Auto-merge
+
+# Every trigger executes trusted default-branch code. Never use a PR checkout
+# or a pull_request_review workflow with write credentials from the PR tree.
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  issue_comment:
+    types: [created, edited]
+  workflow_run:
+    workflows: ["Release Notes", "PR Title"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Generated release-notes PR number to reconcile"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  checks: read
+  statuses: read
+
+concurrency:
+  group: release-notes-auto-merge
+  cancel-in-progress: false
+
+jobs:
+  auto-merge:
+    name: Release notes auto-merge
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request_target' &&
+       github.event.pull_request.user.id == 316714704 &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       startsWith(github.event.pull_request.head.ref, 'release-notes/')) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       ((github.event.comment.user.id == 288481362 && contains(github.event.comment.body, 'Ditto reviewed')) ||
+        (github.event.comment.user.id == 109253809 && contains(github.event.comment.body, '<!-- preview-test-accounts -->')))) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+       (github.event.workflow_run.name == 'Release Notes' ||
+        startsWith(github.event.workflow_run.head_branch, 'release-notes/')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout trusted controller
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: scripts/release
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Test merge guards
+        run: bun test ./scripts/release/auto-merge-release-notes.test.mjs
+
+      - name: Classify generated PRs without write access
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun scripts/release/auto-merge-release-notes.mjs
+
+      # This is the existing publisher App: no new credentials or permissions.
+      # App-authenticated merges trigger normal production deploy workflows;
+      # GITHUB_TOKEN merges would suppress those events.
+      - name: Mint release-notes App token
+        id: app
+        if: steps.gate.outputs.actionable == 'true'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.RELEASE_NOTES_GITHUB_APP_ID }}
+          private-key: ${{ secrets.RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY }}
+          owner: ditto-assistant
+          repositories: ditto-app
+
+      - name: Request review and merge only after current-head gates pass
+        if: steps.gate.outputs.actionable == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MERGE_GITHUB_TOKEN: ${{ steps.app.outputs.token }}
+        run: bun scripts/release/auto-merge-release-notes.mjs --act

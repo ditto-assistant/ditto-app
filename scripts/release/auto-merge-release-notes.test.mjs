@@ -1,0 +1,500 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import {
+  act,
+  assess,
+  candidates,
+  eligible,
+  loadSnapshot,
+  RELEASE_BOT,
+  REQUIRED_CHECKS,
+  REVIEW_BOT,
+} from "./auto-merge-release-notes.mjs"
+
+const head = "a".repeat(40),
+  base = "b".repeat(40),
+  main = "c".repeat(40)
+const filename = "src/components/WhatsNew/versions/2.5.2.json"
+const pkg = (version) =>
+  `{\n  "name": "ditto-pwa",\n  "version": "${version}",\n  "private": true\n}\n`
+const notes = {
+  sections: [
+    {
+      title: "Chat",
+      features: [
+        {
+          type: "fixed",
+          title: "App connections",
+          description: "Start authorization from the chat card.",
+        },
+      ],
+    },
+  ],
+}
+function fixture() {
+  return {
+    pr: {
+      number: 123,
+      state: "open",
+      draft: false,
+      changed_files: 2,
+      mergeable: true,
+      user: { id: RELEASE_BOT, type: "Bot", login: "ditto-release-notes[bot]" },
+      title: "chore(release): v2.5.2 release notes and backfill",
+      head: {
+        ref: "release-notes/backfill-v2.5.2",
+        sha: head,
+        repo: { id: 433285336 },
+      },
+      base: {
+        ref: "main",
+        sha: base,
+        repo: { id: 433285336, full_name: "ditto-assistant/ditto-app" },
+      },
+    },
+    files: [
+      { filename: "package.json", status: "modified" },
+      { filename, status: "added" },
+    ],
+    basePackage: pkg("2.1.5"),
+    headPackage: pkg("2.5.2"),
+    mainPackage: pkg("2.1.5"),
+    releaseTag: "refs/tags/v2.5.2",
+    notesTags: ["2.5.2"],
+    notes: { [filename]: structuredClone(notes) },
+    reviews: [
+      {
+        id: 1,
+        commit_id: head,
+        state: "APPROVED",
+        user: { id: REVIEW_BOT, type: "Bot", login: "ditto-code[bot]" },
+        body: `<!-- ditto-review-verdict:v1:APPROVE:${head} -->`,
+      },
+    ],
+    checks: [...REQUIRED_CHECKS].map(([name, id], i) => ({
+      id: i + 1,
+      name,
+      app: { id },
+      head_sha: head,
+      status: "completed",
+      conclusion: "success",
+    })),
+    statuses: [],
+    unresolved: 0,
+    mergeState: "CLEAN",
+    comments: [],
+  }
+}
+
+test("the controller's own running check cannot deadlock the merge", () => {
+  const s = fixture()
+  s.mergeState = "UNSTABLE"
+  s.checks.push({
+    id: 99,
+    head_sha: head,
+    app: { id: 15368 },
+    name: "Release notes auto-merge",
+    status: "in_progress",
+  })
+  assert.equal(assess(s).action, "merge")
+  for (const state of ["UNKNOWN", "BLOCKED", "DIRTY", "DRAFT"]) {
+    s.mergeState = state
+    assert.equal(assess(s).action, "wait")
+  }
+})
+
+test("workflow executes trusted code and keeps App writes separate from read-only classification", () => {
+  const workflow = readFileSync(
+    new URL(
+      "../../.github/workflows/release-notes-auto-merge.yml",
+      import.meta.url
+    ),
+    "utf8"
+  )
+  assert.match(workflow, /pull_request_target:/)
+  assert.match(workflow, /ref: main/)
+  assert.match(workflow, /persist-credentials: false/)
+  assert.match(
+    workflow,
+    /bun test \.\/scripts\/release\/auto-merge-release-notes\.test\.mjs/
+  )
+  assert.match(workflow, /contents: read/)
+  assert.match(workflow, /pull-requests: read/)
+  assert.match(
+    workflow,
+    /MERGE_GITHUB_TOKEN: \$\{\{ steps\.app\.outputs\.token \}\}/
+  )
+  assert.doesNotMatch(
+    workflow,
+    /contents: write|pull-requests: write|pull_request_review:|secrets: inherit/
+  )
+})
+
+test("only a real first-party notes PR can enter automation", () => {
+  assert.equal(eligible(fixture().pr), true)
+  for (const change of [
+    (s) => {
+      s.pr.head.repo.id = 999
+    },
+    (s) => {
+      s.pr.user.id = 999
+    },
+    (s) => {
+      s.pr.user.login = "lookalike[bot]"
+    },
+    (s) => {
+      s.pr.user.type = "User"
+    },
+    (s) => {
+      s.pr.head.ref = "codex/feature"
+    },
+    (s) => {
+      s.pr.base.ref = "v2"
+    },
+    (s) => {
+      s.pr.state = "closed"
+    },
+    (s) => {
+      s.pr.draft = true
+    },
+  ]) {
+    const s = fixture()
+    change(s)
+    assert.equal(assess(s).action, "ignore")
+  }
+})
+
+test("all scope boundaries are checked even for the trusted author", () => {
+  for (const change of [
+    (s) => {
+      s.files.push({ filename: ".github/workflows/evil.yml", status: "added" })
+      s.pr.changed_files++
+    },
+    (s) => {
+      s.files[1].status = "modified"
+    },
+    (s) => {
+      s.files[1].filename = "src/components/WhatsNew/versions/../../evil.json"
+    },
+    (s) => {
+      s.headPackage = s.headPackage.replace(
+        '"private": true',
+        '"private": false'
+      )
+    },
+    (s) => {
+      s.pr.changed_files++
+    },
+    (s) => {
+      s.mainPackage = pkg("2.6.0")
+    },
+    (s) => {
+      s.releaseTag = "refs/tags/v2.5.1"
+    },
+    (s) => {
+      s.notesTags = []
+    },
+    (s) => {
+      s.notes[filename].sections = []
+    },
+    (s) => {
+      s.notes[filename].sections[0].features[0].type = "internal"
+    },
+    (s) => {
+      s.notes[filename].script = "unreviewed metadata"
+    },
+  ]) {
+    const s = fixture()
+    change(s)
+    assert.equal(assess(s).action, "ignore")
+  }
+})
+
+test("no notes means no automatic version-only merge", () => {
+  const s = fixture()
+  s.files.pop()
+  s.pr.changed_files = 1
+  assert.equal(assess(s).action, "ignore")
+})
+
+test("notes-only backfill works without downgrading a newer package", () => {
+  const s = fixture()
+  s.files.shift()
+  s.pr.changed_files = 1
+  s.basePackage = s.headPackage = s.mainPackage = pkg("2.5.2")
+  assert.equal(assess(s).action, "merge")
+})
+
+test("every named CI job is required; absent checks never mean green", () => {
+  for (const [name] of REQUIRED_CHECKS) {
+    const s = fixture()
+    s.checks = s.checks.filter((check) => check.name !== name)
+    assert.notEqual(assess(s).action, "merge", name)
+  }
+})
+
+test("same check name from the wrong App cannot authorize a merge", () => {
+  const s = fixture()
+  s.checks[0].app.id = 999
+  assert.equal(assess(s).action, "wait")
+})
+
+test("neutral or pending reviews/checks cannot masquerade as passing", () => {
+  for (const change of [
+    (s) => {
+      s.reviews[0].commit_id = base
+    },
+    (s) => {
+      s.reviews[0].user.id = 999
+    },
+    (s) => {
+      s.reviews[0].body = "approved"
+    },
+    (s) => {
+      s.reviews[0].state = "DISMISSED"
+    },
+    (s) => {
+      s.checks[0].head_sha = base
+    },
+    (s) => {
+      s.checks[0].status = "in_progress"
+    },
+    (s) => {
+      s.checks[0].conclusion = "neutral"
+    },
+    (s) => {
+      s.unresolved = 1
+    },
+    (s) => {
+      s.mergeState = "UNKNOWN"
+    },
+    (s) => {
+      s.pr.mergeable = false
+    },
+    (s) => {
+      s.statuses = [{ id: 1, context: "external", state: "pending" }]
+    },
+    (s) => {
+      s.checks.push({
+        ...s.checks[0],
+        id: 99,
+        name: "another test",
+        conclusion: "failure",
+      })
+    },
+  ]) {
+    const s = fixture()
+    change(s)
+    assert.notEqual(assess(s).action, "merge")
+  }
+})
+
+test("the latest rerun and latest trusted verdict win", () => {
+  const s = fixture()
+  s.checks.push({ ...s.checks[0], id: 99, conclusion: "failure" })
+  assert.equal(assess(s).action, "wait")
+  s.checks.push({ ...s.checks[0], id: 100 })
+  assert.equal(assess(s).action, "merge")
+  s.reviews.push({ ...s.reviews[0], id: 2, state: "CHANGES_REQUESTED" })
+  assert.equal(assess(s).action, "wait")
+})
+
+test("a skipped preview build requires a successfully published current-head preview", () => {
+  const s = fixture()
+  s.checks.find((c) => c.name.endsWith("build_and_preview")).conclusion =
+    "skipped"
+  assert.equal(assess(s).action, "merge")
+  s.checks = s.checks.filter((c) => c.name !== "Deploy Preview")
+  assert.equal(assess(s).action, "wait")
+})
+
+test("per-head review requests are deduplicated by trusted identity", () => {
+  const s = fixture()
+  s.reviews = []
+  s.checks = s.checks.filter((c) => c.name !== "Ditto Review")
+  assert.equal(assess(s).action, "review")
+  s.comments = [
+    { user: { id: 123 }, body: `<!-- release-notes-auto-review:${head} -->` },
+  ]
+  assert.equal(assess(s).action, "review")
+  s.comments[0].user.id = RELEASE_BOT
+  assert.equal(assess(s).action, "wait")
+})
+
+test("writes are an exact-head merge only after fresh guards pass", async () => {
+  const sent = [],
+    s = fixture()
+  const result = await act(123, head, {
+    writeToken: "test-only-token",
+    load: () => s,
+    attempts: 1,
+    send: (endpoint, options) => {
+      sent.push({ endpoint, options })
+      return endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr
+    },
+  })
+  assert.equal(result.action, "merged")
+  assert.equal(sent.length, 2)
+  assert.deepEqual(sent[1].options.body, { sha: head, merge_method: "squash" })
+  assert.equal(sent[1].options.token, "test-only-token")
+})
+
+test("a push between the initial gate and final API read aborts the merge", async () => {
+  const sent = [],
+    s = fixture()
+  const result = await act(123, head, {
+    load: () => s,
+    attempts: 1,
+    send: (endpoint) => {
+      sent.push(endpoint)
+      return { ...s.pr, head: { ...s.pr.head, sha: base } }
+    },
+  })
+  assert.equal(result.action, "ignore")
+  assert.equal(sent.length, 1)
+})
+
+test("invalid scope and non-green CI never invoke a write", async () => {
+  for (const change of [
+    (s) => {
+      s.pr.head.sha = base
+    },
+    (s) => {
+      s.pr.user.id = 999
+    },
+    (s) => {
+      s.checks[0].conclusion = "failure"
+    },
+  ]) {
+    const s = fixture()
+    change(s)
+    const sent = []
+    const result = await act(123, head, {
+      load: () => s,
+      attempts: 1,
+      send: (...args) => sent.push(args),
+    })
+    assert.notEqual(result.action, "merged")
+    assert.equal(sent.length, 0)
+  }
+})
+
+test("a review is requested once, and the wait resumes through real gates", async () => {
+  const s = fixture(),
+    sent = []
+  let count = 0
+  const result = await act(123, head, {
+    writeToken: "test-only-token",
+    attempts: 2,
+    pause: async () => {},
+    load: () => {
+      const value = structuredClone(s)
+      if (count++ === 0) {
+        value.reviews = []
+        value.checks = value.checks.filter((c) => c.name !== "Ditto Review")
+      }
+      return value
+    },
+    send: (endpoint, options) => {
+      sent.push({ endpoint, options })
+      return endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr
+    },
+  })
+  assert.equal(result.action, "merged")
+  assert.equal(
+    sent[0].options.body.body,
+    `@ditto review\n\n<!-- release-notes-auto-review:${head} -->`
+  )
+  assert.equal(
+    sent.filter((request) => request.endpoint.endsWith("/comments")).length,
+    1
+  )
+})
+
+test("GitHub rejection is never reported as a merge", async () => {
+  await assert.rejects(
+    act(123, head, {
+      load: fixture,
+      attempts: 1,
+      send: (endpoint) =>
+        endpoint.endsWith("/merge") ? { merged: false } : fixture().pr,
+    }),
+    /refused/
+  )
+})
+
+test("complete REST inventories and all GraphQL thread pages are inspected", () => {
+  const s = fixture(),
+    queried = []
+  const request = (endpoint, options) => {
+    queried.push([endpoint, options])
+    if (endpoint === "graphql")
+      return {
+        data: {
+          repository: {
+            pullRequest: {
+              mergeStateStatus: "CLEAN",
+              reviewThreads: options.body.variables.endCursor
+                ? {
+                    nodes: [{ isResolved: false }],
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                  }
+                : {
+                    nodes: Array.from({ length: 100 }, () => ({
+                      isResolved: true,
+                    })),
+                    pageInfo: { hasNextPage: true, endCursor: "next" },
+                  },
+            },
+          },
+        },
+      }
+    if (endpoint.endsWith("/pulls/123")) return s.pr
+    if (endpoint.includes("/files?")) {
+      assert.equal(options.paginate, true)
+      return [[s.files[0]], [s.files[1]]]
+    }
+    if (endpoint.includes("/compare/"))
+      return { merge_base_commit: { sha: base } }
+    if (endpoint.endsWith("/git/ref/heads/main"))
+      return { object: { sha: main } }
+    if (endpoint.includes("/git/ref/tags/")) return { ref: "refs/tags/v2.5.2" }
+    if (endpoint.includes("/contents/")) {
+      const value = endpoint.includes("package.json")
+        ? endpoint.endsWith(head)
+          ? s.headPackage
+          : s.basePackage
+        : JSON.stringify(notes)
+      return {
+        encoding: "base64",
+        content: Buffer.from(value).toString("base64"),
+      }
+    }
+    if (endpoint.includes("/reviews?")) return [s.reviews]
+    if (endpoint.includes("/check-runs?")) return [{ check_runs: s.checks }]
+    if (endpoint.includes("/statuses?")) return [[]]
+    if (endpoint.includes("/comments?")) return [[]]
+    throw new Error(endpoint)
+  }
+  const result = loadSnapshot(123, request)
+  assert.equal(result.unresolved, 1)
+  assert.equal(queried.filter(([endpoint]) => endpoint === "graphql").length, 2)
+  assert.equal(assess(result).action, "wait")
+})
+
+test("event PR numbers come from data, never shell interpolation", () => {
+  assert.deepEqual(
+    candidates("workflow_dispatch", { inputs: { pr: "123" } }),
+    [123]
+  )
+  assert.deepEqual(
+    candidates("pull_request_target", { pull_request: { number: 123 } }),
+    [123]
+  )
+  assert.deepEqual(
+    candidates("issue_comment", { issue: { number: 123, pull_request: {} } }),
+    [123]
+  )
+  assert.deepEqual(candidates("issue_comment", { issue: { number: 123 } }), [])
+})
