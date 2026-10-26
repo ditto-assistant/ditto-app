@@ -238,6 +238,15 @@ function api(
   return output.trim() ? JSON.parse(output) : null
 }
 const pages = (endpoint) => api(endpoint, { paginate: true }).flat()
+function tagRef(version, request) {
+  try {
+    return request(`repos/${REPOSITORY}/git/ref/tags/v${version}`).ref
+  } catch (error) {
+    if (error.status === 404 || /\(HTTP 404\)/.test(String(error.stderr)))
+      return null
+    throw error
+  }
+}
 function content(ref, filename, request = api) {
   const data = request(`repos/${REPOSITORY}/contents/${filename}?ref=${ref}`)
   if (data.encoding !== "base64" || typeof data.content !== "string")
@@ -263,9 +272,7 @@ export function loadSnapshot(number, request = api) {
     notes: {},
     notesTags: [],
   }
-  snapshot.releaseTag = request(
-    `repos/${REPOSITORY}/git/ref/tags/v${branchVersion(pr.head.ref)}`
-  ).ref
+  snapshot.releaseTag = tagRef(branchVersion(pr.head.ref), request)
   // Reject executable/unexpected files before fetching any contributor content.
   for (const file of files) {
     if (
@@ -281,10 +288,7 @@ export function loadSnapshot(number, request = api) {
         content(pr.head.sha, file.filename, request)
       )
       const version = file.filename.slice(NOTES.length, -5)
-      if (
-        request(`repos/${REPOSITORY}/git/ref/tags/v${version}`).ref ===
-        `refs/tags/v${version}`
-      )
+      if (tagRef(version, request) === `refs/tags/v${version}`)
         snapshot.notesTags.push(version)
     }
   }

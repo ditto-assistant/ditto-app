@@ -483,6 +483,49 @@ test("complete REST inventories and all GraphQL thread pages are inspected", () 
   assert.equal(assess(result).action, "wait")
 })
 
+test("missing release/note tags are ignored; other API failures stay fatal", () => {
+  for (const missingCall of [1, 2, 0]) {
+    const s = fixture()
+    let tagCalls = 0
+    const request = (endpoint) => {
+      if (endpoint.endsWith("/pulls/123")) return s.pr
+      if (endpoint.includes("/files?")) return [s.files]
+      if (endpoint.includes("/compare/"))
+        return { merge_base_commit: { sha: base } }
+      if (endpoint.endsWith("/git/ref/heads/main"))
+        return { object: { sha: main } }
+      if (endpoint.includes("/contents/")) {
+        const value = endpoint.includes("package.json")
+          ? endpoint.endsWith(head)
+            ? s.headPackage
+            : s.basePackage
+          : JSON.stringify(notes)
+        return {
+          encoding: "base64",
+          content: Buffer.from(value).toString("base64"),
+        }
+      }
+      if (endpoint.includes("/git/ref/tags/")) {
+        tagCalls++
+        if (!missingCall || tagCalls === missingCall) {
+          const error = new Error("GitHub API error")
+          error.stderr = `gh: Reference does not exist (HTTP ${missingCall ? 404 : 500})`
+          throw error
+        }
+        return { ref: "refs/tags/v2.5.2" }
+      }
+      throw new Error(`Unexpected request: ${endpoint}`)
+    }
+    if (!missingCall)
+      assert.throws(() => loadSnapshot(123, request), /GitHub API error/)
+    else {
+      const result = assess(loadSnapshot(123, request))
+      assert.equal(result.action, "ignore")
+      assert.match(result.reason, missingCall === 1 ? /no tag/ : /untagged/)
+    }
+  }
+})
+
 test("event PR numbers come from data, never shell interpolation", () => {
   assert.deepEqual(
     candidates("workflow_dispatch", { inputs: { pr: "123" } }),
