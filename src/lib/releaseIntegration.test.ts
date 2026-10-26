@@ -178,6 +178,9 @@ describe("semantic-release integration", () => {
     expect(publishJob).toContain(
       "name: ${{ needs.draft.outputs.plan_artifact }}"
     )
+    expect(publishJob).toContain(
+      "name: ${{ needs.draft.outputs.draft_artifact }}"
+    )
     expect(notesWorkflow).toContain(
       "plan_artifact: release-notes-plan-${{ github.run_attempt }}"
     )
@@ -188,6 +191,12 @@ describe("semantic-release integration", () => {
     )
     expect(draftUpload).toContain(
       "path: src/components/WhatsNew/versions/*.json"
+    )
+    expect(draftUpload).toContain(
+      "name: release-notes-draft-${{ github.run_attempt }}"
+    )
+    expect(notesWorkflow).toContain(
+      "draft_artifact: release-notes-draft-${{ github.run_attempt }}"
     )
     expect(notesPublisher).toContain("join(draft, `${release.version}.json`)")
   })
