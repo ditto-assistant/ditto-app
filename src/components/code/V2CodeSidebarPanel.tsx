@@ -1,4 +1,5 @@
 import "./V2Code.css"
+import { A } from "@solidjs/router"
 import {
   createEffect,
   createMemo,
@@ -47,10 +48,10 @@ import {
   type CodeTaskGroup,
   type CodeTaskPrefs,
   type CodeTaskSort,
+  codeTaskTitle,
   type CodeTaskView,
   groupCodeTasksByRepo,
   groupWorkflowTasks,
-  codeTaskTitle,
   isActiveCodeTask,
   latestRunPerTask,
   moveRepoInOrder,
@@ -376,7 +377,7 @@ export function V2CodeSidebarPanel(props: {
           />
           <span class="v2-code-task-title">
             {codeTaskTitle(row.job)}
-            <Show when={row.job.workflowId}>
+            <Show when={row.job.workflowId || row.job.workflowSource}>
               <span class="v2-code-task-origin">
                 <T>Workflow run</T>
                 {" · "}
@@ -450,12 +451,12 @@ export function V2CodeSidebarPanel(props: {
         </button>
         <Show when={expanded()}>
           <Show when={props.entry.recipeId}>
-            <a
+            <A
               class="v2-code-workflow-link"
               href={`/ai/workflows?id=${encodeURIComponent(props.entry.recipeId!)}&graph=${encodeURIComponent(graph().alias)}`}
             >
               <T>Open workflow</T>
-            </a>
+            </A>
           </Show>
           <For each={props.entry.tasks}>
             {(job) => <TaskRow job={job} showRepo={props.showRepo} />}

@@ -3,9 +3,9 @@ import type { AgentJob } from "@/api/agentJobs"
 import type { GitHubStatus } from "@/api/github"
 import { codeGateAllowsStart, codeGateState } from "./codeGate"
 import {
+  codeTaskTitle,
   groupCodeTasksByRepo,
   groupWorkflowTasks,
-  codeTaskTitle,
   latestRunPerTask,
   loadCodeTaskPrefs,
   moveRepoInOrder,
@@ -117,6 +117,11 @@ describe("workflow task organization", () => {
     expect(entries.find((entry) => entry.kind === "task")).toMatchObject({
       job: { id: "manual" },
     })
+  })
+  it("groups native workflow jobs that have no fanout workflow ID", () => {
+    expect(groupWorkflowTasks([job({ workflowSource: source })])).toMatchObject(
+      [{ kind: "workflow", key: "recipe:daily-audit", name: source.recipeName }]
+    )
   })
   it("does not infer recurring origins from identical prompts or labels", () => {
     const groups = groupWorkflowTasks([

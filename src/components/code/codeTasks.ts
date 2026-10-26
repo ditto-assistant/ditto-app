@@ -36,7 +36,7 @@ export function groupWorkflowTasks(jobs: readonly AgentJob[]): CodeTaskEntry[] {
     Extract<CodeTaskEntry, { kind: "workflow" }>
   >()
   for (const job of sortCodeTasks(jobs)) {
-    if (!job.workflowId) {
+    if (!job.workflowId && !job.workflowSource) {
       out.push({ kind: "task", job })
       continue
     }

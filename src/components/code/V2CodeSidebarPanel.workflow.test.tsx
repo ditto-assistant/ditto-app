@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { MemoryRouter, Route } from "@solidjs/router"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentJob } from "@/api/agentJobs"
@@ -95,13 +96,17 @@ describe("workflow-created Code tasks", () => {
       task("manual"),
     ])
     mocks.jobs = jobs
-    render(() => <V2CodeSidebarPanel />)
+    render(() => (
+      <MemoryRouter>
+        <Route path="/" component={() => <V2CodeSidebarPanel />} />
+      </MemoryRouter>
+    ))
     const group = screen.getByRole("button", {
-      name: /Daily data-exfiltration audit Created by workflow/,
+      name: /Daily data-exfiltration audit\s*Created by workflow/,
     })
     expect(group).toHaveAttribute("aria-expanded", "false")
     expect(
-      screen.queryByRole("button", { name: /Audit Backend Workflow run/ })
+      screen.queryByRole("button", { name: /Audit Backend\s*Workflow run/ })
     ).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: /My manual task/ })).toBeVisible()
     await fireEvent.click(group)
@@ -110,17 +115,17 @@ describe("workflow-created Code tasks", () => {
       "/ai/workflows?id=audit&graph=team%2Faudit"
     )
     expect(
-      screen.getAllByRole("button", { name: /Audit Backend Workflow run/ })
+      screen.getAllByRole("button", { name: /Audit Backend\s*Workflow run/ })
     ).toHaveLength(2)
     // A status refresh must not fold the history the person just opened.
     setJobs([...jobs()])
     expect(
       screen.getByRole("button", {
-        name: /Daily data-exfiltration audit Created by workflow/,
+        name: /Daily data-exfiltration audit\s*Created by workflow/,
       })
     ).toHaveAttribute("aria-expanded", "true")
     await fireEvent.click(
-      screen.getAllByRole("button", { name: /Audit Backend Workflow run/ })[0]
+      screen.getAllByRole("button", { name: /Audit Backend\s*Workflow run/ })[0]
     )
     expect(mocks.open).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -132,14 +137,18 @@ describe("workflow-created Code tasks", () => {
   })
   it("opens a group with active work automatically", () => {
     mocks.jobs = () => [{ ...task("working", "one"), status: "running" }]
-    render(() => <V2CodeSidebarPanel />)
+    render(() => (
+      <MemoryRouter>
+        <Route path="/" component={() => <V2CodeSidebarPanel />} />
+      </MemoryRouter>
+    ))
     expect(
       screen.getByRole("button", {
-        name: /Daily data-exfiltration audit Created by workflow/,
+        name: /Daily data-exfiltration audit\s*Created by workflow/,
       })
     ).toHaveAttribute("aria-expanded", "true")
     expect(
-      screen.getByRole("button", { name: /Audit Backend Workflow run/ })
+      screen.getByRole("button", { name: /Audit Backend\s*Workflow run/ })
     ).toBeVisible()
   })
 })
