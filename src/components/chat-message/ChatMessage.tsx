@@ -742,8 +742,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     compactAssistant
                                     usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
+                                    // Also before the first part: Auto
+                                    // decides before the reply has any.
                                     header={
-                                      usesRendererFooter() ? (
+                                      usesRendererFooter() ||
+                                      props.isOptimistic ? (
                                         <Show when={props.autoDecision} keyed>
                                           {(decision) => (
                                             <AutoDecisionStatus

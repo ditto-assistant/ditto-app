@@ -1561,6 +1561,34 @@ describe("MessagePartsRenderer Android explicit content placeholder", () => {
     ).toBeInTheDocument()
   })
 
+  it("keeps the reply's header when Android hides its content", () => {
+    platformMock.info.isAndroid = true
+    platformMock.isNativePlatform = true
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          {
+            type: "text",
+            content: "Unsafe stored response",
+            safety: {
+              flagged: true,
+              explicit: true,
+              androidDisplayBlocked: true,
+              code: "moderation_blocked",
+            },
+          },
+        ]}
+        keyPrefix="android-explicit-header"
+        compactAssistant
+        header={<div data-testid="reply-header">GPT-6 Luna</div>}
+      />
+    ))
+    expect(
+      screen.getByTestId("android-explicit-message-placeholder")
+    ).toBeInTheDocument()
+    expect(screen.getByTestId("reply-header")).toBeInTheDocument()
+  })
+
   it("hides backend-flagged stored content on native Android while preserving message actions", async () => {
     const onMore = vi.fn()
     platformMock.info.isAndroid = true

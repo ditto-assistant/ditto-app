@@ -1,6 +1,7 @@
 import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
 
 import type { TokenUsage } from "@/api/LLM"
+import type { OpenRouterModel } from "@/api/openRouterModels"
 import type { LLMModel } from "@/api/schemas/model"
 import { msg, type TranslateFn } from "@/i18n"
 import { normalizeModelDisplayName } from "@/lib/model-display-names"
@@ -33,10 +34,16 @@ export function parseAutoDecision(data: unknown): AutoDecision | null {
   const model = typeof routing.model === "string" ? routing.model.trim() : ""
   if (!model) return null
   const listed = Array.isArray(routing.candidates)
-    ? routing.candidates.filter(
-        (candidate): candidate is string =>
-          typeof candidate === "string" && candidate.trim() !== ""
-      )
+    ? [
+        ...new Set(
+          routing.candidates
+            .filter(
+              (candidate): candidate is string => typeof candidate === "string"
+            )
+            .map((candidate) => candidate.trim())
+            .filter(Boolean)
+        ),
+      ]
     : []
   return {
     model,
@@ -111,9 +118,6 @@ export function readableModelName(model: string): string {
     .join(" ")
 }
 
-// The model catalogs the composer's picker loads, as infinite queries.
-const MODEL_CATALOG_KEYS = [["modelsV5"], ["openRouterModels"]] as const
-
 /**
  * The name the model picker shows for a model id ("GPT-6 Luna"), read from
  * whatever catalog pages are already cached; a readable name made from the id
@@ -134,15 +138,24 @@ export function cachedModelDisplayName(
       return normalizeModelDisplayName(row) || readableModelName(model)
     }
   }
-  for (const queryKey of MODEL_CATALOG_KEYS) {
-    for (const [, data] of queryClient.getQueriesData<{
-      pages?: { items?: LLMModel[] }[]
-    }>({ queryKey })) {
-      for (const page of data?.pages ?? []) {
-        const row = page.items?.find(matches)
-        if (row)
-          return normalizeModelDisplayName(row) || readableModelName(model)
-      }
+  for (const [, data] of queryClient.getQueriesData<{
+    pages?: { items?: LLMModel[] }[]
+  }>({ queryKey: ["modelsV5"] })) {
+    for (const page of data?.pages ?? []) {
+      const row = page.items?.find(matches)
+      if (row) return normalizeModelDisplayName(row) || readableModelName(model)
+    }
+  }
+  // OpenRouter's catalog pages hold `models`, named "Vendor: Model".
+  for (const [, data] of queryClient.getQueriesData<{
+    pages?: { models?: OpenRouterModel[] }[]
+  }>({ queryKey: ["openRouterModels"] })) {
+    for (const page of data?.pages ?? []) {
+      const row = page.models?.find(
+        (item) => item.id === model || item.canonicalSlug === model
+      )
+      const name = row?.name.replace(/^[^:]+:\s*/, "").trim()
+      if (name) return name
     }
   }
   return readableModelName(model)

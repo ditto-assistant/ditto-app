@@ -36,6 +36,16 @@ describe("parseAutoDecision", () => {
     })
   })
 
+  it("trims and dedupes the candidates before checking the chosen model", () => {
+    expect(
+      parseAutoDecision({
+        mode: "auto",
+        model: "a/x",
+        candidates: [" a/x ", "a/x", " ", "b/y"],
+      })?.candidates
+    ).toEqual(["a/x", "b/y"])
+  })
+
   it("always lists the chosen model among the candidates", () => {
     expect(
       parseAutoDecision({ mode: "auto", model: "a/x", candidates: ["a/y", 3] })
@@ -161,6 +171,20 @@ describe("cachedModelDisplayName", () => {
     )
     expect(cachedModelDisplayName(queryClient, "openai/gpt-6.1-sol")).toBe(
       "GPT-6.1 Sol"
+    )
+  })
+
+  it("reads OpenRouter's catalog pages, which hold models", () => {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(["openRouterModels", "infinite"], {
+      pages: [
+        {
+          models: [{ id: "moonshotai/kimi-k3", name: "MoonshotAI: Kimi K3" }],
+        },
+      ],
+    })
+    expect(cachedModelDisplayName(queryClient, "moonshotai/kimi-k3")).toBe(
+      "Kimi K3"
     )
   })
 })

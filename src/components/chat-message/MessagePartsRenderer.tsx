@@ -3336,6 +3336,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         when={!hideExplicitContent()}
         fallback={
           <div class="mb-2">
+            {props.header}
             <AndroidExplicitContentPlaceholder />
             {footer()}
           </div>

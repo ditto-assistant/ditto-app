@@ -526,6 +526,29 @@ describe("ChatMessage", () => {
     )
   })
 
+  it("shows Auto's choice before the reply's first part", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[]}
+        autoDecision={{
+          model: "openai/gpt-6-luna",
+          effort: "low",
+          candidates: ["openai/gpt-6-luna"],
+          level: "quick",
+          tier: "fast",
+          reason: "simple",
+        }}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.getByTestId("auto-decision-status")).toHaveTextContent(
+      "GPT-6 Luna"
+    )
+  })
+
   it("draws no Auto header when the feed passes no choice", () => {
     render(() => (
       <ChatMessage
