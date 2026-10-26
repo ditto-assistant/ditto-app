@@ -68,7 +68,7 @@ export function ChatAppConnectionsCard(props: {
           <Plug size={16} aria-hidden="true" />
           <T>Available to connect</T>
         </div>
-        <div class="grid auto-rows-fr grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-2">
+        <div class="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2">
           <For each={props.apps}>
             {(app) => (
               <Show
