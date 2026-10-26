@@ -278,6 +278,73 @@ export const safeBrowserURL = (value: string | undefined): string => {
 }
 
 /**
+ * Sandbox that runs artifact HTML in an opaque origin. Use it for inline
+ * `srcdoc` content and generic preview URLs; `htmlFrameSandbox` reserves the
+ * own-origin exception for recognized Ditto Code deployment URLs. Without it
+ * an app-origin frame could run as the app: with `allow-scripts`
+ * the artifact could then read the app's storage (including the Firebase
+ * refresh token) and remove its own sandbox (DITTO-400).
+ */
+export const OPAQUE_HTML_FRAME_SANDBOX =
+  "allow-forms allow-modals allow-popups allow-scripts"
+
+/**
+ * Own-origin sandbox for recognized Ditto Code deployment URLs. Full-stack
+ * apps need their origin for relative `fetch` calls, storage and cookies.
+ * Generic external previews stay opaque, including after self-navigation.
+ */
+export const CROSS_ORIGIN_HTML_FRAME_SANDBOX =
+  "allow-forms allow-modals allow-popups allow-same-origin allow-scripts"
+
+/**
+ * `value` when it is an http(s) URL on a different origin from the app;
+ * "" otherwise. This origin check alone does not grant `allow-same-origin`.
+ * `javascript:`,
+ * `data:` and `blob:` URLs, relative paths and app-origin URLs are refused.
+ */
+export const crossOriginFrameURL = (value: string | undefined): string => {
+  const safe = safeBrowserURL(value)
+  if (!safe) return ""
+  const url = new URL(safe)
+  if (url.protocol !== "http:" && url.protocol !== "https:") return ""
+  if (typeof window !== "undefined" && url.origin === window.location.origin) {
+    return ""
+  }
+  return url.href
+}
+
+// Cloud Run's URL for a Ditto Code deployment: the backend names each service
+// `ditto-app-<12 hex>`. This recognizes the supported deployment URL shape;
+// it does not verify who deployed it. Only these full-stack URLs keep their
+// own origin for compatibility. Other preview URLs remain opaque even when
+// their initial address is cross-origin, because a frame can self-navigate.
+const DEPLOYED_APP_HOST =
+  /^ditto-app-[a-f0-9]{12}(?:-[a-z0-9-]+)?\.(?:[a-z0-9-]+\.)*run\.app$/
+
+/**
+ * `value` when it matches the supported https Ditto Code deployment URL shape;
+ * "" otherwise. This is not proof of deployment ownership.
+ */
+export const deployedAppFrameURL = (value: string | undefined): string => {
+  const safe = crossOriginFrameURL(value)
+  if (!safe) return ""
+  const url = new URL(safe)
+  return url.protocol === "https:" && DEPLOYED_APP_HOST.test(url.hostname)
+    ? url.href
+    : ""
+}
+
+/** Generic HTML previews stay opaque; supported full-stack apps keep their origin. */
+export const htmlFrameSandbox = (src: string): string =>
+  deployedAppFrameURL(src)
+    ? CROSS_ORIGIN_HTML_FRAME_SANDBOX
+    : OPAQUE_HTML_FRAME_SANDBOX
+
+/** Preserve the legacy viewer's exports without widening V2 iframe permissions. */
+export const legacyHtmlFrameSandbox = (src = ""): string =>
+  `${htmlFrameSandbox(src)} allow-downloads`
+
+/**
  * The best URL for showing or downloading a file, preferring a render-ready
  * preview over the raw original.
  */

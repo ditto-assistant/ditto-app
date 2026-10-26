@@ -296,6 +296,7 @@ import {
   artifactActionCapabilities,
   artifactDisplayKind,
   artifactViewerCapabilities,
+  deployedAppFrameURL,
   isAudioArtifact,
   isBookmarkArtifact,
   isCsvArtifact,
@@ -307,6 +308,7 @@ import {
   isMarkdownArtifact,
   isPdfArtifact,
   getArtifactKindLabel,
+  legacyHtmlFrameSandbox,
 } from "@/lib/artifactTypes"
 import {
   csvColumnCount,
@@ -11869,7 +11871,7 @@ const CsvTablePreview: Component<{
   )
 }
 
-const ArtifactBody: Component<{
+export const ArtifactBody: Component<{
   artifact: AgentArtifact
   readLoading: boolean
   readError: Error | null
@@ -11929,6 +11931,15 @@ const ArtifactBody: Component<{
   const generatedPdfSource = createMemo(() =>
     isGeneratedPdfArtifact(props.artifact)
   )
+  // Share this decision between the editor gate and live preview. Rejected
+  // metadata must neither load as a live app nor suppress the HTML editor.
+  const serviceUrl = createMemo(() => {
+    const raw = props.artifact.metadata?.serviceUrl
+    return (
+      deployedAppFrameURL(typeof raw === "string" ? raw : undefined) ||
+      undefined
+    )
+  })
   const nativeBottomReachabilityClass = () =>
     props.nativeBottomReachability
       ? "native-bottom-reachability-scroll"
@@ -12003,8 +12014,7 @@ const ArtifactBody: Component<{
           displayKind() === "html" &&
           props.viewMode === "edit" &&
           props.canEdit &&
-          !((props.artifact.metadata as Record<string, unknown> | undefined)
-            ?.serviceUrl as string | undefined)
+          !serviceUrl()
         }
       >
         <SourceCodeEditor
@@ -12016,13 +12026,6 @@ const ArtifactBody: Component<{
       </Match>
       <Match when={displayKind() === "html"}>
         {(() => {
-          // Memoize serviceUrl so iframe doesn't reload on every query refetch
-          const serviceUrl = createMemo(() => {
-            const m = props.artifact.metadata as
-              | Record<string, unknown>
-              | undefined
-            return (m?.serviceUrl as string | undefined) || undefined
-          })
           const meta = () =>
             props.artifact.metadata as Record<string, unknown> | undefined
           return (
@@ -12095,19 +12098,34 @@ const ArtifactBody: Component<{
                   </div>
                 </Show>
               </div>
-              <iframe
-                sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
-                class="flex-1 border-0 bg-white"
-                src={serviceUrl() || undefined}
-                srcdoc={
-                  serviceUrl()
-                    ? undefined
-                    : extractHtmlFromCodeBlock(props.content)
+              {/* A srcdoc frame would share the app's origin, so inline HTML
+                  never gets allow-same-origin. serviceUrl has already passed
+                  deployedAppFrameURL, so the live frame is always an https
+                  run.app URL with the supported deployment shape. These
+                  full-stack apps keep their origin for relative fetches,
+                  storage and cookies. One frame per mode, so a stale srcdoc never
+                  covers a live URL. */}
+              <Show
+                when={serviceUrl()}
+                keyed
+                fallback={
+                  <iframe
+                    sandbox={legacyHtmlFrameSandbox()}
+                    class="flex-1 border-0 bg-white"
+                    srcdoc={extractHtmlFromCodeBlock(props.content)}
+                    title={t(msg("HTML Preview"))}
+                  />
                 }
-                title={
-                  serviceUrl() ? t(msg("Live App")) : t(msg("HTML Preview"))
-                }
-              />
+              >
+                {(url) => (
+                  <iframe
+                    sandbox={legacyHtmlFrameSandbox(url)}
+                    class="flex-1 border-0 bg-white"
+                    src={url}
+                    title={t(msg("Live App"))}
+                  />
+                )}
+              </Show>
             </div>
           )
         })()}

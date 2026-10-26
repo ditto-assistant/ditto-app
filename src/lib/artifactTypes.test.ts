@@ -10,8 +10,14 @@ import {
   artifactSourceKind,
   artifactViewerCapabilities,
   creatableTextArtifactType,
+  CROSS_ORIGIN_HTML_FRAME_SANDBOX,
+  crossOriginFrameURL,
+  deployedAppFrameURL,
+  htmlFrameSandbox,
   isDocxArtifact,
   isHtmlWrappedArtifact,
+  legacyHtmlFrameSandbox,
+  OPAQUE_HTML_FRAME_SANDBOX,
   uploadArtifactPlan,
 } from "./artifactTypes"
 
@@ -490,5 +496,93 @@ describe("uploadArtifactPlan", () => {
       expect(uploadArtifactPlan(name, type)).toEqual({
         encoding: "unsupported",
       })
+  })
+})
+
+describe("HTML frame sandboxes (DITTO-400)", () => {
+  const tokens = (sandbox: string) => sandbox.split(/\s+/)
+
+  it("never lets inline HTML run as the app", () => {
+    expect(tokens(OPAQUE_HTML_FRAME_SANDBOX)).toContain("allow-scripts")
+    expect(tokens(OPAQUE_HTML_FRAME_SANDBOX)).not.toContain("allow-same-origin")
+    expect(tokens(OPAQUE_HTML_FRAME_SANDBOX)).not.toContain(
+      "allow-popups-to-escape-sandbox"
+    )
+  })
+
+  it.each([
+    "",
+    "https://attacker.example/app",
+    "https://ditto-app-0123456789ab-uc.a.run.app",
+  ])(
+    "preserves legacy downloads without broadening the origin policy: %s",
+    (value) => {
+      expect(tokens(legacyHtmlFrameSandbox(value))).toContain("allow-downloads")
+      expect(
+        legacyHtmlFrameSandbox(value).replace(" allow-downloads", "")
+      ).toBe(htmlFrameSandbox(value))
+      expect(tokens(htmlFrameSandbox(value))).not.toContain("allow-downloads")
+      expect(tokens(legacyHtmlFrameSandbox(value))).not.toContain(
+        "allow-popups-to-escape-sandbox"
+      )
+    }
+  )
+
+  it.each([
+    "javascript:alert(document.domain)",
+    " JavaScript:alert(1)",
+    "data:text/html,<script>parent.document.title=1</script>",
+    "blob:https://attacker.example/0b3c5f1e",
+    "/files/page.html",
+    "page.html",
+    `${window.location.origin}/files/page.html`,
+    window.location.origin,
+  ])("keeps %s off the app's origin", (value) => {
+    expect(crossOriginFrameURL(value)).toBe("")
+    expect(htmlFrameSandbox(value)).toBe(OPAQUE_HTML_FRAME_SANDBOX)
+  })
+
+  it("treats a missing URL as no live frame", () => {
+    expect(crossOriginFrameURL(undefined)).toBe("")
+    expect(crossOriginFrameURL("")).toBe("")
+  })
+
+  it("lets a recognized full-stack deployment keep its origin", () => {
+    const live = "https://ditto-app-0123456789ab-uc.a.run.app"
+    expect(crossOriginFrameURL(live)).toBe(`${live}/`)
+    expect(htmlFrameSandbox(live)).toBe(CROSS_ORIGIN_HTML_FRAME_SANDBOX)
+    expect(tokens(CROSS_ORIGIN_HTML_FRAME_SANDBOX)).toContain(
+      "allow-same-origin"
+    )
+  })
+
+  it.each([
+    "https://attacker.example/app",
+    "http://files.example/page.html",
+    "https://share.heyditto.ai/artifact/page?render=html",
+    "https://a.dittousercontent.com/artifact/page",
+    "https://ditto-app-0123456789ab.run.app.example/page",
+  ])("keeps a generic cross-origin preview opaque: %s", (value) => {
+    expect(crossOriginFrameURL(value)).toBe(new URL(value).href)
+    expect(htmlFrameSandbox(value)).toBe(OPAQUE_HTML_FRAME_SANDBOX)
+  })
+
+  it.each([
+    "https://ditto-app-0123456789ab-uc.a.run.app",
+    "https://ditto-app-0123456789ab-22790208601.us-central1.run.app/path",
+  ])("accepts the deployed app URL %s", (value) => {
+    expect(deployedAppFrameURL(value)).toBe(new URL(value).href)
+  })
+
+  it.each([
+    "javascript:alert(1)",
+    "http://ditto-app-0123456789ab-uc.a.run.app",
+    "https://attacker.example/app",
+    "https://ditto-app-0123456789ab.run.app.example",
+    "https://evil-ditto-app-0123456789ab-uc.a.run.app",
+    "https://ditto-app-0123456789ab-uc.a.run.app@attacker.example/",
+    "https://ditto-app-xyz-uc.a.run.app",
+  ])("refuses %s as a deployed app", (value) => {
+    expect(deployedAppFrameURL(value)).toBe("")
   })
 })
