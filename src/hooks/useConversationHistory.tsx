@@ -184,11 +184,16 @@ class PendingCommandMessages extends Map<string, PendingCommandMessage[]> {
 }
 const pendingCommandMessages = new PendingCommandMessages()
 const [pendingCommandRevision, setPendingCommandRevision] = createSignal(0)
+// A finalized command row's durable pair id → the `remote-*` id it had. The
+// cache renames its copy of the row a layout later (swapPendingPairId), and
+// until it does, both ids would render: the same exchange twice for a frame.
+const commandMessageAliases = new Map<string, string>()
 
 export const resetPendingCommandMessagesForTesting = (
   preserveStorage = false
 ): void => {
   pendingCommandMessages.clear()
+  commandMessageAliases.clear()
   if (!preserveStorage) {
     try {
       for (let index = sessionStorage.length - 1; index >= 0; index--) {
@@ -1557,7 +1562,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const commandMessages = pendingCommandMessages.get(commandScopeKey) ?? []
     const itemIds = new Set(items.map((item) => item.id))
     const visibleItems = [
-      ...commandMessages.filter((message) => !itemIds.has(message.id)),
+      ...commandMessages.filter(
+        (message) =>
+          !itemIds.has(message.id) &&
+          !itemIds.has(commandMessageAliases.get(message.id) ?? "")
+      ),
       ...items,
     ]
     const slot =
@@ -1630,6 +1639,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         message.id.startsWith("remote-") || !durableIDs.has(message.id)
     )
     if (remainingMessages.length === commandMessages.length) return
+    for (const message of commandMessages) {
+      if (!remainingMessages.includes(message))
+        commandMessageAliases.delete(message.id)
+    }
     if (remainingMessages.length === 0) {
       pendingCommandMessages.delete(commandScopeKey)
     } else {
@@ -1916,6 +1929,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
     const existing = pendingCommandMessages.get(commandScopeKey)
     if (!existing?.some((message) => message.id === pendingMessageId)) return
+    if (finalizedPairID && finalizedPairID !== pendingMessageId) {
+      commandMessageAliases.set(finalizedPairID, pendingMessageId)
+    }
     pendingCommandMessages.set(
       commandScopeKey,
       existing.map((message) =>

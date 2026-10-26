@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createEffect, createRoot, createSignal, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ConversationProvider,
@@ -2156,6 +2156,44 @@ describe("Ditto Router turns", () => {
         ]),
       })
     )
+  })
+
+  it("never lists a finishing queued turn twice while its id is swapped", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const typed = "One sentence about otters"
+    const bubbleID = get().addCommandMessage(
+      [{ type: "text", content: typed }],
+      "main",
+      "queue-turn-otters"
+    )
+    get().startRemoteStream("main", typed, "", { turnID: "queue-turn-otters" })
+    get().appendRemoteStream("main", "Otters hold hands.", "", {
+      turnID: "queue-turn-otters",
+    })
+    const rowsWithPrompt = () =>
+      get()
+        .messages()
+        .filter((message) =>
+          (message.input ?? []).some((part) => part.content.includes(typed))
+        )
+        .map((message) => message.id)
+    // Every state the feed can render between the stream ending and the
+    // cache's deferred id swap: the bridge already names the durable pair, the
+    // cache still has the remote row. Both at once drew the pair twice.
+    const seen: string[][] = []
+    const stop = createRoot((dispose) => {
+      createEffect(() => seen.push(rowsWithPrompt()))
+      return dispose
+    })
+    get().finishRemoteStream("main", "pair-otters", "", {
+      turnID: "queue-turn-otters",
+    })
+    seen.push(rowsWithPrompt())
+    await vi.waitFor(() => expect(rowsWithPrompt()).toEqual(["pair-otters"]))
+    stop()
+    expect(seen.every((ids) => ids.length === 1)).toBe(true)
+    expect(seen[0]).toEqual([bubbleID])
   })
 
   it("replaces the follow-up bubble it answers instead of keeping both", async () => {
