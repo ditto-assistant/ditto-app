@@ -59,6 +59,18 @@ export const SetupKeyringResponseSchema = z.object({
 export type SetupKeyringResponse = z.infer<typeof SetupKeyringResponseSchema>
 
 const StatusSchema = z.object({ status: z.string() })
+export const RotatePassphraseResponseSchema = z.object({
+  status: z.literal("rotated"),
+})
+export const RecoverPassphraseResponseSchema = z.object({
+  status: z.literal("recovered"),
+})
+export type RotatePassphraseResponse = z.infer<
+  typeof RotatePassphraseResponseSchema
+>
+export type RecoverPassphraseResponse = z.infer<
+  typeof RecoverPassphraseResponseSchema
+>
 
 export function getKeyring(): Promise<Result<Keyring>> {
   return fetchDittoAPI("/api/v5/secrets/keyring", KeyringSchema)
@@ -81,21 +93,29 @@ export function setupKeyring(
 export function rotatePassphrase(
   currentPassphrase: string,
   newPassphrase: string
-): Promise<Result<Keyring>> {
-  return fetchDittoAPI("/api/v5/secrets/keyring/rotate", KeyringSchema, {
-    method: "POST",
-    body: { currentPassphrase, newPassphrase },
-  })
+): Promise<Result<RotatePassphraseResponse>> {
+  return fetchDittoAPI(
+    "/api/v5/secrets/keyring/rotate",
+    RotatePassphraseResponseSchema,
+    {
+      method: "POST",
+      body: { currentPassphrase, newPassphrase },
+    }
+  )
 }
 
 export function recoverPassphrase(
   recoveryCode: string,
   newPassphrase: string
-): Promise<Result<Keyring>> {
-  return fetchDittoAPI("/api/v5/secrets/keyring/recover", KeyringSchema, {
-    method: "POST",
-    body: { recoveryCode, newPassphrase },
-  })
+): Promise<Result<RecoverPassphraseResponse>> {
+  return fetchDittoAPI(
+    "/api/v5/secrets/keyring/recover",
+    RecoverPassphraseResponseSchema,
+    {
+      method: "POST",
+      body: { recoveryCode, newPassphrase },
+    }
+  )
 }
 
 /** Irreversible: deletes the keyring and every secret under it. */

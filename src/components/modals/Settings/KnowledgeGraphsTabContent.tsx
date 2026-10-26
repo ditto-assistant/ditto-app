@@ -66,6 +66,7 @@ import {
   guestShareInput,
   isProvisionedAppGraph,
 } from "@/components/modals/Settings/knowledgeGraphsAccess"
+import { GraphEncryptionPanel } from "@/components/modals/Settings/GraphEncryptionPanel"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useDismissKnowledgeGraphShare,
@@ -1406,12 +1407,7 @@ export default function KnowledgeGraphsTabContent() {
     <V2SettingsPage class="v2-settings-groups-page">
       <V2SettingsGroup
         title={<T>Active Memory</T>}
-        description={
-          <T>
-            Manage the address and sharing for your Main Memory or another
-            Memory you manage.
-          </T>
-        }
+        description={<T>Choose a Memory to manage its privacy and access.</T>}
         bodyClass="v2-settings-form-body"
       >
         <GraphSwitcher />
@@ -1462,6 +1458,15 @@ export default function KnowledgeGraphsTabContent() {
             </div>
           }
         >
+          {/* Put protection first after the Memory picker. Encryption routes
+              require the actual kg_id, not the app id used for sharing. */}
+          <Show when={user()?.uid} keyed>
+            {(_uid) => (
+              <GraphEncryptionPanel
+                kg={() => activeAccessGraph()?.kgID ?? ""}
+              />
+            )}
+          </Show>
           {/* Personal and company child graphs use their authoritative graph
               slug. Only a company main graph is addressed by the company handle. */}
           <Show
@@ -1503,14 +1508,19 @@ export default function KnowledgeGraphsTabContent() {
         </Show>
       </Show>
 
-      {/* Graphs you follow — these are about you as a subscriber, independent of
-          which of your own graphs is selected above. */}
-      <div class="space-y-8 border-t pt-6">
-        <SharedWithYouPanel />
-        <SubscribePanel />
-        <SubscriptionsList />
-        <AppGraphsPanel />
-      </div>
+      {/* Less frequent subscription controls stay available without crowding
+          the selected Memory's settings or the user's own Memory list. */}
+      <details class="border-t pt-4">
+        <summary class="cursor-pointer py-3 text-sm font-semibold">
+          <T>Shared memories</T>
+        </summary>
+        <div class="space-y-6 pt-3">
+          <SharedWithYouPanel />
+          <SubscribePanel />
+          <SubscriptionsList />
+          <AppGraphsPanel />
+        </div>
+      </details>
     </V2SettingsPage>
   )
 }
