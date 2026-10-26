@@ -11,6 +11,51 @@
   transform: rotateY(var(--ps-view-y, 0deg));
   transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
 }
+.ps-body-pose {
+  transform-style: preserve-3d;
+  transform-origin: 50% 86%;
+}
+/* The body's gesture shares a clock with its hands. Resting poses also carry
+   the activity when motion is reduced. Camera choice remains on the parent. */
+.ps-actor:not([data-scene="simple"]) .ps-character,
+.ps-actor:not([data-scene="simple"]) .pd-eyes {
+  animation: none;
+}
+.ps-actor[data-scene="computer"] .ps-body-pose {
+  transform: translate(8px, 36px) rotateX(22deg) rotateZ(6deg);
+  animation: ps-body-type 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.ps-actor[data-scene="notebook"] .ps-body-pose {
+  transform: translate(13px, 34px) rotateX(42deg) rotateZ(-10deg);
+  animation: ps-body-write 2.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.ps-actor[data-scene="conductor"] .ps-body-pose {
+  animation: ps-body-conduct 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.ps-actor[data-scene="marshaller"] .ps-body-pose {
+  animation: ps-body-marshal 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.ps-actor[data-scene="scholar"] .ps-body-pose {
+  transform: translate(-5px, 23px) rotateX(30deg) rotateZ(-5deg);
+  animation: ps-body-study 3.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.ps-actor[data-scene="surveyor"] .ps-body-pose {
+  transform: translate(6px, 26px) rotateX(32deg) rotateZ(-7deg);
+  animation: ps-body-survey 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.ps-actor[data-scene="teacher"] .ps-body-pose {
+  transform: translate(4px, 8px) rotateX(8deg) rotateZ(5deg);
+  animation: ps-body-teach 3s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.ps-actor[data-scene="computer"] .pd-eyes,
+.ps-actor[data-scene="teacher"] .pd-eyes {
+  transform: translate(4px, 3px);
+}
+.ps-actor[data-scene="notebook"] .pd-eyes,
+.ps-actor[data-scene="surveyor"] .pd-eyes,
+.ps-actor[data-scene="scholar"] .pd-eyes {
+  transform: translate(1px, 5px);
+}
 .ps-character {
   transform-style: preserve-3d;
 }
@@ -18,7 +63,7 @@
   transform: translateZ(2px);
 }
 .ps-depth {
-  transform: translateZ(-6px);
+  transform: translateZ(-12px);
 }
 .ps-depth * {
   fill: var(--ps-fold);
@@ -31,17 +76,7 @@
 }
 .ps-actor[data-scene="computer"],
 .ps-actor[data-scene="teacher"] {
-  transform: translateX(-32px) rotateY(var(--ps-view-y, 32deg)) rotateZ(-3deg);
-}
-.ps-actor[data-scene="mail"] {
-  position: absolute;
-  top: 207px;
-  clip-path: inset(80px 0 0 0);
-  left: calc(50% - 130px);
-  padding: 0;
-  transform-origin: 0 0;
-  transform: scale(0.48) rotateY(var(--ps-view-y, 0deg));
-  z-index: 3;
+  transform: translateX(-32px) rotateY(var(--ps-view-y, 58deg));
 }
 .ps-work-scene {
   --scene-paper: var(--ditto-paper);
@@ -70,10 +105,10 @@
   transform-origin: center;
 }
 .ps-type-left {
-  animation: ps-hand-type-left 700ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation: ps-hand-type-left 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 .ps-type-right {
-  animation: ps-hand-type-right 850ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation: ps-hand-type-right 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 .ps-scene-key {
   animation: ps-key-contact 1.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
@@ -101,11 +136,11 @@
 }
 .ps-conductor-left {
   transform-origin: 57px 101px;
-  animation: ps-conduct-left 1.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation: ps-conduct-left 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 .ps-conductor-right {
   transform-origin: 263px 101px;
-  animation: ps-conduct-right 2.1s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation: ps-conduct-right 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 .ps-subagent-trio {
   position: absolute;
@@ -147,6 +182,24 @@
 .ps-road {
   animation: ps-road-move 2s linear infinite;
 }
+.ps-mail-truck {
+  animation: ps-van-arrive 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.ps-mail-chassis {
+  animation: ps-van-suspension 800ms cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.ps-mail-wheel {
+  animation: ps-wheel-roll 1.2s linear infinite;
+}
+.ps-mail-driver {
+  perspective: 300px;
+  transform-origin: 50% 80%;
+  transform: translate(2px, 8px) rotateY(24deg) rotateZ(6deg);
+  animation: ps-driver-steer 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.ps-mail-driver .ps-character {
+  animation: none;
+}
 .ps-mail-handoff {
   animation: ps-mail-pass 2.3s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -160,12 +213,15 @@
   opacity: 0;
 }
 .ps-work-scene[data-delivery="waiting"] .ps-road,
-.ps-work-scene[data-delivery="confirmed"] .ps-road {
+.ps-work-scene[data-delivery="confirmed"] .ps-road,
+.ps-work-scene:not([data-delivery="sending"]) .ps-mail-chassis,
+.ps-work-scene:not([data-delivery="sending"]) .ps-mail-wheel,
+.ps-work-scene:not([data-delivery="sending"]) .ps-mail-driver {
   animation-play-state: paused;
 }
 .ps-mail-provider {
   position: absolute;
-  right: -2px;
+  right: 4px;
   top: 24px;
   display: grid;
   place-items: center;
@@ -187,6 +243,10 @@
   background: var(--av-text);
   color: var(--av-ground);
 }
+.ps-mail-provider > span:last-child:not(:first-child) > svg {
+  width: 12px;
+  height: 12px;
+}
 .ps-adjust-glasses {
   transform-origin: 78px 29px;
   animation: ps-push-glasses 3.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
@@ -207,6 +267,7 @@
   animation: ps-screen-work 4s steps(10, end) infinite;
 }
 .ps-work-scene[data-motion="paused"] *,
+.ps-stage[data-motion="paused"] .ps-body-pose,
 .ps-stage[data-motion="paused"] .ps-actor * {
   animation-play-state: paused !important;
 }
@@ -234,21 +295,144 @@
 .ps-view-options .ps-surprises {
   margin-left: auto;
 }
+@keyframes ps-body-type {
+  0%,
+  50%,
+  100% {
+    transform: translate(3px, 30px) rotateX(14deg) rotateY(-3deg) rotateZ(3deg);
+  }
+  25%,
+  75% {
+    transform: translate(11px, 40px) rotateX(25deg) rotateY(5deg) rotateZ(7deg);
+  }
+}
+@keyframes ps-body-write {
+  0%,
+  100% {
+    transform: translate(3px, 23px) rotateX(30deg) rotateZ(-6deg);
+  }
+  18% {
+    transform: translate(14px, 35px) rotateX(43deg) rotateZ(-10deg);
+  }
+  35% {
+    transform: translate(20px, 39px) rotateX(47deg) rotateZ(-12deg);
+  }
+  55% {
+    transform: translate(8px, 31px) rotateX(39deg) rotateZ(-8deg);
+  }
+  75% {
+    transform: translate(19px, 42px) rotateX(49deg) rotateZ(-12deg);
+  }
+}
+@keyframes ps-body-conduct {
+  0%,
+  100% {
+    transform: translate(-11px, 3px) rotateY(-18deg) rotateZ(-7deg);
+  }
+  35% {
+    transform: translate(12px, 12px) rotateX(13deg) rotateY(20deg) rotateZ(8deg);
+  }
+  60% {
+    transform: translate(-5px, 6px) rotateX(5deg) rotateY(-8deg) rotateZ(-3deg);
+  }
+}
+@keyframes ps-body-marshal {
+  0%,
+  100% {
+    transform: translate(-9px, 2px) rotateX(4deg) rotateY(-17deg) rotateZ(-5deg);
+  }
+  40%,
+  60% {
+    transform: translate(9px, 17px) rotateX(18deg) rotateY(17deg) rotateZ(5deg);
+  }
+}
+@keyframes ps-body-study {
+  0%,
+  100% {
+    transform: translate(-7px, 6px) rotateY(-10deg) rotateZ(-4deg);
+  }
+  35% {
+    transform: translate(-12px, 14px) rotateX(13deg) rotateY(-18deg)
+      rotateZ(-7deg);
+  }
+  60%,
+  80% {
+    transform: translate(6px, 35px) rotateX(39deg) rotateY(9deg) rotateZ(6deg);
+  }
+}
+@keyframes ps-body-survey {
+  0%,
+  100% {
+    transform: translate(-4px, 6px) rotateX(5deg) rotateZ(-2deg);
+  }
+  40%,
+  70% {
+    transform: translate(10px, 35px) rotateX(39deg) rotateY(-12deg)
+      rotateZ(-9deg);
+  }
+}
+@keyframes ps-body-teach {
+  0%,
+  100% {
+    transform: translate(-2px, 2px) rotateY(-8deg) rotateZ(-3deg);
+  }
+  35% {
+    transform: translate(10px, 14px) rotateX(12deg) rotateY(13deg) rotateZ(7deg);
+  }
+  60% {
+    transform: translate(4px, 7px) rotateY(4deg) rotateZ(2deg);
+  }
+}
+@keyframes ps-van-arrive {
+  from {
+    transform: translateX(-26px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes ps-van-suspension {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+  50% {
+    transform: translateY(-2px) rotate(-0.4deg);
+  }
+}
+@keyframes ps-wheel-roll {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ps-driver-steer {
+  0%,
+  100% {
+    transform: translate(2px, 8px) rotateY(24deg) rotateZ(6deg);
+  }
+  50% {
+    transform: translate(4px, 11px) rotateY(32deg) rotateZ(10deg);
+  }
+}
 @keyframes ps-hand-type-left {
   0%,
+  50%,
   100% {
     transform: translate(-3px, -4px) rotate(7deg);
   }
-  45% {
+  25%,
+  75% {
     transform: translate(2px, 8px) rotate(-5deg);
   }
 }
 @keyframes ps-hand-type-right {
   0%,
+  50%,
   100% {
     transform: translate(3px, 6px) rotate(-7deg);
   }
-  45% {
+  25%,
+  75% {
     transform: translate(-2px, -5px) rotate(6deg);
   }
 }
@@ -407,7 +591,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ps-work-scene *,
-  .ps-stage .ps-actor {
+  .ps-stage .ps-actor,
+  .ps-stage .ps-body-pose {
     animation: none !important;
     transition: none !important;
   }

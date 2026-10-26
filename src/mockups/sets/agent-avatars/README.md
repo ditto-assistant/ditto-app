@@ -1,5 +1,30 @@
 # Agent avatar studies
 
+## Working poses and delivery van
+
+The body now participates in every work scene. Computer work turns the paper
+58 degrees toward the monitor and leans into typing bursts on the same 1.4-second
+clock as both hands. Writing bows over the notebook and follows the pen's
+2.8-second motion. Conducting, ground crew, studying, surveying and teaching each
+have a separate weight shift coordinated with their hands. These are layered
+paper perspective poses, rather than a full 3D character mesh.
+
+The mail scene now uses a rounded delivery van with a visible customized driver,
+steering hand, suspension and rolling wheels. The driver sits inside the window
+instead of clipping a large face behind the truck. Waiting and confirmed states
+stop the driving motion; only confirmed delivery shows a check.
+
+![Working body poses and delivery van](review/paper-body-motion.gif)
+
+This pass was checked in the local browser: body transforms change while moving;
+pause freezes the body and pen exactly; reduced motion retains a static bowed
+pose and status text. Eight phone scenes and six provider receipt states were
+measured at 390px. The initial mail destination/receipt overflow reproduced and
+was fixed by reserving badge space and sizing its icon. The final sweep had zero
+overflow cases. Focused lint, full typecheck and the mockups build pass; local
+full check is also recorded on the draft PR. No provider actions or production
+avatar behavior were exercised.
+
 ## Paper family, second round
 
 The Paper family URL now opens a larger character and motion studio. The other

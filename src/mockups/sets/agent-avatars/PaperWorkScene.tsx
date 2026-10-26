@@ -2,7 +2,7 @@ import { For, Match, Show, Switch } from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { tones } from "./data"
-import PaperCharacter, { paperLooks } from "./PaperCharacter"
+import PaperCharacter, { type PaperLook, paperLooks } from "./PaperCharacter"
 import type { WorkState } from "./paperScenario"
 import "./paperScenes.css"
 
@@ -105,6 +105,7 @@ export default function PaperWorkScene(props: {
   scene: SceneID
   activity: WorkState
   tone: number
+  look: PaperLook
   moving: boolean
 }) {
   const provider = () =>
@@ -254,25 +255,89 @@ export default function PaperWorkScene(props: {
           </Match>
           <Match when={props.scene === "mail"}>
             <g class="ps-mail-truck">
-              <path
-                d="M24 95h75l26 35v63H24ZM40 108h49l20 29H40Z"
-                fill="var(--scene-fold)"
-                fill-rule="evenodd"
-              />
-              <path d="M40 108h49l20 29H40Z" fill="none" />
-              <path d="M125 105h127v88H125Z" fill="var(--scene-paper)" />
-              <path d="M24 175h228v18H24Z" fill="var(--scene-fold)" />
-              <path d="M135 108v64" opacity=".25" />
-              <rect x="164" y="128" width="50" height="32" rx="3" />
-              <path d="m165 130 24 17 24-17" />
-              <circle cx="63" cy="193" r="16" fill="var(--scene-canvas)" />
-              <circle cx="218" cy="193" r="16" fill="var(--scene-canvas)" />
-              <g class="ps-wheel-spokes">
+              <g class="ps-mail-chassis">
                 <path
-                  d="M53 193h20m-10-10v20M208 193h20m-10-10v20"
+                  d="M49 169V72q0-14 14-14h108v111Z"
+                  fill="var(--scene-paper)"
+                />
+                <path
+                  d="M59 67h102m-100 98h97M171 67v97"
+                  stroke="var(--scene-fold)"
+                />
+                <path
+                  d="M171 66h61q14 0 21 14l20 41 13 7q7 4 7 13v34H171Z"
+                  fill="var(--scene-fold)"
+                />
+                <path
+                  d="M187 79h41q10 0 14 10l17 37h-72Z"
+                  fill="var(--scene-canvas)"
+                />
+                <foreignObject x="188" y="67" width="69" height="69">
+                  <div class="ps-mail-driver">
+                    <PaperCharacter
+                      look={props.look}
+                      size={68}
+                      activity={props.activity}
+                      animate={props.moving}
+                    />
+                  </div>
+                </foreignObject>
+                <path
+                  d="M171 66h61q14 0 21 14l20 41 13 7q7 4 7 13v34H171ZM187 79v47h72l-17-37q-4-10-14-10Z"
+                  fill="var(--scene-fold)"
+                  fill-rule="evenodd"
+                />
+                <path d="M187 79h41q10 0 14 10l17 37h-72ZM181 133v31m14-29h12" />
+                <path
+                  d="M49 147h122v19H49Z"
+                  fill="var(--scene-fold)"
+                  stroke="none"
+                />
+                <path d="M47 167h246v14H47Z" fill="var(--scene-paper)" />
+                <rect
+                  x="76"
+                  y="91"
+                  width="65"
+                  height="43"
+                  rx="5"
+                  fill="var(--scene-fold)"
+                />
+                <path d="m79 95 29 21 30-21m-59 35 20-18m39 18-19-18" />
+                <path d="M280 135h13v12h-13Z" fill="var(--scene-paper)" />
+                <path d="M49 139h7v12h-7Z" fill="var(--scene-ink)" />
+                <path d="M263 135v19m-10-15 18-8" stroke-width="3" />
+                <g transform="translate(224 119) scale(.42)">
+                  <Hand x={0} y={0} down />
+                </g>
+                <path
+                  d="M287 183h11m-254 0h10"
                   stroke="var(--scene-muted)"
+                  stroke-width="5"
                 />
               </g>
+              <For each={[92, 247]}>
+                {(x) => (
+                  <g
+                    class="ps-mail-wheel"
+                    style={{ "transform-origin": `${x}px 179px` }}
+                  >
+                    <circle
+                      cx={x}
+                      cy="179"
+                      r="22"
+                      fill="var(--scene-ink)"
+                      stroke="var(--scene-muted)"
+                    />
+                    <circle cx={x} cy="179" r="12" fill="var(--scene-paper)" />
+                    <path
+                      d={`M${x - 7} 179h14m-7-7v14`}
+                      stroke="var(--scene-fold)"
+                      stroke-width="3"
+                    />
+                    <circle cx={x} cy="179" r="3" fill="var(--scene-ink)" />
+                  </g>
+                )}
+              </For>
             </g>
             <path
               class="ps-road"
@@ -281,9 +346,9 @@ export default function PaperWorkScene(props: {
               stroke-dasharray="17 14"
             />
             <g class="ps-mail-handoff">
-              <Hand x={204} y={51} />
-              <path d="M226 41h42v27h-42Z" fill="var(--scene-paper)" />
-              <path d="m227 43 20 13 20-13" />
+              <Hand x={219} y={65} />
+              <path d="M238 51h37v25h-37Z" fill="var(--scene-paper)" />
+              <path d="m239 53 17 12 18-12" />
             </g>
           </Match>
           <Match when={props.scene === "scholar"}>

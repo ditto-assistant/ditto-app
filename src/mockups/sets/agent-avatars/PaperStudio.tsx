@@ -220,9 +220,11 @@ export default function PaperStudio() {
         : view() === "Front"
           ? 0
           : scene() === "computer" || scene() === "teacher"
-            ? 32
+            ? scene() === "computer"
+              ? 58
+              : 36
             : scene() === "notebook"
-              ? -24
+              ? -16
               : 0
   const active = () => stateInfo(activity())
   const moving = () =>
@@ -345,21 +347,26 @@ export default function PaperStudio() {
           </div>
           <div
             class="ps-stage"
+            data-scene={scene()}
             data-activity={activity()}
             data-motion={moving() ? "running" : "paused"}
           >
-            <div
-              class="ps-actor"
-              data-scene={scene()}
-              style={{ "--ps-view-y": `${angle()}deg` }}
-            >
-              <PaperCharacter
-                look={displayLook()}
-                size={180}
-                activity={activity()}
-                animate={moving()}
-              />
-            </div>
+            <Show when={scene() !== "mail"}>
+              <div
+                class="ps-actor"
+                data-scene={scene()}
+                style={{ "--ps-view-y": `${angle()}deg` }}
+              >
+                <div class="ps-body-pose">
+                  <PaperCharacter
+                    look={displayLook()}
+                    size={180}
+                    activity={activity()}
+                    animate={moving()}
+                  />
+                </div>
+              </div>
+            </Show>
             <Show
               when={scene() !== "simple"}
               fallback={<WorkProp activity={activity()} />}
@@ -368,6 +375,7 @@ export default function PaperStudio() {
                 scene={scene()}
                 activity={activity()}
                 tone={current().tone}
+                look={displayLook()}
                 moving={moving()}
               />
             </Show>
