@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, type JSX } from "solid-js"
+import { createSignal, type JSX, onCleanup } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
