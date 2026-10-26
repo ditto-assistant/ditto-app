@@ -49,6 +49,8 @@ import {
   type CodeTaskSort,
   type CodeTaskView,
   groupCodeTasksByRepo,
+  groupWorkflowTasks,
+  codeTaskTitle,
   isActiveCodeTask,
   latestRunPerTask,
   moveRepoInOrder,
@@ -73,15 +75,6 @@ const STATUS_LABEL: Record<AgentJobStatus, string> = {
   completed: msg("Completed"),
   failed: msg("Failed"),
   cancelled: msg("Cancelled"),
-}
-
-/** Title for a task row: generated title, else the prompt's first line. */
-function codeTaskTitle(job: AgentJob): string {
-  return (
-    job.title?.trim() ||
-    job.prompt.split("\n")[0]?.trim().slice(0, 80) ||
-    "Untitled task"
-  )
 }
 
 function shortAge(iso: string, now: number): string {
@@ -119,6 +112,9 @@ export function V2CodeSidebarPanel(props: {
   const projects = useProjects()
   const surfaces = useSurfaceCoordinator()
   const [editingProject, setEditingProject] = createSignal<string | null>(null)
+  const [workflowExpanded, setWorkflowExpanded] = createSignal<
+    Record<string, boolean>
+  >({})
   const uid = () => user()?.uid ?? ""
   const prefs = () => codeTaskPrefs(uid())
   const setPrefs = (patch: Partial<CodeTaskPrefs>) =>
@@ -378,7 +374,23 @@ export function V2CodeSidebarPanel(props: {
             role="img"
             aria-label={t(STATUS_LABEL[row.job.status])}
           />
-          <span class="v2-code-task-title">{codeTaskTitle(row.job)}</span>
+          <span class="v2-code-task-title">
+            {codeTaskTitle(row.job)}
+            <Show when={row.job.workflowId}>
+              <span class="v2-code-task-origin">
+                <T>Workflow run</T>
+                {" · "}
+                <time dateTime={row.job.createdAt}>
+                  {new Date(row.job.createdAt).toLocaleString(undefined, {
+                    month: "short",
+                    day: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
+                </time>
+              </span>
+            </Show>
+          </span>
           <Show when={row.showRepo && row.job.repoUrl}>
             <span class="v2-code-task-repo">
               {repoRefFromUrl(row.job.repoUrl).name}
@@ -393,6 +405,80 @@ export function V2CodeSidebarPanel(props: {
       </div>
     )
   }
+
+  const WorkflowSection = (props: {
+    entry: Extract<
+      ReturnType<typeof groupWorkflowTasks>[number],
+      { kind: "workflow" }
+    >
+    showRepo?: boolean
+  }) => {
+    const expanded = () =>
+      workflowExpanded()[props.entry.key] ??
+      props.entry.tasks.some(
+        (job) => isActiveCodeTask(job) || selectedId() === job.id
+      )
+    const toggleExpanded = () =>
+      setWorkflowExpanded((current) => ({
+        ...current,
+        [props.entry.key]: !expanded(),
+      }))
+    const activeCount = () => props.entry.tasks.filter(isActiveCodeTask).length
+    const label = () => props.entry.name || t(msg("Workflow run"))
+    return (
+      <section class="v2-code-workflow-group" aria-label={label()}>
+        <button
+          type="button"
+          class="v2-code-workflow-toggle"
+          aria-expanded={expanded()}
+          onClick={toggleExpanded}
+        >
+          <V2Icon name="workflow" size={16} />
+          <span class="v2-code-workflow-name">
+            {label()}
+            <span class="v2-code-task-origin">
+              <T>Created by workflow</T>
+              {" · "}
+              {t(msg("{{count}} tasks"), { count: props.entry.tasks.length })}
+              <Show when={activeCount() > 0}>
+                {" · "}
+                {t(msg("{{count}} active"), { count: activeCount() })}
+              </Show>
+            </span>
+          </span>
+          <V2Icon name={expanded() ? "up" : "down"} size={12} />
+        </button>
+        <Show when={expanded()}>
+          <Show when={props.entry.recipeId}>
+            <a
+              class="v2-code-workflow-link"
+              href={`/ai/workflows?id=${encodeURIComponent(props.entry.recipeId!)}&graph=${encodeURIComponent(graph().alias)}`}
+            >
+              <T>Open workflow</T>
+            </a>
+          </Show>
+          <For each={props.entry.tasks}>
+            {(job) => <TaskRow job={job} showRepo={props.showRepo} />}
+          </For>
+        </Show>
+      </section>
+    )
+  }
+
+  const TaskEntries = (props: {
+    jobs: readonly AgentJob[]
+    showRepo?: boolean
+  }) => (
+    <For each={groupWorkflowTasks(props.jobs)}>
+      {(entry) =>
+        entry.kind === "task" ? (
+          <TaskRow job={entry.job} showRepo={props.showRepo} />
+        ) : (
+          <WorkflowSection entry={entry} showRepo={props.showRepo} />
+        )
+      }
+    </For>
+  )
 
   const RepoSection = (section: {
     group: CodeTaskGroup
@@ -473,9 +559,7 @@ export function V2CodeSidebarPanel(props: {
               </p>
             }
           >
-            <For each={section.group.tasks}>
-              {(job) => <TaskRow job={job} />}
-            </For>
+            <TaskEntries jobs={section.group.tasks} />
           </Show>
         </div>
       </section>
@@ -566,7 +650,7 @@ export function V2CodeSidebarPanel(props: {
             class="v2-studio-section"
             aria-label={t(msg("All code tasks"))}
           >
-            <For each={flat()}>{(job) => <TaskRow job={job} showRepo />}</For>
+            <TaskEntries jobs={flat()} showRepo />
           </section>
         </Match>
         <Match when={true}>
