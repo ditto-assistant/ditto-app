@@ -36,6 +36,11 @@ import {
 } from "@/components/v2/V2AppIcons"
 import { ExternalLink } from "lucide-solid"
 import {
+  ChatAppConnectionsCard,
+  isChatAppDiscoveryTool,
+  parseChatAppConnectionOffers,
+} from "./ChatAppConnectionsCard"
+import {
   Accessor,
   children,
   Component,
@@ -678,6 +683,7 @@ const getInteractiveToolResultRecord = (
 const isGenerativeToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
   return (
+    parseChatAppConnectionOffers(part.toolCallResponse?.output).length > 0 ||
     isGenerativeCardOutput(part.toolCallResponse?.output) ||
     !!findBrowserSessionInToolResult(part.toolCallResponse?.output) ||
     isAskUserQuestionResult(part.toolCallResponse?.output)
@@ -1893,6 +1899,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (isAbsorbedToolResult(part)) return null
         const { rawOutput, output, parsedOutput, isStringFallback } =
           parseToolResultOutput(part)
+
+        const connectionOffers = parseChatAppConnectionOffers(rawOutput)
+        if (connectionOffers.length > 0) {
+          const origin =
+            toolCallNames().get(part.toolCallResponse.id) ??
+            part.toolCallResponse.originToolName
+          // MCP lookalikes cannot supply authoritative connection actions.
+          return isChatAppDiscoveryTool(origin) ? (
+            <ChatAppConnectionsCard apps={connectionOffers} />
+          ) : null
+        }
 
         // Huge generic payloads are deferred until asked for; rendering them
         // inline stalls the transcript.

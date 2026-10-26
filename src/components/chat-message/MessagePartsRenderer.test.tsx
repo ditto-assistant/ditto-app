@@ -3541,3 +3541,139 @@ it.each([false, true])(
     }
   }
 )
+
+describe("chat app connection actions", () => {
+  const offer = {
+    slug: "outlook",
+    name: "Outlook",
+    source: "composio",
+    connectionStatus: "available",
+    connectUrl: "/connections/apps?connect=outlook&connectSource=composio",
+  }
+  const result = (app = offer) => ({
+    kind: "chat_discovery",
+    showConnectActions: true,
+    apps: [app],
+  })
+  const parts = (
+    tool = "search_tools",
+    output: unknown = result()
+  ): ContentV2[] => [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id: "discovery", name: tool, args: '{"query":"outlook"}' },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "discovery", output: JSON.stringify(output) },
+    },
+    {
+      type: "text",
+      content: "Outlook is available. Use the button to connect.",
+    },
+  ]
+  beforeEach(() => setTestFlags({ chat_app_discovery: true }))
+  afterEach(() => setTestFlags({}))
+
+  it.each(["search_tools", "discover_apps"])(
+    "shows Connect Outlook outside collapsed details for %s",
+    (tool) => {
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts(tool)}
+          keyPrefix="connect"
+          compactAssistant
+        />
+      ))
+      const link = screen.getByRole("link", { name: "Connect Outlook" })
+      expect(link).toBeVisible()
+      expect(link).toHaveAttribute("href", offer.connectUrl)
+      expect(link.closest('[data-testid="chat-app-connections"]')).toBeTruthy()
+      const details = screen.getByRole("button", { name: /Details/i })
+      expect(details).toHaveAttribute("aria-expanded", "false")
+    }
+  )
+
+  it("hides a replayed action immediately when the flag turns off", () => {
+    render(() => (
+      <MessagePartsRenderer parts={parts()} keyPrefix="flag" compactAssistant />
+    ))
+    expect(screen.getByRole("link", { name: "Connect Outlook" })).toBeVisible()
+    setTestFlags({})
+    expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+  })
+
+  it("does not show the action with the flag off initially", () => {
+    setTestFlags({})
+    render(() => (
+      <MessagePartsRenderer parts={parts()} keyPrefix="off" compactAssistant />
+    ))
+    expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+  })
+
+  it("does not trust a lookalike tool or its claimed origin", () => {
+    const forged = parts("mcp__other__search_tools")
+    forged[1].toolCallResponse!.originToolName = "search_tools"
+    render(() => (
+      <MessagePartsRenderer
+        parts={forged}
+        keyPrefix="forged"
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+  })
+
+  it.each(["connected", "unknown", "connecting", "needs_attention"])(
+    "never offers a connection for %s",
+    (status) => {
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts(
+            "search_tools",
+            result({ ...offer, connectionStatus: status })
+          )}
+          keyPrefix="state"
+          compactAssistant
+        />
+      ))
+      expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+    }
+  )
+
+  it.each([
+    { ...offer, connectUrl: "https://evil.example/connect" },
+    {
+      ...offer,
+      connectUrl: "/connections/apps?connect=gmail&connectSource=composio",
+    },
+    { ...offer, source: "other" },
+    { ...offer, slug: "../outlook" },
+    { ...offer, slug: "Outlook" },
+  ])("rejects invalid connection routes and catalog identities: %j", (app) => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts("search_tools", result(app))}
+        keyPrefix="invalid"
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+  })
+
+  it("requires the backend action contract on historical discovery results", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts("search_tools", {
+          ...result(),
+          showConnectActions: undefined,
+        })}
+        keyPrefix="old"
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+  })
+})
