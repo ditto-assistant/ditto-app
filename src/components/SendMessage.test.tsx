@@ -11568,6 +11568,40 @@ describe("local card submission", () => {
       expect(mockImages[0]()).toEqual([file])
     })
 
+    it.each([false, true])(
+      "keeps a cancelled Main draft without duplicating its owned copy (displaced: %s)",
+      async (displaced) => {
+        selectSpace()
+        const resolution = createDeferred<{ ok: { id: string } }>()
+        agentThreads.ensureSpaceMain.mockReturnValueOnce(resolution.promise)
+        mockMessage[1]("Original workflow draft")
+        renderSendMessage()
+        const submit = mockRegisterSubmitCallback.mock.calls.at(
+          -1
+        )![0] as () => Promise<{ status: string }>
+        const submission = submit()
+        await waitFor(() =>
+          expect(agentThreads.ensureSpaceMain).toHaveBeenCalledOnce()
+        )
+        if (displaced) mockMessage[1]("Newer workflow draft")
+        // A changed pending target cancels the send even when the visible
+        // composer still owns the complete original draft in the same scope.
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        resolution.resolve({ ok: { id: mainID } })
+
+        expect((await submission).status).toBe("blocked")
+        expect(mockPrompt).not.toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+        expect(mockMessage[0]()).toBe(
+          displaced ? "Newer workflow draft" : "Original workflow draft"
+        )
+        const recovery = document.querySelector("[data-failed-submission]")
+        if (displaced)
+          expect(recovery?.textContent).toContain("Original workflow draft")
+        else expect(recovery).toBeNull()
+      }
+    )
+
     it.each(["thread", "graph", "account", "draft"])(
       "does not send or upload after a %s change during Main resolution",
       async (change) => {

@@ -5627,11 +5627,18 @@ export default function SendMessage(props: SendMessageProps) {
           activeThreadId() !== resolvingThread ||
           pendingAgentThread() !== resolvingDraft
         ) {
-          retainFailedSubmission(
-            submissionRevision,
-            submittedDraft,
-            submittedMentions
-          )
+          if (
+            !composerRevisions.owns(
+              submissionRevision,
+              observeComposerRevision()
+            )
+          ) {
+            retainFailedSubmission(
+              submissionRevision,
+              submittedDraft,
+              submittedMentions
+            )
+          }
           return {
             status: "blocked",
             reason:
