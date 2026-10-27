@@ -3553,7 +3553,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * for.
    */
   const pingTyping = (): void => {
-    if (!composer().enabled) return
+    if (
+      !composer().enabled ||
+      connection()?.capabilities?.canSendTyping !== true
+    )
+      return
     const now = Date.now()
     // The platform's own status lasts seconds, and the server throttles too;
     // this just avoids a request we already know would be dropped.
