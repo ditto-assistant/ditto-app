@@ -546,3 +546,27 @@
     transition: none !important;
   }
 }
+
+/* A chat reply's Details opens into a bounded box with its own scroll, so
+   expanding it never fills the screen or shoves the conversation far down.
+   One scroller only: tool payloads inside give up their own height cap. */
+.chat-details-scroll {
+  max-height: clamp(220px, 40dvh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Soft top and bottom edges say the list scrolls; they fall in the
+     content's own padding, so a short list loses nothing. */
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 10px,
+    #000 calc(100% - 10px),
+    transparent
+  );
+  scrollbar-color: color-mix(in oklab, var(--foreground) 22%, transparent)
+    transparent;
+  scrollbar-width: thin;
+}
+.chat-details-scroll pre {
+  max-height: none;
+}

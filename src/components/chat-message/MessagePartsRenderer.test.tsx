@@ -2986,6 +2986,63 @@ describe("compact assistant transcript", () => {
     ).toHaveLength(1)
   })
 
+  it("opens Details into a bounded box of its own", async () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[...step, { type: "text", content: "Answer" }]}
+        keyPrefix="bounded"
+        compactAssistant
+      />
+    ))
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Details(?:\s|$)/ })
+    )
+    expect(screen.getByTestId("details-scroll")).toHaveClass(
+      "chat-details-scroll"
+    )
+  })
+
+  it("follows the newest step while streaming, until the reader scrolls up", async () => {
+    let resized: (() => void) | undefined
+    const original = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      constructor(callback: () => void) {
+        resized = callback
+      }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    } as unknown as typeof ResizeObserver
+    try {
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          parts={[...step]}
+          keyPrefix="follow"
+          compactAssistant
+          isMessageStreaming
+        />
+      ))
+      await fireEvent.click(
+        container.querySelector<HTMLElement>(".chat-activity-group-trigger")!
+      )
+      const box = screen.getByTestId("details-scroll")
+      let height = 900
+      Object.defineProperty(box, "scrollHeight", { get: () => height })
+      Object.defineProperty(box, "clientHeight", { get: () => 300 })
+      resized?.()
+      expect(box.scrollTop).toBe(900)
+
+      // The reader scrolls up to an earlier step: new steps leave them there.
+      box.scrollTop = 100
+      await fireEvent.scroll(box)
+      height = 1200
+      resized?.()
+      expect(box.scrollTop).toBe(100)
+    } finally {
+      globalThis.ResizeObserver = original
+    }
+  })
+
   it("keeps recalled memories out of Details and the answer", async () => {
     render(() => (
       <MessagePartsRenderer

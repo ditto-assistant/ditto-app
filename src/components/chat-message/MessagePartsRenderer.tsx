@@ -3087,6 +3087,32 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     items: ActivityPartItem[]
   }> = (groupProps) => {
     const [hasOpened, setHasOpened] = createSignal(false)
+    // A chat reply's Details is a bounded box with its own scroll, so
+    // opening it never takes over the screen. While the reply streams it
+    // follows the newest step, until the reader scrolls up inside it.
+    // The box mounts when Details first opens, so follow it from its ref.
+    const [detailsScroll, setDetailsScroll] = createSignal<HTMLDivElement>()
+    let followTail = true
+    const DETAILS_TAIL_SLOP = 24
+    const onDetailsScroll = () => {
+      const box = detailsScroll()
+      if (!box) return
+      followTail =
+        box.scrollHeight - box.scrollTop - box.clientHeight <= DETAILS_TAIL_SLOP
+    }
+    createEffect(() => {
+      const box = detailsScroll()
+      const content = box?.firstElementChild
+      if (!props.compactAssistant || !box || !content) return
+      if (typeof ResizeObserver === "undefined") return
+      const observer = new ResizeObserver(() => {
+        if (followTail && props.isMessageStreaming) {
+          box.scrollTop = box.scrollHeight
+        }
+      })
+      observer.observe(content)
+      onCleanup(() => observer.disconnect())
+    })
     // Tool results that need a user action default their activity group open;
     // otherwise the primary card is buried in a collapsed "Worked" row.
     //
@@ -3366,16 +3392,25 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             }}
           >
             <div class="min-h-0 overflow-hidden">
-              <div class="space-y-1.5 px-3 py-2.5">
-                <For each={groupProps.items}>
-                  {(item) => (
-                    <RenderedPart
-                      part={item.part}
-                      index={item.index}
-                      isVisible={getActivityOpen}
-                    />
-                  )}
-                </For>
+              <div
+                ref={setDetailsScroll}
+                classList={{ "chat-details-scroll": props.compactAssistant }}
+                data-testid={
+                  props.compactAssistant ? "details-scroll" : undefined
+                }
+                onScroll={onDetailsScroll}
+              >
+                <div class="space-y-1.5 px-3 py-2.5">
+                  <For each={groupProps.items}>
+                    {(item) => (
+                      <RenderedPart
+                        part={item.part}
+                        index={item.index}
+                        isVisible={getActivityOpen}
+                      />
+                    )}
+                  </For>
+                </div>
               </div>
             </div>
           </CollapsibleContent>
