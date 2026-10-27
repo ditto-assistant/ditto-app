@@ -135,7 +135,9 @@ export function ChatComposioConnectButton(props: {
     )
     return (
       <Button
-        ref={button}
+        ref={(element) => {
+          button = element
+        }}
         variant="outline"
         class={cn("min-h-11 shrink-0", props.class)}
         aria-label={t(msg("Connect {{appName}}"), { appName: props.name })}
@@ -155,7 +157,9 @@ export function ChatComposioConnectButton(props: {
     )
     return (
       <div
-        ref={receipt}
+        ref={(element) => {
+          receipt = element
+        }}
         tabIndex={-1}
         role="group"
         data-connection-status={props.connectionStatus}

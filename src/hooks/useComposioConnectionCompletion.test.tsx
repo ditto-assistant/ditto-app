@@ -4,8 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { createSignal } from "solid-js"
 import {
   assertNoPendingComposioConnection,
-  isComposioConnectionPending,
   isComposioAppConnectionPending,
+  isComposioConnectionPending,
   releaseComposioAuthorization,
   useComposioConnectionCompletion,
   withComposioConnectionRequest,
