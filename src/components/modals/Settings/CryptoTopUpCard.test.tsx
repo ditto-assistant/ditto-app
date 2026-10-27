@@ -102,7 +102,11 @@ describe("crypto top-up", () => {
     mocks.getDeposit.mockImplementation(async (_user, netuid) => status(netuid))
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   })
-  afterEach(() => client.clear())
+  afterEach(() => {
+    client.clear()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
   const mount = () =>
     render(() => (
       <QueryClientProvider client={client}>
@@ -159,6 +163,73 @@ describe("crypto top-up", () => {
     await waitFor(() => expect(mocks.simulate).toHaveBeenCalledTimes(2))
     expect(mocks.simulate.mock.calls[0][1].idempotencyKey).toBe(
       mocks.simulate.mock.calls[1][1].idempotencyKey
+    )
+  })
+
+  it("uses a secure UUID fallback and preserves it when randomUUID is unavailable", async () => {
+    vi.stubGlobal("crypto", {
+      getRandomValues: globalThis.crypto.getRandomValues.bind(
+        globalThis.crypto
+      ),
+    })
+    mocks.simulate.mockRejectedValue(new Error("Connection closed"))
+    mount()
+    const button = await screen.findByRole("button", {
+      name: "Simulate finalized deposit",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Unable to confirm"
+    )
+    const firstKey = mocks.simulate.mock.calls[0][1].idempotencyKey
+    expect(firstKey).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    )
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await waitFor(() => expect(mocks.simulate).toHaveBeenCalledTimes(2))
+    expect(mocks.simulate.mock.calls[1][1].idempotencyKey).toBe(firstKey)
+  })
+
+  it("reports unavailable secure randomness without posting or leaving the form busy", async () => {
+    vi.stubGlobal("crypto", {})
+    mount()
+    const button = await screen.findByRole("button", {
+      name: "Simulate finalized deposit",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Unable to confirm"
+    )
+    expect(mocks.simulate).not.toHaveBeenCalled()
+    expect(button).toBeEnabled()
+  })
+
+  it("rotates a completed key after removal fails so a reload can create a new same-amount deposit", async () => {
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new Error("Removal unavailable")
+    })
+    mocks.simulate.mockResolvedValue(accountStatus())
+    const firstView = mount()
+    const button = await screen.findByRole("button", {
+      name: "Simulate finalized deposit",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await screen.findByText(/Simulated deposit credited/)
+    const completedKey = mocks.simulate.mock.calls[0][1].idempotencyKey
+    firstView.unmount()
+    mount()
+    const nextButton = await screen.findByRole("button", {
+      name: "Simulate finalized deposit",
+    })
+    await waitFor(() => expect(nextButton).toBeEnabled())
+    fireEvent.click(nextButton)
+    await waitFor(() => expect(mocks.simulate).toHaveBeenCalledTimes(2))
+    expect(mocks.simulate.mock.calls[1][1].idempotencyKey).not.toBe(
+      completedKey
     )
   })
 

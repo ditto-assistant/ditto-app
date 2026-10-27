@@ -37,6 +37,18 @@ function retryStorageKey(
 }
 
 /** Preserve the request identity after an uncertain response or a reload. */
+function newRequestKey(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function")
+    return globalThis.crypto.randomUUID()
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80
+  const hex = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("")
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
 function requestKey(storageKey: string): string {
   try {
     const saved = sessionStorage.getItem(storageKey)
@@ -44,13 +56,26 @@ function requestKey(storageKey: string): string {
   } catch {
     // The component also retains the key when browser storage is unavailable.
   }
-  const key = crypto.randomUUID()
+  const key = newRequestKey()
   try {
     sessionStorage.setItem(storageKey, key)
   } catch {
     // Storage may be disabled in a private browser context.
   }
   return key
+}
+
+function completeRequestKey(storageKey: string) {
+  try {
+    sessionStorage.removeItem(storageKey)
+  } catch {
+    try {
+      // A completed request must not become a new deposit after a reload.
+      sessionStorage.setItem(storageKey, newRequestKey())
+    } catch {
+      console.warn("Unable to rotate the completed crypto deposit request key")
+    }
+  }
 }
 
 const WebCryptoTopUpCard: Component = () => {
@@ -153,18 +178,19 @@ const WebCryptoTopUpCard: Component = () => {
     const subnet = selectedNetuid() ?? undefined
     const queryKey = ["cryptoDeposit", account.uid, subnet]
     const storageKey = retryStorageKey(account.uid, asset(), subnet, amount())
-    const idempotencyKey = pendingKeys.get(storageKey) ?? requestKey(storageKey)
-    pendingKeys.set(storageKey, idempotencyKey)
-    const request: PreviewCryptoDeposit = {
-      asset: asset(),
-      netuid: subnet,
-      amount: amount(),
-      idempotencyKey,
-    }
     setBusy(true)
     setFailure("")
     setNotice("")
     try {
+      const idempotencyKey =
+        pendingKeys.get(storageKey) ?? requestKey(storageKey)
+      pendingKeys.set(storageKey, idempotencyKey)
+      const request: PreviewCryptoDeposit = {
+        asset: asset(),
+        netuid: subnet,
+        amount: amount(),
+        idempotencyKey,
+      }
       const response = await simulateCryptoDeposit(account, request)
       queryClient.setQueryData(queryKey, response)
       await Promise.all([
@@ -177,11 +203,7 @@ const WebCryptoTopUpCard: Component = () => {
         }),
       ])
       pendingKeys.delete(storageKey)
-      try {
-        sessionStorage.removeItem(storageKey)
-      } catch {
-        // A retained key safely replays the same receipt after a reload.
-      }
+      completeRequestKey(storageKey)
       if (user()?.uid !== account.uid) return
       setNotice(
         t(
