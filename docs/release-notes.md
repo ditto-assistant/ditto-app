@@ -43,7 +43,9 @@ check must pass before publication.
 
 The solid-translate 2.1.0 CLI is pinned in `scripts/release/tools` with its own
 Bun lock and AI provider packages. The app runtime stays on solid-translate 1.x
-and Solid 1. Tools are installed with lifecycle scripts disabled. Run
+and Solid 1. Dependency lifecycle scripts stay disabled. The draft job explicitly runs only
+the pinned OpenCode binary setup, which selects and verifies the matching
+OS/CPU/libc executable. Run
 `bun install --cwd scripts/release/tools --frozen-lockfile --ignore-scripts`
 before testing the Faircopy wrapper locally.
 

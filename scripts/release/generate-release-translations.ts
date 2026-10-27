@@ -16,6 +16,9 @@ const run = (command: string, capture = false) => {
       encoding: "utf8",
       stdio: capture ? "pipe" : "inherit",
       timeout: 25 * 60_000,
+      // check --json includes every source key and can exceed Node's 1 MiB
+      // default even before the first release-note backfill is translated.
+      maxBuffer: 16 * 1024 * 1024,
     }
   )
   if (result.error) throw result.error

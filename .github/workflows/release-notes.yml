@@ -131,8 +131,13 @@ jobs:
           dir="${RUNNER_TEMP}/release-tools"
           cp -R scripts/release/tools "$dir"
           bun install --cwd "$dir" --frozen-lockfile --ignore-scripts
-          bin="$(find "$dir/node_modules" -path '*/opencode-*/bin/opencode' -type f | head -n 1)"
+          # Only OpenCode's pinned binary setup runs explicitly. Bun keeps
+          # dependency lifecycle scripts disabled; upstream selects and tests
+          # the matching OS/CPU/libc binary instead of taking the first package.
+          bun "$dir/node_modules/opencode-ai/postinstall.mjs"
+          bin="$dir/node_modules/.bin/opencode"
           test -x "$bin"
+          "$bin" --version
           {
             echo "OPENCODE_BIN=$bin"
             echo "RELEASE_BUN_BIN=$(command -v bun)"
