@@ -28,6 +28,8 @@ import {
   onCleanup,
 } from "solid-js"
 import { toast } from "@/lib/toast"
+import type { User } from "firebase/auth"
+import { getErrorCode } from "@/types/errors"
 import {
   type Connection,
   ConnectionListSchema,
@@ -69,6 +71,12 @@ import {
   optimisticConnectorReactions,
   reconcileConnectorReactionMessage,
 } from "@/lib/connectorReactionReconciliation"
+import {
+  beginConnectorDeleteIntent,
+  type ConnectorDeleteIntent,
+  retireConnectorDeleteIntent,
+} from "@/lib/connectorDeleteIntents"
+import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import {
@@ -141,8 +149,12 @@ export interface UseConnectorMessagesResult {
   /** Toggle this account's reaction on a message ("" clears it). */
   react: (messageID: string, emoji: string) => void
   reactionOptions: Accessor<ConnectorReactionOptions>
-  /** Rewrite one of the user's own messages. */
-  edit: (messageID: string, text: string) => void
+  /** Rewrite an owned message; reuse actionId for the same edit's retry. */
+  edit: (
+    messageID: string,
+    text: string,
+    actionId?: string
+  ) => Promise<ConnectorMessage | undefined>
   /** Delete a message, optionally for everyone in the conversation. */
   remove: (messageID: string, forEveryone: boolean) => void
   isMutating: Accessor<boolean>
@@ -156,12 +168,13 @@ export interface ConnectorSendErrorAction {
 
 /**
  * One logical send, fully captured at call time. sessionID and the query key
- * ride the mutation variables (never re-read from the accessor) because
- * onMutate awaits cancelQueries — switching threads during that await would
+ * and its Firebase principal ride the mutation variables (never re-read from
+ * accessors) because onMutate awaits cancelQueries — switching threads during that await would
  * otherwise post the message to the NEW thread while the optimistic bubble
  * stayed on the old one.
  */
 interface ConnectorSendVariables {
+  principal: User
   text: string
   actionId: string
   sessionID: string
@@ -175,6 +188,7 @@ interface ConnectorSendVariables {
 }
 
 interface ConnectorMessageOpVariables {
+  principal: User
   sessionID: string
   key: ReturnType<typeof messagesQueryKey>
   messageID: string
@@ -189,10 +203,51 @@ export { optimisticConnectorReactions }
 
 interface ConnectorEditVariables extends ConnectorMessageOpVariables {
   text: string
+  actionId?: string
+  receiptOrder: ConnectorEditReceiptOrder
+  sequence: number
+}
+
+interface ConnectorEditReceiptOrder {
+  next: number
+  accepted: number
+  pending: number
+}
+// Entries exist only while edits are in flight. QueryClient ownership keeps
+// remounted observers and recreated queries on the same receipt order.
+const connectorEditReceiptOrders = new WeakMap<
+  object,
+  Map<string, ConnectorEditReceiptOrder>
+>()
+const beginConnectorEditReceipt = (
+  owner: object,
+  key: ReturnType<typeof messagesQueryKey>,
+  messageID: string
+) => {
+  let orders = connectorEditReceiptOrders.get(owner)
+  if (!orders) connectorEditReceiptOrders.set(owner, (orders = new Map()))
+  const scope = JSON.stringify([key, messageID])
+  let order = orders.get(scope)
+  if (!order) orders.set(scope, (order = { next: 0, accepted: 0, pending: 0 }))
+  const currentOrder = order,
+    currentOrders = orders
+  currentOrder.pending++
+  const sequence = ++currentOrder.next
+  return {
+    order: currentOrder,
+    sequence,
+    release: () => {
+      const settled = --currentOrder.pending === 0
+      if (settled) currentOrders.delete(scope)
+      if (!currentOrders.size) connectorEditReceiptOrders.delete(owner)
+      return settled && currentOrder.next > 1
+    },
+  }
 }
 
 interface ConnectorDeleteVariables extends ConnectorMessageOpVariables {
   forEveryone: boolean
+  deleteIntent?: ConnectorDeleteIntent
 }
 
 /** Everything a send can carry beyond its text. */
@@ -325,6 +380,7 @@ export function useConnectorMessages(
   }
 ): UseConnectorMessagesResult {
   const { user } = useAuth()
+  const t = useT()
   const queryClient = useQueryClient()
 
   const query = useInfiniteQuery<ConnectorMessagesPage, Error>(() =>
@@ -396,7 +452,8 @@ export function useConnectorMessages(
           files: input.files,
           replyToMessageId: input.replyToMessageId,
           mentions: input.mentions,
-        }
+        },
+        input.principal
       )
       if (result.err) throw result.err
       return result.ok
@@ -537,29 +594,47 @@ export function useConnectorMessages(
 
   // --- message operations on a message that already exists -----------------
   //
-  // All three replace ONE row in place rather than invalidating the thread: a
-  // reaction or an edit must not make a reader's scroll position jump, and the
-  // server hands back the message exactly as it now stands.
-  const replaceMessage = (
+  // Mutation receipts own different fields. Apply them to the current row so
+  // an older snapshot cannot undo a separately confirmed mutation.
+  const updateMessage = (
     key: ReturnType<typeof messagesQueryKey>,
-    message: ConnectorMessage
-  ): void => {
+    message: ConnectorMessage,
+    update: (current: ConnectorMessage) => ConnectorMessage
+  ): boolean => {
+    let matched = false
     queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(key, (old) =>
       old
         ? {
             ...old,
             pages: old.pages.map((page) => ({
               ...page,
-              messages: page.messages.map((current) =>
-                current.id === message.id ||
-                (!!current.messageId && current.messageId === message.messageId)
-                  ? message
-                  : current
-              ),
+              messages: page.messages.map((current) => {
+                if (
+                  current.id !== message.id &&
+                  (!current.messageId ||
+                    current.messageId !== message.messageId)
+                )
+                  return current
+                matched = true
+                return update(current)
+              }),
             })),
           }
         : old
     )
+    return matched
+  }
+  const replaceMessage = (
+    key: ReturnType<typeof messagesQueryKey>,
+    message: ConnectorMessage
+  ): void => {
+    updateMessage(key, message, () => message)
+  }
+  const cancelMessageRead = (key: ReturnType<typeof messagesQueryKey>) => {
+    const state = queryClient.getQueryState(key)
+    const interrupted = !!state && state.fetchStatus !== "idle"
+    void queryClient.cancelQueries({ queryKey: key, exact: true })
+    return interrupted
   }
 
   const removeMessage = (
@@ -586,7 +661,8 @@ export function useConnectorMessages(
       const result = await reactToConnectorMessage(
         input.sessionID,
         input.messageID,
-        input.emoji
+        input.emoji,
+        input.principal
       )
       if (result.err) throw result.err
       return result.ok
@@ -637,7 +713,11 @@ export function useConnectorMessages(
         "http",
         context.sequence
       )
-      if (reconciled) replaceMessage(input.key, reconciled)
+      if (reconciled)
+        updateMessage(input.key, reconciled, (current) => ({
+          ...current,
+          reactions: reconciled.reactions,
+        }))
     },
     onError: (error, input, context) => {
       const current = queryClient.getQueryData<
@@ -660,7 +740,11 @@ export function useConnectorMessages(
         replaceMessage(input.key, { ...message, reactions: failure.rollback })
       void queryClient.invalidateQueries({ queryKey: input.key })
       if (failure?.acknowledged) return
-      toast.error(connectorSendErrorMessage(error))
+      if (
+        input.principal.uid === user()?.uid &&
+        input.sessionID === sessionID()
+      )
+        toast.error(connectorSendErrorMessage(error))
     },
   }))
 
@@ -669,13 +753,35 @@ export function useConnectorMessages(
       const result = await editConnectorMessage(
         input.sessionID,
         input.messageID,
-        input.text
+        input.text,
+        input.principal,
+        input.actionId
       )
       if (result.err) throw result.err
       return result.ok
     },
-    onSuccess: (message, input) => replaceMessage(input.key, message),
-    onError: (error) => toast.error(connectorSendErrorMessage(error)),
+    onSuccess: (message, input) => {
+      if (input.sequence < input.receiptOrder.accepted) return
+      // Cancellation reverts the read synchronously. Keep it and the receipt
+      // write in one turn so a recovery read cannot outlive a newer edit.
+      const interrupted = cancelMessageRead(input.key)
+      input.receiptOrder.accepted = input.sequence
+      const projected = updateMessage(input.key, message, (current) => ({
+        ...message,
+        reactions: current.reactions,
+      }))
+      // A restored editor can retain a target outside the current pages. Read
+      // canonical pages rather than guessing where its missing row belongs.
+      if (interrupted || !projected)
+        void queryClient.invalidateQueries({ queryKey: input.key })
+    },
+    onError: (error, input) => {
+      if (
+        input.principal.uid === user()?.uid &&
+        input.sessionID === sessionID()
+      )
+        toast.error(connectorSendErrorMessage(error))
+    },
   }))
 
   const deleteMutation = useMutation(() => ({
@@ -683,15 +789,37 @@ export function useConnectorMessages(
       const result = await deleteConnectorMessage(
         input.sessionID,
         input.messageID,
-        input.forEveryone
+        input.forEveryone,
+        input.principal,
+        input.deleteIntent?.actionId
       )
       if (result.err) throw result.err
       return input
     },
     // Removed only once the provider confirms: an optimistic removal that
     // failed would take a message out of a conversation it is still in.
-    onSuccess: (input) => removeMessage(input.key, input.messageID),
-    onError: (error) => toast.error(connectorSendErrorMessage(error)),
+    onSuccess: async (input) => {
+      if (input.deleteIntent)
+        await retireConnectorDeleteIntent(input.deleteIntent)
+      const interrupted = cancelMessageRead(input.key)
+      removeMessage(input.key, input.messageID)
+      if (interrupted || !queryClient.getQueryData(input.key))
+        void queryClient.invalidateQueries({ queryKey: input.key })
+    },
+    onError: async (error, input) => {
+      // Ordinary auth/provider errors can precede replay of an uncertain action.
+      // Only this explicit ledger-backed terminal result permits a new gesture.
+      if (
+        input.deleteIntent &&
+        getErrorCode(error) === "connector_delete_rejected"
+      )
+        await retireConnectorDeleteIntent(input.deleteIntent)
+      if (
+        input.principal.uid === user()?.uid &&
+        input.sessionID === sessionID()
+      )
+        toast.error(connectorSendErrorMessage(error))
+    },
   }))
 
   const [olderRequestRevision, setOlderRequestRevision] = createSignal(0)
@@ -795,8 +923,10 @@ export function useConnectorMessages(
       // Attachments are content: a files-only send is valid, an empty one is not.
       if (!trimmed && files.length === 0) return
       const id = sessionID()
-      if (!id) return
+      const principal = user()
+      if (!id || !principal) return
       sendMutation.mutate({
+        principal,
         text: trimmed,
         // The dedup id for this logical send; a retry of this message must
         // reuse it (see the mutation above), a NEW send mints a new one.
@@ -804,7 +934,7 @@ export function useConnectorMessages(
         // Captured HERE: the send targets the thread the user was on when
         // they hit send, no matter what they switch to afterwards.
         sessionID: id,
-        key: messagesQueryKey(user()?.uid, id),
+        key: messagesQueryKey(principal.uid, id),
         files,
         replyToMessageId: sendOpts?.replyToMessageId ?? "",
         mentions: [...(sendOpts?.mentions ?? [])],
@@ -812,10 +942,12 @@ export function useConnectorMessages(
     },
     react: (messageID: string, emoji: string) => {
       const id = sessionID()
-      if (!id || !messageID) return
+      const principal = user()
+      if (!id || !principal || !messageID) return
       reactMutation.mutate({
+        principal,
         sessionID: id,
-        key: messagesQueryKey(user()?.uid, id),
+        key: messagesQueryKey(principal.uid, id),
         messageID,
         emoji,
         requestID: crypto.randomUUID(),
@@ -830,25 +962,63 @@ export function useConnectorMessages(
         }
       )
     },
-    edit: (messageID: string, text: string) => {
+    edit: async (messageID: string, text: string, actionId?: string) => {
       const id = sessionID()
+      const principal = user()
       const trimmed = text.trim()
-      if (!id || !messageID || !trimmed) return
-      editMutation.mutate({
-        sessionID: id,
-        key: messagesQueryKey(user()?.uid, id),
-        messageID,
-        text: trimmed,
-      })
+      if (!id || !principal || !messageID || !trimmed) return
+      const key = messagesQueryKey(principal.uid, id)
+      const receipt = beginConnectorEditReceipt(queryClient, key, messageID)
+      try {
+        return await editMutation.mutateAsync({
+          sessionID: id,
+          key,
+          messageID,
+          text: trimmed,
+          principal,
+          actionId,
+          receiptOrder: receipt.order,
+          sequence: receipt.sequence,
+        })
+      } finally {
+        // Neither HTTP delivery nor request initiation orders provider writes.
+        // One canonical read after an overlapping batch settles covers both.
+        if (receipt.release())
+          void queryClient.invalidateQueries({ queryKey: key, exact: true })
+      }
     },
-    remove: (messageID: string, forEveryone: boolean) => {
+    remove: async (messageID: string, forEveryone: boolean) => {
       const id = sessionID()
-      if (!id || !messageID) return
+      const principal = user()
+      if (!id || !principal || !messageID) return
+      const key = messagesQueryKey(principal.uid, id)
+      let deleteIntent: ConnectorDeleteIntent | undefined
+      try {
+        if (id.startsWith("external:groupme-"))
+          deleteIntent = await beginConnectorDeleteIntent({
+            uid: principal.uid,
+            sessionID: id,
+            messageID,
+            forEveryone,
+          })
+      } catch {
+        if (principal.uid === user()?.uid && id === sessionID())
+          toast.error(
+            t(
+              msg(
+                "Your changes couldn't be saved on this device. Try again before submitting."
+              )
+            )
+          )
+        return
+      }
       deleteMutation.mutate({
+        principal,
         sessionID: id,
-        key: messagesQueryKey(user()?.uid, id),
+        key,
         messageID,
         forEveryone,
+        deleteIntent,
       })
     },
     isMutating: () =>
