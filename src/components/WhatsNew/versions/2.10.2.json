@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Confluence connections",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Reconnect the Confluence account you selected",
+          "description": "Reconnect now renews the selected Confluence account instead of adding another one, and connection status updates after the sign-in flow is verified."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "App updates",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep using the installed app while an update is ready",
+          "description": "Updates to the installed app now wait for a safe activation instead of replacing the version you’re currently using. This helps preserve your in-progress session while the update is prepared."
+        }
+      ]
+    }
+  ]
+}

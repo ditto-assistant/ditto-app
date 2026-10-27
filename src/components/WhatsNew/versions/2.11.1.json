@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "App connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reconnect apps directly from chat",
+          "description": "When a chat asks you to reconnect an app, you can start the sign-in again from its connection tile. Ditto confirms the connection before showing it as connected and can recover the action if the sign-in window closes or needs another try."
+        }
+      ]
+    }
+  ]
+}

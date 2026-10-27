@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "App connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find and manage connections in one directory",
+          "description": "Browse connected apps and available integrations in a more compact directory. Search and category filters help you find an app, while status labels make it easier to spot connections that need attention."
+        },
+        {
+          "type": "new",
+          "title": "Get app suggestions based on your memories",
+          "description": "The connections directory can suggest apps that may be useful based on your memories. Suggestions are available only when this feature has been enabled for your account, and connecting an app remains your choice."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Model choices",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See how Auto tunes each reply",
+          "description": "When a reply starts, a brief indicator shows the model, reasoning level, and capability Auto selected, then gets out of the way as the response continues. Open the reply’s details to review its tuning and usage information."
+        }
+      ]
+    }
+  ]
+}
