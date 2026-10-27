@@ -51,6 +51,17 @@ export const AgentJobSchema = z.object({
   // project it belongs to. Absent on backends that predate them.
   repoUrls: z.array(z.string()).nullish(),
   projectId: z.string().nullish(),
+  workflowId: z.string().nullish(),
+  subjobLabel: z.string().nullish(),
+  workflowSource: z
+    .object({
+      recipeId: z.string(),
+      recipeName: z.string(),
+      runId: z.string(),
+      stepId: z.string(),
+      stepName: z.string(),
+    })
+    .nullish(),
   // A Router code task is a chat thread: its transcript is recorded into this
   // thread (owned by the space's Ditto Code endpoint agent, `agentId`), and
   // follow-ups continue it. Absent for tasks that predate Router code tasks.

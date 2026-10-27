@@ -6370,10 +6370,13 @@ const handleSimulatorRequest = (
   // Cross-agent projects grid.
   if (path.startsWith("/api/v5/artifacts/projects") && method === "GET") {
     const byDir = new Map<string, Record<string, unknown>>()
+    const managedRepositories = new Set<string>()
     for (const artifact of simulatorArtifacts) {
       const meta = (artifact.metadata ?? {}) as Record<string, unknown>
       const dir = typeof meta.projectDir === "string" ? meta.projectDir : ""
       if (!dir) continue
+      if (meta.isRepoArchive === true || meta.isRepoPlaceholder === true)
+        managedRepositories.add(dir)
       const entry = byDir.get(dir) ?? {
         projectDir: dir,
         agentId: artifact.agentId,
@@ -6396,7 +6399,9 @@ const handleSimulatorRequest = (
       status: 200,
       body: {
         projects: [...byDir.values()].filter(
-          (p) => (p.fileCount as number) >= 2
+          (p) =>
+            (p.fileCount as number) >= 2 ||
+            managedRepositories.has(p.projectDir as string)
         ),
       },
     }
@@ -6444,6 +6449,7 @@ const handleSimulatorRequest = (
   )
   if (projectsMatch && method === "GET") {
     const projectsAgentId = decodeURIComponent(projectsMatch[1])
+    const managedRepositories = new Set<string>()
     const byDir = new Map<
       string,
       {
@@ -6465,6 +6471,8 @@ const handleSimulatorRequest = (
       const meta = (artifact.metadata ?? {}) as Record<string, unknown>
       const dir = typeof meta.projectDir === "string" ? meta.projectDir : ""
       if (!dir) continue
+      if (meta.isRepoArchive === true || meta.isRepoPlaceholder === true)
+        managedRepositories.add(dir)
       const entry = byDir.get(dir) ?? {
         projectDir: dir,
         name: typeof meta.project === "string" ? meta.project : dir,
@@ -6489,7 +6497,11 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: { projects: [...byDir.values()].filter((p) => p.fileCount >= 2) },
+      body: {
+        projects: [...byDir.values()].filter(
+          (p) => p.fileCount >= 2 || managedRepositories.has(p.projectDir)
+        ),
+      },
     }
   }
 

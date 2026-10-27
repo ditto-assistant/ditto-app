@@ -985,6 +985,31 @@ describe("all-conversations artifact grouping", () => {
     )
   })
 
+  it.each(["isRepoArchive", "isRepoPlaceholder"])(
+    "retains a repository represented by one %s resource",
+    (kind) => {
+      const groups = groupArtifactsByProject([
+        artifact("managed-repository", {
+          path: "code-repositories/job/repo.zip",
+          metadata: {
+            projectDir: "repository",
+            projectType: "code",
+            [kind]: true,
+          },
+        }),
+        artifact("ordinary-note", {
+          path: "notes/note.md",
+          metadata: { projectDir: "notes" },
+        }),
+      ])
+      expect(groups).toHaveLength(1)
+      expect(groups[0]).toMatchObject({
+        projectDir: "repository",
+        fileCount: 1,
+      })
+    }
+  )
+
   it("scopes duplicate path checks to the target agent", () => {
     const artifacts = [
       artifact("agent-2-doc", {

@@ -708,6 +708,7 @@ export function groupArtifactsByProject(
   options: { namespaceByAgent?: boolean } = {}
 ): ProjectGroup[] {
   const groups = new Map<string, ProjectGroup>()
+  const managedRepositories = new Set<string>()
   for (const artifact of artifacts) {
     const meta = artifact.metadata as Record<string, unknown> | undefined
 
@@ -745,6 +746,8 @@ export function groupArtifactsByProject(
     const groupKey = groupAgentId
       ? scopedArtifactGroupKey(groupAgentId, dir)
       : dir
+    if (meta?.isRepoArchive === true || meta?.isRepoPlaceholder === true)
+      managedRepositories.add(groupKey)
     let group = groups.get(groupKey)
     if (!group) {
       group = {
@@ -795,8 +798,11 @@ export function groupArtifactsByProject(
     }
   }
 
-  // Filter out single-file "folders" like "notes/" — only show 2+ file projects
-  const result = Array.from(groups.values()).filter((g) => g.fileCount >= 2)
+  // A managed repository intentionally has one resource. Keep ordinary
+  // single-file folders out of Projects while retaining those repositories.
+  const result = Array.from(groups.values()).filter(
+    (g) => g.fileCount >= 2 || managedRepositories.has(g.key)
+  )
   return result.sort((a, b) => b.created.localeCompare(a.created))
 }
 

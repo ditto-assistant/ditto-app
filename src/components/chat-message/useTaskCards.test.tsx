@@ -6,7 +6,7 @@ import {
 } from "@tanstack/solid-query"
 import { createSignal, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { clearCardProviders } from "@/a2ui/providers/live"
+import { clearCardProviders, provideCard } from "@/a2ui/providers/live"
 import { AgentJobSchema } from "@/api/agentJobs"
 import { useTaskCards } from "./useTaskCards"
 
@@ -14,6 +14,12 @@ const [uid, setUID] = createSignal("user-a")
 const [kg, setKG] = createSignal("graph-a")
 const api = vi.hoisted(() => ({ list: vi.fn() }))
 const key = () => ["agent-jobs", "all", kg(), uid()]
+
+vi.mock("@/api/agentJobs", async (original) => ({
+  ...(await original<typeof import("@/api/agentJobs")>()),
+  getAgentJobArtifacts: vi.fn(async () => ({ manifest: [] })),
+  listAgentJobEvents: vi.fn(async () => ({ events: [] })),
+}))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: uid() }) }),
@@ -91,6 +97,20 @@ const mount = (client: QueryClient) => {
 }
 
 describe("useTaskCards", () => {
+  it("finds title-less tasks using distinctive words beyond their display label", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const rows = list("")
+    rows.jobs[0].prompt = "# Workflow context\nInspect the billing webhook"
+    rows.jobs[0].subjobLabel = "Audit backend"
+    client.setQueryData(key(), rows)
+    mount(client)
+    await screen.findByText("Audit backend")
+    const result = await provideCard("show details for task billing webhook")
+    expect(result?.card.title).toBe("Audit backend")
+  })
+
   it("keeps the composer attached and focused when a warm job query refreshes", async () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
