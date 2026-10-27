@@ -145,7 +145,7 @@ test("workflow executes trusted code and keeps App writes separate from read-onl
     ),
     "utf8"
   )
-  assert.match(workflow, /pull_request_target:/)
+  assert.doesNotMatch(workflow, /^  pull_request_target:/m)
   assert.match(workflow, /ref: main/)
   assert.match(workflow, /persist-credentials: false/)
   assert.match(
