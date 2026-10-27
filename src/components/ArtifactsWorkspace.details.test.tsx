@@ -231,6 +231,7 @@ async function openRowDetails(title: string) {
   await waitFor(() =>
     expect(screen.getByText("Video", { exact: true })).toBeInTheDocument()
   )
+  const activeHeader = screen.getByText("Video", { exact: true })
   const trigger = screen.getByRole("button", { name: `Actions for ${title}` })
   await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
   await fireEvent.click(trigger)
@@ -238,6 +239,8 @@ async function openRowDetails(title: string) {
   details.focus()
   await fireEvent.keyDown(details, { key: "Enter" })
   const dialog = await screen.findByRole("dialog")
+  expect(activeHeader).toBeInTheDocument()
+  expect(activeHeader).toHaveTextContent(/^Video$/)
   const typeField = within(dialog).getByText("Type", {
     exact: true,
   }).parentElement!
