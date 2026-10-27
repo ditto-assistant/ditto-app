@@ -139,9 +139,12 @@ export function ChatComposioConnectButton(props: {
           button = element
         }}
         variant="outline"
-        class={cn("min-h-11 shrink-0", props.class)}
+        class={cn(
+          "min-h-11 shrink-0 aria-disabled:cursor-wait aria-disabled:opacity-50",
+          props.class
+        )}
         aria-label={t(msg("Connect {{appName}}"), { appName: props.name })}
-        disabled={busy()}
+        aria-disabled={busy() || undefined}
         aria-busy={busy() || undefined}
         onClick={start}
       >

@@ -205,7 +205,13 @@ it("keeps keyboard focus on the tile when it becomes a receipt or an action", as
       connectionStatus={status()}
     />
   ))
-  screen.getByRole("button", { name: "Connect Outlook" }).focus()
+  const button = screen.getByRole("button", { name: "Connect Outlook" })
+  button.focus()
+  fireEvent.click(button)
+  expect(button).toHaveAttribute("aria-disabled", "true")
+  // Native disabled buttons blur in a real browser before the status handoff.
+  expect(button).not.toBeDisabled()
+  expect(button).toHaveFocus()
   setStatus("connecting")
   await Promise.resolve()
   expect(
