@@ -59,6 +59,8 @@ function fixture() {
       { filename: "package.json", status: "modified" },
       { filename, status: "added" },
     ],
+    baseSha: base,
+    behind: 0,
     basePackage: pkg("2.1.5"),
     headPackage: pkg("2.5.2"),
     mainPackage: pkg("2.1.5"),
@@ -490,7 +492,7 @@ test("complete REST inventories and all GraphQL thread pages are inspected", () 
       return [[s.files[0]], [s.files[1]]]
     }
     if (endpoint.includes("/compare/"))
-      return { merge_base_commit: { sha: base } }
+      return { behind_by: 0, merge_base_commit: { sha: base } }
     if (endpoint.endsWith("/git/ref/heads/main"))
       return { object: { sha: main } }
     if (endpoint.includes("/git/ref/tags/")) return { ref: "refs/tags/v2.5.2" }
@@ -538,7 +540,7 @@ test("missing release/note tags are ignored; other API failures stay fatal", () 
       if (endpoint.endsWith("/pulls/123")) return s.pr
       if (endpoint.includes("/files?")) return [s.files]
       if (endpoint.includes("/compare/"))
-        return { merge_base_commit: { sha: base } }
+        return { behind_by: 0, merge_base_commit: { sha: base } }
       if (endpoint.endsWith("/git/ref/heads/main"))
         return { object: { sha: main } }
       if (endpoint.includes("/contents/")) {
@@ -633,4 +635,86 @@ test("missing and malformed contributor data rejects one PR without swallowing A
       }),
     /API unavailable/
   )
+})
+
+test("behind generated branches update with a head guard and never reuse approval", async () => {
+  const s = fixture(),
+    sent = []
+  s.behind = 1
+  s.checks.push({
+    id: 90,
+    head_sha: head,
+    name: "Entire Gates",
+    app: { id: 2626939 },
+    status: "completed",
+    conclusion: "failure",
+  })
+  assert.equal(assess(s).action, "update")
+  const result = await act(123, head, {
+    load: () => s,
+    attempts: 1,
+    writeToken: "test-token",
+    send: (endpoint, options) => {
+      sent.push({ endpoint, options })
+      return endpoint.endsWith("/update-branch")
+        ? { message: "Updating pull request branch." }
+        : s.pr
+    },
+  })
+  assert.equal(result.action, "update-requested")
+  assert.equal(sent.length, 2)
+  assert.match(sent[1].endpoint, /update-branch$/)
+  assert.deepEqual(sent[1].options.body, { expected_head_sha: head })
+  assert.equal(sent[1].options.token, "test-token")
+  const next = structuredClone(s)
+  next.behind = 0
+  next.pr.head.sha = main
+  assert.notEqual(assess(next).action, "merge")
+  s.pr.user.id = 999
+  assert.equal(assess(s).action, "ignore")
+})
+
+test("a concurrent push aborts branch update and a main advance aborts merge", async () => {
+  for (const updating of [true, false]) {
+    const s = fixture(),
+      sent = []
+    s.behind = updating ? 1 : 0
+    const result = await act(123, head, {
+      load: () => s,
+      attempts: 1,
+      send: (endpoint) => {
+        sent.push(endpoint)
+        const live = structuredClone(s.pr)
+        if (updating) live.head.sha = main
+        else live.base.sha = main
+        return live
+      },
+    })
+    assert.equal(result.action, "ignore")
+    assert.equal(sent.length, 1)
+  }
+})
+
+test("missing or invalid base comparison never permits a write", () => {
+  for (const value of [undefined, null, -1, 0.5]) {
+    const s = fixture()
+    s.behind = value
+    assert.equal(assess(s).action, "ignore")
+  }
+})
+
+test("immutable contents cache is scoped to commit and authenticated client", () => {
+  let calls = 0
+  const request = () => ({
+    encoding: "base64",
+    content: Buffer.from(JSON.stringify({ value: ++calls })).toString("base64"),
+  })
+  assert.deepEqual(untrustedJSON(head, "a.json", request), { value: 1 })
+  assert.deepEqual(untrustedJSON(head, "a.json", request), { value: 1 })
+  assert.deepEqual(untrustedJSON(base, "a.json", request), { value: 2 })
+  assert.deepEqual(
+    untrustedJSON(head, "a.json", () => request()),
+    { value: 3 }
+  )
+  assert.equal(calls, 3)
 })

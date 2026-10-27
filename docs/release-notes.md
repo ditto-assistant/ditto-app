@@ -23,8 +23,7 @@ call it, revise errors and consider warnings. Both the draft and publish jobs
 independently lint final new notes; an error prevents publication.
 
 The pipeline checks translation freshness without inference. Fresh catalogs
-and no missing notes are a no-op. Only stale catalogs trigger translation. If that version already has an open
-combined PR, generation defers until its merge deploy, avoiding repeated AI
+and no missing notes are a no-op. Only stale catalogs trigger translation. If any generated combined PR is open, even for an older tag, generation defers until its merge deploy, avoiding repeated AI
 work against an unmerged catalog.
 A fresh publish job recomputes the allowed targets, checks them against an immutable
 plan artifact uploaded before the agent ran, copies only missing notes, formats
@@ -98,7 +97,10 @@ If its credentials are absent, automation fails closed; it never falls back to
 a GITHUB_TOKEN merge. A manual retry can run **Release Notes Auto-merge** with
 the PR number. Both credentials already used by the publisher must stay set.
 
-The final merge rechecks the PR head and uses GitHub's server-side SHA guard.
+A generated branch that falls behind main is updated through GitHub's branch-update
+API with an expected-head guard. That push must receive fresh CI and Review approval.
+Only immutable file contents are cached while polling; heads and all live gates are
+rechecked. The final merge rechecks both the PR head and main and uses GitHub's server-side SHA guard.
 A push invalidates the earlier decision and requires current-head CI/review.
 Review requests carry a per-head marker to avoid repeatedly pinging the bot.
 Ditto Review admits this publisher's signed commands only for its own generated
