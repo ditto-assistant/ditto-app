@@ -29,6 +29,7 @@ import {
 import { createSignal, type JSX, splitProps, Suspense } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { QueryClient } from "@tanstack/solid-query"
 import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import type { LiveCompaction } from "@/hooks/useThreadCompaction"
 import type { GitHubRepo } from "@/api/github"
@@ -317,12 +318,24 @@ const mockCancelPrompt = vi.fn(async () => true)
 const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
 const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockAIDataConsentAccepted = vi.fn(() => true)
+const mockCacheClient = new QueryClient({
+  defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+})
 const mockQueryClient = {
   fetchQuery: vi.fn((options: { queryFn: () => unknown }) =>
     Promise.resolve().then(options.queryFn)
   ),
-  invalidateQueries: vi.fn(),
-  getQueryData: vi.fn(),
+  invalidateQueries: vi.fn(
+    (...args: Parameters<QueryClient["invalidateQueries"]>) =>
+      mockCacheClient.invalidateQueries(...args)
+  ),
+  getQueryCache: () => mockCacheClient.getQueryCache(),
+  cancelQueries: vi.fn((...args: Parameters<QueryClient["cancelQueries"]>) =>
+    mockCacheClient.cancelQueries(...args)
+  ),
+  getQueryData: vi.fn((key: readonly unknown[]) =>
+    mockCacheClient.getQueryData(key)
+  ),
   setQueryData: vi.fn(),
 }
 
@@ -1116,7 +1129,8 @@ let mockMentionDataAbsent = false
 // Mock @tanstack/solid-query — useQuery is called for stream status polling,
 // useMutation by useFusionModels (via the composer's Fusion indicator).
 // Option thunks are captured so tests can evaluate reactive options (enabled).
-vi.mock("@tanstack/solid-query", () => ({
+vi.mock("@tanstack/solid-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
   keepPreviousData: (previousData: unknown) => previousData,
   useInfiniteQuery: () => ({
     status: "success",
@@ -1672,8 +1686,12 @@ beforeEach(() => {
   realComposerHooks.clear()
   realComposerQueryClient = undefined
   mockChatQueueState = undefined
+  mockCacheClient.clear()
+  mockQueryClient.getQueryData
+    .mockReset()
+    .mockImplementation((key) => mockCacheClient.getQueryData(key))
   mockQueryClient.setQueryData.mockImplementation(
-    (key: unknown, updater: unknown) => {
+    (key: readonly unknown[], updater: unknown) => {
       if (
         Array.isArray(key) &&
         key[0] === "chatQueue" &&
@@ -1682,7 +1700,9 @@ beforeEach(() => {
         mockChatQueueState = (updater as (old: unknown) => unknown)(
           mockChatQueueState
         )
+        return mockCacheClient.setQueryData(key, mockChatQueueState)
       }
+      return mockCacheClient.setQueryData(key, updater)
     }
   )
   mockThreadWaiting[1]({})
@@ -6628,21 +6648,23 @@ describe("SendMessage", () => {
           )
         )
         const scopeCall = mockQueryClient.invalidateQueries.mock.calls.find(
-          ([options]) => typeof options.predicate === "function"
+          ([options]) => typeof options?.predicate === "function"
         )
         expect(scopeCall).toBeDefined()
-        const matches = scopeCall![0].predicate
+        const matches = scopeCall![0]!.predicate!
+        const query = (queryKey: readonly unknown[]) =>
+          mockCacheClient.getQueryCache().build(mockCacheClient, { queryKey })
         expect(
-          matches({ queryKey: ["agent-jobs", "code", "", "test-user-123"] })
+          matches(query(["agent-jobs", "code", "", "test-user-123"]))
         ).toBe(true)
         expect(
-          matches({
-            queryKey: ["agent-jobs", "code", "another-graph", "test-user-123"],
-          })
+          matches(
+            query(["agent-jobs", "code", "another-graph", "test-user-123"])
+          )
         ).toBe(false)
-        expect(
-          matches({ queryKey: ["agent-jobs", "code", "", "another-user"] })
-        ).toBe(false)
+        expect(matches(query(["agent-jobs", "code", "", "another-user"]))).toBe(
+          false
+        )
         expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
           queryKey: ["agent-job", "newest-active", "", "test-user-123"],
           exact: true,
