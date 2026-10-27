@@ -207,6 +207,18 @@ export function connectComposioApp(
   )
 }
 
+export function reconnectComposioConnection(
+  userId: string,
+  slug: string,
+  connectionId: string
+): Promise<Result<ComposioConnectResponse>> {
+  return fetchDittoAPI(
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/reconnect`,
+    ComposioConnectResponseSchema,
+    { method: "POST" }
+  )
+}
+
 export function checkComposioConnection(
   userId: string,
   slug: string,

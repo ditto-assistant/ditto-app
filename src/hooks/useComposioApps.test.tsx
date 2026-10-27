@@ -15,6 +15,7 @@ import {
 const mocks = vi.hoisted(() => ({
   listComposioApps: vi.fn(),
   connectComposioApp: vi.fn(),
+  reconnectComposioConnection: vi.fn(),
   disconnectComposioApp: vi.fn(),
   updateComposioConnectionAlias: vi.fn(),
   uid: "user-1",
@@ -31,6 +32,7 @@ vi.mock("./useComposioConnectionCompletion", async (importOriginal) => ({
 vi.mock("@/api/composio", () => ({
   listComposioApps: mocks.listComposioApps,
   connectComposioApp: mocks.connectComposioApp,
+  reconnectComposioConnection: mocks.reconnectComposioConnection,
   disconnectComposioApp: mocks.disconnectComposioApp,
   updateComposioConnectionAlias: mocks.updateComposioConnectionAlias,
 }))
@@ -66,6 +68,7 @@ describe("useComposioApps", () => {
     })
     mocks.listComposioApps.mockReset()
     mocks.connectComposioApp.mockReset()
+    mocks.reconnectComposioConnection.mockReset()
     mocks.disconnectComposioApp.mockReset()
     mocks.updateComposioConnectionAlias.mockReset()
   })
@@ -144,6 +147,33 @@ describe("useComposioApps", () => {
     await waitFor(() => expect(catalog().isError).toBe(true))
     expect(catalog().error).toBe(failure)
   })
+
+  it.each([true, false])(
+    "reconnect targets the selected account without allocating or prematurely completing (%s)",
+    async (success) => {
+      const response = {
+        redirectUrl: "https://connect.composio.dev/link",
+        connectedAccountId: "ca-existing",
+      }
+      mocks.reconnectComposioConnection.mockResolvedValue(
+        success ? { ok: response } : { err: new Error("Unavailable") }
+      )
+      const connect = renderWithClient(() => useConnectComposioApp())
+      const operation = connect().mutateAsync({
+        slug: "confluence",
+        connectionId: "ca-existing",
+      })
+      if (success) await expect(operation).resolves.toEqual(response)
+      else await expect(operation).rejects.toThrow("Unavailable")
+      expect(mocks.reconnectComposioConnection).toHaveBeenCalledWith(
+        "user-1",
+        "confluence",
+        "ca-existing"
+      )
+      expect(mocks.connectComposioApp).not.toHaveBeenCalled()
+      expect(mocks.trackCompletion).not.toHaveBeenCalled()
+    }
+  )
 
   it("connects and invalidates every catalog that exposes app tools", async () => {
     const response = {

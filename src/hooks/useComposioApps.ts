@@ -19,6 +19,7 @@ import {
   connectComposioApp,
   disconnectComposioApp,
   listComposioApps,
+  reconnectComposioConnection,
   setComposioDefaultConnection,
   updateComposioConnectionAlias,
 } from "@/api/composio"
@@ -104,6 +105,7 @@ export function useComposioApps(
 }
 
 export interface ConnectComposioAppVariables extends ComposioConnectRequest {
+  connectionId?: string
   slug: string
 }
 
@@ -143,21 +145,27 @@ export function useConnectComposioApp(
     Error,
     ConnectComposioAppVariables
   >(() => ({
-    mutationFn: async ({ slug, alias }) => {
+    mutationFn: async ({ slug, alias, connectionId }) => {
       const uid = user()?.uid
       if (!uid) throw new Error("Sign in to connect an app.")
       const name = completionName?.()
       return withComposioConnectionRequest(uid, slug, async () => {
         const result = unwrap(
-          await connectComposioApp(uid, slug, {
-            ...(alias ? { alias } : {}),
-          })
+          await (connectionId
+            ? reconnectComposioConnection(uid, slug, connectionId)
+            : connectComposioApp(uid, slug, {
+                ...(alias ? { alias } : {}),
+              }))
         )
         // Do not enqueue the previous account's authorization under a new user.
         if (user()?.uid !== uid)
           throw new Error("The signed-in account changed.")
-        if (name) trackCompletion(slug, result.connectedAccountId, name)
-        else trackCompletion(slug, result.connectedAccountId)
+        // An existing ACTIVE ledger entry is not proof that reauthorization
+        // finished. Reconnect is checked after the hosted window returns.
+        if (!connectionId) {
+          if (name) trackCompletion(slug, result.connectedAccountId, name)
+          else trackCompletion(slug, result.connectedAccountId)
+        }
         return result
       })
     },

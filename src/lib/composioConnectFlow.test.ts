@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   beginComposioBundleRun,
   cancelComposioBundleRun,
+  clearComposioCallbackParam,
   clearComposioConnectParam,
   composioBundleStepStates,
   type ComposioLinkNavigator,
   isComposioCallbackPage,
   matchesComposioConnectSlug,
   newComposioBundleRun,
+  onComposioConnectionComplete,
   readComposioBundleRun,
   readComposioConnectParam,
   resumeComposioBundleRun,
@@ -198,6 +200,30 @@ describe("callback signalling", () => {
     expect(
       isComposioCallbackPage(callbackWindow("?composio_connection=complete"))
     ).toBe(true)
+  })
+
+  it("carries the selected reconnect ID through callback storage and clears it from the URL", () => {
+    const target = callbackWindow(
+      "?composio_connection=complete&composio_reconnect_id=ca-selected"
+    )
+    const listener = vi.fn()
+    const stop = onComposioConnectionComplete(listener)
+    signalComposioConnectionComplete(target)
+    const value = localStorage.getItem("apps:composio-connection-complete")!
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "apps:composio-connection-complete",
+        newValue: value,
+      })
+    )
+    expect(listener).toHaveBeenCalledWith("ca-selected")
+    clearComposioCallbackParam(target)
+    expect(target.history.replaceState).toHaveBeenCalledWith(
+      null,
+      "",
+      "/settings/apps"
+    )
+    stop()
   })
 
   it("writes a different value each time, or the opener never hears the second one", () => {
