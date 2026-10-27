@@ -159,10 +159,7 @@ const BillingPriceSummary: Component<{
               </Show>
             }
           >
-            <T>
-              No monthly fee. Usage is prepaid; the deposit quote shows your net
-              credits.
-            </T>
+            <T>No monthly fee. Add credits before you use them.</T>
           </Show>
         </p>
         <p class="text-xs text-muted-foreground">
@@ -194,17 +191,21 @@ const BillingPriceSummary: Component<{
               }
             >
               <p>
-                <T>
-                  Review the payment fee reserve, net credits and tax in the
-                  deposit quote before paying.
-                </T>
+                <T>Check the credit amount and tax before paying.</T>
               </p>
             </Show>
             <p>
-              <T>
-                Buy credits manually or opt in to auto-top-up. This purchase
-                does not enable auto-top-up.
-              </T>
+              <Show
+                when={props.plan.purchaseType === "deposit"}
+                fallback={
+                  <T>
+                    Buy credits manually or opt in to auto-top-up. This purchase
+                    does not enable auto-top-up.
+                  </T>
+                }
+              >
+                <T>Automatic refills require your consent.</T>
+              </Show>
             </p>
           </div>
         }

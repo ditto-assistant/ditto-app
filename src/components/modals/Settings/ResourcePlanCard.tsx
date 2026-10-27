@@ -1269,7 +1269,7 @@ const WebResourcePlanCard: Component<{
                           <>
                             <p role="status" class="text-sm">
                               <T>
-                                Deposit:{" "}
+                                Payment:{" "}
                                 <Var>{money(payment().depositAmountCents)}</Var>
                                 .{" "}
                                 <Show
@@ -1286,9 +1286,14 @@ const WebResourcePlanCard: Component<{
                                     page.
                                   </T>
                                 </Show>{" "}
-                                Payment fee reserve:{" "}
-                                <Var>{money(payment().feeReserveCents)}</Var>.
-                                Net usage credits:{" "}
+                                <Show
+                                  when={payment().feeReserveCents > 0}
+                                  fallback={<T>Usage credits:</T>}
+                                >
+                                  Payment fee reserve:{" "}
+                                  <Var>{money(payment().feeReserveCents)}</Var>.
+                                  Net usage credits:
+                                </Show>{" "}
                                 <Var>
                                   {money(
                                     payment().creditUnits /
@@ -1351,8 +1356,7 @@ const WebResourcePlanCard: Component<{
                                 <T>
                                   I authorize the initial payment and saving my
                                   card for $25 automatic refills below a $2
-                                  balance, within my monthly limit. I accept the
-                                  disclosed payment reserve and net credits.
+                                  balance, within my monthly limit.
                                 </T>
                               </span>
                             </label>

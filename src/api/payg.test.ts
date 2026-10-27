@@ -77,7 +77,21 @@ describe("settled PAYG deposit and immutable quote", () => {
       autoTopup: terms,
     })
   })
-  it("retains exact net credits rather than equating the deposit with face value", () => {
+  it("accepts a full $5 grant with no collection-fee deduction", () => {
+    const quote = PaygQuoteSchema.parse({
+      quoteId: "face-value-quote",
+      currency: "usd",
+      expiresAt: "2026-10-27T23:00:00Z",
+      depositAmountCents: 500,
+      grossCents: 500,
+      feeReserveCents: 0,
+      creditUnits: 5000000000,
+      taxCalculatedAtCheckout: true,
+    })
+    expect(quote.creditUnits).toBe(5000000000)
+    expect(quote.feeReserveCents).toBe(0)
+  })
+  it("retains the exact grant from an already-issued historical quote", () => {
     const quote = {
       quoteId: "q1",
       currency: "usd",
