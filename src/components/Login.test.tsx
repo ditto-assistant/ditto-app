@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -193,6 +194,7 @@ function fillInput(label: string, value: string) {
   fireEvent.input(screen.getByLabelText(new RegExp(`^${label}$`, "i")), {
     target: { value },
   })
+  flush()
 }
 
 describe("Login", () => {
@@ -309,6 +311,7 @@ describe("Login", () => {
       screen.getByText("Continue with a signed-in account")
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+    flush()
     await Promise.resolve()
     expect(mocks.switchAccount).toHaveBeenCalledWith("work")
   })
@@ -331,6 +334,7 @@ describe("Login", () => {
     render(() => <Login />)
 
     fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+    flush()
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "work@example.com was signed out on this device. Sign in again."
@@ -353,6 +357,7 @@ describe("Login", () => {
     fillInput("Email", "person@example.com")
     fillInput("Password", "secret123")
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
+    flush()
 
     expect(mocks.signInWithEmailAndPassword).toHaveBeenCalledWith(
       expect.anything(),
@@ -367,10 +372,12 @@ describe("Login", () => {
     fillInput("Email", "keyboard@example.com")
     const passwordInput = screen.getByLabelText<HTMLInputElement>(/^Password$/i)
     fireEvent.input(passwordInput, { target: { value: "keyboard-secret" } })
+    flush()
 
     const form = passwordInput.closest("form")
     expect(form).not.toBeNull()
     fireEvent.submit(form!)
+    flush()
 
     expect(mocks.signInWithEmailAndPassword).toHaveBeenCalledWith(
       expect.anything(),
@@ -386,6 +393,7 @@ describe("Login", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Continue with Google" })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.beginGoogleRedirectSignIn).toHaveBeenCalledWith(
@@ -412,6 +420,7 @@ describe("Login", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Continue with Google" })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.navigate).toHaveBeenCalledWith("/onboarding")
@@ -441,6 +450,7 @@ describe("Login", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Continue with Google" })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.navigate).toHaveBeenCalledWith(
@@ -467,7 +477,9 @@ describe("Login", () => {
     expect(showPasswordButton).toHaveAttribute("aria-pressed", "false")
 
     fireEvent.input(passwordInput, { target: { value: "still-secret" } })
+    flush()
     fireEvent.click(showPasswordButton)
+    flush()
 
     expect(passwordInput).toHaveAttribute("type", "text")
     expect(passwordInput).toHaveValue("still-secret")
@@ -507,6 +519,7 @@ describe("Login", () => {
     render(() => <Login />)
 
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
+    flush()
 
     expect(mocks.setSearchParams).toHaveBeenCalledWith({ method: "email" })
     expect(
@@ -520,6 +533,7 @@ describe("Login", () => {
     ).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "All sign-up options" }))
+    flush()
 
     expect(mocks.setSearchParams).toHaveBeenCalledWith({ method: undefined })
     expect(
@@ -534,6 +548,7 @@ describe("Login", () => {
     render(() => <Login />)
 
     fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
+    flush()
 
     expect(mocks.navigate).toHaveBeenCalledWith("/signup")
     expect(
@@ -545,7 +560,9 @@ describe("Login", () => {
     render(() => <Login />)
 
     fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
+    flush()
     fillInput("First Name", "New")
     fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
@@ -553,6 +570,7 @@ describe("Login", () => {
     fillInput("Confirm password", "secret123")
 
     fireEvent.click(screen.getByRole("button", { name: "Create account" }))
+    flush()
 
     expect(
       await screen.findByRole("heading", { name: "Account created" })
@@ -652,7 +670,9 @@ describe("Login", () => {
     render(() => <Login />)
 
     fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
+    flush()
     fillInput("First Name", "New")
     fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
@@ -660,9 +680,11 @@ describe("Login", () => {
     fillInput("Confirm password", "secret123")
 
     fireEvent.click(screen.getByRole("button", { name: "Create account" }))
+    flush()
 
     await screen.findByRole("heading", { name: "Account created" })
     fireEvent.click(screen.getByRole("button", { name: "Back to login" }))
+    flush()
 
     expect(mocks.signOut).toHaveBeenCalledOnce()
     expect(
@@ -677,7 +699,9 @@ describe("Login", () => {
     render(() => <Login />)
 
     fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
+    flush()
     fillInput("First Name", "New")
     fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
@@ -685,13 +709,16 @@ describe("Login", () => {
     fillInput("Confirm password", "secret123")
 
     fireEvent.click(screen.getByRole("button", { name: "Create account" }))
+    flush()
 
     await screen.findByRole("heading", { name: "Account created" })
     fireEvent.click(screen.getByRole("button", { name: "Back to login" }))
+    flush()
 
     await screen.findByRole("heading", { name: "Sign in to Ditto" })
     fillInput("Password", "secret123")
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
+    flush()
 
     expect(
       await screen.findByText("Please verify your email before signing in.")

@@ -60,7 +60,6 @@ export function usePromptModelsInfinite(
     },
     initialPageParam: 1,
     getNextPageParam: (lastPage) => lastPage.nextPage || undefined,
-    placeholderData: (previousData) => previousData,
     enabled: enabled(),
     staleTime: 5 * 60 * 1000,
     retry: 3,

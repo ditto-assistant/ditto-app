@@ -104,9 +104,11 @@ export function useSaveAsWorkflow(): SaveAsWorkflow {
   const [working, setWorking] = createSignal(false)
   let disposed = false
   // The compile in flight, and why it was given up on (if it was).
-  let inFlight:
-    | { abort: AbortController; stopped?: "cancelled" | "timeout" }
-    | undefined
+  type DraftAttempt = {
+    abort: AbortController
+    stopped?: "cancelled" | "timeout"
+  }
+  let inFlight: DraftAttempt | undefined
   onCleanup(() => {
     disposed = true
   })
@@ -169,11 +171,11 @@ export function useSaveAsWorkflow(): SaveAsWorkflow {
 
   const save = async (source: SaveAsWorkflowRequest): Promise<boolean> => {
     const uid = user()?.uid
-    if (!uid || working()) return false
+    if (!uid || inFlight || working()) return false
     const entry: ChatWorkflowEntry =
       "wholeChat" in source ? "chat_menu" : source.entry
     const startedOn = currentPlace()
-    const attempt: NonNullable<typeof inFlight> = {
+    const attempt: DraftAttempt = {
       abort: new AbortController(),
     }
     inFlight = attempt

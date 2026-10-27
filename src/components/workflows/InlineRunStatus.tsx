@@ -105,12 +105,14 @@ export const InlineRunStatus: Component<{
     <div class={cn("mt-3", insetBox)} aria-live="polite">
       <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <span
-          class="flex min-w-0 gap-1.5 text-sm"
-          classList={{
-            "items-center": !failureLine(),
-            // A failure's sentence wraps; its icon stays on the first line.
-            "items-start": !!failureLine(),
-          }}
+          class={[
+            "flex min-w-0 gap-1.5 text-sm",
+            {
+              "items-center": !failureLine(),
+              // A failure's sentence wraps; its icon stays on the first line.
+              "items-start": !!failureLine(),
+            },
+          ]}
         >
           <Show
             when={active()}
@@ -121,8 +123,10 @@ export const InlineRunStatus: Component<{
                   <>
                     <AlertTriangle
                       size={14}
-                      class="shrink-0 text-destructive"
-                      classList={{ "mt-[3px]": !!failureLine() }}
+                      class={cn(
+                        "shrink-0 text-destructive",
+                        !!failureLine() && "mt-[3px]"
+                      )}
                     />
                     <span class="min-w-0 break-words" data-run-outcome="failed">
                       {failureLine() || <T>The run didn't finish</T>}

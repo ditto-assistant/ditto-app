@@ -1,9 +1,9 @@
-import type { JSX } from "solid-js"
 import { Show } from "solid-js"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { msg } from "@/i18n"
 import type { DittoAccountSession } from "@/lib/firebase"
 import { userAvatarSrc } from "@/lib/userAvatar"
+import type { JSX } from "@solidjs/web"
 
 /** The identity fields standalone screens need to show "who am I acting as". */
 export type AccountIdentity = Pick<

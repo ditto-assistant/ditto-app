@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from "@/components/v2/V2AppIcons"
-import { Component, createSignal, For, onCleanup, onMount } from "solid-js"
+import { Component, createSignal, For, onCleanup, onSettled } from "solid-js"
 import { ContentV2 } from "@/api/getMemories"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -61,7 +61,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
     }
   }
 
-  onMount(() => {
+  onSettled(() => {
     containerRef?.addEventListener("scroll", handleScroll, { passive: true })
   })
 
@@ -73,7 +73,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
     <div
       class="relative group w-72 max-w-full overflow-hidden sm:w-[28rem]"
       onKeyDown={handleKeyDown}
-      tabIndex={0}
+      tabindex={0}
       role="region"
       aria-label={t(msg("Image carousel with {{count}} images"), {
         count: props.images.length,

@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   ArchiveRestore,
   LoaderCircle,
@@ -9,12 +10,13 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  deep,
   For,
   Match,
   Show,
   Switch,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { Session } from "@/api/sessions"
 import { SessionListSchema } from "@/api/sessions"
@@ -69,30 +71,37 @@ const ArchivedTabContent: Component = () => {
   const [archivedSessions, setArchivedSessions] = createStore<Session[]>([])
   let retainedScope: string | undefined
 
-  createEffect(() => {
-    const userID = user()?.uid
-    const graph = activeGraph()
-    const scope =
-      userID === undefined ? undefined : `${userID}:${graph.alias || "main"}`
+  createEffect(
+    () => {
+      const data = queryData(archivedQuery)
+      return {
+        userID: user()?.uid,
+        graph: activeGraph(),
+        error: archivedQuery.error,
+        items: data?.items.map((session) => deep(session)),
+      }
+    },
+    ({ userID, graph, error, items }) => {
+      const scope =
+        userID === undefined ? undefined : `${userID}:${graph.alias || "main"}`
 
-    if (scope !== retainedScope) {
-      retainedScope = scope
-      setArchivedSessions(reconcile([], { key: "id" }))
-    }
+      if (scope !== retainedScope) {
+        retainedScope = scope
+        setArchivedSessions(reconcile([], "id"))
+      }
 
-    if (
-      !scope ||
-      graph.status === "missing" ||
-      hasErrorStatus(archivedQuery.error, 401) ||
-      hasErrorStatus(archivedQuery.error, 403)
-    ) {
-      setArchivedSessions(reconcile([], { key: "id" }))
-    } else if (archivedQuery.isSuccess && archivedQuery.data) {
-      setArchivedSessions(
-        reconcile([...archivedQuery.data.items], { key: "id" })
-      )
+      if (
+        !scope ||
+        graph.status === "missing" ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        setArchivedSessions(reconcile([], "id"))
+      } else if (items) {
+        setArchivedSessions(reconcile(items, "id"))
+      }
     }
-  })
+  )
 
   const filteredSessions = createMemo(() => {
     const term = search().trim().toLowerCase()
@@ -151,7 +160,7 @@ const ArchivedTabContent: Component = () => {
         title={<T>Archived agents</T>}
         bodyClass="v2-settings-composed-body"
         action={
-          <Show when={archivedQuery.isFetching && !archivedQuery.isPending}>
+          <Show when={!archivedQuery.isPending && archivedQuery.isFetching}>
             <LoaderCircle class="h-4 w-4 animate-spin text-muted-foreground" />
           </Show>
         }
@@ -184,10 +193,7 @@ const ArchivedTabContent: Component = () => {
           {/* Skeleton only while nothing is on screen yet — a background
               refetch must not blank the settled list (#2623). */}
           <Match
-            when={
-              archivedSessions.length === 0 &&
-              (archivedQuery.isLoading || archivedQuery.isPending)
-            }
+            when={archivedSessions.length === 0 && archivedQuery.isPending}
           >
             <V2SettingsEmpty
               icon={<LoaderCircle class="h-5 w-5 animate-spin" />}

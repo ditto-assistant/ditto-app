@@ -1,11 +1,11 @@
+import { queryData } from "@/lib/queryData"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   Accessor,
   createEffect,
   createMemo,
   createSignal,
-  on,
-  onMount,
+  onSettled,
   untrack,
 } from "solid-js"
 import {
@@ -136,27 +136,25 @@ export function useComposerDraft(
       candidate.accountVersion === accountScopedStateVersion()
   )
 
-  onMount(() => {
+  onSettled(() => {
     installDraftUnloadFlush()
   })
 
   // An account change invalidates every queued write and every mirror that is
   // not this account's.
   createEffect(
-    on(
-      () => `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
-      () => {
-        cancelDraftWrites()
-        const uid = user()?.uid
-        if (uid) {
-          pruneDraftsOutsideAccount({
-            accountVersion: accountScopedStateVersion(),
-            uid,
-          })
-        }
-      },
-      { defer: true }
-    )
+    () => `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
+    (_scope, previous) => {
+      if (previous === undefined) return
+      cancelDraftWrites()
+      const uid = user()?.uid
+      if (uid) {
+        pruneDraftsOutsideAccount({
+          accountVersion: accountScopedStateVersion(),
+          uid,
+        })
+      }
+    }
   )
 
   /**
@@ -241,13 +239,18 @@ export function useComposerDraft(
     void query.dataUpdatedAt
     return failedMirror(current) ?? readLocalDraft(current)
   })
-  createEffect(() => {
-    const current = scope()
-    localRecord()
-    // A successful write by any consumer of this exact Query retires its
-    // failed mirror, so every consumer must recover its durability status.
-    setDurable(!current || !failedMirror(current))
-  })
+  createEffect(
+    () => {
+      const current = scope()
+      localRecord()
+      return !current || !failedMirror(current)
+    },
+    (durable) => {
+      // A successful write by any consumer of this exact Query retires its
+      // failed mirror, so every consumer must recover its durability status.
+      setDurable(durable)
+    }
+  )
 
   /**
    * The server's copy, read WITHOUT registering with a Suspense boundary.
@@ -271,8 +274,9 @@ export function useComposerDraft(
   const serverDraft = createMemo(() => {
     if (options.localOnly) return { prompt: "", updatedAt: 0 }
     if (!enabled() || !query.isSuccess) return undefined
+    cacheRevision()
     void query.dataUpdatedAt
-    const data = untrack(() => query.data) as AgentDraft | undefined
+    const data = untrack(() => queryData(query)) as AgentDraft | undefined
     if (!data) return undefined
     return {
       prompt: data.prompt,
@@ -490,31 +494,32 @@ export function useComposerDraft(
   // Hydration already hides acknowledged content; reconcile the durable/server
   // copies only once their exact owner is active again.
   let lastRepairObservation: string | undefined
-  createEffect(() => {
-    const current = scope()
-    const resolved = resolvedDraft()
-    if (!current || !resolved || resolved.original === resolved.reconciled) {
-      lastRepairObservation = undefined
-      return
+  createEffect(
+    () => ({ current: scope(), resolved: resolvedDraft() }),
+    ({ current, resolved }) => {
+      if (!current || !resolved || resolved.original === resolved.reconciled) {
+        lastRepairObservation = undefined
+        return
+      }
+      // A refused mirror write leaves the same acknowledged record in storage.
+      // Our cache/local revision updates must not repeatedly repair that record.
+      // Reconciliation generates updatedAt, so only its semantic result belongs
+      // in this observation; a new draft, owner or receipt result can retry.
+      const observation = JSON.stringify([
+        draftStorageKey(current),
+        resolved.original,
+        resolved.reconciled.prompt,
+        resolved.reconciled.meta,
+      ])
+      if (observation === lastRepairObservation) return
+      lastRepairObservation = observation
+      untrack(() => {
+        const record = resolved.reconciled
+        if (!record.prompt && !record.meta) discard()
+        else save(record.prompt, record.meta)
+      })
     }
-    // A refused mirror write leaves the same acknowledged record in storage.
-    // Our cache/local revision updates must not repeatedly repair that record.
-    // Reconciliation generates updatedAt, so only its semantic result belongs
-    // in this observation; a new draft, owner or receipt result can retry.
-    const observation = JSON.stringify([
-      draftStorageKey(current),
-      resolved.original,
-      resolved.reconciled.prompt,
-      resolved.reconciled.meta,
-    ])
-    if (observation === lastRepairObservation) return
-    lastRepairObservation = observation
-    untrack(() => {
-      const record = resolved.reconciled
-      if (!record.prompt && !record.meta) discard()
-      else save(record.prompt, record.meta)
-    })
-  })
+  )
 
   return {
     scope,

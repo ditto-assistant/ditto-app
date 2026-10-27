@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -152,6 +153,7 @@ describe("FailedChatPrompt", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Retry failed message" })
     )
+    flush()
     await waitFor(() => expect(onRetry).toHaveBeenCalledTimes(1))
     expect(toast.success).toHaveBeenCalledWith("Message queued")
   })
@@ -185,6 +187,7 @@ describe("FailedChatPrompt", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Dismiss failed message" })
     )
+    flush()
     await waitFor(() => expect(onDismiss).toHaveBeenCalledTimes(1))
   })
 
@@ -222,6 +225,7 @@ describe("FailedChatPrompt", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Dismiss failed message" })
     )
+    flush()
     await waitFor(() =>
       expect(filedErrors()).toContainEqual(
         expect.objectContaining({

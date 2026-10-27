@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -49,9 +50,13 @@ function graph(
 const openMenu = () => {
   const trigger = screen.getByRole("button", { name: /^Memory:/ })
   fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+  flush()
   fireEvent.pointerUp(trigger, { button: 0, pointerType: "mouse" })
+  flush()
   fireEvent.click(trigger)
+  flush()
   vi.runAllTimers()
+  flush()
 }
 
 describe("V2WorkspaceStrip", () => {
@@ -103,6 +108,7 @@ describe("V2WorkspaceStrip", () => {
 
   afterEach(() => {
     vi.runOnlyPendingTimers()
+    flush()
     vi.useRealTimers()
     document.body.innerHTML = ""
   })
@@ -179,9 +185,13 @@ describe("V2WorkspaceStrip", () => {
 
     const item = screen.getByText("Acme Ops")
     fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
+    flush()
     fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+    flush()
     fireEvent.click(item)
+    flush()
     vi.runAllTimers()
+    flush()
 
     expect(mocks.selectWorkspace).toHaveBeenCalledWith(company)
     expect(
@@ -236,12 +246,15 @@ describe("V2WorkspaceStrip", () => {
 
     const trigger = screen.getByRole("button", { name: /^Memory:/ })
     fireEvent.click(trigger)
+    flush()
     const drawer = screen.getByRole("menu", { name: "Choose memory" })
     expect(within(drawer).getByRole("status")).toHaveTextContent(
       "Loading memories"
     )
     setRows([personal, company])
+    flush()
     setPending(false)
+    flush()
     expect(screen.getByRole("button", { name: /^Memory:/ })).toBe(trigger)
     expect(screen.getByRole("menu", { name: "Choose memory" })).toBe(drawer)
     expect(
@@ -264,6 +277,7 @@ describe("V2WorkspaceStrip", () => {
     )
     expect(drawer.queryAllByRole("menuitemradio")).toHaveLength(0)
     fireEvent.click(drawer.getByRole("menuitem", { name: "Retry" }))
+    flush()
     expect(mocks.refetch).toHaveBeenCalledTimes(1)
     expect(drawer.getByRole("menuitem", { name: "Retrying…" })).toBeDisabled()
   })
@@ -296,11 +310,13 @@ describe("V2WorkspaceStrip", () => {
     const row = screen.getByRole("menuitemradio", { name: /Acme Ops/ })
     row.focus()
     setRows([{ ...personal }, { ...company, name: "Acme Research" }])
+    flush()
     expect(screen.getByRole("menuitemradio", { name: /Acme Research/ })).toBe(
       row
     )
     expect(row).toHaveFocus()
     fireEvent.click(row)
+    flush()
     expect(mocks.selectWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({ name: "Acme Research" })
     )
@@ -318,6 +334,7 @@ describe("V2WorkspaceStrip", () => {
     const retry = screen.getByRole("menuitem", { name: "Retry" })
     retry.focus()
     fireEvent.click(retry)
+    flush()
     expect(screen.queryByRole("menuitem", { name: "Retry" })).toBeNull()
     expect(trigger).toHaveFocus()
   })
@@ -373,6 +390,7 @@ describe("V2WorkspaceStrip", () => {
     )!
     const currentItemFocus = vi.spyOn(currentItem, "focus")
     await fireEvent.click(trigger)
+    flush()
 
     expect(trigger).toHaveAttribute("aria-expanded", "true")
     expect(currentItemFocus).toHaveBeenCalledWith({ preventScroll: true })
@@ -388,6 +406,7 @@ describe("V2WorkspaceStrip", () => {
     await fireEvent.click(
       within(drawer).getByRole("menuitemradio", { name: /Acme Ops/ })
     )
+    flush()
 
     expect(mocks.selectWorkspace).toHaveBeenCalledWith(company)
     expect(trigger).toHaveAttribute("aria-expanded", "false")
@@ -409,8 +428,10 @@ describe("V2WorkspaceStrip", () => {
 
     const trigger = screen.getByRole("button", { name: /^Memory: Main Memory/ })
     await fireEvent.click(trigger)
+    flush()
     const triggerFocus = vi.spyOn(trigger, "focus")
     fireEvent.keyDown(document, { key: "Escape" })
+    flush()
 
     expect(trigger).toHaveAttribute("aria-expanded", "false")
     expect(trigger).toHaveFocus()
@@ -427,16 +448,21 @@ describe("V2WorkspaceStrip", () => {
     ))
     const trigger = screen.getByRole("button", { name: /^Memory:/ })
     await fireEvent.click(trigger)
+    flush()
     const choices = screen.getAllByRole("menuitemradio")
     expect(choices[0]).toHaveFocus()
     await fireEvent.keyDown(choices[0], { key: "ArrowDown" })
+    flush()
     expect(choices[1]).toHaveFocus()
     await fireEvent.keyDown(choices[1], { key: "End" })
+    flush()
     expect(choices.at(-1)).toHaveFocus()
     await fireEvent.keyDown(choices.at(-1)!, { key: "Home" })
+    flush()
     expect(choices[0]).toHaveFocus()
     expect(mocks.selectWorkspace).not.toHaveBeenCalled()
     await fireEvent.click(screen.getByRole("button", { name: "Close memory" }))
+    flush()
     expect(trigger).toHaveFocus()
     expect(trigger).toHaveAttribute("aria-expanded", "false")
   })
@@ -455,8 +481,10 @@ describe("V2WorkspaceStrip", () => {
     ))
     const trigger = screen.getByRole("button", { name: /^Memory:/ })
     await fireEvent.click(trigger)
+    flush()
     const outside = screen.getByRole("button", { name: "Outside header" })
     outside.focus()
+    flush()
     expect(trigger).toHaveAttribute("aria-expanded", "false")
     expect(outside).toHaveFocus()
   })

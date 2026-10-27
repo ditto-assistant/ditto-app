@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -49,6 +50,7 @@ describe("RecoveryScanner lifecycle", () => {
     mocks.pdf.mockResolvedValue(code)
     const onScan = vi.fn()
     render(() => <RecoveryScanner onScan={onScan} />)
+    flush()
     fireEvent.change(screen.getByLabelText("Choose recovery PDF"), {
       target: {
         files: [
@@ -56,6 +58,7 @@ describe("RecoveryScanner lifecycle", () => {
         ],
       },
     })
+    flush()
     await waitFor(() => expect(onScan).toHaveBeenCalledExactlyOnceWith(code))
   })
   it("aborts a PDF import on cancellation and ignores its late result", async () => {
@@ -67,6 +70,7 @@ describe("RecoveryScanner lifecycle", () => {
     )
     const onScan = vi.fn()
     render(() => <RecoveryScanner onScan={onScan} />)
+    flush()
     fireEvent.change(screen.getByLabelText("Choose recovery PDF"), {
       target: {
         files: [
@@ -74,9 +78,11 @@ describe("RecoveryScanner lifecycle", () => {
         ],
       },
     })
+    flush()
     await waitFor(() => expect(mocks.pdf).toHaveBeenCalledOnce())
     const signal = mocks.pdf.mock.calls[0][1] as AbortSignal
     fireEvent.click(screen.getByRole("button", { name: "Cancel import" }))
+    flush()
     expect(signal.aborted).toBe(true)
     finish(code)
     await Promise.resolve()
@@ -86,6 +92,7 @@ describe("RecoveryScanner lifecycle", () => {
     mocks.pdf.mockResolvedValue(null)
     const onScan = vi.fn()
     render(() => <RecoveryScanner onScan={onScan} />)
+    flush()
     fireEvent.change(screen.getByLabelText("Choose recovery PDF"), {
       target: {
         files: [
@@ -93,6 +100,7 @@ describe("RecoveryScanner lifecycle", () => {
         ],
       },
     })
+    flush()
     await screen.findByText(
       /Choose a Ditto recovery PDF with one recovery code/
     )
@@ -108,8 +116,10 @@ describe("RecoveryScanner lifecycle", () => {
     mocks.decode.mockResolvedValue(code)
     const onScan = vi.fn()
     render(() => <RecoveryScanner onScan={onScan} />)
+    flush()
     expect(cam.getUserMedia).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Scan QR code" }))
+    flush()
     await waitFor(() => expect(onScan).toHaveBeenCalledExactlyOnceWith(code))
     expect(cam.stop).toHaveBeenCalledTimes(1)
     expect(screen.queryByLabelText("Recovery QR camera preview")).toBeNull()
@@ -124,8 +134,11 @@ describe("RecoveryScanner lifecycle", () => {
     )
     const onScan = vi.fn()
     render(() => <RecoveryScanner onScan={onScan} />)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Scan QR code" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Cancel scan" }))
+    flush()
     allow(cam.stream)
     await waitFor(() => expect(cam.stop).toHaveBeenCalledTimes(1))
     expect(onScan).not.toHaveBeenCalled()
@@ -141,6 +154,7 @@ describe("RecoveryScanner lifecycle", () => {
     const onScan = vi.fn()
     const view = render(() => <RecoveryScanner onScan={onScan} />)
     fireEvent.click(screen.getByRole("button", { name: "Scan QR code" }))
+    flush()
     await waitFor(() => expect(mocks.decode).toHaveBeenCalledTimes(1))
     view.unmount()
     decode(code)
@@ -153,16 +167,21 @@ describe("RecoveryScanner lifecycle", () => {
     mocks.decode.mockResolvedValue(null)
     const [disabled, setDisabled] = createSignal(false)
     render(() => <RecoveryScanner disabled={disabled()} onScan={vi.fn()} />)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Scan QR code" }))
+    flush()
     await waitFor(() => expect(mocks.decode).toHaveBeenCalledTimes(1))
     setDisabled(true)
+    flush()
     expect(cam.stop).toHaveBeenCalledTimes(1)
   })
   it("offers image/manual fallback after permission denial without leaking raw errors", async () => {
     const cam = camera()
     cam.getUserMedia.mockRejectedValue(new Error("private-device-details"))
     render(() => <RecoveryScanner onScan={vi.fn()} />)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Scan QR code" }))
+    flush()
     await screen.findByText(/Allow camera access and try again/)
     expect(screen.queryByText(/private-device-details/)).toBeNull()
     expect(screen.getByRole("button", { name: "Use QR image" })).toBeTruthy()
@@ -171,11 +190,13 @@ describe("RecoveryScanner lifecycle", () => {
     mocks.image.mockResolvedValue(code)
     const onScan = vi.fn()
     render(() => <RecoveryScanner onScan={onScan} />)
+    flush()
     fireEvent.change(screen.getByLabelText("Choose recovery QR image"), {
       target: {
         files: [new File(["fixture"], "qr.png", { type: "image/png" })],
       },
     })
+    flush()
     await waitFor(() => expect(onScan).toHaveBeenCalledExactlyOnceWith(code))
   })
 })

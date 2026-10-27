@@ -1,7 +1,7 @@
 /** Native connector-chat rendering, composer, and Ditto ChatFeed handoff. */
 
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { createSignal, onCleanup } from "solid-js"
+import { createSignal, flush, onCleanup } from "solid-js"
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { TranslationProvider } from "solid-translate"
 import german from "@/locales/de.json"
@@ -366,10 +366,12 @@ const composer = () => screen.getByTestId("v2-connector-composer")
 
 const type = (value: string) => {
   fireEvent.input(field(), { target: { value } })
+  flush()
 }
 
 const submitViaEnter = () => {
   fireEvent.keyDown(field(), { key: "Enter" })
+  flush()
 }
 
 beforeEach(() => {
@@ -487,8 +489,10 @@ describe("V2ConnectorChatSurface initial scroll", () => {
     })
 
     fireEvent.wheel(scroller, { deltaY: -100 })
+    flush()
     state.top = 200
     fireEvent.scroll(scroller)
+    flush()
     await waitFor(() => {
       expect(onScrollControlChange).toHaveBeenLastCalledWith(
         expect.objectContaining({ visible: true })
@@ -536,6 +540,7 @@ describe("V2ConnectorChatSurface initial scroll", () => {
     expect(state.top).toBe(120)
 
     fireEvent.wheel(scroller)
+    flush()
     state.top = 80
     scroller.dispatchEvent(new Event("scroll"))
     expect(state.top).toBe(80)
@@ -622,6 +627,7 @@ describe("V2ConnectorChatSurface attachments", () => {
         ".v2-connector-attachment-image-link"
       )[1]
     )
+    flush()
     expect(mocks.setMediaGallery).toHaveBeenCalledWith(
       expect.stringContaining(platformMessage.id),
       [
@@ -640,6 +646,7 @@ describe("V2ConnectorChatSurface attachments", () => {
         ].map((image) => ({ ...image })),
       },
     ])
+    flush()
     const reconciled = screen.getByRole("group", {
       name: "3 image attachments",
     })
@@ -691,7 +698,9 @@ describe("V2ConnectorChatSurface attachments", () => {
       name: "Open Ready, image 1 of 2",
     })
     fireEvent.click(firstImage)
+    flush()
     fireEvent.click(firstImage)
+    flush()
     expect(mocks.attachmentFetch).toHaveBeenCalledTimes(1)
     expect(mocks.attachmentFetch).toHaveBeenCalledWith(
       "/api/offscreen-image",
@@ -738,11 +747,13 @@ describe("V2ConnectorChatSurface attachments", () => {
       />
     ))
     fireEvent.error(await screen.findByRole("img", { name: "photo.heic" }))
+    flush()
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Download attachment: photo.heic",
       })
     )
+    flush()
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1))
     expect(mocks.attachmentFetch).not.toHaveBeenCalled()
     view.unmount()
@@ -766,6 +777,7 @@ describe("V2ConnectorChatSurface attachments", () => {
       )
     ).toBe("blob:old")
     setURL("/api/new")
+    flush()
     await waitFor(() =>
       expect(
         screen.getByRole("img", { name: "photo.png" }).getAttribute("src")
@@ -799,11 +811,13 @@ describe("V2ConnectorChatSurface attachments", () => {
         expect(view.container.querySelector("img, video, audio")).toBeTruthy()
       )
       fireEvent.error(view.container.querySelector("img, video, audio")!)
+      flush()
       fireEvent.click(
         await screen.findByRole("button", {
           name: `Download attachment: ${name}`,
         })
       )
+      flush()
       await waitFor(() => expect(click).toHaveBeenCalledTimes(1))
       const anchor = click.mock.instances[0] as HTMLAnchorElement
       expect(anchor.download).toBe(name)
@@ -835,6 +849,7 @@ describe("V2ConnectorChatSurface attachments", () => {
     ))
     expect(mocks.attachmentFetch).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name }))
+    flush()
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1))
     expect((click.mock.instances[0] as HTMLAnchorElement).download).toBe(name)
     view.unmount()
@@ -862,6 +877,7 @@ describe("V2ConnectorChatSurface attachments", () => {
     await waitFor(() => expect(mocks.attachmentFetch).toHaveBeenCalledTimes(1))
     const oldSignal = mocks.attachmentFetch.mock.calls[0][1] as AbortSignal
     setURL("/api/new")
+    flush()
     expect(
       (await screen.findByRole("img", { name: "photo.png" })).getAttribute(
         "src"
@@ -913,6 +929,7 @@ describe("V2ConnectorChatSurface attachments", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Open image attachment" })
     )
+    flush()
     expect(mocks.setMediaUrl).toHaveBeenCalledWith("blob:telegram-photo")
     expect(mocks.openModal).toHaveBeenCalledWith("imageViewer")
     expect(
@@ -956,6 +973,7 @@ describe("V2ConnectorChatSurface attachments", () => {
     // authenticated route and the failure can only surface as a load error.
     expect(mocks.attachmentFetch).not.toHaveBeenCalled()
     fireEvent.error(image)
+    flush()
 
     const chip = await screen.findByRole("button", {
       name: "Attachment unavailable · Try again",
@@ -965,6 +983,7 @@ describe("V2ConnectorChatSurface attachments", () => {
 
     // Try again re-runs the load rather than sitting on the cached URL.
     fireEvent.click(chip)
+    flush()
     expect(await screen.findByRole("img", { name: "image.png" })).toBeTruthy()
   })
 
@@ -987,6 +1006,7 @@ describe("V2ConnectorChatSurface attachments", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     const image = await screen.findByRole("img", { name: "shared.png" })
     fireEvent.error(image)
+    flush()
 
     expect(
       await screen.findByRole("button", {
@@ -1048,6 +1068,7 @@ describe("V2ConnectorChatSurface WhatsApp history recovery", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Load older messages" })
     )
+    flush()
     await waitFor(() =>
       expect(mocks.backfillWhatsAppThread).toHaveBeenCalledWith(
         selected.id,
@@ -1063,6 +1084,7 @@ describe("V2ConnectorChatSurface WhatsApp history recovery", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Load older messages" })
     )
+    flush()
     await waitFor(() =>
       expect(
         screen.queryByRole("button", { name: "Load older messages" })
@@ -1107,11 +1129,14 @@ describe("V2ConnectorChatSurface mode toggle is always visible", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     const composer = screen.getByRole("textbox")
     fireEvent.input(composer, { target: { value: "Keep this unsent draft" } })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Manage connection" }))
+    flush()
     expect(
       screen.getByRole("dialog", { name: "Manage telegram" })
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Close recovery" }))
+    flush()
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(screen.getByRole("textbox")).toBe(composer)
     expect(composer).toHaveValue("Keep this unsent draft")
@@ -1147,9 +1172,11 @@ describe("V2ConnectorChatSurface mode toggle is always visible", () => {
     const native = screen.getByTestId("v2-connector-composer")
     expect(native).toHaveAttribute("data-composer-disabled", "true")
     setPrivateMode(true)
+    flush()
     expect(native).not.toBeVisible()
     expect(native).not.toHaveAttribute("data-composer-disabled")
     setPrivateMode(false)
+    flush()
     expect(native).toBeVisible()
     expect(native).toHaveAttribute("data-composer-disabled", "true")
     expect(
@@ -1167,6 +1194,7 @@ describe("V2ConnectorChatSurface mode toggle is always visible", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     field().focus()
     fireEvent.input(field(), { target: { value: "typing a reply" } })
+    flush()
 
     expect(screen.getByTestId("composer-mode-thread")).toBeVisible()
     expect(screen.getByTestId("composer-mode-ditto")).toBeVisible()
@@ -1192,14 +1220,18 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
       screen.getByRole("button", { name: "Add context or action" }),
       { button: 0, pointerType: "mouse" }
     )
+    flush()
     fireEvent.click(await screen.findByTestId("composer-record"))
+    flush()
     expect(screen.getByTestId("active-voice-recorder")).toBeInTheDocument()
     fireEvent.click(screen.getByTestId("composer-mode-ditto"))
+    flush()
     expect(
       screen.queryByTestId("active-voice-recorder")
     ).not.toBeInTheDocument()
     expect(mocks.recorderCleanup).toHaveBeenCalledTimes(1)
     setPrivateMode(false)
+    flush()
     expect(
       screen.queryByTestId("active-voice-recorder")
     ).not.toBeInTheDocument()
@@ -1233,6 +1265,7 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
         `[data-message-id="${platformMessage.messageId}"]`
       )
       fireEvent.click(screen.getByTestId("composer-mode-ditto"))
+      flush()
       expect(composer()).not.toBeVisible()
       expect(
         document.querySelector(
@@ -1251,6 +1284,7 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
           output: [{ type: "text", content: "Here is the summary" }],
         },
       ])
+      flush()
       await waitFor(() =>
         expect(screen.getAllByTestId("standard-pair")).toHaveLength(1)
       )
@@ -1259,6 +1293,7 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
       )
       // ChatFeed owns the persistent destination toggle outside this surface.
       setPrivateMode(false)
+      flush()
       expect(field()).toHaveValue("unsent platform draft")
       expect(screen.getAllByTestId("standard-pair")).toHaveLength(1)
       expect(mocks.threadSend).not.toHaveBeenCalled()
@@ -1276,6 +1311,7 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
     const button = screen.getByTestId("composer-mode-ditto")
     button.focus()
     fireEvent.click(button)
+    flush()
     expect(onOpenDittoChat).toHaveBeenCalledOnce()
     expect(composer()).toHaveAttribute("data-mode", "thread")
     expect(field()).not.toHaveFocus()
@@ -1308,6 +1344,7 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
       />
     ))
     fireEvent.click(screen.getByTestId("composer-mode-ditto"))
+    flush()
     expect(onOpenDittoChat).toHaveBeenCalledOnce()
     expect(screen.getByTestId("composer-mode-thread")).toBeDisabled()
   })
@@ -1336,6 +1373,7 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     type("こんにちは")
     fireEvent.keyDown(field(), { key: "Enter", isComposing: true })
+    flush()
     expect(mocks.threadSend).not.toHaveBeenCalled()
     expect(field().value).toBe("こんにちは")
   })
@@ -1348,6 +1386,7 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
     submitViaEnter()
     const original = mocks.threadSend.mock.calls[0][1].retryActionId
     mocks.threadOnSendError?.("ship release", active.id, original, [])
+    flush()
     expect(field().value).toBe("ship release")
 
     submitViaEnter()
@@ -1359,6 +1398,7 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
     })
 
     mocks.threadOnSendError?.("ship release", active.id, original, [])
+    flush()
     type("ship release tomorrow")
     submitViaEnter()
     expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).not.toBe(
@@ -1373,6 +1413,7 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
 
     const edited = mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId
     mocks.threadOnSendError?.("ship release tomorrow", active.id, edited, [])
+    flush()
     type("ship release!")
     type("ship release")
     submitViaEnter()
@@ -1398,6 +1439,7 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
       if (change === "round-trip input") type("Temporary change")
       type("Uncertain original")
       mocks.threadOnSendError?.(sent[0], active.id, sent[1].retryActionId, [])
+      flush()
       view.unmount()
       view = render(() => <V2ConnectorChatSurface session={active} />)
       expect(field().value).toBe("Uncertain original")
@@ -1414,16 +1456,20 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
       const active = session()
       let view = render(() => <V2ConnectorChatSurface session={active} />)
       fireEvent.click(screen.getByTestId("action-reply"))
+      flush()
       type("Uncertain reply")
       submitViaEnter()
       const sent = mocks.threadSend.mock.calls[0]
       fireEvent.keyDown(field(), { key: "Escape" })
+      flush()
       mocks.threadOnSendError?.(sent[0], active.id, sent[1].retryActionId, [])
+      flush()
       expect(screen.queryByTestId("composer-context")).toBeNull()
       view.unmount()
       view = render(() => <V2ConnectorChatSurface session={active} />)
       expect(screen.queryByTestId("composer-context")).toBeNull()
       if (restore) fireEvent.click(screen.getByTestId("action-reply"))
+      flush()
       submitViaEnter()
       const retried = mocks.threadSend.mock.calls.at(-1)![1]
       expect(retried.replyToMessageId).toBe(
@@ -1440,6 +1486,7 @@ describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
     type("half-typed message")
     expect(field().value).toBe("half-typed message")
     setCurrent(session())
+    flush()
     expect(field().value).toBe("")
   })
 
@@ -1543,6 +1590,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
 
   const pasteFiles = (files: File[]) => {
     fireEvent.paste(field(), { clipboardData: { files } })
+    flush()
   }
 
   it("does not dispatch a provider send when private mode takes ownership during attachment hashing", async () => {
@@ -1564,6 +1612,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     submitViaEnter()
     await waitFor(() => expect(digest).toHaveBeenCalledOnce())
     setPrivateMode(true)
+    flush()
     const store = await import("@/lib/composerDrafts")
     const scope = {
       accountVersion: 0,
@@ -1594,11 +1643,13 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     const open = session()
     render(() => <V2ConnectorChatSurface session={open} />)
     fireEvent.click(screen.getAllByTestId("action-reply")[0])
+    flush()
     pasteFiles([png("reply.png")])
     type("saved caption")
     submitViaEnter()
     await waitFor(() => expect(digest).toHaveBeenCalledOnce())
     fireEvent.keyDown(field(), { key: "Escape" })
+    flush()
     expect(screen.queryByTestId("composer-context")).toBeNull()
     finishHash(new ArrayBuffer(32))
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -1631,7 +1682,9 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     submitViaEnter()
     await waitFor(() => expect(digest).toHaveBeenCalledOnce())
     fireEvent.click(screen.getAllByTestId("action-more")[0])
+    flush()
     fireEvent.click(screen.getByTestId("action-edit"))
+    flush()
     finishHash(new ArrayBuffer(32))
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(mocks.threadSend).not.toHaveBeenCalled()
@@ -1661,6 +1714,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
       const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
       if (renewed) authMocks.principal = { uid: draftMocks.uid }
       setVersion(1)
+      flush()
       type("newer current draft")
       const saves = draftMocks.save.mock.calls.length
       const action = mocks.threadOnSendError?.(
@@ -1672,6 +1726,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
           "discord: the Ditto bot can't manage webhooks in this channel"
         )
       )
+      flush()
       expect(field().value).toBe("newer current draft")
       expect(draftMocks.save.mock.calls).toHaveLength(saves)
       if (renewed) {
@@ -1680,6 +1735,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
           screen.getByTestId("thread-send-disclosure")
         ).not.toHaveTextContent("Ditto needs Manage Webhooks permission")
       } else {
+        flush()
         expect(action).toMatchObject({ label: "Copy invite link" })
         expect(screen.getByTestId("thread-send-disclosure")).toHaveTextContent(
           "Ditto needs Manage Webhooks permission"
@@ -1709,6 +1765,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
       if (renewed) {
         authMocks.principal = { uid: draftMocks.uid }
         setVersion(1)
+        flush()
       }
       type("same words next")
       submitViaEnter()
@@ -1762,6 +1819,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
         // Different bytes are a replacement, not proof the missing original
         // was reattached. Explicitly dismiss that original requirement.
         fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+        flush()
       }
       await waitFor(() =>
         expect(
@@ -1804,6 +1862,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
         sessionID: active.id,
         actionId: options.retryActionId,
       })
+      flush()
       expect(screen.queryByTestId("composer-attachments")).toBeNull()
       expect(field().value).toBe("")
     }
@@ -1818,6 +1877,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     expect(send.hasAttribute("disabled")).toBe(false)
 
     fireEvent.click(send)
+    flush()
     await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(1))
     const [text, options] = mocks.threadSend.mock.calls[0]
     expect(text).toBe("")
@@ -1841,6 +1901,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     expect(screen.getByTestId("composer-attachments").children).toHaveLength(2)
 
     fireEvent.click(screen.getAllByRole("button", { name: /^Remove/ })[0])
+    flush()
     expect(screen.getByTestId("composer-attachments").children).toHaveLength(1)
 
     type("just this one")
@@ -1888,6 +1949,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Remove owned-diagram.png" })
       )
+      flush()
       await waitFor(() =>
         expect(screen.queryByTestId("composer-attachments")).toBeNull()
       )
@@ -1923,6 +1985,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     const sentFiles = mocks.threadSend.mock.calls[0][1].files as File[]
     const original = mocks.threadSend.mock.calls[0][1].retryActionId
     mocks.threadOnSendError?.("", active.id, original, sentFiles)
+    flush()
     submitViaEnter()
     await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(2))
     expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).toBe(original)
@@ -1951,6 +2014,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
       sessionID: active.id,
       actionId: options.retryActionId,
     })
+    flush()
     expect(field().value).toBe("next caption")
     expect(screen.getByTestId("composer-attachments").textContent).toContain(
       "next.png"
@@ -1988,6 +2052,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
       mocks.threadSend.mock.calls[0][1].retryActionId,
       sentFiles
     )
+    flush()
     expect(screen.getByTestId("composer-attachments").textContent).toContain(
       "retry-me.png"
     )
@@ -2001,6 +2066,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     expect(screen.getByTestId("composer-attachments")).toBeTruthy()
 
     setCurrent(session())
+    flush()
     expect(screen.queryByTestId("composer-attachments")).toBeNull()
   })
 
@@ -2036,6 +2102,7 @@ describe("V2ConnectorChatSurface thread attachments", () => {
       new Error("discord: the Ditto bot can't manage webhooks in this channel")
     )
 
+    flush()
     expect(action).toMatchObject({ label: "Copy invite link" })
     expect(screen.getByTestId("thread-send-disclosure")).toHaveTextContent(
       "Ditto needs Manage Webhooks permission to send here."
@@ -2052,9 +2119,11 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     const disclosure = screen.getByTestId("thread-send-disclosure")
     expect(disclosure).toHaveClass("is-action-needed")
     setPrivateMode(true)
+    flush()
     expect(disclosure).not.toBeVisible()
     expect(disclosure).not.toHaveClass("is-action-needed")
     setPrivateMode(false)
+    flush()
     expect(disclosure).toBeVisible()
     expect(disclosure).toHaveClass("is-action-needed")
   })
@@ -2117,6 +2186,7 @@ describe("V2ConnectorChatSurface message actions", () => {
     )!
     expect(copy).toHaveAttribute("aria-label", "Copy message")
     fireEvent.click(copy)
+    flush()
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith("who owns the status page?")
     )
@@ -2148,8 +2218,10 @@ describe("V2ConnectorChatSurface message actions", () => {
     render(() => <V2ConnectorChatSurface session={currentSession} />)
     const copy = screen.getByTestId("action-copy-inline")
     fireEvent.click(copy)
+    flush()
     await waitFor(() => expect(writeText).toHaveBeenCalled())
     setMessages([{ ...theirMessage }])
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("action-copy-inline")).toBe(copy)
     )
@@ -2184,8 +2256,10 @@ describe("V2ConnectorChatSurface message actions", () => {
     render(() => <V2ConnectorChatSurface session={currentSession} />)
     const copy = screen.getByTestId("action-copy-inline")
     fireEvent.click(copy)
+    flush()
     await waitFor(() => expect(writeText).toHaveBeenCalled())
     setMessages([{ ...theirMessage, text: "different message contents" }])
+    flush()
     await waitFor(() =>
       expect(screen.getByText("different message contents")).toBeInTheDocument()
     )
@@ -2222,7 +2296,9 @@ describe("V2ConnectorChatSurface message actions", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     const copy = screen.getByTestId("action-copy-inline")
     fireEvent.click(copy)
+    flush()
     fireEvent.click(copy)
+    flush()
     await waitFor(() => expect(copy).toHaveAttribute("aria-label", "Copied!"))
     rejectFirst(new Error("older write failed"))
     await waitFor(() => expect(document.execCommand).toHaveBeenCalled())
@@ -2259,6 +2335,7 @@ describe("V2ConnectorChatSurface message actions", () => {
       '[data-message-id="500"] [data-testid="action-copy-inline"]'
     )!
     fireEvent.click(copy)
+    flush()
     await waitFor(() => expect(writeText).toHaveBeenCalled())
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(copy).toHaveAttribute("aria-label", "Copy message")
@@ -2357,6 +2434,7 @@ describe("V2ConnectorChatSurface message actions", () => {
     ).toContain("You")
     expect(rows[2].querySelector(".connector-avatar")).not.toBeNull()
     fireEvent.click(rows[1].querySelector('[data-testid="action-reply"]')!)
+    flush()
     type("My reply")
     expect(field()).toHaveFocus()
 
@@ -2364,6 +2442,7 @@ describe("V2ConnectorChatSurface message actions", () => {
       ...initial,
       metadata: { provider: "slack", threadKind: "dm" },
     })
+    flush()
     container.querySelectorAll(".connector-message").forEach((row, index) => {
       expect(row).toBe(rows[index])
     })
@@ -2386,6 +2465,8 @@ describe("V2ConnectorChatSurface message actions", () => {
       false
     )
     await Promise.resolve()
+    flush()
+    await Promise.resolve()
     const menu = screen.getByTestId("message-menu")
     expect(menu.style.position).toBe("fixed")
     expect(menu.style.left).toBe("120px")
@@ -2395,6 +2476,7 @@ describe("V2ConnectorChatSurface message actions", () => {
       (button) => button.textContent === "Reply"
     )!
     fireEvent.click(reply)
+    flush()
     type("native reply")
     submitViaEnter()
     expect(mocks.threadSend.mock.calls[0][1].replyToMessageId).toBe("500")
@@ -2407,6 +2489,7 @@ describe("V2ConnectorChatSurface message actions", () => {
     const row = document.querySelector<HTMLElement>('[data-message-id="500"]')!
     row.focus()
     fireEvent.keyDown(row, { key: "F10", shiftKey: true })
+    flush()
     await Promise.resolve()
     let menu = screen.getByTestId("message-menu")
     const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')]
@@ -2425,18 +2508,24 @@ describe("V2ConnectorChatSurface message actions", () => {
     const startIndex = items.indexOf(firstAction)
     expect(startIndex).toBeGreaterThan(-1)
     fireEvent.keyDown(firstAction, { key: "ArrowDown" })
+    flush()
     const nextItem = items[startIndex + 1]
     expect(document.activeElement).toBe(nextItem)
     fireEvent.keyDown(nextItem, { key: "Escape" })
+    flush()
     expect(screen.queryByTestId("message-menu")).toBeNull()
     expect(document.activeElement).toBe(row)
     fireEvent.keyDown(row, { key: "ContextMenu" })
+    flush()
     await Promise.resolve()
     menu = screen.getByTestId("message-menu")
     fireEvent.click(menu.querySelector(".v2-connector-menu-reactions button")!)
+    flush()
     expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍")
     fireEvent.contextMenu(row, { clientX: 80, clientY: 90 })
+    flush()
     fireEvent.pointerDown(document.body)
+    flush()
     expect(screen.queryByTestId("message-menu")).toBeNull()
   })
 
@@ -2445,17 +2534,23 @@ describe("V2ConnectorChatSurface message actions", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     const row = document.querySelector<HTMLElement>('[data-message-id="500"]')!
     fireEvent.contextMenu(row, { clientX: 120, clientY: 140 })
+    flush()
     await Promise.resolve()
     fireEvent.contextMenu(row, { clientX: 220, clientY: 240 })
+    flush()
     await Promise.resolve()
     expect(screen.getByTestId("message-menu").style.left).toBe("220px")
     expect(screen.getByTestId("message-menu").style.top).toBe("240px")
     fireEvent.pointerDown(document.body)
+    flush()
     const more = screen.getByTestId("action-more")
     fireEvent.click(more)
+    flush()
     await Promise.resolve()
     fireEvent.pointerDown(more)
+    flush()
     fireEvent.click(more)
+    flush()
     expect(screen.queryByTestId("message-menu")).toBeNull()
   })
 
@@ -2468,21 +2563,27 @@ describe("V2ConnectorChatSurface message actions", () => {
     render(() => <V2ConnectorChatSurface session={currentSession} />)
     const row = document.querySelector<HTMLElement>('[data-message-id="500"]')!
     fireEvent.contextMenu(row, { clientX: 120, clientY: 140 })
+    flush()
+    await Promise.resolve()
+    flush()
     await Promise.resolve()
     const menu = screen.getByTestId("message-menu")
     const focused = document.activeElement
     setMessages([{ ...theirMessage }])
+    flush()
     await Promise.resolve()
     expect(document.querySelector('[data-message-id="500"]')).toBe(row)
     expect(screen.getByTestId("message-menu")).toBe(menu)
     expect(document.activeElement).toBe(focused)
     setMessages([{ ...theirMessage, text: "updated from Telegram" }])
+    flush()
     await Promise.resolve()
     expect(row.textContent).toContain("updated from Telegram")
     expect(theirMessage.text).toBe("who owns the status page?")
     expect(screen.getByTestId("message-menu")).toBe(menu)
     expect(document.activeElement).toBe(focused)
     setMessages([])
+    flush()
     expect(screen.queryByTestId("message-menu")).toBeNull()
   })
 
@@ -2504,6 +2605,7 @@ describe("V2ConnectorChatSurface message actions", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
 
     fireEvent.click(screen.getAllByTestId("action-reply")[0])
+    flush()
     const context = screen.getByTestId("composer-context")
     expect(context.textContent).toContain("Maya Chen")
     expect(context.textContent).toContain("who owns the status page?")
@@ -2525,7 +2627,9 @@ describe("V2ConnectorChatSurface message actions", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
 
     fireEvent.click(screen.getAllByTestId("action-reply")[0])
+    flush()
     fireEvent.click(screen.getByTestId("composer-context-cancel"))
+    flush()
     expect(screen.queryByTestId("composer-context")).toBeNull()
 
     type("unrelated")
@@ -2553,13 +2657,16 @@ describe("V2ConnectorChatSurface message actions", () => {
     const pill = screen.getByTestId("message-reactions").querySelector("button")
     expect(pill?.getAttribute("aria-pressed")).toBe("true")
     fireEvent.click(pill!)
+    flush()
     expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
 
     fireEvent.click(screen.getAllByTestId("action-react")[0])
+    flush()
     const choice = screen
       .getByTestId("reaction-picker")
       .querySelectorAll("button")[0]
     fireEvent.click(choice)
+    flush()
     expect(mocks.threadReact).toHaveBeenLastCalledWith("500", "👍")
   })
 
@@ -2608,11 +2715,13 @@ describe("V2ConnectorChatSurface message actions", () => {
       "https://powerups.s3.amazonaws.com/emoji/1/inline.xhdpi.40x40.png"
     )
     fireEvent.click(beer)
+    flush()
     expect(mocks.threadReact).toHaveBeenLastCalledWith(
       "500",
       "groupme:emoji:1:52"
     )
     fireEvent.click(other)
+    flush()
     expect(mocks.threadReact).toHaveBeenLastCalledWith(
       "500",
       "groupme:emoji:1:53"
@@ -2625,7 +2734,9 @@ describe("V2ConnectorChatSurface message actions", () => {
     unsupported.focus()
     expect(unsupported).toHaveFocus()
     fireEvent.keyDown(unsupported, { key: "Enter" })
+    flush()
     fireEvent.click(unsupported)
+    flush()
     expect(mocks.threadReact).toHaveBeenCalledTimes(2)
   })
 
@@ -2644,6 +2755,7 @@ describe("V2ConnectorChatSurface message actions", () => {
         name: "Remove your ⭐ reaction (1)",
       })
     )
+    flush()
     expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
   })
 
@@ -2651,6 +2763,7 @@ describe("V2ConnectorChatSurface message actions", () => {
     mocks.messages = [theirMessage]
     render(() => <V2ConnectorChatSurface session={session()} />)
     fireEvent.click(screen.getAllByTestId("action-react")[0])
+    flush()
     const picker = screen.getByTestId("reaction-picker")
     // Scroll events are captured from the transcript, not bubbled from a row.
     document
@@ -2659,6 +2772,7 @@ describe("V2ConnectorChatSurface message actions", () => {
     expect(screen.getByTestId("reaction-picker")).toBe(picker)
     expect(mocks.threadReact).not.toHaveBeenCalled()
     fireEvent.click(picker.querySelector('[title="Thumbs up"]')!)
+    flush()
     expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍")
   })
 
@@ -2666,8 +2780,10 @@ describe("V2ConnectorChatSurface message actions", () => {
     mocks.messages = [theirMessage]
     render(() => <V2ConnectorChatSurface session={session()} />)
     fireEvent.click(screen.getAllByTestId("action-react")[0])
+    flush()
     expect(screen.getByTestId("reaction-picker")).toBeTruthy()
     document.dispatchEvent(new Event("scroll"))
+    flush()
     expect(screen.queryByTestId("reaction-picker")).toBeNull()
     expect(mocks.threadReact).not.toHaveBeenCalled()
   })
@@ -2677,17 +2793,22 @@ describe("V2ConnectorChatSurface message actions", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     const row = document.querySelector<HTMLElement>('[data-message-id="500"]')!
     fireEvent.contextMenu(row, { clientX: 120, clientY: 140 })
+    flush()
+    await Promise.resolve()
+    flush()
     await Promise.resolve()
     const menu = screen.getByTestId("message-menu")
     const more = [...menu.querySelectorAll("button")].find(
       (button) => button.textContent === "More"
     )!
     fireEvent.click(more)
+    flush()
     await Promise.resolve()
     const search = screen.getByTestId("reaction-search") as HTMLInputElement
     expect(document.activeElement).toBe(search)
     search.value = "hand"
     fireEvent.input(search)
+    flush()
     expect(search.value).toBe("hand")
     await waitFor(() =>
       expect(
@@ -2699,6 +2820,7 @@ describe("V2ConnectorChatSurface message actions", () => {
     const picker = screen.getByTestId("reaction-picker")
     expect(picker.querySelector('[title="Thumbs up"]')).toBeNull()
     fireEvent.click(picker.querySelector('[title="Handshake"]')!)
+    flush()
     expect(mocks.threadReact).toHaveBeenCalledWith("500", "🤝")
     expect(screen.queryByTestId("reaction-picker")).toBeNull()
   })
@@ -2709,6 +2831,7 @@ describe("V2ConnectorChatSurface message actions", () => {
 
     // Someone else's message: no edit, no delete-for-everyone.
     fireEvent.click(screen.getAllByTestId("action-more")[0])
+    flush()
     const theirMenu = screen.getByTestId("message-menu")
     expect(theirMenu.querySelector("[data-testid=action-edit]")).toBeNull()
     expect(
@@ -2723,7 +2846,9 @@ describe("V2ConnectorChatSurface message actions", () => {
     render(() => <V2ConnectorChatSurface session={active} />)
 
     fireEvent.click(screen.getAllByTestId("action-more")[0])
+    flush()
     fireEvent.click(screen.getByTestId("action-edit"))
+    flush()
     expect(screen.getByTestId("composer-context").textContent).toContain(
       "Editing"
     )
@@ -2746,7 +2871,9 @@ describe("V2ConnectorChatSurface message actions", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
 
     fireEvent.click(screen.getAllByTestId("action-more")[0])
+    flush()
     fireEvent.click(screen.getByTestId("action-delete-everyone"))
+    flush()
     expect(mocks.threadRemove).toHaveBeenCalledWith("501", true)
   })
 
@@ -2796,6 +2923,7 @@ describe("V2ConnectorChatSurface @mentions", () => {
     element.selectionStart = value.length
     element.selectionEnd = value.length
     fireEvent.input(element, { target: { value } })
+    flush()
   }
 
   it.each(["telegram", "groupme"])(
@@ -2817,6 +2945,7 @@ describe("V2ConnectorChatSurface @mentions", () => {
       expect(picker.textContent).toContain("Maya Chen")
 
       fireEvent.mouseDown(picker.querySelectorAll("button")[0])
+      flush()
       expect(field().value).toBe("hey @maya ")
 
       typeWithCaret("hey @maya can you look")
@@ -2850,6 +2979,7 @@ describe("V2ConnectorChatSurface @mentions", () => {
     fireEvent.mouseDown(
       screen.getByTestId("mention-picker").querySelectorAll("button")[0]
     )
+    flush()
     expect(field().value).toBe("thanks Brian White ")
 
     submitViaEnter()
@@ -2865,6 +2995,7 @@ describe("V2ConnectorChatSurface @mentions", () => {
     fireEvent.mouseDown(
       screen.getByTestId("mention-picker").querySelectorAll("button")[0]
     )
+    flush()
     typeWithCaret("never mind")
     submitViaEnter()
     expect(mocks.threadSend.mock.calls[0][1].mentions).toEqual([])
@@ -2946,6 +3077,7 @@ describe("V2ConnectorChatSurface typing", () => {
         expiresInMs: 6000,
       },
     ])
+    flush()
     expect(screen.getByTestId("connector-typing").textContent).toContain(
       "Maya Chen is typing…"
     )
@@ -2963,6 +3095,7 @@ describe("V2ConnectorChatSurface typing", () => {
         expiresInMs: 6000,
       },
     ])
+    flush()
     expect(screen.getByTestId("connector-typing").textContent).toContain(
       "recording a voice message"
     )
@@ -2979,6 +3112,7 @@ describe("V2ConnectorChatSurface typing", () => {
         expiresInMs: 6000,
       },
     ])
+    flush()
     expect(screen.queryByTestId("connector-typing")).toBeNull()
   })
 
@@ -3044,6 +3178,7 @@ describe("V2ConnectorChatSurface typing", () => {
       sendMode: "user",
     }
     setCurrent(session())
+    flush()
     // The cancel must name the thread that is showing the indicator. Sending
     // it to the thread just opened would leave the first person watching a
     // "typing…" that never becomes a message.
@@ -3116,6 +3251,7 @@ describe("V2ConnectorChatSurface draft durability", () => {
     await waitFor(() => expect(field().value).toBe("for alpha only"))
 
     setCurrent(beta)
+    flush()
     // Switching threads must not carry alpha's text into beta...
     await waitFor(() => expect(field().value).toBe(""))
     type("for beta only")
@@ -3123,8 +3259,10 @@ describe("V2ConnectorChatSurface draft durability", () => {
 
     // ...and coming back restores alpha's own draft, not beta's.
     setCurrent(alpha)
+    flush()
     await waitFor(() => expect(field().value).toBe("for alpha only"))
     setCurrent(beta)
+    flush()
     await waitFor(() => expect(field().value).toBe("for beta only"))
   })
 
@@ -3185,6 +3323,7 @@ describe("V2ConnectorChatSurface draft durability", () => {
       replyToMessageId: "",
       mentions: [],
     })
+    flush()
     expect(field().value).toBe("Owner A pending send")
     expect(draftMocks.mirrorWrites).toHaveLength(writes)
     expect(store.readLocalDraft(scope)).toEqual(before)
@@ -3206,6 +3345,7 @@ describe("V2ConnectorChatSurface draft durability", () => {
       replyToMessageId: "",
       mentions: [],
     })
+    flush()
     await waitFor(() => expect(field().value).toBe(""))
     // No intermediate save may carry the acknowledged operation back into
     // durable state, even when its receipt tombstone eventually expires.
@@ -3236,6 +3376,7 @@ describe("V2ConnectorChatSurface draft durability", () => {
       mocks.threadSend.mock.calls[0][1].retryActionId,
       []
     )
+    flush()
     // A failed send leaves the text in the composer, and it is still durable:
     // a reload while the retry banner is up must not lose it.
     first.unmount()
@@ -3283,11 +3424,13 @@ describe("V2ConnectorChatSurface draft durability", () => {
       `[data-message-id="${platformMessage.messageId}"]`
     )!
     fireEvent.contextMenu(row, { clientX: 10, clientY: 10 })
+    flush()
     await Promise.resolve()
     const reply = [
       ...screen.getByTestId("message-menu").querySelectorAll("button"),
     ].find((button) => button.textContent === "Reply")!
     fireEvent.click(reply)
+    flush()
     type("answering that question")
     await waitFor(() =>
       expect(screen.getByTestId("composer-context")).toBeTruthy()
@@ -3324,6 +3467,7 @@ describe("V2ConnectorChatSurface draft durability", () => {
       const file = new File(["x"], "screenshot.png", { type: "image/png" })
       Object.defineProperty(input, "files", { value: [file] })
       fireEvent.change(input)
+      flush()
       await waitFor(() =>
         expect(screen.queryByTestId("composer-attachments")).toBeTruthy()
       )
@@ -3357,6 +3501,7 @@ describe("V2ConnectorChatSurface draft durability", () => {
     })
     Object.defineProperty(input, "files", { value: [file] })
     fireEvent.change(input)
+    flush()
     await waitFor(() =>
       expect(screen.queryByTestId("composer-attachments")).toBeTruthy()
     )
@@ -3383,6 +3528,7 @@ describe("V2ConnectorChatSurface draft durability", () => {
     })
     Object.defineProperty(input, "files", { value: [file] })
     fireEvent.change(input)
+    flush()
     await waitFor(() =>
       expect(screen.queryByTestId("composer-attachments")).toBeTruthy()
     )
@@ -3405,6 +3551,7 @@ describe("V2ConnectorChatSurface draft durability", () => {
     })
     Object.defineProperty(reattached, "files", { value: [copy] })
     fireEvent.change(reattached)
+    flush()
     await waitFor(() =>
       expect(screen.queryByTestId("composer-restored-attachments")).toBeNull()
     )
@@ -3418,6 +3565,7 @@ describe("V2ConnectorChatSurface draft durability", () => {
       sessionID: open.id,
       actionId: options.retryActionId,
     })
+    flush()
     expect(screen.queryByTestId("composer-restored-attachments")).toBeNull()
     expect(field().value).toBe("")
   })
@@ -3442,11 +3590,13 @@ describe("V2ConnectorChatSurface reply-target durability", () => {
       `[data-message-id="${platformMessage.messageId}"]`
     )!
     fireEvent.contextMenu(row, { clientX: 10, clientY: 10 })
+    flush()
     await Promise.resolve()
     const reply = [
       ...screen.getByTestId("message-menu").querySelectorAll("button"),
     ].find((button) => button.textContent === "Reply")!
     fireEvent.click(reply)
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("composer-context")).toBeTruthy()
     )
@@ -3471,11 +3621,13 @@ describe("V2ConnectorChatSurface reply-target durability", () => {
       `[data-message-id="${platformMessage.messageId}"]`
     )!
     fireEvent.contextMenu(row, { clientX: 10, clientY: 10 })
+    flush()
     await Promise.resolve()
     const reply = [
       ...screen.getByTestId("message-menu").querySelectorAll("button"),
     ].find((button) => button.textContent === "Reply")!
     fireEvent.click(reply)
+    flush()
     type("answering that, with the banner up")
     await waitFor(() =>
       expect(field().value).toBe("answering that, with the banner up")
@@ -3501,16 +3653,19 @@ describe("V2ConnectorChatSurface reply-target durability", () => {
       `[data-message-id="${platformMessage.messageId}"]`
     )!
     fireEvent.contextMenu(row, { clientX: 10, clientY: 10 })
+    flush()
     await Promise.resolve()
     const reply = [
       ...screen.getByTestId("message-menu").querySelectorAll("button"),
     ].find((button) => button.textContent === "Reply")!
     fireEvent.click(reply)
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("composer-context")).toBeTruthy()
     )
     // Explicit dismissal is a decision, not a loss: it must not come back.
     fireEvent.click(screen.getByTestId("composer-context-cancel"))
+    flush()
     await waitFor(() =>
       expect(screen.queryByTestId("composer-context")).toBeNull()
     )
@@ -3545,6 +3700,7 @@ describe("V2ConnectorChatSurface send-completion ownership", () => {
     submitViaEnter()
     const options = mocks.threadSend.mock.calls.at(-1)![1]
     setPrivateMode(true)
+    flush()
     const store = await import("@/lib/composerDrafts")
     const scope = {
       accountVersion: 0,
@@ -3563,10 +3719,12 @@ describe("V2ConnectorChatSurface send-completion ownership", () => {
       text: "outbound to the group",
       sessionID: open.id,
     })
+    flush()
     expect(store.readLocalDraft(scope)?.prompt).toBe(
       "private question for Ditto"
     )
     setPrivateMode(false)
+    flush()
     await waitFor(() => expect(field().value).toBe(""))
     expect(store.readLocalDraft(scope)?.meta?.composerMode).toBe("ditto")
   })
@@ -3580,6 +3738,7 @@ describe("V2ConnectorChatSurface send-completion ownership", () => {
     submitViaEnter()
     const options = mocks.threadSend.mock.calls.at(-1)![1]
     setCurrent(beta)
+    flush()
     type("still composing in Beta")
     mocks.threadOnSendSuccess?.({
       ...options,
@@ -3587,10 +3746,13 @@ describe("V2ConnectorChatSurface send-completion ownership", () => {
       sessionID: alpha.id,
       text: "delivered to Alpha",
     })
+    flush()
     expect(field().value).toBe("still composing in Beta")
     setCurrent(alpha)
+    flush()
     await waitFor(() => expect(field().value).toBe(""))
     setCurrent(beta)
+    flush()
     expect(field().value).toBe("still composing in Beta")
   })
 
@@ -3613,6 +3775,7 @@ describe("V2ConnectorChatSurface send-completion ownership", () => {
           original,
           []
         )
+        flush()
       }
       first.unmount()
       render(() => <V2ConnectorChatSurface session={open} />)
@@ -3631,16 +3794,21 @@ describe("V2ConnectorChatSurface send-completion ownership", () => {
     submitViaEnter()
     const options = mocks.threadSend.mock.calls.at(-1)![1]
     setCurrent(beta)
+    flush()
     setCurrent(alpha)
+    flush()
     type("same words, new intent")
     setCurrent(beta)
+    flush()
     mocks.threadOnSendSuccess?.({
       ...options,
       actionId: options.retryActionId,
       sessionID: alpha.id,
       text: "same words, new intent",
     })
+    flush()
     setCurrent(alpha)
+    flush()
     await waitFor(() => expect(field().value).toBe("same words, new intent"))
   })
 
@@ -3654,11 +3822,13 @@ describe("V2ConnectorChatSurface send-completion ownership", () => {
     )!
     const chooseReply = async () => {
       fireEvent.contextMenu(target, { clientX: 10, clientY: 10 })
+      flush()
       await Promise.resolve()
       const reply = [
         ...screen.getByTestId("message-menu").querySelectorAll("button"),
       ].find((button) => button.textContent === "Reply")!
       fireEvent.click(reply)
+      flush()
     }
 
     await chooseReply()
@@ -3683,6 +3853,7 @@ describe("V2ConnectorChatSurface send-completion ownership", () => {
       sessionID: open.id,
       actionId: options.retryActionId,
     })
+    flush()
 
     await waitFor(() =>
       expect(screen.getByTestId("composer-context").textContent).toContain(
@@ -3712,6 +3883,7 @@ describe("V2ConnectorChatSurface send-completion ownership", () => {
       sessionID: open.id,
       actionId: options.retryActionId,
     })
+    flush()
 
     // String equality would clear this; the revision knows it is a new "ok".
     await waitFor(() => expect(field().value).toBe("ok"))
@@ -3899,6 +4071,7 @@ describe("V2ConnectorChatSurface touch gestures", () => {
 
     // The mouse path is unchanged: right-click still opens the menu.
     fireEvent.contextMenu(row, { clientX: 120, clientY: 140 })
+    flush()
     await Promise.resolve()
     expect(screen.getByTestId("message-menu")).toBeTruthy()
   })
@@ -4070,6 +4243,7 @@ describe("V2ConnectorChatSurface touch gestures", () => {
       mocks.messagesSource = messages
       mocks.threadReact.mockImplementationOnce(() => {
         setMessages([photo, { ...reacted, reactions: [] }])
+        flush()
       })
       mocks.openModal.mockClear()
       mocks.setMediaUrl.mockClear()
@@ -4176,6 +4350,7 @@ describe("V2ConnectorChatSurface touch gestures", () => {
           if (end === "consume") clickAt(view.image)
           if (end === "pointerdown") pointer(view.image, "pointerdown")
           if (end === "keydown") fireEvent.keyDown(view.image, { key: "Enter" })
+          flush()
           if (end === "expire") vi.advanceTimersByTime(501)
           if (end === "unmount") view.unmount()
           expect(remove).toHaveBeenCalledWith(...clickListener!)
@@ -4312,6 +4487,7 @@ it("counts the separate upload message with long GroupMe text and forwards one o
   render(() => <V2ConnectorChatSurface session={open} />)
   const photo = new File(["image bytes"], "photo.png", { type: "image/png" })
   fireEvent.paste(field(), { clipboardData: { files: [photo] } })
+  flush()
   const text = "x".repeat(4001)
   type(text)
   expect(screen.getByText("Sends as 3 GroupMe messages")).toBeVisible()
@@ -4372,6 +4548,7 @@ it("keeps GroupMe connection recovery feedback when sending is disabled", () => 
   ))
   expect(screen.getByText("Reconnect GroupMe to enable sending")).toBeVisible()
   fireEvent.click(screen.getByRole("button", { name: "Manage connection" }))
+  flush()
   expect(screen.getByRole("dialog", { name: "Manage groupme" })).toBeVisible()
 })
 
@@ -4442,6 +4619,7 @@ it("labels GroupMe transcripts and recovery when connector metadata is empty", a
     })
   ).toBeTruthy()
   fireEvent.click(screen.getByRole("button", { name: "Manage connection" }))
+  flush()
   await waitFor(() =>
     expect(screen.getByRole("dialog").getAttribute("data-provider-label")).toBe(
       "GroupMe"
@@ -4488,10 +4666,12 @@ describe("GroupMe custom reaction picker", () => {
       />
     ))
     fireEvent.click(screen.getByTestId("action-react"))
+    flush()
     expect(
       screen.getByRole("menuitem", { name: "React with 👍" })
     ).toBeVisible()
     fireEvent.click(screen.getByRole("menuitem", { name: "More" }), { detail })
+    flush()
   }
   const touchViewport = () => {
     const media = vi.spyOn(window, "matchMedia").mockImplementation(
@@ -4623,6 +4803,7 @@ describe("GroupMe custom reaction picker", () => {
       fireEvent.input(screen.getByTestId("reaction-search"), {
         target: { value: "brown bottle" },
       })
+      flush()
       const choice = screen.getByRole("menuitem", {
         name: "React with brown bottle",
       })
@@ -4636,6 +4817,7 @@ describe("GroupMe custom reaction picker", () => {
         )
       ).toBeNull()
       fireEvent.click(choice)
+      flush()
       expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith(
         platformMessage.messageId,
         "groupme:emoji:1:52"
@@ -4647,6 +4829,7 @@ describe("GroupMe custom reaction picker", () => {
     fireEvent.focusOut(screen.getByTestId("message-actions"), {
       relatedTarget: null,
     })
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("reaction-search")).toHaveFocus()
     )
@@ -4663,6 +4846,7 @@ describe("GroupMe custom reaction picker", () => {
       fireEvent.input(screen.getByTestId("reaction-search"), {
         target: { value: title },
       })
+      flush()
       const option = screen.getByRole("menuitem", {
         name: `React with ${title}`,
       })
@@ -4673,6 +4857,7 @@ describe("GroupMe custom reaction picker", () => {
       expect(glyph.style.backgroundPosition).toBe(`0px ${offset}px`)
       expect(option).not.toHaveTextContent(key as string)
       fireEvent.click(option)
+      flush()
       expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith(
         platformMessage.messageId,
         key
@@ -4690,6 +4875,7 @@ describe("GroupMe custom reaction picker", () => {
     fireEvent.input(screen.getByTestId("reaction-search"), {
       target: { value: "unlisted" },
     })
+    flush()
     const option = screen.getByRole("menuitem", {
       name: "React with Unlisted sticker",
     })
@@ -4727,6 +4913,9 @@ it.each(["groupme", "GroupMe"])(
 
 it("expires an owned GroupMe message's edit action while its menu stays open", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
   vi.setSystemTime(new Date("2026-12-01T12:00:00Z"))
   mocks.connection.provider = "groupme"
   mocks.messages = [
@@ -4745,8 +4934,10 @@ it("expires an owned GroupMe message's edit action while its menu stays open", a
   ))
   try {
     fireEvent.click(screen.getByTestId("action-more"))
+    flush()
     expect(screen.getByTestId("action-edit")).toBeVisible()
     vi.advanceTimersByTime(1_001)
+    flush()
     expect(screen.getByTestId("message-menu")).toBeVisible()
     expect(screen.queryByTestId("action-edit")).toBeNull()
   } finally {
@@ -4757,6 +4948,9 @@ it("expires an owned GroupMe message's edit action while its menu stays open", a
 
 it("does not schedule edit deadlines for historical GroupMe rows and cancels a recent deadline on unmount", () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+  onTestFinished(() => {
+    vi.useRealTimers()
+  })
   vi.setSystemTime(new Date("2026-12-01T12:00:00Z"))
   const schedule = vi.spyOn(window, "setTimeout")
   const clear = vi.spyOn(window, "clearTimeout")
@@ -4817,6 +5011,7 @@ it("does not expose unverified GroupMe DM editing for recent owned messages", ()
     />
   ))
   fireEvent.click(screen.getAllByTestId("action-more")[0])
+  flush()
   expect(
     screen
       .getByTestId("message-menu")
@@ -4918,7 +5113,9 @@ describe("V2ConnectorChatSurface reversible edits", () => {
   }
   const startEdit = () => {
     fireEvent.click(screen.getAllByTestId("action-more").at(-1)!)
+    flush()
     fireEvent.click(screen.getByTestId("action-edit"))
+    flush()
   }
   const stored = async () => await import("@/lib/composerDrafts")
   const originalScope = (active: Session) => ({
@@ -4970,6 +5167,7 @@ describe("V2ConnectorChatSurface reversible edits", () => {
       )
     ).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+    flush()
     expect(field()).toHaveValue("Original unsent draft")
   })
 
@@ -5000,14 +5198,16 @@ describe("V2ConnectorChatSurface reversible edits", () => {
       mocks.messages = [platformMessage, owned]
       render(() => <V2ConnectorChatSurface session={active} />)
       fireEvent.paste(field(), { clipboardData: { files: [photo] } })
+      flush()
       const before = store.readLocalDraft(originalScope(active))
       startEdit()
       type("Rewritten owned text")
       expect(store.readLocalDraft(originalScope(active))).toEqual(before)
       expect(screen.queryByTestId("composer-attachments")).toBeNull()
-      if (outcome === "cancel")
+      if (outcome === "cancel") {
         fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
-      else submitViaEnter()
+        flush()
+      } else submitViaEnter()
       await waitFor(() => expect(field().value).toBe("Original @Maya"))
       expect(screen.getByTestId("composer-context")).toHaveTextContent(
         platformMessage.text
@@ -5043,6 +5243,7 @@ describe("V2ConnectorChatSurface reversible edits", () => {
     )
     expect(mocks.threadEdit).not.toHaveBeenCalled()
     setMessages([{ ...owned, senderName: "Canonical owner" }])
+    flush()
     await waitFor(() => expect(field().value).toBe("Saved legacy edit"))
     expect(screen.getByTestId("composer-context")).toHaveTextContent(owned.text)
     expect(screen.queryByTestId("pending-edit-draft")).toBeNull()
@@ -5085,6 +5286,7 @@ describe("V2ConnectorChatSurface reversible edits", () => {
       startEdit()
       type("Newer deliberate edit")
       setMessages([older, owned])
+      flush()
       await waitFor(() => expect(field().value).toBe("Newer deliberate edit"))
       expect(store.readLocalDraft(editorScope(active))?.prompt).toBe(
         "Newer deliberate edit"
@@ -5092,9 +5294,10 @@ describe("V2ConnectorChatSurface reversible edits", () => {
       expect(
         store.readLocalDraft(editorScope(active))?.meta?.editingMessageId
       ).toBe(owned.messageId)
-      if (outcome === "cancel")
+      if (outcome === "cancel") {
         fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
-      else {
+        flush()
+      } else {
         submitViaEnter()
         await waitFor(() =>
           expect(mocks.threadEdit).toHaveBeenCalledWith(
@@ -5157,6 +5360,7 @@ describe("V2ConnectorChatSurface reversible edits", () => {
       type("Protected edit text")
       view.unmount()
       setMessages([])
+      flush()
       view = render(() => <V2ConnectorChatSurface session={active} />)
       expect(field().value).toBe("Protected edit text")
       expect(
@@ -5169,6 +5373,7 @@ describe("V2ConnectorChatSurface reversible edits", () => {
           sentAt: change === "expired" ? "2020-01-01T00:00:00Z" : recent.sentAt,
         },
       ])
+      flush()
       await waitFor(() =>
         expect(screen.getByRole("button", { name: "Save edit" })).toBeDisabled()
       )
@@ -5240,6 +5445,7 @@ describe("V2ConnectorChatSurface reversible edits", () => {
         "Retained text"
       )
       fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+      flush()
       expect(screen.queryByTestId("pending-edit-draft")).toBeNull()
       expect(mocks.threadEdit).not.toHaveBeenCalled()
     }
@@ -5261,12 +5467,14 @@ describe("V2ConnectorChatSurface reversible edits", () => {
           files: [new File(["image"], "clip.png", { type: "image/png" })],
         },
       })
+      flush()
       expect(error).toHaveBeenCalledWith(
         "Finish editing before attaching files."
       )
       expect(field().value).toBe("Current edited text")
       expect(screen.queryByTestId("composer-attachments")).toBeNull()
       fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+      flush()
       expect(field().value).toBe("Original send draft")
       expect(screen.queryByTestId("composer-attachments")).toBeNull()
     } finally {
@@ -5364,6 +5572,7 @@ describe("V2ConnectorChatSurface reversible edits", () => {
     render(() => <V2ConnectorChatSurface session={active} />)
     expect(field().value).toBe("Newer edit")
     fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+    flush()
     expect(field().value).toBe("Original draft")
   })
 
@@ -5496,6 +5705,7 @@ describe("V2ConnectorChatSurface reversible edits", () => {
     mocks.threadEdit.mockImplementationOnce((messageId, text) => {
       const canonical = { ...rich, messageId, text }
       setMessages([canonical])
+      flush()
       return Promise.resolve(canonical)
     })
     const store = await stored()
@@ -5551,11 +5761,14 @@ describe("V2ConnectorChatSurface reversible edits", () => {
       startEdit()
       type("A edited text")
       submitViaEnter()
-      if (change === "chat") setCurrent(session())
-      else {
+      if (change === "chat") {
+        setCurrent(session())
+        flush()
+      } else {
         if (change === "account") draftMocks.uid = "user-b"
         authMocks.principal = { uid: draftMocks.uid }
         setVersion(1)
+        flush()
       }
       type("New scope unsent draft")
       finish({ ...owned, text: "A edited text" })
@@ -5584,6 +5797,7 @@ describe("V2ConnectorChatSurface reversible edits", () => {
     })
     expect(field().value).toBe("Independent edit text")
     fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+    flush()
     expect(field().value).toBe("")
   })
 })
@@ -5623,6 +5837,7 @@ it.each(["too-many", "too-large"])(
     expect(input).not.toBeNull()
     Object.defineProperty(input, "files", { value: files })
     fireEvent.change(input)
+    flush()
     expect(error).toHaveBeenCalledWith(
       reason === "too-many"
         ? german[countKey].replace("{{count}}", "10")
@@ -5682,10 +5897,12 @@ it("uses human catalog names and a translated fallback for unsupported GroupMe r
     screen.getByRole("button", { name: "React with 🎉 (1)" })
   ).toBeVisible()
   fireEvent.click(unknown)
+  flush()
   expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
   fireEvent.click(
     screen.getByRole("button", { name: "React with brown bottle (2)" })
   )
+  flush()
   expect(mocks.threadReact).toHaveBeenLastCalledWith(
     "500",
     "groupme:emoji:1:52"
@@ -5803,7 +6020,9 @@ describe("GroupMe durable mutation admission", () => {
       render(() => <V2ConnectorChatSurface session={active} />)
       if (!retry) {
         fireEvent.click(screen.getAllByTestId("action-more").at(-1)!)
+        flush()
         fireEvent.click(screen.getByTestId("action-edit"))
+        flush()
         type("Kept edit")
       }
       const denied = vi
@@ -5876,6 +6095,7 @@ describe("GroupMe durable mutation admission", () => {
       type: "image/png",
     })
     fireEvent.paste(field(), { clipboardData: { files: [photo] } })
+    flush()
     const denied = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
       throw new DOMException("QuotaExceededError")
     })

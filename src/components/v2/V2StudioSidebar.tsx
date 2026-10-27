@@ -4,21 +4,19 @@ import { LogOut, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
-import { Key } from "@solid-primitives/keyed"
 import {
   type Accessor,
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
-  type JSX,
+  Loading,
   Match,
-  on,
   Show,
-  Suspense,
   Switch,
 } from "solid-js"
-import { Portal } from "solid-js/web"
+import { Portal } from "@solidjs/web"
 import { dedupeAgents, dedupeSessions } from "@/api/chatSidebar"
 import type { Session } from "@/api/sessions"
 import type { V2ChatContact } from "./v2ChatContacts"
@@ -91,6 +89,7 @@ import { remoteSessionId, sessionConnectionLabel } from "@/lib/remoteSessions"
 import { mcpHarnessIdentity } from "@/lib/mcpHarness"
 import { V2FilesSidebarDirectory } from "./V2FilesSurface"
 import "./V2StudioSidebar.css"
+import type { JSX } from "@solidjs/web"
 
 /** One persistent hierarchy, backed by the same paginated sessions as chat. */
 export default function V2StudioSidebar(props: {
@@ -122,12 +121,14 @@ export default function V2StudioSidebar(props: {
   }
   return (
     <div
-      class="v2-studio-sidebar"
-      classList={{
-        "is-collapsed": !!props.collapsed,
-        "is-mobile": !!props.mobile,
-        "is-settings": desktopSettingsActive(),
-      }}
+      class={[
+        "v2-studio-sidebar",
+        {
+          "is-collapsed": !!props.collapsed,
+          "is-mobile": !!props.mobile,
+          "is-settings": desktopSettingsActive(),
+        },
+      ]}
     >
       <header class="v2-studio-brand-row">
         <button
@@ -149,7 +150,9 @@ export default function V2StudioSidebar(props: {
                 ? t(msg("Expand sidebar"))
                 : t(msg("Collapse sidebar"))
           }
-          aria-expanded={props.mobile ? undefined : !props.collapsed}
+          aria-expanded={
+            (props.mobile ? undefined : !props.collapsed) ? "true" : "false"
+          }
           onClick={props.onToggle}
         >
           {/* The same glyph as the header button that opened the drawer, in
@@ -229,7 +232,7 @@ export default function V2StudioSidebar(props: {
         }
       >
         <Show when={desktopFilesActive()}>
-          <Suspense
+          <Loading
             fallback={
               <p class="v2-studio-sidebar-status" role="status">
                 <T>Loading folders…</T>
@@ -237,7 +240,7 @@ export default function V2StudioSidebar(props: {
             }
           >
             <V2FilesSidebarDirectory />
-          </Suspense>
+          </Loading>
         </Show>
         <Show when={mainSurface() === "studio"}>
           <p class="v2-studio-sidebar-status">
@@ -245,7 +248,7 @@ export default function V2StudioSidebar(props: {
           </p>
         </Show>
         <div hidden={!showChatHistory()}>
-          <Suspense
+          <Loading
             fallback={
               <p class="v2-studio-sidebar-status" role="status">
                 <T>Loading chats…</T>
@@ -266,7 +269,7 @@ export default function V2StudioSidebar(props: {
               </button>
               <V2TemporaryChatsSidebar onNavigate={props.onNavigate} />
             </Show>
-          </Suspense>
+          </Loading>
         </div>
       </div>
       <Show when={desktopSettingsActive()}>
@@ -276,7 +279,7 @@ export default function V2StudioSidebar(props: {
         />
       </Show>
       <footer class="v2-studio-sidebar-footer">
-        <Suspense
+        <Loading
           fallback={
             <div class="v2-studio-account-placeholder" aria-hidden="true" />
           }
@@ -285,11 +288,13 @@ export default function V2StudioSidebar(props: {
             collapsed={props.collapsed}
             onNavigate={props.onNavigate}
           />
-        </Suspense>
+        </Loading>
         <button
           type="button"
-          class="v2-studio-icon-button v2-studio-footer-settings-icon"
-          classList={{ "is-selected": settingsActive() }}
+          class={[
+            "v2-studio-icon-button v2-studio-footer-settings-icon",
+            { "is-selected": settingsActive() },
+          ]}
           aria-label={
             settingsActive() ? t(msg("Exit settings")) : t(msg("Settings"))
           }
@@ -352,11 +357,13 @@ function V2StudioRailedSidebar(props: {
   }
   return (
     <div
-      class="v2-studio-sidebar is-railed"
-      classList={{
-        "is-collapsed": !!props.collapsed,
-        "is-settings": settingsActive(),
-      }}
+      class={[
+        "v2-studio-sidebar is-railed",
+        {
+          "is-collapsed": !!props.collapsed,
+          "is-settings": settingsActive(),
+        },
+      ]}
     >
       <nav class="v2-studio-rail" aria-label={t(msg("Primary navigation"))}>
         <For each={V2_PRIMARY_DESTINATIONS}>
@@ -377,8 +384,7 @@ function V2StudioRailedSidebar(props: {
         <div class="v2-studio-rail-spacer" aria-hidden="true" />
         <button
           type="button"
-          class="v2-studio-rail-button"
-          classList={{ "is-selected": settingsActive() }}
+          class={["v2-studio-rail-button", { "is-selected": settingsActive() }]}
           aria-label={
             settingsActive() ? t(msg("Exit settings")) : t(msg("Settings"))
           }
@@ -395,13 +401,13 @@ function V2StudioRailedSidebar(props: {
         >
           <V2Icon name="sliders" />
         </button>
-        <Suspense
+        <Loading
           fallback={
             <div class="v2-studio-account-placeholder" aria-hidden="true" />
           }
         >
           <V2StudioAccount collapsed onNavigate={props.onNavigate} />
-        </Suspense>
+        </Loading>
       </nav>
       <section
         id="v2-desktop-context-pane"
@@ -483,7 +489,7 @@ function V2StudioRailedSidebar(props: {
           </div>
           <div class="v2-studio-sidebar-scroll">
             <Show when={filesActive()}>
-              <Suspense
+              <Loading
                 fallback={
                   <p class="v2-studio-sidebar-status" role="status">
                     <T>Loading folders…</T>
@@ -491,12 +497,12 @@ function V2StudioRailedSidebar(props: {
                 }
               >
                 <V2FilesSidebarDirectory />
-              </Suspense>
+              </Loading>
             </Show>
             {/* Home's panel is the chat list on every surface except the
                   Library, which shows its folders instead. */}
             <div hidden={filesActive()}>
-              <Suspense
+              <Loading
                 fallback={
                   <p class="v2-studio-sidebar-status" role="status">
                     <T>Loading chats…</T>
@@ -524,7 +530,7 @@ function V2StudioRailedSidebar(props: {
                   </button>
                   <V2TemporaryChatsSidebar onNavigate={props.onNavigate} />
                 </Show>
-              </Suspense>
+              </Loading>
             </div>
           </div>
         </div>
@@ -691,8 +697,10 @@ function V2StudioMoreMenu(props: {
       gutter={4}
     >
       <DropdownMenuTrigger
-        class="v2-sidebar-nav-button v2-studio-more"
-        classList={{ "is-selected": selected() }}
+        class={[
+          "v2-sidebar-nav-button v2-studio-more",
+          { "is-selected": selected() },
+        ]}
         aria-label={t(msg("More"))}
         title={props.collapsed ? t(msg("More")) : undefined}
       >
@@ -761,6 +769,7 @@ function V2StudioRecentChats(props: {
     ReadonlySet<string>
   >(new Set(initialPrefs.collapsedSections))
   const persistPrefs = () => {
+    flush()
     const current = view()
     persistStudioRailPrefs({
       view: current === "all" ? "apps" : current,
@@ -838,12 +847,10 @@ function V2StudioRecentChats(props: {
     mainSurface() === "new-chat" ? pendingAgentThread() : null
   // Run once for each new draft (also when the mobile drawer remounts).
   // A user's subsequent manual collapse must remain respected.
-  createEffect(
-    on(pendingThread, (pending) => {
-      if (!pending) return
-      setExpandedApps((current) => new Set([...current, "ditto"]))
-    })
-  )
+  createEffect(pendingThread, (pending) => {
+    if (!pending) return
+    setExpandedApps((current) => new Set([...current, "ditto"]))
+  })
   const rows = createMemo(() =>
     threads
       .sessions()
@@ -1113,7 +1120,7 @@ function V2StudioRecentChats(props: {
                     type="button"
                     class="v2-studio-section-toggle"
                     aria-label={`${collapsed() ? "Expand" : "Collapse"} ${section.label}`}
-                    aria-expanded={!collapsed()}
+                    aria-expanded={!collapsed() ? "true" : "false"}
                     aria-controls={bodyId}
                     onClick={() => toggleSection(section.id)}
                   >
@@ -1138,7 +1145,7 @@ function V2StudioRecentChats(props: {
               type="button"
               class="v2-studio-group-name v2-studio-app-group-toggle"
               aria-label={`${collapsed() ? "Expand" : "Collapse"} ${section.label}`}
-              aria-expanded={!collapsed()}
+              aria-expanded={!collapsed() ? "true" : "false"}
               aria-controls={bodyId}
               onClick={() => toggleSection(section.id)}
             >
@@ -1169,16 +1176,16 @@ function V2StudioRecentChats(props: {
       <input
         class="v2-studio-section-rename"
         value={input.value}
-        maxLength={60}
+        maxlength={60}
         aria-label={t(msg("Section name"))}
-        ref={(element) =>
+        ref={(element) => {
           // After the menu that asked for the rename has closed and handed
           // focus back, not before.
           requestAnimationFrame(() => {
             element.focus()
             element.select()
           })
-        }
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
             event.preventDefault()
@@ -1287,13 +1294,15 @@ function V2StudioRecentChats(props: {
     const displayTitle = () => row.displayTitle || title(row.session())
     return (
       <div
-        class="v2-studio-recent-row"
-        classList={{
-          "is-selected":
-            mainSurface() === "chat" &&
-            (threads.activeThreadId() ?? "main") === row.session().id,
-          "is-agent-thread": !!row.nested,
-        }}
+        class={[
+          "v2-studio-recent-row",
+          {
+            "is-selected":
+              mainSurface() === "chat" &&
+              (threads.activeThreadId() ?? "main") === row.session().id,
+            "is-agent-thread": !!row.nested,
+          },
+        ]}
       >
         <button
           type="button"
@@ -1429,14 +1438,12 @@ function V2StudioRecentChats(props: {
     // it selects that row instead of adding a "New thread" beside it.
     const draftIsMainChat = () =>
       ownsPendingThread() && surfaces.mainDraftWritesMain()
-    createEffect(
-      on(pendingThread, (pending) => {
-        if (pending && pending.agentId === props.contact().agentId)
-          setExpandedAgents(
-            (current) => new Set([...current, props.contact().id])
-          )
-      })
-    )
+    createEffect(pendingThread, (pending) => {
+      if (pending && pending.agentId === props.contact().agentId)
+        setExpandedAgents(
+          (current) => new Set([...current, props.contact().id])
+        )
+    })
     const agentLane = useAppScopedThreads({
       provider: () => "",
       agentId: () => props.contact().agentId ?? "",
@@ -1481,8 +1488,10 @@ function V2StudioRecentChats(props: {
       `v2-studio-agent-${props.contact().id.replace(/[^a-zA-Z0-9_-]/g, "-")}`
     return (
       <section
-        class="v2-studio-agent-group"
-        classList={{ "is-client-root": !!props.topLevel }}
+        class={[
+          "v2-studio-agent-group",
+          { "is-client-root": !!props.topLevel },
+        ]}
         aria-label={`${props.contact().name} threads`}
         data-chat-agent-id={props.contact().agentId}
       >
@@ -1491,7 +1500,7 @@ function V2StudioRecentChats(props: {
             type="button"
             class="v2-studio-agent-toggle"
             aria-label={`${expanded() ? "Collapse" : "Expand"} ${props.contact().name} threads`}
-            aria-expanded={expanded()}
+            aria-expanded={expanded() ? "true" : "false"}
             aria-controls={listId()}
             onClick={() => toggleAgent(props.contact().id)}
           >
@@ -1544,8 +1553,10 @@ function V2StudioRecentChats(props: {
           </Show>
           <Show when={hasMainChatRow()}>
             <div
-              class="v2-studio-recent-row is-agent-thread"
-              classList={{ "is-selected": draftIsMainChat() }}
+              class={[
+                "v2-studio-recent-row is-agent-thread",
+                { "is-selected": draftIsMainChat() },
+              ]}
             >
               <button
                 type="button"
@@ -1561,7 +1572,7 @@ function V2StudioRecentChats(props: {
               </button>
             </div>
           </Show>
-          <Key each={threadsForAgent()} by="id">
+          <For each={threadsForAgent()} keyed={(item) => item.id}>
             {(session) => (
               <ThreadRow
                 session={session}
@@ -1574,7 +1585,7 @@ function V2StudioRecentChats(props: {
                 nested
               />
             )}
-          </Key>
+          </For>
           <Show when={agentLane.isPending() && !threadsForAgent().length}>
             <p class="v2-studio-sidebar-status" role="status">
               Loading chats…
@@ -1616,9 +1627,9 @@ function V2StudioRecentChats(props: {
           </p>
         </Show>
         <Show when={!directory.isPending() || directory.agents().length}>
-          <Key each={contacts()} by="id">
+          <For each={contacts()} keyed={(item) => item.id}>
             {(contact) => <DittoAgent contact={contact} />}
-          </Key>
+          </For>
         </Show>
         <Show when={directory.isError()}>
           <p class="v2-studio-sidebar-status" role="status">
@@ -1737,7 +1748,7 @@ function V2StudioRecentChats(props: {
                 type="button"
                 class="v2-studio-group-name v2-studio-app-group-toggle"
                 aria-label={`${isCollapsed() ? "Expand" : "Collapse"} ${group.label} chats`}
-                aria-expanded={!isCollapsed()}
+                aria-expanded={!isCollapsed() ? "true" : "false"}
                 aria-controls={contentId()}
                 onClick={() => toggleAppGroup(group.id!)}
               >
@@ -1775,14 +1786,14 @@ function V2StudioRecentChats(props: {
             <Show
               when={group.id === "ditto" && group.scoped}
               fallback={
-                <Key each={visibleRows()} by="id">
+                <For each={visibleRows()} keyed={(item) => item.id}>
                   {(session) => (
                     <ThreadRow
                       session={session}
                       avatarEnabled={!isCollapsed()}
                     />
                   )}
-                </Key>
+                </For>
               }
             >
               <DittoAgents sessions={visibleRows} />
@@ -1811,9 +1822,9 @@ function V2StudioRecentChats(props: {
           label="Pinned"
           icon={<V2Icon name="pin" size={16} />}
         >
-          <Key each={sortRows(pinned())} by="id">
+          <For each={sortRows(pinned())} keyed={(item) => item.id}>
             {(session) => <ThreadRow session={session} />}
-          </Key>
+          </For>
           <Show when={threads.hasPinnedNextPage()}>
             <InfiniteListSentinel
               hasMore={threads.hasPinnedNextPage}
@@ -1854,9 +1865,9 @@ function V2StudioRecentChats(props: {
                   void chatSections.rename(section.id, name)
               }}
             >
-              <Key each={sectionRows()} by="id">
+              <For each={sectionRows()} keyed={(item) => item.id}>
                 {(session) => <ThreadRow session={session} avatarEnabled />}
-              </Key>
+              </For>
               <Show when={!sectionRows().length}>
                 <p class="v2-studio-section-empty">
                   <T>Move chats here from their ··· menu.</T>
@@ -1917,7 +1928,7 @@ function V2StudioRecentChats(props: {
                 .filter((harness): harness is string => !!harness)}
               onNavigate={props.onNavigate}
             />
-            <Key each={appGroups()} by="id">
+            <For each={appGroups()} keyed={(item) => item.id}>
               {(group) => (
                 <>
                   <Group
@@ -1930,21 +1941,21 @@ function V2StudioRecentChats(props: {
                     total={group().total}
                   />
                   <Show when={group().id === "ditto"}>
-                    <Key each={clientContacts()} by="id">
+                    <For each={clientContacts()} keyed={(item) => item.id}>
                       {(contact) => <DittoAgent contact={contact} topLevel />}
-                    </Key>
+                    </For>
                   </Show>
                 </>
               )}
-            </Key>
+            </For>
           </Match>
           <Match when={view() === "recent"}>
             <Show when={pendingThread()}>
               <PendingThreadRow />
             </Show>
-            <Key each={recent()} by="id">
+            <For each={recent()} keyed={(item) => item.id}>
               {(session) => <ThreadRow session={session} avatarEnabled />}
-            </Key>
+            </For>
           </Match>
         </Switch>
         <Show when={view() !== "all"}>

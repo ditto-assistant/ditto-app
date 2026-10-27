@@ -1,15 +1,14 @@
 import {
-  batch,
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
-import { createMutation } from "@tanstack/solid-query"
+import { useMutation } from "@tanstack/solid-query"
 import {
   ArrowLeft,
   Bold,
@@ -298,7 +297,7 @@ export default function WorkbookEditor(props: {
     controller?.abort()
     controller = undefined
   }
-  const ai = createMutation(() => ({
+  const ai = useMutation(() => ({
     mutationFn: async (request: {
       instruction: string
       context: string
@@ -349,6 +348,7 @@ export default function WorkbookEditor(props: {
     setDirty(true)
     setRevision(revision() + 1)
     setApplied(false)
+    flush()
     persist()
   }
   const snapshot = () => structuredClone(book().model)
@@ -589,7 +589,7 @@ export default function WorkbookEditor(props: {
         restoreVersion !== startedRestore
       )
         return
-      batch(() => {
+      {
         stop()
         restoreVersion++
         setIsCopy(true)
@@ -616,8 +616,9 @@ export default function WorkbookEditor(props: {
         setMessages([])
         setError("")
         changed()
+        flush()
         setInput(String(rawValue(1, 1) ?? ""))
-      })
+      }
     } catch {
       if (!disposed && scope() === startedScope)
         setError("Could not replace this workbook. Try again.")
@@ -722,7 +723,7 @@ export default function WorkbookEditor(props: {
       if (artifactId && capturedBaseRevision !== undefined) {
         acknowledgedSource = uploaded.fileURL
         acknowledgedScope = key
-        const saved = await updateArtifact.mutateAsync({
+        const saved = await updateArtifact.mutate({
           agentId,
           artifactId,
           baseRevision: capturedBaseRevision,
@@ -736,7 +737,7 @@ export default function WorkbookEditor(props: {
           setSaveConflict(false)
         }
       } else {
-        const created = await createArtifact.mutateAsync({
+        const created = await createArtifact.mutate({
           agentId,
           kg: target.kgID,
           title: filename,
@@ -762,6 +763,7 @@ export default function WorkbookEditor(props: {
       if (key === scope()) {
         setDirty(capturedRevision !== revision())
         setLocalRecoveryNotice(false)
+        flush()
         persist(true)
         setStatus(
           `${artifactId ? "Saved to Library" : "Copy saved to Library"}${capturedRevision === revision() ? "" : " · newer edits saved locally"}`
@@ -801,7 +803,7 @@ export default function WorkbookEditor(props: {
         ...messages().slice(-9),
         { role: "user", content: instruction },
       ])
-      const text = await ai.mutateAsync({
+      const text = await ai.mutate({
         instruction,
         context,
         user: principal,
@@ -1086,6 +1088,7 @@ export default function WorkbookEditor(props: {
       setProposal(null)
       setMessages([])
       setStatus(saved ? "Saved locally" : "Local workbook")
+      flush()
       setInput(String(rawValue(1, 1) ?? ""))
     } catch (cause) {
       if (key !== scope() || requestVersion !== restoreVersion) return
@@ -1102,42 +1105,42 @@ export default function WorkbookEditor(props: {
         setLoading(false)
     }
   }
-  onMount(() => void restore())
+  onSettled(() => {
+    void restore()
+  })
   createEffect(
-    on(
-      () =>
-        JSON.stringify([
-          scope(),
-          graph().ready,
-          props.initialFilename,
-          props.initialURL,
-          props.artifactRevision,
-        ]),
-      () => {
-        if (scope() === adoptedDraftScope && hydrated() && graph().ready) return
-        // The save acknowledgement changes the source URL, not the open workbook.
+    () =>
+      JSON.stringify([
+        scope(),
+        graph().ready,
+        props.initialFilename,
+        props.initialURL,
+        props.artifactRevision,
+      ]),
+    (_, previous) => {
+      if (previous === undefined) return
+      if (scope() === adoptedDraftScope && hydrated() && graph().ready) return
+      // The save acknowledgement changes the source URL, not the open workbook.
+      if (
+        hydrated() &&
+        scope() === acknowledgedScope &&
+        props.initialURL === acknowledgedSource &&
+        (cloudSaving() || props.artifactRevision === baseRevision())
+      )
+        return
+      if (hydrated() && scope() === hydratedScope && dirty()) {
         if (
-          hydrated() &&
-          scope() === acknowledgedScope &&
-          props.initialURL === acknowledgedSource &&
-          (cloudSaving() || props.artifactRevision === baseRevision())
-        )
-          return
-        if (hydrated() && scope() === hydratedScope && dirty()) {
-          if (
-            props.artifactId &&
-            !isCopy() &&
-            props.artifactRevision !== baseRevision()
-          ) {
-            setSaveConflict(true)
-            setError(conflictMessage)
-          }
-          return
+          props.artifactId &&
+          !isCopy() &&
+          props.artifactRevision !== baseRevision()
+        ) {
+          setSaveConflict(true)
+          setError(conflictMessage)
         }
-        void restore()
-      },
-      { defer: true }
-    )
+        return
+      }
+      void restore()
+    }
   )
   onCleanup(() => {
     stop()
@@ -1360,7 +1363,7 @@ export default function WorkbookEditor(props: {
           <button
             class="v2-preview-action"
             aria-label="Workbook sheets"
-            aria-expanded={outline()}
+            aria-expanded={outline() ? "true" : "false"}
             onClick={() => setOutline(!outline())}
           >
             <PanelRight size={18} />
@@ -1376,7 +1379,7 @@ export default function WorkbookEditor(props: {
           <For each={["format", "data", "view"]}>
             {(tab) => (
               <button
-                aria-pressed={toolTab() === tab}
+                aria-pressed={toolTab() === tab ? "true" : "false"}
                 onClick={() => setToolTab(tab)}
               >
                 {tab === "format" ? "Format" : tab === "data" ? "Data" : "View"}
@@ -1411,7 +1414,9 @@ export default function WorkbookEditor(props: {
             <button
               class="v2-doc-tool"
               aria-label="Bold selected cell"
-              aria-pressed={(revision(), !!selectedCell().font?.bold)}
+              aria-pressed={
+                (revision(), !!selectedCell().font?.bold) ? "true" : "false"
+              }
               onClick={() => format("bold")}
             >
               <Bold size={18} />
@@ -1419,7 +1424,9 @@ export default function WorkbookEditor(props: {
             <button
               class="v2-doc-tool"
               aria-label="Italic selected cell"
-              aria-pressed={(revision(), !!selectedCell().font?.italic)}
+              aria-pressed={
+                (revision(), !!selectedCell().font?.italic) ? "true" : "false"
+              }
               onClick={() => format("italic")}
             >
               <Italic size={18} />
@@ -1501,7 +1508,11 @@ export default function WorkbookEditor(props: {
             <button
               class="v2-doc-tool"
               aria-label="Underline selected cells"
-              aria-pressed={(revision(), !!selectedCell().font?.underline)}
+              aria-pressed={
+                (revision(), !!selectedCell().font?.underline)
+                  ? "true"
+                  : "false"
+              }
               onClick={() => {
                 const underline = !selectedCell().font?.underline
                 formatRange((cell) => {
@@ -1693,7 +1704,7 @@ export default function WorkbookEditor(props: {
           <div class="v2-doc-group workbook-extra-tools">
             <button
               class="v2-doc-menu-trigger"
-              aria-pressed={freezeFirstRow()}
+              aria-pressed={freezeFirstRow() ? "true" : "false"}
               onClick={() => {
                 const frozen = !freezeFirstRow()
                 setFreezeFirstRow(frozen)
@@ -1708,7 +1719,7 @@ export default function WorkbookEditor(props: {
             </button>
             <button
               class="v2-doc-menu-trigger"
-              aria-expanded={findOpen()}
+              aria-expanded={findOpen() ? "true" : "false"}
               onClick={() => setFindOpen(!findOpen())}
             >
               <Search size={16} />
@@ -1874,10 +1885,12 @@ export default function WorkbookEditor(props: {
           fallback={<div class="workbook-loading">Opening workbook…</div>}
         >
           <div
-            class="workbook-scroll"
-            classList={{
-              "has-frozen-row": freezeFirstRow() && rowStart() === 1,
-            }}
+            class={[
+              "workbook-scroll",
+              {
+                "has-frozen-row": freezeFirstRow() && rowStart() === 1,
+              },
+            ]}
           >
             <table class="workbook-grid" aria-label={`${sheetName()} sheet`}>
               <colgroup>
@@ -1989,7 +2002,7 @@ export default function WorkbookEditor(props: {
                           <td>
                             <button
                               aria-label={`${columnName(column)}${row}: ${value(row, column) || "empty"}`}
-                              classList={{
+                              class={{
                                 "is-in-range": inRange(row, column),
                                 "is-selected":
                                   selected().row === row &&
@@ -2051,7 +2064,7 @@ export default function WorkbookEditor(props: {
                                     ? "italic"
                                     : "normal"),
                               }}
-                              tabIndex={
+                              tabindex={
                                 selected().row === row &&
                                 selected().column === column
                                   ? 0
@@ -2228,7 +2241,7 @@ export default function WorkbookEditor(props: {
             <For each={sheets()}>
               {(sheet) => (
                 <button
-                  aria-pressed={sheetName() === sheet.name}
+                  aria-pressed={sheetName() === sheet.name ? "true" : "false"}
                   onClick={() => chooseSheet(sheet.name)}
                 >
                   {sheet.name}
@@ -2249,7 +2262,7 @@ export default function WorkbookEditor(props: {
           <For each={sheets()}>
             {(sheet) => (
               <button
-                aria-pressed={sheetName() === sheet.name}
+                aria-pressed={sheetName() === sheet.name ? "true" : "false"}
                 onClick={() => chooseSheet(sheet.name)}
               >
                 {sheet.name}

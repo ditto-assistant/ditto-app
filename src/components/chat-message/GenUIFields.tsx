@@ -61,9 +61,8 @@ const OptionRow: Component<{
   <button
     type="button"
     role={props.role}
-    aria-checked={props.checked}
-    class="v2-gen-ui-option"
-    classList={{ "is-picked": props.checked }}
+    aria-checked={props.checked ? "true" : "false"}
+    class={["v2-gen-ui-option", { "is-picked": props.checked }]}
     disabled={props.disabled}
     onClick={props.onSelect}
   >
@@ -161,7 +160,7 @@ const GenUIComboBox: Component<
           type="text"
           role="combobox"
           autocomplete="off"
-          aria-expanded={open()}
+          aria-expanded={open() ? "true" : "false"}
           aria-controls={listId}
           aria-autocomplete="list"
           aria-invalid={props.error ? "true" : undefined}
@@ -243,12 +242,14 @@ const GenUIComboBox: Component<
                 <button
                   type="button"
                   role="option"
-                  aria-selected={selected() === option.value}
-                  class="v2-gen-ui-combobox-option"
-                  classList={{
-                    "is-active": index() === activeIndex(),
-                    "is-picked": selected() === option.value,
-                  }}
+                  aria-selected={selected() === option.value ? "true" : "false"}
+                  class={[
+                    "v2-gen-ui-combobox-option",
+                    {
+                      "is-active": index() === activeIndex(),
+                      "is-picked": selected() === option.value,
+                    },
+                  ]}
                   onMouseEnter={() => setActiveIndex(index())}
                   onClick={() => commit(option.value)}
                 >
@@ -387,9 +388,11 @@ export const GenUIField: Component<FieldProps> = (props) => {
                 <button
                   type="button"
                   role="radio"
-                  aria-checked={selected() === value}
-                  class="v2-gen-ui-chip"
-                  classList={{ "is-picked": selected() === value }}
+                  aria-checked={selected() === value ? "true" : "false"}
+                  class={[
+                    "v2-gen-ui-chip",
+                    { "is-picked": selected() === value },
+                  ]}
                   disabled={props.disabled}
                   onClick={() => pickOne(value)}
                 >

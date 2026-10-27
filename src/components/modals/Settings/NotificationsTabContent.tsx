@@ -1,4 +1,4 @@
-import { type Component, For, Match, onMount, Show, Switch } from "solid-js"
+import { type Component, For, Match, onSettled, Show, Switch } from "solid-js"
 import { FLAG_NOTIFICATIONS } from "@/api/features"
 import {
   dittoLiveActivityCapabilities,
@@ -174,7 +174,7 @@ const NotificationsTabContent: Component = () => {
   // The native apps, or an installed web app that supports push.
   const deviceNotifications = nativeApp || isWebPushSupported()
 
-  onMount(() => {
+  onSettled(() => {
     if (deviceNotifications) void refreshNativeNotificationPermission()
     if (nativeIOS) void refreshDittoLiveActivityCapabilities()
   })

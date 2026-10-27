@@ -4,11 +4,10 @@ import {
   createSignal,
   For,
   lazy,
+  Loading,
   Match,
-  on,
   onCleanup,
   Show,
-  Suspense,
   Switch,
 } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -80,12 +79,14 @@ export default function V2FilesSurface() {
 
   return (
     <section
-      class="v2-depth-surface v2-files-surface"
+      class={[
+        "v2-depth-surface v2-files-surface",
+        {
+          "is-reading-wide": isWide() && directory.view() === "editor",
+          "is-memory-graph-open": memoryGraphOpen(),
+        },
+      ]}
       data-main-surface="files"
-      classList={{
-        "is-reading-wide": isWide() && directory.view() === "editor",
-        "is-memory-graph-open": memoryGraphOpen(),
-      }}
     >
       <Switch>
         <Match
@@ -95,11 +96,13 @@ export default function V2FilesSurface() {
           }
         >
           <div
-            class="v2-files-workspace"
-            classList={{
-              "is-split":
-                directory.view() === "editor" && !!directory.previewTarget(),
-            }}
+            class={[
+              "v2-files-workspace",
+              {
+                "is-split":
+                  directory.view() === "editor" && !!directory.previewTarget(),
+              },
+            ]}
           >
             <div class="v2-files-library-pane">
               <Show
@@ -167,7 +170,7 @@ export default function V2FilesSurface() {
               visible={canReturnToTasks() && !isWide()}
               onReturn={returnFromFiles}
             />
-            <Suspense
+            <Loading
               fallback={
                 <div class="v2-directory-state" role="status">
                   Opening file…
@@ -188,7 +191,7 @@ export default function V2FilesSurface() {
                 backText={directory.categoryLabel()}
                 onArtifactResolved={directory.noteOpenedArtifact}
               />
-            </Suspense>
+            </Loading>
           </aside>
         )}
       </Show>
@@ -221,10 +224,13 @@ function V2SelectedFilesTray(props: {
 
   return (
     <section
-      class="v2-storage-files-tray"
-      classList={{
-        "is-memory-graph-open": props.memoriesSelected && props.memoryGraphOpen,
-      }}
+      class={[
+        "v2-storage-files-tray",
+        {
+          "is-memory-graph-open":
+            props.memoriesSelected && props.memoryGraphOpen,
+        },
+      ]}
       aria-label={
         props.memoriesSelected && !props.memoryGraphOpen ? heading() : undefined
       }
@@ -236,8 +242,7 @@ function V2SelectedFilesTray(props: {
     >
       <Show when={props.desktop || props.memoriesSelected}>
         <header
-          class="v2-storage-file-heading"
-          classList={{ "is-desktop": props.desktop }}
+          class={["v2-storage-file-heading", { "is-desktop": props.desktop }]}
         >
           <div>
             <Show when={props.memoriesSelected && !props.memoryGraphOpen}>
@@ -330,7 +335,7 @@ function V2SelectedFilesTray(props: {
             role="region"
             aria-label={`${activeGraphTitle()} knowledge graph`}
           >
-            <Suspense
+            <Loading
               fallback={
                 <div class="v2-memory-files-graph-loading" role="status">
                   Loading knowledge graph…
@@ -340,7 +345,7 @@ function V2SelectedFilesTray(props: {
               <SidebarErrorBoundary context="files_memory_map">
                 <MemoryMapView v2 />
               </SidebarErrorBoundary>
-            </Suspense>
+            </Loading>
           </div>
         </Show>
       </Show>
@@ -359,10 +364,13 @@ function V2FilesDesktopLanding(props: {
   const t = useT()
   return (
     <div
-      class="v2-storage-overview"
-      classList={{
-        "is-memory-graph-open": props.memoriesSelected && props.memoryGraphOpen,
-      }}
+      class={[
+        "v2-storage-overview",
+        {
+          "is-memory-graph-open":
+            props.memoriesSelected && props.memoryGraphOpen,
+        },
+      ]}
       aria-label={t(msg("Files workspace"))}
     >
       <Show when={props.canReturnToTasks}>
@@ -663,10 +671,12 @@ export function V2FilesSidebarDirectory() {
           {(tab) => (
             <button
               type="button"
-              class="v2-sidebar-nav-button v2-files-sidebar-folder"
-              classList={{ "is-selected": tabSelected(tab.id) }}
+              class={[
+                "v2-sidebar-nav-button v2-files-sidebar-folder",
+                { "is-selected": tabSelected(tab.id) },
+              ]}
               aria-current={tabSelected(tab.id) ? "page" : undefined}
-              aria-pressed={tabSelected(tab.id)}
+              aria-pressed={tabSelected(tab.id) ? "true" : "false"}
               onClick={() => openTab(tab.id)}
             >
               <V2Icon name={tab.icon} />
@@ -683,14 +693,16 @@ export function V2FilesSidebarDirectory() {
           {(folder) => (
             <button
               type="button"
-              class="v2-sidebar-nav-button v2-files-sidebar-folder"
-              classList={{ "is-selected": isSelected(folder.id) }}
+              class={[
+                "v2-sidebar-nav-button v2-files-sidebar-folder",
+                { "is-selected": isSelected(folder.id) },
+              ]}
               title={t(folder.detail)}
               aria-label={t(msg("Open {{folder}} folder"), {
                 folder: t(folder.label),
               })}
               aria-current={isSelected(folder.id) ? "page" : undefined}
-              aria-pressed={isSelected(folder.id)}
+              aria-pressed={isSelected(folder.id) ? "true" : "false"}
               onClick={() => openFolder(folder.id)}
             >
               <V2Icon name={folder.icon} />
@@ -927,12 +939,13 @@ function V2StorageFolders(props: {
 
   const settleCarousel = (
     initialVelocity = 0,
-    requestedTarget?: number
+    requestedTarget?: number,
+    initialPosition = carouselPosition()
   ): void => {
     cancelAnimationFrameOnly()
     const target =
       requestedTarget ??
-      projectedCarouselTarget(carouselPosition(), initialVelocity)
+      projectedCarouselTarget(initialPosition, initialVelocity)
 
     if (prefersReducedMotion()) {
       setCarouselPosition(target)
@@ -941,7 +954,7 @@ function V2StorageFolders(props: {
     }
 
     setIsAnimating(true)
-    let position = carouselPosition()
+    let position = initialPosition
     let velocity = initialVelocity * 1000
     let previousTime = performance.now()
     const tick = (now: number): void => {
@@ -1087,7 +1100,11 @@ function V2StorageFolders(props: {
     if (gesture.axis !== "horizontal") return
     const velocity =
       performance.now() - gesture.lastTime > 80 ? 0 : gesture.velocity
-    settleCarousel(velocity)
+    settleCarousel(
+      velocity,
+      undefined,
+      gesture.startPosition - (gesture.lastX - gesture.startX) / gesture.stride
+    )
   }
 
   const handleWheel = (event: WheelEvent): void => {
@@ -1139,19 +1156,17 @@ function V2StorageFolders(props: {
   // Deep links and Back/Forward should reveal the selected folder. Rotating
   // the carousel remains a separate gesture until a folder is opened.
   createEffect(
-    on(
-      () => [props.layout, selectedFolder()] as const,
-      ([layout, category]) => {
-        if (layout !== "carousel") return
-        cancelCarouselMotion()
-        pointerGesture = undefined
-        setIsDragging(false)
-        const index = V2_STORAGE_FOLDERS.findIndex(
-          (folder) => folder.id === category
-        )
-        setCarouselPosition(index >= 0 ? index : V2_FOLDER_INITIAL_CENTER)
-      }
-    )
+    () => [props.layout, selectedFolder()] as const,
+    ([layout, category]) => {
+      if (layout !== "carousel") return
+      cancelCarouselMotion()
+      pointerGesture = undefined
+      setIsDragging(false)
+      const index = V2_STORAGE_FOLDERS.findIndex(
+        (folder) => folder.id === category
+      )
+      setCarouselPosition(index >= 0 ? index : V2_FOLDER_INITIAL_CENTER)
+    }
   )
 
   const folderDetail = (
@@ -1191,14 +1206,16 @@ function V2StorageFolders(props: {
     return (
       <button
         type="button"
-        class={`v2-storage-folder is-${folder.id}`}
-        classList={{ "is-selected": active() }}
+        class={[
+          `v2-storage-folder is-${folder.id}`,
+          { "is-selected": active() },
+        ]}
         aria-current={active() ? "page" : undefined}
         aria-label={t(msg("Open {{folder}} folder"), {
           folder: t(folder.label),
         })}
-        aria-pressed={active()}
-        tabIndex={isCarousel() && folderSlot(index) !== 0 ? -1 : undefined}
+        aria-pressed={active() ? "true" : "false"}
+        tabindex={isCarousel() && folderSlot(index) !== 0 ? -1 : undefined}
         data-v2-folder-index={index}
         data-v2-folder-id={folder.id}
         data-v2-folder-slot={isCarousel() ? folderSlot(index) : undefined}
@@ -1290,7 +1307,12 @@ function V2StorageFolders(props: {
         }
       >
         <div
-          class="v2-storage-folder-rail is-circular"
+          class={[
+            "v2-storage-folder-rail is-circular",
+            {
+              "is-user-controlled": isDragging() || isAnimating(),
+            },
+          ]}
           role="region"
           aria-label={t(msg("Folders carousel"))}
           aria-roledescription="carousel"
@@ -1299,10 +1321,7 @@ function V2StorageFolders(props: {
           data-v2-carousel-moving={
             isDragging() || isAnimating() ? "true" : "false"
           }
-          classList={{
-            "is-user-controlled": isDragging() || isAnimating(),
-          }}
-          tabIndex={0}
+          tabindex={0}
           onPointerDown={handlePointerDown}
           onPointerMove={updatePointerGesture}
           onPointerUp={(event) => finishPointerGesture(event, true)}
@@ -1362,8 +1381,10 @@ function V2StorageFolders(props: {
           </button>
         </div>
         <div
-          class="v2-folder-library-actions"
-          classList={{ "v2-storage-overview-actions": !isCarousel() }}
+          class={[
+            "v2-folder-library-actions",
+            { "v2-storage-overview-actions": !isCarousel() },
+          ]}
         >
           <Show
             when={isCarousel()}

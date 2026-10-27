@@ -1,11 +1,4 @@
-import {
-  createMemo,
-  createSignal,
-  For,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
 import type { ConnectorAttachment } from "@/api/connectors"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { groupMeReactionSprite } from "@/lib/connectorReactionIdentity"
@@ -21,7 +14,7 @@ function DecoratedMessage(props: {
   const t = useT()
   const [consumed, setConsumed] = createSignal<Set<number>>(new Set())
   let root: HTMLDivElement | null = null
-  onMount(() => {
+  onSettled(() => {
     const element = root
     if (!element || !props.emojis.length) return
     let active = true,
@@ -105,10 +98,10 @@ function DecoratedMessage(props: {
       queueMicrotask(decorate)
     })
     queueMicrotask(decorate)
-    onCleanup(() => {
+    return () => {
       active = false
       observer.disconnect()
-    })
+    }
   })
   return (
     <>
@@ -152,7 +145,6 @@ export default function GroupMeMessageText(props: {
         key: JSON.stringify([props.identity, props.text, emojis]),
       }
     },
-    undefined,
     { equals: (left, right) => left.key === right.key }
   )
   return (

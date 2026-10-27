@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -24,21 +25,21 @@ afterEach(() => {
 })
 
 /** Fill both passphrase fields and submit; resolve the mutation with `code`. */
-function createVault(code: string) {
-  mocks.mutate.mockImplementation(
-    (
-      _p: string,
-      opts?: { onSuccess?: (r: { recoveryCode: string }) => void }
-    ) => opts?.onSuccess?.({ recoveryCode: code })
-  )
+async function createVault(code: string) {
+  mocks.mutate.mockResolvedValue({ recoveryCode: code })
   const pass = "correct horse battery staple"
   fireEvent.input(screen.getByLabelText(/Choose a passphrase/i), {
     target: { value: pass },
   })
+  flush()
   fireEvent.input(screen.getByLabelText(/Confirm passphrase/i), {
     target: { value: pass },
   })
+  flush()
   fireEvent.click(screen.getByRole("button", { name: /Create vault/i }))
+  flush()
+  await Promise.resolve()
+  flush()
 }
 
 describe("VaultSetupCard", () => {
@@ -46,6 +47,7 @@ describe("VaultSetupCard", () => {
   // an unrecoverable loss, so both fields invite one to generate and save it.
   it("lets a password manager generate and store the passphrase", () => {
     render(() => <VaultSetupCard onCreated={vi.fn()} />)
+    flush()
 
     for (const field of [
       screen.getByLabelText(/Choose a passphrase/i),
@@ -58,13 +60,14 @@ describe("VaultSetupCard", () => {
   // The recovery code is shown exactly once. Continue stays disabled until the
   // user has said BOTH that they saved it and that they understand what losing
   // it with the passphrase costs — either alone is not informed consent.
-  it("will not continue past the recovery code until both acknowledgements are ticked", () => {
+  it("will not continue past the recovery code until both acknowledgements are ticked", async () => {
     const onCreated = vi.fn()
     const onShown = vi.fn()
     render(() => (
       <VaultSetupCard onCreated={onCreated} onRecoveryCodeShown={onShown} />
     ))
-    createVault("RECOVER-ME-1234")
+    flush()
+    await createVault("RECOVER-ME-1234")
 
     expect(screen.getByTestId("secrets-recovery-code").textContent).toBe(
       "RECOVER-ME-1234"
@@ -83,12 +86,15 @@ describe("VaultSetupCard", () => {
     expect(next.hasAttribute("disabled")).toBe(true)
 
     fireEvent.click(screen.getByTestId("secrets-recovery-ack"))
+    flush()
     expect(next.hasAttribute("disabled")).toBe(true)
 
     fireEvent.click(screen.getByTestId("secrets-recovery-loss-ack"))
+    flush()
     expect(next.hasAttribute("disabled")).toBe(false)
 
     fireEvent.click(next)
+    flush()
     expect(onCreated).toHaveBeenCalledTimes(1)
     // Gone from the screen once acknowledged: it is not shown twice.
     expect(screen.queryByTestId("secrets-recovery-code")).toBeNull()
@@ -96,12 +102,15 @@ describe("VaultSetupCard", () => {
 
   it("does not submit a passphrase shorter than the backend's floor", () => {
     render(() => <VaultSetupCard onCreated={vi.fn()} />)
+    flush()
     fireEvent.input(screen.getByLabelText(/Choose a passphrase/i), {
       target: { value: "short" },
     })
+    flush()
     fireEvent.input(screen.getByLabelText(/Confirm passphrase/i), {
       target: { value: "short" },
     })
+    flush()
 
     const create = screen.getByRole("button", { name: /Create vault/i })
     expect(create.hasAttribute("disabled")).toBe(true)
@@ -112,7 +121,8 @@ describe("VaultSetupCard", () => {
   // card. Without moving focus a screen reader announces nothing at all.
   it("moves focus to the recovery kit when it appears", async () => {
     render(() => <VaultSetupCard onCreated={vi.fn()} />)
-    createVault("RECOVER-ME-1234")
+    flush()
+    await createVault("RECOVER-ME-1234")
     await Promise.resolve()
     expect(document.activeElement).toBe(
       screen.getByRole("heading", { name: /Save your recovery kit/i })
@@ -121,19 +131,23 @@ describe("VaultSetupCard", () => {
 
   // The code on screen is the only copy. Leaving the page before Continue
   // must be confirmed; after Continue it must not be.
-  it("asks before the page unloads while the only copy is on screen", () => {
+  it("asks before the page unloads while the only copy is on screen", async () => {
     const unload = () => {
       const event = new Event("beforeunload", { cancelable: true })
       window.dispatchEvent(event)
       return event.defaultPrevented
     }
     render(() => <VaultSetupCard onCreated={vi.fn()} />)
+    flush()
     expect(unload()).toBe(false)
-    createVault("RECOVER-ME-1234")
+    await createVault("RECOVER-ME-1234")
     expect(unload()).toBe(true)
     fireEvent.click(screen.getByTestId("secrets-recovery-ack"))
+    flush()
     fireEvent.click(screen.getByTestId("secrets-recovery-loss-ack"))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /Continue/i }))
+    flush()
     expect(unload()).toBe(false)
   })
 })

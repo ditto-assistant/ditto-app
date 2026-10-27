@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import {
@@ -192,10 +193,13 @@ describe("RemoteControlComposer", () => {
     ) as HTMLInputElement
     Object.defineProperty(picker, "files", { value: [file] })
     fireEvent.change(picker)
+    flush()
     expect(screen.getByText("notes.txt")).toBeTruthy()
 
     fireEvent.input(input(), { target: { value: "read notes.txt" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send"))
+    flush()
 
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledWith(
@@ -225,7 +229,9 @@ describe("RemoteControlComposer", () => {
       screen.getByPlaceholderText(/Tell Codex/) as HTMLTextAreaElement,
       { target: { value: "summarize" } }
     )
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send"))
+    flush()
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledWith(
         "external:inference-abc",
@@ -241,6 +247,7 @@ describe("RemoteControlComposer", () => {
       lastTurn: { turnId: "t3", status: "running" },
     })
     fireEvent.click(screen.getByTestId("remote-control-interrupt"))
+    flush()
     await waitFor(() =>
       expect(mocks.interruptSessionTurn).toHaveBeenCalledWith(
         "external:inference-abc"
@@ -258,11 +265,14 @@ describe("RemoteControlComposer", () => {
     })
     renderComposer(localOnline)
     fireEvent.input(input(), { target: { value: "keep going" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send"))
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("remote-control-host-offline")).toBeTruthy()
     )
     fireEvent.click(screen.getByTestId("remote-control-continue-cloud"))
+    flush()
     await waitFor(() =>
       expect(mocks.continueSessionInCloud).toHaveBeenCalledWith("cap-1", {
         prompt: "keep going",
@@ -290,7 +300,9 @@ describe("RemoteControlComposer", () => {
     mocks.submitSessionTurn.mockRejectedValue(new RemoteControlTierError())
     renderComposer(localOnline)
     fireEvent.input(input(), { target: { value: "do it" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send"))
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("remote-control-tier-lock")).toBeTruthy()
     )
@@ -298,6 +310,7 @@ describe("RemoteControlComposer", () => {
       screen.getByTestId("remote-control-tier-lock").textContent
     ).toContain("Hero")
     fireEvent.click(screen.getByText("Upgrade"))
+    flush()
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("usage")
     expect(mocks.requestSettings).toHaveBeenCalled()
   })
@@ -306,6 +319,7 @@ describe("RemoteControlComposer", () => {
     renderComposer({ ...localOnline, mode: "headless" })
     const box = input()
     fireEvent.input(box, { target: { value: "/" } })
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("remote-control-palette")).toBeTruthy()
     )
@@ -326,30 +340,36 @@ describe("RemoteControlComposer", () => {
     expect(model.textContent).toContain("Needs the TUI")
 
     fireEvent.input(box, { target: { value: "/rvw" } })
+    flush()
     await waitFor(() =>
       expect(names()).toEqual(["remote-control-command-review-pr"])
     )
 
     // A disabled entry cannot be inserted; a plain one is inserted on Enter.
     fireEvent.input(box, { target: { value: "/mod" } })
+    flush()
     await waitFor(() =>
       expect(names()).toEqual(["remote-control-command-model"])
     )
     fireEvent.keyDown(box, { key: "Enter" })
+    flush()
     expect(box.value).toBe("/mod")
     expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
 
     // Description matches count too: "prev" hits "Deploy a preview".
     fireEvent.input(box, { target: { value: "/prev" } })
+    flush()
     await waitFor(() =>
       expect(names()).toEqual(["remote-control-command-deploy"])
     )
 
     fireEvent.input(box, { target: { value: "/rvw" } })
+    flush()
     await waitFor(() =>
       expect(names()).toEqual(["remote-control-command-review-pr"])
     )
     fireEvent.keyDown(box, { key: "Enter" })
+    flush()
     expect(box.value).toBe("/review-pr ")
     expect(screen.queryByTestId("remote-control-palette")).toBeNull()
   })
@@ -362,14 +382,17 @@ describe("RemoteControlComposer", () => {
     renderComposer({ ...localOnline, mode: "headless" })
     // The catalog must be loaded before a slash line can be recognised.
     fireEvent.input(input(), { target: { value: "/" } })
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("remote-control-palette")).toBeTruthy()
     )
     fireEvent.input(input(), { target: { value: "/review-pr 42 --strict" } })
+    flush()
     await waitFor(() =>
       expect(screen.queryByTestId("remote-control-palette")).toBeNull()
     )
     fireEvent.click(screen.getByTestId("remote-control-send"))
+    flush()
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledWith(
         "external:inference-abc",
@@ -384,13 +407,17 @@ describe("RemoteControlComposer", () => {
     await waitFor(() => expect(input().value).toBe(""))
 
     fireEvent.input(input(), { target: { value: "/model sonnet" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send"))
+    flush()
     await waitFor(() => expect(mocks.toast.error).toHaveBeenCalled())
     expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
 
     // Unknown slash text is still a plain prompt.
     fireEvent.input(input(), { target: { value: "/whatever now" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send"))
+    flush()
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenLastCalledWith(
         "external:inference-abc",
@@ -419,6 +446,7 @@ describe("RemoteControlComposer", () => {
     expect(card.textContent).toContain("Allow Bash: bun run build?")
     expect(card.textContent).toContain("Permission")
     fireEvent.click(screen.getByTestId("remote-control-prompt-option-allow"))
+    flush()
     await waitFor(() =>
       expect(mocks.answerSessionPrompt).toHaveBeenCalledWith(
         "external:inference-abc",
@@ -444,7 +472,9 @@ describe("RemoteControlComposer", () => {
     fireEvent.input(screen.getByTestId("remote-control-prompt-input"), {
       target: { value: "bun" },
     })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-prompt-answer"))
+    flush()
     await waitFor(() =>
       expect(mocks.answerSessionPrompt).toHaveBeenCalledWith(
         "external:inference-abc",
@@ -467,6 +497,7 @@ describe("RemoteControlComposer", () => {
     expect(notice.textContent).toContain("could not run that here")
     expect(notice.textContent).toContain("/model is interactive only")
     fireEvent.click(screen.getByLabelText("Dismiss"))
+    flush()
     expect(screen.queryByTestId("remote-control-unsupported")).toBeNull()
   })
 })

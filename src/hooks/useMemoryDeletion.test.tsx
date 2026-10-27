@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { createRoot } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -70,35 +71,47 @@ describe("memory deletion feedback", () => {
       onError,
       onSuccess,
     })
+    flush()
     const id = v2NotificationPeek()?.id
     expect(id).toBeDefined()
+    flush()
     expect(v2NotificationPeek()).toMatchObject({
       title: "Deleting memory...",
       feedback: { status: "loading", duration: Infinity },
     })
     vi.advanceTimersByTime(60_000)
+    flush()
     expect(v2NotificationPeek()?.id).toBe(id)
 
     const error = new Error("The delete request failed")
     reject(error)
     await pending
 
+    flush()
     expect(mocks.deleteConversation).toHaveBeenCalledWith(
       "saved-memory",
       "graph-a"
     )
+    flush()
     expect(onError).toHaveBeenCalledExactlyOnceWith(error)
+    flush()
     expect(onSuccess).not.toHaveBeenCalled()
+    flush()
     expect(mocks.memoryUpdated).not.toHaveBeenCalled()
+    flush()
     expect(v2NotificationPeekQueue()).toEqual([id])
+    flush()
     expect(v2Notifications()).toHaveLength(1)
+    flush()
     expect(v2NotificationPeek()).toMatchObject({
       id,
       title: "Failed to delete memory",
       feedback: { status: "error", duration: 8000 },
     })
     vi.advanceTimersByTime(8000)
+    flush()
     expect(v2NotificationPeek()).toBeUndefined()
+    flush()
     expect(v2Notifications()[0].feedback?.status).toBe("error")
   })
 
@@ -107,16 +120,22 @@ describe("memory deletion feedback", () => {
     await memory.deleteMemory("")
     mocks.user = null
     await memory.deleteMemory("saved-memory")
+    flush()
     expect(mocks.deleteConversation).not.toHaveBeenCalled()
+    flush()
     expect(v2NotificationPeekQueue()).toEqual([])
   })
 
   it("keeps unsaved placeholder messages out of the deletion request", async () => {
     const onError = vi.fn()
     await deletion().deleteMemory("pending-123", { onError })
+    flush()
     expect(mocks.deleteConversation).not.toHaveBeenCalled()
+    flush()
     expect(onError).toHaveBeenCalledOnce()
+    flush()
     expect(v2Notifications()).toHaveLength(1)
+    flush()
     expect(v2NotificationPeek()).toMatchObject({
       title:
         "This message is still saving — try deleting it again in a moment.",

@@ -1,3 +1,4 @@
+import { flush as flushSync } from "solid-js"
 import { cleanup, render } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import V2StudioHeaderCard from "./V2StudioHeaderCard"
@@ -143,6 +144,7 @@ async function flush(): Promise<void> {
   // coalesce resize work. Animation progress is controlled separately.
   await Promise.resolve()
   await vi.advanceTimersByTimeAsync(20)
+  flushSync()
   await Promise.resolve()
 }
 

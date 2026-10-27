@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { cleanup, render } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it } from "vitest"
 import LiveModeFace, {
   liveModeFaceClass,
@@ -51,6 +51,7 @@ describe("LiveModeFace", () => {
 
     setState("speaking")
     setAmplitude(0.2)
+    flush()
 
     expect(container.querySelector("svg.paperditto")).toBe(face)
     expect(face).toHaveClass("is-speaking")
@@ -63,6 +64,7 @@ describe("LiveModeFace", () => {
     ).toBeLessThanOrEqual(1)
 
     setAmplitude(0)
+    flush()
     expect(face?.style.getPropertyValue("--pd-mouth-open")).toBe("0")
   })
 })

@@ -1,5 +1,5 @@
 import { render } from "@solidjs/testing-library"
-import { createSignal, type Setter } from "solid-js"
+import { createSignal, flush, type Setter } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import CustomScrollToBottom, {
   type ScrollToBottomControl,
@@ -53,6 +53,7 @@ function flushNextRaf() {
   if (!frame) return
   rafQueue.delete(frame[0])
   frame[1](performance.now())
+  flush()
 }
 
 describe("CustomScrollToBottom", () => {
@@ -210,6 +211,7 @@ describe("CustomScrollToBottom", () => {
     try {
       // Input callers still check synchronously; only the RO delivery defers.
       scrollView.dispatchEvent(new Event("scroll"))
+      flush()
       expect(atTop).toHaveBeenLastCalledWith(false)
       expect(controls.mock.lastCall?.[0]?.visible).toBe(true)
       reads.forEach((read) => read.mockClear())

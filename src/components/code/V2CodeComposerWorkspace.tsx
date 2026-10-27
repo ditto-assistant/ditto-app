@@ -1,10 +1,11 @@
-import { createMemo, type JSX } from "solid-js"
+import { createMemo } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { useProjects } from "@/hooks/useProjects"
 import { codeGithubReady } from "./codeComposer"
 import { codeTaskPrefs, codeWorkspace, setCodeWorkspace } from "./codeModeState"
 import { repoRefFromUrl } from "./codeTasks"
 import { V2CodeWorkspacePicker } from "./V2CodeWorkspacePicker"
+import type { JSX } from "@solidjs/web"
 
 /**
  * The workspace chip the chat composer shows in Code mode, on the context deck

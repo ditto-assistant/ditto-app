@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import {
   QueryClient,
@@ -158,6 +159,7 @@ describe("billing card account authority", () => {
       await screen.findByTestId("credits")
       mocks.mountCredits.mockClear()
       setControl({ kind: "billing", view: "topup", companyId: "org" })
+      flush()
       await waitFor(() => expect(mocks.resources).toHaveBeenCalledWith("org"))
       expect(screen.queryByTestId("credits")).toBeNull()
       expect(mocks.mountCredits).not.toHaveBeenCalled()
@@ -234,6 +236,7 @@ describe("billing card account authority", () => {
         })
     )
     fireEvent.click(screen.getByRole("button", { name: "Refresh billing" }))
+    flush()
     await waitFor(() => expect(mocks.resources).toHaveBeenCalledTimes(2))
     expect(screen.getByTestId("credits")).toBe(credits)
     expect(screen.getByText("Local auto-top-up controls")).toBeTruthy()
@@ -254,11 +257,13 @@ describe("billing card account authority", () => {
     ))
     const credits = await screen.findByTestId("credits")
     setFetching(true)
+    flush()
     expect(screen.getByTestId("credits")).toBe(credits)
     expect(
       screen.queryByText("Checking organization billing permissions…")
     ).toBeNull()
     setFetching(false)
+    flush()
     expect(screen.getByTestId("credits")).toBe(credits)
   })
   it("refreshes other active billing consumers after an org funding change", async () => {
@@ -289,6 +294,7 @@ describe("billing card account authority", () => {
     await waitFor(() => expect(load).toHaveBeenCalled())
     load.mockClear().mockResolvedValue("changed")
     fireEvent.click(screen.getByRole("button", { name: "Update org caps" }))
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("shared-billing")).toHaveTextContent("changed")
     )
@@ -306,6 +312,7 @@ describe("billing card account authority", () => {
       "true"
     )
     fireEvent.click(screen.getByRole("button", { name: "Compare plans" }))
+    flush()
     expect(screen.getByTestId("plans")).toBeTruthy()
     expect(
       screen.getByRole("button", { name: "Compare plans" })
@@ -315,6 +322,7 @@ describe("billing card account authority", () => {
       "false"
     )
     setControl({ kind: "billing", view: "topup" })
+    flush()
     expect(await screen.findByTestId("credits")).toBeTruthy()
     expect(screen.queryByTestId("plans")).toBeNull()
   })
@@ -360,6 +368,7 @@ describe("billing card account authority", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Credits and auto-top-up" })
     )
+    flush()
     expect(screen.getByTestId("credits")).toHaveAttribute(
       "data-show-balance",
       "true"
@@ -371,6 +380,7 @@ describe("billing card account authority", () => {
     expect(await screen.findByTestId("plans")).toBeTruthy()
     expect(mocks.resources).toHaveBeenCalledTimes(2)
     fireEvent.click(screen.getByRole("button", { name: "Refresh billing" }))
+    flush()
     await waitFor(() => expect(mocks.resources).toHaveBeenCalledTimes(3))
   })
   it("keeps a co-owner's org card read-only when someone else funds the wallet", async () => {
@@ -386,6 +396,7 @@ describe("billing card account authority", () => {
     expect(mocks.resources).toHaveBeenCalledExactlyOnceWith("org")
     expect(screen.queryByTestId("credits")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Compare plans" }))
+    flush()
     expect(screen.getByTestId("plans")).toHaveAttribute("data-manager", "false")
   })
   it("removes financial controls during an account switch until fresh access is verified", async () => {
@@ -405,6 +416,7 @@ describe("billing card account authority", () => {
     ))
     expect(await screen.findByTestId("credits")).toBeTruthy()
     setUID("different-account")
+    flush()
     expect(screen.queryByTestId("credits")).toBeNull()
     await waitFor(() => expect(mocks.resources).toHaveBeenCalledTimes(2))
     resolve(resourcesFixture({ enabled: false }))
@@ -427,6 +439,7 @@ describe("billing card account authority", () => {
       expect(screen.queryByTestId("credits")).toBeNull()
       expect(screen.queryByText("Local auto-top-up controls")).toBeNull()
       fireEvent.click(screen.getByRole("button", { name: "Compare plans" }))
+      flush()
       expect(screen.getByTestId("plans")).toHaveAttribute(
         "data-manager",
         "false"

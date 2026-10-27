@@ -27,7 +27,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
 import {
   Collapsible,
   CollapsibleContent,
@@ -507,7 +507,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                     ? t(msg("Collapse children"))
                     : t(msg("Expand children"))
                 }
-                aria-expanded={isNodeExpanded()}
+                aria-expanded={isNodeExpanded() ? "true" : "false"}
               >
                 <Show
                   when={isNodeExpanded()}
@@ -776,7 +776,9 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
   })
 
   const toggleNodeExpansion = (pairID: string) => {
-    setExpandedNodes(pairID, (prev) => !prev)
+    setExpandedNodes((nodes) => {
+      nodes[pairID] = !nodes[pairID]
+    })
   }
 
   // Create accessor for memoryMap to pass to child components

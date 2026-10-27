@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -13,8 +13,8 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
-  useCreateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useCreateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
+  useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeTools: () => ({
     data: { tools: [], defaultModel: "" },
     isLoading: false,
@@ -49,6 +49,7 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
 
 import { RecipeForm } from "./RecipeForm"
 import type { RecipeWriteSpec } from "@/api/recipes"
+import type { JSX } from "@solidjs/web"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

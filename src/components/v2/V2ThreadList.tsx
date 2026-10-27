@@ -3,7 +3,6 @@ import {
   createSignal,
   createUniqueId,
   For,
-  type JSX,
   Match,
   Show,
   Switch,
@@ -46,6 +45,7 @@ import {
   shortcutDisplayParts,
 } from "@/lib/keyboardShortcuts"
 import { getPlatformInfo } from "@/lib/platform"
+import type { JSX } from "@solidjs/web"
 
 export default function V2ThreadList(props: {
   onNavigate?: () => void
@@ -325,7 +325,7 @@ export default function V2ThreadList(props: {
         <button
           type="button"
           aria-label={t(msg("All chats"))}
-          aria-pressed={filter() === "all"}
+          aria-pressed={filter() === "all" ? "true" : "false"}
           onClick={() => setFilter("all")}
         >
           {t(msg("All"))}
@@ -339,7 +339,7 @@ export default function V2ThreadList(props: {
                 })
               : t(msg("Unread chats"))
           }
-          aria-pressed={filter() === "unread"}
+          aria-pressed={filter() === "unread" ? "true" : "false"}
           onClick={() => setFilter("unread")}
         >
           {t(msg("Unread"))}
@@ -371,14 +371,16 @@ export default function V2ThreadList(props: {
               {(session) => (
                 <button
                   type="button"
-                  class="v2-thread-row"
-                  classList={{
-                    "is-selected":
-                      mainSurface() === "chat" &&
-                      activeThreadId() === session.id,
-                    "is-unread": isThreadUnread(session),
-                    "is-streaming": isThreadStreaming(session.id),
-                  }}
+                  class={[
+                    "v2-thread-row",
+                    {
+                      "is-selected":
+                        mainSurface() === "chat" &&
+                        activeThreadId() === session.id,
+                      "is-unread": isThreadUnread(session),
+                      "is-streaming": isThreadStreaming(session.id),
+                    },
+                  ]}
                   onClick={() =>
                     session.id === "main" ? openMain() : openSession(session)
                   }
@@ -447,15 +449,17 @@ export default function V2ThreadList(props: {
               {(session) => (
                 <button
                   type="button"
-                  class="v2-thread-row is-unread"
-                  classList={{
-                    "is-streaming": isThreadStreaming(session.id),
-                    "is-selected":
-                      mainSurface() === "chat" &&
-                      (session.id === "main"
-                        ? activeThreadId() === null
-                        : activeThreadId() === session.id),
-                  }}
+                  class={[
+                    "v2-thread-row is-unread",
+                    {
+                      "is-streaming": isThreadStreaming(session.id),
+                      "is-selected":
+                        mainSurface() === "chat" &&
+                        (session.id === "main"
+                          ? activeThreadId() === null
+                          : activeThreadId() === session.id),
+                    },
+                  ]}
                   onClick={() =>
                     session.id === "main" ? openMain() : openSession(session)
                   }
@@ -524,7 +528,7 @@ export default function V2ThreadList(props: {
               type="button"
               class="v2-chat-apps-header"
               onClick={toggleChatApps}
-              aria-expanded={chatAppsOpen()}
+              aria-expanded={chatAppsOpen() ? "true" : "false"}
               aria-controls="v2-chat-apps-list"
             >
               <span class="v2-chat-apps-mark" aria-hidden="true">
@@ -543,8 +547,10 @@ export default function V2ThreadList(props: {
                 <FolderStreamingDot />
               </Show>
               <span
-                class="v2-connector-folder-chevron"
-                classList={{ "is-open": chatAppsOpen() }}
+                class={[
+                  "v2-connector-folder-chevron",
+                  { "is-open": chatAppsOpen() },
+                ]}
                 aria-hidden="true"
               >
                 <V2Icon name="forward" />
@@ -561,10 +567,11 @@ export default function V2ThreadList(props: {
                         onClick={() =>
                           toggleFolder(folder.key, folder.sessions.length)
                         }
-                        aria-expanded={isFolderOpen(
-                          folder.key,
-                          folder.sessions.length
-                        )}
+                        aria-expanded={
+                          isFolderOpen(folder.key, folder.sessions.length)
+                            ? "true"
+                            : "false"
+                        }
                         aria-controls={`v2-connector-folder-${folder.key}`}
                       >
                         {/* Decorative: the folder name sits right beside it, so a
@@ -594,13 +601,15 @@ export default function V2ThreadList(props: {
                           <FolderStreamingDot />
                         </Show>
                         <span
-                          class="v2-connector-folder-chevron"
-                          classList={{
-                            "is-open": isFolderOpen(
-                              folder.key,
-                              folder.sessions.length
-                            ),
-                          }}
+                          class={[
+                            "v2-connector-folder-chevron",
+                            {
+                              "is-open": isFolderOpen(
+                                folder.key,
+                                folder.sessions.length
+                              ),
+                            },
+                          ]}
                           aria-hidden="true"
                         >
                           <V2Icon name="forward" />
@@ -617,14 +626,18 @@ export default function V2ThreadList(props: {
                             {(session) => (
                               <button
                                 type="button"
-                                class="v2-thread-row is-connector-thread"
-                                classList={{
-                                  "is-selected":
-                                    mainSurface() === "chat" &&
-                                    activeThreadId() === session.id,
-                                  "is-unread": isThreadUnread(session),
-                                  "is-streaming": isThreadStreaming(session.id),
-                                }}
+                                class={[
+                                  "v2-thread-row is-connector-thread",
+                                  {
+                                    "is-selected":
+                                      mainSurface() === "chat" &&
+                                      activeThreadId() === session.id,
+                                    "is-unread": isThreadUnread(session),
+                                    "is-streaming": isThreadStreaming(
+                                      session.id
+                                    ),
+                                  },
+                                ]}
                                 onClick={() => openSession(session)}
                               >
                                 {/* Decorative for the same reason, and louder: every
@@ -687,7 +700,7 @@ export default function V2ThreadList(props: {
               type="button"
               class="v2-external-agents-header"
               onClick={toggleExternal}
-              aria-expanded={externalOpen()}
+              aria-expanded={externalOpen() ? "true" : "false"}
               aria-controls="v2-external-agents-list"
             >
               <span class="v2-external-agents-mark" aria-hidden="true">
@@ -720,8 +733,10 @@ export default function V2ThreadList(props: {
                 </Show>
               </span>
               <span
-                class="v2-external-agents-chevron"
-                classList={{ "is-open": externalOpen() }}
+                class={[
+                  "v2-external-agents-chevron",
+                  { "is-open": externalOpen() },
+                ]}
                 aria-hidden="true"
               >
                 <V2Icon name="forward" />
@@ -733,14 +748,16 @@ export default function V2ThreadList(props: {
                   {(session) => (
                     <button
                       type="button"
-                      class="v2-thread-row"
-                      classList={{
-                        "is-selected":
-                          mainSurface() === "chat" &&
-                          activeThreadId() === session.id,
-                        "is-unread": isThreadUnread(session),
-                        "is-streaming": isThreadStreaming(session.id),
-                      }}
+                      class={[
+                        "v2-thread-row",
+                        {
+                          "is-selected":
+                            mainSurface() === "chat" &&
+                            activeThreadId() === session.id,
+                          "is-unread": isThreadUnread(session),
+                          "is-streaming": isThreadStreaming(session.id),
+                        },
+                      ]}
                       title={t(msg("{{status}}; last sync {{when}}"), {
                         status: session.status || t(msg("Connected")),
                         when: formatSourceSync(session.updatedAt, t),
@@ -768,13 +785,15 @@ export default function V2ThreadList(props: {
 
         <button
           type="button"
-          class="v2-thread-row"
-          classList={{
-            "is-selected":
-              mainSurface() === "chat" && activeThreadId() === null,
-            "is-unread": !!mainSession() && isThreadUnread(mainSession()!),
-            "is-streaming": mainStreaming(),
-          }}
+          class={[
+            "v2-thread-row",
+            {
+              "is-selected":
+                mainSurface() === "chat" && activeThreadId() === null,
+              "is-unread": !!mainSession() && isThreadUnread(mainSession()!),
+              "is-streaming": mainStreaming(),
+            },
+          ]}
           onClick={openMain}
         >
           <span class="v2-thread-mark">
@@ -815,13 +834,16 @@ export default function V2ThreadList(props: {
             <div class="v2-thread-row-wrap">
               <button
                 type="button"
-                class="v2-thread-row"
-                classList={{
-                  "is-selected":
-                    mainSurface() === "chat" && activeThreadId() === session.id,
-                  "is-unread": isThreadUnread(session),
-                  "is-streaming": isThreadStreaming(session.id),
-                }}
+                class={[
+                  "v2-thread-row",
+                  {
+                    "is-selected":
+                      mainSurface() === "chat" &&
+                      activeThreadId() === session.id,
+                    "is-unread": isThreadUnread(session),
+                    "is-streaming": isThreadStreaming(session.id),
+                  },
+                ]}
                 onClick={() => openSession(session)}
               >
                 <span class="v2-thread-mark">
@@ -890,7 +912,7 @@ function ThreadSubtitle(props: {
   const t = useT()
   return (
     <small
-      classList={{
+      class={{
         "is-unread": props.unread,
         "is-streaming": props.streaming,
       }}

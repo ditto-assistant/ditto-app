@@ -1,5 +1,6 @@
+import { queryData } from "@/lib/queryData"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { type Accessor, createMemo, untrack } from "solid-js"
+import { type Accessor, createMemo } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   type ChatSection,
@@ -62,8 +63,7 @@ export function useChatSections(): ChatSectionsController {
   }))
 
   const sections = createMemo(() => {
-    void query.dataUpdatedAt
-    const list = untrack(() => query.data) ?? EMPTY
+    const list = queryData(query) ?? EMPTY
     return [...list.sections].sort(
       (left, right) => left.position - right.position
     )

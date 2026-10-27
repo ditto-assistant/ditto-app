@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 const state = vi.hoisted(() => ({
   query: {} as Record<string, unknown>,
@@ -122,6 +123,7 @@ describe("ArtifactMentionPreview", () => {
   it("keeps the file openable if its image fails", () => {
     render(() => <ArtifactMentionPreview id="file-id" />)
     fireEvent.error(screen.getByRole("img"))
+    flush()
     expect(screen.queryByRole("img")).not.toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Open attachment: diagram.png" })

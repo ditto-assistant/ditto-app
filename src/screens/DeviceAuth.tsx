@@ -36,6 +36,7 @@ import {
 import { useDeviceCodeContext, useVerifyDeviceCode } from "@/hooks/useMCPKeys"
 import { usePlanTierName } from "@/hooks/usePlanTierName"
 import { msg, T, useT, Var } from "@/i18n"
+import { queryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 
 type VerifyState = "idle" | "verifying" | "success" | "error"
@@ -98,40 +99,42 @@ export default function DeviceAuth() {
   const [setAsDefault, setSetAsDefault] = createSignal(true)
 
   // Auto-fill from URL params if provided (e.g., /device?code=ABCD-1234)
-  createEffect(() => {
-    const code = firstString(searchParams.code)
-    if (code) setUserCode(formatUserCode(code))
-  })
+  createEffect(
+    () => firstString(searchParams.code),
+    (code) => {
+      if (code) setUserCode(formatUserCode(code))
+    }
+  )
 
   const context = useDeviceCodeContext(userCode)
 
   // Query params paint the first frame; the stored context wins once loaded.
   const intent = createMemo<DeviceCodeIntent>(() =>
     parseDeviceCodeIntent(
-      context.data?.intent ?? firstString(searchParams.intent)
+      queryData(context)?.intent ?? firstString(searchParams.intent)
     )
   )
   const hostname = createMemo(
-    () => context.data?.hostname || firstString(searchParams.host)
+    () => queryData(context)?.hostname || firstString(searchParams.host)
   )
   const wantsEndpoint = createMemo(
-    () => context.data?.wants_endpoint ?? intent() !== "login"
+    () => queryData(context)?.wants_endpoint ?? intent() !== "login"
   )
   const harnessLabel = createMemo(() => HARNESS_LABEL[intent()])
   const expiresInMinutes = createMemo(() =>
-    Math.max(1, Math.ceil((context.data?.expires_in ?? 0) / 60))
+    Math.max(1, Math.ceil((queryData(context)?.expires_in ?? 0) / 60))
   )
   const codeUnusable = createMemo(() => {
-    const status = context.data?.status
+    const status = queryData(context)?.status
     return status !== undefined && status !== "pending"
   })
 
   const endpoints = useInferenceEndpoints()
   const createEndpoint = useCreateInferenceEndpoint()
   const unlimitedTierName = usePlanTierName(UNLIMITED_ENDPOINTS_TIER)
-  const endpointList = createMemo(() => endpoints.data?.endpoints ?? [])
+  const endpointList = createMemo(() => queryData(endpoints)?.endpoints ?? [])
   const endpointLimit = createMemo(
-    () => endpoints.data?.limit ?? INFERENCE_UNLIMITED
+    () => queryData(endpoints)?.limit ?? INFERENCE_UNLIMITED
   )
   const atLimit = createMemo(
     () =>
@@ -153,25 +156,32 @@ export default function DeviceAuth() {
 
   // Preselect the first usable endpoint; keep a newly created one selected.
   // A requested endpoint is the only candidate, and nothing when unusable.
-  createEffect(() => {
-    if (!wantsEndpoint()) return
-    if (requestedEndpoint()) {
-      const locked = lockedEndpoint()
-      setSelectedEndpointId(locked && selectable(locked) ? locked.id : "")
-      return
+  createEffect(
+    () => {
+      if (!wantsEndpoint()) return undefined
+      if (requestedEndpoint()) {
+        const locked = lockedEndpoint()
+        return locked && selectable(locked) ? locked.id : ""
+      }
+      const list = endpointList()
+      const current = selectedEndpointId()
+      if (current && list.some((e) => e.id === current && selectable(e)))
+        return current
+      return list.find(selectable)?.id ?? ""
+    },
+    (selected) => {
+      if (selected !== undefined) setSelectedEndpointId(selected)
     }
-    const list = endpointList()
-    const current = selectedEndpointId()
-    if (current && list.some((e) => e.id === current && selectable(e))) return
-    const first = list.find(selectable)
-    setSelectedEndpointId(first?.id ?? "")
-  })
+  )
 
-  const createNow = () =>
-    createEndpoint.mutate(
-      {},
-      { onSuccess: (created) => setSelectedEndpointId(created.id) }
-    )
+  const createNow = () => {
+    void createEndpoint
+      .mutate({})
+      .then((created) => {
+        setSelectedEndpointId(created.id)
+      })
+      .catch(() => {})
+  }
 
   const handleInputChange = (
     e: Event & { currentTarget: HTMLInputElement }
@@ -194,7 +204,7 @@ export default function DeviceAuth() {
     setErrorMessage("")
 
     try {
-      await verifyMutation.mutateAsync({
+      await verifyMutation.mutate({
         userCode: userCode().trim(),
         ...(wantsEndpoint() && selectedEndpointId()
           ? { endpointId: selectedEndpointId(), setDefault: setAsDefault() }
@@ -377,7 +387,7 @@ export default function DeviceAuth() {
                     placeholder="ABCD-1234"
                     value={userCode()}
                     onInput={handleInputChange}
-                    maxLength={9}
+                    maxlength={9}
                     class="text-center text-2xl tracking-[0.3em] font-mono h-14 uppercase"
                     autocomplete="off"
                     autofocus={!userCode()}
@@ -443,7 +453,7 @@ export default function DeviceAuth() {
                             </p>
                           }
                         >
-                          <Match when={endpoints.isLoading}>
+                          <Match when={endpoints.isPending}>
                             <p class="text-sm text-muted-foreground">
                               <T>Loading endpoints…</T>
                             </p>
@@ -491,7 +501,7 @@ export default function DeviceAuth() {
                         </p>
                       </Show>
                       <Switch>
-                        <Match when={endpoints.isLoading}>
+                        <Match when={endpoints.isPending}>
                           <p class="text-sm text-muted-foreground">
                             <T>Loading endpoints…</T>
                           </p>
@@ -525,12 +535,14 @@ export default function DeviceAuth() {
                                   <button
                                     type="button"
                                     role="radio"
-                                    aria-checked={selected()}
-                                    aria-disabled={disabled()}
-                                    disabled={disabled()}
-                                    onClick={() =>
-                                      setSelectedEndpointId(endpoint.id)
+                                    aria-checked={selected() ? "true" : "false"}
+                                    aria-disabled={
+                                      disabled() ? "true" : "false"
                                     }
+                                    disabled={disabled()}
+                                    onClick={() => {
+                                      setSelectedEndpointId(endpoint.id)
+                                    }}
                                     class={cn(
                                       "w-full rounded-lg border px-3 py-2.5 text-left transition-colors",
                                       selected()

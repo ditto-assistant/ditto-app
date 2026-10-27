@@ -5,7 +5,7 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
@@ -66,9 +66,9 @@ describe("AppSpendingGrants query reset", () => {
     })
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback={<p data-testid="suspended">Loading</p>}>
+        <Loading fallback={<p data-testid="suspended">Loading</p>}>
           <AppSpendingGrants />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
     const row = await screen.findByRole("button", { name: "Revoke Spend app" })

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import V2CreateControl from "./V2CreateSheet"
@@ -60,6 +61,7 @@ vi.mock("@/lib/interactive-overlay-root", async () => ({
 
 const openCreateSheet = () => {
   fireEvent.click(screen.getByRole("button", { name: "Create" }))
+  flush()
 }
 
 describe("V2CreateControl", () => {
@@ -71,7 +73,7 @@ describe("V2CreateControl", () => {
     render(() => <V2CreateControl />)
     openCreateSheet()
     await fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
-    expect(screen.queryByRole("dialog")).toBeNull()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
   it.each(["New chat", "New file", "Invite friend", "Connection"])(
@@ -81,6 +83,7 @@ describe("V2CreateControl", () => {
       render(() => <V2CreateControl onNavigate={onNavigate} />)
       openCreateSheet()
       fireEvent.click(screen.getByText(label))
+      flush()
       expect(onNavigate).toHaveBeenCalledOnce()
     }
   )
@@ -90,21 +93,26 @@ describe("V2CreateControl", () => {
     render(() => <V2CreateControl onNavigate={onNavigate} />)
     openCreateSheet()
     fireEvent.click(screen.getByText("New Ditto"))
+    flush()
     expect(onNavigate).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText("Close agent sheet"))
+    flush()
     expect(onNavigate).not.toHaveBeenCalled()
     openCreateSheet()
     fireEvent.click(screen.getByText("New Ditto"))
+    flush()
     fireEvent.click(screen.getByText("Finish agent"))
+    flush()
     expect(onNavigate).toHaveBeenCalledOnce()
   })
 
-  it("opens Add friend search directly from Invite friend", () => {
+  it("opens Add friend search directly from Invite friend", async () => {
     render(() => <V2CreateControl />)
     openCreateSheet()
     fireEvent.click(screen.getByText("Invite friend"))
+    flush()
     expect(mocks.openFriendSearch).toHaveBeenCalledOnce()
-    expect(screen.queryByRole("dialog")).toBeNull()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
   it("offers New Ditto directly under New chat", () => {
@@ -130,6 +138,7 @@ describe("V2CreateControl", () => {
     openCreateSheet()
 
     fireEvent.click(screen.getByText("New Ditto"))
+    flush()
 
     await waitFor(() =>
       expect(screen.getByTestId("new-agent-sheet")).toBeInTheDocument()
@@ -155,6 +164,7 @@ describe("V2CreateControl", () => {
     )
 
     fireEvent.click(trigger)
+    flush()
     expect(screen.getByText("New Ditto")).toBeInTheDocument()
     for (const label of [
       "New chat",
@@ -171,11 +181,13 @@ describe("V2CreateControl", () => {
     render(() => <V2CreateControl />)
     openCreateSheet()
     fireEvent.click(screen.getByText("New Ditto"))
+    flush()
 
     await waitFor(() =>
       expect(screen.getByTestId("new-agent-sheet")).toBeInTheDocument()
     )
     fireEvent.click(screen.getByText("Close agent sheet"))
+    flush()
 
     await waitFor(() =>
       expect(screen.queryByTestId("new-agent-sheet")).toBeNull()

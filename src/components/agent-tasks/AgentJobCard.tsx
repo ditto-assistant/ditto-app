@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, Show } from "solid-js"
+import { createSignal, onSettled, Show } from "solid-js"
 import { Clock, StopCircle, Trash2 } from "lucide-solid"
 import type { AgentJob } from "@/api/agentJobs"
 import { msg, useT } from "@/i18n"
@@ -37,8 +37,10 @@ function truncatePrompt(prompt: string, max = 120): string {
 function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
   const t = useT()
   const [now, setNow] = createSignal(Date.now())
-  const timer = setInterval(() => setNow(Date.now()), 1000)
-  onCleanup(() => clearInterval(timer))
+  onSettled(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  })
   const remaining = () =>
     Math.max(
       0,

@@ -2,11 +2,12 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
   Show,
   untrack,
 } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
 import { useMutation } from "@tanstack/solid-query"
 import {
   instructionUrl,
@@ -53,68 +54,85 @@ export default function InstructionExtensionsSection() {
   let loadedScope = ""
   let editRevision = 0
   let activeAccount = ""
-  createEffect(() => {
-    const uid = auth.user()?.uid ?? ""
-    const account = uid + ":" + auth.accountScopedStateVersion()
-    if (account !== activeAccount) {
-      activeAccount = account
-      setDraft("view", null)
-      setDirty(false)
-      setMessage("")
-      loadedScope = ""
-      editRevision++
-      try {
-        for (let i = localStorage.length - 1; i >= 0; i--) {
-          const key = localStorage.key(i)
-          if (
-            uid &&
-            key?.startsWith("ditto:instruction-draft:") &&
-            !key.startsWith("ditto:instruction-draft:" + uid + ":")
-          )
-            localStorage.removeItem(key)
-        }
-      } catch {
-        /* Storage may be unavailable. */
-      }
-    }
-    const scope = agentId()
-    if (loadedScope && loadedScope !== uid + ":" + scope) {
-      setDraft("view", null)
-      loadedScope = ""
-    }
-    void query.dataUpdatedAt
-    void query.status
-    const data = untrack(() => query.data)
-    if (!data || query.isPending) return
-    const key = data.scope.userId + ":" + (data.scope.agentId ?? "")
-    if (
-      (data.scope.agentId ?? "") !== scope ||
-      data.scope.userId !== auth.user()?.uid
-    )
-      return
-    if (key !== loadedScope || !untrack(dirty)) {
-      let restored: InstructionView | null = null
-      if (key !== loadedScope) {
+  createEffect(
+    () => [
+      auth.user()?.uid,
+      auth.accountScopedStateVersion(),
+      agentId(),
+      query.dataUpdatedAt,
+      query.status,
+    ],
+    () => {
+      const uid = auth.user()?.uid ?? ""
+      const account = uid + ":" + auth.accountScopedStateVersion()
+      if (account !== activeAccount) {
+        activeAccount = account
+        setDraft((state) => {
+          state.view = null
+        })
+        setDirty(false)
+        setMessage("")
+        loadedScope = ""
+        editRevision++
         try {
-          const raw = localStorage.getItem(storageKey())
-          if (raw) {
-            const parsed = InstructionViewSchema.safeParse(JSON.parse(raw))
+          for (let i = localStorage.length - 1; i >= 0; i--) {
+            const key = localStorage.key(i)
             if (
-              parsed.success &&
-              parsed.data.scope.userId === data.scope.userId &&
-              (parsed.data.scope.agentId ?? "") === scope
+              uid &&
+              key?.startsWith("ditto:instruction-draft:") &&
+              !key.startsWith("ditto:instruction-draft:" + uid + ":")
             )
-              restored = parsed.data
+              localStorage.removeItem(key)
           }
         } catch {
-          /* Invalid drafts are ignored. */
+          /* Storage may be unavailable. */
         }
       }
-      setDraft("view", JSON.parse(JSON.stringify(restored ?? data)))
-      loadedScope = key
-      setDirty(restored !== null)
+      const scope = agentId()
+      if (loadedScope && loadedScope !== uid + ":" + scope) {
+        setDraft((state) => {
+          state.view = null
+        })
+        loadedScope = ""
+      }
+      void query.dataUpdatedAt
+      void query.status
+      const data = untrack(() =>
+        query.isPending || query.isError ? undefined : query.data
+      )
+      if (!data || query.isPending) return
+      const key = data.scope.userId + ":" + (data.scope.agentId ?? "")
+      if (
+        (data.scope.agentId ?? "") !== scope ||
+        data.scope.userId !== auth.user()?.uid
+      )
+        return
+      if (key !== loadedScope || !untrack(dirty)) {
+        let restored: InstructionView | null = null
+        if (key !== loadedScope) {
+          try {
+            const raw = localStorage.getItem(storageKey())
+            if (raw) {
+              const parsed = InstructionViewSchema.safeParse(JSON.parse(raw))
+              if (
+                parsed.success &&
+                parsed.data.scope.userId === data.scope.userId &&
+                (parsed.data.scope.agentId ?? "") === scope
+              )
+                restored = parsed.data
+            }
+          } catch {
+            /* Invalid drafts are ignored. */
+          }
+        }
+        setDraft((state) => {
+          state.view = JSON.parse(JSON.stringify(restored ?? data))
+        })
+        loadedScope = key
+        setDirty(restored !== null)
+      }
     }
-  })
+  )
   const save = useMutation(() => ({
     mutationFn: async () => {
       const view = draft.view
@@ -133,10 +151,16 @@ export default function InstructionExtensionsSection() {
       if (result.err) throw result.err
       return { view: result.ok, revision, key }
     },
-    onSuccess: ({ view, revision, key }) => {
+  }))
+  const saveDraft = async () => {
+    try {
+      const { view, revision, key } = await save.mutate()
+
       if (key !== storageKey()) return
       if (revision === editRevision) {
-        setDraft("view", view)
+        setDraft((state) => {
+          state.view = view
+        })
         setDirty(false)
         try {
           localStorage.removeItem(key)
@@ -145,7 +169,10 @@ export default function InstructionExtensionsSection() {
         }
         setMessage("Saved. Your next message uses these instructions.")
       } else {
-        setDraft("view", "revision", view.revision)
+        setDraft((state) => {
+          state.view!.revision = view.revision
+        })
+        flush()
         try {
           localStorage.setItem(key, JSON.stringify(draft.view))
         } catch {
@@ -153,10 +180,14 @@ export default function InstructionExtensionsSection() {
         }
         setMessage("Saved. You have newer unsaved changes.")
       }
-    },
-    onError: (error: Error) => setMessage(error.message),
-  }))
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : "Could not save instructions"
+      )
+    }
+  }
   const changed = () => {
+    flush()
     editRevision++
     setDirty(true)
     setMessage("")
@@ -245,7 +276,9 @@ export default function InstructionExtensionsSection() {
                 aria-label="Use custom instructions"
                 checked={view().settings.enabled}
                 onChange={(checked) => {
-                  setDraft("view", "settings", "enabled", checked)
+                  setDraft((state) => {
+                    state.view!.settings.enabled = checked
+                  })
                   changed()
                 }}
               />
@@ -263,14 +296,10 @@ export default function InstructionExtensionsSection() {
                         aria-label={`Enable ${controlName(index())}`}
                         checked={extension.enabled}
                         onChange={(checked) => {
-                          setDraft(
-                            "view",
-                            "settings",
-                            "extensions",
-                            index(),
-                            "enabled",
-                            checked
-                          )
+                          setDraft((state) => {
+                            state.view!.settings.extensions[index()].enabled =
+                              checked
+                          })
                           changed()
                         }}
                       />
@@ -288,17 +317,13 @@ export default function InstructionExtensionsSection() {
                     Extension name
                     <input
                       class="mt-1 min-h-11 w-full rounded-md border bg-background px-3"
-                      maxLength={80}
+                      maxlength={80}
                       value={extension.title}
                       onInput={(e) => {
-                        setDraft(
-                          "view",
-                          "settings",
-                          "extensions",
-                          index(),
-                          "title",
-                          e.currentTarget.value
-                        )
+                        setDraft((state) => {
+                          state.view!.settings.extensions[index()].title =
+                            e.currentTarget.value
+                        })
                         changed()
                       }}
                     />
@@ -307,17 +332,13 @@ export default function InstructionExtensionsSection() {
                     class="min-h-40 w-full resize-y rounded-md border bg-background p-3 text-base leading-relaxed"
                     placeholder="For example: Keep answers concise and explain unfamiliar terms."
                     aria-label={controlName(index())}
-                    maxLength={1200}
+                    maxlength={1200}
                     value={extension.text}
                     onInput={(e) => {
-                      setDraft(
-                        "view",
-                        "settings",
-                        "extensions",
-                        index(),
-                        "text",
-                        e.currentTarget.value
-                      )
+                      setDraft((state) => {
+                        state.view!.settings.extensions[index()].text =
+                          e.currentTarget.value
+                      })
                       changed()
                     }}
                   />
@@ -330,18 +351,15 @@ export default function InstructionExtensionsSection() {
                         Keep a topic in sync (optional)
                         <input
                           class="mt-1 min-h-11 w-full rounded-md border bg-background px-3"
-                          maxLength={240}
+                          maxlength={240}
                           placeholder="For example: close family and their projects"
                           value={extension.syncQuery ?? ""}
                           onInput={(e) => {
-                            setDraft(
-                              "view",
-                              "settings",
-                              "extensions",
-                              index(),
-                              "syncQuery",
-                              e.currentTarget.value
-                            )
+                            setDraft((state) => {
+                              state.view!.settings.extensions[
+                                index()
+                              ].syncQuery = e.currentTarget.value
+                            })
                             changed()
                           }}
                         />
@@ -369,14 +387,11 @@ export default function InstructionExtensionsSection() {
                               },
                             ]}
                             onChange={(value) => {
-                              setDraft(
-                                "view",
-                                "settings",
-                                "extensions",
-                                index(),
-                                "syncKind",
-                                value
-                              )
+                              setDraft((state) => {
+                                state.view!.settings.extensions[
+                                  index()
+                                ].syncKind = value
+                              })
                               changed()
                             }}
                           />
@@ -407,9 +422,12 @@ export default function InstructionExtensionsSection() {
                   <Button
                     variant="ghost"
                     onClick={() => {
-                      setDraft("view", "settings", "extensions", (items) =>
-                        items.filter((item) => item.key !== extension.key)
-                      )
+                      setDraft((state) => {
+                        state.view!.settings.extensions = ((items) =>
+                          items.filter((item) => item.key !== extension.key))(
+                          state.view!.settings.extensions
+                        )
+                      })
                       changed()
                     }}
                   >
@@ -438,27 +456,26 @@ export default function InstructionExtensionsSection() {
                 variant="outline"
                 disabled={view().settings.extensions.length >= 16}
                 onClick={() => {
-                  setDraft("view", "settings", "extensions", (items) => [
-                    ...items,
-                    {
-                      key: "custom." + crypto.randomUUID(),
-                      title: "Custom instruction",
-                      text: "",
-                      enabled: true,
-                      origin: "user" as const,
-                      evidence: [],
-                      updatedAt: new Date().toISOString(),
-                    },
-                  ])
+                  setDraft((state) => {
+                    state.view!.settings.extensions = ((items) => [
+                      ...items,
+                      {
+                        key: "custom." + crypto.randomUUID(),
+                        title: "Custom instruction",
+                        text: "",
+                        enabled: true,
+                        origin: "user" as const,
+                        evidence: [],
+                        updatedAt: new Date().toISOString(),
+                      },
+                    ])(state.view!.settings.extensions)
+                  })
                   changed()
                 }}
               >
                 Add instruction
               </Button>
-              <Button
-                disabled={!dirty() || save.isPending}
-                onClick={() => save.mutate()}
-              >
+              <Button disabled={!dirty() || save.isPending} onClick={saveDraft}>
                 {save.isPending
                   ? "Saving…"
                   : save.isError
@@ -489,8 +506,7 @@ export default function InstructionExtensionsSection() {
             <Show when={message()}>
               <p
                 role={save.isError ? "alert" : "status"}
-                class="text-sm"
-                classList={{ "text-destructive": save.isError }}
+                class={["text-sm", { "text-destructive": save.isError }]}
               >
                 {message()}
               </p>
@@ -510,7 +526,9 @@ export default function InstructionExtensionsSection() {
                     checked={view().settings.syncEnabled}
                     disabled={!view().eligible}
                     onChange={(checked) => {
-                      setDraft("view", "settings", "syncEnabled", checked)
+                      setDraft((state) => {
+                        state.view!.settings.syncEnabled = checked
+                      })
                       changed()
                     }}
                   />
@@ -531,7 +549,9 @@ export default function InstructionExtensionsSection() {
                       { value: "monthly", label: "Monthly" },
                     ]}
                     onChange={(value) => {
-                      setDraft("view", "settings", "cadence", value)
+                      setDraft((state) => {
+                        state.view!.settings.cadence = value
+                      })
                       changed()
                     }}
                   />

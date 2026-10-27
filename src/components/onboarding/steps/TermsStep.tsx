@@ -8,7 +8,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-solid"
-import { createSignal, For, type JSX, Show } from "solid-js"
+import { createSignal, For, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
 import { AIDataConsentDetails } from "@/components/AIDataConsentDialog"
@@ -25,6 +25,7 @@ import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { getErrorMessage } from "@/types/errors"
+import type { JSX } from "@solidjs/web"
 
 type Point = {
   icon: (props: { class?: string }) => JSX.Element
@@ -95,7 +96,7 @@ function Disclosure(props: {
       <button
         type="button"
         class="flex min-h-12 w-full items-center justify-between gap-3 px-4 text-left text-sm font-medium hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        aria-expanded={props.open}
+        aria-expanded={props.open ? "true" : "false"}
         aria-controls={props.id}
         onClick={() => props.onToggle()}
       >

@@ -27,12 +27,10 @@ import {
   createSignal,
   createUniqueId,
   For,
-  type JSX,
-  onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Dynamic } from "@solidjs/web"
 import { isSafeLinkHref } from "@/components/MarkdownRenderer"
 import {
   DropdownMenu,
@@ -54,6 +52,7 @@ import { setDocumentEditorLineHeight } from "./documentEditorEngine"
 import { editorFontFamilyCSS } from "./markdownEditorFormatting"
 import DocumentToolbarScrollbar from "./DocumentToolbarScrollbar"
 import "./DocumentEditorToolbar.css"
+import type { JSX } from "@solidjs/web"
 
 export interface DocumentEditorToolbarProps {
   editor: () => Editor | undefined
@@ -122,7 +121,7 @@ export default function DocumentEditorToolbar(
   let linkApplied = false
   let commandCount = 0
 
-  onMount(() => {
+  onSettled(() => {
     // Phone layouts and narrow document panes keep a swipe row without a
     // desktop track. A document can live in a narrow split pane on desktop too.
     const mobileLayout = window.matchMedia(
@@ -142,14 +141,14 @@ export default function DocumentEditorToolbar(
         : new ResizeObserver(updateLayout)
     if (element) observer?.observe(element)
     if (!observer) window.addEventListener("resize", updateLayout)
-    onCleanup(() => {
+    return () => {
       mobileLayout.removeEventListener("change", updateLayout)
       observer?.disconnect()
       if (!observer) window.removeEventListener("resize", updateLayout)
-    })
+    }
   })
 
-  onMount(() => {
+  onSettled(() => {
     const handleLinkShortcut = (event: KeyboardEvent) => {
       const instance = props.editor()
       if (
@@ -166,7 +165,7 @@ export default function DocumentEditorToolbar(
       openLink(true, linkTrigger)
     }
     document.addEventListener("keydown", handleLinkShortcut)
-    onCleanup(() => document.removeEventListener("keydown", handleLinkShortcut))
+    return () => document.removeEventListener("keydown", handleLinkShortcut)
   })
 
   // Tiptap state is not a Solid store. Every read subscribes to transactions
@@ -240,7 +239,15 @@ export default function DocumentEditorToolbar(
         class="v2-doc-tool"
         aria-label={tool.label}
         title={tool.label}
-        aria-pressed={tool.pressed}
+        aria-pressed={
+          tool.pressed === undefined
+            ? undefined
+            : tool.pressed === "mixed"
+              ? "mixed"
+              : tool.pressed
+                ? "true"
+                : "false"
+        }
         disabled={disabled() || tool.disabled}
         onClick={tool.onClick}
       >
@@ -277,7 +284,7 @@ export default function DocumentEditorToolbar(
         </DropdownMenuTrigger>
         <DropdownMenuContent
           class="v2-doc-menu"
-          data-narrow={narrow()}
+          data-narrow={narrow() ? "true" : "false"}
           onCloseAutoFocus={(event) => {
             // Mutations return to the document selection. Escape/cancel still
             // returns focus to the menu trigger for keyboard users.
@@ -569,7 +576,7 @@ export default function DocumentEditorToolbar(
                     autocomplete="off"
                     placeholder="https://"
                     value={linkURL()}
-                    aria-invalid={linkError()}
+                    aria-invalid={linkError() ? "true" : "false"}
                     aria-describedby={
                       linkError() ? `${fieldId}-error` : undefined
                     }
@@ -824,12 +831,12 @@ export default function DocumentEditorToolbar(
   )
 
   return (
-    <div class="v2-doc-toolbar-shell" data-narrow={narrow()}>
+    <div class="v2-doc-toolbar-shell" data-narrow={narrow() ? "true" : "false"}>
       <div
         id={toolbarId}
         ref={setToolbar}
         class="v2-doc-toolbar v2-doc-toolbar-adaptive"
-        data-narrow={narrow()}
+        data-narrow={narrow() ? "true" : "false"}
         role="toolbar"
         aria-label={t(msg("Document formatting"))}
         onMouseDown={(event) => {

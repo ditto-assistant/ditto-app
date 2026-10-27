@@ -80,11 +80,13 @@ export default function V2StudioSettingsNav(props: StudioSettingsNavProps) {
         title={props.collapsed ? t(item()?.label ?? "") : undefined}
         aria-label={props.collapsed ? t(item()?.label ?? "") : undefined}
         role="tab"
-        aria-selected={props.activeTab === linkProps.id}
+        aria-selected={props.activeTab === linkProps.id ? "true" : "false"}
         aria-controls="studio-settings-content"
-        tabIndex={props.activeTab === linkProps.id ? 0 : -1}
-        class="v2-studio-settings-link"
-        classList={{ "is-danger": item()?.customClass === "danger" }}
+        tabindex={props.activeTab === linkProps.id ? 0 : -1}
+        class={[
+          "v2-studio-settings-link",
+          { "is-danger": item()?.customClass === "danger" },
+        ]}
         onClick={() => props.onSelect(linkProps.id)}
       >
         <span class="v2-studio-settings-link-icon" aria-hidden="true">
@@ -99,8 +101,10 @@ export default function V2StudioSettingsNav(props: StudioSettingsNavProps) {
   }
   return (
     <nav
-      class={`v2-studio-settings-nav ${props.class ?? ""}`}
-      classList={{ "is-collapsed": !!props.collapsed }}
+      class={[
+        `v2-studio-settings-nav ${props.class ?? ""}`,
+        { "is-collapsed": !!props.collapsed },
+      ]}
       role="tablist"
       aria-orientation={
         props.space === "settings" || props.grouped ? "vertical" : "horizontal"

@@ -4,7 +4,7 @@ import {
   createSignal,
   createUniqueId,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
 import { ArrowDown, ArrowUp, X } from "lucide-solid"
@@ -30,7 +30,9 @@ export default function DocumentEditorFind(props: {
   const [replaceOpen, setReplaceOpen] = createSignal(false)
   const [notice, setNotice] = createSignal("")
   let input: HTMLInputElement | undefined
-  onMount(() => input?.focus())
+  onSettled(() => {
+    input?.focus()
+  })
   onCleanup(() => {
     const editor = props.editor()
     if (editor && !editor.isDestroyed) clearDocumentEditorSearch(editor)
@@ -130,7 +132,7 @@ export default function DocumentEditorFind(props: {
         <Show when={props.canEdit}>
           <button
             type="button"
-            aria-expanded={replaceOpen()}
+            aria-expanded={replaceOpen() ? "true" : "false"}
             onClick={() => setReplaceOpen(!replaceOpen())}
           >
             {t(msg("Replace"))}

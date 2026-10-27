@@ -1,6 +1,7 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   isV2NotificationUnread,
@@ -71,10 +72,12 @@ vi.mock("@/hooks/useRecipes", () => ({
 }))
 
 import { V2NotificationList } from "./V2NotificationsPanel"
+import type { JSX } from "@solidjs/web"
 
 describe("V2 notification workflow questions", () => {
   afterEach(() => {
     resetV2NotificationsForTest()
+    flush()
     vi.clearAllMocks()
   })
 
@@ -91,14 +94,15 @@ describe("V2 notification workflow questions", () => {
     })
   const sendAnswer = () => {
     fireEvent.click(screen.getByRole("radio", { name: "Warm" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
+    flush()
   }
 
-  it("marks the row read once its question is answered there", () => {
-    mocks.answer.mockImplementation(
-      (_vars: unknown, opts?: { onSuccess?: () => void }) => opts?.onSuccess?.()
-    )
+  it("marks the row read once its question is answered there", async () => {
+    mocks.answer.mockResolvedValue(undefined)
     seed()
+    flush()
     render(() => <V2NotificationList />)
     expect(isV2NotificationUnread("srv:notification-9")).toBe(true)
     // The form gets the full-width row an approval's buttons get.
@@ -110,6 +114,8 @@ describe("V2 notification workflow questions", () => {
     ).toBe(true)
 
     sendAnswer()
+    await Promise.resolve()
+    flush()
 
     expect(mocks.answer.mock.calls[0][0]).toEqual({
       runId: "run-1",
@@ -120,12 +126,15 @@ describe("V2 notification workflow questions", () => {
   })
 
   // The question is still open, so its row is not settled.
-  it("leaves the row unread when the answer is refused", () => {
-    mocks.answer.mockImplementation(() => {})
+  it("leaves the row unread when the answer is refused", async () => {
+    mocks.answer.mockRejectedValue(new Error("refused"))
     seed()
+    flush()
     render(() => <V2NotificationList />)
 
     sendAnswer()
+    await Promise.resolve()
+    flush()
 
     expect(mocks.answer).toHaveBeenCalledTimes(1)
     expect(isV2NotificationUnread("srv:notification-9")).toBe(true)

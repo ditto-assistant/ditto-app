@@ -4,10 +4,10 @@ import {
   Component,
   createSignal,
   For,
+  Loading,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
-  Suspense,
 } from "solid-js"
 import {
   ALL_VERSIONS_NEWEST_FIRST,
@@ -78,7 +78,7 @@ const VersionRow: Component<{
         </span>
       </CollapsibleTrigger>
       <CollapsibleContent class="v2-settings-release-content border-t border-border px-4 pb-4 pt-1">
-        <Suspense
+        <Loading
           fallback={
             <div class="flex items-center justify-center py-6">
               <Spinner size="sm" />
@@ -86,7 +86,7 @@ const VersionRow: Component<{
           }
         >
           <LazyComp />
-        </Suspense>
+        </Loading>
       </CollapsibleContent>
     </Collapsible>
   )
@@ -103,7 +103,7 @@ const AboutTabContent: Component = () => {
       : ALL_VERSIONS_NEWEST_FIRST.slice(0, INITIAL_RELEASE_NOTES)
   let disposed = false
 
-  onMount(() => {
+  onSettled(() => {
     if (!isNativePlatform()) return
 
     void App.getInfo()
@@ -188,7 +188,7 @@ const AboutTabContent: Component = () => {
             <Button
               variant="outline"
               class="mt-4 min-h-11 w-full sm:w-auto"
-              aria-expanded={showAllVersions()}
+              aria-expanded={showAllVersions() ? "true" : "false"}
               onClick={() => setShowAllVersions((value) => !value)}
             >
               <Show

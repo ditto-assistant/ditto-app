@@ -113,14 +113,16 @@ export default function V2CreateControl(props: {
       <button
         ref={triggerRef}
         type="button"
-        class="v2-create-control"
-        classList={{
-          "is-labelled": !isCompact(),
-          "is-compact": isCompact(),
-        }}
+        class={[
+          "v2-create-control",
+          {
+            "is-labelled": !isCompact(),
+            "is-compact": isCompact(),
+          },
+        ]}
         aria-label="Create"
         aria-haspopup="dialog"
-        aria-expanded={open()}
+        aria-expanded={open() ? "true" : "false"}
         aria-controls="v2-create-sheet"
         onClick={() => setOpen(true)}
       >
@@ -164,11 +166,7 @@ function V2CreateSheet(props: {
         hideCloseButton
         ref={panelRef}
         id="v2-create-sheet"
-        class="v2-create-sheet v2-top-drawer-dialog"
-        classList={{
-          "is-desktop": isDesktop(),
-          "is-mobile": !isDesktop(),
-        }}
+        class={`v2-create-sheet v2-top-drawer-dialog ${isDesktop() ? "is-desktop" : "is-mobile"}`}
         data-modal-z-index="130"
         aria-labelledby="v2-create-title"
         tabindex="-1"

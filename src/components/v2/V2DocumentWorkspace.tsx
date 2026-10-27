@@ -1,16 +1,9 @@
-import {
-  createSignal,
-  createUniqueId,
-  For,
-  type JSX,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
-import { Portal } from "solid-js/web"
+import { createSignal, createUniqueId, For, onSettled, Show } from "solid-js"
+import { Portal } from "@solidjs/web"
 import { PanelRightClose, PanelRightOpen } from "lucide-solid"
 import { msg, useT } from "@/i18n"
 import "./V2DocumentWorkspace.css"
+import type { JSX } from "@solidjs/web"
 
 interface DocumentHeading {
   element: HTMLElement
@@ -94,7 +87,7 @@ export default function V2DocumentWorkspace(props: {
     }
     updateCurrent()
   }
-  onMount(() => {
+  onSettled(() => {
     readHeadings()
     const closeOutline = (event: KeyboardEvent) => {
       if (
@@ -118,7 +111,6 @@ export default function V2DocumentWorkspace(props: {
       outlineToggle?.focus()
     }
     document.addEventListener("keydown", closeOutline)
-    onCleanup(() => document.removeEventListener("keydown", closeOutline))
     const sizeOutline = () => {
       const width = workspaceRef?.clientWidth ?? 0
       setNarrow(width < 900)
@@ -138,12 +130,13 @@ export default function V2DocumentWorkspace(props: {
         childList: true,
         characterData: true,
       })
-    onCleanup(() => {
+    return () => {
+      document.removeEventListener("keydown", closeOutline)
       observer.disconnect()
       resizeObserver?.disconnect()
       scrollOwner?.removeEventListener("scroll", onScroll)
       if (frame) window.cancelAnimationFrame(frame)
-    })
+    }
   })
   const navigate = (heading: HTMLElement) => {
     if (!scrollOwner || !contentRef?.contains(heading)) return
@@ -216,7 +209,7 @@ export default function V2DocumentWorkspace(props: {
           ? t(msg("Hide document outline"))
           : t(msg("Show document outline"))
       }
-      aria-expanded={narrow() ? mobileOpen() : expanded()}
+      aria-expanded={(narrow() ? mobileOpen() : expanded()) ? "true" : "false"}
       aria-controls={
         (narrow() ? mobileOpen() : expanded()) ? outlineId : undefined
       }
@@ -237,12 +230,14 @@ export default function V2DocumentWorkspace(props: {
 
   return (
     <div
-      class="v2-document-workspace"
-      classList={{
-        "is-outline-collapsed": !(narrow() ? mobileOpen() : expanded()),
-        "is-outline-open": narrow() ? mobileOpen() : expanded(),
-        "is-outline-narrow": narrow(),
-      }}
+      class={[
+        "v2-document-workspace",
+        {
+          "is-outline-collapsed": !(narrow() ? mobileOpen() : expanded()),
+          "is-outline-open": narrow() ? mobileOpen() : expanded(),
+          "is-outline-narrow": narrow(),
+        },
+      ]}
       ref={(element) => {
         workspaceRef = element
       }}

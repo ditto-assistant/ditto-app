@@ -5,7 +5,7 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
 function deferred<T>(): Deferred<T> {
@@ -75,15 +75,15 @@ describe("AppDataSharing query reset", () => {
     })
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback={<p data-testid="suspended">Loading</p>}>
+        <Loading fallback={<p data-testid="suspended">Loading</p>}>
           <AppDataSharing />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
     const scope = await screen.findByRole("button", {
       name: /memories:read:main/i,
     })
-    fireEvent.click(scope)
+    await fireEvent.click(scope)
     expect(scope).toHaveAttribute("aria-pressed", "true")
     scope.focus()
     const pending = deferred<unknown>()
@@ -148,9 +148,14 @@ describe("AppDataSharing query reset", () => {
     expect(
       screen.getByText("No apps have access to your memories.")
     ).toBeInTheDocument()
-    client.setQueryData(["app-grants", "other-user"], refreshed, {
-      updatedAt: Date.now() + 2,
-    })
+    // A new response must not reuse an object retained by the keyed query projection.
+    client.setQueryData(
+      ["app-grants", "other-user"],
+      structuredClone(refreshed),
+      {
+        updatedAt: Date.now() + 2,
+      }
+    )
     await screen.findByText("Planner updated")
     state.error = new Error("HTTP 401")
     await client.refetchQueries({

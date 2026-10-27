@@ -82,10 +82,12 @@ export default function V2TemporaryChatsSidebar(props: {
             <For each={chats()}>
               {(chat) => (
                 <li
-                  class="v2-temporary-row"
-                  classList={{
-                    "is-active": activeTemporaryChatID() === chat.id,
-                  }}
+                  class={[
+                    "v2-temporary-row",
+                    {
+                      "is-active": activeTemporaryChatID() === chat.id,
+                    },
+                  ]}
                 >
                   <button
                     type="button"

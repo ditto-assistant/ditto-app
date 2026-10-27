@@ -1,4 +1,3 @@
-import type { JSX } from "solid-js"
 import {
   Check,
   Copy,
@@ -9,6 +8,7 @@ import {
   ThumbsUp,
 } from "@/components/v2/V2AppIcons"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 export type V2ResponseActionIconName =
   | "check"

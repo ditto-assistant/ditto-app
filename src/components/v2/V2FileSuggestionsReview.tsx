@@ -261,16 +261,19 @@ export const V2FileSuggestionsReview: Component<{
   }
 
   let loadStarted = false
-  createEffect(() => {
-    if (
-      loadStarted ||
-      props.accessState === "pending" ||
-      props.accessState === "unavailable"
-    )
-      return
-    loadStarted = true
-    void loadSuggestions()
-  })
+  createEffect(
+    () => props.accessState,
+    (accessState) => {
+      if (
+        loadStarted ||
+        accessState === "pending" ||
+        accessState === "unavailable"
+      )
+        return
+      loadStarted = true
+      void loadSuggestions()
+    }
+  )
 
   const resolveSuggestion = (id: string): void => {
     setResolvedIds((current) => new Set([...current, id]))

@@ -1,5 +1,6 @@
+import { queryData } from "@/lib/queryData"
 import { useNavigate } from "@solidjs/router"
-import { createEffect, createMemo, For, Show, untrack } from "solid-js"
+import { createEffect, createMemo, For, Show } from "solid-js"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { V2Icon } from "@/components/v2/V2Brand"
@@ -65,17 +66,18 @@ function V2NarrowChatHome() {
   // Only an empty home entry mounts this adapter. Opening the drawer, changing
   // filters, or refreshing auth cannot replace an existing chat/draft target.
   let entered = false
-  createEffect(() => {
-    if (
-      entered ||
-      auth.isLoading() ||
-      !canAccessAuthenticatedRoutes(auth.user())
-    )
-      return
-    if (surfaces.activeThreadId() || pendingAgentThread()) return
-    entered = true
-    untrack(() => surfaces.openNewChat())
-  })
+  createEffect(
+    () =>
+      !auth.isLoading() &&
+      canAccessAuthenticatedRoutes(auth.user()) &&
+      !surfaces.activeThreadId() &&
+      !pendingAgentThread(),
+    (canEnter) => {
+      if (entered || !canEnter) return
+      entered = true
+      surfaces.openNewChat()
+    }
+  )
   return <V2ThreadEmptyState />
 }
 
@@ -110,7 +112,8 @@ export function V2ThreadEmptyState(props: { heading?: string } = {}) {
   const starters = createMemo(() => {
     const list = welcomeSuggestions.isPending
       ? WELCOME_SUGGESTION_FALLBACKS
-      : (welcomeSuggestions.data?.suggestions ?? WELCOME_SUGGESTION_FALLBACKS)
+      : (queryData(welcomeSuggestions)?.suggestions ??
+        WELCOME_SUGGESTION_FALLBACKS)
     return suggestedWorkflow() ? list.slice(0, 2) : list
   })
   const starterIcons = ["memory-dropdown", "doc", "search"] as const

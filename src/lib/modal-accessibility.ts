@@ -1,4 +1,4 @@
-import { ariaHideOutside } from "@kobalte/core/primitives/create-hide-outside"
+import { ariaHideOutside } from "@/lib/ariaHideOutside"
 import { isInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 
 const FOCUSABLE_SELECTOR = [
@@ -101,10 +101,9 @@ function isolateBackgroundRoot(element: HTMLElement) {
   if (isolatedBackgroundRoots.has(element)) return
   captureScrollPositions(element)
   element.setAttribute(PREV_INERT_ATTR, element.inert ? "true" : "false")
-  // Share ARIA ownership with Kobalte dialogs/menus. A direct aria-hidden
-  // write makes Kobalte skip owning this root and hide its descendants instead;
-  // parking/reinserting those descendants can leak its nested refcounts.
-  // Scope to this root so late interactive overlay portals stay excluded.
+  // Share refcounted ARIA ownership with focusedDocument's isolation so either
+  // can release first. Scope to this root so late interactive overlay portals
+  // stay excluded.
   isolatedBackgroundRoots.set(element, ariaHideOutside([], element))
   element.inert = true
 }

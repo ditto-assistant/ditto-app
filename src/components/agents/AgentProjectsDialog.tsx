@@ -1,15 +1,6 @@
 import "@/components/code/V2Code.css"
 import { useQuery } from "@tanstack/solid-query"
-import {
-  createEffect,
-  createSignal,
-  For,
-  type JSX,
-  Match,
-  Show,
-  Switch,
-  untrack,
-} from "solid-js"
+import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js"
 import { listAgentProjects, setAgentProjects } from "@/api/projects"
 import { Button } from "@/components/ui/button"
 import {
@@ -24,6 +15,7 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useProjects } from "@/hooks/useProjects"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
+import type { JSX } from "@solidjs/web"
 
 /**
  * "Projects…" for one Ditto: which of the space's projects this agent works
@@ -49,11 +41,13 @@ export function AgentProjectsDialog(props: {
   const [saving, setSaving] = createSignal(false)
 
   // Seed the checkboxes once from what is attached; the dialog edits a copy.
-  createEffect(() => {
-    if (attached.status !== "success" || selected()) return
-    const current = untrack(() => attached.data)
-    setSelected(new Set((current?.projects ?? []).map((project) => project.id)))
-  })
+  createEffect(
+    () => (attached.isSuccess ? attached.data : undefined),
+    (current) => {
+      if (!current || selected()) return
+      setSelected(new Set(current.projects.map((project) => project.id)))
+    }
+  )
 
   const toggle = (id: string) =>
     setSelected((current) => {
@@ -121,11 +115,15 @@ export function AgentProjectsDialog(props: {
                   <button
                     type="button"
                     role="checkbox"
-                    aria-checked={selected()?.has(project.id) ?? false}
-                    class="v2-code-repo-option"
-                    classList={{
-                      "is-current": selected()?.has(project.id) ?? false,
-                    }}
+                    aria-checked={
+                      (selected()?.has(project.id) ?? false) ? "true" : "false"
+                    }
+                    class={[
+                      "v2-code-repo-option",
+                      {
+                        "is-current": selected()?.has(project.id) ?? false,
+                      },
+                    ]}
                     data-testid="agent-project-option"
                     data-project-id={project.id}
                     onClick={() => toggle(project.id)}
@@ -149,7 +147,7 @@ export function AgentProjectsDialog(props: {
           </Button>
           <Button
             disabled={!selected() || saving()}
-            aria-busy={saving()}
+            aria-busy={saving() ? "true" : "false"}
             onClick={() => void save()}
             data-testid="agent-projects-save"
           >

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -86,7 +87,9 @@ function renderButton() {
 
 beforeEach(() => {
   setSurface("chat")
+  flush()
   setTestFlags(WORKFLOW_FLAGS_ON)
+  flush()
   mocks.createRecipe.mockResolvedValue({ ok: { id: "draft-recipe-1" } })
 })
 afterEach(() => {
@@ -98,11 +101,13 @@ afterEach(() => {
 describe("SaveAsWorkflowButton", () => {
   it("is not there with workflow_from_chat off, and is with it on", () => {
     setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_from_chat: false })
+    flush()
     const { container } = renderButton()
     expect(screen.queryByRole("button")).toBeNull()
     expect(container.textContent).toBe("")
     // A rollout turning it on shows it without a remount.
     setTestFlags(WORKFLOW_FLAGS_ON)
+    flush()
     expect(
       screen.getByRole("button", { name: "Save as workflow" })
     ).toBeInTheDocument()
@@ -112,6 +117,7 @@ describe("SaveAsWorkflowButton", () => {
     const finish = pendingDraft()
     renderButton()
     fireEvent.click(screen.getByRole("button", { name: "Save as workflow" }))
+    flush()
     const busy = screen.getByRole("button", {
       name: "Drafting…",
     })
@@ -151,7 +157,9 @@ describe("SaveAsWorkflowButton", () => {
     const finish = pendingDraft()
     renderButton()
     fireEvent.click(screen.getByRole("button", { name: "Save as workflow" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
     expect(
       await screen.findByRole("button", { name: "Save as workflow" })
     ).not.toBeDisabled()
@@ -175,6 +183,7 @@ describe("SaveAsWorkflowButton", () => {
     pendingDraft()
     renderButton()
     fireEvent.click(screen.getByRole("button", { name: "Save as workflow" }))
+    flush()
     await vi.advanceTimersByTimeAsync(DRAFT_TIMEOUT_MS - 1)
     expect(screen.getByRole("button", { name: "Drafting…" })).toBeDisabled()
     await vi.advanceTimersByTimeAsync(1)
@@ -200,7 +209,9 @@ describe("SaveAsWorkflowButton", () => {
     const finish = pendingDraft()
     renderButton()
     fireEvent.click(screen.getByRole("button", { name: "Save as workflow" }))
+    flush()
     setSurface("files")
+    flush()
     finish()
     await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalledOnce())
     expect(mocks.openTarget).not.toHaveBeenCalled()
@@ -236,9 +247,11 @@ describe("SaveAsWorkflowButton", () => {
     const finish = pendingDraft()
     renderButton()
     fireEvent.click(screen.getByRole("button", { name: "Save as workflow" }))
+    flush()
     finish()
     await vi.waitFor(() => expect(mocks.createRecipe).toHaveBeenCalledOnce())
     setSurface("files")
+    flush()
     kept({ ok: { id: "draft-recipe-1" } })
     await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalledOnce())
     expect(mocks.openTarget).not.toHaveBeenCalled()
@@ -249,7 +262,9 @@ describe("SaveAsWorkflowButton", () => {
     const finish = pendingDraft()
     renderButton()
     fireEvent.click(screen.getByRole("button", { name: "Save as workflow" }))
+    flush()
     setSurface("files")
+    flush()
     finish()
     await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalledOnce())
     const [, options] = mocks.toast.mock.calls[0]
@@ -262,6 +277,7 @@ describe("SaveAsWorkflowButton", () => {
     const finish = pendingDraft()
     const { unmount } = renderButton()
     fireEvent.click(screen.getByRole("button", { name: "Save as workflow" }))
+    flush()
     unmount()
     finish()
     await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalledOnce())

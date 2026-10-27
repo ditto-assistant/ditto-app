@@ -67,15 +67,18 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
   // The code on screen is the only copy that will ever exist. A reload, a
   // closed tab or an accidental back-swipe before "Continue" throws it away
   // with no way to show it again, so ask the browser to confirm first.
-  createEffect(() => {
-    if (!recoveryCode() && !setup.isPending) return
-    const guard = (e: BeforeUnloadEvent) => {
-      e.preventDefault()
-      e.returnValue = ""
+  createEffect(
+    () => !!recoveryCode() || setup.isPending,
+    (guarded) => {
+      if (!guarded) return
+      const guard = (e: BeforeUnloadEvent) => {
+        e.preventDefault()
+        e.returnValue = ""
+      }
+      window.addEventListener("beforeunload", guard)
+      return () => window.removeEventListener("beforeunload", guard)
     }
-    window.addEventListener("beforeunload", guard)
-    onCleanup(() => window.removeEventListener("beforeunload", guard))
-  })
+  )
 
   const tooShort = () =>
     passphrase().length > 0 && passphrase().length < MIN_PASSPHRASE_LENGTH
@@ -89,8 +92,10 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
     e.preventDefault()
     if (!canSubmit()) return
     props.onSetupStarted?.()
-    setup.mutate(passphrase(), {
-      onSuccess: (res, submittedPassphrase) => {
+    const submittedPassphrase = passphrase()
+    void setup
+      .mutate(submittedPassphrase)
+      .then((res) => {
         if (disposed) return
         if (props.onCreatedWithPassphrase)
           continuationPassphrase = submittedPassphrase
@@ -99,11 +104,10 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
         setConfirm("")
         setRecoveryCode(res.recoveryCode)
         props.onRecoveryCodeShown?.()
-      },
-      onError: () => {
+      })
+      .catch(() => {
         if (!disposed) props.onSetupFailed?.()
-      },
-    })
+      })
   }
 
   const copyRecovery = async () => {
@@ -198,7 +202,7 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
               type="submit"
               class="min-h-11 w-full"
               disabled={!canSubmit()}
-              aria-busy={setup.isPending}
+              aria-busy={setup.isPending ? "true" : "false"}
             >
               <Show
                 when={props.purpose === "memories"}

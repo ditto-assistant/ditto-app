@@ -29,7 +29,7 @@ export const FusionModeControl: Component<FusionModeControlProps> = (props) => {
         type="button"
         role="switch"
         aria-disabled={props.disabled ? "true" : undefined}
-        aria-checked={props.enabled}
+        aria-checked={props.enabled ? "true" : "false"}
         aria-label={t(msg("Toggle Fusion mode"))}
         onClick={() => {
           if (props.disabled) return

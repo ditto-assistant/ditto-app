@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { createEffect, createSignal } from "solid-js"
 import {
   openWorkflowTarget,
@@ -125,7 +126,7 @@ export function useNotificationTapRouter() {
     if (!target.kgID) {
       setActiveGraphAlias("main")
     } else {
-      const graph = accessibleGraphs.data?.knowledgeGraphs.find(
+      const graph = queryData(accessibleGraphs)?.knowledgeGraphs.find(
         (item) => item.kgID === target.kgID
       )
       if (graph) setActiveGraphAlias(graph.alias)
@@ -157,7 +158,7 @@ export function useNotificationTapRouter() {
       return
     }
     const graph = accessibleGraphs.isSuccess
-      ? accessibleGraphs.data?.knowledgeGraphs.find((item) =>
+      ? queryData(accessibleGraphs)?.knowledgeGraphs.find((item) =>
           target.kgID === "" ? item.isMain : item.kgID === target.kgID
         )
       : undefined
@@ -255,23 +256,37 @@ export function useNotificationTapRouter() {
     openNotificationFromData(tap.data, parsed.success ? parsed.data : undefined)
   }
 
-  createEffect(() => {
-    const target = pendingFileSuggestionTarget()
-    if (!target || !auth.user()?.uid || accessibleGraphs.isPending) return
-    routeToFileSuggestions(target)
-  })
-
-  createEffect(() => {
-    const target = pendingJobTarget()
-    if (
-      !target ||
-      !auth.user()?.uid ||
-      (target.kgID && !accessibleGraphs.isSuccess)
-    ) {
-      return
+  createEffect(
+    () => ({
+      target: pendingFileSuggestionTarget(),
+      uid: auth.user()?.uid,
+      pending: accessibleGraphs.isPending,
+      graphs: accessibleGraphs.isSuccess
+        ? queryData(accessibleGraphs)
+        : undefined,
+    }),
+    ({ target, uid, pending }) => {
+      if (!target || !uid || pending) return
+      routeToFileSuggestions(target)
     }
-    routeToJob(target)
-  })
+  )
+
+  createEffect(
+    () => ({
+      target: pendingJobTarget(),
+      uid: auth.user()?.uid,
+      success: accessibleGraphs.isSuccess,
+      graphs: accessibleGraphs.isSuccess
+        ? queryData(accessibleGraphs)
+        : undefined,
+    }),
+    ({ target, uid, success }) => {
+      if (!target || !uid || (target.kgID && !success)) {
+        return
+      }
+      routeToJob(target)
+    }
+  )
 
   return {
     jobTargetFromData,

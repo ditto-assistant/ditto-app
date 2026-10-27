@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -98,6 +99,7 @@ describe("shared top notification drawer", () => {
     const input = screen.getByRole("textbox", { name: "Message" })
     input.focus()
     toast.success("Copied")
+    flush()
     expect(await screen.findByText("Copied")).toBeInTheDocument()
     expect(input).toHaveFocus()
     expect(
@@ -106,6 +108,7 @@ describe("shared top notification drawer", () => {
     expect(document.querySelector("[data-sonner-toaster]")).toBeNull()
     expect(screen.queryByRole("button", { name: "Dismiss: Copied" })).toBeNull()
     toast.dismiss()
+    flush()
     expect(v2NotificationPeek()).toBeUndefined()
     expect(v2Notifications()).toHaveLength(0)
   })
@@ -116,9 +119,11 @@ describe("shared top notification drawer", () => {
     toast.error("Could not save", {
       action: { label: "Try again", onClick: action },
     })
+    flush()
     await fireEvent.click(
       await screen.findByRole("button", { name: "Try again" })
     )
+    flush()
     await waitFor(() => expect(action).toHaveBeenCalledTimes(1))
   })
 
@@ -126,6 +131,7 @@ describe("shared top notification drawer", () => {
     render(() => <AppToaster />)
     const release = acquireTopDrawerDialog()
     toast.success("Saved")
+    flush()
     expect(screen.queryByText("Saved")).toBeNull()
     release()
     expect(await screen.findByText("Saved")).toBeInTheDocument()
@@ -138,17 +144,24 @@ describe("shared top notification drawer", () => {
       duration: 1000,
       action: { label: "Undo", onClick: vi.fn() },
     })
+    flush()
     const drawer = screen.getByRole("region", { name: "Notification" })
     const action = screen.getByRole("button", {
       name: "Undo",
     })
     fireEvent.pointerEnter(drawer)
+    flush()
     action.focus()
+    flush()
     fireEvent.pointerLeave(drawer)
+    flush()
     vi.advanceTimersByTime(1500)
+    flush()
     expect(screen.getByText("Saved with focus")).toBeInTheDocument()
     action.blur()
+    flush()
     vi.advanceTimersByTime(1500)
+    flush()
     expect(v2NotificationPeek()).toBeUndefined()
   })
 
@@ -157,6 +170,7 @@ describe("shared top notification drawer", () => {
     const id = toast.loading("Importing", { id: "import" })
     expect(await screen.findByText("Importing")).toBeInTheDocument()
     toast.success("Import complete", { id })
+    flush()
     expect(await screen.findByText("Import complete")).toBeInTheDocument()
     expect(screen.queryByText("Importing")).toBeNull()
     expect(document.querySelectorAll(".v2-top-drawer-peek")).toHaveLength(1)

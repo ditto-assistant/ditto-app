@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
     data: undefined as unknown,
     isLoading: false,
     isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
   },
   avatarURL: "https://example.com/avatar.png",
   persistentAvatarURL: "blob:account-avatar",
@@ -233,14 +235,14 @@ describe("AccountTabContent", () => {
       screen.queryByRole("button", { name: "Edit profile" })
     ).not.toBeInTheDocument()
     expect(screen.queryByText("AI data sharing")).not.toBeInTheDocument()
-    fireEvent.input(firstName, { target: { value: "Unsaved draft" } })
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    await fireEvent.input(firstName, { target: { value: "Unsaved draft" } })
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     expect(onClose).toHaveBeenCalledOnce()
     expect(mocks.updateUserName).not.toHaveBeenCalled()
     expect(mocks.updateProfileDetails).not.toHaveBeenCalled()
   })
 
-  it("keeps profile controls read-only until display-name edit mode is active", () => {
+  it("keeps profile controls read-only until display-name edit mode is active", async () => {
     renderAccount()
 
     expect(screen.getAllByText("test@example.com").length).toBeGreaterThan(1)
@@ -275,7 +277,7 @@ describe("AccountTabContent", () => {
     expect(screen.queryByRole("button", { name: "Save Profile" })).toBeNull()
     expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull()
 
-    fireEvent.click(editProfileButton)
+    await fireEvent.click(editProfileButton)
 
     expect(screen.getByLabelText("Ditto handle")).toHaveValue("test_user")
     expect(screen.getByRole("button", { name: "Upload" })).toBeInTheDocument()
@@ -328,20 +330,22 @@ describe("AccountTabContent", () => {
     ).toBeInTheDocument()
     expect(container.querySelectorAll(".v2-settings-group")).toHaveLength(4)
 
-    fireEvent.click(
+    await fireEvent.click(
       screen.getByRole("button", { name: "Switch to Backup User" })
     )
     await waitFor(() =>
       expect(mocks.switchAccount).toHaveBeenCalledWith("backup")
     )
 
-    fireEvent.click(screen.getByRole("button", { name: "Remove Backup User" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Remove Backup User" })
+    )
     await waitFor(() =>
       expect(mocks.removeAccount).toHaveBeenCalledWith("backup")
     )
   })
 
-  it("does not render profile links with unsafe URL schemes", () => {
+  it("does not render profile links with unsafe URL schemes", async () => {
     mocks.userQuery.data = makeUser({
       profileLinks: [
         { title: "Website", url: "https://example.com" },
@@ -358,7 +362,7 @@ describe("AccountTabContent", () => {
     expect(screen.queryByRole("link", { name: "Unsafe" })).toBeNull()
   })
 
-  it("uses the persistent avatar source for the account header", () => {
+  it("uses the persistent avatar source for the account header", async () => {
     renderAccount()
 
     expect(mocks.persistentAvatarSource?.()).toBe(
@@ -369,12 +373,12 @@ describe("AccountTabContent", () => {
     })
     const avatar = within(identity).getByAltText("")
     expect(avatar).toHaveAttribute("src", "blob:account-avatar")
-    fireEvent.error(avatar)
+    await fireEvent.error(avatar)
     expect(avatar).not.toBeInTheDocument()
     expect(within(identity).getByText("T")).toBeInTheDocument()
   })
 
-  it("puts the privacy policy link on a separate legal links row", () => {
+  it("puts the privacy policy link on a separate legal links row", async () => {
     renderAccount()
 
     const version = screen.getByText(/^Version /)
@@ -386,7 +390,7 @@ describe("AccountTabContent", () => {
     expect(version.parentElement).not.toBe(privacyPolicy.parentElement)
   })
 
-  it("shows native iOS legal links next to Privacy Policy", () => {
+  it("shows native iOS legal links next to Privacy Policy", async () => {
     mocks.isNativeIOS = true
 
     renderAccount()
@@ -416,7 +420,7 @@ describe("AccountTabContent", () => {
     })
     const { container } = renderAccount()
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
 
     const removeButton = screen.getByRole("button", { name: "Remove" })
     expect(removeButton).toBeDisabled()
@@ -424,7 +428,7 @@ describe("AccountTabContent", () => {
     const fileInput =
       container.querySelector<HTMLInputElement>('input[type="file"]')
     expect(fileInput).not.toBeNull()
-    fireEvent.change(fileInput!, {
+    await fireEvent.change(fileInput!, {
       target: {
         files: [new File(["avatar"], "avatar.png", { type: "image/png" })],
       },
@@ -433,13 +437,13 @@ describe("AccountTabContent", () => {
     await waitFor(() => expect(removeButton).not.toBeDisabled())
   })
 
-  it("allows editing from cached user data during a profile refresh", () => {
+  it("allows editing from cached user data during a profile refresh", async () => {
     mocks.userQuery.data = makeUser()
     mocks.userQuery.isLoading = true
 
     renderAccount()
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
 
     expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
       "Building useful tools."
@@ -447,7 +451,7 @@ describe("AccountTabContent", () => {
     expect(screen.getByLabelText("Link 1 title")).toHaveValue("Website")
   })
 
-  it("preserves line breaks in the read-only profile description", () => {
+  it("preserves line breaks in the read-only profile description", async () => {
     mocks.userQuery.data = makeUser({
       profileDescription: "First line\nSecond line",
     })
@@ -463,21 +467,24 @@ describe("AccountTabContent", () => {
   it("saves editable profile fields from the bottom action", async () => {
     renderAccount()
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
-    fireEvent.input(screen.getByLabelText("First name"), {
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    await fireEvent.input(screen.getByLabelText("First name"), {
       target: { value: "Updated" },
     })
-    fireEvent.input(screen.getByLabelText("Last name"), {
+    await fireEvent.input(screen.getByLabelText("Last name"), {
       target: { value: "Person" },
     })
-    fireEvent.input(screen.getByLabelText("Ditto handle"), {
+    await fireEvent.input(screen.getByLabelText("Ditto handle"), {
       target: { value: "updated_user" },
     })
-    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
-      target: { value: "Updated description." },
-    })
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "Description" }),
+      {
+        target: { value: "Updated description." },
+      }
+    )
 
-    fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
 
     await waitFor(() => {
       expect(mocks.updateUserName).toHaveBeenCalledWith({
@@ -507,17 +514,20 @@ describe("AccountTabContent", () => {
   it("keeps successful name changes and retries only the remaining profile fields", async () => {
     mocks.setDittoHandle.mockRejectedValueOnce(new Error("Handle is taken"))
     renderAccount()
-    fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
-    fireEvent.input(screen.getByLabelText("First name"), {
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    await fireEvent.input(screen.getByLabelText("First name"), {
       target: { value: "Updated" },
     })
-    fireEvent.input(screen.getByLabelText("Ditto handle"), {
+    await fireEvent.input(screen.getByLabelText("Ditto handle"), {
       target: { value: "updated_user" },
     })
-    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
-      target: { value: "Updated description." },
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "Description" }),
+      {
+        target: { value: "Updated description." },
+      }
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
 
     await waitFor(() => expect(mocks.setDittoHandle).toHaveBeenCalledOnce())
     await waitFor(() =>
@@ -535,7 +545,7 @@ describe("AccountTabContent", () => {
     )
     expect(mocks.updateProfileDetails).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
     await waitFor(() =>
       expect(mocks.updateProfileDetails).toHaveBeenCalledOnce()
     )
@@ -555,8 +565,8 @@ describe("AccountTabContent", () => {
       </QueryClientProvider>
     ))
     const firstName = screen.getByLabelText("First name")
-    fireEvent.input(firstName, { target: { value: "Updated" } })
-    fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.input(firstName, { target: { value: "Updated" } })
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
     await waitFor(() => expect(mocks.updateUserName).toHaveBeenCalledOnce())
     await waitFor(() =>
       expect(
@@ -564,7 +574,7 @@ describe("AccountTabContent", () => {
       ).not.toBeDisabled()
     )
     expect(screen.getByLabelText("First name")).toBe(firstName)
-    fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Save Profile" })
@@ -604,7 +614,7 @@ describe("AccountTabContent", () => {
         beforeLeave: () => pending,
       })
       try {
-        fireEvent.click(
+        await fireEvent.click(
           screen.getByRole("button", { name: "Switch to Backup User" })
         )
         expect(mocks.switchAccount).not.toHaveBeenCalled()
@@ -620,7 +630,7 @@ describe("AccountTabContent", () => {
     }
   )
 
-  it("hides both embedded profile avatar and initials while keeping controls", () => {
+  it("hides both embedded profile avatar and initials while keeping controls", async () => {
     const { container } = render(() => (
       <QueryClientProvider client={queryClient}>
         <AccountProfileEditor embedded />

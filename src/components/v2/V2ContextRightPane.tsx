@@ -1,5 +1,5 @@
-import { batch, createEffect, lazy, onCleanup, Show, Suspense } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { createEffect, lazy, Loading, onCleanup, Show } from "solid-js"
+import { Dynamic } from "@solidjs/web"
 import V2ConversationContext, {
   V2ConversationMemories,
 } from "./V2ConversationContext"
@@ -36,10 +36,12 @@ export default function V2ContextRightPane(
   let overviewScrollTop = 0
   const returnFocus =
     typeof document === "undefined" ? null : document.activeElement
-  createEffect(() => {
-    if (props.narrow && !props.headerDrawer)
-      queueMicrotask(() => closeRef?.focus({ preventScroll: true }))
-  })
+  createEffect(
+    () => props.narrow && !props.headerDrawer,
+    (focus) => {
+      if (focus) queueMicrotask(() => closeRef?.focus({ preventScroll: true }))
+    }
+  )
   onCleanup(() => {
     if (
       !props.headerDrawer &&
@@ -84,12 +86,10 @@ export default function V2ContextRightPane(
   }
   const closeFilePreview = (): void => {
     runAfterSurfaceLeave(() => {
-      batch(() => {
-        directory.showList()
-        withScrollPreservationSync(() => {
-          setRightPaneTab("files")
-          setRightSidebarOpen(true)
-        })
+      directory.showList()
+      withScrollPreservationSync(() => {
+        setRightPaneTab("files")
+        setRightSidebarOpen(true)
       })
       queueMicrotask(() => {
         if (!paneRef?.isConnected) return
@@ -101,8 +101,10 @@ export default function V2ContextRightPane(
     })
   }
   const handleContactNavigate = (): void => {
-    if (rightPaneTab() === "files" && directory.previewTarget()) return
-    closeV2ContextPane(directory.showList)
+    queueMicrotask(() => {
+      if (rightPaneTab() === "files" && directory.previewTarget()) return
+      closeV2ContextPane(directory.showList)
+    })
   }
   const closePane = (): void => closeV2ContextPane(directory.showList)
 
@@ -113,15 +115,17 @@ export default function V2ContextRightPane(
         paneRef = element
       }}
       onKeyDown={handlePaneKeyDown}
-      class="v2-context-pane flex min-h-0 min-w-0 flex-col overflow-hidden"
-      classList={{
-        "relative z-20 row-end-3 border-l border-border bg-background":
-          !props.headerDrawer,
-        "col-start-1 row-start-2 is-narrow":
-          !props.headerDrawer && props.narrow,
-        "col-start-2 row-start-1": !props.headerDrawer && !props.narrow,
-        "is-header-drawer": props.headerDrawer,
-      }}
+      class={[
+        "v2-context-pane flex min-h-0 min-w-0 flex-col overflow-hidden",
+        {
+          "relative z-20 row-end-3 border-l border-border bg-background":
+            !props.headerDrawer,
+          "col-start-1 row-start-2 is-narrow":
+            !props.headerDrawer && props.narrow,
+          "col-start-2 row-start-1": !props.headerDrawer && !props.narrow,
+          "is-header-drawer": props.headerDrawer,
+        },
+      ]}
       id={props.headerDrawer ? undefined : "v2-context-right-pane"}
       aria-label={props.headerDrawer ? undefined : t(msg("Chat details"))}
       role={props.headerDrawer ? undefined : "complementary"}
@@ -161,7 +165,7 @@ export default function V2ContextRightPane(
         hidden={!!directory.previewTarget()}
         inert={!!directory.previewTarget()}
       >
-        <Suspense
+        <Loading
           fallback={
             <p role="status">
               <T>Loading chat details…</T>
@@ -173,7 +177,7 @@ export default function V2ContextRightPane(
             embeddedDetails
             onNavigate={handleContactNavigate}
             contextContent={
-              <Suspense
+              <Loading
                 fallback={
                   <p role="status">
                     <T>Loading context…</T>
@@ -181,11 +185,11 @@ export default function V2ContextRightPane(
                 }
               >
                 <V2ConversationContext />
-              </Suspense>
+              </Loading>
             }
             contextFooter={<V2ConversationMemories />}
           />
-        </Suspense>
+        </Loading>
       </section>
       <Show when={directory.previewTarget()}>
         <div

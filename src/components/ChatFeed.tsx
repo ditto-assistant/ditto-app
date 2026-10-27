@@ -2,24 +2,23 @@ import { registerGenUIDeckCard } from "@/components/v2/genUIDeckIndex"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
   type Component,
-  createComputed,
   createEffect,
   createMemo,
+  createRenderEffect,
   createSignal,
   For,
-  type JSX,
+  Loading,
   Match,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
-  Suspense,
   Switch,
   untrack,
 } from "solid-js"
-import { Portal } from "solid-js/web"
-import { createHotkey } from "@tanstack/solid-hotkeys"
+import { Portal } from "@solidjs/web"
+import { createHotkey } from "@/lib/hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import { queryData } from "@/lib/queryData"
 import "./ChatFeed.css"
 import { ArrowLeft, ChevronDown, Loader2 } from "@/components/v2/V2AppIcons"
 import type { Memory } from "@/api/memories"
@@ -65,6 +64,7 @@ import {
   browserOpen,
   consumeRequestedThreadForScope,
   mainSurface,
+  requestedThread,
   returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
@@ -239,6 +239,7 @@ import {
   createChatFeedFailedPrompts,
   createChatFeedModeration,
 } from "./ChatFeed/queryProjections"
+import type { JSX } from "@solidjs/web"
 
 // ============================================================================
 // ChatFeed - Main Component
@@ -352,8 +353,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     return { threadId: id, jobId }
   })
   // Synchronous, so the rail never paints Chats for a frame on the way in.
-  createComputed(() =>
-    setActiveCodeThreadId(activeCodeTask()?.threadId ?? null)
+  createRenderEffect(
+    () => activeCodeTask()?.threadId ?? null,
+    (threadId) => {
+      setActiveCodeThreadId(threadId)
+    }
   )
   onCleanup(() => setActiveCodeThreadId(null))
   const filesDirectory = useV2FilesDirectory()
@@ -387,25 +391,33 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   // The provider owns this projection's request and every imperative cache write.
   // Pending connector decisions retain the ordinary feed until native/legacy is known.
-  createComputed(() => {
-    const session = activeConnectorSession()
-    if (!session) return
-    const decision = connectorDecision()
-    if (chatConnectorsEnabled() && decision === "pending") return
-    conversationHistory.setConnectorPrivateHistory(
-      session.id,
-      chatConnectorsEnabled() && decision === "native"
-    )
-  })
+  createRenderEffect(
+    () =>
+      [
+        activeConnectorSession()?.id,
+        connectorDecision(),
+        chatConnectorsEnabled(),
+      ] as const,
+    ([sessionID, decision, enabled]) => {
+      if (!sessionID || (enabled && decision === "pending")) return
+      conversationHistory.setConnectorPrivateHistory(
+        sessionID,
+        enabled && decision === "native"
+      )
+    }
+  )
   const connectorDittoSession = createMemo(() => {
     const session = activeConnectorSession()
     return session?.id === connectorDittoChatSessionID() ? session : null
   })
-  createEffect(() => {
-    const privateSessionID = connectorDittoChatSessionID()
-    if (privateSessionID && activeConnectorSession()?.id !== privateSessionID)
-      closeConnectorDittoChat()
-  })
+  createEffect(
+    () =>
+      [connectorDittoChatSessionID(), activeConnectorSession()?.id] as const,
+    ([privateSessionID, activeSessionID]) => {
+      if (privateSessionID && activeSessionID !== privateSessionID)
+        closeConnectorDittoChat()
+    }
+  )
   // Keep the connector projection current while its ordinary ChatFeed is
   // open. The same external session already contains the synced transcript,
   // so the regular prompt pipeline receives that context without a second
@@ -600,14 +612,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // Persistent card selection is account + graph scoped, while action receipts
   // remain conversation scoped. Card-to-card session switches therefore keep
   // the Cards surface open without leaking receipts across chats or accounts.
-  createEffect(() => {
-    const uid = authUser()?.uid
-    const kgID = activeKgID()
-    setV2CardSurfaceScope(uid && kgID !== undefined ? `${uid}:${kgID}` : "")
-    // Notification read-state follows the account, not the graph: seeing an
-    // agent finish is seen regardless of which workspace is active.
-    setV2NotificationScope(uid ?? "")
-  })
+  createEffect(
+    () => [authUser()?.uid, activeKgID()] as const,
+    ([uid, kgID]) => {
+      setV2CardSurfaceScope(uid && kgID !== undefined ? `${uid}:${kgID}` : "")
+      // Notification read-state follows the account, not the graph: seeing an
+      // agent finish is seen regardless of which workspace is active.
+      setV2NotificationScope(uid ?? "")
+    }
+  )
   // The DURABLE half of the same feed. Mounted next to the socket wiring below
   // on purpose: one place owns both halves of the notification store, so the
   // live frames and the rehydrated history can't drift apart.
@@ -627,44 +640,47 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // Live server-side notifications ride the existing chat WebSocket user
   // topic — the same pipeline agent-job realtime already publishes on. The
   // generic "notification" envelope and "agent.job" events both map in.
-  createEffect(() => {
-    const client = chatSocket.client()
-    if (!client) return
-    const stop = client.onEvent((event) => {
-      ingestV2SocketNotification(event, {
-        userId: authUser()?.uid ?? "",
-      })
-      // The frame already put the row in the store; this reconciles the
-      // durable list so an in-flight refetch (started before the row was
-      // written) can't resolve without it and wipe it back out.
-      if (event.type === "notification") {
-        refreshNotificationInbox()
-        const parsed = NotificationSchema.safeParse(
-          notificationEventData(event)
-        )
-        if (
-          parsed.success &&
-          socketNotificationPresentsInForeground(parsed.data.type)
-        ) {
-          presentForegroundNotification({
-            id: parsed.data.notificationId,
-            kind: parsed.data.kind || parsed.data.type,
-            graphId: parsed.data.kgId,
-            sessionId: parsed.data.agentId,
-            title: parsed.data.title || "Ditto update",
-            body: parsed.data.body || "Something changed.",
-            severity: parsed.data.severity,
-          })
+  createEffect(
+    () => chatSocket.client(),
+    (client) => {
+      if (!client) return
+      const stop = client.onEvent((event) => {
+        ingestV2SocketNotification(event, {
+          userId: authUser()?.uid ?? "",
+        })
+        // The frame already put the row in the store; this reconciles the
+        // durable list so an in-flight refetch (started before the row was
+        // written) can't resolve without it and wipe it back out.
+        if (event.type === "notification") {
+          refreshNotificationInbox()
+          const parsed = NotificationSchema.safeParse(
+            notificationEventData(event)
+          )
+          if (
+            parsed.success &&
+            socketNotificationPresentsInForeground(parsed.data.type)
+          ) {
+            presentForegroundNotification({
+              id: parsed.data.notificationId,
+              kind: parsed.data.kind || parsed.data.type,
+              graphId: parsed.data.kgId,
+              sessionId: parsed.data.agentId,
+              title: parsed.data.title || "Ditto update",
+              body: parsed.data.body || "Something changed.",
+              severity: parsed.data.severity,
+            })
+          }
         }
-      }
-    })
-    onCleanup(stop)
-  })
-  createEffect(() => {
-    setV2CardReceiptScope(
-      `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? ""}`
-    )
-  })
+      })
+      return stop
+    }
+  )
+  createEffect(
+    () => `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? ""}`,
+    (scope) => {
+      setV2CardReceiptScope(scope)
+    }
+  )
   // Tell the notification store which conversation is on screen. The server
   // writes a turn_completed row for every queued turn — it cannot know whether
   // anyone is watching, because the chat broker's subscriber registry is
@@ -697,22 +713,25 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // A notification row asked for a conversation. ChatFeed is where that can be
   // honoured: it holds the thread context and the active graph, neither of
   // which a module-level row handler can reach.
-  createEffect(() => {
-    // Scoped to the active graph: a session id only means something inside the
-    // graph it came from, so a request for another graph waits rather than
-    // opening the wrong conversation.
-    const target = consumeRequestedThreadForScope(activeKgID())
-    if (!target) return
-    // Leave the notifications surface if it is covering the transcript,
-    // otherwise the thread opens behind it and nothing appears to happen.
-    if (v2CardSurfaceView() === "cards") showV2Chat()
-    // The main conversation is represented as a null threadId client-side
-    // while the server names it "main"; translate back at the boundary.
-    setActiveThreadId(
-      target.sessionId === MAIN_SESSION_ID ? null : target.sessionId
-    )
-    setMainSurface("chat")
-  })
+  createEffect(
+    () => [requestedThread(), activeKgID()] as const,
+    ([, kgID]) => {
+      // Scoped to the active graph: a session id only means something inside the
+      // graph it came from, so a request for another graph waits rather than
+      // opening the wrong conversation.
+      const target = consumeRequestedThreadForScope(kgID)
+      if (!target) return
+      // Leave the notifications surface if it is covering the transcript,
+      // otherwise the thread opens behind it and nothing appears to happen.
+      if (v2CardSurfaceView() === "cards") showV2Chat()
+      // The main conversation is represented as a null threadId client-side
+      // while the server names it "main"; translate back at the boundary.
+      setActiveThreadId(
+        target.sessionId === MAIN_SESSION_ID ? null : target.sessionId
+      )
+      setMainSurface("chat")
+    }
+  )
 
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
@@ -729,8 +748,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // inside an ingested Slack/Telegram transcript. Guarded read: never touch
   // .data while the query is pending (see AGENTS.md).
   const ownerName = createMemo(() => {
-    if (!userQuery.isSuccess) return ""
-    const user = userQuery.data
+    const user = queryData(userQuery)
     const full = [user?.firstName, user?.lastName].filter(Boolean).join(" ")
     return full || user?.username || user?.handle || ""
   })
@@ -836,41 +854,37 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // the old graph's messages stay visible (wrong-graph flash) and the late row
   // swap lands at an arbitrary scroll position once the entry pin has retired.
   createEffect(
-    on(
-      () => `${activeKgID()}:${activeThreadId() ?? "main"}`,
-      (_key, prevKey) => {
-        if (_key !== prevKey && prevKey !== undefined) {
-          // A thread we already hold in cache renders instantly from that cache
-          // (Linear-style: the cache IS the UI, the network only revalidates).
-          // Only an UNCACHED thread gets the skeleton, which masks the previous
-          // thread's placeholder feed until this thread's first page lands.
-          if (isNewChatSurface() || conversationHistory.hasCachedFeed()) {
-            clearTimeout(switchTimer)
-            setSwitchingThread(false)
-            return
-          }
-          setSwitchingThread(true)
-          // Safety timeout — clear after 2s even if query hangs
+    () => `${activeKgID()}:${activeThreadId() ?? "main"}`,
+    (_key, prevKey) => {
+      if (_key !== prevKey && prevKey !== undefined) {
+        // A thread we already hold in cache renders instantly from that cache
+        // (Linear-style: the cache IS the UI, the network only revalidates).
+        // Only an UNCACHED thread gets the skeleton, which masks the previous
+        // thread's placeholder feed until this thread's first page lands.
+        if (isNewChatSurface() || conversationHistory.hasCachedFeed()) {
           clearTimeout(switchTimer)
-          switchTimer = setTimeout(() => setSwitchingThread(false), 2000)
+          setSwitchingThread(false)
+          return
         }
+        setSwitchingThread(true)
+        // Safety timeout — clear after 2s even if query hangs
+        clearTimeout(switchTimer)
+        switchTimer = setTimeout(() => setSwitchingThread(false), 2000)
       }
-    )
+    }
   )
   // Clear switching state once THIS thread's data is in the cache (the feed
   // memo recomputes when the observer receives the first real page; the
   // placeholder pass yields no cache entry and keeps the mask up).
   // Scroll-to-bottom is handled by CustomScrollToBottom scrollOnReady.
   createEffect(
-    on(
-      () => messages(),
-      () => {
-        if (switchingThread() && conversationHistory.hasCachedFeed()) {
-          clearTimeout(switchTimer)
-          setSwitchingThread(false)
-        }
+    () => messages(),
+    () => {
+      if (switchingThread() && conversationHistory.hasCachedFeed()) {
+        clearTimeout(switchTimer)
+        setSwitchingThread(false)
       }
-    )
+    }
   )
 
   // Scroll preservation for "Load more messages" pagination
@@ -1070,51 +1084,49 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
   // ChatGPT-style slide-up scroll when new message starts streaming
   createEffect(
-    on(
-      () => streamingAssistant()?.pendingMessageId,
-      (pendingId, prevPendingId) => {
-        if (!pendingId && prevPendingId) {
-          setPreserveNewChatSendPosition(false)
-          slidForPendingId = undefined
+    () => streamingAssistant()?.pendingMessageId,
+    (pendingId, prevPendingId) => {
+      if (!pendingId && prevPendingId) {
+        setPreserveNewChatSendPosition(false)
+        slidForPendingId = undefined
+      }
+      if (pendingId && !prevPendingId) {
+        // Leave the New Chat surface when user sends a message.
+        // The real new-agent path assigns its new thread ID before this
+        // stream becomes active, so showHome()/isNewChatSurface() are already
+        // false here. mainSurface remains "new-chat" until this effect moves
+        // it, which makes it the stable signal for first-send intent.
+        if (mainSurface() === "new-chat") {
+          setPreserveNewChatSendPosition(true)
         }
-        if (pendingId && !prevPendingId) {
-          // Leave the New Chat surface when user sends a message.
-          // The real new-agent path assigns its new thread ID before this
-          // stream becomes active, so showHome()/isNewChatSurface() are already
-          // false here. mainSurface remains "new-chat" until this effect moves
-          // it, which makes it the stable signal for first-send intent.
-          if (mainSurface() === "new-chat") {
-            setPreserveNewChatSendPosition(true)
-          }
-          setMainSurface("chat")
-          // A command-driven send streams under a `remote-<turnID>` id too;
-          // the slot's localSend mark is what tells it from another device.
-          const { isRemote, slide } = planPendingMessageSlide({
+        setMainSurface("chat")
+        // A command-driven send streams under a `remote-<turnID>` id too;
+        // the slot's localSend mark is what tells it from another device.
+        const { isRemote, slide } = planPendingMessageSlide({
+          pendingId,
+          localSend: streamingAssistant()?.localSend,
+          composerFocused: isComposerFocused(),
+        })
+        // A LOCAL send is explicit intent to see the new turn, so always
+        // slide the just-sent prompt into view — the composer keeps (or
+        // regains) focus on every Enter/tap send, and the sticky composer
+        // sits outside the scroll view, so scrolling the feed never moves
+        // the caret. Only a REMOTE stream detected from another device
+        // must keep the viewport steady while the user is typing here:
+        // yanking the feed under an unrelated stream fights the reader
+        // and the textarea's own keyboard visibility adjustment.
+        // A Ditto Code task's thread follows its runs from the send on
+        // (MessagesList followStreamTail): nothing is lifted there.
+        if (!activeCodeTask() && slide) {
+          slidForPendingId = pendingId
+          scrollPendingMessageIntoView(
             pendingId,
-            localSend: streamingAssistant()?.localSend,
-            composerFocused: isComposerFocused(),
-          })
-          // A LOCAL send is explicit intent to see the new turn, so always
-          // slide the just-sent prompt into view — the composer keeps (or
-          // regains) focus on every Enter/tap send, and the sticky composer
-          // sits outside the scroll view, so scrolling the feed never moves
-          // the caret. Only a REMOTE stream detected from another device
-          // must keep the viewport steady while the user is typing here:
-          // yanking the feed under an unrelated stream fights the reader
-          // and the textarea's own keyboard visibility adjustment.
-          // A Ditto Code task's thread follows its runs from the send on
-          // (MessagesList followStreamTail): nothing is lifted there.
-          if (!activeCodeTask() && slide) {
-            slidForPendingId = pendingId
-            scrollPendingMessageIntoView(
-              pendingId,
-              isRemote ? "auto" : undefined,
-              !isRemote
-            )
-          }
+            isRemote ? "auto" : undefined,
+            !isRemote
+          )
         }
       }
-    )
+    }
   )
 
   // The socket can announce a turn before the send's own acknowledgement
@@ -1125,19 +1137,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // sent from here, without emptying in between: the effect above only acts on
   // a slot that was empty, so this one also watches the pending id.
   createEffect(
-    on(
-      () => {
-        const assistant = streamingAssistant()
-        return assistant?.localSend ? assistant.pendingMessageId : undefined
-      },
-      (pendingId) => {
-        if (!pendingId || slidForPendingId === pendingId) return
-        if (activeCodeTask()) return
-        slidForPendingId = pendingId
-        scrollPendingMessageIntoView(pendingId, undefined, true)
-      },
-      { defer: true }
-    )
+    () => {
+      const assistant = streamingAssistant()
+      return assistant?.localSend ? assistant.pendingMessageId : undefined
+    },
+    (pendingId) => {
+      if (!pendingId || slidForPendingId === pendingId) return
+      if (activeCodeTask()) return
+      slidForPendingId = pendingId
+      scrollPendingMessageIntoView(pendingId, undefined, true)
+    },
+    { defer: true }
   )
 
   // With normal column flow, we need to reverse messages for display
@@ -1155,7 +1165,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // One-way latch: once the feed has loaded content for this thread, stays true
   // until the thread changes. Prevents list unmount flicker and stops scrollOnReady
   // from re-firing during optimistic cache updates. See: #752
-  const [feedReadyLatch, setFeedReadyLatch] = createSignal(false)
   const feedScopeKey = () => `${activeKgID()}:${activeThreadId() ?? "main"}`
   // On a scope switch, compute the latch for the NEW scope in one step instead
   // of reset-then-rearm across two effects. Effect order within a flush is not
@@ -1163,15 +1172,18 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // latch false for a cached thread (its message count and loading state are
   // unchanged, so nothing re-ran the rearm) — scrollOnReady never fired and the
   // thread rendered at scrollTop 0 until something else nudged it.
-  createEffect(
-    on(feedScopeKey, () => setFeedReadyLatch(hasContentRaw() && !isLoading()))
-  )
-  createEffect(() => {
-    if (hasContentRaw() && !isLoading()) {
-      setFeedReadyLatch(true)
+  const feedReadiness = createMemo(
+    (previous?: { scope: string; ready: boolean }) => {
+      const scope = feedScopeKey()
+      return {
+        scope,
+        ready:
+          (previous?.scope === scope && previous.ready) ||
+          (hasContentRaw() && !isLoading()),
+      }
     }
-  })
-  const hasContent = () => feedReadyLatch() || hasContentRaw()
+  )
+  const hasContent = () => feedReadiness().ready || hasContentRaw()
   // First-run setup lives on its own route (/onboarding) now; the feed only
   // ever renders real history.
   const chatDisplayMessages = displayMessages
@@ -1199,8 +1211,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const collectedAttentionCards = createMemo<{
     cards: V2AttentionCard[]
     freshCardIDs: string[]
+    answers: { uiId: string; label: string; response: string }[]
   }>(() => {
-    if (!hasGenUICardSurface()) return { cards: [], freshCardIDs: [] }
+    if (!hasGenUICardSurface())
+      return { cards: [], freshCardIDs: [], answers: [] }
     const cards: V2AttentionCard[] = []
     const freshCardIDs: string[] = []
     const collect = (
@@ -1278,6 +1292,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       })
     }
 
+    const answers: { uiId: string; label: string; response: string }[] = []
     const mountedAt = cardCollectorMountedAt
     for (const message of chatDisplayMessages()) {
       // "Fresh" = the turn landed after this surface mounted. History
@@ -1294,7 +1309,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       // survive a reload.
       for (const part of message.input ?? []) {
         if (part.a2ui?.uiId && part.content) {
-          registerGenUIAnswer(part.a2ui.uiId, {
+          answers.push({
+            uiId: part.a2ui.uiId,
             label: part.a2ui.actionLabel ?? "",
             response: part.content,
           })
@@ -1303,35 +1319,51 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     }
     const streaming = streamingAssistant()
     if (streaming) collect(streaming.pendingMessageId, streaming.output, true)
-    return { cards, freshCardIDs }
+    return { cards, freshCardIDs, answers }
   })
+  createEffect(
+    () => collectedAttentionCards().answers,
+    (answers) => {
+      for (const { uiId, label, response } of answers) {
+        registerGenUIAnswer(uiId, { label, response })
+      }
+    }
+  )
   const generatedAttentionCards = () => collectedAttentionCards().cards
   const freshAttentionCardIDs = () => collectedAttentionCards().freshCardIDs
+  const attentionCards = createMemo<V2AttentionCard[]>(() =>
+    generatedAttentionCards()
+  )
 
   // A fresh card pops open so the user can fill it out or dismiss on the
   // spot. Closing one is a decision that sticks (the set remembers by uiId,
   // which survives the optimistic → persisted message-id churn). Inline-size
   // cards are exempt: they are already fully interactive in the bubble.
   const autoOpenedCardIDs = new Set<string>()
-  createEffect(() => {
-    for (const id of freshAttentionCardIDs()) {
-      const card = attentionCards().find((candidate) => candidate.id === id)
-      if (!card) continue
-      const key = card.uiId ?? card.id
-      if (autoOpenedCardIDs.has(key)) continue
-      autoOpenedCardIDs.add(key)
-      if (!v2OpenCardModalID()) openV2CardModal(card.id)
+  createEffect(
+    () =>
+      [freshAttentionCardIDs(), attentionCards(), v2OpenCardModalID()] as const,
+    ([freshIDs, cards, openModalID]) => {
+      let modalOpened = !!openModalID
+      for (const id of freshIDs) {
+        const card = cards.find((candidate) => candidate.id === id)
+        if (!card) continue
+        const key = card.uiId ?? card.id
+        if (autoOpenedCardIDs.has(key)) continue
+        autoOpenedCardIDs.add(key)
+        if (!modalOpened) {
+          openV2CardModal(card.id)
+          modalOpened = true
+        }
+      }
     }
-  })
+  )
 
   // Search-card sessions no longer get a deck entry. They used to render the
   // session's conversation inside the drawer, so a Search turn appeared there
   // as a prompt-and-response transcript rather than a card — the drawer is for
   // Gen UI, and Search owns its own panel now. The gen_ui results from those
   // turns still stack here via generatedAttentionCards.
-  const attentionCards = createMemo<V2AttentionCard[]>(() =>
-    generatedAttentionCards()
-  )
 
   const showLoadingSkeleton = createMemo(
     () =>
@@ -1349,16 +1381,19 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // nothing else can fill it — gated on gen_ui alone, this effect slammed the
   // pane shut on every render for a notifications-only user, so "View all"
   // opened and closed in the same tick and the surface never appeared.
-  createEffect(() => {
-    if (
-      !featuresQuery.isPending &&
-      featuresQuery.status === "success" &&
-      !hasNotificationsSurface()
-    ) {
-      if (v2CardSurfaceView() === "cards") returnToRegularConversation()
-      else showV2Chat()
+  createEffect(
+    () =>
+      [
+        featuresQuery.status === "success" && !hasNotificationsSurface(),
+        v2CardSurfaceView(),
+      ] as const,
+    ([reclaimChat, surfaceView]) => {
+      if (reclaimChat) {
+        if (surfaceView === "cards") returnToRegularConversation()
+        else showV2Chat()
+      }
     }
-  })
+  )
 
   // Main surfaces are first-class views, not side effects of the chat feed.
   // A cold reload starts on "new-chat", but durable failed prompts must win over
@@ -1375,7 +1410,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     () =>
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
-  createEffect(() => setActiveChatFeedKey(feedKey()))
+  createEffect(feedKey, (key) => {
+    setActiveChatFeedKey(key)
+  })
   onCleanup(() => setActiveChatFeedKey(null))
 
   const showFiles = createMemo(() => mainSurface() === "files")
@@ -1437,13 +1474,27 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     }
   )
 
-  createEffect(() => {
-    props.onScrollToBottomControlChange?.(activeScrollToBottomControl())
-  })
+  createEffect(
+    () =>
+      [
+        props.onScrollToBottomControlChange,
+        activeScrollToBottomControl(),
+      ] as const,
+    ([notify, control]) => {
+      notify?.(control)
+    }
+  )
 
-  createEffect(() => {
-    props.onLoadOlderMessagesControlChange?.(activeLoadOlderMessagesControl())
-  })
+  createEffect(
+    () =>
+      [
+        props.onLoadOlderMessagesControlChange,
+        activeLoadOlderMessagesControl(),
+      ] as const,
+    ([notify, control]) => {
+      notify?.(control)
+    }
+  )
 
   onCleanup(() => {
     props.onScrollToBottomControlChange?.(null)
@@ -1451,76 +1502,64 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
 
   createEffect(
-    on(
-      () => mainSurface(),
-      (surface, previousSurface) => {
-        if (surface !== "chat") setPreserveNewChatSendPosition(false)
-        if (
-          surface === "chat" &&
-          previousSurface !== undefined &&
-          previousSurface !== "chat" &&
-          previousSurface !== "new-chat"
-        ) {
-          pinChatToBottomAfterSurfaceEntry()
-        }
+    () => mainSurface(),
+    (surface, previousSurface) => {
+      if (surface !== "chat") setPreserveNewChatSendPosition(false)
+      if (
+        surface === "chat" &&
+        previousSurface !== undefined &&
+        previousSurface !== "chat" &&
+        previousSurface !== "new-chat"
+      ) {
+        pinChatToBottomAfterSurfaceEntry()
       }
-    )
+    }
   )
 
   // Scroll to bottom when dismissing the New Chat surface.
-  createEffect(
-    on(showHome, (showing, prev) => {
-      if (prev === true && showing === false) {
+  createEffect(showHome, (showing, prev) => {
+    if (prev === true && showing === false) {
+      requestAnimationFrame(() => {
         requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            // Read at execution time: the active thread ID can hide the home
-            // surface just before the streaming effect marks this as a send.
-            if (preserveNewChatSendPosition()) {
-              return
-            }
-            scrollChatFeedToBottom()
-          })
+          // Read at execution time: the active thread ID can hide the home
+          // surface just before the streaming effect marks this as a send.
+          if (preserveNewChatSendPosition()) {
+            return
+          }
+          scrollChatFeedToBottom()
         })
-      }
-    })
-  )
+      })
+    }
+  })
 
   // Slide-up scroll when switching threads mid-stream (bottom scroll is handled
   // by the switchingThread effect once the new thread's messages render).
   createEffect(
-    on(
-      () => activeThreadId(),
-      (_id, prevId) => {
-        if (_id !== prevId) {
-          const pendingId = streamingAssistant()?.pendingMessageId
-          if (
-            pendingId &&
-            !preserveNewChatSendPosition() &&
-            !activeCodeTask()
-          ) {
-            scrollPendingMessageIntoView(pendingId)
-          }
+    () => activeThreadId(),
+    (_id, prevId) => {
+      if (_id !== prevId) {
+        const pendingId = streamingAssistant()?.pendingMessageId
+        if (pendingId && !preserveNewChatSendPosition() && !activeCodeTask()) {
+          scrollPendingMessageIntoView(pendingId)
         }
       }
-    )
+    }
   )
 
   // Scroll the summarizing indicator into view when it first appears
   createEffect(
-    on(
-      () => liveMode.isSummarizing(),
-      (isSummarizing) => {
-        if (isSummarizing) {
-          requestAnimationFrame(() => {
-            const el = document.querySelector(
-              ".messages-scroll-view"
-            ) as HTMLElement | null
-            const behavior = prefersReducedMotion() ? "auto" : "smooth"
-            el?.scrollTo({ top: el.scrollHeight, behavior })
-          })
-        }
+    () => liveMode.isSummarizing(),
+    (isSummarizing) => {
+      if (isSummarizing) {
+        requestAnimationFrame(() => {
+          const el = document.querySelector(
+            ".messages-scroll-view"
+          ) as HTMLElement | null
+          const behavior = prefersReducedMotion() ? "auto" : "smooth"
+          el?.scrollTo({ top: el.scrollHeight, behavior })
+        })
       }
-    )
+    }
   )
 
   // Auto-clear the summarizing indicator when new messages arrive.
@@ -1529,14 +1568,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // off the page, keeping the count constant and preventing the old
   // length-based check from ever firing.
   createEffect(
-    on(
-      () => messages()[0]?.id,
-      (id, prevId) => {
-        if (liveMode.isSummarizing() && prevId !== undefined && id !== prevId) {
-          liveMode.clearSummarizing()
-        }
+    () => messages()[0]?.id,
+    (id, prevId) => {
+      if (liveMode.isSummarizing() && prevId !== undefined && id !== prevId) {
+        liveMode.clearSummarizing()
       }
-    )
+    }
   )
 
   let feedRoot: HTMLDivElement | undefined
@@ -1546,130 +1583,141 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     nativeNatural: 0,
     private: 0,
   }
-  createEffect(() => {
-    const sessionId = connectorChatSession()?.id
-    if (!sessionId || !feedRoot) return
-    if (composerSpaces.sessionId !== sessionId) {
-      composerSpaces.sessionId = sessionId
-      composerSpaces.native = 0
-      composerSpaces.nativeNatural = 0
-      composerSpaces.private = 0
-    }
-    const root = feedRoot
-    const measured = new Set<Element>()
-    const measure = () => {
-      const bottom = root.getBoundingClientRect().bottom
-      const destination = root.querySelector<HTMLElement>(
-        ".connector-destination-shelf"
-      )
-      if (destination) {
-        if (!measured.has(destination)) {
-          measured.add(destination)
-          observer.observe(destination)
+  createEffect(
+    () =>
+      [
+        connectorChatSession()?.id,
+        connectorDittoSession()?.id,
+        isDesktop(),
+      ] as const,
+    ([sessionId]) => {
+      if (!sessionId || !feedRoot) return
+      if (composerSpaces.sessionId !== sessionId) {
+        composerSpaces.sessionId = sessionId
+        composerSpaces.native = 0
+        composerSpaces.nativeNatural = 0
+        composerSpaces.private = 0
+      }
+      const root = feedRoot
+      const measured = new Set<Element>()
+      const measure = () => {
+        const bottom = root.getBoundingClientRect().bottom
+        const destination = root.querySelector<HTMLElement>(
+          ".connector-destination-shelf"
+        )
+        if (destination) {
+          if (!measured.has(destination)) {
+            measured.add(destination)
+            observer.observe(destination)
+          }
+          root.style.setProperty(
+            "--connector-destination-space",
+            `${Math.ceil(destination.getBoundingClientRect().height) + 16}px`
+          )
         }
-        root.style.setProperty(
-          "--connector-destination-space",
-          `${Math.ceil(destination.getBoundingClientRect().height) + 16}px`
+        let nativeContent = 0
+        let privateContent = 0
+        const regions = root.querySelectorAll<HTMLElement>(
+          ".v2-connector-composer > *, .v2-primary-compose-shell .composer-form-body, .v2-primary-compose-shell .connector-private-context-label"
         )
-      }
-      let nativeContent = 0
-      let privateContent = 0
-      const regions = root.querySelectorAll<HTMLElement>(
-        ".v2-connector-composer > *, .v2-primary-compose-shell .composer-form-body, .v2-primary-compose-shell .connector-private-context-label"
-      )
-      for (const region of regions) {
-        const isPrivate = !!region.closest(".v2-primary-compose-shell")
-        if (isPrivate !== !!connectorDittoSession()) continue
-        if (!measured.has(region)) {
-          measured.add(region)
-          observer.observe(region)
+        for (const region of regions) {
+          const isPrivate = !!region.closest(".v2-primary-compose-shell")
+          if (isPrivate !== !!connectorDittoSession()) continue
+          if (!measured.has(region)) {
+            measured.add(region)
+            observer.observe(region)
+          }
+          const rect = region.getBoundingClientRect()
+          if (!rect.width || !rect.height) continue
+          const position = getComputedStyle(region).position
+          if (position === "absolute" || position === "fixed") continue
+          // Only reserve the context deck when it actually has content. The idle
+          // deck is invisible and must not leave a blank shelf above the input.
+          const deck = region.querySelector<HTMLElement>(
+            '.v2-composer-context-deck[data-layout="context"], .v2-composer-context-deck[data-layout="model"]'
+          )
+          const deckSpace =
+            isDesktop() &&
+            deck &&
+            getComputedStyle(deck).visibility !== "hidden"
+              ? deck.getBoundingClientRect().height + 8
+              : 8
+          const height = Math.ceil(bottom - rect.top + deckSpace)
+          if (isPrivate) privateContent = Math.max(privateContent, height)
+          else nativeContent = Math.max(nativeContent, height)
         }
-        const rect = region.getBoundingClientRect()
-        if (!rect.width || !rect.height) continue
-        const position = getComputedStyle(region).position
-        if (position === "absolute" || position === "fixed") continue
-        // Only reserve the context deck when it actually has content. The idle
-        // deck is invisible and must not leave a blank shelf above the input.
-        const deck = region.querySelector<HTMLElement>(
-          '.v2-composer-context-deck[data-layout="context"], .v2-composer-context-deck[data-layout="model"]'
+        const nativeComposer = root.querySelector<HTMLElement>(
+          ".v2-connector-composer"
         )
-        const deckSpace =
-          isDesktop() && deck && getComputedStyle(deck).visibility !== "hidden"
-            ? deck.getBoundingClientRect().height + 8
-            : 8
-        const height = Math.ceil(bottom - rect.top + deckSpace)
-        if (isPrivate) privateContent = Math.max(privateContent, height)
-        else nativeContent = Math.max(nativeContent, height)
-      }
-      const nativeComposer = root.querySelector<HTMLElement>(
-        ".v2-connector-composer"
-      )
-      const nativeBounds = nativeComposer?.getBoundingClientRect()
-      if (nativeComposer && !measured.has(nativeComposer)) {
-        measured.add(nativeComposer)
-        observer.observe(nativeComposer)
-      }
-      // The idle state removes its destination shelf padding. Measuring that
-      // short state as the natural focused height makes the first focus paint
-      // overlap 64px too far, then jump when ResizeObserver publishes 121px.
-      const expandedNativeDock =
-        nativeComposer?.parentElement &&
-        Number.parseFloat(
-          getComputedStyle(nativeComposer.parentElement).minHeight
-        ) >= 188
-      if (
-        expandedNativeDock &&
-        nativeComposer &&
-        nativeBounds?.width &&
-        nativeBounds.height
-      ) {
-        const style = getComputedStyle(nativeComposer)
-        const outerHeight =
-          nativeBounds.height +
-          Number.parseFloat(style.marginTop) +
-          Number.parseFloat(style.marginBottom)
-        composerSpaces.nativeNatural = Math.ceil(outerHeight)
-        nativeContent = Math.max(nativeContent, composerSpaces.nativeNatural)
-      }
-      if (composerSpaces.nativeNatural)
-        root.style.setProperty(
-          "--connector-native-natural-space",
-          `${composerSpaces.nativeNatural}px`
+        const nativeBounds = nativeComposer?.getBoundingClientRect()
+        if (nativeComposer && !measured.has(nativeComposer)) {
+          measured.add(nativeComposer)
+          observer.observe(nativeComposer)
+        }
+        // The idle state removes its destination shelf padding. Measuring that
+        // short state as the natural focused height makes the first focus paint
+        // overlap 64px too far, then jump when ResizeObserver publishes 121px.
+        const expandedNativeDock =
+          nativeComposer?.parentElement &&
+          Number.parseFloat(
+            getComputedStyle(nativeComposer.parentElement).minHeight
+          ) >= 188
+        if (
+          expandedNativeDock &&
+          nativeComposer &&
+          nativeBounds?.width &&
+          nativeBounds.height
+        ) {
+          const style = getComputedStyle(nativeComposer)
+          const outerHeight =
+            nativeBounds.height +
+            Number.parseFloat(style.marginTop) +
+            Number.parseFloat(style.marginBottom)
+          composerSpaces.nativeNatural = Math.ceil(outerHeight)
+          nativeContent = Math.max(nativeContent, composerSpaces.nativeNatural)
+        }
+        if (composerSpaces.nativeNatural)
+          root.style.setProperty(
+            "--connector-native-natural-space",
+            `${composerSpaces.nativeNatural}px`
+          )
+        // Keep both destinations' measured heights across a toggle while
+        // allowing a changed draft to replace its previous measurement.
+        if (nativeContent) composerSpaces.native = nativeContent
+        if (privateContent) composerSpaces.private = privateContent
+        const reserved = Math.max(
+          isDesktop() ? 86 : 64,
+          composerSpaces.native,
+          composerSpaces.private
         )
-      // Keep both destinations' measured heights across a toggle while
-      // allowing a changed draft to replace its previous measurement.
-      if (nativeContent) composerSpaces.native = nativeContent
-      if (privateContent) composerSpaces.private = privateContent
-      const reserved = Math.max(
-        isDesktop() ? 86 : 64,
-        composerSpaces.native,
-        composerSpaces.private
-      )
-      root.style.setProperty("--connector-composer-space", `${reserved}px`)
+        root.style.setProperty("--connector-composer-space", `${reserved}px`)
+      }
+      const observer = new ResizeObserver(measure)
+      const mutations = new MutationObserver(measure)
+      mutations.observe(root, { childList: true, subtree: true })
+      untrack(measure)
+      return () => {
+        observer.disconnect()
+        mutations.disconnect()
+        root.style.removeProperty("--connector-composer-space")
+        root.style.removeProperty("--connector-destination-space")
+        root.style.removeProperty("--connector-native-natural-space")
+      }
     }
-    const observer = new ResizeObserver(measure)
-    const mutations = new MutationObserver(measure)
-    mutations.observe(root, { childList: true, subtree: true })
-    untrack(measure)
-    onCleanup(() => {
-      observer.disconnect()
-      mutations.disconnect()
-      root.style.removeProperty("--connector-composer-space")
-      root.style.removeProperty("--connector-destination-space")
-      root.style.removeProperty("--connector-native-natural-space")
-    })
-  })
+  )
 
   return (
     <div
       ref={(element) => {
         feedRoot = element
       }}
-      class="chat-feed-container"
-      classList={{
-        "has-inline-connector": !!connectorChatSession(),
-        "is-private-connector": !!connectorDittoSession(),
-      }}
+      class={[
+        "chat-feed-container",
+        {
+          "has-inline-connector": !!connectorChatSession(),
+          "is-private-connector": !!connectorDittoSession(),
+        },
+      ]}
     >
       {/*
         Coarse, polite status announcer. The transcript itself is held quiet
@@ -1699,40 +1747,40 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             SettingsSurface already has its own boundary via LazyShow.
           */}
           <Match when={showFiles()}>
-            <Suspense fallback={<V2SurfaceSkeleton />}>
+            <Loading fallback={<V2SurfaceSkeleton />}>
               <V2FilesSurface />
-            </Suspense>
+            </Loading>
           </Match>
 
           <Match when={showStudio()}>
-            <Suspense fallback={<V2SurfaceSkeleton />}>
+            <Loading fallback={<V2SurfaceSkeleton />}>
               <V2StudioEntrySurface />
-            </Suspense>
+            </Loading>
           </Match>
 
           <Match when={showFriends()}>
-            <Suspense fallback={<V2SurfaceSkeleton />}>
+            <Loading fallback={<V2SurfaceSkeleton />}>
               <V2FriendsSurface />
-            </Suspense>
+            </Loading>
           </Match>
 
           <Match when={showTemporary()}>
-            <Suspense fallback={<V2SurfaceSkeleton />}>
+            <Loading fallback={<V2SurfaceSkeleton />}>
               <V2TemporaryChatSurface />
-            </Suspense>
+            </Loading>
           </Match>
 
           <Match when={showSettings()}>
             {/* Belt-and-suspenders boundary matching the sibling surfaces:
                 LazyShow provides the inner Settings boundary, but nothing else
                 stands between SettingsSurface and the app-wide AppSkeleton. */}
-            <Suspense fallback={<SettingsSkeleton />}>
+            <Loading fallback={<SettingsSkeleton />}>
               <V2AccountSurface settingsSurface={<SettingsSurface />} />
-            </Suspense>
+            </Loading>
           </Match>
 
           <Match when={showConfiguration()}>
-            <Suspense fallback={<SettingsSkeleton />}>
+            <Loading fallback={<SettingsSkeleton />}>
               <section
                 class="v2-depth-surface v2-settings-surface"
                 data-main-surface={mainSurface()}
@@ -1743,7 +1791,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   />
                 </div>
               </section>
-            </Suspense>
+            </Loading>
           </Match>
 
           <Match when={showArchive()}>
@@ -1771,20 +1819,20 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </Match>
 
           <Match when={showAgentTasks()}>
-            <Suspense fallback={<AgentTasksSkeleton />}>
+            <Loading fallback={<AgentTasksSkeleton />}>
               <Show
                 when={agentTasksView() === "code"}
                 fallback={<AgentTasksSurface />}
               >
                 <V2CodeSurface />
               </Show>
-            </Suspense>
+            </Loading>
           </Match>
 
           <Match when={showMemories()}>
-            <Suspense fallback={<MemoriesSkeleton />}>
+            <Loading fallback={<MemoriesSkeleton />}>
               <MemoriesSurface />
-            </Suspense>
+            </Loading>
           </Match>
 
           {/* Native connector chat: a connector-backed external thread whose
@@ -1794,7 +1842,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               #main-content. While the messages query is still deciding, hold
               the surface skeleton instead of flashing the legacy cards. */}
           <Match when={connectorChatSession()}>
-            <Suspense fallback={<V2ConnectorChatSkeleton />}>
+            <Loading fallback={<V2ConnectorChatSkeleton />}>
               <Show
                 when={connectorDecision() === "native"}
                 fallback={<V2ConnectorChatSkeleton />}
@@ -1835,7 +1883,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   )}
                 />
               </Show>
-            </Suspense>
+            </Loading>
           </Match>
 
           <Match when={true}>
@@ -1869,11 +1917,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 }
                 aria-hidden={
                   hasNotificationsSurface() && v2CardSurfaceView() === "cards"
+                    ? "true"
+                    : "false"
                 }
                 inert={
                   hasNotificationsSurface() && v2CardSurfaceView() === "cards"
-                    ? true
-                    : undefined
                 }
               >
                 <Show when={connectorDittoSession()}>
@@ -1886,9 +1934,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 </Show>
                 <Show when={activeCodeTask()?.jobId}>
                   {(jobId) => (
-                    <Suspense fallback={null}>
+                    <Loading fallback={null}>
                       <V2CodeTaskBar jobId={jobId()} />
-                    </Suspense>
+                    </Loading>
                   )}
                 </Show>
                 <CustomScrollToBottom
@@ -1897,7 +1945,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     showHome() && "home-surface-active"
                   )}
                   scrollViewClassName="messages-scroll-view"
-                  scrollOnReady={feedReadyLatch() && !showHome()}
+                  scrollOnReady={feedReadiness().ready && !showHome()}
                   skipReadyScroll={preserveNewChatSendPosition()}
                   resetKey={feedKey()}
                   resumeReadingPosition={() => takeChatSurfaceReturn(feedKey())}
@@ -1930,7 +1978,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 the user keeps focus and caret while typing. Also keeps any such
                 suspend off the app-wide AppSkeleton boundary.
               */}
-                  <Suspense fallback={<ConversationSkeleton />}>
+                  <Loading fallback={<ConversationSkeleton />}>
                     <Switch>
                       <Match when={showLoadingSkeleton()}>
                         <ConversationSkeleton />
@@ -2036,7 +2084,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                         />
                       </Match>
                     </Switch>
-                  </Suspense>
+                  </Loading>
                 </CustomScrollToBottom>
               </div>
               <Show
@@ -2050,11 +2098,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     app-wide AppSkeleton boundary; see AGENTS.md. Mounted only
                     while it owns the pane — an always-mounted copy doubled
                     every list the popover rendered. */}
-                <Suspense fallback={<V2SurfaceSkeleton />}>
+                <Loading fallback={<V2SurfaceSkeleton />}>
                   <V2NotificationsSurface
                     onDone={returnToRegularConversation}
                   />
-                </Suspense>
+                </Loading>
               </Show>
               {/* Gen UI renders as a modal over the live conversation — a
                   chip, a provenance chip, or a notification row opens the one
@@ -2071,15 +2119,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         {/* Primary navigation lives in the mobile drawer. Keep the composer
             mounted while returning to the directory so its draft survives. */}
         <footer
-          class="v2-mobile-command-region"
-          classList={{ "is-composer-hidden": !showComposer() }}
+          class={[
+            "v2-mobile-command-region",
+            { "is-composer-hidden": !showComposer() },
+          ]}
           aria-hidden={showComposer() ? undefined : "true"}
           aria-label={t(msg("Ditto commands"))}
         >
           <Show when={keepComposerMounted()}>
             <div
-              class="v2-primary-compose-shell"
-              classList={{ hidden: !showComposer() }}
+              class={["v2-primary-compose-shell", { hidden: !showComposer() }]}
               aria-hidden={showComposer() ? undefined : "true"}
             >
               <Show when={connectorDittoSession()}>
@@ -2087,13 +2136,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   {t(msg("Private · thread included as context"))}
                 </span>
               </Show>
-              <Suspense
+              <Loading
                 fallback={
                   <div class="h-[68px] w-full animate-pulse rounded-xl bg-muted/40" />
                 }
               >
                 {props.sendMessage}
-              </Suspense>
+              </Loading>
             </div>
           </Show>
         </footer>
@@ -2143,7 +2192,7 @@ const SettingsSurface: Component<{ space?: NavigationSpace }> = (props) => {
 
   createHotkey(
     "Escape",
-    (event) => {
+    (event: KeyboardEvent) => {
       if (event.defaultPrevented || hasOpenModal() || hasActiveModalRoot()) {
         return
       }
@@ -2378,7 +2427,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     collapseCleanup = undefined
   }
 
-  onMount(() => {
+  onSettled(() => {
     const isFromChatScroll = (event: Event) => {
       const scrollContainer = getStreamScrollContainer()
       return (
@@ -2467,7 +2516,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     })
     document.addEventListener("ditto:simulated-user-scroll", markUserScroll)
 
-    onCleanup(() => {
+    return () => {
       document.removeEventListener("wheel", markUserScroll)
       document.removeEventListener("touchstart", markUserScroll)
       document.removeEventListener("pointerdown", markUserScroll)
@@ -2481,96 +2530,91 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         "ditto:simulated-user-scroll",
         markUserScroll
       )
-    })
+    }
   })
 
   createEffect(
-    on(
-      () => props.resetKey,
-      () => {
-        if (!containerRef) return
-        clearCollapseTimer()
-        runCollapseCleanup()
-        clearGestureBuffer(containerRef)
-      },
-      { defer: true }
-    )
+    () => props.resetKey,
+    () => {
+      if (!containerRef) return
+      clearCollapseTimer()
+      runCollapseCleanup()
+      clearGestureBuffer(containerRef)
+    },
+    { defer: true }
   )
 
   // Gesture buffer: extra space below the feed during streaming so users can
   // scroll the latest exchange above the sticky composer. Collapse after stream
   // end; smooth animation when pinned to bottom, instant + anchor preserve when reading history.
   createEffect(
-    on(
-      () => props.isStreaming,
-      (isStreaming, wasStreaming) => {
-        if (!containerRef) return
+    () => props.isStreaming,
+    (isStreaming, wasStreaming) => {
+      if (!containerRef) return
 
-        if (isStreaming) {
-          // A followed run that takes over a live slot (a follow-up's Router
-          // turn replacing its send's placeholder) is the same run: keep the
-          // reader as classified at its start. Re-classifying here read a
-          // reader parked under the placeholder as one reading history and
-          // restored them upward, away from the run.
-          if (wasStreaming && props.followStreamTail) return
-          clearStreamGuardResetTimer()
-          clearCollapseTimer()
-          runCollapseCleanup()
-          disposeStreamScrollResetGuard()
-          // A reader already in older history needs an anchor before the
-          // streaming spacer changes layout, even without another scroll input.
-          const scrollContainer = getStreamScrollContainer()
-          const initialSnapshot = captureChatScrollState(scrollContainer)
-          const wasReadingHistory =
-            readerWasAwayBeforeStream &&
-            shouldPreserveChatScroll(initialSnapshot)
-          streamReaderSnapshot = wasReadingHistory
-            ? rememberChatStreamReaderSnapshot(initialSnapshot)
-            : null
-          if (!wasReadingHistory) clearChatStreamReaderSnapshot()
-          userScrollDuringStream = wasReadingHistory
-          streamScrollGuardActive = true
-          streamScrollResetGuard = scrollContainer
-            ? installScrollResetGuard(scrollContainer, {
-                restoreFrames: 1,
-                restoreWindowFrames: 45,
-              })
-            : undefined
-          // A followed run needs no room to lift a prompt into; the buffer
-          // would only put a viewport of blank space under the reader.
-          if (!props.followStreamTail) expandGestureBuffer(containerRef)
-          if (wasReadingHistory) restoreStreamReaderSnapshotAfterLayout()
-        } else if (wasStreaming) {
-          clearCollapseTimer()
-          collapseTimer = setTimeout(() => {
-            collapseTimer = undefined
-            if (!containerRef) return
-            runCollapseCleanup()
-            // Capture intent BEFORE the reset below: if the reader took over
-            // scrolling during the stream, the collapse must not snap to bottom
-            // and hijack their upward scroll (#1709).
-            const readerMovedDuringStream = userScrollDuringStream
-            // Keep whatever empty space is already on screen below the last
-            // exchange (ChatGPT-style): a short answer stays lifted at the top
-            // of the feed instead of being dragged down to the composer.
-            collapseCleanup = collapseGestureBuffer(containerRef, {
-              instant: prefersReducedMotion() === true,
-              preserveSnapshot: streamReaderSnapshot,
-              userScrolled: readerMovedDuringStream,
-              retainPx: measureRetainedGestureBuffer(containerRef),
+      if (isStreaming) {
+        // A followed run that takes over a live slot (a follow-up's Router
+        // turn replacing its send's placeholder) is the same run: keep the
+        // reader as classified at its start. Re-classifying here read a
+        // reader parked under the placeholder as one reading history and
+        // restored them upward, away from the run.
+        if (wasStreaming && props.followStreamTail) return
+        clearStreamGuardResetTimer()
+        clearCollapseTimer()
+        runCollapseCleanup()
+        disposeStreamScrollResetGuard()
+        // A reader already in older history needs an anchor before the
+        // streaming spacer changes layout, even without another scroll input.
+        const scrollContainer = getStreamScrollContainer()
+        const initialSnapshot = captureChatScrollState(scrollContainer)
+        const wasReadingHistory =
+          readerWasAwayBeforeStream && shouldPreserveChatScroll(initialSnapshot)
+        streamReaderSnapshot = wasReadingHistory
+          ? rememberChatStreamReaderSnapshot(initialSnapshot)
+          : null
+        if (!wasReadingHistory) clearChatStreamReaderSnapshot()
+        userScrollDuringStream = wasReadingHistory
+        streamScrollGuardActive = true
+        streamScrollResetGuard = scrollContainer
+          ? installScrollResetGuard(scrollContainer, {
+              restoreFrames: 1,
+              restoreWindowFrames: 45,
             })
-            streamReaderSnapshot = null
-            userScrollDuringStream = false
-            clearStreamGuardResetTimer()
-            streamGuardResetTimer = setTimeout(() => {
-              streamScrollGuardActive = false
-              disposeStreamScrollResetGuard()
-              streamGuardResetTimer = undefined
-            }, 1000)
-          }, STREAM_END_COLLAPSE_GRACE_MS)
-        }
+          : undefined
+        // A followed run needs no room to lift a prompt into; the buffer
+        // would only put a viewport of blank space under the reader.
+        if (!props.followStreamTail) expandGestureBuffer(containerRef)
+        if (wasReadingHistory) restoreStreamReaderSnapshotAfterLayout()
+      } else if (wasStreaming) {
+        clearCollapseTimer()
+        collapseTimer = setTimeout(() => {
+          collapseTimer = undefined
+          if (!containerRef) return
+          runCollapseCleanup()
+          // Capture intent BEFORE the reset below: if the reader took over
+          // scrolling during the stream, the collapse must not snap to bottom
+          // and hijack their upward scroll (#1709).
+          const readerMovedDuringStream = userScrollDuringStream
+          // Keep whatever empty space is already on screen below the last
+          // exchange (ChatGPT-style): a short answer stays lifted at the top
+          // of the feed instead of being dragged down to the composer.
+          collapseCleanup = collapseGestureBuffer(containerRef, {
+            instant: prefersReducedMotion() === true,
+            preserveSnapshot: streamReaderSnapshot,
+            userScrolled: readerMovedDuringStream,
+            retainPx: measureRetainedGestureBuffer(containerRef),
+          })
+          streamReaderSnapshot = null
+          userScrollDuringStream = false
+          clearStreamGuardResetTimer()
+          streamGuardResetTimer = setTimeout(() => {
+            streamScrollGuardActive = false
+            disposeStreamScrollResetGuard()
+            streamGuardResetTimer = undefined
+          }, 1000)
+        }, STREAM_END_COLLAPSE_GRACE_MS)
       }
-    )
+    }
   )
 
   const disposeStreamTailObserver = () => {
@@ -2584,68 +2628,64 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   // stops the follow; coming back to the bottom (by hand or "Jump to latest")
   // resumes it.
   createEffect(
-    on(
-      () => props.isStreaming && !!props.followStreamTail,
-      (following) => {
-        disposeStreamTailObserver()
-        if (!following || !containerRef) return
-        const scrollContainer = getStreamScrollContainer()
-        if (!scrollContainer) return
-        // The run may take over a slot that opened as a plain send, whose
-        // stream start expanded the gesture buffer.
-        clearGestureBuffer(containerRef)
-        const pinToBottom = () => {
-          scrollChatFeedToBottom(scrollContainer)
-          streamScrollResetGuard?.remember()
-          lastScrollHeight = scrollContainer.scrollHeight
-        }
-        let lastScrollHeight = scrollContainer.scrollHeight
-        const observer = new ResizeObserver(() => {
-          const wasAtBottom =
-            lastScrollHeight -
-              scrollContainer.clientHeight -
-              scrollContainer.scrollTop <=
-            STREAM_TAIL_PIN_TOLERANCE_PX
-          lastScrollHeight = scrollContainer.scrollHeight
-          // Only the reader's own scrolling (wheel, touch, keys) stops the
-          // follow; a programmatic anchor restore elsewhere does not.
-          if (userScrollDuringStream && !wasAtBottom) return
-          // Back at the bottom is following again: a reader anchor kept from
-          // an earlier scroll-up must not pull them up on the next token.
-          stopRestoringStreamReader()
-          clearChatStreamReaderSnapshot()
-          pinToBottom()
-        })
-        streamTailObserver = observer
-        observer.observe(containerRef)
-        // The composer or queue panel growing shrinks the viewport too.
-        observer.observe(scrollContainer)
-        // Decide once the stream-start effect has classified the reader: one
-        // who was reading history, or scrolled while the send was starting,
-        // stays where they are.
-        queueMicrotask(() => {
-          if (streamTailObserver !== observer || userScrollDuringStream) return
-          pinToBottom()
-        })
+    () => props.isStreaming && !!props.followStreamTail,
+    (following) => {
+      disposeStreamTailObserver()
+      if (!following || !containerRef) return
+      const scrollContainer = getStreamScrollContainer()
+      if (!scrollContainer) return
+      // The run may take over a slot that opened as a plain send, whose
+      // stream start expanded the gesture buffer.
+      clearGestureBuffer(containerRef)
+      const pinToBottom = () => {
+        scrollChatFeedToBottom(scrollContainer)
+        streamScrollResetGuard?.remember()
+        lastScrollHeight = scrollContainer.scrollHeight
       }
-    )
+      let lastScrollHeight = scrollContainer.scrollHeight
+      const observer = new ResizeObserver(() => {
+        const wasAtBottom =
+          lastScrollHeight -
+            scrollContainer.clientHeight -
+            scrollContainer.scrollTop <=
+          STREAM_TAIL_PIN_TOLERANCE_PX
+        lastScrollHeight = scrollContainer.scrollHeight
+        // Only the reader's own scrolling (wheel, touch, keys) stops the
+        // follow; a programmatic anchor restore elsewhere does not.
+        if (userScrollDuringStream && !wasAtBottom) return
+        // Back at the bottom is following again: a reader anchor kept from
+        // an earlier scroll-up must not pull them up on the next token.
+        stopRestoringStreamReader()
+        clearChatStreamReaderSnapshot()
+        pinToBottom()
+      })
+      streamTailObserver = observer
+      observer.observe(containerRef)
+      // The composer or queue panel growing shrinks the viewport too.
+      observer.observe(scrollContainer)
+      // Decide once the stream-start effect has classified the reader: one
+      // who was reading history, or scrolled while the send was starting,
+      // stays where they are.
+      queueMicrotask(() => {
+        if (streamTailObserver !== observer || userScrollDuringStream) return
+        pinToBottom()
+      })
+    }
   )
 
   createEffect(
-    on(
-      () => [
-        props.messages.map((message) => message.id).join("|"),
-        props.failedPrompts
-          .map((message) => message.messageID || message.id)
-          .join("|"),
-        props.streamingAssistant?.output.length ?? 0,
-      ],
-      () => {
-        if (!shouldTrackStreamReaderScroll()) return
-        restoreStreamReaderSnapshotAfterLayout(2)
-      },
-      { defer: true }
-    )
+    () => [
+      props.messages.map((message) => message.id).join("|"),
+      props.failedPrompts
+        .map((message) => message.messageID || message.id)
+        .join("|"),
+      props.streamingAssistant?.output.length ?? 0,
+    ],
+    () => {
+      if (!shouldTrackStreamReaderScroll()) return
+      restoreStreamReaderSnapshotAfterLayout(2)
+    },
+    { defer: true }
   )
 
   onCleanup(() => {

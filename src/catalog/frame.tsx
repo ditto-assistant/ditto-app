@@ -1,8 +1,8 @@
 import { catalogIconVariant } from "./catalogSelection"
 import { configurePassivePreview } from "./passivePreview"
-import { ErrorBoundary, Suspense } from "solid-js"
-import { render } from "solid-js/web"
-import { MemoryRouter, Route } from "@solidjs/router"
+import { Errored, Loading } from "solid-js"
+import { render } from "@solidjs/web"
+import { createRouter, memoryHistory } from "@solidjs/router"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { AuthProvider } from "@/hooks/useAuth"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -123,55 +123,54 @@ function Content() {
 }
 function Frame() {
   return (
-    <ErrorBoundary fallback={error}>
-      <Suspense fallback={<div class="catalog-context">Loading</div>}>
+    <Errored fallback={error}>
+      <Loading fallback={<div class="catalog-context">Loading</div>}>
         <div
           class="v2-product-shell v2-studio-shell catalog-element-root"
           data-catalog-ready
         >
           <Content />
         </div>
-      </Suspense>
-    </ErrorBoundary>
+      </Loading>
+    </Errored>
   )
 }
+const FrameRouter = createRouter({
+  routes: [
+    {
+      path: "*",
+      component: () => (
+        <AppTranslationProvider>
+          <AuthProvider>
+            <QueryClientProvider client={queryClient}>
+              <ThemeProvider>
+                <FontSizeProvider>
+                  <ConfirmationDialogProvider>
+                    <GraphParamProvider>
+                      <ImageViewerProvider>
+                        <SettingsSidebarProvider>
+                          <ModalProvider registry={{}}>
+                            <Frame />
+                          </ModalProvider>
+                        </SettingsSidebarProvider>
+                      </ImageViewerProvider>
+                    </GraphParamProvider>
+                  </ConfirmationDialogProvider>
+                </FontSizeProvider>
+              </ThemeProvider>
+            </QueryClientProvider>
+          </AuthProvider>
+        </AppTranslationProvider>
+      ),
+    },
+  ],
+  history: memoryHistory("/"),
+})
+
 const target = document.getElementById("root")!
 if (import.meta.env.VITE_SIMULATOR !== "true") {
   const error = document.createElement("div")
   error.dataset.catalogError = ""
   error.textContent = "Catalog simulator required"
   target.replaceChildren(error)
-} else
-  render(
-    () => (
-      <MemoryRouter>
-        <Route
-          path="*"
-          component={() => (
-            <AppTranslationProvider>
-              <AuthProvider>
-                <QueryClientProvider client={queryClient}>
-                  <ThemeProvider>
-                    <FontSizeProvider>
-                      <ConfirmationDialogProvider>
-                        <GraphParamProvider>
-                          <ImageViewerProvider>
-                            <SettingsSidebarProvider>
-                              <ModalProvider registry={{}}>
-                                <Frame />
-                              </ModalProvider>
-                            </SettingsSidebarProvider>
-                          </ImageViewerProvider>
-                        </GraphParamProvider>
-                      </ConfirmationDialogProvider>
-                    </FontSizeProvider>
-                  </ThemeProvider>
-                </QueryClientProvider>
-              </AuthProvider>
-            </AppTranslationProvider>
-          )}
-        />
-      </MemoryRouter>
-    ),
-    target
-  )
+} else render(() => <FrameRouter />, target)

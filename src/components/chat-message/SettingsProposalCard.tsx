@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   ArrowRight,
   Check,
@@ -133,7 +134,7 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
 
   const liveSatisfied = createMemo(() => {
     if (userQuery.isPending) return false
-    return patchSatisfiedBy(patch(), userQuery.data?.preferences)
+    return patchSatisfiedBy(patch(), queryData(userQuery)?.preferences)
   })
 
   const status = createMemo<
@@ -155,15 +156,17 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
     // Route it through the provider for the instant visual/localStorage update;
     // the mutation below still persists the full patch to the backend.
     if (p.appearance) appearance.setAppearance(p.appearance)
-    mutation.mutate(p, {
-      // On success the hook updates the user cache, so liveSatisfied() flips to
-      // true and status() derives "applied".
-      onSuccess: () => setLocal("idle"),
-      onError: (err) => {
-        setErrorMsg(err?.message || t(msg("Failed to apply settings")))
+    void mutation
+      .mutate(p)
+      .then(() => {
+        // On success the hook updates the user cache, so liveSatisfied() flips to
+        // true and status() derives "applied".
+        setLocal("idle")
+      })
+      .catch(() => {
+        setErrorMsg(t(msg("Failed to apply settings")))
         setLocal("error")
-      },
-    })
+      })
   }
 
   const onCancel = () => setLocal("cancelled")

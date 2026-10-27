@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   AlertTriangle,
   ArrowLeft,
@@ -21,7 +22,7 @@ import {
 import { codeTaskTitle } from "@/components/code/codeTasks"
 import { TaskRecoveryStatus } from "@/components/code/TaskRecoveryStatus"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
+import { createEffect, createSignal, onSettled, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   type AgentJob,
@@ -92,8 +93,10 @@ function errorCodeLabel(code: string): string {
 function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
   const t = useT()
   const [now, setNow] = createSignal(Date.now())
-  const timer = setInterval(() => setNow(Date.now()), 1000)
-  onCleanup(() => clearInterval(timer))
+  onSettled(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  })
   const remaining = () =>
     Math.max(
       0,
@@ -211,7 +214,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const completedDocx = () =>
     docxArtifacts.isPending
       ? undefined
-      : findDocxJobArtifact(docxArtifacts.data?.artifacts ?? [])
+      : findDocxJobArtifact(queryData(docxArtifacts)?.artifacts ?? [])
   const { viewArtifact } = useArtifactViewer()
 
   const openCompletedDocx = () => {
@@ -225,20 +228,18 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   }
 
   createEffect(
-    on(
-      () => props.job.status,
-      (status, prevStatus) => {
-        if (
-          prevStatus &&
-          prevStatus !== status &&
-          (status === "completed" ||
-            status === "failed" ||
-            status === "cancelled")
-        ) {
-          queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
-        }
+    () => props.job.status,
+    (status, prevStatus) => {
+      if (
+        prevStatus &&
+        prevStatus !== status &&
+        (status === "completed" ||
+          status === "failed" ||
+          status === "cancelled")
+      ) {
+        queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
       }
-    )
+    }
   )
 
   const handleApprove = async () => {
@@ -441,7 +442,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           type="button"
           onClick={openCompletedDocx}
           disabled={docxArtifacts.isPending || !completedDocx()}
-          aria-busy={docxArtifacts.isPending}
+          aria-busy={docxArtifacts.isPending ? "true" : "false"}
           class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <FileText class="h-4 w-4" />

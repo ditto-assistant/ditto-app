@@ -1,8 +1,9 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import ActivityControl from "./V2ActivityIsland"
 import { V2NotificationsPopover } from "./V2NotificationsPanel"
-import { Portal } from "solid-js/web"
+import { Portal } from "@solidjs/web"
 import { getTopDrawerPortalRoot } from "@/lib/topDrawer"
 const V2ActivityIsland = () => (
   <>
@@ -38,6 +39,7 @@ vi.mock("@/hooks/useWorkspaceDirectory", () => ({
   useWorkspaceDirectory: () => ({
     activeWorkspace: () => undefined,
     workspaces: () => [],
+    isPending: () => false,
     selectWorkspace: vi.fn(),
   }),
 }))
@@ -75,18 +77,23 @@ describe("V2ActivityIsland", () => {
     ))
     const bell = screen.getByRole("button", { name: "Notifications" })
     await fireEvent.click(bell)
+    flush()
     expect(document.getElementById("v2-top-drawer-root")).toContainElement(
       screen.getByRole("dialog", { name: "Notifications" })
     )
     await fireEvent.pointerDown(
       screen.getByRole("dialog", { name: "Notifications" })
     )
+    flush()
     expect(v2NotificationsPopoverOpen()).toBe(true)
     await fireEvent.keyDown(document, { key: "Escape" })
+    flush()
     expect(v2NotificationsPopoverOpen()).toBe(false)
     expect(bell).toHaveFocus()
     await fireEvent.click(bell)
+    flush()
     await fireEvent.pointerDown(document.body)
+    flush()
     expect(v2NotificationsPopoverOpen()).toBe(false)
   })
 
@@ -98,10 +105,12 @@ describe("V2ActivityIsland", () => {
     expect(bell).not.toHaveClass("has-count")
 
     await fireEvent.click(bell)
+    flush()
     expect(v2NotificationsPopoverOpen()).toBe(true)
     expect(screen.getByText("You're all caught up")).toBeInTheDocument()
 
     await fireEvent.click(bell)
+    flush()
     expect(v2NotificationsPopoverOpen()).toBe(false)
   })
 
@@ -113,6 +122,7 @@ describe("V2ActivityIsland", () => {
       body: "Task completed",
       timestamp: Date.now(),
     })
+    flush()
     render(() => <V2ActivityIsland />)
 
     const bell = screen.getByRole("button", {
@@ -121,6 +131,7 @@ describe("V2ActivityIsland", () => {
     expect(bell).toHaveClass("has-count")
 
     await fireEvent.click(bell)
+    flush()
     expect(screen.getByText("Nightly digest")).toBeInTheDocument()
     expect(screen.getByText("Task completed")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "View all" })).toBeInTheDocument()
@@ -131,21 +142,24 @@ describe("V2ActivityIsland", () => {
 
     const bell = screen.getByRole("button", { name: "Notifications" })
     await fireEvent.click(bell)
+    flush()
     expect(v2NotificationsPopoverOpen()).toBe(true)
     expect(
       screen.getByRole("dialog", { name: "Notifications" })
     ).toBeInTheDocument()
 
     await fireEvent.keyDown(document, { key: "Escape" })
+    flush()
     expect(v2NotificationsPopoverOpen()).toBe(false)
     expect(screen.queryByRole("dialog", { name: "Notifications" })).toBeNull()
-    expect(document.activeElement).toBe(bell)
+    await waitFor(() => expect(document.activeElement).toBe(bell))
   })
 
   it("focuses the notification drawer and offers explicit dismissal", async () => {
     render(() => <V2ActivityIsland />)
     const bell = screen.getByRole("button", { name: "Notifications" })
     await fireEvent.click(bell)
+    flush()
     await waitFor(() =>
       expect(
         screen.getByRole("dialog", { name: "Notifications" })
@@ -154,6 +168,7 @@ describe("V2ActivityIsland", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Close notifications" })
     )
+    flush()
     expect(screen.queryByRole("dialog", { name: "Notifications" })).toBeNull()
     expect(bell).toHaveFocus()
   })
@@ -161,7 +176,9 @@ describe("V2ActivityIsland", () => {
   it("preserves an open notification drawer while Escape is composing text", async () => {
     render(() => <V2ActivityIsland />)
     await fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
+    flush()
     await fireEvent.keyDown(document, { key: "Escape", isComposing: true })
+    flush()
     expect(v2NotificationsPopoverOpen()).toBe(true)
   })
 
@@ -169,7 +186,9 @@ describe("V2ActivityIsland", () => {
     render(() => <V2ActivityIsland />)
 
     await fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
+    flush()
     await fireEvent.keyDown(document, { key: "Enter" })
+    flush()
     expect(v2NotificationsPopoverOpen()).toBe(true)
   })
 
@@ -215,6 +234,7 @@ describe("V2ActivityIsland", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Open activity for 1 running task" })
     )
+    flush()
 
     expect(screen.getByText("1 task running")).toBeInTheDocument()
     expect(screen.queryByText("Background work")).toBeNull()
@@ -225,6 +245,7 @@ describe("V2ActivityIsland", () => {
       screen.getByRole("region", { name: "Running task activity" })
     ).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: "Open tasks" }))
+    flush()
 
     expect(mocks.requestAgentTasks).toHaveBeenCalledOnce()
   })
@@ -237,10 +258,12 @@ describe("V2ActivityIsland", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Open activity for 1 running task" })
     )
+    flush()
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Open tasks" })).toHaveFocus()
     )
     await fireEvent.keyDown(document, { key: "Escape" })
+    flush()
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Open activity for 1 running task" })
@@ -262,6 +285,7 @@ describe("V2ActivityIsland", () => {
     expect(container.querySelector(".v2-island-task-activity")).toBeNull()
 
     await fireEvent.click(bell)
+    flush()
     expect(v2NotificationsPopoverOpen()).toBe(true)
   })
 
@@ -275,10 +299,12 @@ describe("V2ActivityIsland", () => {
       body: "Ada sent a request",
       timestamp: Date.now(),
     })
+    flush()
     const { container } = render(() => <V2ActivityIsland />)
     await fireEvent.click(
       screen.getByRole("button", { name: "Notifications, 1 unread" })
     )
+    flush()
     expect(screen.getByText("Friend request")).toBeInTheDocument()
     expect(container.querySelector(".v2-island-notification")).toBeNull()
     expect(

@@ -2,10 +2,8 @@ import {
   createMemo,
   createSignal,
   For,
-  type JSX,
   Match,
-  onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
@@ -70,6 +68,7 @@ import { safeBrowserURL } from "@/lib/artifactTypes"
 import { copyTextToClipboard } from "@/lib/clipboard"
 
 import "./V2Library.css"
+import type { JSX } from "@solidjs/web"
 
 const DriveLogo = GOOGLE_APP_ICONS.drive
 
@@ -236,10 +235,10 @@ function V2LibraryTabs() {
               role="tab"
               id={`v2-library-tab-${tab.id}`}
               data-library-tab-id={tab.id}
-              aria-selected={selected()}
+              aria-selected={selected() ? "true" : "false"}
               aria-controls="v2-library-panel"
-              tabIndex={selected() ? 0 : -1}
-              classList={{ "is-selected": selected() }}
+              tabindex={selected() ? 0 : -1}
+              class={{ "is-selected": selected() }}
               onClick={() => select(tab.id)}
             >
               {t(tab.label)}
@@ -609,11 +608,13 @@ function V2LibraryEntries() {
   const directory = useV2FilesDirectory()
   const [activityNow, setActivityNow] = createSignal(Date.now())
   let listRef: HTMLDivElement | undefined
-  onMount(() => {
+  onSettled(() => {
     const dispose = createV2ListMotion(() => listRef)
-    onCleanup(dispose)
     const timer = window.setInterval(() => setActivityNow(Date.now()), 60_000)
-    onCleanup(() => window.clearInterval(timer))
+    return () => {
+      dispose()
+      window.clearInterval(timer)
+    }
   })
   const isGrid = () => directory.layout() === "grid"
   const entries = () => directory.libraryEntries()
@@ -625,9 +626,11 @@ function V2LibraryEntries() {
       ref={(element) => {
         listRef = element
       }}
-      class="v2-library-entries"
-      classList={{ "is-grid": isGrid(), "is-list": !isGrid() }}
-      aria-busy={directory.categoryPending()}
+      class={[
+        "v2-library-entries",
+        { "is-grid": isGrid(), "is-list": !isGrid() },
+      ]}
+      aria-busy={directory.categoryPending() ? "true" : "false"}
     >
       <Switch>
         <Match when={directory.categoryPending() && entries().length === 0}>
@@ -730,8 +733,7 @@ function entryPreviewURL(entry: V2LibraryEntry): string {
 function V2LibraryGlyph(props: { entry: V2LibraryEntry; large?: boolean }) {
   return (
     <span
-      class="v2-library-glyph"
-      classList={{ "is-large": props.large }}
+      class={["v2-library-glyph", { "is-large": props.large }]}
       data-file-type={props.entry.fileType}
       aria-hidden="true"
     >
@@ -762,7 +764,7 @@ function V2LibraryFavoriteButton(props: { entry: V2LibraryEntry }) {
     <button
       type="button"
       class="v2-library-favorite"
-      aria-pressed={favorite()}
+      aria-pressed={favorite() ? "true" : "false"}
       aria-label={
         favorite()
           ? t(msg("Remove {{name}} from Favorites"), { name: props.entry.name })
@@ -907,10 +909,9 @@ function V2LibraryRow(props: { entry: V2LibraryEntry; now: number }) {
     props.entry.source === "google_drive" && props.entry.item.hidden
   return (
     <li
-      class="v2-library-row"
+      class={["v2-library-row", { "is-hidden-item": hidden() }]}
       data-layout-key={props.entry.key}
       data-source={props.entry.source}
-      classList={{ "is-hidden-item": hidden() }}
     >
       <button
         type="button"

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { TranslationProvider } from "solid-translate"
@@ -64,6 +65,7 @@ describe("native notification setting visibility", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Preview notification" })
       )
+      flush()
       expect(toast.info).toHaveBeenCalledWith(
         "Notifications appear here",
         expect.objectContaining({ id: "notification-preview" })
@@ -84,11 +86,13 @@ it("updates the permission status and recovery action when access is revoked and
   expect(screen.getByRole("button", { name: "Allowed" })).toBeInTheDocument()
   expect(screen.queryByText(/This .* is connected/)).not.toBeInTheDocument()
   setPermission("denied")
+  flush()
   expect(screen.getByText("Blocked in iPhone settings")).toBeInTheDocument()
   expect(
     screen.getByRole("button", { name: "Open Settings" })
   ).toBeInTheDocument()
   setPermission("granted")
+  flush()
   expect(
     screen.queryByRole("button", { name: "Open Settings" })
   ).not.toBeInTheDocument()
@@ -115,6 +119,7 @@ it("renders every real notification kind exactly once and writes only the chosen
     })
     expect(switches).toHaveLength(1)
     fireEvent.click(switches[0])
+    flush()
     expect(mocks.update).toHaveBeenLastCalledWith({ [item.kind]: false })
   }
   expect(mocks.update).toHaveBeenCalledTimes(NOTIFICATION_KINDS.length)
@@ -136,6 +141,7 @@ it("offers device notifications in an installed web app and explains a block", (
   ).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Enable" })).toBeInTheDocument()
   setPermission("denied")
+  flush()
   expect(
     screen.getByText(
       "Blocked. Allow notifications for Ditto in your browser or system settings."

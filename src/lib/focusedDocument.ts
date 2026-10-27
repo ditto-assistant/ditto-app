@@ -1,5 +1,5 @@
-import { ariaHideOutside } from "@kobalte/core/primitives/create-hide-outside"
-import { getAllTabbableIn, isElementVisible } from "@kobalte/utils"
+import { ariaHideOutside } from "@/lib/ariaHideOutside"
+import { getAllTabbableIn, isElementVisible } from "@/lib/tabbable"
 import {
   getInteractiveOverlayRoot,
   isInteractiveOverlayRoot,

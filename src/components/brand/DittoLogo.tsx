@@ -1,13 +1,7 @@
-import {
-  createSignal,
-  type JSX,
-  mergeProps,
-  onCleanup,
-  onMount,
-  splitProps,
-} from "solid-js"
+import { createSignal, merge, omit, onCleanup, onSettled } from "solid-js"
 import { cn } from "@/lib/utils"
 import "./brand.css"
+import type { JSX } from "@solidjs/web"
 
 export type DittoLogoSize = "sm" | "md" | "lg"
 const HEIGHTS: Record<DittoLogoSize, number> = { sm: 24, md: 32, lg: 48 }
@@ -21,17 +15,15 @@ export interface DittoLogoProps extends JSX.SvgSVGAttributes<SVGSVGElement> {
 
 /** Exact hybrid outlines remain visible until the matching editable font loads. */
 const DittoLogo = (props: DittoLogoProps) => {
-  const merged = mergeProps(
-    { size: "md" as DittoLogoSize, label: "Ditto" },
-    props
-  )
-  const [local, rest] = splitProps(merged, ["size", "wink", "label", "class"])
+  const merged = merge({ size: "md" as DittoLogoSize, label: "Ditto" }, props)
+  const local = merged
+  const rest = omit(merged, "size", "wink", "label", "class")
   const [fontReady, setFontReady] = createSignal(false)
   let mounted = true
   onCleanup(() => {
     mounted = false
   })
-  onMount(() => {
+  onSettled(() => {
     if (!document.fonts?.load) return
     void document.fonts
       .load('400 1000px "Ditto Brand Local"', "DITTO")
@@ -57,7 +49,7 @@ const DittoLogo = (props: DittoLogoProps) => {
       fill="currentColor"
       role={local.label ? "img" : undefined}
       aria-label={local.label || undefined}
-      aria-hidden={local.label ? undefined : true}
+      aria-hidden={local.label ? undefined : "true"}
       data-ditto-wordmark="hybrid"
       data-wordmark-renderer={fontReady() ? "font" : "outline"}
       {...rest}

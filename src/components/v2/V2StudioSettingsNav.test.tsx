@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -62,6 +63,7 @@ describe("shared Settings navigation", () => {
       const appearance = screen.getByRole("tab", { name: "Appearance" })
       appearance.focus()
       await fireEvent.keyDown(appearance, { key: "End" })
+      flush()
       await waitFor(() => expect(last).toHaveFocus())
       expect(lastFocus).toHaveBeenCalledWith({ preventScroll: true })
       expect(scrollOwner.scrollTop).toBe(345)
@@ -69,6 +71,7 @@ describe("shared Settings navigation", () => {
       expect(content.scrollTop).toBe(250)
 
       await fireEvent.keyDown(last, { key: "Home" })
+      flush()
       await waitFor(() => expect(first).toHaveFocus())
       expect(scrollOwner.scrollTop).toBe(17)
       expect(first.getBoundingClientRect().top).toBeGreaterThan(100)

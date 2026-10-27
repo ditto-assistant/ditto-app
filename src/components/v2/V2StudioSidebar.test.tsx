@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 const chatSectionsState = vi.hoisted(() => ({
   available: true,
   sections: [] as {
@@ -327,6 +328,7 @@ const session = (id: string, extra: Partial<Session> = {}): Session => ({
 beforeEach(() => {
   mocks.liveRemoteIds = []
   clearPendingAgentThread()
+  flush()
   codeView.value = "tasks"
   localStorage.removeItem("ditto.v2.studioRail")
   chatSectionsState.available = true
@@ -336,6 +338,7 @@ beforeEach(() => {
   mocks.createOpenHandler.mockReturnValue(mocks.openEditor)
   mocks.openSettings.mockReset()
   clearThreadTitlePending()
+  flush()
   mocks.surface = "chat"
   mocks.mainDraftWritesMain = () => false
   mocks.readSurface = undefined
@@ -347,6 +350,7 @@ beforeEach(() => {
   }))
   mocks.devVisible = false
   resetTemporaryChatsForTests()
+  flush()
   mocks.pending = false
   mocks.error = false
   mocks.counts = () => null
@@ -366,6 +370,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   resetTemporaryChatsForTests()
+  flush()
 })
 
 describe("Studio sidebar live navigation", () => {
@@ -392,6 +397,7 @@ describe("Studio sidebar live navigation", () => {
     const navigate = vi.fn()
     render(() => <V2StudioSidebar onNavigate={navigate} />)
     startNewAgentThread({ agentId: "research", agentName: "Research" })
+    flush()
     const owner = screen.getByRole("region", { name: "Research threads" })
     const draft = within(owner).getByRole("button", { name: "New thread" })
     expect(draft).toBeVisible()
@@ -400,13 +406,17 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       within(owner).getByRole("button", { name: "Collapse Research threads" })
     )
+    flush()
     expect(draft).not.toBeVisible()
     startNewAgentThread({ agentId: "research", agentName: "Research" })
+    flush()
     expect(draft).toBeVisible()
     await fireEvent.click(draft)
+    flush()
     expect(navigate).toHaveBeenCalledOnce()
     expect(mocks.openNewChat).not.toHaveBeenCalled()
     clearPendingAgentThread()
+    flush()
     setRows([
       session("saved", {
         title: "Research plan",
@@ -414,17 +424,22 @@ describe("Studio sidebar live navigation", () => {
         threadKind: "normal",
       }),
     ])
+    flush()
     setSurface("chat")
+    flush()
     expect(screen.queryByRole("button", { name: "New thread" })).toBeNull()
     expect(
       within(owner).getByRole("button", { name: "Research plan" })
     ).toBeVisible()
     startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+    flush()
     setSurface("new-chat")
+    flush()
     expect(screen.getAllByRole("button", { name: "New thread" })).toHaveLength(
       1
     )
     clearPendingAgentThread()
+    flush()
     expect(screen.queryByRole("button", { name: "New thread" })).toBeNull()
   })
   it("shows a draft that writes an unused Main as its selected Main chat, not a second row", () => {
@@ -437,6 +452,7 @@ describe("Studio sidebar live navigation", () => {
       agentName: "Main Ditto",
       main: true,
     })
+    flush()
     render(() => <V2StudioSidebar />)
     const main = screen.getByRole("region", { name: "Main Ditto threads" })
     const mainChat = within(main).getByRole("button", { name: "Main chat" })
@@ -450,12 +466,14 @@ describe("Studio sidebar live navigation", () => {
 
     // An explicit New Thread on Main Ditto is still a child draft beside it.
     startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+    flush()
     expect(
       within(main).getByRole("button", { name: "New thread" })
     ).toHaveAttribute("aria-current", "page")
     expect(mainChat).not.toHaveAttribute("aria-current")
 
     clearPendingAgentThread()
+    flush()
     expect(screen.queryByRole("button", { name: "New thread" })).toBeNull()
     expect(mainChat).not.toHaveAttribute("aria-current")
   })
@@ -479,10 +497,12 @@ describe("Studio sidebar live navigation", () => {
         name: "Ditto options",
       })
       await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+      flush()
       await fireEvent.keyDown(
         await screen.findByRole("menuitem", { name: "New Ditto" }),
         { key: "Enter" }
       )
+      flush()
       expect(mocks.setEditingSession).toHaveBeenCalledWith(null)
       expect(mocks.createOpenHandler).toHaveBeenCalledWith(
         10,
@@ -517,12 +537,14 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       within(slack).getByRole("button", { name: "Expand Slack chats" })
     )
+    flush()
     const connected = within(slack).getByRole("button", {
       name: /connected on slack, unread$/,
     })
     expect(connected).toHaveTextContent("Unread")
     expect(screen.queryByRole("button", { name: "archived" })).toBeNull()
     await fireEvent.click(connected)
+    flush()
     expect(mocks.openThread).toHaveBeenCalledWith("connected")
     expect(navigate).toHaveBeenCalledOnce()
   })
@@ -566,10 +588,14 @@ describe("Studio sidebar live navigation", () => {
         { name: "Expand Ditto chats" }
       )
     )
+    flush()
     const press = async (element: Element) => {
       await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
+      flush()
       await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })
+      flush()
       await fireEvent.click(element)
+      flush()
     }
     await press(screen.getByRole("button", { name: "Chat navigation options" }))
     await press(
@@ -635,6 +661,7 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       within(slack).getByRole("button", { name: "Expand Slack chats" })
     )
+    flush()
     expect(
       within(slack).getByRole("button", { name: "slack-one on slack" })
     ).toBeVisible()
@@ -644,8 +671,11 @@ describe("Studio sidebar live navigation", () => {
 
     const press = async (element: Element) => {
       await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
+      flush()
       await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })
+      flush()
       await fireEvent.click(element)
+      flush()
     }
     await press(screen.getByRole("button", { name: "Chat navigation options" }))
     await press(
@@ -719,6 +749,7 @@ describe("Studio sidebar live navigation", () => {
     const toggle = screen.getByRole("button", { name: "Collapse Pinned" })
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     await fireEvent.click(toggle)
+    flush()
     expect(
       screen.getByRole("button", { name: "Expand Pinned" })
     ).toHaveAttribute("aria-expanded", "false")
@@ -736,8 +767,11 @@ describe("Studio sidebar live navigation", () => {
   it("creates a section from the organize menu and names it in place", async () => {
     const press = async (element: Element) => {
       await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
+      flush()
       await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })
+      flush()
       await fireEvent.click(element)
+      flush()
     }
     render(() => <V2StudioSidebar />)
     await press(screen.getByRole("button", { name: "Chat navigation options" }))
@@ -745,7 +779,9 @@ describe("Studio sidebar live navigation", () => {
     const field = await screen.findByRole("textbox", { name: "Section name" })
     expect(field).toHaveValue("New section")
     await fireEvent.input(field, { target: { value: "Launch week" } })
+    flush()
     await fireEvent.keyDown(field, { key: "Enter" })
+    flush()
     await waitFor(() =>
       expect(screen.getByRole("region", { name: "Launch week" })).toBeVisible()
     )
@@ -782,8 +818,11 @@ describe("Studio sidebar live navigation", () => {
     chatSectionsState.available = false
     const press = async (element: Element) => {
       await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
+      flush()
       await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })
+      flush()
       await fireEvent.click(element)
+      flush()
     }
     render(() => <V2StudioSidebar />)
     await press(screen.getByRole("button", { name: "Chat navigation options" }))
@@ -813,6 +852,7 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       within(slack).getByRole("button", { name: "Expand Slack chats" })
     )
+    flush()
     const order = () =>
       [...slack.querySelectorAll("[data-chat-thread-id]")].map((element) =>
         element.getAttribute("data-chat-thread-id")
@@ -821,24 +861,29 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       within(slack).getByRole("button", { name: "Coworker on slack, unread" })
     )
+    flush()
     expect(mocks.openThread).toHaveBeenCalledWith("slack-dm")
 
     setRows([channel, { ...dm, unread: false }])
+    flush()
     expect(
       within(slack).getByRole("button", { name: "Coworker on slack" })
     ).toBeVisible()
     await fireEvent.click(
       within(slack).getByRole("button", { name: "#team on slack" })
     )
+    flush()
 
     setRows([
       { ...dm, unread: false, updatedAt: "2026-09-21T13:00:00Z" },
       channel,
     ])
+    flush()
     expect(order()).toEqual(["slack-channel", "slack-dm"])
     await fireEvent.click(
       within(slack).getByRole("button", { name: "Coworker on slack" })
     )
+    flush()
     expect(mocks.openThread).toHaveBeenLastCalledWith("slack-dm")
     expect(
       within(slack).queryByRole("button", {
@@ -847,6 +892,7 @@ describe("Studio sidebar live navigation", () => {
     ).toBeNull()
 
     setRows([{ ...dm, lastActivityAt: "2026-09-21T14:00:00Z" }, channel])
+    flush()
     expect(order()).toEqual(["slack-dm", "slack-channel"])
   })
   it("sorts an agent's child chats by message activity instead of shell updates", async () => {
@@ -890,10 +936,12 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Expand Ditto chats" })
     )
+    flush()
     const research = screen.getByRole("region", { name: "Research threads" })
     await fireEvent.click(
       within(research).getByRole("button", { name: "Expand Research threads" })
     )
+    flush()
 
     expect(
       [...research.querySelectorAll("[data-chat-thread-id]")].map((row) =>
@@ -941,6 +989,7 @@ describe("Studio sidebar live navigation", () => {
       await fireEvent.click(
         within(telegram).getByRole("button", { name: "Expand Telegram chats" })
       )
+      flush()
       await waitFor(() =>
         expect(mocks.avatarPaths).toEqual([
           "/api/v5/users/sidebar-user/connectors/telegram/avatars/user:42?cache=avatar-v2",
@@ -965,11 +1014,13 @@ describe("Studio sidebar live navigation", () => {
           name: "Collapse Telegram chats",
         })
       )
+      flush()
       await fireEvent.click(
         within(telegram).getByRole("button", {
           name: "Expand Telegram chats",
         })
       )
+      flush()
       expect(mocks.avatarPaths).toHaveLength(2)
       expect(revokeObjectURL).not.toHaveBeenCalled()
       expect(
@@ -1024,17 +1075,20 @@ describe("Studio sidebar live navigation", () => {
           name: "Expand WhatsApp chats",
         })
       )
+      flush()
       await waitFor(() =>
         expect(mocks.avatarPaths).toEqual([
           "/api/v5/users/viewer/connectors/whatsapp/avatars/15551234567%40s.whatsapp.net",
           "/api/v5/users/viewer/connectors/whatsapp/avatars/123456789%40g.us",
         ])
       )
-      expect(
-        within(whatsapp)
-          .getByRole("button", { name: "Alex on whatsapp" })
-          .querySelector("img")
-      ).toHaveAttribute("src", "blob:whatsapp-dm")
+      await waitFor(() => {
+        expect(
+          within(whatsapp)
+            .getByRole("button", { name: "Alex on whatsapp" })
+            .querySelector("img")
+        ).toHaveAttribute("src", "blob:whatsapp-dm")
+      })
       expect(
         within(whatsapp)
           .getByRole("button", { name: "Project group on whatsapp" })
@@ -1076,6 +1130,7 @@ describe("Studio sidebar live navigation", () => {
         { provider: "google_messages", total: 2 },
       ],
     })
+    flush()
 
     const dittoToggle = within(
       screen.getByRole("region", { name: "Ditto" })
@@ -1100,6 +1155,7 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Expand Slack chats" })
     )
+    flush()
     expect(
       screen.getByRole("button", {
         name: "Cold Slack conversation on slack",
@@ -1110,6 +1166,7 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Expand Ditto chats" })
     )
+    flush()
     expect(
       screen.getByRole("button", { name: "Older Ditto chat" })
     ).toBeVisible()
@@ -1141,12 +1198,14 @@ describe("Studio sidebar live navigation", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Expand GroupMe chats" })
     )
+    flush()
     const group = screen.getByRole("region", { name: "GroupMe" })
     const pager = within(group).getByRole("button", {
       name: "Load older GroupMe chats",
     })
     expect(pager.closest(".sr-only")).toBeNull()
     fireEvent.click(pager)
+    flush()
     expect(mocks.fetchScoped).toHaveBeenCalledExactlyOnceWith("groupme")
     await waitFor(() =>
       expect(
@@ -1184,6 +1243,7 @@ describe("Studio sidebar live navigation", () => {
     fireEvent.click(
       within(group).getByRole("button", { name: "Expand GroupMe chats" })
     )
+    flush()
     expect(mocks.scopedCalls).toContain("groupme")
     expect(
       within(group).getByRole("button", {
@@ -1239,6 +1299,7 @@ describe("Studio sidebar live navigation", () => {
         await fireEvent.click(
           within(ditto).getByRole("button", { name: "Expand Ditto chats" })
         )
+      flush()
       for (const [id, name] of [
         ["codex", "Codex"],
         ["claude-code", "Claude Code"],
@@ -1262,9 +1323,11 @@ describe("Studio sidebar live navigation", () => {
         await fireEvent.click(
           within(group).getByRole("button", { name: `Expand ${name} threads` })
         )
+        flush()
         await fireEvent.click(
           within(group).getByRole("button", { name: `${id} task memory` })
         )
+        flush()
         expect(mocks.openThread).toHaveBeenCalledWith(`${id}-saved`)
       }
       if (enabled) {
@@ -1283,6 +1346,7 @@ describe("Studio sidebar live navigation", () => {
         await fireEvent.click(
           within(ditto).getByRole("button", { name: "Expand Ditto chats" })
         )
+        flush()
       }
       const unverified = within(ditto).getByRole("region", {
         name: "Codex lookalike threads",
@@ -1323,9 +1387,11 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Expand Compiler assistant threads" })
     )
+    flush()
     await fireEvent.click(
       screen.getByRole("button", { name: "Older compiler task" })
     )
+    flush()
     expect(mocks.scopedCalls).toContain("codex")
     expect(mocks.openThread).toHaveBeenCalledWith("older-codex-save")
     expect(
@@ -1399,6 +1465,7 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       within(ditto).getByRole("button", { name: "Expand Ditto chats" })
     )
+    flush()
     expect(
       screen.getByRole("button", { name: "Ditto actions for Research" })
     ).toBeVisible()
@@ -1418,6 +1485,7 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       within(mainAgent).getByRole("button", { name: "Main chat" })
     )
+    flush()
     expect(mocks.openMainAgent).toHaveBeenCalledOnce()
     expect(
       within(mainAgent).queryByRole("button", { name: "Research new" })
@@ -1429,6 +1497,7 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       within(research).getByRole("button", { name: "Expand Research threads" })
     )
+    flush()
     expect(
       within(research).getByRole("button", { name: "Main chat" })
     ).toBeVisible()
@@ -1447,6 +1516,7 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       within(research).getByRole("button", { name: "Research MCP scoped" })
     )
+    flush()
     expect(mocks.openThread).toHaveBeenLastCalledWith("research-mcp-scoped")
     expect(mocks.scopedCalls).toContain("research")
     expect(
@@ -1460,10 +1530,14 @@ describe("Studio sidebar live navigation", () => {
       screen.getByRole("button", { name: "Chat navigation options" }),
       { pointerType: "mouse", button: 0 }
     )
+    flush()
     const allChats = await screen.findByRole("menuitem", { name: "All chats" })
     await fireEvent.pointerDown(allChats, { pointerType: "mouse", button: 0 })
+    flush()
     await fireEvent.pointerUp(allChats, { pointerType: "mouse", button: 0 })
+    flush()
     await fireEvent.click(allChats)
+    flush()
 
     expect(mocks.showAllChats).toHaveBeenCalledOnce()
     expect(mocks.openChatDirectory).toHaveBeenCalledOnce()
@@ -1484,6 +1558,7 @@ describe("Studio sidebar live navigation", () => {
     ).toEqual(["/", "/code", "/files/recents", "/ai/agents"])
     expect(within(nav).getByRole("button", { name: "More" })).toBeVisible()
     await fireEvent.click(within(nav).getByRole("link", { name: /Library/ }))
+    flush()
     expect(mocks.openPrimary).toHaveBeenCalledWith("files")
     // New chat and Search belong to the context panel; the rail keeps only
     // destinations, Settings and the account.
@@ -1494,10 +1569,12 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       within(pane).getByRole("button", { name: "New chat" })
     )
+    flush()
     expect(mocks.openNewChat).toHaveBeenCalledOnce()
     const search = within(pane).getByRole("button", { name: "Search" })
     expect(search.closest(".v2-studio-panel-head")).not.toBeNull()
     await fireEvent.click(search)
+    flush()
     expect(mocks.search).toHaveBeenCalledOnce()
     expect(nav).toContainElement(
       screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
@@ -1506,12 +1583,16 @@ describe("Studio sidebar live navigation", () => {
       screen.getByRole("button", { name: "Account menu for Rowan Ellis" }),
       { pointerType: "mouse", button: 0 }
     )
+    flush()
     {
       // Kobalte selects on pointer up, not on click.
       const item = await screen.findByRole("menuitem", { name: "Account" })
       await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
+      flush()
       await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
+      flush()
       await fireEvent.click(item)
+      flush()
     }
     expect(mocks.openSettings).toHaveBeenCalledWith("general")
   })
@@ -1520,6 +1601,7 @@ describe("Studio sidebar live navigation", () => {
     const settings = screen.getByRole("button", { name: "Settings" })
     expect(settings).toHaveAttribute("title", "Settings")
     await fireEvent.click(settings)
+    flush()
     expect(mocks.openSettings).toHaveBeenCalledOnce()
     expect(mocks.returnFromSettings).not.toHaveBeenCalled()
 
@@ -1529,6 +1611,7 @@ describe("Studio sidebar live navigation", () => {
     const back = screen.getByRole("button", { name: "Exit settings" })
     expect(screen.queryByRole("button", { name: "Settings" })).toBeNull()
     await fireEvent.click(back)
+    flush()
     expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
     expect(mocks.openSettings).toHaveBeenCalledOnce()
   })
@@ -1604,6 +1687,7 @@ describe("Studio sidebar live navigation", () => {
     const folders = screen.getByRole("navigation", { name: "File folders" })
     for (const destination of ["files", "memories", "agent-tasks"]) {
       setSurface(destination)
+      flush()
       expect(screen.getByRole("navigation", { name: "File folders" })).toBe(
         folders
       )
@@ -1613,11 +1697,13 @@ describe("Studio sidebar live navigation", () => {
       expect(screen.getByRole("button", { name: "Settings" })).toBeVisible()
     }
     setCollapsed(true)
+    flush()
     expect(folders).toBeInTheDocument()
     expect(
       screen.queryByRole("navigation", { name: "File folders" })
     ).toBeNull()
     setCollapsed(false)
+    flush()
     expect(screen.getByRole("navigation", { name: "File folders" })).toBe(
       folders
     )
@@ -1630,6 +1716,7 @@ describe("Studio sidebar live navigation", () => {
       "friends",
     ]) {
       setSurface(destination)
+      flush()
       expect(
         screen.queryByRole("navigation", { name: "File folders" })
       ).toBeNull()
@@ -1638,6 +1725,7 @@ describe("Studio sidebar live navigation", () => {
     // sidebar instances) and never shows the folder directory.
     cleanup()
     setSurface("files")
+    flush()
     render(() => <V2StudioSidebar mobile />)
     expect(
       screen.getByRole("navigation", { name: "Primary navigation" })
@@ -1678,6 +1766,7 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       within(navigation).getByRole("tab", { name: "Keyboard" })
     )
+    flush()
     expect(mocks.openSettings).toHaveBeenCalledWith("keyboard")
     expect(navigate).toHaveBeenCalledOnce()
     expect(screen.getByRole("button", { name: "Exit settings" })).toBeVisible()
@@ -1698,6 +1787,7 @@ describe("Studio sidebar live navigation", () => {
     }
     mocks.devVisible = true
     setVersion(1)
+    flush()
     expect(screen.getByRole("tab", { name: "Notifications" })).toBeVisible()
     expect(screen.getByRole("tab", { name: "Dev" })).toBeVisible()
     expect(screen.getByRole("tab", { name: "Appearance" })).toBe(appearance)
@@ -1713,6 +1803,7 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Expand Ditto chats" })
     )
+    flush()
     const expandedGroup = screen.getByRole("button", {
       name: "Collapse Ditto chats",
     })
@@ -1723,6 +1814,7 @@ describe("Studio sidebar live navigation", () => {
     const context = recent.closest(".v2-studio-sidebar-scroll") as HTMLElement
     context.scrollTop = 120
     setSurface("settings")
+    flush()
     // The rail stays put; only the context panel switches to Settings.
     expect(primary).toBeVisible()
     expect(screen.getByRole("navigation", { name: "Primary navigation" })).toBe(
@@ -1733,6 +1825,7 @@ describe("Studio sidebar live navigation", () => {
       screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
     ).toBe(profile)
     setSurface("chat")
+    flush()
     expect(screen.getByRole("navigation", { name: "Primary navigation" })).toBe(
       primary
     )
@@ -1759,9 +1852,11 @@ describe("Studio sidebar live navigation", () => {
     const tabs = within(navigation).getAllByRole("tab")
     for (const tab of tabs) expect(tab).toHaveAccessibleName(tab.textContent!)
     await fireEvent.keyDown(tabs[0], { key: "End" })
+    flush()
     await waitFor(() => expect(tabs.at(-1)).toHaveFocus())
     expect(tabs.at(-1)).toHaveAttribute("aria-selected", "true")
     await fireEvent.keyDown(tabs.at(-1)!, { key: "ArrowDown" })
+    flush()
     await waitFor(() => expect(tabs[0]).toHaveFocus())
     expect(tabs[0]).toHaveAttribute("aria-selected", "true")
   })
@@ -1792,6 +1887,7 @@ describe("Studio sidebar live navigation", () => {
       screen.queryByRole("button", { name: /(Expand|Collapse) sidebar/ })
     ).toBeNull()
     setCollapsed(false)
+    flush()
     expect(pane).toBeVisible()
     expect(isInert(pane)).toBe(false)
     expect(
@@ -1821,11 +1917,13 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Expand Ditto chats" })
     )
+    flush()
     const row = screen.getByRole("button", { name: "recent" })
     row.focus()
     setRows(
       rows().map((value) => ({ ...value, updatedAt: "2026-09-21T12:01:00Z" }))
     )
+    flush()
     expect(screen.getByRole("button", { name: "recent" })).toBe(row)
     expect(row).toHaveFocus()
   })
@@ -1835,10 +1933,12 @@ describe("Studio sidebar live navigation", () => {
     ])
     mocks.rows = rows
     markThreadTitlePending("naming", "Help plan the launch")
+    flush()
     render(() => <V2StudioSidebar />)
     await fireEvent.click(
       screen.getByRole("button", { name: "Expand Ditto chats" })
     )
+    flush()
     const row = screen.getByRole("button", { name: "New Thread" })
     row.focus()
     expect(within(row).getByLabelText("Naming this chat…")).toHaveAttribute(
@@ -1847,6 +1947,7 @@ describe("Studio sidebar live navigation", () => {
     )
     expect(within(row).queryByText("New Thread")).toBeNull()
     setRows([session("naming", { title: "Launch plan" })])
+    flush()
     expect(screen.getByRole("button", { name: "Launch plan" })).toBe(row)
     expect(within(row).getByText("Launch plan")).toBeVisible()
     expect(within(row).queryByLabelText("Naming this chat…")).toBeNull()
@@ -1861,29 +1962,35 @@ describe("Studio sidebar live navigation", () => {
       "status"
     )
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    flush()
     expect(mocks.refetchThreads).toHaveBeenCalledOnce()
   })
   it("keeps temporary history, starting a new draft, reopening and deleting connected to the real local store", async () => {
     mocks.surface = "temporary"
     const chat = createTemporaryChat()
     setActiveTemporaryChatID(null)
+    flush()
     render(() => <V2StudioSidebar mobile />)
     const history = screen.getByRole("region", { name: "Temporary chats" })
     await fireEvent.click(
       within(history).getByRole("button", { name: /Temporary chat.*left/ })
     )
+    flush()
     expect(activeTemporaryChatID()).toBe(chat.id)
     expect(mocks.openTemporaryChats).toHaveBeenCalled()
     await fireEvent.click(
       screen.getByRole("button", { name: "New temporary chat" })
     )
+    flush()
     expect(activeTemporaryChatID()).toBeNull()
     expect(mocks.openTemporaryChats).toHaveBeenLastCalledWith({ focus: true })
     await fireEvent.click(
       within(history).getByRole("button", { name: /Delete temporary chat/ })
     )
+    flush()
     expect(temporaryChats()).toHaveLength(0)
     await fireEvent.click(screen.getByRole("button", { name: "Back to chats" }))
+    flush()
     expect(mocks.openChatDirectory).toHaveBeenCalledOnce()
   })
   it("keeps all primary destinations named when the sidebar collapses", () => {

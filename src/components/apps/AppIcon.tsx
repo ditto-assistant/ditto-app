@@ -1,4 +1,4 @@
-import { type Component, createEffect, createSignal, on, Show } from "solid-js"
+import { type Component, createEffect, createSignal, Show } from "solid-js"
 import { Store } from "lucide-solid"
 import { cn } from "@/lib/utils"
 
@@ -13,10 +13,10 @@ export const AppIcon: Component<{
   const [failed, setFailed] = createSignal(false)
 
   createEffect(
-    on(
-      () => props.url,
-      () => setFailed(false)
-    )
+    () => props.url,
+    () => {
+      setFailed(false)
+    }
   )
 
   return (

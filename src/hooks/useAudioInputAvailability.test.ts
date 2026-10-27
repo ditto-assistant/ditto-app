@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { renderHook, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useAudioInputAvailability } from "./useAudioInputAvailability"
@@ -42,6 +43,7 @@ describe("useAudioInputAvailability", () => {
     const { result } = renderHook(useAudioInputAvailability)
 
     await waitFor(() => expect(enumerateDevices).toHaveBeenCalledOnce())
+    flush()
     expect(result.hasAudioInput()).toBe(false)
   })
 
@@ -56,6 +58,7 @@ describe("useAudioInputAvailability", () => {
     const { result } = renderHook(useAudioInputAvailability)
 
     await waitFor(() => expect(enumerateDevices).toHaveBeenCalledOnce())
+    flush()
     expect(result.hasAudioInput()).toBe(true)
 
     resolveEnumeration([])
@@ -89,6 +92,7 @@ describe("useAudioInputAvailability", () => {
       enumerateDevices.mockResolvedValue([audioInputDevice()])
       await vi.advanceTimersByTimeAsync(2_000)
 
+      flush()
       expect(result.hasAudioInput()).toBe(true)
     } finally {
       vi.useRealTimers()

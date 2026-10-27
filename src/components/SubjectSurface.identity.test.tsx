@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal, Show } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Subject } from "@/types/common"
@@ -61,12 +61,15 @@ describe("SubjectRows identity", () => {
 
     const row = screen.getByRole("button", { name: "View subject: Original" })
     setSubjects([subject("Updated", 2)])
+    flush()
 
     const updated = screen.getByRole("button", {
       name: "View subject: Updated",
     })
+    flush()
     expect(updated).toBe(row)
     await fireEvent.click(updated)
+    flush()
     expect(onSelect).toHaveBeenCalledWith({
       id: "subject-1",
       name: "Updated",
@@ -75,6 +78,7 @@ describe("SubjectRows identity", () => {
     })
 
     setSubjects([])
+    flush()
     expect(screen.queryByRole("button", { name: /View subject:/ })).toBeNull()
   })
 })
@@ -82,14 +86,18 @@ describe("SubjectRows identity", () => {
 describe("Library subject navigation", () => {
   it("opens the full subject from the file tray", async () => {
     requestFiles()
+    flush()
     setActiveSubject(null)
+    flush()
     render(() => <V2SubjectDirectory fileTray />)
     await fireEvent.click(
       screen.getByRole("button", {
         name: "View memory subject: Library subject",
       })
     )
+    flush()
     expect(mainSurface()).toBe("memories")
+    flush()
     expect(activeSubjectData()?.id).toBe("subject-1")
   })
 
@@ -97,10 +105,13 @@ describe("Library subject navigation", () => {
     "keeps ingesting subject %s on the Library surface",
     async (pendingId) => {
       requestFiles()
+      flush()
       setActiveSubject(null)
+      flush()
       ingestion.pending = true
       ingestion.pendingId = pendingId
       setSubjectsFilter("ingesting")
+      flush()
       render(() => <V2SubjectDirectory fileTray />)
       await fireEvent.click(
         screen.getByRole("button", {
@@ -110,23 +121,30 @@ describe("Library subject navigation", () => {
               : "View memory subject: Pending subject",
         })
       )
+      flush()
       expect(mainSurface()).toBe("files")
+      flush()
       expect(activeSubjectData()?.id).toBe(pendingId)
       ingestion.pending = false
       setSubjectsFilter("all")
+      flush()
     }
   )
 
   it("keeps embedded sidebar selection on its current surface", async () => {
     requestFiles()
+    flush()
     setActiveSubject(null)
+    flush()
     render(() => <V2SubjectDirectory />)
     await fireEvent.click(
       screen.getByRole("button", {
         name: "View memory subject: Library subject",
       })
     )
+    flush()
     expect(mainSurface()).toBe("files")
+    flush()
     expect(activeSubjectData()?.id).toBe("subject-1")
   })
 })
@@ -155,6 +173,7 @@ it.each([true, false])(
   async (desktop) => {
     browserHost.desktop = desktop
     setActiveSubject({ id: "selected", name: "Selected subject" })
+    flush()
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -167,12 +186,16 @@ it.each([true, false])(
     ))
     const back = screen.getByRole("button", { name: "All memories" })
     back.focus()
+    flush()
     expect(back).toHaveFocus()
     await fireEvent.click(back)
+    flush()
     expect(activeSubjectData()).toBeNull()
+    flush()
     expect(
       screen.getByRole("heading", { name: "Knowledge graphs" })
     ).toBeInTheDocument()
+    flush()
     expect(screen.queryByText("Selected subject")).toBeNull()
     view.unmount()
     client.clear()

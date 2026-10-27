@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import {
@@ -22,6 +23,7 @@ describe("V2ThreadTitle", () => {
 
   it("shimmers instead of showing the writer default while titling", () => {
     markThreadTitlePending("t-1", "Help me plan the Q3 launch")
+    flush()
     render(() => <V2ThreadTitle threadId="t-1" title="New Thread" />)
     expect(screen.queryByText("New Thread")).toBeNull()
     expect(shimmer()).not.toBeNull()
@@ -35,6 +37,7 @@ describe("V2ThreadTitle", () => {
 
   it("swaps the shimmer for the title when one lands", () => {
     markThreadTitlePending("t-1", "Help me plan the Q3 launch")
+    flush()
     const { unmount } = render(() => (
       <V2ThreadTitle threadId="t-1" title="New Thread" />
     ))
@@ -49,6 +52,7 @@ describe("V2ThreadTitle", () => {
 
   it("shows the prompt stand-in, not the default, after titling gives up", () => {
     markThreadTitlePending("t-1", "Help me plan the Q3 launch")
+    flush()
     resolveThreadTitlePending("t-1", false)
     render(() => <V2ThreadTitle threadId="t-1" title="New Thread" />)
     expect(screen.queryByText("New Thread")).toBeNull()
@@ -64,6 +68,7 @@ describe("V2ThreadTitle", () => {
 
   it("marks the pending row busy WITHOUT a live region", () => {
     markThreadTitlePending("t-1", "anything")
+    flush()
     render(() => <V2ThreadTitle threadId="t-1" title="New Thread" />)
     const busy = document.querySelector(".v2-thread-title-pending")
     expect(busy).not.toBeNull()
@@ -78,6 +83,7 @@ describe("V2ThreadTitle", () => {
 
   it("drops the pending entry once a real title exists for the thread", () => {
     markThreadTitlePending("t-1", "Help me plan the Q3 launch")
+    flush()
     resolveThreadTitlePending("t-1", false)
     // The stand-in is live while the stored title is still a placeholder.
     const first = render(() => (

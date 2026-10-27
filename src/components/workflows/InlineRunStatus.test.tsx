@@ -1,6 +1,7 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -47,6 +48,7 @@ vi.mock("@/i18n", () => ({
 }))
 
 import { InlineRunStatus } from "./InlineRunStatus"
+import type { JSX } from "@solidjs/web"
 
 const step = (output: unknown, status = "completed") => ({
   id: "s1",
@@ -113,9 +115,11 @@ describe("InlineRunStatus", () => {
     expect(screen.getByText("Finished, but found nothing")).toBeVisible()
     expect(screen.queryByText("Done")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Fix it" }))
+    flush()
     expect(mocks.open).toHaveBeenCalledWith({ fixRecipeId: "r1" })
     // The run is still one click away.
     fireEvent.click(screen.getByRole("button", { name: /Open run/ }))
+    flush()
     expect(mocks.open).toHaveBeenLastCalledWith({
       recipeId: "r1",
       runId: "run-1",
@@ -179,6 +183,7 @@ describe("InlineRunStatus", () => {
       )
       // The run page is still one click away.
       fireEvent.click(screen.getByRole("button", { name: /Open run/ }))
+      flush()
       expect(mocks.open).toHaveBeenLastCalledWith({
         recipeId: "r1",
         runId: "run-1",
@@ -272,7 +277,9 @@ describe("InlineRunStatus", () => {
     // The form is the way to answer; the button still opens the run.
     expect(screen.queryByRole("button", { name: "Answer" })).toBeNull()
     fireEvent.click(screen.getByRole("radio", { name: "Yes" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
+    flush()
     expect(mocks.answer).toHaveBeenCalledWith({
       runId: "run-1",
       recipeId: "r1",

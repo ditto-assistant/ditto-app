@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { useQuery } from "@tanstack/solid-query"
 import { getSubscriptionTiers } from "@/api/subscriptions"
 import { planTierDisplayName } from "@/lib/planTierNames"
@@ -21,9 +22,10 @@ export function usePlanTierName(planTier: number) {
   }))
   return () => {
     const apiName =
-      tiers.isLoading || tiers.isPending || tiers.status !== "success"
+      tiers.isPending || tiers.status !== "success"
         ? undefined
-        : tiers.data?.tiers.find((tier) => tier.planTier === planTier)?.name
+        : queryData(tiers)?.tiers.find((tier) => tier.planTier === planTier)
+            ?.name
     return planTierDisplayName(planTier, apiName)
   }
 }

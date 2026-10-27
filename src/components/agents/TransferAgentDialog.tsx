@@ -5,7 +5,6 @@ import {
   createMemo,
   createSignal,
   For,
-  onCleanup,
   Show,
 } from "solid-js"
 import {
@@ -32,6 +31,7 @@ import {
   useCreateAgentTransfer,
 } from "@/hooks/useChatAgents"
 import { msg, T, useT, Var } from "@/i18n"
+import { queryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 
 /** A chosen recipient: a handle from search, or one of the user's own accounts. */
@@ -70,31 +70,37 @@ export const TransferAgentDialog: Component<{
 
   // Handle search, debounced; an "@" prefix is stripped so users can paste a
   // handle as written. Emails are deliberately not searched.
-  createEffect(() => {
-    const term = query().trim().replace(/^@/, "")
-    if (recipient() && `@${recipient()!.label}` === query().trim()) return
-    if (term.length < SEARCH_MIN_CHARS || term.includes("@")) {
-      setResults([])
-      setSearching(false)
-      return
-    }
-    setSearching(true)
-    let cancelled = false
-    const timer = setTimeout(async () => {
-      try {
-        const users = await searchUsers(term)
-        if (!cancelled) setResults(users.filter((u) => u.username))
-      } catch {
-        if (!cancelled) setResults([])
-      } finally {
-        if (!cancelled) setSearching(false)
+  createEffect(
+    () => ({ text: query().trim(), chosen: recipient() }),
+    ({ text, chosen }) => {
+      const term = text.replace(/^@/, "")
+      if (chosen && (chosen.label === text || `@${chosen.label}` === text)) {
+        setSearching(false)
+        return
       }
-    }, SEARCH_DEBOUNCE_MS)
-    onCleanup(() => {
-      cancelled = true
-      clearTimeout(timer)
-    })
-  })
+      if (term.length < SEARCH_MIN_CHARS || term.includes("@")) {
+        setResults([])
+        setSearching(false)
+        return
+      }
+      setSearching(true)
+      let cancelled = false
+      const timer = setTimeout(async () => {
+        try {
+          const users = await searchUsers(term)
+          if (!cancelled) setResults(users.filter((u) => u.username))
+        } catch {
+          if (!cancelled) setResults([])
+        } finally {
+          if (!cancelled) setSearching(false)
+        }
+      }, SEARCH_DEBOUNCE_MS)
+      return () => {
+        cancelled = true
+        clearTimeout(timer)
+      }
+    }
+  )
 
   const pickHandle = (user: FriendUser) => {
     const handle = user.username ?? ""
@@ -130,22 +136,20 @@ export const TransferAgentDialog: Component<{
       t(msg("Main Agent")),
       t(msg("Untitled agent"))
     )
-  const pending = createMemo<AgentTransfer | null>(() =>
-    pendingQuery.isPending ? null : (pendingQuery.data ?? null)
+  const pending = createMemo<AgentTransfer | null>(
+    () => queryData(pendingQuery) ?? null
   )
 
   const send = () => {
     const value = effectiveTarget()
     if (!value || create.isPending) return
-    create.mutate(
-      { agentId: props.agent.id, input: { target: value }, kg: kg() },
-      {
-        onSuccess: () => {
-          setQuery("")
-          setRecipient(null)
-        },
-      }
-    )
+    create
+      .mutate({ agentId: props.agent.id, input: { target: value }, kg: kg() })
+      .then(() => {
+        setQuery("")
+        setRecipient(null)
+      })
+      .catch(() => {})
   }
   const cancelPending = () => {
     if (cancel.isPending) return
@@ -200,7 +204,7 @@ export const TransferAgentDialog: Component<{
                       }
                     }}
                     aria-autocomplete="list"
-                    aria-expanded={results().length > 0}
+                    aria-expanded={results().length > 0 ? "true" : "false"}
                     aria-controls={`transfer-agent-results-${props.agent.id}`}
                   />
                   <Show when={searching()}>
@@ -265,7 +269,7 @@ export const TransferAgentDialog: Component<{
                                 ? "border-primary bg-primary/10 text-foreground"
                                 : "border-border text-muted-foreground"
                             )}
-                            aria-pressed={active()}
+                            aria-pressed={active() ? "true" : "false"}
                             title={account.email ?? account.uid}
                             onClick={() => pickAccount(account.uid, label)}
                           >

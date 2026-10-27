@@ -65,10 +65,10 @@ describe("V2 file suggestion review dialog", () => {
     const background = view.container as HTMLElement & { inert?: boolean }
     expect(background.inert).toBe(true)
     expect(shell.closest('[aria-hidden="true"]')).not.toBeNull()
-    expect(document.body).toHaveStyle({
-      pointerEvents: "none",
-      overflow: "hidden",
-    })
+    await waitFor(() =>
+      expect(document.body).toHaveStyle({ pointerEvents: "none" })
+    )
+    expect(document.documentElement).toHaveStyle({ overflow: "hidden" })
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Close review" })).toHaveFocus()
     )
@@ -80,7 +80,7 @@ describe("V2 file suggestion review dialog", () => {
     expect(background.inert).toBe(false)
     expect(shell.closest('[aria-hidden="true"]')).toBeNull()
     expect(document.body.style.pointerEvents).toBe("")
-    expect(document.body.style.overflow).toBe("")
+    expect(document.documentElement.style.overflow).toBe("")
 
     view.unmount()
   })

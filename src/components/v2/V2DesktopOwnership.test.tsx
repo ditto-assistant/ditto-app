@@ -213,8 +213,7 @@ vi.mock("@/hooks/useAgentArtifacts", () => {
   })
   const mutation = () => ({
     isPending: false,
-    mutate: vi.fn(),
-    mutateAsync: mocks.createArtifact,
+    mutate: mocks.createArtifact,
   })
   return {
     ALL_AGENT_ARTIFACTS_ID: "all",
@@ -309,11 +308,11 @@ vi.mock("@/hooks/useHomeScreen", async () => {
 // V2Shell registers the global shortcuts TopBar used to own, so it reaches for
 // the modal store. In the app it always sits under ModalProvider (FullApp);
 // here it is rendered bare, so mock it like the other hooks in this file.
-// V2Shell registers global shortcuts. @tanstack/solid-hotkeys pulls in
+// V2Shell registers global shortcuts. the hotkeys adapter pulls in
 // solid-store, whose dist ships raw .jsx that vitest externalises and Node
 // cannot load — so every test whose subject imports it mocks the module, the
 // same way GraphSwitcher, SendMessage, QuickSearch, and ComposeModal do.
-vi.mock("@tanstack/solid-hotkeys", () => ({ createHotkey: vi.fn() }))
+vi.mock("@/lib/hotkeys", () => ({ createHotkey: vi.fn() }))
 
 vi.mock("@/hooks/useModal", () => ({
   ModalId: { keyboardShortcuts: 11 },

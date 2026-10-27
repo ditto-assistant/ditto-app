@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -24,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   reports: {
     isSuccess: true,
     isPending: false,
+
+    isRefetchError: false,
     isError: false,
     data: [] as unknown[],
     error: undefined as Error | undefined,
@@ -87,6 +90,8 @@ describe("FeedbackTabContent empty state", () => {
     mocks.reports = {
       isSuccess: true,
       isPending: false,
+
+      isRefetchError: false,
       isError: false,
       data: [],
       error: undefined,
@@ -114,6 +119,7 @@ describe("FeedbackTabContent empty state", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Start a report in chat" })
     )
+    flush()
 
     expect(mocks.requestNewChat).toHaveBeenCalledOnce()
     expect(mocks.setMessage).toHaveBeenCalledWith(
@@ -130,6 +136,7 @@ describe("FeedbackTabContent empty state", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Start a report in chat" })
     )
+    flush()
 
     expect(mocks.requestNewChat).toHaveBeenCalledOnce()
     expect(mocks.setMessage).not.toHaveBeenCalled()
@@ -144,6 +151,7 @@ describe("FeedbackTabContent empty state", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Start a report in chat" })
     )
+    flush()
     expect(mocks.queuePrefill).not.toHaveBeenCalled()
     expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
     expect(mocks.requestNewChat).not.toHaveBeenCalled()
@@ -157,6 +165,7 @@ describe("FeedbackTabContent empty state", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Start a report in chat" })
     )
+    flush()
 
     expect(mocks.queuePrefill).toHaveBeenCalledWith(
       "feedback-user",
@@ -203,6 +212,7 @@ describe("FeedbackTabContent empty state", () => {
         await fireEvent.click(
           screen.getByRole("button", { name: "Start a report in chat" })
         )
+        flush()
         expect(beforeLeave).toHaveBeenCalledOnce()
         expectUnchanged()
         decide!(allowed)
@@ -258,13 +268,16 @@ describe("FeedbackTabContent empty state", () => {
     })
     render(() => <FeedbackTabContent />)
     fireEvent.click(screen.getByRole("button", { name: "Open" }))
+    flush()
     setReports([])
+    flush()
     await waitFor(() =>
       expect(
         screen.getByText("Nothing here for this filter.")
       ).toBeInTheDocument()
     )
     fireEvent.click(screen.getByRole("button", { name: "All" }))
+    flush()
     expect(
       screen.getByRole("button", { name: "Start a report in chat" })
     ).toBeInTheDocument()

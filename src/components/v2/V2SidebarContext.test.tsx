@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import V2SidebarContext, { V2SettingsSidebarContext } from "./V2SidebarContext"
 
@@ -545,6 +545,7 @@ describe("V2SidebarContext", () => {
     await fireEvent.click(account)
     expect(account).toHaveAttribute("aria-expanded", "false")
     setTab("import")
+    flush()
     await Promise.resolve()
     expect(privacy).toHaveAttribute("aria-expanded", "true")
   })

@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import DOMPurify, { type Config as DOMPurifyConfig } from "dompurify"
 import { marked, Marked, type Tokens } from "marked"
 import {
@@ -518,21 +519,25 @@ function MarkdownFileMention(props: {
   html: string
 }) {
   const { title } = useArtifactMention(() => props.id)
-  createEffect(() => {
-    // Reapply after a streamed markdown parse replaces the generated buttons.
-    void props.html
-    const label = title()
-    props
-      .container()
-      ?.querySelectorAll<HTMLButtonElement>("[data-context-file-id]")
-      .forEach((button) => {
-        if (button.dataset.contextFileId !== props.id) return
-        const text = button.querySelector("[data-ditto-link-label]")
-        if (text) text.textContent = label
-        button.setAttribute("aria-label", `Open artifact: ${label}`)
-        button.title = label
-      })
-  })
+  createEffect(
+    () => ({
+      html: props.html,
+      label: title(),
+      id: props.id,
+      container: props.container(),
+    }),
+    ({ label, id, container }) => {
+      container
+        ?.querySelectorAll<HTMLButtonElement>("[data-context-file-id]")
+        .forEach((button) => {
+          if (button.dataset.contextFileId !== id) return
+          const text = button.querySelector("[data-ditto-link-label]")
+          if (text) text.textContent = label
+          button.setAttribute("aria-label", `Open artifact: ${label}`)
+          button.title = label
+        })
+    }
+  )
   return <ArtifactMentionPreview id={props.id} thumbnailOnly />
 }
 
@@ -544,29 +549,35 @@ function MarkdownMemoryMention(props: {
 }) {
   const t = useT()
   const share = useMemoryShare(() => props.shareId)
-  createEffect(() => {
-    // Reapply after a streamed markdown parse replaces the generated links.
-    void props.html
-    const data = share.isSuccess ? share.data : undefined
-    const unavailable = share.isError || data === null
-    const title = data?.title
-    if (!unavailable && !title) return
-    const label = unavailable ? t(msg("Unavailable memory")) : title!
-    const accessible = unavailable
-      ? label
-      : t(msg("Memory link: {{title}}"), { title: label })
-    props
-      .container()
-      ?.querySelectorAll<HTMLAnchorElement>("[data-memory-share-id]")
-      .forEach((link) => {
-        if (link.dataset.memoryShareId !== props.shareId) return
-        const text = link.querySelector("[data-ditto-link-label]")
-        if (text) text.textContent = label
-        link.setAttribute("aria-label", accessible)
-        link.title = accessible
-        link.toggleAttribute("data-memory-unavailable", unavailable)
-      })
-  })
+  createEffect(
+    () => ({
+      html: props.html,
+      data: queryData(share),
+      isError: share.isError,
+      shareId: props.shareId,
+      container: props.container(),
+      unavailableLabel: t(msg("Unavailable memory")),
+    }),
+    ({ data, isError, shareId, container, unavailableLabel }) => {
+      const unavailable = isError || data === null
+      const title = data?.title
+      if (!unavailable && !title) return
+      const label = unavailable ? unavailableLabel : title!
+      const accessible = unavailable
+        ? label
+        : t(msg("Memory link: {{title}}"), { title: label })
+      container
+        ?.querySelectorAll<HTMLAnchorElement>("[data-memory-share-id]")
+        .forEach((link) => {
+          if (link.dataset.memoryShareId !== shareId) return
+          const text = link.querySelector("[data-ditto-link-label]")
+          if (text) text.textContent = label
+          link.setAttribute("aria-label", accessible)
+          link.title = accessible
+          link.toggleAttribute("data-memory-unavailable", unavailable)
+        })
+    }
+  )
   return null
 }
 
@@ -781,8 +792,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const [parseSource, setParseSource] = createSignal(currentSource())
   let lastParseAt = 0
   let trailingTimer: ReturnType<typeof setTimeout> | undefined
-  createEffect(() => {
-    const src = currentSource() // track props.children
+  createEffect(currentSource, (src) => {
     const now = performance.now()
     if (now - lastParseAt >= MARKDOWN_THROTTLE_MS) {
       // Leading edge — apply immediately.

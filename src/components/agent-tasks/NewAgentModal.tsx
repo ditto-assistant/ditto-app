@@ -3,7 +3,6 @@ import {
   createSignal,
   createUniqueId,
   For,
-  JSX,
   Match,
   Show,
   Switch,
@@ -36,6 +35,7 @@ import { msg, Plural, T, useT, Var } from "@/i18n"
 import { queryClient } from "@/lib/queryClient"
 import { addRecentRepo, deriveRepoFullName } from "@/lib/recentRepos"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
+import type { JSX } from "@solidjs/web"
 
 // Three starter templates per mode. Small set: enough to teach the
 // distinction (write code vs orchestrate parallel work) without burying
@@ -699,7 +699,7 @@ function BillingPill(props: {
   return (
     <button
       type="button"
-      aria-pressed={props.current === props.value}
+      aria-pressed={props.current === props.value ? "true" : "false"}
       onClick={() => props.onPick(props.value)}
       class="group inline-flex items-center rounded-md outline-none max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11 focus-visible:ring-2 focus-visible:ring-ring"
     >

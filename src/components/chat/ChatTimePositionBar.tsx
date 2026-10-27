@@ -3,8 +3,7 @@ import {
   createMemo,
   createSignal,
   For,
-  onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
 import { ArrowDown, ArrowUp, ChevronDown } from "@/components/v2/V2AppIcons"
@@ -128,7 +127,7 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
     frame = requestAnimationFrame(measure)
   }
 
-  onMount(() => {
+  onSettled(() => {
     const container = props.container()
     if (!container) return
     container.addEventListener("scroll", scheduleMeasure, { passive: true })
@@ -139,11 +138,11 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
       observer.observe(container.firstElementChild)
     }
     scheduleMeasure()
-    onCleanup(() => {
+    return () => {
       container.removeEventListener("scroll", scheduleMeasure)
       observer.disconnect()
       if (frame !== undefined) cancelAnimationFrame(frame)
-    })
+    }
   })
 
   const position = createMemo(() => {

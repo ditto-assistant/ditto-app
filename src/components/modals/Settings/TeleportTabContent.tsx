@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   Check,
   ClipboardCopy,
@@ -129,10 +130,10 @@ const CapsuleCard: Component<{
   // background; the status hook polls while the card is mounted.
   const status = useTeleportCapsuleStatus(() => props.capsule.id)
   const mirrors = createMemo(() =>
-    status.isSuccess ? status.data.mirrors : []
+    status.isSuccess ? (queryData(status)?.mirrors ?? []) : []
   )
   const offloadReady = createMemo(
-    () => status.isSuccess && status.data.offloadReady
+    () => status.isSuccess && queryData(status)?.offloadReady
   )
   return (
     <div
@@ -266,10 +267,10 @@ const TeleportTabContent: Component = () => {
   const closeSettingsModal = modal.createCloseHandler(ModalId.settings)
 
   const capsules = createMemo(() =>
-    capsulesQuery.isSuccess ? capsulesQuery.data.capsules : []
+    capsulesQuery.isSuccess ? (queryData(capsulesQuery)?.capsules ?? []) : []
   )
   const userTier = createMemo(() =>
-    userQuery.isSuccess ? (userQuery.data?.planTier ?? 0) : 0
+    userQuery.isSuccess ? (queryData(userQuery)?.planTier ?? 0) : 0
   )
   // Locked below the teleport tier, or when the server reports no capsule
   // allowance for this plan (capsuleLimit 0; -1 is unlimited).
@@ -280,16 +281,16 @@ const TeleportTabContent: Component = () => {
     () =>
       unavailable() ||
       (userQuery.isSuccess && userTier() < TELEPORT_TIER) ||
-      (targetsQuery.isSuccess && targetsQuery.data.capsuleLimit === 0)
+      (targetsQuery.isSuccess && queryData(targetsQuery)?.capsuleLimit === 0)
   )
   const targets = createMemo(() =>
-    targetsQuery.isSuccess ? targetsQuery.data.targets : []
+    targetsQuery.isSuccess ? (queryData(targetsQuery)?.targets ?? []) : []
   )
   const quotaGb = createMemo(() =>
-    targetsQuery.isSuccess ? targetsQuery.data.quotaGb : 0
+    targetsQuery.isSuccess ? (queryData(targetsQuery)?.quotaGb ?? 0) : 0
   )
   const endpoints = createMemo(() =>
-    endpointsQuery.isSuccess ? endpointsQuery.data.endpoints : []
+    endpointsQuery.isSuccess ? (queryData(endpointsQuery)?.endpoints ?? []) : []
   )
   const busy = () =>
     verifyMutation.isPending ||
@@ -336,7 +337,7 @@ const TeleportTabContent: Component = () => {
     const capsule = cloudCapsule()
     if (!capsule) return
     try {
-      const session = await launchMutation.mutateAsync({
+      const session = await launchMutation.mutate({
         id: capsule.id,
         session: {
           harness: harness(),
@@ -585,7 +586,9 @@ const TeleportTabContent: Component = () => {
                     <button
                       type="button"
                       role="radio"
-                      aria-checked={harness() === option.value}
+                      aria-checked={
+                        harness() === option.value ? "true" : "false"
+                      }
                       class={cn(
                         "rounded-full border px-3 py-1 text-sm",
                         harness() === option.value

@@ -1,4 +1,4 @@
-import { For, Match, onCleanup, onMount, Show, Switch } from "solid-js"
+import { For, Match, onSettled, Show, Switch } from "solid-js"
 import { createV2ListMotion } from "./v2ListMotion"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
@@ -168,9 +168,8 @@ function emptyDescription(category: V2FileCategory): string {
 export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
   const t = useT()
   let listRef: HTMLDivElement | undefined
-  onMount(() => {
-    const dispose = createV2ListMotion(() => listRef)
-    onCleanup(dispose)
+  onSettled(() => {
+    return createV2ListMotion(() => listRef)
   })
   const directory = useV2FilesDirectory()
   const isSidebar = () => props.variant === "sidebar"
@@ -270,13 +269,13 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
       ref={(element) => {
         listRef = element
       }}
-      class={
-        isSidebar() ? "v2-sidebar-compact-list is-file-list" : "v2-file-list"
-      }
-      classList={{
-        "is-empty": !isSidebar() && directory.categoryEmpty(),
-        "is-grid": !isSidebar() && directory.layout() === "grid",
-      }}
+      class={[
+        isSidebar() ? "v2-sidebar-compact-list is-file-list" : "v2-file-list",
+        {
+          "is-empty": !isSidebar() && directory.categoryEmpty(),
+          "is-grid": !isSidebar() && directory.layout() === "grid",
+        },
+      ]}
       aria-label={`${directory.categoryLabel()} files`}
     >
       <Show when={!isSidebar()}>

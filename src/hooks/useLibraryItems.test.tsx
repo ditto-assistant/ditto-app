@@ -1,7 +1,8 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { Suspense } from "solid-js"
+import { Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LibraryItem, LibraryPage } from "@/api/library"
 import { useLibraryItems } from "./useLibraryItems"
@@ -98,9 +99,9 @@ function renderLibrary() {
   }
   render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={suspended()}>
+      <Loading fallback={suspended()}>
         <Probe />
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
   return { controller: () => controller, suspended }
@@ -110,15 +111,21 @@ describe("useLibraryItems", () => {
   it("never suspends and reads as unavailable on a backend without the Library", async () => {
     mocks.fetch.mockRejectedValue(new DittoHTTPError(404, "not found"))
     const { suspended, controller } = renderLibrary()
+    flush()
     expect(suspended).not.toHaveBeenCalled()
     await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1))
+    flush()
     expect(screen.getByTestId("available")).toHaveTextContent("false")
+    flush()
     expect(screen.getByTestId("names")).toHaveTextContent("")
+    flush()
     expect(screen.getByTestId("drive")).toHaveTextContent("none")
+    flush()
     expect(suspended).not.toHaveBeenCalled()
     await waitFor(() =>
       expect(client.getQueryCache().getAll()[0]?.state.status).toBe("error")
     )
+    flush()
     expect(controller().isError()).toBe(false)
   })
 
@@ -128,10 +135,13 @@ describe("useLibraryItems", () => {
       .mockResolvedValueOnce(page([item("a")]))
     const { controller } = renderLibrary()
     await waitFor(() => expect(controller().isError()).toBe(true))
+    flush()
     expect(controller().items()).toEqual([])
     await controller().refetch()
     await waitFor(() => expect(controller().isError()).toBe(false))
+    flush()
     expect(controller().items()[0].name).toBe("File a")
+    flush()
     expect(mocks.fetch).toHaveBeenCalledTimes(2)
   })
 
@@ -143,7 +153,9 @@ describe("useLibraryItems", () => {
     await waitFor(() =>
       expect(screen.getByTestId("names")).toHaveTextContent("File a,File b")
     )
+    flush()
     expect(mocks.fetch.mock.calls[1][0]).toContain("cursor=c1")
+    flush()
     expect(screen.getByTestId("available")).toHaveTextContent("true")
   })
 
@@ -155,10 +167,15 @@ describe("useLibraryItems", () => {
     await waitFor(() => expect(controller().items()).toHaveLength(1))
     await controller().refetch()
     await waitFor(() => expect(controller().isError()).toBe(true))
+    flush()
     expect(controller().available()).toBe(true)
+    flush()
     expect(controller().items()[0].name).toBe("File a")
+    flush()
     expect(controller().driveSource()?.enabled).toBe(true)
+    flush()
     expect(screen.getByTestId("names")).toHaveTextContent("File a")
+    flush()
     expect(suspended).not.toHaveBeenCalled()
   })
 
@@ -172,9 +189,13 @@ describe("useLibraryItems", () => {
     await waitFor(() =>
       expect(client.getQueryCache().getAll()[0]?.state.status).toBe("error")
     )
+    flush()
     expect(controller().available()).toBe(false)
+    flush()
     expect(controller().items()).toEqual([])
+    flush()
     expect(controller().driveSource()).toBeUndefined()
+    flush()
     expect(controller().isError()).toBe(false)
   })
 
@@ -186,11 +207,13 @@ describe("useLibraryItems", () => {
       expect(screen.getByTestId("names")).toHaveTextContent("File a")
     )
     await controller().setFavorite(controller().items()[0], true)
+    flush()
     expect(mocks.update).toHaveBeenCalledWith(
       "a",
       { favorite: true },
       undefined
     )
+    flush()
     expect(controller().items()[0].favorite).toBe(false)
   })
 
@@ -205,6 +228,7 @@ describe("useLibraryItems", () => {
     await waitFor(() =>
       expect(screen.getByTestId("names")).toHaveTextContent("")
     )
+    flush()
     expect(screen.getByTestId("drive")).toHaveTextContent("false")
   })
 })

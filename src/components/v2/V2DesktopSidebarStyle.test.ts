@@ -106,7 +106,7 @@ describe("V2 desktop sidebar style contract", () => {
     expect(mobileMenuSource).toMatch(
       /<V2StudioSidebar\s+mobile\s+onToggle=\{props\.onClose\}\s+onNavigate=\{navigate\}\s*\/>/
     )
-    expect(studioSidebarSource).toContain("<Suspense")
+    expect(studioSidebarSource).toContain("<Loading")
     expect(shellSource).not.toContain("V2GlobalRail")
     expect(shellSource).not.toContain("has-desktop-global-rail")
     expect(shellSource).not.toContain("shouldShowV2MasterSidebar")

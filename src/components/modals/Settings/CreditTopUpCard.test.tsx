@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -22,6 +23,8 @@ const mocks = vi.hoisted(() => ({
     isError: false,
     isLoading: false,
     isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
   },
   productsQuery: {
     data: [
@@ -37,6 +40,8 @@ const mocks = vi.hoisted(() => ({
     isError: false,
     isLoading: false,
     isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
   },
   isRevenueCatPurchaseCancelled: vi.fn(() => false),
   purchaseRevenueCatCreditProduct: vi.fn(),
@@ -53,6 +58,8 @@ const mocks = vi.hoisted(() => ({
     data: { balance: 0 },
     isLoading: false,
     isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
     isError: false,
     refetch: vi.fn(),
   },
@@ -195,11 +202,13 @@ describe("CreditTopUpCard", () => {
     expect(screen.getByText("25.000B credits")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "$25" }))
+    flush()
     await waitFor(() => {
       expect(screen.getByText("25.000B credits")).toBeInTheDocument()
     })
 
     fireEvent.click(screen.getByRole("button", { name: /Buy credits/i }))
+    flush()
 
     await waitFor(() => {
       expect(mocks.startTokenCheckout).toHaveBeenCalledWith(25)
@@ -238,10 +247,12 @@ describe("CreditTopUpCard", () => {
         })
       render(() => <CreditTopUpCard />)
       fireEvent.click(screen.getByRole("button", { name: /Buy credits/i }))
+      flush()
       const prepare = await screen.findByRole("button", {
         name: "Prepare billing details",
       })
       fireEvent.click(prepare)
+      flush()
       await waitFor(() =>
         expect(mocks.setupCreditFunding).toHaveBeenCalledOnce()
       )
@@ -253,7 +264,9 @@ describe("CreditTopUpCard", () => {
         const opening = screen.getByRole("button", { name: "Opening checkout" })
         expect(opening).toBeDisabled()
         fireEvent.click(opening)
+        flush()
         fireEvent.click(prepare)
+        flush()
         expect(mocks.setupCreditFunding).toHaveBeenCalledOnce()
         expect(mocks.startTokenCheckout).toHaveBeenCalledOnce()
       } else if (mode === "setup failure") {
@@ -289,6 +302,7 @@ describe("CreditTopUpCard", () => {
     expect(screen.queryByText("Current balance")).toBeNull()
     expect(mocks.startTokenCheckout).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: /Buy credits/i }))
+    flush()
     await waitFor(() =>
       expect(mocks.startTokenCheckout).toHaveBeenCalledExactlyOnceWith(
         25,
@@ -303,6 +317,7 @@ describe("CreditTopUpCard", () => {
     fireEvent.input(screen.getByLabelText("Amount"), {
       target: { value: "4" },
     })
+    flush()
 
     expect(
       screen.getByText("Enter a whole-dollar amount of at least $25.")
@@ -355,11 +370,13 @@ describe("CreditTopUpCard", () => {
     ).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /10\.000B credits/i }))
+    flush()
     expect(mocks.purchaseRevenueCatCreditProduct).not.toHaveBeenCalled()
 
     fireEvent.click(
       screen.getByRole("button", { name: /Purchase with Apple/i })
     )
+    flush()
 
     await waitFor(() => {
       expect(mocks.purchaseRevenueCatCreditProduct).toHaveBeenCalledWith(
@@ -415,6 +432,7 @@ describe("CreditTopUpCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Purchase with Apple/i })
     )
+    flush()
 
     await flushPromises()
 
@@ -451,6 +469,7 @@ describe("CreditTopUpCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Purchase with Apple/i })
     )
+    flush()
 
     await waitFor(() => {
       expect(mocks.toast.error).toHaveBeenCalledWith(
@@ -484,6 +503,7 @@ describe("CreditTopUpCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Purchase with Apple/i })
     )
+    flush()
     await flushPromises()
 
     expect(mocks.refreshRevenueCatCreditPurchase).toHaveBeenCalledOnce()
@@ -520,6 +540,7 @@ describe("CreditTopUpCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Purchase with Apple/i })
     )
+    flush()
 
     await waitFor(() => {
       expect(mocks.toast.error).toHaveBeenCalledWith(
@@ -546,6 +567,7 @@ describe("CreditTopUpCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Purchase with Apple/i })
     )
+    flush()
 
     await waitFor(() => {
       expect(mocks.toast.info).toHaveBeenCalledWith(

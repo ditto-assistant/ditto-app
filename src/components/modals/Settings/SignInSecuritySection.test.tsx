@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -77,8 +78,10 @@ const renderSection = (fallbackEmail?: string) =>
     />
   ))
 
-const typeInto = (element: Element, value: string) =>
+const typeInto = (element: Element, value: string) => {
   fireEvent.input(element, { target: { value } })
+  flush()
+}
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -171,6 +174,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change email" }))
+    flush()
     typeInto(screen.getByLabelText("New email address"), "New@Example.com")
     typeInto(
       screen.getByLabelText("Current password", { exact: true }),
@@ -179,6 +183,7 @@ describe("SignInSecuritySection", () => {
     fireEvent.submit(
       screen.getByRole("button", { name: "Send confirmation link" })
     )
+    flush()
 
     await waitFor(() => {
       expect(mocks.changeEmail).toHaveBeenCalledOnce()
@@ -202,6 +207,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change email" }))
+    flush()
     typeInto(screen.getByLabelText("New email address"), "new@example.com")
     typeInto(
       screen.getByLabelText("Current password", { exact: true }),
@@ -210,6 +216,7 @@ describe("SignInSecuritySection", () => {
     fireEvent.submit(
       screen.getByRole("button", { name: "Send confirmation link" })
     )
+    flush()
 
     await waitFor(() => {
       expect(captured).toEqual({ kind: "password", password: "current-pw" })
@@ -221,12 +228,14 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change password" }))
+    flush()
     typeInto(screen.getByLabelText("New password", { exact: true }), "short")
     typeInto(
       screen.getByLabelText("Confirm new password", { exact: true }),
       "short"
     )
     fireEvent.submit(screen.getByRole("button", { name: "Update password" }))
+    flush()
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Please use at least 6 characters."
@@ -239,6 +248,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change password" }))
+    flush()
     typeInto(
       screen.getByLabelText("New password", { exact: true }),
       "long-enough"
@@ -248,6 +258,7 @@ describe("SignInSecuritySection", () => {
       "different-one"
     )
     fireEvent.submit(screen.getByRole("button", { name: "Update password" }))
+    flush()
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Those passwords don't match."
@@ -260,6 +271,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change password" }))
+    flush()
     typeInto(
       screen.getByLabelText("Current password", { exact: true }),
       "current-pw"
@@ -273,6 +285,7 @@ describe("SignInSecuritySection", () => {
       "new-password"
     )
     fireEvent.submit(screen.getByRole("button", { name: "Update password" }))
+    flush()
 
     await waitFor(() => {
       expect(mocks.changePassword).toHaveBeenCalledOnce()
@@ -295,9 +308,11 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change password" }))
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Email me a reset link instead" })
     )
+    flush()
 
     await waitFor(() => {
       expect(mocks.sendPasswordResetToSelf).toHaveBeenCalledOnce()
@@ -310,6 +325,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
+    flush()
 
     // No email input here: the credential must use the account's own address.
     expect(screen.queryByLabelText("New email address")).not.toBeInTheDocument()
@@ -328,6 +344,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
+    flush()
     typeInto(
       screen.getByLabelText("New password", { exact: true }),
       "new-password"
@@ -337,11 +354,13 @@ describe("SignInSecuritySection", () => {
       "new-password"
     )
     fireEvent.submit(screen.getByRole("button", { name: "Set password" }))
+    flush()
 
     const confirm = await screen.findByRole("button", {
       name: "Continue with Google",
     })
     fireEvent.click(confirm)
+    flush()
 
     await waitFor(() => {
       expect(captured).toEqual({ kind: "oauth", providerID: "google.com" })
@@ -357,6 +376,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
+    flush()
     typeInto(
       screen.getByLabelText("New password", { exact: true }),
       "new-password"
@@ -366,9 +386,11 @@ describe("SignInSecuritySection", () => {
       "new-password"
     )
     fireEvent.submit(screen.getByRole("button", { name: "Set password" }))
+    flush()
 
     await screen.findByRole("button", { name: "Continue with Google" })
     fireEvent.click(screen.getByRole("button", { name: "Not now" }))
+    flush()
 
     await waitFor(() => {
       expect(
@@ -387,6 +409,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change email" }))
+    flush()
     typeInto(screen.getByLabelText("New email address"), "taken@example.com")
     typeInto(
       screen.getByLabelText("Current password", { exact: true }),
@@ -395,6 +418,7 @@ describe("SignInSecuritySection", () => {
     fireEvent.submit(
       screen.getByRole("button", { name: "Send confirmation link" })
     )
+    flush()
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "That email is already used by another Ditto account."
@@ -418,6 +442,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
+    flush()
     typeInto(
       screen.getByLabelText("New password", { exact: true }),
       "new-password"
@@ -427,6 +452,7 @@ describe("SignInSecuritySection", () => {
       "new-password"
     )
     fireEvent.submit(screen.getByRole("button", { name: "Set password" }))
+    flush()
 
     await waitFor(() => {
       expect(
@@ -455,6 +481,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
+    flush()
     typeInto(
       screen.getByLabelText("New password", { exact: true }),
       "new-password"
@@ -464,6 +491,7 @@ describe("SignInSecuritySection", () => {
       "new-password"
     )
     fireEvent.submit(screen.getByRole("button", { name: "Set password" }))
+    flush()
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /can't confirm your identity/i
@@ -476,6 +504,7 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
+    flush()
     typeInto(
       screen.getByLabelText("New password", { exact: true }),
       "new-password"
@@ -485,6 +514,7 @@ describe("SignInSecuritySection", () => {
       "new-password"
     )
     fireEvent.submit(screen.getByRole("button", { name: "Set password" }))
+    flush()
 
     await waitFor(() => {
       expect(mocks.toastInfo).toHaveBeenCalledOnce()

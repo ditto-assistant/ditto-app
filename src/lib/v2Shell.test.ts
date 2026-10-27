@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { afterEach, describe, expect, it } from "vitest"
 import { setActiveCodeThreadId } from "@/lib/codeThreads"
 import {
@@ -26,16 +27,21 @@ import {
 describe("V2 shell destination registry", () => {
   afterEach(() => {
     setMainSurface("new-chat")
+    flush()
     requestSettings()
+    flush()
     returnFromSettings()
+    flush()
   })
 
   it("maps the agent-tasks surface to Code or the Library by its view", () => {
     requestCode()
+    flush()
     expect(v2DestinationForSurface("agent-tasks")).toBe("code")
     expect(v2PanelShowsChats("agent-tasks")).toBe(false)
     expect(shouldShowV2Composer("agent-tasks")).toBe(false)
     requestAgentTasks()
+    flush()
     expect(v2DestinationForSurface("agent-tasks")).toBe("files")
   })
 
@@ -82,9 +88,11 @@ describe("V2 shell destination registry", () => {
     expect(v2DestinationForSurface("chat")).toBe("chats")
     // A Ditto Code task's thread is a chat thread framed as Code.
     setActiveCodeThreadId("thread-code-1")
+    flush()
     expect(v2DestinationForSurface("chat")).toBe("code")
     expect(v2PanelShowsChats("chat")).toBe(false)
     setActiveCodeThreadId(null)
+    flush()
     expect(v2DestinationForSurface("chat")).toBe("chats")
   })
 

@@ -82,14 +82,13 @@ export default function V2NewAgentSheet(props: {
   const hasSeeds = () => seedItems().length > 0
 
   // Debounced search, matching main's 300ms / 2-character threshold.
-  createEffect(() => {
-    const term = searchTerm()
+  createEffect(searchTerm, (term) => {
     if (term.length < 2) {
       search.clear()
       return
     }
     const id = setTimeout(() => search.search(term), 300)
-    onCleanup(() => clearTimeout(id))
+    return () => clearTimeout(id)
   })
 
   const addSubject = (id: string, label: string): void => {
@@ -151,7 +150,7 @@ export default function V2NewAgentSheet(props: {
                 : {}),
             })
           : await (async () => {
-              const agent = await createAgent.mutateAsync({ name, kg })
+              const agent = await createAgent.mutate({ name, kg })
               const main = synthesizeAgentMainThread(agent)
               if (stillCurrent()) registerThreadMetadata(main, [agent])
               return main

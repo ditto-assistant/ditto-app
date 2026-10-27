@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { MemoryRouter, Route } from "@solidjs/router"
-import { createSignal } from "solid-js"
+import { TestRouter } from "@/test/renderWithRouter"
+import { createSignal, flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentJob } from "@/api/agentJobs"
 
@@ -97,9 +97,10 @@ describe("workflow-created Code tasks", () => {
     ])
     mocks.jobs = jobs
     render(() => (
-      <MemoryRouter>
-        <Route path="/" component={() => <V2CodeSidebarPanel />} />
-      </MemoryRouter>
+      <TestRouter
+        routes={[{ path: "/", component: V2CodeSidebarPanel }]}
+        url="/"
+      />
     ))
     const group = screen.getByRole("button", {
       name: /Daily data-exfiltration audit\s*Created by workflow/,
@@ -119,6 +120,7 @@ describe("workflow-created Code tasks", () => {
     ).toHaveLength(2)
     // A status refresh must not fold the history the person just opened.
     setJobs([...jobs()])
+    flush()
     expect(
       screen.getByRole("button", {
         name: /Daily data-exfiltration audit\s*Created by workflow/,
@@ -138,9 +140,10 @@ describe("workflow-created Code tasks", () => {
   it("opens a group with active work automatically", () => {
     mocks.jobs = () => [{ ...task("working", "one"), status: "running" }]
     render(() => (
-      <MemoryRouter>
-        <Route path="/" component={() => <V2CodeSidebarPanel />} />
-      </MemoryRouter>
+      <TestRouter
+        routes={[{ path: "/", component: V2CodeSidebarPanel }]}
+        url="/"
+      />
     ))
     expect(
       screen.getByRole("button", {

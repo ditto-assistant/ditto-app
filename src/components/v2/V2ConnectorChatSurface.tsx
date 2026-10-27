@@ -19,20 +19,19 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
-  type JSX,
   Match,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
   untrack,
 } from "solid-js"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
-import { createStore, reconcile, unwrap } from "solid-js/store"
+import { createStore, reconcile, snapshot } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
-import { Dynamic, Portal } from "solid-js/web"
+import { Dynamic, Portal } from "@solidjs/web"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import {
   backfillWhatsAppThread,
@@ -173,6 +172,7 @@ import "@/components/chat-message/ConnectorTranscript.css"
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import "./V2ConnectorChat.css"
 import { liveDockObstacleRef } from "@/lib/liveDockObstacles"
+import type { JSX } from "@solidjs/web"
 
 const PLATFORM_LABEL: Record<ConnectorPlatform, string> = {
   slack: "Slack",
@@ -425,19 +425,20 @@ const AttachmentIcon: Component<{ type: string }> = (props) => {
 const ComposerFilePreview: Component<{ file: File }> = (props) => {
   const type = () => connectorAttachmentTypeForFile(props.file)
   const [preview, setPreview] = createSignal("")
-  createEffect(() => {
-    const file = props.file
-    if (connectorAttachmentTypeForFile(file) !== "image") {
-      setPreview("")
-      return
+  createEffect(
+    () => props.file,
+    (file) => {
+      if (connectorAttachmentTypeForFile(file) !== "image") {
+        setPreview("")
+        return
+      }
+      const url = URL.createObjectURL(file)
+      setPreview(url)
+      return () => {
+        URL.revokeObjectURL(url)
+      }
     }
-    const url = URL.createObjectURL(file)
-    setPreview(url)
-    onCleanup(() => {
-      setPreview("")
-      URL.revokeObjectURL(url)
-    })
-  })
+  )
   return (
     <Show
       when={preview()}
@@ -494,8 +495,8 @@ export const ConnectorAttachmentView: Component<{
 
   const isAuthenticated = () => props.attachment.url.startsWith("/api/")
 
-  const load = async (): Promise<string> => {
-    if (localURL()) return localURL()
+  const load = async (reset = false): Promise<string> => {
+    if (!reset && localURL()) return localURL()
     if (!props.attachment.url) {
       setState("error")
       setError(t(msg("Attachment unavailable")))
@@ -507,7 +508,7 @@ export const ConnectorAttachmentView: Component<{
       props.onImageReady?.(props.attachment.url)
       return props.attachment.url
     }
-    if (state() === "loading") return ""
+    if (!reset && state() === "loading") return ""
     controller?.abort()
     controller = new AbortController()
     const request = controller
@@ -554,7 +555,7 @@ export const ConnectorAttachmentView: Component<{
     }
     setLocalURL("")
     setState("idle")
-    void load()
+    void load(true)
   }
 
   const download = async () => {
@@ -568,38 +569,36 @@ export const ConnectorAttachmentView: Component<{
   }
 
   createEffect(
-    on(
-      () => [props.attachment.url, props.attachment.type] as const,
-      () => {
-        controller?.abort()
-        controller = undefined
-        if (objectURL) URL.revokeObjectURL(objectURL)
-        objectURL = ""
-        setLocalURL("")
-        setState("idle")
-        setError("")
-        if (props.attachment.type === "file") return
-        if (!isAuthenticated()) {
-          void load()
-          return
-        }
-        if (typeof IntersectionObserver === "undefined") {
-          void load()
-          return
-        }
-        const observer = new IntersectionObserver(
-          (entries) => {
-            if (entries.some((entry) => entry.isIntersecting)) {
-              observer.disconnect()
-              void load()
-            }
-          },
-          { rootMargin: "240px" }
-        )
-        if (root) observer.observe(root)
-        onCleanup(() => observer.disconnect())
+    () => [props.attachment.url, props.attachment.type] as const,
+    () => {
+      controller?.abort()
+      controller = undefined
+      if (objectURL) URL.revokeObjectURL(objectURL)
+      objectURL = ""
+      setLocalURL("")
+      setState("idle")
+      setError("")
+      if (props.attachment.type === "file") return
+      if (!isAuthenticated()) {
+        void load(true)
+        return
       }
-    )
+      if (typeof IntersectionObserver === "undefined") {
+        void load(true)
+        return
+      }
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            observer.disconnect()
+            void load(true)
+          }
+        },
+        { rootMargin: "240px" }
+      )
+      if (root) observer.observe(root)
+      return () => observer.disconnect()
+    }
   )
 
   onCleanup(() => {
@@ -613,14 +612,16 @@ export const ConnectorAttachmentView: Component<{
       ref={(element) => {
         root = element
       }}
-      class="v2-connector-attachment"
-      classList={{
-        "is-file": props.attachment.type === "file",
-        "is-image":
-          props.attachment.type === "image" &&
-          !!props.attachment.url &&
-          state() !== "error",
-      }}
+      class={[
+        "v2-connector-attachment",
+        {
+          "is-file": props.attachment.type === "file",
+          "is-image":
+            props.attachment.type === "image" &&
+            !!props.attachment.url &&
+            state() !== "error",
+        },
+      ]}
     >
       <Switch>
         <Match when={!props.attachment.url}>
@@ -967,11 +968,12 @@ const ReactionPills: Component<{
           {(reaction) => (
             <button
               type="button"
-              class="v2-connector-reaction"
-              classList={{ "is-mine": reaction.byMe }}
-              aria-pressed={reaction.byMe}
+              class={["v2-connector-reaction", { "is-mine": reaction.byMe }]}
+              aria-pressed={reaction.byMe ? "true" : "false"}
               aria-disabled={
                 !reaction.byMe && !connectorReactionCanAdd(reaction)
+                  ? "true"
+                  : "false"
               }
               // The emoji alone is meaningless to a screen reader; the label
               // says what it is and what pressing it does.
@@ -1038,29 +1040,29 @@ const MessageActions: Component<{
 }> = (props) => {
   const t = useT()
   const [editNow, setEditNow] = createSignal(Date.now())
-  createEffect(() => {
-    const message = props.message
-    const provider = props.actions.provider?.()
-    const now = Date.now()
-    setEditNow(now)
-    // Only eligible recent GroupMe rows need a deadline; historical rows
-    // allocate no timer and no row polls a clock on an interval.
-    if (
-      provider?.trim().toLowerCase() !== "groupme" ||
-      !connectorMessageActions(
-        message,
-        provider,
-        now,
-        props.actions.threadKind?.()
-      ).canEdit
-    )
-      return
-    const timer = window.setTimeout(
-      () => setEditNow(Date.now()),
-      Math.max(0, Date.parse(message.sentAt) + 15 * 60 * 1000 - now)
-    )
-    onCleanup(() => window.clearTimeout(timer))
-  })
+  createEffect(
+    () => ({
+      message: { ...props.message },
+      provider: props.actions.provider?.(),
+      threadKind: props.actions.threadKind?.(),
+    }),
+    ({ message, provider, threadKind }) => {
+      const now = Date.now()
+      setEditNow(now)
+      // Only eligible recent GroupMe rows need a deadline; historical rows
+      // allocate no timer and no row polls a clock on an interval.
+      if (
+        provider?.trim().toLowerCase() !== "groupme" ||
+        !connectorMessageActions(message, provider, now, threadKind).canEdit
+      )
+        return
+      const timer = window.setTimeout(
+        () => setEditNow(Date.now()),
+        Math.max(0, Date.parse(message.sentAt) + 15 * 60 * 1000 - now)
+      )
+      return () => window.clearTimeout(timer)
+    }
+  )
   const allowed = () =>
     connectorMessageActions(
       props.message,
@@ -1105,170 +1107,176 @@ const MessageActions: Component<{
     })
   }
 
-  createEffect(() => {
-    if (!props.contextPoint && !menuOpen() && !pickerOpen()) return
-    fullPickerOpen()
-    const requestedPoint = props.contextPoint
-    const syncPickerViewport = (): void => {
-      if (!picker?.isConnected) return
-      const viewport = connectorMenuViewport()
-      const height = Math.max(1, viewport.bottom - viewport.top)
-      picker.style.setProperty(
-        "--v2-connector-picker-left",
-        `${(viewport.left + viewport.right) / 2}px`
-      )
-      picker.style.setProperty(
-        "--v2-connector-picker-bottom",
-        `${Math.max(12, window.innerHeight - viewport.bottom + 4)}px`
-      )
-      picker.style.setProperty(
-        "--v2-connector-picker-width",
-        `${Math.max(1, viewport.right - viewport.left - 8)}px`
-      )
-      picker.style.setProperty(
-        "--v2-connector-picker-max-height",
-        `${Math.min(420, Math.max(120, height / 2), height)}px`
-      )
-    }
-    /**
-     * The menu's size, captured ONCE when it first places.
-     *
-     * Re-measuring inside `place()` on every transcript scroll event forced a
-     * synchronous layout per scroll — a read followed by two style writes —
-     * on the surface this repo already tracks for input latency, in the one
-     * state an active chat is always in (`scrollToBottom()` on every inbound
-     * message while pinned). The menu's size does not change while it is
-     * open, so one measurement serves every re-anchor.
-     */
-    let menuSize: { width: number; height: number } | undefined
-    let transcriptBounds: { top: number; bottom: number } | undefined
-    /** Places the menu at a point, clamped to the usable viewport. */
-    const place = (point: { x: number; y: number }): void => {
-      const element = menu
-      if (!element?.isConnected) return
-      const viewport = connectorMenuViewport()
-      if (!menuSize) {
-        const history = moreButton
-          ?.closest(".v2-connector-chat")
-          ?.querySelector(".v2-connector-chat-scroll")
-          ?.getBoundingClientRect()
-        if (history && history.height > 0) transcriptBounds = history
-      }
-      // Keep the input and destination controls available for outside-tap
-      // dismissal. Long menus scroll within the transcript's visible area.
-      if (transcriptBounds) {
-        viewport.top = Math.max(
-          viewport.top,
-          transcriptBounds.top + MENU_EDGE_GAP_PX
+  createEffect(
+    () => ({
+      point: props.contextPoint,
+      menuOpen: menuOpen(),
+      pickerOpen: pickerOpen(),
+      fullPickerOpen: fullPickerOpen(),
+    }),
+    ({ point: requestedPoint, menuOpen, pickerOpen }) => {
+      if (!requestedPoint && !menuOpen && !pickerOpen) return
+      const syncPickerViewport = (): void => {
+        if (!picker?.isConnected) return
+        const viewport = connectorMenuViewport()
+        const height = Math.max(1, viewport.bottom - viewport.top)
+        picker.style.setProperty(
+          "--v2-connector-picker-left",
+          `${(viewport.left + viewport.right) / 2}px`
         )
-        viewport.bottom = Math.min(
-          viewport.bottom,
-          transcriptBounds.bottom - MENU_EDGE_GAP_PX
+        picker.style.setProperty(
+          "--v2-connector-picker-bottom",
+          `${Math.max(12, window.innerHeight - viewport.bottom + 4)}px`
+        )
+        picker.style.setProperty(
+          "--v2-connector-picker-width",
+          `${Math.max(1, viewport.right - viewport.left - 8)}px`
+        )
+        picker.style.setProperty(
+          "--v2-connector-picker-max-height",
+          `${Math.min(420, Math.max(120, height / 2), height)}px`
         )
       }
-      if (!menuSize) {
-        element.style.maxHeight = `${Math.max(1, viewport.bottom - viewport.top)}px`
-        const rect = element.getBoundingClientRect()
-        menuSize = { width: rect.width, height: rect.height }
-      }
-      element.style.left = `${clampMenuAxis(point.x, menuSize.width, viewport.left, viewport.right)}px`
-      element.style.top = `${clampMenuAxis(point.y, menuSize.height, viewport.top, viewport.bottom)}px`
-    }
-    // Resolved PER EVENT rather than captured once: if the transcript
-    // remounts while a menu is open, a node captured here goes stale,
-    // `event.target === scroller` stops matching, and every scroll falls
-    // through to dismiss — reinstating the open-and-vanish behaviour this was
-    // written to remove.
-    let scrollBase = 0
-    let placedAt: { x: number; y: number } | undefined
-    queueMicrotask(() => {
-      syncPickerViewport()
-      const element = menu
-      const anchor = moreButton?.getBoundingClientRect()
-      const point =
-        requestedPoint ??
-        (anchor ? { x: anchor.left, y: anchor.bottom } : undefined)
-      if (!point || !element?.isConnected) return
-      placedAt = point
-      scrollBase =
-        document.querySelector<HTMLElement>(".v2-connector-chat-scroll")
-          ?.scrollTop ?? 0
-      place(point)
-      // The first TOP-LEVEL menuitem, not the first one in DOM order: the
-      // reaction bar now sits above the actions, so `[role="menuitem"]` alone
-      // focused "React with 👍" and a keyboard user pressing Enter after
-      // ContextMenu/Shift+F10 sent a reaction to a live chat instead of
-      // opening Reply.
-      const firstAction =
-        element.querySelector<HTMLElement>(':scope > [role="menuitem"]') ??
-        element.querySelector<HTMLElement>('[role="menuitem"]')
-      firstAction?.focus()
-    })
-    const dismiss = (event: Event): void => {
-      if (
-        menu?.contains(event.target as Node) ||
-        picker?.contains(event.target as Node) ||
-        moreButton?.contains(event.target as Node)
-      )
-        return
-      close()
-    }
-    const onScroll = (event: Event): void => {
-      if (
-        menu?.contains(event.target as Node) ||
-        picker?.contains(event.target as Node)
-      )
-        return
-      // Focusing search can pan the document as the keyboard opens. This is
-      // not an outside tap; keep the sheet and its search text in place.
-      if (fullPickerOpen()) {
-        syncPickerViewport()
-        return
-      }
-      // Re-anchor rather than dismiss when the TRANSCRIPT scrolls. In an
-      // active chat `scrollToBottom()` runs on every inbound message, so
-      // closing here meant the menu opened and vanished within a frame and
-      // the gesture again did nothing — the exact failure the deferred-tap
-      // re-anchor was introduced to remove.
-      const scrollTarget = event.target as HTMLElement | null
-      if (scrollTarget?.classList?.contains("v2-connector-chat-scroll")) {
-        if (placedAt) {
-          const delta = scrollTarget.scrollTop - scrollBase
-          scrollBase = scrollTarget.scrollTop
-          placedAt = { x: placedAt.x, y: placedAt.y - delta }
-          place(placedAt)
+      /**
+       * The menu's size, captured ONCE when it first places.
+       *
+       * Re-measuring inside `place()` on every transcript scroll event forced a
+       * synchronous layout per scroll — a read followed by two style writes —
+       * on the surface this repo already tracks for input latency, in the one
+       * state an active chat is always in (`scrollToBottom()` on every inbound
+       * message while pinned). The menu's size does not change while it is
+       * open, so one measurement serves every re-anchor.
+       */
+      let menuSize: { width: number; height: number } | undefined
+      let transcriptBounds: { top: number; bottom: number } | undefined
+      /** Places the menu at a point, clamped to the usable viewport. */
+      const place = (point: { x: number; y: number }): void => {
+        const element = menu
+        if (!element?.isConnected) return
+        const viewport = connectorMenuViewport()
+        if (!menuSize) {
+          const history = moreButton
+            ?.closest(".v2-connector-chat")
+            ?.querySelector(".v2-connector-chat-scroll")
+            ?.getBoundingClientRect()
+          if (history && history.height > 0) transcriptBounds = history
         }
-        // The quick picker is positioned inside its message row and already
-        // travels with it. It has no fixed menu point to re-anchor, but the
-        // same transcript scroll must not dismiss it before a choice is made.
-        return
+        // Keep the input and destination controls available for outside-tap
+        // dismissal. Long menus scroll within the transcript's visible area.
+        if (transcriptBounds) {
+          viewport.top = Math.max(
+            viewport.top,
+            transcriptBounds.top + MENU_EDGE_GAP_PX
+          )
+          viewport.bottom = Math.min(
+            viewport.bottom,
+            transcriptBounds.bottom - MENU_EDGE_GAP_PX
+          )
+        }
+        if (!menuSize) {
+          element.style.maxHeight = `${Math.max(1, viewport.bottom - viewport.top)}px`
+          const rect = element.getBoundingClientRect()
+          menuSize = { width: rect.width, height: rect.height }
+        }
+        element.style.left = `${clampMenuAxis(point.x, menuSize.width, viewport.left, viewport.right)}px`
+        element.style.top = `${clampMenuAxis(point.y, menuSize.height, viewport.top, viewport.bottom)}px`
       }
-      dismiss(event)
-    }
-    const onViewportChange = (event: Event): void => {
-      syncPickerViewport()
-      // A keyboard opening/closing or a rotation changes the available box,
-      // not the user's intent to pick a reaction. Re-clamp instead of closing.
-      if (event.type === "resize") {
-        menuSize = undefined
-        transcriptBounds = undefined
+      // Resolved PER EVENT rather than captured once: if the transcript
+      // remounts while a menu is open, a node captured here goes stale,
+      // `event.target === scroller` stops matching, and every scroll falls
+      // through to dismiss — reinstating the open-and-vanish behaviour this was
+      // written to remove.
+      let scrollBase = 0
+      let placedAt: { x: number; y: number } | undefined
+      queueMicrotask(() => {
+        syncPickerViewport()
+        const element = menu
+        const anchor = moreButton?.getBoundingClientRect()
+        const point =
+          requestedPoint ??
+          (anchor ? { x: anchor.left, y: anchor.bottom } : undefined)
+        if (!point || !element?.isConnected) return
+        placedAt = point
+        scrollBase =
+          document.querySelector<HTMLElement>(".v2-connector-chat-scroll")
+            ?.scrollTop ?? 0
+        place(point)
+        // The first TOP-LEVEL menuitem, not the first one in DOM order: the
+        // reaction bar now sits above the actions, so `[role="menuitem"]` alone
+        // focused "React with 👍" and a keyboard user pressing Enter after
+        // ContextMenu/Shift+F10 sent a reaction to a live chat instead of
+        // opening Reply.
+        const firstAction =
+          element.querySelector<HTMLElement>(':scope > [role="menuitem"]') ??
+          element.querySelector<HTMLElement>('[role="menuitem"]')
+        firstAction?.focus()
+      })
+      const dismiss = (event: Event): void => {
+        if (
+          menu?.contains(event.target as Node) ||
+          picker?.contains(event.target as Node) ||
+          moreButton?.contains(event.target as Node)
+        )
+          return
+        close()
       }
-      if (placedAt) place(placedAt)
+      const onScroll = (event: Event): void => {
+        if (
+          menu?.contains(event.target as Node) ||
+          picker?.contains(event.target as Node)
+        )
+          return
+        // Focusing search can pan the document as the keyboard opens. This is
+        // not an outside tap; keep the sheet and its search text in place.
+        if (fullPickerOpen()) {
+          syncPickerViewport()
+          return
+        }
+        // Re-anchor rather than dismiss when the TRANSCRIPT scrolls. In an
+        // active chat `scrollToBottom()` runs on every inbound message, so
+        // closing here meant the menu opened and vanished within a frame and
+        // the gesture again did nothing — the exact failure the deferred-tap
+        // re-anchor was introduced to remove.
+        const scrollTarget = event.target as HTMLElement | null
+        if (scrollTarget?.classList?.contains("v2-connector-chat-scroll")) {
+          if (placedAt) {
+            const delta = scrollTarget.scrollTop - scrollBase
+            scrollBase = scrollTarget.scrollTop
+            placedAt = { x: placedAt.x, y: placedAt.y - delta }
+            place(placedAt)
+          }
+          // The quick picker is positioned inside its message row and already
+          // travels with it. It has no fixed menu point to re-anchor, but the
+          // same transcript scroll must not dismiss it before a choice is made.
+          return
+        }
+        dismiss(event)
+      }
+      const onViewportChange = (event: Event): void => {
+        syncPickerViewport()
+        // A keyboard opening/closing or a rotation changes the available box,
+        // not the user's intent to pick a reaction. Re-clamp instead of closing.
+        if (event.type === "resize") {
+          menuSize = undefined
+          transcriptBounds = undefined
+        }
+        if (placedAt) place(placedAt)
+      }
+      const visual = window.visualViewport
+      document.addEventListener("pointerdown", dismiss)
+      document.addEventListener("scroll", onScroll, true)
+      window.addEventListener("resize", onViewportChange)
+      visual?.addEventListener("resize", onViewportChange)
+      visual?.addEventListener("scroll", onViewportChange)
+      return () => {
+        document.removeEventListener("pointerdown", dismiss)
+        document.removeEventListener("scroll", onScroll, true)
+        window.removeEventListener("resize", onViewportChange)
+        visual?.removeEventListener("resize", onViewportChange)
+        visual?.removeEventListener("scroll", onViewportChange)
+      }
     }
-    const visual = window.visualViewport
-    document.addEventListener("pointerdown", dismiss)
-    document.addEventListener("scroll", onScroll, true)
-    window.addEventListener("resize", onViewportChange)
-    visual?.addEventListener("resize", onViewportChange)
-    visual?.addEventListener("scroll", onViewportChange)
-    onCleanup(() => {
-      document.removeEventListener("pointerdown", dismiss)
-      document.removeEventListener("scroll", onScroll, true)
-      window.removeEventListener("resize", onViewportChange)
-      visual?.removeEventListener("resize", onViewportChange)
-      visual?.removeEventListener("scroll", onViewportChange)
-    })
-  })
+  )
 
   const reactionChoices = createMemo(() => {
     const query = reactionSearch().trim().toLocaleLowerCase()
@@ -1299,12 +1307,13 @@ const MessageActions: Component<{
   let copyRun = 0
   let copiedTimer: ReturnType<typeof setTimeout> | undefined
   onCleanup(() => clearTimeout(copiedTimer))
-  createEffect(() => {
-    void props.message.text
-    void props.message.messageId
-    clearTimeout(copiedTimer)
-    setCopied(false)
-  })
+  createEffect(
+    () => [props.message.text, props.message.messageId],
+    () => {
+      clearTimeout(copiedTimer)
+      setCopied(false)
+    }
+  )
   const copy = (): void => {
     const target = props.message
     const targetText = target.text
@@ -1345,7 +1354,7 @@ const MessageActions: Component<{
             type="button"
             class="v2-connector-message-action"
             aria-label={t(msg("Add a reaction"))}
-            aria-expanded={pickerOpen()}
+            aria-expanded={pickerOpen() ? "true" : "false"}
             onClick={() => {
               setMenuOpen(false)
               setFullPickerOpen(false)
@@ -1398,7 +1407,7 @@ const MessageActions: Component<{
             type="button"
             class="v2-connector-message-action"
             aria-label={t(msg("More actions"))}
-            aria-expanded={menuOpen()}
+            aria-expanded={menuOpen() ? "true" : "false"}
             onClick={() => {
               setPickerOpen(false)
               setMenuOpen(!menuOpen())
@@ -1414,8 +1423,10 @@ const MessageActions: Component<{
 
         <Show when={pickerOpen()}>
           <div
-            class="v2-connector-reaction-picker"
-            classList={{ "is-expanded": fullPickerOpen() }}
+            class={[
+              "v2-connector-reaction-picker",
+              { "is-expanded": fullPickerOpen() },
+            ]}
             role="menu"
             tabIndex={-1}
             aria-label={t(msg("Add a reaction"))}
@@ -2257,18 +2268,20 @@ const PlatformMessageRow: Component<{
   )
   return (
     <div
-      class="connector-message"
-      classList={{
-        "is-own": item().message.isFromSelf,
-        "is-continuation": item().continuation,
-        "is-run-end": item().endOfRun,
-        "is-unattributed": !senderName() && !item().message.isFromSelf,
-        "is-quick-reacted": quickReacted(),
-      }}
+      class={[
+        "connector-message",
+        {
+          "is-own": item().message.isFromSelf,
+          "is-continuation": item().continuation,
+          "is-run-end": item().endOfRun,
+          "is-unattributed": !senderName() && !item().message.isFromSelf,
+          "is-quick-reacted": quickReacted(),
+        },
+      ]}
       ref={(element) => {
         row = element
       }}
-      tabIndex={0}
+      tabindex="0"
       onContextMenu={openContext}
       onPointerEnter={placeActionRail}
       onFocusIn={placeActionRail}
@@ -2473,8 +2486,10 @@ const PlatformMessageRow: Component<{
         </Show>
         <Show when={item().endOfRun && (!props.compact || !authorName())}>
           <time
-            class="v2-connector-time"
-            classList={{ "is-own": item().message.isFromSelf }}
+            class={[
+              "v2-connector-time",
+              { "is-own": item().message.isFromSelf },
+            ]}
             datetime={item().message.sentAt}
           >
             {connectorTimeLabel(item().sentAt)}
@@ -2571,6 +2586,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const bumpComposerRevision = (invalidateIntent = true): void => {
     setComposerRevision((current) => current + 1)
     if (invalidateIntent) setSendIntent(undefined)
+    flush()
   }
   const setDraft = (next: string | ((current: string) => string)): void => {
     const value = typeof next === "function" ? next(draft()) : next
@@ -2614,11 +2630,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // The voice recorder replaces the composer row while it is open, the same
   // way it does in the main composer.
   const [recording, setRecording] = createSignal(false)
-  createEffect(() => {
-    // Hiding the provider composer must also release the microphone: its
-    // recorder stops media tracks when this signal unmounts it.
-    if (props.privateMode) setRecording(false)
-  })
+  createEffect(
+    () => props.privateMode,
+    (privateMode) => {
+      // Hiding the provider composer must also release the microphone: its
+      // recorder stops media tracks when this signal unmounts it.
+      if (privateMode) setRecording(false)
+    }
+  )
   // Edit and reply have separate submission paths. The original send's reply
   // context stays intact underneath the editor and returns on cancel or save.
   const [replyTo, setReplyTo] = createSignal<ConnectorMessage | null>(null)
@@ -2805,28 +2824,26 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // only alongside text: an attachment-only "draft" would restore as an empty
   // composer, since the bytes cannot come back with it.
   createEffect(
-    on(
-      () => [files().length, replyTo()?.messageId ?? "", mentions().length],
-      () => {
-        if (props.privateMode) return
-        const text = draft()
-        const meta = draftMeta()
-        // Persist a reply target even with an empty textarea: picking a
-        // message to answer must survive a remount by itself.
-        //
-        // And DISCARD — never merely skip — once nothing restorable is left.
-        // Returning early here left the previously saved record in place, so
-        // dismissing the reply banner did not stick: the next remount restored
-        // the target the user had just cancelled. Explicit dismissal is a
-        // decision and has to win.
-        if (text === "" && !hasRestorableMeta(meta)) {
-          composerDraft.discard()
-          return
-        }
-        composerDraft.save(text, meta)
-      },
-      { defer: true }
-    )
+    () => [files().length, replyTo()?.messageId ?? "", mentions().length],
+    (_, previous) => {
+      if (previous === undefined) return
+      if (props.privateMode) return
+      const text = draft()
+      const meta = draftMeta()
+      // Persist a reply target even with an empty textarea: picking a
+      // message to answer must survive a remount by itself.
+      //
+      // And DISCARD — never merely skip — once nothing restorable is left.
+      // Returning early here left the previously saved record in place, so
+      // dismissing the reply banner did not stick: the next remount restored
+      // the target the user had just cancelled. Explicit dismissal is a
+      // decision and has to win.
+      if (text === "" && !hasRestorableMeta(meta)) {
+        composerDraft.discard()
+        return
+      }
+      composerDraft.save(text, meta)
+    }
   )
 
   /**
@@ -2866,159 +2883,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // overwrites text already in the box: whatever the user has typed since is
   // newer than anything being restored.
   let previousComposerScope: string | null = null
-  let lastAppliedEditDraft: string | null = null
-  createEffect(() => {
-    const scopeKey = composerDraft.scopeKey()
-    const resolved = composerDraft.hydration()
-    const resolvedEdit = editorDraft.hydration()
-    if (previousComposerScope !== null && previousComposerScope !== scopeKey) {
-      untrack(resetComposerForSession)
-    }
-    previousComposerScope = scopeKey
-    if (resolvedEdit) {
-      const identity = JSON.stringify([
-        scopeKey,
-        resolvedEdit.updatedAt,
-        resolvedEdit.prompt,
-        resolvedEdit.meta,
-      ])
-      const messageId = resolvedEdit.meta?.editingMessageId
-      // Track canonical hydration even when the local editor draft arrives first.
-      const canonical = messageId
-        ? thread.messages().find((message) => message.messageId === messageId)
-        : undefined
-      const snapshot = resolvedEdit.meta?.editingMessage
-      const restored =
-        canonical ??
-        (snapshot &&
-        snapshot.messageId === messageId &&
-        snapshot.isFromSelf === true &&
-        typeof snapshot.id === "string" &&
-        typeof snapshot.sentAt === "string" &&
-        Number.isFinite(Date.parse(snapshot.sentAt))
-          ? {
-              ...snapshot,
-              text: resolvedEdit.prompt,
-              clientActionId: "",
-              senderAvatarUrl: "",
-              replyToMessageId: "",
-              reactions: [],
-              attachments: [],
-            }
-          : undefined)
-      if (identity !== lastAppliedEditDraft && (!messageId || restored))
-        untrack(() => {
-          const previouslyApplied = lastAppliedEditDraft
-          lastAppliedEditDraft = identity
-          if (!messageId) {
-            if (previouslyApplied && editorDraft.isDurable()) {
-              setEditing(null)
-              setEditText("")
-              setEditIntent(undefined)
-              setSavingEdit(false)
-              editFlight = null
-            }
-          } else if (!editing() && restored) {
-            setEditing(restored)
-            setEditText(resolvedEdit.prompt)
-            setEditIntent(resolvedEdit.meta?.connectorSend)
-          }
-        })
-    }
-    if (!resolved) return
-    // The provider composer and private Ditto ChatFeed share a durable draft
-    // endpoint. Never restore a private prompt into the box that posts to the
-    // real external conversation.
-    if (resolved.meta?.composerMode === "ditto") return
-    const identity = JSON.stringify([
-      scopeKey,
-      resolved.updatedAt,
-      resolved.prompt,
-      resolved.meta,
-    ])
-    if (identity === lastAppliedDraft) return
-    lastAppliedDraft = identity
-    untrack(() => {
-      if (draft() !== "" && draft() !== resolved.prompt) return
-      const meta = resolved.meta
-      setSendIntent(meta?.connectorSend)
-      setRetryIntent(meta?.connectorRetry ?? meta?.connectorSend)
-      // A reply-only draft restores nothing into the textarea, so the
-      // text-equality shortcut must not skip its metadata.
-      if (draft() === resolved.prompt && !hasRestorableMeta(meta)) return
-      setDraftSignal(resolved.prompt)
-      if (
-        meta?.mentions?.length &&
-        JSON.stringify(mentions()) !== JSON.stringify(meta.mentions)
-      )
-        setMentions([...meta.mentions])
-      // Only NEW attachment refs earn the re-attach banner. Every ordinary
-      // save mirrors the attachment the user just staged, and its echo arrives
-      // here with the same name/size/type — re-listing it claimed the file the
-      // user is holding had vanished (the 2026-09-15 live report). Diffing
-      // against what is already announced keeps the banner for a real reload,
-      // where the tray is empty and every ref is genuinely gone.
-      setRestoredAttachments((current) => {
-        const known = new Set(
-          current.map(
-            (ref) =>
-              `${ref.name}\u0000${ref.size}\u0000${ref.type}\u0000${ref.sha256 ?? ""}`
-          )
-        )
-        const arriving = meta?.attachments ?? []
-        const fresh = arriving.filter((ref) => {
-          if (files().some((file) => fileMatchesRef(file, ref))) return false
-          const key = `${ref.name}\u0000${ref.size}\u0000${ref.type}\u0000${ref.sha256 ?? ""}`
-          if (known.has(key)) return false
-          known.add(key)
-          return true
-        })
-        return [...current, ...fresh]
-      })
-      pendingReplyToMessageId = meta?.replyTo?.messageId ?? ""
-      if (meta?.replyTo && !replyTo()) {
-        // The quoted parent can be outside the loaded page. Its saved ID still
-        // owns the reply; never turn a recovered reply into a new loose message.
-        setReplyTo({
-          id: "",
-          messageId: meta.replyTo.messageId,
-          clientActionId: "",
-          senderId: "",
-          senderName: meta.replyTo.author ?? "",
-          senderAvatarUrl: "",
-          text: meta.replyTo.preview,
-          sentAt: "",
-          editedAt: "",
-          replyToMessageId: "",
-          reactions: [],
-          isFromSelf: false,
-          attachments: [],
-        })
-      }
-      if (fieldRef && resolved.prompt)
-        requestAnimationFrame(() => {
-          if (fieldRef) autoGrow(fieldRef)
-        })
-    })
-  })
-
   // A restored reply target is a provider message id; the reply chip needs the
   // message itself, which may still be loading. Resolve it once it arrives.
-  createEffect(() => {
-    if (!pendingReplyToMessageId) return
-    const found = thread
-      .messages()
-      .find((message) => message.messageId === pendingReplyToMessageId)
-    if (!found) return
-    pendingReplyToMessageId = ""
-    untrack(() => {
-      if (
-        !editing() &&
-        (!replyTo() || replyTo()?.messageId === found.messageId)
-      )
-        setReplyTo(found)
-    })
-  })
 
   const restoreThreadDraftAfterSendError = (
     text: string,
@@ -3063,6 +2929,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       sendIntent()
     ) {
       setSendIntent({ ...sendIntent()!, actionId })
+      flush()
       persistDraft(draft())
     }
     if (
@@ -3116,6 +2983,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // one (the 2026-09-15 live report — banner still visible after the
       // message had delivered).
       setRestoredAttachments([])
+      flush()
       persistDraft(draft())
       // Everything else is the composer's CURRENT intent, and is cleared only
       // if the composer has not moved on since this send was launched.
@@ -3123,7 +2991,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // flight" produces matching strings, so string equality would clear the
       // second one. A snapshot of the contents cannot tell them apart either.
       if (!ownsIntent) return
-      if (draft().trim() === sent.text) setDraft("")
+      if (draft().trim() === sent.text) {
+        setDraft("")
+        if (fieldRef) fieldRef.style.height = ""
+      }
       if (replyTo()?.messageId === sent.replyToMessageId) setReplyTo(null)
       setMentions((current) =>
         current.filter(
@@ -3137,6 +3008,179 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       if (fieldRef && !draft() && !editing()) fieldRef.style.height = ""
     },
   })
+  createEffect(
+    () => thread.messages().map((message) => ({ ...message })),
+    (messages) => {
+      if (!pendingReplyToMessageId) return
+      const found = messages.find(
+        (message) => message.messageId === pendingReplyToMessageId
+      )
+      if (!found) return
+      pendingReplyToMessageId = ""
+      untrack(() => {
+        if (
+          !editing() &&
+          (!replyTo() || replyTo()?.messageId === found.messageId)
+        )
+          setReplyTo(found)
+      })
+    }
+  )
+  let lastAppliedEditDraft: string | null = null
+  createEffect(
+    () => {
+      const resolvedEdit = editorDraft.hydration()
+      const messageId = resolvedEdit?.meta?.editingMessageId
+      return {
+        scopeKey: composerDraft.scopeKey(),
+        resolved: composerDraft.hydration(),
+        resolvedEdit,
+        canonical: messageId
+          ? thread.messages().find((message) => message.messageId === messageId)
+          : undefined,
+      }
+    },
+    ({ scopeKey, resolved, resolvedEdit, canonical }) => {
+      const switching =
+        previousComposerScope !== null && previousComposerScope !== scopeKey
+      if (
+        previousComposerScope !== null &&
+        previousComposerScope !== scopeKey
+      ) {
+        untrack(resetComposerForSession)
+      }
+      previousComposerScope = scopeKey
+      if (resolvedEdit) {
+        const identity = JSON.stringify([
+          scopeKey,
+          resolvedEdit.updatedAt,
+          resolvedEdit.prompt,
+          resolvedEdit.meta,
+        ])
+        const messageId = resolvedEdit.meta?.editingMessageId
+        // Track canonical hydration even when the local editor draft arrives first.
+        const snapshot = resolvedEdit.meta?.editingMessage
+        const restored =
+          canonical ??
+          (snapshot &&
+          snapshot.messageId === messageId &&
+          snapshot.isFromSelf === true &&
+          typeof snapshot.id === "string" &&
+          typeof snapshot.sentAt === "string" &&
+          Number.isFinite(Date.parse(snapshot.sentAt))
+            ? {
+                ...snapshot,
+                text: resolvedEdit.prompt,
+                clientActionId: "",
+                senderAvatarUrl: "",
+                replyToMessageId: "",
+                reactions: [],
+                attachments: [],
+              }
+            : undefined)
+        if (identity !== lastAppliedEditDraft && (!messageId || restored))
+          untrack(() => {
+            const previouslyApplied = lastAppliedEditDraft
+            lastAppliedEditDraft = identity
+            if (!messageId) {
+              if (previouslyApplied && editorDraft.isDurable()) {
+                setEditing(null)
+                setEditText("")
+                setEditIntent(undefined)
+                setSavingEdit(false)
+                editFlight = null
+              }
+            } else if ((switching || !editing()) && restored) {
+              setEditing(restored)
+              setEditText(resolvedEdit.prompt)
+              setEditIntent(resolvedEdit.meta?.connectorSend)
+            }
+          })
+      }
+      if (!resolved) return
+      // The provider composer and private Ditto ChatFeed share a durable draft
+      // endpoint. Never restore a private prompt into the box that posts to the
+      // real external conversation.
+      if (resolved.meta?.composerMode === "ditto") return
+      const identity = JSON.stringify([
+        scopeKey,
+        resolved.updatedAt,
+        resolved.prompt,
+        resolved.meta,
+      ])
+      if (identity === lastAppliedDraft) return
+      lastAppliedDraft = identity
+      untrack(() => {
+        if (!switching && draft() !== "" && draft() !== resolved.prompt) return
+        const meta = resolved.meta
+        setSendIntent(meta?.connectorSend)
+        setRetryIntent(meta?.connectorRetry ?? meta?.connectorSend)
+        // A reply-only draft restores nothing into the textarea, so the
+        // text-equality shortcut must not skip its metadata.
+        if (
+          !switching &&
+          draft() === resolved.prompt &&
+          !hasRestorableMeta(meta)
+        )
+          return
+        setDraftSignal(resolved.prompt)
+        if (
+          meta?.mentions?.length &&
+          JSON.stringify(mentions()) !== JSON.stringify(meta.mentions)
+        )
+          setMentions([...meta.mentions])
+        // Only NEW attachment refs earn the re-attach banner. Every ordinary
+        // save mirrors the attachment the user just staged, and its echo arrives
+        // here with the same name/size/type — re-listing it claimed the file the
+        // user is holding had vanished (the 2026-09-15 live report). Diffing
+        // against what is already announced keeps the banner for a real reload,
+        // where the tray is empty and every ref is genuinely gone.
+        setRestoredAttachments((current) => {
+          const known = new Set(
+            current.map(
+              (ref) =>
+                `${ref.name}\u0000${ref.size}\u0000${ref.type}\u0000${ref.sha256 ?? ""}`
+            )
+          )
+          const arriving = meta?.attachments ?? []
+          const fresh = arriving.filter((ref) => {
+            if (!switching && files().some((file) => fileMatchesRef(file, ref)))
+              return false
+            const key = `${ref.name}\u0000${ref.size}\u0000${ref.type}\u0000${ref.sha256 ?? ""}`
+            if (known.has(key)) return false
+            known.add(key)
+            return true
+          })
+          return [...current, ...fresh]
+        })
+        pendingReplyToMessageId = meta?.replyTo?.messageId ?? ""
+        if (meta?.replyTo && (switching || !replyTo())) {
+          // The quoted parent can be outside the loaded page. Its saved ID still
+          // owns the reply; never turn a recovered reply into a new loose message.
+          setReplyTo({
+            id: "",
+            messageId: meta.replyTo.messageId,
+            clientActionId: "",
+            senderId: "",
+            senderName: meta.replyTo.author ?? "",
+            senderAvatarUrl: "",
+            text: meta.replyTo.preview,
+            sentAt: "",
+            editedAt: "",
+            replyToMessageId: "",
+            reactions: [],
+            isFromSelf: false,
+            attachments: [],
+          })
+        }
+        if (fieldRef && resolved.prompt)
+          requestAnimationFrame(() => {
+            if (fieldRef) autoGrow(fieldRef)
+          })
+      })
+    }
+  )
+
   const connections = useConnectorConnections()
   const groupMeLoadFailed = useConnectorAutoSync(() => props.session)
   const [whatsAppBackfill, setWhatsAppBackfill] = createSignal<
@@ -3162,30 +3206,35 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     await thread.refresh()
   }
   let whatsAppHistoryThread = ""
-  createEffect(() => {
-    const key = `${user()?.uid ?? ""}:${props.session.id}`
-    if (key !== whatsAppHistoryThread) {
-      whatsAppHistoryThread = key
-      setWhatsAppBackfill("idle")
+  createEffect(
+    () => `${user()?.uid ?? ""}:${props.session.id}`,
+    (key) => {
+      if (key !== whatsAppHistoryThread) {
+        whatsAppHistoryThread = key
+        setWhatsAppBackfill("idle")
+      }
     }
-  })
+  )
   const canRequestWhatsAppOlder = () =>
     props.session.metadata?.provider?.toLowerCase() === "whatsapp" &&
     thread.messages().length > 0 &&
     !thread.hasMore() &&
     whatsAppBackfill() !== "unavailable"
-  createEffect(() => {
-    const key = `${user()?.uid ?? ""}:${props.session.id}`
-    if (
-      props.session.metadata?.provider?.toLowerCase() !== "whatsapp" ||
-      thread.isPending() ||
-      thread.isError()
-    )
-      return
-    if (thread.messages().length > 0 || attemptedWhatsAppThread === key) return
-    attemptedWhatsAppThread = key
-    void requestWhatsAppHistory()
-  })
+  createEffect(
+    () => ({
+      key: `${user()?.uid ?? ""}:${props.session.id}`,
+      eligible:
+        props.session.metadata?.provider?.toLowerCase() === "whatsapp" &&
+        !thread.isPending() &&
+        !thread.isError() &&
+        thread.messages().length === 0,
+    }),
+    ({ key, eligible }) => {
+      if (!eligible || attemptedWhatsAppThread === key) return
+      attemptedWhatsAppThread = key
+      void requestWhatsAppHistory()
+    }
+  )
 
   // `.data` read untracked: a tracked read here registered this surface's
   // <Suspense> boundary, and the next connections refetch swapped the whole
@@ -3235,38 +3284,43 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       | { kind: "private"; id: string; sentAt: Date; memory: Memory }
     >
   >([])
-  createEffect(() => {
-    const next = buildConnectorChatItems(thread.messages()).map((item) => ({
-      ...item,
-      kind: "platform" as const,
-      id: JSON.stringify([
-        props.session.id,
-        item.message.messageId || item.message.id,
-      ]),
-    }))
-    // Reconciliation mutates its owned graph; never adopt query-cache objects.
-    const privateItems = (props.privateMessages ?? []).map((memory) => ({
-      kind: "private" as const,
-      id: JSON.stringify([props.session.id, "private", memory.id]),
-      // Persisted query history can contain JSON timestamps before schema
-      // coercion. Normalize at the timeline boundary, as ChatFeed does.
-      sentAt:
-        memory.timestamp instanceof Date
-          ? memory.timestamp
-          : new Date(memory.timestamp),
-      memory,
-    }))
-    const timeline = [...next, ...privateItems].sort(
-      (a, b) => (a.sentAt.getTime() || 0) - (b.sentAt.getTime() || 0)
-    )
-    for (let index = 0; index < timeline.length; index++) {
-      const item = timeline[index]
-      if (item.kind !== "platform") continue
-      if (timeline[index - 1]?.kind === "private") item.continuation = false
-      if (timeline[index + 1]?.kind === "private") item.endOfRun = true
+  createEffect(
+    () => {
+      const next = buildConnectorChatItems(thread.messages()).map((item) => ({
+        ...item,
+        kind: "platform" as const,
+        id: JSON.stringify([
+          props.session.id,
+          item.message.messageId || item.message.id,
+        ]),
+      }))
+      // Reconciliation mutates its owned graph; never adopt query-cache objects.
+      const privateItems = (props.privateMessages ?? []).map((memory) => ({
+        kind: "private" as const,
+        id: JSON.stringify([props.session.id, "private", memory.id]),
+        // Persisted query history can contain JSON timestamps before schema
+        // coercion. Normalize at the timeline boundary, as ChatFeed does.
+        sentAt:
+          memory.timestamp instanceof Date
+            ? memory.timestamp
+            : new Date(memory.timestamp),
+        memory,
+      }))
+      const timeline = [...next, ...privateItems].sort(
+        (a, b) => (a.sentAt.getTime() || 0) - (b.sentAt.getTime() || 0)
+      )
+      for (let index = 0; index < timeline.length; index++) {
+        const item = timeline[index]
+        if (item.kind !== "platform") continue
+        if (timeline[index - 1]?.kind === "private") item.continuation = false
+        if (timeline[index + 1]?.kind === "private") item.endOfRun = true
+      }
+      return structuredClone(snapshot(timeline))
+    },
+    (timeline) => {
+      setStableItems(reconcile(timeline, "id"))
     }
-    setStableItems(reconcile(structuredClone(unwrap(timeline)), { key: "id" }))
-  })
+  )
   const items = () => stableItems
 
   // ------------------------------------------------------------- scrolling
@@ -3287,27 +3341,29 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    */
   let followSendUntil = 0
   let followingPrivateTurn = false
+  let privatePendingInitialized = false
   createEffect(
-    on(
-      () => props.privatePendingMessageId,
-      (id) => {
-        if (!id && followingPrivateTurn) {
-          followingPrivateTurn = false
-          followSendUntil = Date.now() + SEND_FOLLOW_MS
-          setPinned(true)
-          requestAnimationFrame(scrollToBottom)
-          return
-        }
-        if (!id || id.startsWith("remote-") || !props.privateMode) return
-        followingPrivateTurn = true
-        setPinned(true)
-        rememberConnectorScrollAnchor(readerKey(), null)
-        anchorRestorePending = false
+    () => props.privatePendingMessageId,
+    (id) => {
+      if (!privatePendingInitialized) {
+        privatePendingInitialized = true
+        return
+      }
+      if (!id && followingPrivateTurn) {
+        followingPrivateTurn = false
         followSendUntil = Date.now() + SEND_FOLLOW_MS
+        setPinned(true)
         requestAnimationFrame(scrollToBottom)
-      },
-      { defer: true }
-    )
+        return
+      }
+      if (!id || id.startsWith("remote-") || !props.privateMode) return
+      followingPrivateTurn = true
+      setPinned(true)
+      rememberConnectorScrollAnchor(readerKey(), null)
+      anchorRestorePending = false
+      followSendUntil = Date.now() + SEND_FOLLOW_MS
+      requestAnimationFrame(scrollToBottom)
+    }
   )
 
   const isAtBottom = (el: HTMLElement): boolean =>
@@ -3328,15 +3384,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     refreshScrollControl()
   }
 
-  createEffect(() => {
-    props.onScrollControlChange?.({
+  createEffect(
+    () => ({
+      onChange: props.onScrollControlChange,
       visible: !!props.privateMode && showJumpToLatest(),
       isStreaming: !!props.privatePendingMessageId,
       label: t(msg("Jump to latest")),
       description: t(msg("Jump to the newest message")),
-      activate: jumpToLatest,
-    })
-  })
+    }),
+    ({ onChange, ...control }) => {
+      onChange?.({
+        ...control,
+        activate: jumpToLatest,
+      })
+    }
+  )
   onCleanup(() => props.onScrollControlChange?.(null))
 
   /**
@@ -3646,11 +3708,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // status too, or it lingers for its full six seconds on someone else's
   // screen after the user has gone.
   onCleanup(cancelTyping)
-  createEffect(() => {
-    if (props.privateMode) cancelTyping()
-  })
+  createEffect(
+    () => props.privateMode,
+    (privateMode) => {
+      if (privateMode) cancelTyping()
+    }
+  )
 
-  onMount(() => {
+  onSettled(() => {
     // Where the reader lands — newest message, or their remembered place — is
     // decided by the landing effect below, before the frame with the rows
     // paints. This only installs the listeners.
@@ -3661,11 +3726,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     for (const name of USER_SCROLL_EVENTS) {
       scrollRef.addEventListener(name, noteUserScrollIntent, { passive: true })
     }
-    onCleanup(() => {
+    const cleanup = () => {
       for (const name of USER_SCROLL_EVENTS) {
         scrollRef?.removeEventListener(name, noteUserScrollIntent)
       }
-    })
+    }
 
     // The container reaches its final size a few frames after mount (surface
     // transition, fonts, the mobile drawer settling), and content height grows
@@ -3673,7 +3738,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // to the bottom — this is what makes the cold open land on the newest
     // message on every viewport. A restored mid-history anchor is NOT pinned,
     // so it is left alone.
-    if (typeof ResizeObserver === "undefined") return
+    if (typeof ResizeObserver === "undefined") return cleanup
     const observer = new ResizeObserver(() => {
       refreshScrollControl()
       if (holdPagingPosition()) return
@@ -3685,7 +3750,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     observer.observe(scrollRef)
     const stream = scrollRef.querySelector(".v2-connector-chat-stream")
     if (stream) observer.observe(stream)
-    onCleanup(() => observer.disconnect())
+    return () => {
+      cleanup()
+      observer.disconnect()
+    }
   })
 
   /**
@@ -3761,51 +3829,43 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     })
   }
   createEffect(
-    on(
-      () => {
-        return {
-          sessionID: props.session.id,
-          count: items().length,
-        }
-      },
-      ({ sessionID, count }) => {
-        if (sessionID !== landedSessionID) {
-          pagingAnchor = null
-          landedSessionID = sessionID
-          // Nothing the previous thread left behind applies here.
-          setPinned(true)
-          followSendUntil = 0
-          lastUserScrollIntentAt = Number.NEGATIVE_INFINITY
-          lastUnconsentedRecoveryAt = 0
-          anchorRestoreFramesLeft = 0
-          anchorRestorePending =
-            connectorScrollAnchor(readerKey()) !== undefined
-          coldOpenFollow = !anchorRestorePending
-          lastFollowHeight = 0
-          lastFollowViewport = 0
-          lastFollowTop = 0
-          setShowJumpToLatest(false)
-        }
-        // A remount and an uncached switch arrive with an empty transcript;
-        // the rows land a moment later and this runs again for them.
-        if (count === 0) return
-        // NOT synchronously. The store this effect keys on is written at once,
-        // but the <For> that renders it is a computation Solid queues behind
-        // the current batch of effects — so right here the DOM, and with it
-        // the scroller's height, still describes the PREVIOUS rows. Measured:
-        // opening B after A wrote scrollTop against A's 2136px of content,
-        // B's 5110px arrived a moment later, and the reader sat at 1498/4472
-        // with `pinned` cleared by the resulting scroll event. A microtask
-        // runs after that queue drains and before the frame paints, so the
-        // landing is both measured against the right rows and invisible.
-        const token = ++landingToken
-        queueMicrotask(() => {
-          if (token !== landingToken) return
-          land()
-          refreshScrollControl()
-        })
+    () => ({ sessionID: props.session.id, count: items().length }),
+    ({ sessionID, count }) => {
+      if (sessionID !== landedSessionID) {
+        pagingAnchor = null
+        landedSessionID = sessionID
+        // Nothing the previous thread left behind applies here.
+        setPinned(true)
+        followSendUntil = 0
+        lastUserScrollIntentAt = Number.NEGATIVE_INFINITY
+        lastUnconsentedRecoveryAt = 0
+        anchorRestoreFramesLeft = 0
+        anchorRestorePending = connectorScrollAnchor(readerKey()) !== undefined
+        coldOpenFollow = !anchorRestorePending
+        lastFollowHeight = 0
+        lastFollowViewport = 0
+        lastFollowTop = 0
+        setShowJumpToLatest(false)
       }
-    )
+      // A remount and an uncached switch arrive with an empty transcript;
+      // the rows land a moment later and this runs again for them.
+      if (count === 0) return
+      // NOT synchronously. The store this effect keys on is written at once,
+      // but the <For> that renders it is a computation Solid queues behind
+      // the current batch of effects — so right here the DOM, and with it
+      // the scroller's height, still describes the PREVIOUS rows. Measured:
+      // opening B after A wrote scrollTop against A's 2136px of content,
+      // B's 5110px arrived a moment later, and the reader sat at 1498/4472
+      // with `pinned` cleared by the resulting scroll event. A microtask
+      // runs after that queue drains and before the frame paints, so the
+      // landing is both measured against the right rows and invisible.
+      const token = ++landingToken
+      queueMicrotask(() => {
+        if (token !== landingToken) return
+        land()
+        refreshScrollControl()
+      })
+    }
   )
 
   const loadOlder = (): void => {
@@ -3929,6 +3989,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         )
           return
         setFileIdentityRevision((current) => current + 1)
+        flush()
         persistDraft(draft())
       })
       .catch(() => {
@@ -3966,6 +4027,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               (ref) => !candidates.includes(ref) || ref.sha256 !== hash
             )
           )
+          flush()
           persistDraft(draft())
         })
         .catch(() => {
@@ -3986,35 +4048,42 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     return !editing() && saved?.meta?.editingMessageId ? saved : null
   })
   const [editClock, setEditClock] = createSignal(Date.now())
-  createEffect(() => {
-    const target = editing()
-    if (!target) return
-    const canonical = thread
-      .messages()
-      .find((message) => message.messageId === target.messageId)
-    // A newly loaded provider row supersedes the retained snapshot, including
-    // its ownership and send time; never replace the user's edit text.
-    if (canonical && canonical !== target) setEditing(canonical)
-    const current = canonical ?? target
-    const now = Date.now()
-    setEditClock(now)
-    if (
-      platform() !== "groupme" ||
-      !connectorMessageActions(
-        current,
-        platform(),
-        now,
-        props.session.metadata?.connectorThreadKind ??
-          props.session.metadata?.threadKind
-      ).canEdit
-    )
-      return
-    const timer = window.setTimeout(
-      () => setEditClock(Date.now()),
-      Math.max(0, Date.parse(current.sentAt) + 15 * 60 * 1000 - now)
-    )
-    onCleanup(() => window.clearTimeout(timer))
-  })
+  createEffect(
+    () => {
+      const target = editing()
+      return {
+        target,
+        canonical: target
+          ? thread
+              .messages()
+              .find((message) => message.messageId === target.messageId)
+          : undefined,
+        provider: platform(),
+        threadKind:
+          props.session.metadata?.connectorThreadKind ??
+          props.session.metadata?.threadKind,
+      }
+    },
+    ({ target, canonical, provider, threadKind }) => {
+      if (!target) return
+      // A newly loaded provider row supersedes the retained snapshot, including
+      // its ownership and send time; never replace the user's edit text.
+      if (canonical && canonical !== target) setEditing(canonical)
+      const current = canonical ?? target
+      const now = Date.now()
+      setEditClock(now)
+      if (
+        provider !== "groupme" ||
+        !connectorMessageActions(current, provider, now, threadKind).canEdit
+      )
+        return
+      const timer = window.setTimeout(
+        () => setEditClock(Date.now()),
+        Math.max(0, Date.parse(current.sentAt) + 15 * 60 * 1000 - now)
+      )
+      return () => window.clearTimeout(timer)
+    }
+  )
   const editAllowed = (now = editClock()): boolean => {
     const target = editing()
     if (!target) return false
@@ -4114,6 +4183,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     editFlight = null
     setSavingEdit(false)
     setRecording(false)
+    flush()
     persistEditText(message.text)
     requestAnimationFrame(() => {
       fieldRef?.focus()
@@ -4282,7 +4352,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           ? editIntent()!.actionId
           : crypto.randomUUID()
       setEditIntent({ actionId, payload })
+      flush()
       persistEditText(editText())
+      flush()
       if (platform() === "groupme" && !editorDraft.isDurable()) {
         toast.error(
           t(
@@ -4383,9 +4455,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       retry?.payload === payload ? retry.actionId : crypto.randomUUID()
     setSendIntent({ actionId, payload })
     setRetryIntent({ actionId, payload })
+    flush()
     // Persist synchronously BEFORE dispatch: a reload during the request is an
     // uncertain delivery, and must keep the same operation ID too.
     persistDraft(draft())
+    flush()
     if (platform() === "groupme" && !composerDraft.isDurable()) {
       toast.error(
         t(
@@ -4664,7 +4738,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         style={props.privateMode ? { display: "none" } : undefined}
       >
         <div
-          class="v2-connector-composer"
+          class={["v2-connector-composer", { "is-dropping": dragging() }]}
           data-platform={platform()}
           data-mode="thread"
           data-testid="v2-connector-composer"
@@ -4691,7 +4765,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             setDragging(false)
             attachFiles([...event.dataTransfer.files])
           }}
-          classList={{ "is-dropping": dragging() }}
         >
           <div class="v2-connector-composer-meta">
             <Show when={groupMeFeedback()}>
@@ -4699,8 +4772,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 id={groupMeFeedbackID}
                 role="status"
                 aria-live="polite"
-                class="v2-connector-composer-hint"
-                classList={{ "text-destructive": groupMeTextInvalid() }}
+                class={[
+                  "v2-connector-composer-hint",
+                  { "text-destructive": groupMeTextInvalid() },
+                ]}
               >
                 {groupMeFeedback()}
               </p>
@@ -4725,11 +4800,13 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             <Show when={threadSendDisclosure()}>
               {(disclosure) => (
                 <div
-                  class="v2-connector-composer-help"
-                  classList={{
-                    "is-action-needed":
-                      !props.privateMode && discordPermissionError(),
-                  }}
+                  class={[
+                    "v2-connector-composer-help",
+                    {
+                      "is-action-needed":
+                        !props.privateMode && discordPermissionError(),
+                    },
+                  ]}
                   role={discordPermissionError() ? "status" : "note"}
                   data-testid="thread-send-disclosure"
                 >
@@ -4882,6 +4959,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 onClick={() => {
                   bumpComposerRevision()
                   setRestoredAttachments([])
+                  flush()
                   persistDraft(draft())
                 }}
                 aria-label={t(msg("Dismiss"))}
@@ -4931,11 +5009,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                     <button
                       type="button"
                       role="option"
-                      aria-selected={index() === mentionHighlight()}
-                      class="v2-connector-mention-option"
-                      classList={{
-                        "is-highlighted": index() === mentionHighlight(),
-                      }}
+                      aria-selected={
+                        index() === mentionHighlight() ? "true" : "false"
+                      }
+                      class={[
+                        "v2-connector-mention-option",
+                        {
+                          "is-highlighted": index() === mentionHighlight(),
+                        },
+                      ]}
                       // Mousedown, not click: click fires after blur, and by
                       // then the caret has left the mention token.
                       onMouseDown={(event) => {
@@ -5029,7 +5111,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                   rows="1"
                   placeholder={connectorComposerPlaceholder(chatLabel())}
                   aria-label={connectorComposerPlaceholder(chatLabel())}
-                  aria-invalid={groupMeTextInvalid() || undefined}
+                  aria-invalid={groupMeTextInvalid() ? "true" : undefined}
                   aria-describedby={
                     groupMeFeedback() ? groupMeFeedbackID : undefined
                   }
@@ -5044,6 +5126,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                     if (editing()) {
                       setEditIntent(undefined)
                       setEditText(next)
+                      flush()
                       persistEditText(next)
                       autoGrow(event.currentTarget)
                       return

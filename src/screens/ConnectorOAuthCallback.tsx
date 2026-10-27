@@ -1,6 +1,6 @@
 import { useNavigate, useParams } from "@solidjs/router"
 import { CheckCircle2, Loader2, XCircle } from "lucide-solid"
-import { createSignal, For, Match, onMount, Show, Switch } from "solid-js"
+import { createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
 import {
   type Challenge,
   type ConnectOutcome,
@@ -174,7 +174,7 @@ export default function ConnectorOAuthCallback() {
     }
   }
 
-  onMount(() => {
+  onSettled(() => {
     void (async () => {
       const provider = params.provider
       const search = new URLSearchParams(window.location.search)

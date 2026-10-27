@@ -230,7 +230,7 @@ export function AgentConnectionForm(props: {
                 type="button"
                 size="sm"
                 variant={props.value.duration === d ? "secondary" : "ghost"}
-                aria-pressed={props.value.duration === d}
+                aria-pressed={props.value.duration === d ? "true" : "false"}
                 disabled={props.disabled}
                 onClick={() => set({ duration: d })}
               >

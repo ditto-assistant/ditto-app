@@ -478,7 +478,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             )}
             onClick={() => handleFeedbackClick("like")}
             disabled={props.isOptimistic || feedback.isSubmitting()}
-            aria-pressed={feedback.feedbackType() === "like"}
+            aria-pressed={feedback.feedbackType() === "like" ? "true" : "false"}
             aria-label={
               feedback.feedbackType() === "like"
                 ? t(msg("Remove like"))
@@ -496,7 +496,9 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             )}
             onClick={() => handleFeedbackClick("dislike")}
             disabled={props.isOptimistic || feedback.isSubmitting()}
-            aria-pressed={feedback.feedbackType() === "dislike"}
+            aria-pressed={
+              feedback.feedbackType() === "dislike" ? "true" : "false"
+            }
             aria-label={
               feedback.feedbackType() === "dislike"
                 ? t(msg("Remove dislike"))

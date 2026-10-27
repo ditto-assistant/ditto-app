@@ -1,6 +1,8 @@
+import { optimisticMutate } from "@/lib/optimisticMutate"
+import { queryData } from "@/lib/queryData"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
-import { Accessor, createEffect, createSignal, on, untrack } from "solid-js"
+import { Accessor, createEffect, createSignal, untrack } from "solid-js"
 import type { User, VoicePreferences } from "@/api/getUser"
 import { updateUserPreferences } from "@/api/userPreferences"
 import { useAuth } from "@/hooks/useAuth"
@@ -20,13 +22,6 @@ type RealtimeModelMutation = {
   userId: string | undefined
 }
 
-type RealtimeModelMutationContext = {
-  previousModel: RealtimeModelPreference
-  previousUser: User | undefined
-  requestId: number
-  userId: string | undefined
-}
-
 let latestRealtimeModelRequestId = 0
 
 export function useRealtimeModelPreference(): {
@@ -42,97 +37,90 @@ export function useRealtimeModelPreference(): {
     DEFAULT_REALTIME_MODEL
   )
 
+  const [preparing, setPreparing] = createSignal(0)
   createEffect(
-    on(
-      () =>
-        userQuery.isPending
-          ? undefined
-          : userQuery.data?.preferences.voice?.realtimeModel,
-      (serverModel) => {
-        if (!serverModel || serverModel === untrack(model)) return
-        setModelSignal(serverModel)
-      }
-    )
+    () =>
+      userQuery.isPending
+        ? undefined
+        : queryData(userQuery)?.preferences.voice?.realtimeModel,
+    (serverModel) => {
+      if (
+        !serverModel ||
+        untrack(preparing) > 0 ||
+        serverModel === untrack(model)
+      )
+        return
+      setModelSignal(serverModel)
+    }
   )
 
-  const mutation = useMutation<
-    User,
-    Error,
-    RealtimeModelMutation,
-    RealtimeModelMutationContext
-  >(() => ({
+  const mutation = useMutation(() => ({
     scope: { id: "realtime-model-preference" },
-    mutationFn: ({ model: nextModel }) =>
-      updateUserPreferences({ voice: { realtimeModel: nextModel } }),
-    onMutate: async ({ model: nextModel, requestId, userId }) => {
-      const previousModel = untrack(model)
-      setModelSignal(nextModel)
-      if (!userId) {
-        return {
-          previousModel,
-          previousUser: undefined,
-          requestId,
-          userId,
-        }
-      }
-
-      await queryClient.cancelQueries({ queryKey: ["user", userId] })
-      const previousUser = queryClient.getQueryData<User>(["user", userId])
-      queryClient.setQueryData<User>(["user", userId], (current) =>
-        current
-          ? {
-              ...current,
-              preferences: {
-                ...current.preferences,
-                voice: {
-                  ...current.preferences.voice,
-                  realtimeModel: nextModel,
-                },
-              },
-            }
-          : current
-      )
-
-      return { previousModel, previousUser, requestId, userId }
-    },
-    onSuccess: (updatedUser, variables, context) => {
-      const requestId = context?.requestId ?? variables.requestId
-      if (requestId !== latestRealtimeModelRequestId) return
-      const userId = context?.userId ?? variables.userId
-      if (!userId) return
-      queryClient.setQueryData<User>(["user", userId], (currentUser) =>
-        mergeUserProfileUpdate(currentUser, updatedUser)
-      )
-    },
-    onError: (error, variables, context) => {
-      const requestId = context?.requestId ?? variables.requestId
-      if (requestId !== latestRealtimeModelRequestId) return
-      if (context?.previousUser && context.userId) {
-        queryClient.setQueryData(["user", context.userId], context.previousUser)
-      }
-      if (context) setModelSignal(context.previousModel)
-      console.error("Realtime model preference update error:", error)
-      toast.error(t(msg("Couldn't save live model preference")))
-    },
-    onSettled: (_updatedUser, _error, variables, context) => {
-      const requestId = context?.requestId ?? variables.requestId
-      if (requestId !== latestRealtimeModelRequestId) return
-      const userId = context?.userId ?? variables.userId
-      if (userId) {
-        queryClient.invalidateQueries({ queryKey: ["user", userId] })
-      }
-    },
+    mutationFn: (variables: RealtimeModelMutation) =>
+      updateUserPreferences({ voice: { realtimeModel: variables.model } }),
   }))
 
   function setModel(nextModel: RealtimeModelPreference) {
-    const requestId = latestRealtimeModelRequestId + 1
-    latestRealtimeModelRequestId = requestId
-    mutation.mutate({ model: nextModel, requestId, userId: user()?.uid })
+    const requestId = ++latestRealtimeModelRequestId
+    const userId = user()?.uid
+    const previousValue = untrack(model)
+    setModelSignal(nextModel)
+    setPreparing((count) => count + 1)
+    void (async () => {
+      if (userId)
+        await queryClient.cancelQueries({ queryKey: ["user", userId] })
+      const previousUser = userId
+        ? queryClient.getQueryData<User>(["user", userId])
+        : undefined
+      try {
+        const updatedUser = await optimisticMutate(
+          () => {
+            if (userId) {
+              queryClient.setQueryData<User>(["user", userId], (current) =>
+                current
+                  ? {
+                      ...current,
+                      preferences: {
+                        ...current.preferences,
+                        voice: {
+                          ...current.preferences.voice,
+                          realtimeModel: nextModel,
+                        },
+                      },
+                    }
+                  : current
+              )
+            }
+            return () => {
+              if (requestId !== latestRealtimeModelRequestId) return
+              if (requestId !== latestRealtimeModelRequestId) return
+              if (previousUser && userId)
+                queryClient.setQueryData(["user", userId], previousUser)
+              setModelSignal(previousValue)
+            }
+          },
+          () => mutation.mutate({ model: nextModel, requestId, userId })
+        )
+        if (requestId !== latestRealtimeModelRequestId || !userId) return
+        queryClient.setQueryData<User>(["user", userId], (current) =>
+          mergeUserProfileUpdate(current, updatedUser)
+        )
+      } catch (error) {
+        console.error("Realtime model preference update error:", error)
+        if (requestId === latestRealtimeModelRequestId)
+          toast.error(t(msg("Couldn't save live model preference")))
+      } finally {
+        setPreparing((count) => count - 1)
+        if (requestId === latestRealtimeModelRequestId && userId) {
+          void queryClient.invalidateQueries({ queryKey: ["user", userId] })
+        }
+      }
+    })()
   }
 
   return {
     model,
     setModel,
-    isPending: () => mutation.isPending,
+    isPending: () => preparing() > 0 || mutation.isPending,
   }
 }

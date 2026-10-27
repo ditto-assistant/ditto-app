@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mockMessage = createSignal("draft")
@@ -24,12 +24,12 @@ vi.mock("lucide-solid", () => {
   }
 })
 
-vi.mock("@tanstack/solid-hotkeys", () => ({
+vi.mock("@/lib/hotkeys", () => ({
   createHotkey: vi.fn(),
 }))
 
 vi.mock("@/components/ui/button", () => ({
-  Button: (props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) => (
+  Button: (props: ComponentProps<"button">) => (
     <button {...props}>{props.children}</button>
   ),
 }))
@@ -75,6 +75,7 @@ vi.mock("@/lib/platform", () => ({
 }))
 
 import ComposeModal from "./ComposeModal"
+import type { JSX, ComponentProps } from "@solidjs/web"
 
 const flushEffects = () => Promise.resolve()
 

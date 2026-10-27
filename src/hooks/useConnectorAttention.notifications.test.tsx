@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createEffect, createSignal } from "solid-js"
@@ -94,7 +95,13 @@ afterEach(() => {
 
 function mount() {
   const Shell = () => {
-    createEffect(() => setV2NotificationScope(mocks.user()?.uid ?? ""))
+    createEffect(
+      () => mocks.user()?.uid ?? "",
+      (uid) => {
+        setV2NotificationScope(uid)
+        flush()
+      }
+    )
     useConnectorAttention()
     return null
   }
@@ -136,11 +143,14 @@ describe("Telegram reconnect notification", () => {
     )
     markV2NotificationSeen(v2Notifications()[0].id)
     setUser({ uid: "other-owner" })
+    flush()
     await waitFor(() => expect(v2UnreadNotificationCount()).toBe(1))
     markV2NotificationSeen(v2Notifications()[0].id)
     setUser({ uid: "owner" })
+    flush()
     await waitFor(() => expect(v2UnreadNotificationCount()).toBe(1))
     setUser(undefined)
+    flush()
     await waitFor(() => expect(v2Notifications()).toHaveLength(0))
   })
 
@@ -155,6 +165,7 @@ describe("Telegram reconnect notification", () => {
     markV2NotificationSeen(v2Notifications()[0].id)
     expect(v2UnreadNotificationCount()).toBe(0)
     setUser({ uid: "other-owner" })
+    flush()
     await waitFor(() =>
       expect(
         client.getQueryState(["connector-attention", "other-owner"])?.status
@@ -163,8 +174,10 @@ describe("Telegram reconnect notification", () => {
     await waitFor(() => expect(v2UnreadNotificationCount()).toBe(1))
     markV2NotificationSeen(v2Notifications()[0].id)
     setUser({ uid: "owner" })
+    flush()
     await waitFor(() => expect(v2UnreadNotificationCount()).toBe(1))
     setUser(undefined)
+    flush()
     await waitFor(() => expect(v2Notifications()).toHaveLength(0))
   })
 

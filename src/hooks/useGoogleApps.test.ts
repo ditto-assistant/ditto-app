@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@tanstack/solid-query", () => ({
-  createMutation: (factory: () => unknown) => factory(),
+  useMutation: (factory: () => unknown) => factory(),
   useQueryClient: () => mocks.queryClient,
 }))
 

@@ -1,4 +1,4 @@
-import { createRoot, createSignal } from "solid-js"
+import { createRoot, createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import type { Memory } from "@/types/memory"
@@ -655,6 +655,7 @@ describe("createLiveClientActions", () => {
     const { driver, setSnapshot } = fakeDriver()
     const { actions, contexts } = session(driver)
     actions.sessionStarted()
+    flush()
     setSnapshot({
       route: "/chat/t1",
       surface: "chat",
@@ -667,6 +668,7 @@ describe("createLiveClientActions", () => {
       activeAgentId: "agent-research",
       activeThreadId: "t2",
     })
+    flush()
     await vi.advanceTimersByTimeAsync(CLIENT_CONTEXT_DEBOUNCE_MS - 1)
     expect(contexts).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(1)
@@ -678,6 +680,7 @@ describe("createLiveClientActions", () => {
     const { driver, setSnapshot } = fakeDriver()
     const { actions, contexts } = session(driver, false)
     actions.sessionStarted()
+    flush()
     setSnapshot({
       route: "/friends",
       surface: "friends",
@@ -1247,6 +1250,7 @@ describe("followClientEvents", () => {
       const wait = watcher.wait({ status: "queued", turnID: "t" }, 75_000)
       const late = fakeClient()
       setClient(late)
+      flush()
       late.emit({ type: "chat.content", turnID: "t", content: "Hello" })
       late.emit({ type: "stream.done", turnID: "t" })
       await expect(wait).resolves.toEqual({
@@ -1271,11 +1275,14 @@ describe("followClientEvents", () => {
     )
     first.emit({ type: "a" })
     setClient(second)
+    flush()
     first.emit({ type: "lost" })
     second.emit({ type: "b" })
     setClient(null)
+    flush()
     second.emit({ type: "lost" })
     setClient(second)
+    flush()
     second.emit({ type: "c" })
     stop()
     second.emit({ type: "lost" })

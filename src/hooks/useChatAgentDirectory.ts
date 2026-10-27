@@ -9,6 +9,7 @@ import {
   createMemo,
   createSignal,
   onCleanup,
+  untrack,
 } from "solid-js"
 import {
   type ChatSidebarList,
@@ -29,15 +30,17 @@ export function useChatAgentDirectory(
   const kgID = useActiveGraphKgID()
   const client = useQueryClient()
   const [queryText, setQueryText] = createSignal("")
-  createEffect(() => {
-    const next = search().trim().slice(0, 128)
-    if (!next) {
-      setQueryText("")
-      return
+  createEffect(
+    () => search().trim().slice(0, 128),
+    (next) => {
+      if (!next) {
+        setQueryText("")
+        return
+      }
+      const timer = setTimeout(() => setQueryText(next), 250)
+      return () => clearTimeout(timer)
     }
-    const timer = setTimeout(() => setQueryText(next), 250)
-    onCleanup(() => clearTimeout(timer))
-  })
+  )
   const queryKey = () =>
     [
       "sessions",
@@ -71,12 +74,19 @@ export function useChatAgentDirectory(
     staleTime: 60_000,
     retry: false,
   }))
-  const [revision, setRevision] = createSignal(0)
+  const [revision, setRevision] = createSignal(0, {
+    // Bumped from query-cache events, which query-core can emit while a
+    // query compute builds its cache entry, i.e. inside an owned scope.
+    ownedWrite: true,
+  })
   onCleanup(
-    client.getQueryCache().subscribe((event) => {
-      if (JSON.stringify(event.query.queryKey) === JSON.stringify(queryKey()))
-        setRevision((value) => value + 1)
-    })
+    client.getQueryCache().subscribe((event) =>
+      untrack(() => {
+        if (event.type !== "updated" && event.type !== "removed") return
+        if (JSON.stringify(event.query.queryKey) === JSON.stringify(queryKey()))
+          setRevision((value) => value + 1)
+      })
+    )
   )
   let retained:
     | { scope: string; data: InfiniteData<ChatSidebarList> }

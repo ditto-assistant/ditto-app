@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { useQuery } from "@tanstack/solid-query"
 import { type Accessor, untrack } from "solid-js"
 import { SessionSchema } from "@/api/sessions"
@@ -54,7 +55,7 @@ export function useThreadToolPolicy(
     void query.dataUpdatedAt
     if (query.status === "error") return { status: "failed" }
     if (query.status !== "success") return { status: "pending" }
-    const tools = untrack(() => query.data)
+    const tools = untrack(() => queryData(query))
     return { status: "known", tools: Array.isArray(tools) ? tools : null }
   }
   return Object.assign(policy, { refetch: () => query.refetch() })

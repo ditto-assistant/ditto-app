@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthRequiredError, DittoHTTPError } from "@/types/errors"
 import {
@@ -24,6 +25,7 @@ vi.mock("@/api/referrals", () => ({
 const KEY = "ditto.referralCode"
 
 beforeEach(() => {
+  flush()
   localStorage.clear()
   mocks.claim.mockReset()
 })
@@ -58,6 +60,7 @@ describe("stored referral code", () => {
   it("stores a normalized code for 30 days and bumps the version", () => {
     const before = storedCodeVersion()
     expect(storeReferralCode(" AbCd-2345 ", 1_000)).toBe(true)
+    flush()
     expect(storedCodeVersion()).toBe(before + 1)
     expect(JSON.parse(localStorage.getItem(KEY) ?? "null")).toEqual({
       code: "abcd-2345",

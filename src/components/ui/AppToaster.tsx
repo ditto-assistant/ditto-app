@@ -3,14 +3,12 @@ import {
   createMemo,
   createSignal,
   For,
-  type JSX,
-  on,
+  Loading,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
-  Suspense,
 } from "solid-js"
-import { Portal } from "solid-js/web"
+import { Portal } from "@solidjs/web"
 import { Check, Info, LoaderCircle, TriangleAlert, X } from "lucide-solid"
 import {
   dismissV2NotificationPeek,
@@ -43,6 +41,7 @@ import {
 } from "@/lib/topDrawer"
 import { msg, useT } from "@/i18n"
 import "@/components/v2/v2.css"
+import type { JSX } from "@solidjs/web"
 
 /** Compatibility name for the single notification host. */
 export function AppToaster(_props: {
@@ -68,22 +67,22 @@ export function AppToaster(_props: {
     )
   }
   createEffect(
-    on(
-      () => [visible(), activeId()],
-      () => {
-        setHovered(false)
-        setFocused(false)
-      }
-    )
+    () => [visible(), activeId()],
+    () => {
+      setHovered(false)
+      setFocused(false)
+    }
   )
-  createEffect(() =>
-    setV2NotificationPeekPaused(
+  createEffect(
+    () =>
       !visible() ||
-        (v2NotificationPeek()?.action === "apply_update" && updateApplying()) ||
-        (hasInteractiveFeedback() && (hovered() || focused()))
-    )
+      (v2NotificationPeek()?.action === "apply_update" && updateApplying()) ||
+      (hasInteractiveFeedback() && (hovered() || focused())),
+    (paused) => {
+      setV2NotificationPeekPaused(paused)
+    }
   )
-  onMount(() => onCleanup(observeTopDrawerGeometry()))
+  onSettled(() => observeTopDrawerGeometry())
   onCleanup(() => setV2NotificationPeekPaused(false))
   return (
     <Portal mount={getTopDrawerPortalRoot()}>
@@ -139,12 +138,14 @@ export function AppToaster(_props: {
             entry().feedback?.progress === undefined
           return (
             <section
-              class="v2-top-drawer-peek"
-              classList={{
-                "has-actions": hasActions(),
-                "has-dismiss": hasDismiss(),
-                "is-compact": isCompact(),
-              }}
+              class={[
+                "v2-top-drawer-peek",
+                {
+                  "has-actions": hasActions(),
+                  "has-dismiss": hasDismiss(),
+                  "is-compact": isCompact(),
+                },
+              ]}
               data-feedback-status={
                 entry().feedback?.status ?? entry().severity ?? "info"
               }
@@ -218,13 +219,16 @@ export function AppToaster(_props: {
                     {(action) => (
                       <button
                         type="button"
-                        class="v2-notification-action"
-                        classList={{ "is-primary": action.role === "primary" }}
+                        class={[
+                          "v2-notification-action",
+                          { "is-primary": action.role === "primary" },
+                        ]}
                         disabled={isV2NotificationPending(entry().id)}
-                        aria-busy={isV2NotificationActionPending(
-                          entry().id,
-                          action.id
-                        )}
+                        aria-busy={
+                          isV2NotificationActionPending(entry().id, action.id)
+                            ? "true"
+                            : "false"
+                        }
                         onClick={(event) =>
                           void runV2NotificationAction(
                             entry().id,
@@ -252,7 +256,7 @@ export function AppToaster(_props: {
                       type="button"
                       class="v2-notification-action is-primary"
                       disabled={updateApplying()}
-                      aria-busy={updateApplying()}
+                      aria-busy={updateApplying() ? "true" : "false"}
                       onClick={() => applyUpdate()}
                     >
                       <V2NotificationActionLabel
@@ -310,7 +314,7 @@ export function AppToaster(_props: {
         }}
       </Show>
       <Show when={!topDrawerDialogOpen() && v2NotificationsPopoverOpen()}>
-        <Suspense
+        <Loading
           fallback={
             <div class="v2-top-drawer-peek" role="status">
               {t(msg("Loading notifications…"))}
@@ -318,7 +322,7 @@ export function AppToaster(_props: {
           }
         >
           <V2NotificationsPopover />
-        </Suspense>
+        </Loading>
       </Show>
       <WhatsNew />
     </Portal>

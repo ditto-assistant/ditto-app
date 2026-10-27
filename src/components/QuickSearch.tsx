@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { FileText, Loader2 } from "lucide-solid"
 import {
   Bot,
@@ -14,12 +15,11 @@ import {
   createMemo,
   createSignal,
   For,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
-import { createHotkeys } from "@tanstack/solid-hotkeys"
+import { createHotkeys } from "@/lib/hotkeys"
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -233,11 +233,13 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const [fileQuery, setFileQuery] = createSignal(
     props.initialQuery?.trim() ?? ""
   )
-  createEffect(() => {
-    const value = inputValue().trim()
-    const timer = setTimeout(() => setFileQuery(value), 250)
-    onCleanup(() => clearTimeout(timer))
-  })
+  createEffect(
+    () => inputValue().trim(),
+    (value) => {
+      const timer = setTimeout(() => setFileQuery(value), 250)
+      return () => clearTimeout(timer)
+    }
+  )
   const filesEnabled = () =>
     props.isOpen && hasSection("files") && fileQuery().length >= 2
   const fileSearch = useRecentArtifactsInfinite({
@@ -252,7 +254,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     fileQuery() !== inputValue().trim() ||
     fileSearch.isPending
       ? []
-      : (fileSearch.data?.pages.flatMap((page) => page.items).slice(0, 5) ?? [])
+      : (queryData(fileSearch)
+          ?.pages.flatMap((page) => page.items)
+          .slice(0, 5) ?? [])
   )
   const filesLoading = displayed(
     () =>
@@ -464,42 +468,36 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   // Focus follows the actual open state. Only header presentation survives a
   // pointer close, and reopening cancels the pending removal without a remount.
   createEffect(
-    on(
-      () => props.isOpen,
-      (open) => {
-        clearTimeout(headerExitTimer)
-        headerExitTimer = undefined
-        if (open) {
-          dismissed = false
-          setPresentedOpen(true)
-          requestAnimationFrame(() => {
-            if (props.isOpen && !isDialog())
-              inputRef()?.focus({ preventScroll: true })
-          })
-          return
-        }
-        clearTimeout(debounceTimer)
-        const panel = panelRef()
-        if (
-          isHeader() &&
-          panel?.isConnected &&
-          interfaceSpatialMotionAllowed()
-        ) {
-          const owner = panel.closest(".v2-shell-header") ?? panel
-          const duration =
-            parseFloat(
-              getComputedStyle(owner).getPropertyValue("--v2-motion-state")
-            ) || 190
-          headerExitTimer = setTimeout(finishHeaderExit, duration)
-        } else {
-          finishHeaderExit()
-        }
+    () => props.isOpen,
+    (open) => {
+      clearTimeout(headerExitTimer)
+      headerExitTimer = undefined
+      if (open) {
+        dismissed = false
+        setPresentedOpen(true)
+        requestAnimationFrame(() => {
+          if (props.isOpen && !isDialog())
+            inputRef()?.focus({ preventScroll: true })
+        })
+        return
       }
-    )
+      clearTimeout(debounceTimer)
+      const panel = panelRef()
+      if (isHeader() && panel?.isConnected && interfaceSpatialMotionAllowed()) {
+        const owner = panel.closest(".v2-shell-header") ?? panel
+        const duration =
+          parseFloat(
+            getComputedStyle(owner).getPropertyValue("--v2-motion-state")
+          ) || 190
+        headerExitTimer = setTimeout(finishHeaderExit, duration)
+      } else {
+        finishHeaderExit()
+      }
+    }
   )
 
-  createEffect(() => {
-    if (!isHeaderClosing()) return
+  createEffect(isHeaderClosing, (closing) => {
+    if (!closing) return
     const observer = new MutationObserver(() => {
       if (!interfaceSpatialMotionAllowed()) finishHeaderExit()
     })
@@ -507,92 +505,99 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       attributes: true,
       attributeFilter: ["data-interface-motion", "data-interface-input"],
     })
-    onCleanup(() => observer.disconnect())
+    return () => observer.disconnect()
   })
 
-  createEffect(() => {
-    // Header presence may mount after the open-state effect. Tracking the DOM
-    // ref enrolls first-open and replacement nodes in dismissal handling.
-    const panel = panelRef()
-    if (!props.isOpen || !isHeader() || !panel) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing) return
-      event.preventDefault()
-      event.stopPropagation()
-      dismiss()
-    }
-    const onOutsideInteraction = (event: Event) => {
-      if (event.target instanceof Node && !panel.contains(event.target)) {
-        props.onClose()
+  // Track replacement nodes as well as open state for dismissal handling.
+  createEffect(
+    () => (props.isOpen && isHeader() ? panelRef() : undefined),
+    (panel) => {
+      if (!panel) return
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== "Escape" || event.isComposing) return
+        event.preventDefault()
+        event.stopPropagation()
+        dismiss()
+      }
+      const onOutsideInteraction = (event: Event) => {
+        if (event.target instanceof Node && !panel.contains(event.target)) {
+          props.onClose()
+        }
+      }
+      panel.addEventListener("keydown", onKeyDown)
+      document.addEventListener("pointerdown", onOutsideInteraction)
+      document.addEventListener("focusin", onOutsideInteraction)
+      return () => {
+        panel.removeEventListener("keydown", onKeyDown)
+        document.removeEventListener("pointerdown", onOutsideInteraction)
+        document.removeEventListener("focusin", onOutsideInteraction)
       }
     }
-    panel.addEventListener("keydown", onKeyDown)
-    document.addEventListener("pointerdown", onOutsideInteraction)
-    document.addEventListener("focusin", onOutsideInteraction)
-    onCleanup(() => {
-      panel.removeEventListener("keydown", onKeyDown)
-      document.removeEventListener("pointerdown", onOutsideInteraction)
-      document.removeEventListener("focusin", onOutsideInteraction)
-    })
-  })
+  )
 
   // The on-screen keyboard can shrink the visual viewport without resizing
   // the layout viewport. Keep attached results above it, with their own scroll
   // area, while the header and the underlying page keep their geometry.
-  createEffect(() => {
-    const panel = panelRef()
-    if (!props.isOpen || !isHeader() || !inputRef() || !panel) return
-    const viewport = window.visualViewport
-    const updateAvailableHeight = () => {
-      const bottom = viewport
-        ? viewport.offsetTop + viewport.height
-        : window.innerHeight
-      panel.style.setProperty(
-        "--v2-search-available-height",
-        `${Math.max(0, bottom - panel.getBoundingClientRect().bottom - 12)}px`
-      )
+  createEffect(
+    () => (props.isOpen && isHeader() && inputRef() ? panelRef() : undefined),
+    (panel) => {
+      if (!panel) return
+      const viewport = window.visualViewport
+      const updateAvailableHeight = () => {
+        const bottom = viewport
+          ? viewport.offsetTop + viewport.height
+          : window.innerHeight
+        panel.style.setProperty(
+          "--v2-search-available-height",
+          `${Math.max(0, bottom - panel.getBoundingClientRect().bottom - 12)}px`
+        )
+      }
+      updateAvailableHeight()
+      const observer =
+        typeof ResizeObserver === "undefined"
+          ? null
+          : new ResizeObserver(updateAvailableHeight)
+      observer?.observe(panel)
+      viewport?.addEventListener("resize", updateAvailableHeight)
+      viewport?.addEventListener("scroll", updateAvailableHeight)
+      window.addEventListener("resize", updateAvailableHeight)
+      return () => {
+        observer?.disconnect()
+        viewport?.removeEventListener("resize", updateAvailableHeight)
+        viewport?.removeEventListener("scroll", updateAvailableHeight)
+        window.removeEventListener("resize", updateAvailableHeight)
+      }
     }
-    updateAvailableHeight()
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(updateAvailableHeight)
-    observer?.observe(panel)
-    viewport?.addEventListener("resize", updateAvailableHeight)
-    viewport?.addEventListener("scroll", updateAvailableHeight)
-    window.addEventListener("resize", updateAvailableHeight)
-    onCleanup(() => {
-      observer?.disconnect()
-      viewport?.removeEventListener("resize", updateAvailableHeight)
-      viewport?.removeEventListener("scroll", updateAvailableHeight)
-      window.removeEventListener("resize", updateAvailableHeight)
-    })
-  })
+  )
 
-  createEffect(() => {
-    const resultCount = navigationResults().length
+  createEffect(
+    () => navigationResults().length,
+    (resultCount) => {
+      setSelectedResultIndex((currentIndex) => {
+        if (resultCount === 0) return -1
+        if (currentIndex < 0) return 0
+        return Math.min(currentIndex, resultCount - 1)
+      })
+    }
+  )
 
-    setSelectedResultIndex((currentIndex) => {
-      if (resultCount === 0) return -1
-      if (currentIndex < 0) return 0
-      return Math.min(currentIndex, resultCount - 1)
-    })
-  })
+  createEffect(
+    () =>
+      props.isOpen && selectedResultIndex() >= 0
+        ? navigationResults()[selectedResultIndex()]
+        : undefined,
+    (selectedResult) => {
+      if (!selectedResult) return
 
-  createEffect(() => {
-    if (!props.isOpen || selectedResultIndex() < 0) return
+      requestAnimationFrame(() => {
+        const selectedElement = panelRef()?.querySelector<HTMLElement>(
+          "[data-quick-search-result][data-selected='true']"
+        )
 
-    const selectedResult = navigationResults()[selectedResultIndex()]
-    if (!selectedResult) return
-
-    requestAnimationFrame(() => {
-      const selectedElement = panelRef()?.querySelector<HTMLElement>(
-        "[data-quick-search-result][data-selected='true']"
-      )
-
-      selectedElement?.scrollIntoView({ block: "nearest" })
-    })
-  })
+        selectedElement?.scrollIntoView({ block: "nearest" })
+      })
+    }
+  )
 
   onCleanup(() => {
     clearTimeout(debounceTimer)
@@ -601,7 +606,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   // A seeded term arrives already typed, so run it immediately instead of
   // waiting for an input event that will never come.
-  onMount(() => {
+  onSettled(() => {
     const seeded = props.initialQuery?.trim()
     if (!seeded || !memorySearchEnabled()) return
     setSelectedResultIndex(0)
@@ -764,21 +769,21 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     () => [
       {
         hotkey: "ArrowDown",
-        callback: (event) => {
+        callback: (event: KeyboardEvent) => {
           if (!prepareSearchHotkeyEvent(event)) return
           moveSelection(1)
         },
       },
       {
         hotkey: "ArrowUp",
-        callback: (event) => {
+        callback: (event: KeyboardEvent) => {
           if (!prepareSearchHotkeyEvent(event)) return
           moveSelection(-1)
         },
       },
       {
         hotkey: "Enter",
-        callback: (event) => {
+        callback: (event: KeyboardEvent) => {
           if (!prepareSearchHotkeyEvent(event)) return
           activateSelectedResult()
         },
@@ -871,14 +876,16 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
           {/* Results */}
           <div
-            class={cn(
-              "v2-quick-search-results overflow-y-auto overflow-x-hidden",
-              isSurface() ? "min-h-0 flex-1 pt-3" : "max-h-[60vh]"
-            )}
-            classList={{
-              "has-content":
-                !!inputValue().trim() || !!props.showAgentsWhenEmpty,
-            }}
+            class={[
+              cn(
+                "v2-quick-search-results overflow-y-auto overflow-x-hidden",
+                isSurface() ? "min-h-0 flex-1 pt-3" : "max-h-[60vh]"
+              ),
+              {
+                "has-content":
+                  !!inputValue().trim() || !!props.showAgentsWhenEmpty,
+              },
+            ]}
           >
             {/* Idle hint — skipped in picker mode, where agents render up front. */}
             <Show

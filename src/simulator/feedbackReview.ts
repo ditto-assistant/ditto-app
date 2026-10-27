@@ -1,13 +1,7 @@
 /** Visual fixtures only: every sample uses production drawer components and
  * service APIs, while its actions stay inside this simulator session. */
-import {
-  createComponent,
-  createSignal,
-  getOwner,
-  type JSX,
-  onCleanup,
-} from "solid-js"
-import { render } from "solid-js/web"
+import { createComponent, createSignal, getOwner, runWithOwner } from "solid-js"
+import { render } from "@solidjs/web"
 import {
   prepareWhatsAppApprovalReview,
   WhatsAppApprovalReview,
@@ -66,6 +60,7 @@ import {
   UPDATE_ERROR,
   UPDATE_READY,
 } from "@/lib/updateService"
+import type { JSX } from "@solidjs/web"
 
 export type FeedbackReviewCatalogEntry = {
   id: string
@@ -112,10 +107,12 @@ declare global {
   }
 }
 
-export function installSimulatorFeedbackReview(initial?: string | null): void {
+export function installSimulatorFeedbackReview(
+  initial?: string | null,
+  owner = getOwner()
+): (() => void) | undefined {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
   const confirmations = useConfirmationDialog()
-  const owner = getOwner()
   let disposeView: (() => void) | undefined
   let caseId: FeedbackReviewState | undefined
   let ready = false
@@ -127,7 +124,7 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
     const mount = document.createElement("div")
     mount.dataset.feedbackReviewMount = "true"
     document.body.append(mount)
-    const dispose = render(view, mount, undefined, { owner })
+    const dispose = runWithOwner(owner, () => render(view, mount))
     disposeView = () => {
       dispose()
       mount.remove()
@@ -995,13 +992,18 @@ export function installSimulatorFeedbackReview(initial?: string | null): void {
     }),
   }
   const installed = window.__dittoFeedbackReview
-  onCleanup(() => {
+  let initialTimer: number | undefined
+  if (feedbackReviewStates.includes(initial as FeedbackReviewState)) {
+    // Let the actual shell, translations, and update listener finish mounting.
+    initialTimer = window.setTimeout(
+      () => show(initial as FeedbackReviewState),
+      900
+    )
+  }
+  return () => {
+    window.clearTimeout(initialTimer)
     if (window.__dittoFeedbackReview !== installed) return
     clear()
     delete window.__dittoFeedbackReview
-  })
-  if (feedbackReviewStates.includes(initial as FeedbackReviewState)) {
-    // Let the actual shell, translations, and update listener finish mounting.
-    window.setTimeout(() => show(initial as FeedbackReviewState), 900)
   }
 }

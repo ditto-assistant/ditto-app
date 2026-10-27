@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -61,10 +62,12 @@ vi.mock("@/components/appearance-provider", async () => {
             ? { ...current.agentChat, ...patch.agentChat }
             : current.agentChat,
         }))
+        flush()
       },
       resetAppearance: () => {
         mocks.resetAppearance()
         setAppearanceSignal(DEFAULT_APPEARANCE)
+        flush()
       },
     }),
   }
@@ -126,6 +129,7 @@ vi.mock("@/i18n", async () => {
 describe("PreferencesTabContent", () => {
   beforeEach(() => {
     setInterfaceMotionEnabled(true)
+    flush()
     mocks.locale = "en"
     mocks.reducedMotion = false
     mocks.enterKeyPending = false
@@ -317,8 +321,10 @@ describe("PreferencesTabContent", () => {
       enter.getByRole("radio", { name: "Enter starts a line" })
     )
     expect(mocks.setEnterKeyBehavior).toHaveBeenCalledWith("newline")
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Enter key behavior changed on this device"
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Enter key behavior changed on this device"
+      )
     )
     expect(screen.getByRole("status")).not.toHaveTextContent(/saved|updated/i)
   })

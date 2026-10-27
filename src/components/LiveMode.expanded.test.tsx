@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import {
   afterEach,
   beforeEach,
@@ -54,6 +54,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     setLiveView: (next: "orb" | "expanded") => {
       mocks.setLiveView(next)
       setView(next)
+      flush()
     },
     stopLiveMode: mocks.stopLiveMode,
   }),
@@ -71,7 +72,9 @@ const nextFrame = () =>
 
 beforeEach(() => {
   setView("expanded")
+  flush()
   setAgent("Codex")
+  flush()
   mocks.setLiveView.mockClear()
   mocks.stopLiveMode.mockClear()
 })
@@ -96,6 +99,7 @@ describe("expanded live view", () => {
     )
 
     setAgent("Cursor")
+    flush()
     expect(screen.getByTestId("live-mode-expanded-agent")).toHaveTextContent(
       "with Cursor"
     )
@@ -105,6 +109,7 @@ describe("expanded live view", () => {
     render(() => <LiveMode />)
 
     fireEvent.keyDown(document.body, { key: "Escape" })
+    flush()
 
     expect(mocks.setLiveView).toHaveBeenCalledWith("orb")
     expect(mocks.stopLiveMode).not.toHaveBeenCalled()
@@ -126,6 +131,7 @@ describe("expanded live view", () => {
       expect(behind).toHaveBeenCalledTimes(2)
 
       setView("orb")
+      flush()
       fireEvent.keyDown(document.body, { key: "k", metaKey: true })
       expect(behind).toHaveBeenCalledTimes(3)
     } finally {
@@ -140,6 +146,7 @@ describe("expanded live view", () => {
       render(() => <LiveMode />)
 
       setKeyboardShortcut("toggle-live-mode", "Control+L")
+      flush()
       fireEvent.keyDown(document.body, {
         key: "l",
         code: "KeyL",
@@ -155,6 +162,7 @@ describe("expanded live view", () => {
       expect(behind).toHaveBeenCalledTimes(1)
 
       setKeyboardShortcut("toggle-live-mode", "Meta+L")
+      flush()
       fireEvent.keyDown(document.body, {
         key: "l",
         code: "KeyL",
@@ -164,6 +172,7 @@ describe("expanded live view", () => {
 
       // Shift+1 reports key "!" but code Digit1.
       setKeyboardShortcut("toggle-live-mode", "Shift+1")
+      flush()
       fireEvent.keyDown(document.body, {
         key: "!",
         code: "Digit1",
@@ -240,6 +249,7 @@ describe("expanded live view", () => {
       expect(document.activeElement).not.toBe(opener)
 
       fireEvent.keyDown(document.body, { key: "Escape" })
+      flush()
       await nextFrame()
       expect(document.activeElement).toBe(opener)
     } finally {

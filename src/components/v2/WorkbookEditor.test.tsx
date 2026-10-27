@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -35,11 +36,11 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useAgentArtifacts", () => ({
   useCreateAgentArtifact: () => ({
     isPending: false,
-    mutateAsync: mocks.create,
+    mutate: mocks.create,
   }),
   useUpdateAgentArtifactContent: () => ({
     isPending: false,
-    mutateAsync: mocks.update,
+    mutate: mocks.update,
   }),
 }))
 vi.mock("@/api/userContent", () => ({ uploadFile: mocks.upload }))
@@ -47,11 +48,11 @@ vi.mock("@/api/documentAssistant", () => ({
   requestDocumentAssistant: mocks.request,
 }))
 vi.mock("@tanstack/solid-query", () => ({
-  createMutation: (
+  useMutation: (
     options: () => { mutationFn: (input: unknown) => unknown }
   ) => ({
     isPending: false,
-    mutateAsync: (input: unknown) => options().mutationFn(input),
+    mutate: (input: unknown) => options().mutationFn(input),
   }),
 }))
 // These functional assertions include real XLSX compression and IndexedDB
@@ -128,13 +129,16 @@ describe("Workbook editor persistence and permissions", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Edit with Ditto" })
     )
+    flush()
     await fireEvent.input(
       screen.getByRole("textbox", { name: "Document editing instructions" }),
       { target: { value: "Set A1 to 99" } }
     )
+    flush()
     await fireEvent.click(
       screen.getByRole("button", { name: "Send editing request" })
     )
+    flush()
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Apply changes" })
@@ -184,6 +188,7 @@ describe("Workbook editor persistence and permissions", () => {
     })
     await waitFor(() => expect(save).toBeEnabled())
     await fireEvent.click(save)
+    flush()
     await waitFor(() =>
       expect(screen.getByText(/Copy saved to Library/)).toBeVisible()
     )
@@ -229,11 +234,14 @@ describe("Workbook editor persistence and permissions", () => {
       name: "Selected cell value or formula",
     })
     await fireEvent.input(input, { target: { value: "19" } })
+    flush()
     await fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     await waitFor(() => expect(screen.getByText("Saved locally")).toBeVisible())
     await fireEvent.click(
       screen.getByRole("button", { name: "Save workbook copy to Library" })
     )
+    flush()
     await waitFor(() =>
       expect(mocks.update).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -308,27 +316,35 @@ describe("Workbook editor persistence and permissions", () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
     await fireEvent.click(screen.getByRole("button", { name: "Data" }))
+    flush()
     await fireEvent.input(
       screen.getByRole("textbox", { name: "Dropdown values" }),
       {
         target: { value: "Apple, Pear" },
       }
     )
+    flush()
     await fireEvent.click(
       screen.getByRole("button", { name: "Apply dropdown" })
     )
+    flush()
     const input = screen.getByRole("textbox", {
       name: "Selected cell value or formula",
     })
     await fireEvent.input(input, { target: { value: "apple" } })
+    flush()
     await fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     expect(screen.getByRole("button", { name: "A1: apple" })).toBeVisible()
     expect(
       screen.queryByText("Choose a value from the dropdown.")
     ).not.toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: "A1: apple" }))
+    flush()
     await fireEvent.input(input, { target: { value: "Banana" } })
+    flush()
     await fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     expect(screen.getByText("Choose a value from the dropdown.")).toBeVisible()
     expect(screen.getByRole("button", { name: "A1: apple" })).toBeVisible()
     expect(
@@ -345,6 +361,7 @@ describe("Workbook editor persistence and permissions", () => {
         throw new Error("QA rejected edit")
       })
     await fireEvent.click(screen.getByRole("button", { name: "Apply changes" }))
+    flush()
     await waitFor(() =>
       expect(screen.getByText("QA rejected edit")).toBeVisible()
     )
@@ -352,6 +369,7 @@ describe("Workbook editor persistence and permissions", () => {
     expect(screen.getByRole("button", { name: "Apply changes" })).toBeEnabled()
     action.mockRestore()
     await fireEvent.click(screen.getByRole("button", { name: "Apply changes" }))
+    flush()
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull()
     )
@@ -363,6 +381,7 @@ describe("Workbook editor persistence and permissions", () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
     await fireEvent.click(screen.getByRole("button", { name: "Add sheet" }))
+    flush()
     await propose("Sheet2")
     await fireEvent.click(
       screen.getByRole("button", {
@@ -370,6 +389,7 @@ describe("Workbook editor persistence and permissions", () => {
         hidden: true,
       })
     )
+    flush()
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull()
     )
@@ -386,17 +406,21 @@ describe("Workbook editor persistence and permissions", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Workbook sheets" })
     )
+    flush()
     await fireEvent.input(
       screen.getByRole("textbox", { name: "New sheet name" }),
       { target: { value: "Sheet2" } }
     )
+    flush()
     await fireEvent.click(
       screen.getByRole("button", { name: "Rename current sheet" })
     )
+    flush()
     const sidebar = document.querySelector(".workbook-sidebar") as HTMLElement
     await fireEvent.click(
       within(sidebar).getByRole("button", { name: "Add sheet" })
     )
+    flush()
     expect(screen.getByRole("table", { name: "Sheet3 sheet" })).toBeVisible()
   })
   it("preserves dirty drafts when replacement is cancelled and replaces only on confirmation", async () => {
@@ -406,12 +430,16 @@ describe("Workbook editor persistence and permissions", () => {
       name: "Selected cell value or formula",
     })
     await fireEvent.input(input, { target: { value: "73" } })
+    flush()
     await fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     await fireEvent.click(screen.getByRole("button", { name: "View" }))
+    flush()
     const confirm = mocks.confirm
       .mockResolvedValueOnce(false)
       .mockResolvedValueOnce(true)
     await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    flush()
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1))
     expect(confirm).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -422,6 +450,7 @@ describe("Workbook editor persistence and permissions", () => {
     )
     expect(screen.getByRole("button", { name: "A1: 73" })).toBeVisible()
     await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    flush()
     await waitFor(() => expect(confirm).toHaveBeenCalledTimes(2))
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "A1: 73" })).toBeNull()
@@ -435,8 +464,11 @@ describe("Workbook editor persistence and permissions", () => {
       name: "Selected cell value or formula",
     })
     await fireEvent.input(input, { target: { value: "73" } })
+    flush()
     await fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     await fireEvent.click(screen.getByRole("button", { name: "View" }))
+    flush()
     let accept!: (approved: boolean) => void
     mocks.confirm.mockReturnValueOnce(
       new Promise<boolean>((resolve) => {
@@ -444,6 +476,7 @@ describe("Workbook editor persistence and permissions", () => {
       })
     )
     await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    flush()
     await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce())
     const priorInput = (input as HTMLInputElement).value
     mocks.uid = "different-account"
@@ -462,8 +495,11 @@ describe("Workbook editor persistence and permissions", () => {
         name: "Selected cell value or formula",
       })
       await fireEvent.input(input, { target: { value: "73" } })
+      flush()
       await fireEvent.keyDown(input, { key: "Enter" })
+      flush()
       await fireEvent.click(screen.getByRole("button", { name: "View" }))
+      flush()
       let accept!: (approved: boolean) => void
       mocks.confirm.mockReturnValueOnce(
         new Promise<boolean>((resolve) => {
@@ -473,10 +509,12 @@ describe("Workbook editor persistence and permissions", () => {
       await fireEvent.click(
         screen.getByRole("button", { name: "New workbook" })
       )
+      flush()
       await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce())
       if (kind === "graph")
         mocks.graph.mockReturnValue({ ready: true, canWrite: false, kgID: "" })
       else setCanSave(false)
+      flush()
       accept(true)
       await Promise.resolve()
       expect(screen.getByRole("button", { name: "A1: 73" })).toBeVisible()
@@ -491,10 +529,14 @@ describe("Workbook editor persistence and permissions", () => {
       name: "Selected cell value or formula",
     })
     await fireEvent.input(input, { target: { value: "73" } })
+    flush()
     await fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     await fireEvent.click(screen.getByRole("button", { name: "View" }))
+    flush()
     mocks.confirm.mockRejectedValueOnce(new Error("confirmation unavailable"))
     await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    flush()
     expect(
       await screen.findByText("Could not replace this workbook. Try again.")
     ).toBeVisible()
@@ -510,8 +552,10 @@ describe("Workbook editor persistence and permissions", () => {
     )
     expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
     await fireEvent.click(screen.getByRole("button", { name: "View" }))
+    flush()
     mocks.confirm.mockResolvedValueOnce(true)
     await fireEvent.click(screen.getByRole("button", { name: "New workbook" }))
+    flush()
     await waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce())
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "A1: 42" })).toBeNull()
@@ -558,6 +602,7 @@ describe("Workbook editor persistence and permissions", () => {
       screen.getByRole("button", { name: "Edit with Ditto" })
     ).toBeDisabled()
     await fireEvent.click(screen.getByRole("button", { name: "Add sheet" }))
+    flush()
     expect(screen.queryByRole("button", { name: "Sheet2" })).toBeNull()
     expect(mocks.upload).not.toHaveBeenCalled()
   })
@@ -570,6 +615,7 @@ describe("Workbook editor persistence and permissions", () => {
     )
     expect(save).toBeDisabled()
     await fireEvent.click(save)
+    flush()
     expect(mocks.upload).not.toHaveBeenCalled()
     expect(mocks.update).not.toHaveBeenCalled()
   })
@@ -578,12 +624,14 @@ describe("Workbook editor persistence and permissions", () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
     await fireEvent.click(save)
+    flush()
     await waitFor(() =>
       expect(screen.getByText("QA disconnected")).toBeVisible()
     )
     expect(mocks.update).not.toHaveBeenCalled()
     expect(save).toBeEnabled()
     await fireEvent.click(save)
+    flush()
     await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1))
     expect(mocks.update).toHaveBeenCalledWith(
       expect.objectContaining({ artifactId: "qa-workbook", baseRevision: 3 })
@@ -607,8 +655,10 @@ describe("Workbook editor persistence and permissions", () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
     await fireEvent.click(save)
+    flush()
     await waitFor(() => expect(mocks.upload).toHaveBeenCalledTimes(1))
     setGraph({ ready: true, canWrite: false, kgID: "" })
+    flush()
     finish({ fileURL: "https://example.com/qa.xlsx", fileID: "qa-file" })
     await waitFor(() =>
       expect(screen.getByText(/write access changed/i)).toBeVisible()
@@ -639,20 +689,25 @@ describe("Workbook editor persistence and permissions", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Edit with Ditto" })
     )
+    flush()
     await fireEvent.input(
       screen.getByRole("textbox", { name: "Document editing instructions" }),
       { target: { value: "Set A1 to 99" } }
     )
+    flush()
     await fireEvent.click(
       screen.getByRole("button", { name: "Send editing request" })
     )
+    flush()
     await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
     const input = screen.getByRole("textbox", {
       name: "Selected cell value or formula",
       hidden: true,
     })
     await fireEvent.input(input, { target: { value: "7" } })
+    flush()
     await fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     finish(
       JSON.stringify({
         type: "proposal",
@@ -676,9 +731,12 @@ describe("Workbook editor persistence and permissions", () => {
       name: "Selected cell value or formula",
     })
     await fireEvent.input(input, { target: { value: "42" } })
+    flush()
     await fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     await waitFor(() => expect(screen.getByText("Saved locally")).toBeVisible())
     await fireEvent.click(save)
+    flush()
     await waitFor(() =>
       expect(screen.getByText("QA save failed")).toBeVisible()
     )
@@ -720,6 +778,7 @@ describe("Workbook editor persistence and permissions", () => {
       await fireEvent.change(screen.getByLabelText("Open Excel workbook"), {
         target: { files: [file] },
       })
+      flush()
       await waitFor(() =>
         expect(screen.getByRole("button", { name: "A1: 12" })).toBeVisible()
       )
@@ -727,7 +786,9 @@ describe("Workbook editor persistence and permissions", () => {
         name: "Selected cell value or formula",
       })
       await fireEvent.input(input, { target: { value: "71" } })
+      flush()
       await fireEvent.keyDown(input, { key: "Enter" })
+      flush()
       await waitFor(() =>
         expect(screen.getByText("Saved locally")).toBeVisible()
       )
@@ -744,6 +805,7 @@ describe("Workbook editor persistence and permissions", () => {
       })
       expect(save).toBeEnabled()
       await fireEvent.click(save)
+      flush()
       await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(1))
       expect(mocks.update).not.toHaveBeenCalled()
       expect(mocks.create).toHaveBeenCalledWith(
@@ -754,6 +816,7 @@ describe("Workbook editor persistence and permissions", () => {
       )
       await waitFor(() => expect(save).toBeEnabled())
       await fireEvent.click(save)
+      flush()
       await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1))
       expect(mocks.update).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -772,6 +835,7 @@ describe("Workbook editor persistence and permissions", () => {
     await fireEvent.paste(cell, {
       clipboardData: { getData: () => "" },
     })
+    flush()
     expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
     expect(
       screen.queryByRole("button", { name: "Undo workbook changes" })
@@ -783,6 +847,7 @@ describe("Workbook editor persistence and permissions", () => {
     const cell = await screen.findByRole("button", { name: "A1: 42" })
     const setData = vi.fn()
     await fireEvent.cut(cell, { clipboardData: { setData } })
+    flush()
     expect(setData).not.toHaveBeenCalled()
     expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
   })
@@ -798,14 +863,17 @@ describe("Workbook editor persistence and permissions", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Edit with Ditto" })
     )
+    flush()
     await fireEvent.input(
       screen.getByRole("textbox", { name: "Document editing instructions" }),
       { target: { value: "Set A1 to 99" } }
     )
+    flush()
     expect(
       screen.getByRole("button", { name: "Send editing request" })
     ).toBeEnabled()
     setGraph({ ready: true, canWrite: false, kgID: "" })
+    flush()
     await waitFor(() =>
       expect(
         screen.queryByRole("dialog", { name: "Edit with Ditto" })
@@ -918,8 +986,11 @@ describe("Workbook editor persistence and permissions", () => {
       name: "Selected cell value or formula",
     })
     await fireEvent.input(input, { target: { value: "42" } })
+    flush()
     await fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     setRemoteRevision(4)
+    flush()
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Save workbook to Library" })
@@ -932,9 +1003,11 @@ describe("Workbook editor persistence and permissions", () => {
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
     await fireEvent.click(save)
+    flush()
     await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(save).toBeEnabled())
     await fireEvent.click(save)
+    flush()
     await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(2))
     expect(mocks.update.mock.calls[1][0].baseRevision).toBe(4)
     await waitFor(() => expect(save).toBeEnabled())
@@ -952,14 +1025,18 @@ describe("Workbook editor persistence and permissions", () => {
       name: "Selected cell value or formula",
     })
     await fireEvent.input(input, { target: { value: "42" } })
+    flush()
     await fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     setGraph({ ready: true, canWrite: false, kgID: "" })
+    flush()
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Undo workbook changes" })
       ).toBeDisabled()
     )
     await fireEvent.keyDown(input, { key: "z", ctrlKey: true })
+    flush()
     expect(screen.getByRole("button", { name: "A1: 42" })).toBeVisible()
   })
 })

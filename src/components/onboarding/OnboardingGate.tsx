@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from "@solidjs/router"
-import { createEffect } from "solid-js"
+import { createEffect, createSignal } from "solid-js"
 import { ConversationCountResponseSchema } from "@/api/userContent"
 import { useAuth } from "@/hooks/useAuth"
 import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
@@ -33,15 +33,25 @@ export default function OnboardingGate() {
   const tos = useTermsOfService()
   const profile = useOnboardingProfile()
 
-  const needsCount = () => {
-    const uid = user()?.uid ?? ""
-    if (!uid || !profile.settled()) return false
-    return !effectiveOnboardingProfile(
-      uid,
-      profile.profile(),
-      profile.unavailable()
-    ).finished
-  }
+  // A plain signal written from an effect, not a getter or memo over the
+  // profile query: the count query's options must not depend on another
+  // query's fetch state. Reading it there made a restored profile cache refetch
+  // forever on reload (see src/lib/queryOptionsCrossRead.test.tsx).
+  const [needsCount, setNeedsCount] = createSignal(false)
+  createEffect(
+    () => {
+      const uid = user()?.uid ?? ""
+      if (!uid || !profile.settled()) return false
+      return !effectiveOnboardingProfile(
+        uid,
+        profile.profile(),
+        profile.unavailable()
+      ).finished
+    },
+    (next) => {
+      setNeedsCount(next)
+    }
+  )
   // Self-scoped (personal Main) count; a Space switch cannot change it.
   const count = useDittoQuery({
     queryKey: "onboarding-conversation-count",
@@ -53,42 +63,48 @@ export default function OnboardingGate() {
   })
 
   let decided = false
-  createEffect(() => {
-    if (decided) return
-    const uid = user()?.uid ?? ""
-    if (!uid) return
-    const skipTOS = skipTOSForLocalTesting()
-    const tosKnown = skipTOS || (!!tos.status && !!tos.tos)
-    const effective = effectiveOnboardingProfile(
-      uid,
-      profile.profile(),
-      profile.unavailable()
-    )
-    const countValue = count.isSuccess
-      ? (untrackedQueryData(count)?.count ?? 0)
-      : count.isError
-        ? // Unknown history: never force setup on an account we cannot see.
-          1
-        : null
-    const decision = decideOnboardingGate({
-      tosKnown,
-      tosAccepted: skipTOS || hasAcceptedCurrentTOS(tos.status, tos.tos, uid),
-      profileSettled: profile.settled(),
-      finished: effective.finished,
-      conversationCount: countValue,
-      path: location.pathname,
-      search: location.search,
-    })
-    if (decision.kind === "wait") return
-    decided = true
-    if (decision.kind === "onboarding") {
-      navigate("/onboarding", { replace: true })
-    } else if (decision.kind === "terms") {
-      navigate(`/onboarding?return=${encodeURIComponent(decision.returnTo)}`, {
-        replace: true,
+  createEffect(
+    () => {
+      const uid = user()?.uid ?? ""
+      if (!uid) return
+      const skipTOS = skipTOSForLocalTesting()
+      const tosKnown = skipTOS || (!!tos.status && !!tos.tos)
+      const effective = effectiveOnboardingProfile(
+        uid,
+        profile.profile(),
+        profile.unavailable()
+      )
+      const countValue = count.isSuccess
+        ? (untrackedQueryData(count)?.count ?? 0)
+        : count.isError
+          ? // Unknown history: never force setup on an account we cannot see.
+            1
+          : null
+      return decideOnboardingGate({
+        tosKnown,
+        tosAccepted: skipTOS || hasAcceptedCurrentTOS(tos.status, tos.tos, uid),
+        profileSettled: profile.settled(),
+        finished: effective.finished,
+        conversationCount: countValue,
+        path: location.pathname,
+        search: location.search,
       })
+    },
+    (decision) => {
+      if (decided || !decision || decision.kind === "wait") return
+      decided = true
+      if (decision.kind === "onboarding") {
+        navigate("/onboarding", { replace: true })
+      } else if (decision.kind === "terms") {
+        navigate(
+          `/onboarding?return=${encodeURIComponent(decision.returnTo)}`,
+          {
+            replace: true,
+          }
+        )
+      }
     }
-  })
+  )
 
   return null
 }

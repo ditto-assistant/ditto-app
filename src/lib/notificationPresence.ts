@@ -1,7 +1,9 @@
-import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
+import { type Accessor, createEffect, onCleanup } from "solid-js"
 import { isNativePlatform } from "@/lib/platform"
 
-const [visibleThread, setVisibleThread] = createSignal("")
+// Presence is read only at event time, not by rendering. Keep it synchronous
+// so a socket event in the same turn as a scope change sees the new presence.
+let visibleThread = ""
 let visibleThreadOwner: symbol | undefined
 // The first native mount starts foregrounded; cleanup and remount use the
 // controller's authoritative Capacitor lifecycle state.
@@ -12,9 +14,8 @@ export function setVisibleNotificationThread(
   sessionId: string
 ): void {
   visibleThreadOwner = undefined
-  setVisibleThread(
+  visibleThread =
     graphId !== undefined && sessionId ? `${graphId}:${sessionId}` : ""
-  )
 }
 
 /** The ChatFeed binding: unresolved graph scope is NOT Personal Main ("").
@@ -31,23 +32,21 @@ export function useChatNotificationPresence(
   }>
 ): void {
   const owner = Symbol("chat-notification-presence")
-  createEffect(() => {
-    const current = scope()
+  createEffect(scope, (current) => {
     visibleThreadOwner = owner
-    setVisibleThread(
+    visibleThread =
       current.graphId !== undefined &&
-        current.sessionId &&
-        current.surface === "chat" &&
-        !current.cardsOpen &&
-        current.transcriptVisible
+      current.sessionId &&
+      current.surface === "chat" &&
+      !current.cardsOpen &&
+      current.transcriptVisible
         ? `${current.graphId}:${current.sessionId}`
         : ""
-    )
   })
   onCleanup(() => {
     if (visibleThreadOwner !== owner) return
     visibleThreadOwner = undefined
-    setVisibleThread("")
+    visibleThread = ""
   })
 }
 
@@ -68,7 +67,7 @@ export function isVisibleNotificationThread(
 ): boolean {
   return Boolean(
     threadKey &&
-    visibleThread() === threadKey &&
+    visibleThread === threadKey &&
     typeof document !== "undefined" &&
     document.visibilityState === "visible" &&
     nativeNotificationAppIsActive()

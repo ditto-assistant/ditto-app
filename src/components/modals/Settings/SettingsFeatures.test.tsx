@@ -1,9 +1,10 @@
 /// <reference lib="dom" />
 import { render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, type JSX, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { SettingsSurfaceContent } from "./Settings"
+import type { JSX } from "@solidjs/web"
 
 type Deferred<T> = {
   promise: Promise<T>
@@ -231,9 +232,9 @@ describe("Settings feature projection", () => {
 
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback={<p data-testid="settings-suspended">Loading</p>}>
+        <Loading fallback={<p data-testid="settings-suspended">Loading</p>}>
           <SettingsSurfaceContent />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
 

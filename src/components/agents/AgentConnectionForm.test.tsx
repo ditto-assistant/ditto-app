@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal, For, type JSX } from "solid-js"
+import { createSignal, For } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 
@@ -43,6 +43,7 @@ import {
   NEW_AGENT_ID,
 } from "@/components/agents/AgentConnectionForm"
 import { buildConsentRequest, CONSENT_DURATIONS } from "@/screens/OAuthConsent"
+import type { JSX } from "@solidjs/web"
 
 const agents: ChatAgent[] = [
   {
@@ -87,33 +88,33 @@ function renderForm(initial: Partial<AgentConnectionValue> = {}) {
 }
 
 describe("AgentConnectionForm", () => {
-  it("offers Main Agent, chat agents and a new-agent option, not connectors", () => {
+  it("offers Main Agent, chat agents and a new-agent option, not connectors", async () => {
     renderForm()
     const select = screen.getByLabelText("Agent") as HTMLSelectElement
     const labels = Array.from(select.options).map((o) => o.textContent)
     expect(labels).toEqual(["Main Agent", "Work", "New agent…"])
   })
 
-  it("reveals the new agent name field and validates it", () => {
+  it("reveals the new agent name field and validates it", async () => {
     const value = renderForm()
     const select = screen.getByLabelText("Agent")
-    fireEvent.change(select, { target: { value: NEW_AGENT_ID } })
+    await fireEvent.change(select, { target: { value: NEW_AGENT_ID } })
     expect(value().agentId).toBe(NEW_AGENT_ID)
     expect(agentConnectionValueValid(value())).toBe(false)
-    fireEvent.input(screen.getByLabelText("New agent name"), {
+    await fireEvent.input(screen.getByLabelText("New agent name"), {
       target: { value: "Research" },
     })
     expect(agentConnectionValueValid(value())).toBe(true)
     expect(agentTargetFor(value())).toEqual({ newAgentName: "Research" })
   })
 
-  it("edits name, duration and cooldown", () => {
+  it("edits name, duration and cooldown", async () => {
     const value = renderForm({ duration: "1mo" })
-    fireEvent.input(screen.getByLabelText("Connection name"), {
+    await fireEvent.input(screen.getByLabelText("Connection name"), {
       target: { value: "Claude Desktop" },
     })
-    fireEvent.click(screen.getByRole("button", { name: "8 hours" }))
-    fireEvent.change(screen.getByLabelText("Session ends after"), {
+    await fireEvent.click(screen.getByRole("button", { name: "8 hours" }))
+    await fireEvent.change(screen.getByLabelText("Session ends after"), {
       target: { value: "1800" },
     })
     expect(value()).toMatchObject({
@@ -139,7 +140,7 @@ describe("buildConsentRequest", () => {
     state: "s1",
   }
 
-  it("posts the duration, connection name, agent and cooldown", () => {
+  it("posts the duration, connection name, agent and cooldown", async () => {
     const body = buildConsentRequest(
       params,
       defaultAgentConnectionValue({
@@ -159,7 +160,7 @@ describe("buildConsentRequest", () => {
     expect(body?.new_agent_name).toBeUndefined()
   })
 
-  it("posts new_agent_name instead of agent_id for a new agent", () => {
+  it("posts new_agent_name instead of agent_id for a new agent", async () => {
     const body = buildConsentRequest(
       params,
       defaultAgentConnectionValue({
@@ -173,7 +174,7 @@ describe("buildConsentRequest", () => {
     expect(body?.authorization_duration_seconds).toBe(24 * 60 * 60)
   })
 
-  it("refuses an invalid value and never offers a non-expiring grant", () => {
+  it("refuses an invalid value and never offers a non-expiring grant", async () => {
     expect(
       buildConsentRequest(
         params,

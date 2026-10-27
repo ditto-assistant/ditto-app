@@ -1,4 +1,5 @@
-import type { Accessor, JSX } from "solid-js"
+import type { Accessor } from "solid-js"
+import type { JSX } from "@solidjs/web"
 
 /**
  * The card contract, extracted from the retired swipe deck. Cards render in

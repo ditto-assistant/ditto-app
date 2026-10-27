@@ -1,5 +1,5 @@
 import { MessageCircle } from "lucide-solid"
-import { Component, type JSX, Show, splitProps } from "solid-js"
+import { Component, Show } from "solid-js"
 import codexSvg from "@lobehub/icons-static-svg/icons/codex.svg?raw"
 import claudeSvg from "@lobehub/icons-static-svg/icons/claude.svg?raw"
 import cursorSvg from "@lobehub/icons-static-svg/icons/cursor.svg?raw"
@@ -17,6 +17,7 @@ import slackSvg from "./brand-icons/slack.svg?raw"
 import telegramSvg from "./brand-icons/telegram.svg?raw"
 import whatsappSvg from "./brand-icons/whatsapp.svg?raw"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 // Brand logo map keyed by connector logoKey/provider id. The chat-app brand
 // glyphs are bundled locally (the @lobehub/icons-static-svg package ships AI
@@ -111,26 +112,14 @@ interface ConnectorLogoProps {
  * connected chat-app agent shows its brand logo instead of the robot face.
  */
 const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
-  const [local] = splitProps(props, [
-    "logoKey",
-    "decorative",
-    "mcpClient",
-    "provider",
-    "size",
-    "avatar",
-    "avatarSize",
-    "class",
-    "aria-label",
-  ])
-
   const svg = (): string | undefined =>
-    resolveBrandSvg(local.logoKey, local.mcpClient) ??
-    resolveBrandSvg(local.provider, local.mcpClient)
+    resolveBrandSvg(props.logoKey, props.mcpClient) ??
+    resolveBrandSvg(props.provider, props.mcpClient)
   const label = (): string =>
-    local["aria-label"] ?? `${local.provider ?? local.logoKey ?? "app"} logo`
-  const glyphSize = (): number => local.size ?? 24
+    props["aria-label"] ?? `${props.provider ?? props.logoKey ?? "app"} logo`
+  const glyphSize = (): number => props.size ?? 24
   const image = (): string | undefined => {
-    for (const value of [local.logoKey, local.provider]) {
+    for (const value of [props.logoKey, props.provider]) {
       const key = value?.trim().toLowerCase()
       if (key && Object.hasOwn(BRAND_IMAGES, key)) return BRAND_IMAGES[key]
     }
@@ -169,7 +158,7 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
           innerHTML={presentationalSvg(content())}
           class={cn(
             "inline-flex items-center justify-center align-middle [&>svg]:h-full [&>svg]:w-full",
-            local.mcpClient && "shrink-0"
+            props.mcpClient && "shrink-0"
           )}
           style={{ width: `${glyphSize()}px`, height: `${glyphSize()}px` }}
           role={named ? "img" : undefined}
@@ -181,19 +170,19 @@ const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
   )
 
   return (
-    <Show when={local.avatar} fallback={<>{glyph(!local.decorative)}</>}>
+    <Show when={props.avatar} fallback={<>{glyph(!props.decorative)}</>}>
       <span
         class={cn(
           "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border bg-background",
-          local.class
+          props.class
         )}
         style={{
-          width: `${local.avatarSize ?? glyphSize() + 16}px`,
-          height: `${local.avatarSize ?? glyphSize() + 16}px`,
+          width: `${props.avatarSize ?? glyphSize() + 16}px`,
+          height: `${props.avatarSize ?? glyphSize() + 16}px`,
         }}
-        role={local.decorative ? undefined : "img"}
-        aria-label={local.decorative ? undefined : label()}
-        aria-hidden={local.decorative ? "true" : undefined}
+        role={props.decorative ? undefined : "img"}
+        aria-label={props.decorative ? undefined : label()}
+        aria-hidden={props.decorative ? "true" : undefined}
       >
         {glyph(false)}
       </span>

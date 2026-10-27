@@ -1,4 +1,4 @@
-import { createSignal, onMount } from "solid-js"
+import { createSignal, onSettled } from "solid-js"
 import { msg, useT } from "@/i18n"
 import {
   createSlackNativeCallbackURL,
@@ -14,7 +14,7 @@ export default function SlackOAuthCallback() {
   const t = useT()
   const [message, setMessage] = createSignal(t(msg("Connecting Slack...")))
 
-  onMount(() => {
+  onSettled(() => {
     const params = new URLSearchParams(window.location.search)
     const code = params.get("code")
     const state = params.get("state")

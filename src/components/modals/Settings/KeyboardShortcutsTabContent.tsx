@@ -1,4 +1,4 @@
-import { createHotkeyRecorder } from "@tanstack/solid-hotkeys"
+import { createHotkeyRecorder } from "@/lib/hotkeys"
 import { RotateCcw } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { msg, useT } from "@/i18n"

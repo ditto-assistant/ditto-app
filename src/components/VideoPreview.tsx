@@ -1,5 +1,5 @@
 import { Loader2, SwitchCamera } from "lucide-solid"
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, createSignal, For, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { type LiveModeCameraDevice } from "@/hooks/useLiveModeCamera"
 import { msg, T, useT } from "@/i18n"
@@ -21,19 +21,19 @@ export default function VideoPreview(props: VideoPreviewProps) {
   // Ref assignment must retrigger attachment as well as stream replacement.
   const [container, setContainer] = createSignal<HTMLDivElement>()
 
-  createEffect(() => {
-    const el = props.getVideoElement()
-    const target = container()
-    const cameraOn = props.cameraOn
-    if (!target || !cameraOn || !el) return
-    // Neither crop nor mirror: this is the same complete image sent to Ditto.
-    el.className = "block h-full w-full object-contain"
-    el.style.transform = "none"
-    target.append(el)
-    onCleanup(() => {
-      if (el.parentNode === target) target.removeChild(el)
-    })
-  })
+  createEffect(
+    () => [props.getVideoElement(), container(), props.cameraOn] as const,
+    ([el, target, cameraOn]) => {
+      if (!target || !cameraOn || !el) return
+      // Neither crop nor mirror: this is the same complete image sent to Ditto.
+      el.className = "block h-full w-full object-contain"
+      el.style.transform = "none"
+      target.append(el)
+      return () => {
+        if (el.parentNode === target) target.removeChild(el)
+      }
+    }
+  )
 
   return (
     <Show when={props.cameraOn}>

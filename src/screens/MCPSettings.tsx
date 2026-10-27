@@ -19,24 +19,38 @@ const MCPSettings: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const auth = useAuth()
   const navigate = useNavigate()
 
-  createEffect(() => {
-    if (auth.isLoading()) return
-    if (!canAccessAuthenticatedRoutes(auth.user())) {
-      const path = props.autoOpenCreate ? "/mcp/newkey" : "/mcp"
-      navigate(`/login?next=${encodeURIComponent(path)}`, { replace: true })
+  createEffect(
+    () => ({
+      loading: auth.isLoading(),
+      allowed: canAccessAuthenticatedRoutes(auth.user()),
+      autoOpen: props.autoOpenCreate,
+    }),
+    ({ loading, allowed, autoOpen }) => {
+      if (loading) return
+      if (!allowed) {
+        const path = autoOpen ? "/mcp/newkey" : "/mcp"
+        navigate(`/login?next=${encodeURIComponent(path)}`, { replace: true })
+      }
     }
-  })
+  )
 
   let hasTracked = false
-  createEffect(() => {
-    if (hasTracked || auth.isLoading()) return
-    if (!canAccessAuthenticatedRoutes(auth.user())) return
-    hasTracked = true
-    track("mcp_landing", {
-      action: "view",
-      auto_open: props.autoOpenCreate ? "true" : "false",
-    })
-  })
+  createEffect(
+    () => ({
+      loading: auth.isLoading(),
+      allowed: canAccessAuthenticatedRoutes(auth.user()),
+      autoOpen: props.autoOpenCreate,
+    }),
+    ({ loading, allowed, autoOpen }) => {
+      if (hasTracked || loading) return
+      if (!allowed) return
+      hasTracked = true
+      track("mcp_landing", {
+        action: "view",
+        auto_open: autoOpen ? "true" : "false",
+      })
+    }
+  )
 
   const handleBackToDitto = () => {
     track("mcp_landing", {

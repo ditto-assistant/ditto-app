@@ -1,5 +1,5 @@
-import { For, type JSX, splitProps } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { For, omit } from "solid-js"
+import { Dynamic } from "@solidjs/web"
 import { DittoGlyph, type DittoIconProps, DittoLogo } from "@/components/brand"
 import {
   V2_HUGEICON_SOURCE,
@@ -11,6 +11,7 @@ import {
   V2_PROVIDED_ICON_SOURCE,
   V2ProvidedGlyph,
 } from "@/components/v2/V2ProvidedIcons"
+import type { JSX } from "@solidjs/web"
 
 export type V2IconName =
   | "account-settings"
@@ -136,7 +137,8 @@ export interface V2IconProps extends DittoIconProps {
 function V2UtilityIcon(
   props: JSX.SvgSVGAttributes<SVGSVGElement> & { name: V2IconName }
 ): JSX.Element {
-  const [local, rest] = splitProps(props, ["name"])
+  const local = props
+  const rest = omit(props, "name")
   const providedIcon = isV2ProvidedIconName(local.name) ? local.name : undefined
   const hugeicon = providedIcon
     ? undefined
@@ -182,7 +184,8 @@ function V2UtilityIcon(
 }
 
 export function V2Icon(props: V2IconProps): JSX.Element {
-  const [local, rest] = splitProps(props, ["name", "class", "label", "size"])
+  const local = props
+  const rest = omit(props, "name", "class", "label", "size")
   const size = local.size ?? 20
   const commonProps = {
     ...rest,
@@ -191,7 +194,7 @@ export function V2Icon(props: V2IconProps): JSX.Element {
     height: size,
     role: local.label ? "img" : undefined,
     "aria-label": local.label || undefined,
-    "aria-hidden": local.label ? undefined : true,
+    "aria-hidden": local.label ? undefined : "true",
   } as const
   return (
     <V2UtilityIcon
@@ -235,7 +238,7 @@ export function V2AppMark(props: {
       viewBox="0 0 1024 1024"
       role={props.label ? "img" : undefined}
       aria-label={props.label || undefined}
-      aria-hidden={props.label ? undefined : true}
+      aria-hidden={props.label ? undefined : "true"}
       data-v2-app-mark="sculptural-d"
     >
       <circle

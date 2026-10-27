@@ -1,4 +1,3 @@
-import type { JSX } from "solid-js"
 import {
   Collapsible,
   CollapsibleContent,
@@ -10,6 +9,7 @@ import {
   restoreReaderScrollAfterLayout,
 } from "@/lib/chat-scroll"
 import "./v2-activity.css"
+import type { JSX } from "@solidjs/web"
 
 export default function V2ActivitySummary(props: {
   open: boolean
@@ -32,7 +32,7 @@ export default function V2ActivitySummary(props: {
     >
       <CollapsibleTrigger
         class="v2-activity-summary-trigger"
-        aria-expanded={props.open}
+        aria-expanded={props.open ? "true" : "false"}
       >
         <span class="v2-activity-summary-icon" aria-hidden="true">
           <V2Icon name="mic" />

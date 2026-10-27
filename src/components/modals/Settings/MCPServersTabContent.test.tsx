@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
@@ -143,6 +144,7 @@ describe("MCPServersTabContent", () => {
     expect(disclosure.contains(edit)).toBe(false)
 
     fireEvent.click(disclosure)
+    flush()
 
     expect(disclosure).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByText("Created:")).toBeInTheDocument()

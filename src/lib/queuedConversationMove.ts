@@ -76,8 +76,7 @@ export function cancelQueuedConversationMove(): void {
 export function cancelQueuedConversationMoveIf(
   matches: (queued: QueuedConversationMove) => boolean
 ): void {
-  const current = queued()
-  if (current && matches(current)) setQueued(null)
+  setQueued((current) => (current && matches(current) ? null : current))
 }
 
 /** Whether a move is held for the chat `scope` names. */

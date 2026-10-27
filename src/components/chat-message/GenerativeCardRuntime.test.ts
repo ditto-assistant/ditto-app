@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 import { onGenUIResponse } from "@/lib/genUIEvents"
@@ -410,6 +411,7 @@ describe("GenerativeCardRuntime", () => {
     )
 
     await fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+    flush()
     await waitFor(() => expect(receivedSessionID).toBe("search-session-42"))
     stop()
   })

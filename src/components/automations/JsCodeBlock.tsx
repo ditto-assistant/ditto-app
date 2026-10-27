@@ -3,7 +3,7 @@ import { javascript } from "@codemirror/lang-javascript"
 import { EditorState } from "@codemirror/state"
 import { EditorView } from "@codemirror/view"
 import { tags } from "@lezer/highlight"
-import { Component, onCleanup, onMount } from "solid-js"
+import { Component, onCleanup, onSettled } from "solid-js"
 
 const theme = EditorView.theme({
   "&": {
@@ -52,7 +52,7 @@ export const JsCodeBlock: Component<{ code: string }> = (props) => {
   let host: HTMLDivElement | undefined
   let view: EditorView | undefined
 
-  onMount(() => {
+  onSettled(() => {
     if (!host) return
     view = new EditorView({
       parent: host,

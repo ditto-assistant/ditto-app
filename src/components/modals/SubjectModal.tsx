@@ -9,6 +9,7 @@ import { msg, T, useT } from "@/i18n"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { subjectViewerData } from "@/hooks/useSubjectViewer"
 import Modal from "./Modal"
+import { queryData } from "@/lib/queryData"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
 const MEMORY_LIMIT = 25
@@ -151,7 +152,7 @@ export default function SubjectModal() {
                 }
               >
                 <Show
-                  when={memoriesQuery.data && memoriesQuery.data.length > 0}
+                  when={(queryData(memoriesQuery)?.length ?? 0) > 0}
                   fallback={
                     <Show
                       when={!memoriesQuery.error}
@@ -168,7 +169,7 @@ export default function SubjectModal() {
                   }
                 >
                   <ul class="space-y-2">
-                    <For each={memoriesQuery.data}>
+                    <For each={queryData(memoriesQuery)}>
                       {(memory) => (
                         <li>
                           <button

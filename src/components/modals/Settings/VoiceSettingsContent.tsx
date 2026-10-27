@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   Check,
   Loader2,
@@ -10,11 +11,12 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  deep,
   For,
   onCleanup,
   Show,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { Voice } from "@/api/voices"
 import { requestVoicePreview } from "@/api/voicePreview"
 import { Button } from "@/components/ui/button"
@@ -139,10 +141,12 @@ const VoiceSettingsContent: Component = () => {
   let previewAudio: HTMLAudioElement | null = null
   let previewAbort: AbortController | null = null
 
-  createEffect(() => {
-    if (!query.isSuccess || !query.data) return
-    setRetainedVoices(reconcile(query.data.voices, { key: "name" }))
-  })
+  createEffect(
+    () => deep(queryData(query)),
+    (data) => {
+      if (data) setRetainedVoices(reconcile(data.voices, "name"))
+    }
+  )
 
   function stopPreview() {
     if (previewAudio) {
@@ -239,17 +243,22 @@ const VoiceSettingsContent: Component = () => {
     return groups
   })
 
-  createEffect(() => {
-    const visibleNames = new Set(
-      Object.values(voicesByGender())
-        .flat()
-        .map((voice) => voice.name)
-    )
-    const pendingOrPlaying = previewLoading() ?? previewingVoice()
-    if (pendingOrPlaying && !visibleNames.has(pendingOrPlaying)) {
-      stopPreview()
+  createEffect(
+    () => {
+      const visibleNames = new Set(
+        Object.values(voicesByGender())
+          .flat()
+          .map((voice) => voice.name)
+      )
+      const pendingOrPlaying = previewLoading() ?? previewingVoice()
+      return !!pendingOrPlaying && !visibleNames.has(pendingOrPlaying)
+    },
+    (hidden) => {
+      if (hidden) {
+        stopPreview()
+      }
     }
-  })
+  )
 
   const moveRealtimeModel = (event: KeyboardEvent): void => {
     const keys = [
@@ -324,9 +333,9 @@ const VoiceSettingsContent: Component = () => {
                 <button
                   type="button"
                   role="radio"
-                  aria-checked={isSelected()}
+                  aria-checked={isSelected() ? "true" : "false"}
                   aria-label={t(option.name)}
-                  tabIndex={isSelected() ? 0 : -1}
+                  tabindex={isSelected() ? 0 : -1}
                   data-realtime-model={option.id}
                   class={cn(
                     "v2-voice-choice flex min-h-11 w-full items-center gap-3 rounded-md border px-3 py-2 text-left transition-colors",
@@ -389,9 +398,7 @@ const VoiceSettingsContent: Component = () => {
       </div>
 
       <Show
-        when={
-          retainedVoices.length > 0 || (!query.isLoading && !query.isPending)
-        }
+        when={retainedVoices.length > 0 || !query.isPending}
         fallback={
           <div class="flex items-center justify-center py-8">
             <div class="h-5 w-5 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -499,7 +506,7 @@ const VoiceSettingsContent: Component = () => {
                                 <button
                                   class="v2-voice-choice flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left"
                                   onClick={() => setVoice(v.name)}
-                                  aria-pressed={isSelected()}
+                                  aria-pressed={isSelected() ? "true" : "false"}
                                 >
                                   <div
                                     class={cn(

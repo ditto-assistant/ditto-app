@@ -229,7 +229,7 @@ function StudioDocumentDraft(props: {
         Project brief
         <textarea
           value={brief()}
-          maxLength={10_000}
+          maxlength={10_000}
           onInput={(event) => setBrief(event.currentTarget.value)}
         />
       </label>

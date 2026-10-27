@@ -1,5 +1,5 @@
 import { debounce } from "perfect-debounce"
-import { Accessor, createEffect, onCleanup } from "solid-js"
+import { Accessor, createEffect } from "solid-js"
 
 interface UseAutoResizeTextareaOptions {
   value: string
@@ -18,44 +18,44 @@ export function useAutoResizeTextarea(
 ): void {
   const { maxHeight = 200, debounceMs = 100, onScrollChange } = options
 
-  createEffect(() => {
-    // Access options.value to track changes and trigger resize when content changes
-    void options.value
+  createEffect(
+    () => [options.value, textAreaRef()] as const,
+    () => {
+      let rafId: number | null = null
 
-    let rafId: number | null = null
+      const autoResizeTextarea = () => {
+        const element = textAreaRef()
+        if (!element) return
 
-    const autoResizeTextarea = () => {
-      const element = textAreaRef()
-      if (!element) return
+        const ta = element
+        const currentHeight = ta.clientHeight
 
-      const ta = element
-      const currentHeight = ta.clientHeight
+        // Reset height to auto to get accurate scrollHeight
+        ta.style.height = "auto"
+        const newHeight = Math.min(ta.scrollHeight, maxHeight)
 
-      // Reset height to auto to get accurate scrollHeight
-      ta.style.height = "auto"
-      const newHeight = Math.min(ta.scrollHeight, maxHeight)
+        // Only update if height actually changed to prevent unnecessary DOM updates
+        if (currentHeight !== newHeight) {
+          ta.style.height = `${newHeight}px`
+          if (onScrollChange) {
+            onScrollChange(ta.scrollHeight > newHeight)
+          }
+        }
+      }
 
-      // Only update if height actually changed to prevent unnecessary DOM updates
-      if (currentHeight !== newHeight) {
-        ta.style.height = `${newHeight}px`
-        if (onScrollChange) {
-          onScrollChange(ta.scrollHeight > newHeight)
+      const debouncedResize = debounce(() => {
+        rafId = requestAnimationFrame(() => {
+          autoResizeTextarea()
+        })
+      }, debounceMs)
+
+      debouncedResize()
+
+      return () => {
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId)
         }
       }
     }
-
-    const debouncedResize = debounce(() => {
-      rafId = requestAnimationFrame(() => {
-        autoResizeTextarea()
-      })
-    }, debounceMs)
-
-    debouncedResize()
-
-    onCleanup(() => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId)
-      }
-    })
-  })
+  )
 }

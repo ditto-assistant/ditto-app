@@ -254,4 +254,19 @@ describe("InfiniteListSentinel", () => {
     )
     expect(fetchNext).toHaveBeenCalledOnce()
   })
+
+  it("disconnects its intersection observer when unmounted", async () => {
+    const { unmount } = render(() => (
+      <InfiniteListSentinel
+        hasMore={() => true}
+        isFetching={() => false}
+        fetchNext={vi.fn()}
+        label="chats"
+      />
+    ))
+    await userScrolls()
+    expect(observers.size).toBe(1)
+    unmount()
+    expect(observers.size).toBe(0)
+  })
 })

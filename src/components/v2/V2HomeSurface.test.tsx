@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -57,6 +58,9 @@ vi.mock("@/hooks/useWelcomeSuggestions", () => ({
   useWelcomeSuggestions: () => ({
     get isPending() {
       return welcomeMocks.pending
+    },
+    get isSuccess() {
+      return !welcomeMocks.pending
     },
     get data() {
       return { suggestions: welcomeMocks.suggestions }
@@ -122,6 +126,7 @@ describe("V2ThreadEmptyState", () => {
     window.localStorage.clear()
     vi.clearAllMocks()
     setMainSurface("new-chat")
+    flush()
     welcomeMocks.pending = false
     starterMocks.recommendation = undefined
   })
@@ -142,6 +147,7 @@ describe("V2ThreadEmptyState", () => {
         name: "Turn your weekly PR digest into a workflow",
       })
     )
+    flush()
     expect(starterMocks.open).toHaveBeenCalledWith(recommendation)
     // It opens Workflows; nothing lands in the composer.
     expect(composeMocks.setMessage).not.toHaveBeenCalled()
@@ -154,6 +160,7 @@ describe("V2ThreadEmptyState", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Don't show this suggestion" })
     )
+    flush()
     expect(starterMocks.dismiss).toHaveBeenCalledWith(recommendation)
     expect(starterMocks.open).not.toHaveBeenCalled()
     expect(composeMocks.setMessage).not.toHaveBeenCalled()
@@ -231,6 +238,7 @@ describe("V2ThreadEmptyState", () => {
 describe("V2HomeSurface task navigation", () => {
   beforeEach(() => {
     clearPendingAgentThread()
+    flush()
     mocks.desktop = true
     mocks.activeThreadId = null
     mocks.loading = () => false
@@ -244,6 +252,7 @@ describe("V2HomeSurface task navigation", () => {
     (desktop) => {
       mocks.desktop = desktop
       startNewAgentThread({ agentId: "research", agentName: "Research agent" })
+      flush()
       render(() => <V2HomeSurface />)
       const heading = screen.getByRole("heading", {
         name: "Message Research agent",
@@ -254,6 +263,7 @@ describe("V2HomeSurface task navigation", () => {
         screen.queryByRole("button", { name: /View tasks/ })
       ).not.toBeInTheDocument()
       startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+      flush()
       expect(
         screen.getByRole("heading", { name: "What can I help with?" })
       ).toBeInTheDocument()
@@ -279,6 +289,7 @@ describe("V2HomeSurface task navigation", () => {
     ).toBeVisible()
     expect(container.querySelector(".v2-mobile-chat-directory")).toBeNull()
     startNewAgentThread({ agentId: "research", agentName: "Research" })
+    flush()
     expect(mocks.openNewChat).toHaveBeenCalledOnce()
     expect(pendingAgentThread()?.agentId).toBe("research")
   })
@@ -297,9 +308,12 @@ describe("V2HomeSurface task navigation", () => {
     render(() => <V2HomeSurface />)
     expect(mocks.openNewChat).not.toHaveBeenCalled()
     setLoading(false)
+    flush()
     expect(mocks.openNewChat).toHaveBeenCalledOnce()
     setLoading(true)
+    flush()
     setLoading(false)
+    flush()
     expect(mocks.openNewChat).toHaveBeenCalledOnce()
   })
 })

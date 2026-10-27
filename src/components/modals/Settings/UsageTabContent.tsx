@@ -1,4 +1,5 @@
-import { Component, createMemo, Show, untrack } from "solid-js"
+import { queryData } from "@/lib/queryData"
+import { Component, createMemo, Show } from "solid-js"
 import APIKeysTabContent from "@/components/modals/Settings/APIKeysTabContent"
 import BillingTabContent from "@/components/modals/Settings/BillingTabContent"
 import {
@@ -33,14 +34,12 @@ const UsageTabContent: Component = () => {
       ? request
       : null
   }
-  // A tracked query.data read here can resuspend the entire Settings surface
-  // during a balance refresh, so track the update timestamp instead.
+  // Guard pending data so a cold or disabled query stays local to this panel.
   const balance = createMemo(() => {
     if (userQuery.isPending)
       return userQuery.fetchStatus === "idle" ? "—" : null
     if (userQuery.isError) return t(msg("Unavailable"))
-    void userQuery.dataUpdatedAt
-    const amount = untrack(() => userQuery.data)?.balance
+    const amount = queryData(userQuery)?.balance
     return amount == null ? "—" : formatDollarBalance(amount)
   })
 

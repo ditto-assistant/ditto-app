@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { Inbox, MessageSquareReply, Paperclip } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import {
@@ -83,15 +84,17 @@ const FeedbackTabContent: Component = () => {
   const selected = useFeedbackReport(selectedId)
 
   const visible = createMemo(() =>
-    reports.isSuccess ? filterReports(reports.data ?? [], filter()) : []
+    reports.isSuccess ? filterReports(queryData(reports) ?? [], filter()) : []
   )
-  const counts = () => (summary.isSuccess ? summary.data.counts : {})
+  const counts = () =>
+    summary.isSuccess ? (queryData(summary)?.counts ?? {}) : {}
   const openCount = () =>
     Object.entries(counts())
       .filter(([status]) => isFeedbackOpen(status))
       .reduce((sum, [, n]) => sum + n, 0)
   const closedCount = () => (counts().resolved ?? 0) + (counts().closed ?? 0)
-  const selectedReport = () => (selected.isSuccess ? selected.data : undefined)
+  const selectedReport = () =>
+    selected.isSuccess ? queryData(selected) : undefined
   const startReportInChat = () => {
     if (!user()?.uid) return
     runAfterSurfaceLeave(() => {
@@ -147,7 +150,7 @@ const FeedbackTabContent: Component = () => {
               <Button
                 size="sm"
                 class="min-h-11 min-w-0 px-2"
-                aria-pressed={filter() === f.id}
+                aria-pressed={filter() === f.id ? "true" : "false"}
                 variant={filter() === f.id ? "default" : "outline"}
                 onClick={() => setFilter(f.id)}
               >

@@ -43,14 +43,7 @@ import {
   updateSimulatorArtifacts,
 } from "@/simulator/mockFetchDittoAPI"
 import { DOCX_CONTENT_TYPE } from "@/lib/docx"
-import {
-  createSignal,
-  type JSX,
-  Match,
-  onCleanup,
-  onMount,
-  Switch,
-} from "solid-js"
+import { createSignal, Match, onCleanup, onSettled, Switch } from "solid-js"
 import { ChatAgentSchema } from "@/api/chatAgents"
 import { ConnectorSchema } from "@/api/connectors"
 import { FeedbackReportSchema } from "@/api/feedbackReports"
@@ -103,6 +96,7 @@ import TermsStep from "@/components/onboarding/steps/TermsStep"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import ConnectorRecoveryDialog from "@/components/v2/ConnectorRecoveryDialog"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
+import type { JSX } from "@solidjs/web"
 
 const noop = () => undefined
 const resolved = async () => undefined
@@ -289,7 +283,7 @@ function ConnectionFixture() {
 function OpenRegisteredModal(props: { id: ModalId }) {
   const modal = useModal()
   const subject = useSubjectViewer()
-  onMount(() => {
+  onSettled(() => {
     if (props.id === ModalId.subjectViewer) {
       subject.viewSubject({
         id: "sim-subject-launch",
@@ -449,7 +443,7 @@ function MemoryFixture(props: { connector?: boolean }) {
 }
 function OpenMemoryFixture(props: { connector?: boolean }) {
   const modal = useModal()
-  onMount(() => {
+  onSettled(() => {
     setNodeData({
       id: "catalog-memory",
       timestamp: new Date(fixtureDate),
@@ -490,14 +484,18 @@ function ComposeFixture() {
 }
 function OpenComposeFixture() {
   const compose = useComposeContext()
-  onMount(() => compose.openComposeModal())
+  onSettled(() => {
+    compose.openComposeModal()
+  })
   return null
 }
 function SubjectFixture() {
-  setActiveSubject({
-    id: "sim-subject-launch",
-    name: "Launch planning",
-    description: "Launch decisions, milestones, and next steps.",
+  onSettled(() => {
+    setActiveSubject({
+      id: "sim-subject-launch",
+      name: "Launch planning",
+      description: "Launch decisions, milestones, and next steps.",
+    })
   })
   onCleanup(() => setActiveSubject(null))
   return (
@@ -622,10 +620,12 @@ function ArtifactFixture(props: {
     metadata: {},
     contentIndex: null,
   }
-  updateSimulatorArtifacts((rows) => [
-    ...rows.filter((item) => item.id !== artifact.id),
-    row,
-  ])
+  onSettled(() => {
+    updateSimulatorArtifacts((rows) => [
+      ...rows.filter((item) => item.id !== artifact.id),
+      row,
+    ])
+  })
   onCleanup(() => {
     updateSimulatorArtifacts((rows) =>
       rows.filter((item) => item.id !== artifact.id)
@@ -700,14 +700,14 @@ function RunFixture(props: { recipe?: boolean }) {
   )
 }
 function OrganizationReviewFixture() {
-  onMount(() =>
+  onSettled(() => {
     requestFileSuggestionReview({
       kgID: "",
       workspaceName: "Main Memory",
       canWrite: false,
       accessState: "available",
     })
-  )
+  })
   onCleanup(clearFileSuggestionReviewRequest)
   return <V2FileSuggestionsReviewDialog />
 }

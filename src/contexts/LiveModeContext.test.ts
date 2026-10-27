@@ -1,8 +1,10 @@
+import { flush } from "solid-js"
 import { cleanup, render } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createComponent } from "solid-js/web"
+import { createComponent } from "@solidjs/web"
 import { toast } from "@/lib/toast"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
 import { CameraCaptureError } from "@/lib/cameraErrors"
 import {
   LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS,
@@ -227,13 +229,16 @@ beforeEach(() => {
   mocks.audio.playPCM.mockImplementation(() => {
     mocks.audio.isPlaying.mockReturnValue(true)
     mocks.playbackHandlers?.onPlaybackStart?.()
+    flush()
   })
+  flush()
   mocks.audio.flushPlayback.mockReset()
   mocks.audio.isPlaying.mockReset()
   mocks.audio.isPlaying.mockReturnValue(false)
   mocks.audio.isMuted.mockReset()
   mocks.audio.isMuted.mockReturnValue(false)
   mocks.audio.toggleMute.mockReset()
+
   mocks.playbackHandlers = undefined
   mocks.userQuery.data = undefined
   mocks.userQuery.isLoading = false
@@ -249,6 +254,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  flush()
   queryClient.clear()
 })
 
@@ -262,20 +268,32 @@ describe("live startup cancellation", () => {
         mocks.ensureAIDataConsent.mockReturnValueOnce(consent.promise)
       else mocks.getToken.mockReturnValueOnce(token.promise)
       const live = renderLiveModeProvider()
+
       const first = live().startLiveMode()
       await vi.waitFor(() =>
         expect(
           stage === "consent" ? mocks.ensureAIDataConsent : mocks.getToken
         ).toHaveBeenCalledOnce()
       )
+
       live().stopLiveMode()
+      flush()
+
       consent.resolve(true)
       token.resolve("old-token")
       await first
+
+      flush()
       expect(mocks.audio.startCapture).not.toHaveBeenCalled()
+
+      flush()
       expect(webSockets).toHaveLength(0)
+
+      flush()
       expect(live().isActive()).toBe(false)
       await live().startLiveMode()
+
+      flush()
       expect(webSockets).toHaveLength(1)
     }
   )
@@ -289,6 +307,7 @@ describe("live startup cancellation", () => {
         value: { request: vi.fn(() => pending.promise) },
       })
       const live = renderLiveModeProvider()
+
       const start = live().startLiveMode()
       await vi.waitFor(() =>
         expect(navigator.wakeLock.request).toHaveBeenCalledOnce()
@@ -298,8 +317,14 @@ describe("live startup cancellation", () => {
       const lock = mockWakeLock()
       pending.resolve(lock)
       await start
+
+      flush()
       expect(lock.release).toHaveBeenCalledOnce()
+
+      flush()
       expect(mocks.audio.startCapture).not.toHaveBeenCalled()
+
+      flush()
       expect(webSockets).toHaveLength(0)
     }
   )
@@ -308,30 +333,55 @@ describe("live startup cancellation", () => {
     const pending = deferred<"client_vad">()
     mocks.audio.startCapture.mockReturnValueOnce(pending.promise)
     const live = renderLiveModeProvider()
+
     const first = live().startLiveMode()
     await vi.waitFor(() =>
       expect(mocks.audio.startCapture).toHaveBeenCalledOnce()
     )
     const oldHandlers = mocks.audio.startCapture.mock.calls[0][0]
+
     live().stopLiveMode()
+    flush()
+
     await live().startMeetingMode()
+
+    flush()
     expect(live().mode()).toBe("meeting")
+
+    flush()
     expect(webSockets).toHaveLength(1)
+
     const socket = webSockets[0]
     socket.readyState = MockWebSocket.OPEN
     socket.onopen?.()
+    flush()
+
     socket.send.mockClear()
     oldHandlers.onAudioChunk("stale")
     oldHandlers.onActivityStart()
+    flush()
     oldHandlers.onActivityEnd()
+    flush()
+
+    flush()
     expect(socket.send).not.toHaveBeenCalled()
     const stops = mocks.audio.stopCapture.mock.calls.length
     pending.reject(new DOMException("late denied", "NotAllowedError"))
     await first
+
+    flush()
     expect(live().isActive()).toBe(true)
+
+    flush()
     expect(live().mode()).toBe("meeting")
+
+    flush()
     expect(mocks.audio.stopCapture).toHaveBeenCalledTimes(stops)
+
+    flush()
     expect(toast.error).not.toHaveBeenCalled()
+
+    flush()
     expect(socket.close).not.toHaveBeenCalled()
   })
 
@@ -339,17 +389,25 @@ describe("live startup cancellation", () => {
     const pending = deferred<"client_vad">()
     mocks.audio.startCapture.mockReturnValueOnce(pending.promise)
     const live = renderLiveModeProvider()
+
     const start = live().startLiveMode()
     await vi.waitFor(() =>
       expect(mocks.audio.startCapture).toHaveBeenCalledOnce()
     )
     const listener = vi.spyOn(window, "addEventListener")
     cleanup()
+    flush()
     pending.resolve("client_vad")
     await start
+
+    flush()
     expect(webSockets).toHaveLength(0)
+
+    flush()
     expect(listener).not.toHaveBeenCalledWith("online", expect.any(Function))
     await live().startLiveMode()
+
+    flush()
     expect(mocks.audio.startCapture).toHaveBeenCalledOnce()
     listener.mockRestore()
   })
@@ -367,15 +425,28 @@ describe("live startup cancellation", () => {
       value: { request },
     })
     const live = renderLiveModeProvider()
+
     const first = live().startLiveMode()
     await vi.waitFor(() => expect(request).toHaveBeenCalledOnce())
+
     live().stopLiveMode()
+    flush()
+
     await live().startLiveMode()
+
     pending.resolve(oldLock)
     await first
+
+    flush()
     expect(oldLock.release).toHaveBeenCalledOnce()
+
+    flush()
     expect(live().isActive()).toBe(true)
+
     live().stopLiveMode()
+    flush()
+
+    flush()
     expect(newLock.release).toHaveBeenCalledOnce()
   })
 
@@ -393,10 +464,18 @@ describe("live startup cancellation", () => {
     })
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     live().stopLiveMode()
+    flush()
+
     await live().startLiveMode()
+
     oldLock.releaseEvent()
+
     live().stopLiveMode()
+    flush()
+
+    flush()
     expect(newLock.release).toHaveBeenCalledOnce()
   })
 
@@ -417,24 +496,34 @@ describe("live startup cancellation", () => {
     })
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     await firstLock.release()
     document.dispatchEvent(new Event("visibilitychange"))
     document.dispatchEvent(new Event("visibilitychange"))
+
+    flush()
     expect(request).toHaveBeenCalledTimes(2)
+
     live().stopLiveMode()
+    flush()
+
     const lateLock = mockWakeLock()
     pending.resolve(lateLock)
     await vi.waitFor(() => expect(lateLock.release).toHaveBeenCalledOnce())
+
+    flush()
     expect(live().isActive()).toBe(false)
   })
 })
 
 describe("shouldPollForLiveSessionSummary", () => {
   it("does not poll when the live session has no transcript text", () => {
+    flush()
     expect(
       shouldPollForLiveSessionSummary([], MIN_SUMMARIZABLE_LIVE_SESSION_MS)
     ).toBe(false)
 
+    flush()
     expect(
       shouldPollForLiveSessionSummary(
         [{ role: "user", text: "   ", timestamp: 1 }],
@@ -444,6 +533,7 @@ describe("shouldPollForLiveSessionSummary", () => {
   })
 
   it("does not poll for a too-short live session", () => {
+    flush()
     expect(
       shouldPollForLiveSessionSummary(
         [
@@ -459,6 +549,7 @@ describe("shouldPollForLiveSessionSummary", () => {
   })
 
   it("polls when the live session has enough duration and transcript text", () => {
+    flush()
     expect(
       shouldPollForLiveSessionSummary(
         [
@@ -485,14 +576,21 @@ describe("queuePendingLiveClientMessage", () => {
       })
     }
 
+    flush()
     expect(pendingMessages).toHaveLength(MAX_PENDING_CLIENT_MESSAGES)
+
+    flush()
     expect(pendingMessages[0]).toEqual({ type: "activity_start" })
 
     const audioMessages = pendingMessages.filter(
       (message): message is Extract<LiveClientMessage, { type: "audio" }> =>
         message.type === "audio"
     )
+
+    flush()
     expect(audioMessages[0]?.data).toBe("1")
+
+    flush()
     expect(audioMessages.at(-1)?.data).toBe(
       String(MAX_PENDING_CLIENT_MESSAGES - 1)
     )
@@ -509,18 +607,28 @@ describe("queuePendingLiveClientMessage", () => {
 
     queuePendingLiveClientMessage(pendingMessages, { type: "activity_end" })
 
+    flush()
     expect(pendingMessages).toHaveLength(MAX_PENDING_CLIENT_MESSAGES)
+
+    flush()
     expect(pendingMessages.at(-1)).toEqual({ type: "activity_end" })
   })
 })
 
 describe("liveModeReconnectDelayMs", () => {
   it("starts quickly and caps exponential backoff with bounded jitter", () => {
+    flush()
     expect(liveModeReconnectDelayMs(0, () => 0)).toBe(
       LIVE_MODE_MIN_RECONNECT_DELAY_MS
     )
+
+    flush()
     expect(liveModeReconnectDelayMs(1, () => 0)).toBe(250)
+
+    flush()
     expect(liveModeReconnectDelayMs(1, () => 1)).toBe(500)
+
+    flush()
     expect(liveModeReconnectDelayMs(50, () => 1)).toBe(
       LIVE_MODE_MAX_RECONNECT_DELAY_MS
     )
@@ -532,12 +640,16 @@ describe("LiveModeProvider websocket setup", () => {
     const socket = webSockets[index]
     socket.readyState = MockWebSocket.OPEN
     socket.onopen?.()
+    flush()
+
     receiveMessage(socket, {
       type: "session_started",
       sessionId: "live-session-1",
       resumeToken: `resume-token-${index + 1}`,
       resumed,
     })
+    flush()
+
     return socket
   }
 
@@ -548,11 +660,13 @@ describe("LiveModeProvider websocket setup", () => {
     socket.onmessage?.({
       data: JSON.stringify(data),
     } as MessageEvent)
+    flush()
   }
 
   function closeSocket(socket: MockWebSocket, code: number): void {
     socket.readyState = MockWebSocket.CLOSED
     socket.onclose?.({ code } as CloseEvent)
+    flush()
   }
 
   const callNoticeID = "11111111-2222-4333-8444-555555555555"
@@ -564,37 +678,72 @@ describe("LiveModeProvider websocket setup", () => {
       status: "active",
       message: "<img src=x onerror=alert(1)> PRIVATE PROVIDER TEXT",
     })
+    flush()
   }
 
   it("shows a denied-end notice without changing playback, capture, recovery, approvals or resending input", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
+
     receiveMessage(socket, { type: "audio", data: "existing-playback" })
+    flush()
+
     receiveMessage(socket, {
       type: "user_approval_request",
       id: "existing-approval",
       name: "file_feedback_for_team",
       args: {},
     })
+    flush()
+
     const approval = live().pendingApproval()
+
     const state = live().state()
     const flushes = mocks.audio.flushPlayback.mock.calls.length
     const stops = mocks.audio.stopCapture.mock.calls.length
     socket.send.mockClear()
+
     callNotice(socket)
+
+    flush()
     expect(live().callControlNotice()).toBe(true)
+
+    flush()
     expect(live().state()).toBe(state)
+
+    flush()
     expect(live().isActive()).toBe(true)
+
+    flush()
     expect(live().pendingApproval()).toBe(approval)
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(false)
+
+    flush()
     expect(live().recoveryNeedsUnmute()).toBe(false)
+
+    flush()
     expect(mocks.audio.flushPlayback).toHaveBeenCalledTimes(flushes)
+
+    flush()
     expect(mocks.audio.stopCapture).toHaveBeenCalledTimes(stops)
+
+    flush()
     expect(mocks.audio.toggleMute).not.toHaveBeenCalled()
+
+    flush()
     expect(mocks.camera.stopCamera).not.toHaveBeenCalled()
+
+    flush()
     expect(socket.send).not.toHaveBeenCalled()
+
+    flush()
     expect(toast.error).not.toHaveBeenCalled()
+
+    flush()
     expect(live().transcripts()).toEqual([])
   })
 
@@ -610,7 +759,9 @@ describe("LiveModeProvider websocket setup", () => {
   ])("ignores unsupported call-control notice fields %j", async (invalid) => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
+
     receiveMessage(socket, {
       type: "call_control_notice",
       id: callNoticeID,
@@ -618,23 +769,46 @@ describe("LiveModeProvider websocket setup", () => {
       status: "active",
       ...invalid,
     })
+    flush()
+
+    flush()
     expect(live().callControlNotice()).toBe(false)
+
+    flush()
     expect(live().state()).toBe("listening")
   })
 
   it("deduplicates a denied decision even after fresh typed intent clears it", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
+
     callNotice(socket)
+
     live().sendText("   ")
+    flush()
+
+    flush()
     expect(live().callControlNotice()).toBe(true)
+
     live().sendText("A genuinely new question")
+    flush()
+
+    flush()
     expect(live().callControlNotice()).toBe(false)
+
     callNotice(socket)
+
+    flush()
     expect(live().callControlNotice()).toBe(false)
+
     callNotice(socket, "66666666-7777-4888-8999-000000000000")
+
+    flush()
     expect(live().callControlNotice()).toBe(true)
+
+    flush()
     expect(socket.send).toHaveBeenCalledWith(
       JSON.stringify({ type: "text", text: "A genuinely new question" })
     )
@@ -643,6 +817,7 @@ describe("LiveModeProvider websocket setup", () => {
   it("bounds denial deduplication to the most recent 64 fixed-size server IDs", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
     const ids = Array.from(
       { length: 100 },
@@ -651,16 +826,25 @@ describe("LiveModeProvider websocket setup", () => {
     )
     for (const id of ids) {
       callNotice(socket, id)
+
+      flush()
       expect(live().callControlNotice()).toBe(true)
+
       live().sendText("A new question")
+      flush()
     }
     // All retained IDs stay deduplicated after the visible notice clears.
     for (const id of ids.slice(-64)) {
       callNotice(socket, id)
+
+      flush()
       expect(live().callControlNotice()).toBe(false)
     }
     // The oldest ID has been evicted instead of growing a call-long cache.
+
     callNotice(socket, ids[0])
+
+    flush()
     expect(live().callControlNotice()).toBe(true)
   })
 
@@ -672,17 +856,31 @@ describe("LiveModeProvider websocket setup", () => {
     async (output) => {
       const live = renderLiveModeProvider()
       await live().startLiveMode()
+
       const socket = openSocket()
+
       callNotice(socket)
+
       receiveMessage(socket, { type: "audio", data: "" })
+      flush()
+
       receiveMessage(socket, {
         type: "transcript",
         role: "assistant",
         text: "   ",
       })
+      flush()
+
+      flush()
       expect(live().callControlNotice()).toBe(true)
+
       receiveMessage(socket, output)
+      flush()
+
+      flush()
       expect(live().callControlNotice()).toBe(false)
+
+      flush()
       expect(live().isActive()).toBe(true)
     }
   )
@@ -690,6 +888,7 @@ describe("LiveModeProvider websocket setup", () => {
   it("keeps denied-end guidance through ongoing PCM and clears only a new manual speech boundary", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
     const capture = mocks.audio.startCapture.mock.calls[0][0] as {
       onAudioChunk: (chunk: string) => void
@@ -697,12 +896,21 @@ describe("LiveModeProvider websocket setup", () => {
       onActivityEnd: () => void
     }
     capture.onActivityStart()
+    flush()
+
     callNotice(socket)
     capture.onAudioChunk("old-ongoing-pcm")
     capture.onActivityStart()
+    flush()
+
+    flush()
     expect(live().callControlNotice()).toBe(true)
     capture.onActivityEnd()
+    flush()
     capture.onActivityStart()
+    flush()
+
+    flush()
     expect(live().callControlNotice()).toBe(false)
   })
 
@@ -710,74 +918,124 @@ describe("LiveModeProvider websocket setup", () => {
     mocks.audio.startCapture.mockResolvedValue("continuous")
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
     const capture = mocks.audio.startCapture.mock.calls[0][0] as {
       onAudioChunk: (chunk: string) => void
     }
+
     callNotice(socket)
     capture.onAudioChunk("continuous-ambient-pcm")
     capture.onAudioChunk("continuous-ambient-pcm-again")
+
+    flush()
     expect(live().callControlNotice()).toBe(true)
+
+    flush()
     expect(live().isMuted()).toBe(false)
+
+    flush()
     expect(mocks.audio.toggleMute).not.toHaveBeenCalled()
+
     receiveMessage(socket, {
       type: "transcript",
       role: "user",
       text: "Next question",
     })
+    flush()
+
+    flush()
     expect(live().callControlNotice()).toBe(true)
+
     receiveMessage(socket, {
       type: "transcript",
       role: "assistant",
       text: "A reply to the next question",
     })
+    flush()
+
+    flush()
     expect(live().callControlNotice()).toBe(false)
   })
 
   it("does not let delayed user transcripts dismiss denied-end guidance", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
+
     callNotice(socket)
+
     receiveMessage(socket, {
       type: "transcript",
       role: "user",
       text: "Earlier speech delivered after the denial",
     })
+    flush()
+
+    flush()
     expect(live().callControlNotice()).toBe(true)
+
     receiveMessage(socket, {
       type: "transcript",
       role: "assistant",
       text: "A subsequent response",
     })
+    flush()
+
+    flush()
     expect(live().callControlNotice()).toBe(false)
   })
 
   it("ignores denied-end events during meeting mode and terminal resume loss", async () => {
     const live = renderLiveModeProvider()
     await live().startMeetingMode()
+
     callNotice(openSocket())
+
+    flush()
     expect(live().callControlNotice()).toBe(false)
+
     live().stopLiveMode()
+    flush()
+
     await live().startLiveMode()
+
     const socket = openSocket(1)
+
     callNotice(socket)
+
     receiveMessage(socket, { type: "resume_unavailable" })
+    flush()
+
+    flush()
     expect(live().callControlNotice()).toBe(false)
+
     callNotice(socket, "66666666-7777-4888-8999-000000000000")
+
+    flush()
     expect(live().callControlNotice()).toBe(false)
   })
 
   it("clears denied-end notices on End/new call/unmount and fences both retired socket handlers", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const old = openSocket()
     const staleHandler = old.onmessage!
+
     callNotice(old)
+
     live().stopLiveMode()
+    flush()
+
+    flush()
     expect(live().callControlNotice()).toBe(false)
     await live().startLiveMode()
+
     const current = openSocket(1)
+
+    flush()
     expect(live().callControlNotice()).toBe(false)
     const event = {
       type: "call_control_notice",
@@ -785,19 +1043,33 @@ describe("LiveModeProvider websocket setup", () => {
       code: "end_call_denied",
       status: "active",
     }
+
     receiveMessage(old, event)
+    flush()
+
     staleHandler({ data: JSON.stringify(event) } as MessageEvent)
+
+    flush()
     expect(live().callControlNotice()).toBe(false)
+
     callNotice(current)
+
+    flush()
     expect(live().callControlNotice()).toBe(true)
     cleanup()
+    flush()
+
+    flush()
     expect(live().callControlNotice()).toBe(false)
+
+    flush()
     expect(current.close).toHaveBeenCalledOnce()
   })
 
   it("records known transcript fallback once without interrupting audio or displaying server text", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
     const fallback = {
       type: "context_fallback",
@@ -805,16 +1077,38 @@ describe("LiveModeProvider websocket setup", () => {
       message: "<script>private provider reason</script>",
       reason: "private diagnostic",
     }
+
     receiveMessage(socket, fallback)
+    flush()
+
     receiveMessage(socket, fallback)
+    flush()
+
+    flush()
     expect(live().transcriptMayBeIncomplete()).toBe(true)
+
+    flush()
     expect(live().isActive()).toBe(true)
+
+    flush()
     expect(live().state()).toBe("listening")
+
+    flush()
     expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+
+    flush()
     expect(toast.error).not.toHaveBeenCalled()
+
+    flush()
     expect(live().transcripts()).toEqual([])
+
     receiveMessage(socket, { type: "audio", data: "pcm" })
+    flush()
+
+    flush()
     expect(mocks.audio.playPCM).toHaveBeenCalledWith("pcm")
+
+    flush()
     expect(live().state()).toBe("speaking")
   })
 
@@ -823,13 +1117,20 @@ describe("LiveModeProvider websocket setup", () => {
     async (status) => {
       const live = renderLiveModeProvider()
       await live().startLiveMode()
+
       const socket = openSocket()
+
       receiveMessage(socket, {
         type: "context_fallback",
         status,
         message: "unsafe copy",
       })
+      flush()
+
+      flush()
       expect(live().transcriptMayBeIncomplete()).toBe(false)
+
+      flush()
       expect(live().state()).toBe("listening")
     }
   )
@@ -841,6 +1142,7 @@ describe("LiveModeProvider websocket setup", () => {
       try {
         const live = renderLiveModeProvider()
         await live().startLiveMode()
+
         const first = openSocket()
         if (!restored)
           receiveMessage(first, {
@@ -848,18 +1150,30 @@ describe("LiveModeProvider websocket setup", () => {
             status: "native_context",
           })
         closeSocket(first, 1006)
+
         await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+        flush()
+
         const next = webSockets[1]
         next.readyState = MockWebSocket.OPEN
         next.onopen?.()
+        flush()
+
         receiveMessage(next, {
           type: "session_started",
           resumed: true,
           resumeToken: "next",
           ...(restored ? { contextMode: "native_context" } : {}),
         })
+        flush()
+
+        flush()
         expect(live().transcriptMayBeIncomplete()).toBe(true)
+
+        flush()
         expect(live().state()).toBe("listening")
+
+        flush()
         expect(mocks.audio.startCapture).toHaveBeenCalledOnce()
       } finally {
         vi.useRealTimers()
@@ -870,13 +1184,20 @@ describe("LiveModeProvider websocket setup", () => {
   it("clears the notice for End and fresh calls, ignoring retained old socket events", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const first = openSocket()
     const lateMessage = first.onmessage!
+
     receiveMessage(first, {
       type: "context_fallback",
       status: "native_context",
     })
+    flush()
+
     live().stopLiveMode()
+    flush()
+
+    flush()
     expect(live().transcriptMayBeIncomplete()).toBe(false)
     // End waits for acknowledgement through this socket’s isolated handler.
     lateMessage({
@@ -885,9 +1206,15 @@ describe("LiveModeProvider websocket setup", () => {
         status: "native_context",
       }),
     } as MessageEvent)
+
+    flush()
     expect(live().transcriptMayBeIncomplete()).toBe(false)
+
     receiveMessage(first, { type: "session_ended" })
+    flush()
+
     await live().startLiveMode()
+
     openSocket(1)
     lateMessage({
       data: JSON.stringify({
@@ -895,18 +1222,29 @@ describe("LiveModeProvider websocket setup", () => {
         status: "native_context",
       }),
     } as MessageEvent)
+
+    flush()
     expect(live().transcriptMayBeIncomplete()).toBe(false)
+
+    flush()
     expect(live().state()).toBe("listening")
   })
 
   it("opens a fresh call immediately after End and ignores all retired socket messages", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const previous = openSocket()
     const lateOriginalHandler = previous.onmessage!
+
     live().stopLiveMode()
+    flush()
+
+    flush()
     expect(previous.close).not.toHaveBeenCalled()
     await live().startLiveMode()
+
+    flush()
     expect(webSockets).toHaveLength(2)
     const current = openSocket(1)
     const lateEvents = [
@@ -929,24 +1267,54 @@ describe("LiveModeProvider websocket setup", () => {
     ]
     for (const event of lateEvents) {
       receiveMessage(previous, event)
+      flush()
+
       lateOriginalHandler({ data: JSON.stringify(event) } as MessageEvent)
     }
+
+    flush()
     expect(mocks.audio.playPCM).not.toHaveBeenCalled()
+
+    flush()
     expect(live().transcripts()).toEqual([])
+
+    flush()
     expect(live().pendingApproval()).toBeNull()
+
+    flush()
     expect(live().transcriptMayBeIncomplete()).toBe(false)
+
+    flush()
     expect(live().state()).toBe("listening")
+
+    flush()
     expect(toast.error).not.toHaveBeenCalled()
+
     live().sendText("fresh input")
+    flush()
+
+    flush()
     expect(current.send).toHaveBeenCalledWith(
       JSON.stringify({ type: "text", text: "fresh input" })
     )
+
+    flush()
     expect(previous.send).toHaveBeenCalledTimes(1)
     const stops = mocks.audio.stopCapture.mock.calls.length
+
     receiveMessage(previous, { type: "session_ended" })
+    flush()
+
+    flush()
     expect(previous.close).toHaveBeenCalledOnce()
+
+    flush()
     expect(current.close).not.toHaveBeenCalled()
+
+    flush()
     expect(mocks.audio.stopCapture).toHaveBeenCalledTimes(stops)
+
+    flush()
     expect(live().isActive()).toBe(true)
   })
 
@@ -955,14 +1323,29 @@ describe("LiveModeProvider websocket setup", () => {
     try {
       const live = renderLiveModeProvider()
       await live().startLiveMode()
+
       const first = openSocket()
+
       live().stopLiveMode()
+      flush()
+
       await live().startLiveMode()
+
       const current = openSocket(1)
+
       await vi.advanceTimersByTimeAsync(60_000)
+      flush()
+
+      flush()
       expect(first.close).toHaveBeenCalledOnce()
+
+      flush()
       expect(current.close).not.toHaveBeenCalled()
+
+      flush()
       expect(live().isActive()).toBe(true)
+
+      flush()
       expect(live().state()).toBe("listening")
     } finally {
       vi.useRealTimers()
@@ -973,29 +1356,52 @@ describe("LiveModeProvider websocket setup", () => {
     const live = renderLiveModeProvider()
     for (let index = 0; index < 3; index++) {
       await live().startLiveMode()
+
       openSocket(index)
+
       live().stopLiveMode()
+      flush()
     }
+
+    flush()
     expect(webSockets).toHaveLength(3)
     webSockets.forEach((socket) => expect(socket.close).not.toHaveBeenCalled())
     cleanup()
+    flush()
     webSockets.forEach((socket) => {
+      flush()
       expect(socket.close).toHaveBeenCalledOnce()
+
+      flush()
       expect(socket.onmessage).toBeNull()
     })
+    flush()
   })
 
   it("retires a closed ending socket without affecting a newly started call", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const first = openSocket()
+
     live().stopLiveMode()
+    flush()
+
     await live().startLiveMode()
+
     const current = openSocket(1)
     closeSocket(first, 1000)
+
+    flush()
     expect(first.onmessage).toBeNull()
+
+    flush()
     expect(live().isActive()).toBe(true)
+
+    flush()
     expect(live().state()).toBe("listening")
+
+    flush()
     expect(current.close).not.toHaveBeenCalled()
   })
 
@@ -1004,10 +1410,17 @@ describe("LiveModeProvider websocket setup", () => {
 
     await liveMode().startLiveMode()
 
+    flush()
     expect(webSockets).toHaveLength(1)
     const url = new URL(webSockets[0].url)
+
+    flush()
     expect(url.searchParams.get("token")).toBe("test-token")
+
+    flush()
     expect(url.searchParams.get("session_id")).toBe("thread-42")
+
+    flush()
     expect(url.searchParams.get("activity_detection")).toBe("client_vad")
   })
 
@@ -1017,8 +1430,11 @@ describe("LiveModeProvider websocket setup", () => {
 
     await liveMode().startLiveMode()
 
+    flush()
     expect(webSockets).toHaveLength(1)
     const url = new URL(webSockets[0].url)
+
+    flush()
     expect(url.searchParams.has("activity_detection")).toBe(false)
   })
 
@@ -1028,8 +1444,13 @@ describe("LiveModeProvider websocket setup", () => {
 
     await liveMode().startLiveMode()
 
+    flush()
     expect(mocks.audio.startCapture).not.toHaveBeenCalled()
+
+    flush()
     expect(webSockets).toHaveLength(0)
+
+    flush()
     expect(liveMode().isActive()).toBe(false)
   })
 
@@ -1042,8 +1463,13 @@ describe("LiveModeProvider websocket setup", () => {
 
     await liveMode().startLiveMode()
 
+    flush()
     expect(webSockets).toHaveLength(0)
+
+    flush()
     expect(liveMode().isActive()).toBe(false)
+
+    flush()
     expect(toast.error).toHaveBeenCalledWith(
       "Microphone Permission Needed",
       expect.objectContaining({
@@ -1060,6 +1486,8 @@ describe("LiveModeProvider websocket setup", () => {
       | { action?: { onClick?: () => void } }
       | undefined
     options?.action?.onClick?.()
+
+    flush()
     expect(mocks.openNativeAppSettings).toHaveBeenCalledOnce()
   })
 
@@ -1067,12 +1495,16 @@ describe("LiveModeProvider websocket setup", () => {
     const liveMode = renderLiveModeProvider()
 
     await liveMode().startLiveMode()
+
     openSocket()
     mocks.audio.isMuted.mockReturnValue(true)
 
     liveMode().toggleMute()
 
+    flush()
     expect(mocks.audio.toggleMute).toHaveBeenCalledOnce()
+
+    flush()
     expect(liveMode().state()).toBe("listening")
   })
 
@@ -1080,12 +1512,17 @@ describe("LiveModeProvider websocket setup", () => {
     const liveMode = renderLiveModeProvider()
 
     await liveMode().startLiveMode()
+
     const socket = openSocket()
     mocks.audio.isMuted.mockReturnValue(true)
 
     receiveMessage(socket, { type: "audio", data: "pcm-data" })
+    flush()
 
+    flush()
     expect(mocks.audio.playPCM).toHaveBeenCalledWith("pcm-data")
+
+    flush()
     expect(liveMode().state()).toBe("speaking")
   })
 
@@ -1093,46 +1530,74 @@ describe("LiveModeProvider websocket setup", () => {
     const liveMode = renderLiveModeProvider()
 
     await liveMode().startMeetingMode()
+
     const socket = openSocket()
 
+    flush()
     expect(liveMode().mode()).toBe("meeting")
+
+    flush()
     expect(new URL(socket.url).searchParams.get("mode")).toBe("meeting")
 
     receiveMessage(socket, { type: "audio", data: "silent-note-audio" })
+    flush()
+
     receiveMessage(socket, {
       type: "transcript",
       role: "user",
       text: "We will ship the beta on Friday.",
     })
+    flush()
+
     receiveMessage(socket, {
       type: "transcript",
       role: "assistant",
       text: "Is there anything else you want to cover?",
     })
+    flush()
+
     receiveMessage(socket, {
       type: "meeting_summary",
       text: "Summary\n- The beta ships Friday.",
     })
+    flush()
 
+    flush()
     expect(mocks.audio.playPCM).not.toHaveBeenCalled()
+
+    flush()
     expect(liveMode().state()).toBe("listening")
+
+    flush()
     expect(
       liveMode()
         .transcripts()
         .map((line) => line.text)
     ).toEqual(["We will ship the beta on Friday."])
+
+    flush()
     expect(liveMode().meetingSummary()).toBe(
       "Summary\n- The beta ships Friday."
     )
 
     liveMode().stopLiveMode()
+    flush()
+
+    flush()
     expect(socket.send).toHaveBeenCalledWith(
       JSON.stringify({ type: "stop_session" })
     )
+
+    flush()
     expect(liveMode().isSummarizing()).toBe(true)
+
+    flush()
     expect(socket.close).not.toHaveBeenCalled()
 
     receiveMessage(socket, { type: "session_ended" })
+    flush()
+
+    flush()
     expect(socket.close).toHaveBeenCalledOnce()
   })
 
@@ -1140,14 +1605,18 @@ describe("LiveModeProvider websocket setup", () => {
     const liveMode = renderLiveModeProvider()
 
     await liveMode().startMeetingMode()
+
     const socket = openSocket()
+
     receiveMessage(socket, {
       type: "user_approval_request",
       id: "meeting-tool-1",
       name: "file_feedback_for_team",
       args: {},
     })
+    flush()
 
+    flush()
     expect(socket.send).toHaveBeenCalledWith(
       JSON.stringify({
         type: "user_approval_response",
@@ -1155,6 +1624,8 @@ describe("LiveModeProvider websocket setup", () => {
         approved: false,
       })
     )
+
+    flush()
     expect(liveMode().pendingApproval()).toBeNull()
   })
 
@@ -1171,49 +1642,94 @@ describe("LiveModeProvider websocket setup", () => {
       contextMode: "native_context",
       message: "UNTRUSTED COPY",
     })
+    flush()
   }
 
   it("stops a lost partial answer and preserves its honest transcript and approval", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
+
     receiveMessage(socket, {
       type: "transcript",
       role: "assistant",
       text: "An unfinished answer",
     })
+    flush()
+
     receiveMessage(socket, { type: "audio", data: "queued" })
+    flush()
+
     receiveMessage(socket, {
       type: "user_approval_request",
       id: "approval-1",
       name: "file_feedback_for_team",
       args: {},
     })
+    flush()
+
+    flush()
     expect(live().state()).toBe("speaking")
     recovery(socket, "reconnecting")
+
+    flush()
     expect(mocks.audio.flushPlayback).toHaveBeenCalledOnce()
+
+    flush()
     expect(live().state()).toBe("reconnecting")
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(false)
+
+    flush()
     expect(live().transcripts().at(-1)?.text).toBe("An unfinished answer")
+
+    flush()
     expect(live().pendingApproval()?.id).toBe("approval-1")
+
+    flush()
     expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+
+    flush()
     expect(mocks.camera.stopCamera).not.toHaveBeenCalled()
     mocks.playbackHandlers?.onPlaybackStart?.()
+    flush()
+
+    flush()
     expect(live().state()).toBe("reconnecting")
     recovery(socket, "input_required")
+
+    flush()
     expect(live().state()).toBe("listening")
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(true)
+
+    flush()
     expect(live().transcriptMayBeIncomplete()).toBe(false)
+
     receiveMessage(socket, {
       type: "user_approval_resolved",
       id: "approval-1",
       status: "canceled",
     })
+    flush()
+
+    flush()
     expect(live().pendingApproval()).toBeNull()
+
+    flush()
     expect(live().approvalResolution()?.status).toBe("canceled")
     recovery(socket, "reconnecting")
+
+    flush()
     expect(live().state()).toBe("listening")
+
+    flush()
     expect(toast.info).toHaveBeenCalledOnce()
+
+    flush()
     expect(toast.info).toHaveBeenCalledWith(
       "Approval canceled",
       expect.objectContaining({ retention: "transient", duration: 6000 })
@@ -1223,6 +1739,7 @@ describe("LiveModeProvider websocket setup", () => {
   it("drops old speech tails until silence and a genuine new speech start after recovery", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
     const handlers = mocks.audio.startCapture.mock.calls[0][0] as {
       onActivityStart: () => void
@@ -1230,33 +1747,53 @@ describe("LiveModeProvider websocket setup", () => {
       onAudioChunk: (s: string) => void
     }
     handlers.onActivityStart()
+    flush()
     handlers.onAudioChunk("old input")
     recovery(socket, "reconnecting")
     recovery(socket, "input_required")
     socket.send.mockClear()
     handlers.onAudioChunk("old tail")
     handlers.onActivityStart()
+    flush()
     handlers.onAudioChunk("still old tail")
+
+    flush()
     expect(socket.send).not.toHaveBeenCalled()
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(true)
     handlers.onActivityEnd()
+    flush()
     handlers.onActivityStart()
+    flush()
     handlers.onAudioChunk("new question")
     handlers.onActivityEnd()
+    flush()
+
+    flush()
     expect(socket.send.mock.calls.map(([text]) => JSON.parse(text))).toEqual([
       { type: "activity_start", id: recoveryID },
       { type: "audio", data: "new question" },
       { type: "activity_end" },
     ])
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(true)
+
     receiveMessage(socket, { type: "audio", data: "new answer" })
+    flush()
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(false)
+
+    flush()
     expect(live().state()).toBe("speaking")
   })
 
   it("does not accept a speech start during recovery or clear notice on stale output", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
     const handlers = mocks.audio.startCapture.mock.calls[0][0] as {
       onActivityStart: () => void
@@ -1265,22 +1802,37 @@ describe("LiveModeProvider websocket setup", () => {
     }
     recovery(socket, "reconnecting")
     handlers.onActivityStart()
+    flush()
     handlers.onAudioChunk("recovering input")
     recovery(socket, "input_required")
     socket.send.mockClear()
     handlers.onAudioChunk("tail after ready")
+
     receiveMessage(socket, { type: "audio", data: "stale answer" })
+    flush()
+
     receiveMessage(socket, {
       type: "transcript",
       role: "assistant",
       text: "stale answer",
     })
+    flush()
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(true)
+
+    flush()
     expect(mocks.audio.playPCM).not.toHaveBeenCalled()
+
+    flush()
     expect(live().transcripts()).toEqual([])
     handlers.onActivityEnd()
+    flush()
     handlers.onActivityStart()
+    flush()
     handlers.onAudioChunk("fresh input")
+
+    flush()
     expect(socket.send.mock.calls.map(([text]) => JSON.parse(text))).toEqual([
       { type: "activity_start", id: recoveryID },
       { type: "audio", data: "fresh input" },
@@ -1292,11 +1844,16 @@ describe("LiveModeProvider websocket setup", () => {
     try {
       const live = renderLiveModeProvider()
       await live().startLiveMode()
+
       const first = openSocket()
       closeSocket(first, 1006)
+
       await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      flush()
+
       const resumed = webSockets[1]
       resumed.readyState = MockWebSocket.OPEN
+
       receiveMessage(resumed, {
         type: "session_started",
         resumed: true,
@@ -1305,27 +1862,49 @@ describe("LiveModeProvider websocket setup", () => {
         recoveryId: recoveryID,
         recoveryStatus: "input_required",
       })
+      flush()
+
+      flush()
       expect(live().recoveryNeedsInput()).toBe(true)
+
+      flush()
       expect(live().transcriptMayBeIncomplete()).toBe(false)
+
       live().sendText("A genuine new question")
+      flush()
+
       receiveMessage(resumed, {
         type: "transcript",
         role: "assistant",
         text: "A new answer",
       })
+      flush()
+
+      flush()
       expect(live().recoveryNeedsInput()).toBe(false)
       recovery(resumed, "input_required")
+
+      flush()
       expect(live().recoveryNeedsInput()).toBe(false)
+
       live().stopLiveMode()
+      flush()
+
+      flush()
       expect(live().recoveryNeedsInput()).toBe(false)
       await live().startLiveMode()
+
       openSocket(2)
       recovery(
         resumed,
         "reconnecting",
         "live-recovery-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee-2"
       )
+
+      flush()
       expect(live().state()).toBe("listening")
+
+      flush()
       expect(live().recoveryNeedsInput()).toBe(false)
     } finally {
       vi.useRealTimers()
@@ -1339,41 +1918,76 @@ describe("LiveModeProvider websocket setup", () => {
     mocks.audio.toggleMute.mockImplementation(() => {
       muted = !muted
     })
+
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
     const handlers = mocks.audio.startCapture.mock.calls[0][0] as {
       onAudioChunk: (s: string) => void
     }
     recovery(socket, "reconnecting")
+
+    flush()
     expect(muted).toBe(true)
+
     live().toggleMute()
+
+    flush()
     expect(muted).toBe(true)
+
+    flush()
     expect(toast.info).toHaveBeenCalledWith(
       "Reconnecting — you can unmute once the call recovers."
     )
     vi.mocked(toast.info).mockClear()
     handlers.onAudioChunk("old tail")
     recovery(socket, "input_required")
+
+    flush()
     expect(live().recoveryNeedsUnmute()).toBe(true)
+
+    flush()
     expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+
+    flush()
     expect(mocks.audio.startCapture).toHaveBeenCalledOnce()
     socket.send.mockClear()
+
     live().sendText("New typed question")
+    flush()
+
     receiveMessage(socket, {
       type: "transcript",
       role: "assistant",
       text: "A typed reply",
     })
+    flush()
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(false)
+
+    flush()
     expect(live().recoveryNeedsUnmute()).toBe(true)
     handlers.onAudioChunk("still gated")
+
+    flush()
     expect(socket.send).toHaveBeenCalledOnce()
+
     live().toggleMute()
+
     handlers.onAudioChunk("fresh continuous input")
+
+    flush()
     expect(muted).toBe(false)
+
+    flush()
     expect(toast.info).not.toHaveBeenCalled()
+
+    flush()
     expect(live().recoveryNeedsUnmute()).toBe(false)
+
+    flush()
     expect(socket.send.mock.calls.map(([text]) => JSON.parse(text))).toEqual([
       { type: "text", text: "New typed question" },
       { type: "recovery_input_ready", id: recoveryID },
@@ -1386,16 +2000,26 @@ describe("LiveModeProvider websocket setup", () => {
     mocks.audio.isMuted.mockReturnValue(true)
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
     recovery(socket, "reconnecting")
+
+    flush()
     expect(mocks.audio.toggleMute).not.toHaveBeenCalled()
     const next = recoveryID.replace(/-1$/, "-2")
     recovery(socket, "reconnecting", next)
     recovery(socket, "input_required", recoveryID)
+
+    flush()
     expect(live().state()).toBe("reconnecting")
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(false)
     recovery(socket, "input_required", next)
+
     live().toggleMute()
+
+    flush()
     expect(socket.send).toHaveBeenLastCalledWith(
       JSON.stringify({ type: "recovery_input_ready", id: next })
     )
@@ -1407,7 +2031,9 @@ describe("LiveModeProvider websocket setup", () => {
   ])("restores cause-specific fallback copy for %s", async (reason) => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
+
     receiveMessage(socket, {
       type: "session_started",
       contextMode: "native_context",
@@ -1415,9 +2041,14 @@ describe("LiveModeProvider websocket setup", () => {
       recoveryId: recoveryID,
       recoveryStatus: "input_required",
     })
+    flush()
+
+    flush()
     expect(live().transcriptMayBeIncomplete()).toBe(
       reason !== "provider_recovery_incomplete_generation"
     )
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(true)
   })
 
@@ -1428,60 +2059,106 @@ describe("LiveModeProvider websocket setup", () => {
     mocks.audio.toggleMute.mockImplementation(() => {
       muted = !muted
     })
+
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
+
     receiveMessage(socket, {
       type: "session_started",
       contextMode: "native_context",
       contextReason: "provider_recovery_incomplete_generation",
       audioRecoveryId: recoveryID,
     })
+    flush()
+
+    flush()
     expect(muted).toBe(true)
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(false)
+
+    flush()
     expect(live().recoveryNeedsUnmute()).toBe(true)
+
+    flush()
     expect(live().transcriptMayBeIncomplete()).toBe(false)
+
     live().toggleMute()
+
+    flush()
     expect(socket.send).toHaveBeenLastCalledWith(
       JSON.stringify({ type: "recovery_input_ready", id: recoveryID })
     )
+
+    flush()
     expect(live().recoveryNeedsUnmute()).toBe(false)
+
     live().stopLiveMode()
+    flush()
+
     await live().startLiveMode()
+
     openSocket(1)
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(false)
+
+    flush()
     expect(live().recoveryNeedsUnmute()).toBe(false)
+
     receiveMessage(socket, {
       type: "session_started",
       audioRecoveryId: recoveryID,
     })
+    flush()
+
+    flush()
     expect(live().recoveryNeedsUnmute()).toBe(false)
   })
 
   it("closes only the server-confirmed interrupted approval and preserves outcome uncertainty", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
+
     receiveMessage(socket, {
       type: "user_approval_request",
       id: "approval-new",
       name: "file_feedback_for_team",
       args: {},
     })
+    flush()
+
     receiveMessage(socket, {
       type: "user_approval_resolved",
       id: "approval-old",
       status: "interrupted",
     })
+    flush()
+
+    flush()
     expect(live().pendingApproval()?.id).toBe("approval-new")
+
+    flush()
     expect(live().approvalResolution()).toBeNull()
+
     receiveMessage(socket, {
       type: "user_approval_resolved",
       id: "approval-new",
       status: "interrupted",
     })
+    flush()
+
+    flush()
     expect(live().pendingApproval()).toBeNull()
+
+    flush()
     expect(live().approvalResolution()?.status).toBe("interrupted")
+
+    flush()
     expect(toast.warning).toHaveBeenCalledWith(
       "Result not confirmed",
       expect.objectContaining({
@@ -1504,24 +2181,35 @@ describe("LiveModeProvider websocket setup", () => {
         mocks.audio.toggleMute.mockImplementation(() => {
           muted = !muted
         })
+
         const live = renderLiveModeProvider()
         await live().startLiveMode()
+
         const first = openSocket()
         recovery(first, "reconnecting")
         recovery(first, "input_required")
         if (typed) {
           live().sendText("A typed question")
+          flush()
+
           receiveMessage(first, {
             type: "transcript",
             role: "assistant",
             text: "New reply",
           })
+          flush()
         }
         closeSocket(first, 1006)
+
+        flush()
         expect(live().state()).toBe("reconnecting")
+
         await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+        flush()
+
         const resumed = webSockets[1]
         resumed.readyState = MockWebSocket.OPEN
+
         receiveMessage(resumed, {
           type: "session_started",
           resumed: true,
@@ -1533,12 +2221,26 @@ describe("LiveModeProvider websocket setup", () => {
             ? {}
             : { recoveryId: recoveryID, recoveryStatus: "input_required" }),
         })
+        flush()
+
+        flush()
         expect(live().state()).toBe("listening")
+
+        flush()
         expect(live().cameraAvailable()).toBe(true)
+
+        flush()
         expect(live().recoveryNeedsInput()).toBe(!typed)
+
+        flush()
         expect(live().recoveryNeedsUnmute()).toBe(true)
+
+        flush()
         expect(live().transcriptMayBeIncomplete()).toBe(false)
+
         live().toggleMute()
+
+        flush()
         expect(resumed.send).toHaveBeenLastCalledWith(
           JSON.stringify({ type: "recovery_input_ready", id: recoveryID })
         )
@@ -1546,9 +2248,15 @@ describe("LiveModeProvider websocket setup", () => {
           onAudioChunk: (s: string) => void
         }
         handlers.onAudioChunk("fresh input")
+
         receiveMessage(resumed, { type: "audio", data: "fresh response" })
+        flush()
+
+        flush()
         expect(live().state()).toBe("speaking")
         recovery(resumed, "reconnecting")
+
+        flush()
         expect(live().state()).toBe("speaking")
       } finally {
         vi.useRealTimers()
@@ -1565,18 +2273,35 @@ describe("LiveModeProvider websocket setup", () => {
       mocks.audio.toggleMute.mockImplementation(() => {
         muted = !muted
       })
+
       const live = renderLiveModeProvider()
       await live().startLiveMode()
+
       const socket = openSocket()
       recovery(socket, "reconnecting")
+
+      flush()
       expect(muted).toBe(true)
+
       live().stopLiveMode()
+      flush()
+
+      flush()
       expect(muted).toBe(originallyMuted)
+
+      flush()
       expect(live().recoveryNeedsUnmute()).toBe(false)
       await live().startLiveMode()
+
       openSocket(1)
+
+      flush()
       expect(muted).toBe(originallyMuted)
+
+      flush()
       expect(live().recoveryNeedsInput()).toBe(false)
+
+      flush()
       expect(live().recoveryNeedsUnmute()).toBe(false)
     }
   )
@@ -1584,24 +2309,37 @@ describe("LiveModeProvider websocket setup", () => {
   it("holds explicit new typed input during provider recovery and dispatches it only after ready", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
     recovery(socket, "reconnecting")
     socket.send.mockClear()
+
     live().sendText("An explicit new question during reconnect")
+    flush()
+
+    flush()
     expect(socket.send).not.toHaveBeenCalled()
     recovery(socket, "input_required")
+
+    flush()
     expect(socket.send).toHaveBeenCalledWith(
       JSON.stringify({
         type: "text",
         text: "An explicit new question during reconnect",
       })
     )
+
     receiveMessage(socket, {
       type: "transcript",
       role: "assistant",
       text: "A genuine reply to new input",
     })
+    flush()
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(false)
+
+    flush()
     expect(live().transcripts().at(-1)?.text).toBe(
       "A genuine reply to new input"
     )
@@ -1612,22 +2350,39 @@ describe("LiveModeProvider websocket setup", () => {
     try {
       const live = renderLiveModeProvider()
       await live().startLiveMode()
+
       const first = openSocket()
       recovery(first, "input_required")
       closeSocket(first, 1006)
+
       live().sendText("A new question queued while disconnected")
+      flush()
+
       await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      flush()
+
       const resumed = webSockets[1]
       resumed.readyState = MockWebSocket.OPEN
+
       receiveMessage(resumed, { type: "audio", data: "stale output" })
+      flush()
+
       receiveMessage(resumed, {
         type: "transcript",
         role: "assistant",
         text: "Stale answer before input dispatch",
       })
+      flush()
+
+      flush()
       expect(mocks.audio.playPCM).not.toHaveBeenCalled()
+
+      flush()
       expect(live().transcripts()).toEqual([])
+
+      flush()
       expect(live().recoveryNeedsInput()).toBe(true)
+
       receiveMessage(resumed, {
         type: "session_started",
         resumed: true,
@@ -1636,18 +2391,27 @@ describe("LiveModeProvider websocket setup", () => {
         recoveryStatus: "input_required",
         audioRecoveryId: recoveryID,
       })
+      flush()
+
+      flush()
       expect(resumed.send).toHaveBeenCalledExactlyOnceWith(
         JSON.stringify({
           type: "text",
           text: "A new question queued while disconnected",
         })
       )
+
       receiveMessage(resumed, {
         type: "transcript",
         role: "assistant",
         text: "Fresh answer after dispatch",
       })
+      flush()
+
+      flush()
       expect(live().recoveryNeedsInput()).toBe(false)
+
+      flush()
       expect(live().transcripts().at(-1)?.text).toBe(
         "Fresh answer after dispatch"
       )
@@ -1659,6 +2423,7 @@ describe("LiveModeProvider websocket setup", () => {
   it("retains the separate manual speech acknowledgment after typed recovery completes", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
     const capture = mocks.audio.startCapture.mock.calls[0][0] as {
       onActivityStart: () => void
@@ -1666,22 +2431,36 @@ describe("LiveModeProvider websocket setup", () => {
       onAudioChunk: (chunk: string) => void
     }
     capture.onActivityStart()
+    flush()
     recovery(socket, "reconnecting")
     recovery(socket, "input_required")
+
     live().sendText("A fresh typed request")
+    flush()
+
     receiveMessage(socket, {
       type: "transcript",
       role: "assistant",
       text: "A fresh typed reply",
     })
+    flush()
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(false)
     socket.send.mockClear()
     capture.onAudioChunk("old speech tail")
     capture.onActivityStart()
+    flush()
+
+    flush()
     expect(socket.send).not.toHaveBeenCalled()
     capture.onActivityEnd()
+    flush()
     capture.onActivityStart()
+    flush()
     capture.onAudioChunk("genuine fresh speech")
+
+    flush()
     expect(socket.send.mock.calls.map(([text]) => JSON.parse(text))).toEqual([
       { type: "activity_start", id: recoveryID },
       { type: "audio", data: "genuine fresh speech" },
@@ -1693,32 +2472,52 @@ describe("LiveModeProvider websocket setup", () => {
     try {
       const live = renderLiveModeProvider()
       await live().startLiveMode()
+
       const first = openSocket()
       recovery(first, "reconnecting")
+
       live().sendText("A new question queued during recovery")
+      flush()
       closeSocket(first, 1006)
+
       await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      flush()
+
       const resumed = webSockets[1]
       resumed.readyState = MockWebSocket.OPEN
+
       receiveMessage(resumed, {
         type: "session_started",
         resumed: true,
         resumeToken: "resumed-token",
       })
+      flush()
+
+      flush()
       expect(live().state()).toBe("listening")
+
+      flush()
       expect(live().recoveryNeedsInput()).toBe(false)
+
+      flush()
       expect(live().recoveryNeedsUnmute()).toBe(false)
+
+      flush()
       expect(resumed.send).toHaveBeenCalledExactlyOnceWith(
         JSON.stringify({
           type: "text",
           text: "A new question queued during recovery",
         })
       )
+
       receiveMessage(resumed, {
         type: "transcript",
         role: "assistant",
         text: "A reply after resume",
       })
+      flush()
+
+      flush()
       expect(live().transcripts().at(-1)?.text).toBe("A reply after resume")
     } finally {
       vi.useRealTimers()
@@ -1729,40 +2528,69 @@ describe("LiveModeProvider websocket setup", () => {
     mocks.audio.startCapture.mockResolvedValue("continuous")
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
+
     receiveMessage(socket, {
       type: "transcript",
       role: "assistant",
       text: "An honest partial answer",
     })
+    flush()
+
     receiveMessage(socket, {
       type: "user_approval_request",
       id: "action-1",
       name: "file_feedback_for_team",
       args: {},
     })
+    flush()
+
     receiveMessage(socket, {
       type: "user_approval_resolved",
       id: "action-1",
       status: "interrupted",
     })
+    flush()
+
     recovery(socket, "reconnecting")
     recovery(socket, "input_required")
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(true)
+
+    flush()
     expect(live().recoveryNeedsUnmute()).toBe(true)
+
     receiveMessage(socket, { type: "resume_unavailable" })
+    flush()
+
+    flush()
     expect(live().state()).toBe("resume_unavailable")
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(false)
+
+    flush()
     expect(live().recoveryNeedsUnmute()).toBe(false)
+
+    flush()
     expect(live().transcripts()[0].text).toBe("An honest partial answer")
+
+    flush()
     expect(live().approvalResolution()?.status).toBe("interrupted")
+
+    flush()
     expect(mocks.audio.stopCapture).toHaveBeenCalledOnce()
+
+    flush()
     expect(mocks.camera.stopCamera).toHaveBeenCalledOnce()
   })
 
   it("restores the exact manual audio-only boundary and tags only the genuine new start", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
     const handlers = mocks.audio.startCapture.mock.calls[0][0] as {
       onActivityStart: () => void
@@ -1770,37 +2598,63 @@ describe("LiveModeProvider websocket setup", () => {
       onAudioChunk: (s: string) => void
     }
     handlers.onActivityStart()
+    flush()
+
+    flush()
     expect(socket.send).toHaveBeenLastCalledWith(
       JSON.stringify({ type: "activity_start" })
     )
+
     receiveMessage(socket, {
       type: "session_started",
       contextMode: "native_context",
       contextReason: "provider_recovery_incomplete_generation",
       audioRecoveryId: recoveryID,
     })
+    flush()
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(true)
+
+    flush()
     expect(live().recoveryNeedsUnmute()).toBe(false)
+
+    flush()
     expect(mocks.audio.toggleMute).not.toHaveBeenCalled()
     socket.send.mockClear()
     handlers.onAudioChunk("pre-restore tail")
     handlers.onActivityStart()
+    flush()
+
+    flush()
     expect(socket.send).not.toHaveBeenCalled()
     handlers.onActivityEnd()
+    flush()
     handlers.onActivityStart()
+    flush()
     handlers.onAudioChunk("new boundary input")
+
+    flush()
     expect(socket.send.mock.calls.map(([text]) => JSON.parse(text))).toEqual([
       { type: "activity_start", id: recoveryID },
       { type: "audio", data: "new boundary input" },
     ])
+
     receiveMessage(socket, {
       type: "transcript",
       role: "assistant",
       text: "A reply to the fresh boundary",
     })
+    flush()
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(false)
     handlers.onActivityEnd()
+    flush()
     handlers.onActivityStart()
+    flush()
+
+    flush()
     expect(socket.send).toHaveBeenLastCalledWith(
       JSON.stringify({ type: "activity_start" })
     )
@@ -1815,9 +2669,12 @@ describe("LiveModeProvider websocket setup", () => {
       mocks.audio.toggleMute.mockImplementation(() => {
         muted = !muted
       })
+
       const live = renderLiveModeProvider()
       await live().startLiveMode()
+
       const socket = openSocket()
+
       receiveMessage(socket, {
         type: "session_started",
         contextMode: "native_context",
@@ -1826,18 +2683,37 @@ describe("LiveModeProvider websocket setup", () => {
         recoveryStatus: "reconnecting",
         audioRecoveryId: recoveryID,
       })
+      flush()
+
+      flush()
       expect(live().state()).toBe("reconnecting")
+
+      flush()
       expect(live().recoveryNeedsInput()).toBe(false)
+
+      flush()
       expect(live().recoveryNeedsUnmute()).toBe(false)
+
+      flush()
       expect(live().cameraAvailable()).toBe(false)
       if (mode === "continuous") {
         live().toggleMute()
+
+        flush()
         expect(muted).toBe(true)
+
+        flush()
         expect(socket.send).not.toHaveBeenCalled()
       }
       recovery(socket, "input_required")
+
+      flush()
       expect(live().state()).toBe("listening")
+
+      flush()
       expect(live().recoveryNeedsInput()).toBe(true)
+
+      flush()
       expect(live().recoveryNeedsUnmute()).toBe(mode === "continuous")
     }
   )
@@ -1847,13 +2723,20 @@ describe("LiveModeProvider websocket setup", () => {
     try {
       const live = renderLiveModeProvider()
       await live().startLiveMode()
+
       const first = openSocket()
       recovery(first, "reconnecting")
+
       live().sendText("An explicit question while the provider recovers")
+      flush()
       closeSocket(first, 1006)
+
       await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      flush()
+
       const restored = webSockets[1]
       restored.readyState = MockWebSocket.OPEN
+
       receiveMessage(restored, {
         type: "session_started",
         resumed: true,
@@ -1864,20 +2747,31 @@ describe("LiveModeProvider websocket setup", () => {
         recoveryStatus: "reconnecting",
         audioRecoveryId: recoveryID,
       })
+      flush()
+
+      flush()
       expect(live().state()).toBe("reconnecting")
+
+      flush()
       expect(restored.send).not.toHaveBeenCalled()
       recovery(restored, "input_required")
+
+      flush()
       expect(restored.send).toHaveBeenCalledExactlyOnceWith(
         JSON.stringify({
           type: "text",
           text: "An explicit question while the provider recovers",
         })
       )
+
       receiveMessage(restored, {
         type: "transcript",
         role: "assistant",
         text: "New answer after accepted provider",
       })
+      flush()
+
+      flush()
       expect(live().recoveryNeedsInput()).toBe(false)
     } finally {
       vi.useRealTimers()
@@ -1887,6 +2781,7 @@ describe("LiveModeProvider websocket setup", () => {
   it("ignores unknown recovery states and keeps ordinary healthy sessions silent", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSocket()
     for (const data of [
       {
@@ -1909,8 +2804,14 @@ describe("LiveModeProvider websocket setup", () => {
       },
     ])
       receiveMessage(socket, data)
+
+    flush()
     expect(live().recoveryNeedsInput()).toBe(false)
+
+    flush()
     expect(mocks.audio.flushPlayback).not.toHaveBeenCalled()
+
+    flush()
     expect(live().state()).toBe("listening")
   })
 
@@ -1921,12 +2822,18 @@ describe("LiveModeProvider websocket setup", () => {
       const liveMode = renderLiveModeProvider()
 
       await liveMode().startLiveMode()
+
       const firstSocket = openSocket()
 
       closeSocket(firstSocket, 1006)
 
+      flush()
       expect(liveMode().isActive()).toBe(true)
+
+      flush()
       expect(liveMode().state()).toBe("reconnecting")
+
+      flush()
       expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
 
       const captureHandlers = mocks.audio.startCapture.mock.calls[0]?.[0] as {
@@ -1934,21 +2841,29 @@ describe("LiveModeProvider websocket setup", () => {
       }
       captureHandlers.onAudioChunk("queued-audio")
 
+      flush()
       expect(webSockets).toHaveLength(1)
 
       await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      flush()
 
+      flush()
       expect(webSockets).toHaveLength(2)
       const secondSocket = openSocket(1, true)
 
       const reconnectURL = new URL(secondSocket.url)
+
+      flush()
       expect(reconnectURL.searchParams.get("resume_token")).toBe(
         "resume-token-1"
       )
 
+      flush()
       expect(secondSocket.send).toHaveBeenCalledWith(
         JSON.stringify({ type: "audio", data: "queued-audio" })
       )
+
+      flush()
       expect(liveMode().state()).toBe("listening")
     } finally {
       vi.useRealTimers()
@@ -1961,21 +2876,35 @@ describe("LiveModeProvider websocket setup", () => {
     try {
       const liveMode = renderLiveModeProvider()
       await liveMode().startLiveMode()
+
       closeSocket(openSocket(), 1006)
 
       for (let attempt = 0; attempt < 5; attempt += 1) {
         await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RECONNECT_DELAY_MS)
+        flush()
+
         const socket = webSockets.at(-1)!
+
+        flush()
         expect(liveMode().isActive()).toBe(true)
+
+        flush()
         expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
         closeSocket(socket, 1006)
       }
 
       await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RECONNECT_DELAY_MS)
+      flush()
+
       openSocket(webSockets.length - 1, true)
 
+      flush()
       expect(webSockets.length).toBeGreaterThan(4)
+
+      flush()
       expect(liveMode().state()).toBe("listening")
+
+      flush()
       expect(liveMode().isActive()).toBe(true)
     } finally {
       vi.useRealTimers()
@@ -1990,10 +2919,17 @@ describe("LiveModeProvider websocket setup", () => {
       await liveMode().startLiveMode()
 
       closeSocket(openSocket(), 1000)
+
+      flush()
       expect(liveMode().state()).toBe("reconnecting")
 
       await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      flush()
+
+      flush()
       expect(webSockets).toHaveLength(2)
+
+      flush()
       expect(liveMode().isActive()).toBe(true)
     } finally {
       vi.useRealTimers()
@@ -2006,19 +2942,30 @@ describe("LiveModeProvider websocket setup", () => {
     try {
       const liveMode = renderLiveModeProvider()
       await liveMode().startLiveMode()
+
       const socket = webSockets[0]
       socket.readyState = MockWebSocket.OPEN
       socket.onopen?.()
+      flush()
+
       receiveMessage(socket, {
         type: "session_started",
         sessionId: "legacy-live-session",
       })
+      flush()
 
       closeSocket(socket, 1006)
 
+      flush()
       expect(liveMode().state()).toBe("resume_unavailable")
+
+      flush()
       expect(liveMode().isActive()).toBe(true)
+
       await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RECONNECT_DELAY_MS)
+      flush()
+
+      flush()
       expect(webSockets).toHaveLength(1)
     } finally {
       vi.useRealTimers()
@@ -2033,6 +2980,7 @@ describe("LiveModeProvider websocket setup", () => {
     try {
       const liveMode = renderLiveModeProvider()
       await liveMode().startLiveMode()
+
       const firstSocket = openSocket()
       Object.defineProperty(navigator, "onLine", {
         configurable: true,
@@ -2040,7 +2988,11 @@ describe("LiveModeProvider websocket setup", () => {
       })
 
       closeSocket(firstSocket, 1006)
+
       await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RECONNECT_DELAY_MS)
+      flush()
+
+      flush()
       expect(webSockets).toHaveLength(1)
 
       Object.defineProperty(navigator, "onLine", {
@@ -2049,12 +3001,19 @@ describe("LiveModeProvider websocket setup", () => {
       })
       window.dispatchEvent(new Event("online"))
       document.dispatchEvent(new Event("visibilitychange"))
-      await vi.advanceTimersByTimeAsync(0)
 
+      await vi.advanceTimersByTimeAsync(0)
+      flush()
+
+      flush()
       expect(webSockets).toHaveLength(2)
+
+      flush()
       expect(new URL(webSockets[1].url).searchParams.get("token")).toBe(
         "fresh-token"
       )
+
+      flush()
       expect(mocks.getToken).toHaveBeenCalledTimes(2)
     } finally {
       vi.useRealTimers()
@@ -2067,26 +3026,42 @@ describe("LiveModeProvider websocket setup", () => {
     try {
       const liveMode = renderLiveModeProvider()
       await liveMode().startLiveMode()
+
       const firstSocket = openSocket()
+
       receiveMessage(firstSocket, {
         type: "transcript",
         role: "user",
         text: "Can you still hear me?",
       })
+      flush()
+
       closeSocket(firstSocket, 1006)
 
       await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      flush()
+
       const reconnectSocket = webSockets[1]
       reconnectSocket.readyState = MockWebSocket.OPEN
       reconnectSocket.onopen?.()
+      flush()
+
       receiveMessage(reconnectSocket, {
         type: "resume_unavailable",
         message: "This live session can no longer be resumed.",
       })
+      flush()
 
+      flush()
       expect(liveMode().state()).toBe("resume_unavailable")
+
+      flush()
       expect(liveMode().isActive()).toBe(true)
+
+      flush()
       expect(liveMode().transcripts()[0]?.text).toBe("Can you still hear me?")
+
+      flush()
       expect(mocks.audio.stopCapture).toHaveBeenCalledOnce()
     } finally {
       vi.useRealTimers()
@@ -2097,20 +3072,27 @@ describe("LiveModeProvider websocket setup", () => {
     const liveMode = renderLiveModeProvider()
 
     await liveMode().startLiveMode()
+
     const socket = openSocket()
     mocks.audio.isMuted.mockReturnValue(true)
 
     receiveMessage(socket, { type: "audio", data: "pcm-data" })
+    flush()
+
     receiveMessage(socket, {
       type: "transcript",
       role: "assistant",
       text: "Here is the answer.",
     })
+    flush()
 
+    flush()
     expect(liveMode().state()).toBe("speaking")
 
     mocks.playbackHandlers?.onPlaybackEnd?.()
+    flush()
 
+    flush()
     expect(liveMode().state()).toBe("listening")
   })
 
@@ -2118,16 +3100,21 @@ describe("LiveModeProvider websocket setup", () => {
     const liveMode = renderLiveModeProvider()
 
     await liveMode().startLiveMode()
+
     const socket = openSocket()
     mocks.audio.isMuted.mockReturnValue(true)
 
     receiveMessage(socket, { type: "audio", data: "pcm-data" })
+    flush()
+
     receiveMessage(socket, {
       type: "transcript",
       role: "assistant",
       text: "Here is the answer.",
     })
+    flush()
 
+    flush()
     expect(liveMode().state()).toBe("speaking")
   })
 
@@ -2135,21 +3122,28 @@ describe("LiveModeProvider websocket setup", () => {
     const liveMode = renderLiveModeProvider()
 
     await liveMode().startLiveMode()
+
     const socket = openSocket()
 
     receiveMessage(socket, { type: "audio", data: "pcm-data" })
+    flush()
+
     receiveMessage(socket, {
       type: "tool_call",
       id: "tool-1",
       name: "search_memories",
       args: { query: "release notes" },
     })
+    flush()
 
+    flush()
     expect(liveMode().state()).toBe("speaking")
 
     mocks.audio.isPlaying.mockReturnValue(false)
     mocks.playbackHandlers?.onPlaybackEnd?.()
+    flush()
 
+    flush()
     expect(liveMode().state()).toBe("tool_calling")
   })
 
@@ -2160,6 +3154,7 @@ describe("LiveModeProvider websocket setup", () => {
       const liveMode = renderLiveModeProvider()
 
       await liveMode().startLiveMode()
+
       const socket = openSocket()
 
       receiveMessage(socket, {
@@ -2168,16 +3163,22 @@ describe("LiveModeProvider websocket setup", () => {
         name: "search_memories",
         args: {},
       })
+      flush()
+
       receiveMessage(socket, {
         type: "tool_result",
         id: "tool-1",
         result: "done",
       })
+      flush()
 
+      flush()
       expect(liveMode().state()).toBe("tool_calling")
 
       vi.advanceTimersByTime(700)
+      flush()
 
+      flush()
       expect(liveMode().state()).toBe("listening")
     } finally {
       vi.useRealTimers()
@@ -2227,6 +3228,7 @@ describe("LiveModeProvider websocket setup", () => {
       const liveMode = renderLiveModeProvider()
 
       await liveMode().startLiveMode()
+
       const socket = openSocket()
 
       receiveMessage(socket, {
@@ -2235,6 +3237,9 @@ describe("LiveModeProvider websocket setup", () => {
         name: "file_feedback_for_team",
         args: { title: "Voice feedback" },
       })
+      flush()
+
+      flush()
       expect(liveMode().pendingApproval()?.id).toBe("feedback-1")
 
       receiveMessage(socket, {
@@ -2243,26 +3248,36 @@ describe("LiveModeProvider websocket setup", () => {
         name: "file_feedback_for_team",
         status,
       })
+      flush()
 
+      flush()
       expect(liveMode().pendingApproval()).toBeNull()
+
+      flush()
       expect(liveMode().approvalResolution()).toEqual({
         id: "feedback-1",
         name: "file_feedback_for_team",
         args: { title: "Voice feedback" },
         status,
       })
+
+      flush()
       expect(toast[method]).toHaveBeenCalledWith(title, {
         id: "live-approval:feedback-1",
         description,
         retention: "transient",
         duration,
       })
+
       receiveMessage(socket, {
         type: "user_approval_resolved",
         id: "feedback-1",
         name: "file_feedback_for_team",
         status,
       })
+      flush()
+
+      flush()
       expect(toast[method]).toHaveBeenCalledOnce()
     }
   )
@@ -2274,26 +3289,37 @@ describe("LiveModeProvider websocket setup", () => {
       const liveMode = renderLiveModeProvider()
 
       await liveMode().startLiveMode()
+
       const socket = openSocket()
+
       receiveMessage(socket, {
         type: "user_approval_request",
         id: "feedback-dismiss",
         name: "file_feedback_for_team",
         args: {},
       })
+      flush()
+
       receiveMessage(socket, {
         type: "user_approval_resolved",
         id: "feedback-dismiss",
         name: "file_feedback_for_team",
         status: "sent",
       })
+      flush()
 
       await vi.advanceTimersByTimeAsync(
         LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS - 1
       )
+      flush()
+
+      flush()
       expect(liveMode().approvalResolution()?.status).toBe("sent")
 
       await vi.advanceTimersByTimeAsync(1)
+      flush()
+
+      flush()
       expect(liveMode().approvalResolution()).toBeNull()
     } finally {
       vi.useRealTimers()
@@ -2304,16 +3330,21 @@ describe("LiveModeProvider websocket setup", () => {
     const liveMode = renderLiveModeProvider()
 
     await liveMode().startLiveMode()
+
     const socket = openSocket()
+
     receiveMessage(socket, {
       type: "user_approval_request",
       id: "feedback-2",
       name: "file_feedback_for_team",
       args: {},
     })
+    flush()
 
     liveMode().respondToApproval(true)
+    flush()
 
+    flush()
     expect(socket.send).toHaveBeenCalledWith(
       JSON.stringify({
         type: "user_approval_response",
@@ -2321,8 +3352,14 @@ describe("LiveModeProvider websocket setup", () => {
         approved: true,
       })
     )
+
+    flush()
     expect(liveMode().pendingApproval()).toBeNull()
+
+    flush()
     expect(liveMode().approvalResolution()?.status).toBe("sending")
+
+    flush()
     expect(toast.loading).toHaveBeenCalledWith("Sending feedback…", {
       id: "live-approval:feedback-2",
       description: "Waiting for confirmation.",
@@ -2336,7 +3373,12 @@ describe("LiveModeProvider websocket setup", () => {
       name: "file_feedback_for_team",
       status: "sent",
     })
+    flush()
+
+    flush()
     expect(liveMode().approvalResolution()?.status).toBe("sent")
+
+    flush()
     expect(toast.success).toHaveBeenCalledWith(
       "Feedback sent",
       expect.objectContaining({
@@ -2351,20 +3393,28 @@ describe("LiveModeProvider websocket setup", () => {
     const liveMode = renderLiveModeProvider()
 
     await liveMode().startLiveMode()
+
     const socket = openSocket()
+
     receiveMessage(socket, {
       type: "user_approval_request",
       id: "feedback-3",
       name: "file_feedback_for_team",
       args: {},
     })
+    flush()
+
     receiveMessage(socket, {
       type: "tool_result",
       id: "feedback-3",
       result: JSON.stringify({ reportId: "report-3", status: "new" }),
     })
+    flush()
 
+    flush()
     expect(liveMode().pendingApproval()).toBeNull()
+
+    flush()
     expect(liveMode().approvalResolution()?.status).toBe("sent")
   })
 
@@ -2372,6 +3422,7 @@ describe("LiveModeProvider websocket setup", () => {
     const liveMode = renderLiveModeProvider()
 
     await liveMode().startLiveMode()
+
     const socket = openSocket()
 
     receiveMessage(socket, {
@@ -2380,12 +3431,16 @@ describe("LiveModeProvider websocket setup", () => {
       name: "search_memories",
       args: {},
     })
+    flush()
+
     receiveMessage(socket, {
       type: "transcript",
       role: "assistant",
       text: "I found it.",
     })
+    flush()
 
+    flush()
     expect(liveMode().state()).toBe("listening")
   })
 
@@ -2396,6 +3451,7 @@ describe("LiveModeProvider websocket setup", () => {
       const liveMode = renderLiveModeProvider()
 
       await liveMode().startLiveMode()
+
       const socket = openSocket()
 
       receiveMessage(socket, {
@@ -2404,22 +3460,30 @@ describe("LiveModeProvider websocket setup", () => {
         name: "search_memories",
         args: {},
       })
+      flush()
+
       receiveMessage(socket, {
         type: "tool_result",
         id: "tool-1",
         result: "done",
       })
+      flush()
+
       receiveMessage(socket, {
         type: "tool_call",
         id: "tool-2",
         name: "search_memories",
         args: {},
       })
+      flush()
 
+      flush()
       expect(liveMode().state()).toBe("tool_calling")
 
       vi.advanceTimersByTime(700)
+      flush()
 
+      flush()
       expect(liveMode().state()).toBe("tool_calling")
 
       receiveMessage(socket, {
@@ -2427,8 +3491,12 @@ describe("LiveModeProvider websocket setup", () => {
         id: "tool-2",
         result: "done",
       })
-      vi.advanceTimersByTime(700)
+      flush()
 
+      vi.advanceTimersByTime(700)
+      flush()
+
+      flush()
       expect(liveMode().state()).toBe("listening")
     } finally {
       vi.useRealTimers()
@@ -2440,28 +3508,40 @@ describe("Live camera connection safety", () => {
   it("reports a rejected camera acquisition once", async () => {
     const live = renderLiveModeProvider()()
     await live.startLiveMode()
+
     const socket = webSockets[0]
     socket.readyState = MockWebSocket.OPEN
     socket.onopen?.()
+    flush()
+
     socket.onmessage?.({
       data: JSON.stringify({ type: "session_started" }),
     } as MessageEvent)
+    flush()
+
     mocks.camera.startCamera.mockRejectedValueOnce(
       new DOMException("Camera stopped sharing", "NotReadableError")
     )
     await live.toggleCamera()
+
+    flush()
     expect(toast.error).toHaveBeenCalledOnce()
   })
 
   it("explains why an unidentified camera cannot flip while sharing stays on", async () => {
     const live = renderLiveModeProvider()()
     await live.startLiveMode()
+
     const socket = webSockets[0]
     socket.readyState = MockWebSocket.OPEN
     socket.onopen?.()
+    flush()
+
     socket.onmessage?.({
       data: JSON.stringify({ type: "session_started" }),
     } as MessageEvent)
+    flush()
+
     mocks.camera.cameraOn.mockReturnValue(true)
     mocks.camera.flipCamera.mockRejectedValueOnce(
       new CameraCaptureError({
@@ -2473,9 +3553,13 @@ describe("Live camera connection safety", () => {
       })
     )
     await live.flipCamera()
+
+    flush()
     expect(toast.error).toHaveBeenCalledWith("Camera Switch Unavailable", {
       description: expect.stringContaining("Camera sharing is still on"),
     })
+
+    flush()
     expect(mocks.camera.stopCamera).not.toHaveBeenCalled()
   })
 
@@ -2483,41 +3567,68 @@ describe("Live camera connection safety", () => {
     const live = renderLiveModeProvider()()
     mocks.camera.cameraOn.mockReturnValue(true)
     mocks.camera.cameraBusy.mockReturnValue(true)
+
+    flush()
     expect(live.cameraAvailable()).toBe(false)
     await live.toggleCamera()
+
+    flush()
     expect(mocks.camera.stopCamera).toHaveBeenCalledOnce()
+
+    flush()
     expect(mocks.camera.startCamera).not.toHaveBeenCalled()
   })
 
   it("does not request camera permission until a live connection is established", async () => {
     const live = renderLiveModeProvider()()
     await live.toggleCamera()
+
+    flush()
     expect(mocks.camera.startCamera).not.toHaveBeenCalled()
     await live.startLiveMode()
+
     await live.toggleCamera()
+
+    flush()
     expect(mocks.camera.startCamera).not.toHaveBeenCalled()
+
     const socket = webSockets[0]
     socket.readyState = MockWebSocket.OPEN
     socket.onopen?.()
+    flush()
+
     socket.onmessage?.({
       data: JSON.stringify({ type: "session_started" }),
     } as MessageEvent)
+    flush()
+
     await live.toggleCamera()
+
+    flush()
     expect(mocks.camera.startCamera).toHaveBeenCalledOnce()
     live.stopLiveMode()
+    flush()
+
     await live.toggleCamera()
+
+    flush()
     expect(mocks.camera.startCamera).toHaveBeenCalledOnce()
   })
 
   it("drops disposable camera frames during backpressure and after a terminal provider error", async () => {
     const live = renderLiveModeProvider()()
     await live.startLiveMode()
+
     const socket = webSockets[0]
     socket.readyState = MockWebSocket.OPEN
     socket.onopen?.()
+    flush()
+
     socket.onmessage?.({
       data: JSON.stringify({ type: "session_started" }),
     } as MessageEvent)
+    flush()
+
     await live.toggleCamera()
     const options = mocks.camera.startCamera.mock.calls[0][0] as {
       onFrame: (data: string, mime: string) => void
@@ -2525,24 +3636,41 @@ describe("Live camera connection safety", () => {
     }
     socket.send.mockClear()
     options.onFrame("one", "image/jpeg")
+
+    flush()
     expect(socket.send).toHaveBeenCalledExactlyOnceWith(
       JSON.stringify({ type: "image", data: "one", mimeType: "image/jpeg" })
     )
     socket.bufferedAmount = 256 * 1024
+
+    flush()
     expect(options.canSendFrame()).toBe(false)
     options.onFrame("drop", "image/jpeg")
+
+    flush()
     expect(socket.send).toHaveBeenCalledOnce()
     socket.bufferedAmount = 0
     socket.onmessage?.({
       data: JSON.stringify({ type: "resume_unavailable" }),
     } as MessageEvent)
+    flush()
+
+    flush()
     expect(mocks.camera.stopCamera).toHaveBeenCalled()
+
+    flush()
     expect(options.canSendFrame()).toBe(false)
     options.onFrame("stale", "image/jpeg")
     await live.selectCamera("back")
     await live.flipCamera()
+
+    flush()
     expect(mocks.camera.selectCamera).not.toHaveBeenCalled()
+
+    flush()
     expect(mocks.camera.flipCamera).not.toHaveBeenCalled()
+
+    flush()
     expect(socket.send).toHaveBeenCalledOnce()
   })
 })
@@ -2552,6 +3680,8 @@ describe("live view state", () => {
     const socket = webSockets[0]
     socket.readyState = MockWebSocket.OPEN
     socket.onopen?.()
+    flush()
+
     socket.onmessage?.({
       data: JSON.stringify({
         type: "session_started",
@@ -2560,50 +3690,93 @@ describe("live view state", () => {
         resumed: false,
       }),
     } as MessageEvent)
+    flush()
+
     return socket
   }
 
   it("opens every session as the orb", async () => {
     const live = renderLiveModeProvider()
+
+    flush()
     expect(live().liveView()).toBe("orb")
     await live().startLiveMode()
+
     openSession()
+
+    flush()
     expect(live().isActive()).toBe(true)
+
+    flush()
     expect(live().liveView()).toBe("orb")
   })
 
   it("expands and minimizes without touching the socket", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     const socket = openSession()
     socket.send.mockClear()
 
     live().setLiveView("expanded")
-    expect(live().liveView()).toBe("expanded")
-    live().setLiveView("orb")
-    expect(live().liveView()).toBe("orb")
-    live().setLiveView("expanded")
+    flush()
 
+    flush()
+    expect(live().liveView()).toBe("expanded")
+
+    live().setLiveView("orb")
+    flush()
+
+    flush()
+    expect(live().liveView()).toBe("orb")
+
+    live().setLiveView("expanded")
+    flush()
+
+    flush()
     expect(webSockets).toHaveLength(1)
+
+    flush()
     expect(socket.close).not.toHaveBeenCalled()
+
+    flush()
     expect(socket.send).not.toHaveBeenCalled()
+
+    flush()
     expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+
+    flush()
     expect(live().isActive()).toBe(true)
+
+    flush()
     expect(live().state()).toBe("listening")
   })
 
   it("resets view and action caption when the session ends", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
+
     openSession()
+
     live().setLiveView("expanded")
+    flush()
+
     live().setActionCaption("Opening Memory settings…")
+    flush()
+
+    flush()
     expect(live().actionCaption()).toBe("Opening Memory settings…")
 
     live().stopLiveMode()
+    flush()
 
+    flush()
     expect(live().isActive()).toBe(false)
+
+    flush()
     expect(live().liveView()).toBe("orb")
+
+    flush()
     expect(live().actionCaption()).toBeNull()
   })
 })

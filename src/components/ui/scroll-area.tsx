@@ -1,9 +1,11 @@
-import { ComponentProps, splitProps } from "solid-js"
+import { omit } from "solid-js"
 import { cn } from "@/lib/utils"
+import type { ComponentProps } from "@solidjs/web"
 
 // Note: Kobalte doesn't have a ScrollArea component, so this uses native scrolling
 function ScrollArea(props: ComponentProps<"div">) {
-  const [local, rest] = splitProps(props, ["class", "children"])
+  const local = props
+  const rest = omit(props, "class", "children")
   return (
     <div
       data-slot="scroll-area"
@@ -25,7 +27,8 @@ function ScrollBar(
     orientation?: "vertical" | "horizontal"
   }
 ) {
-  const [_local, _rest] = splitProps(props, ["class", "orientation"])
+  const _local = props
+  const _rest = omit(props, "class", "orientation")
   // This is a placeholder since native scrollbars are used
   return null
 }

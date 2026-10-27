@@ -1,8 +1,9 @@
 import { AlertCircle, RefreshCw } from "lucide-solid"
-import { type Component, ErrorBoundary, type JSX } from "solid-js"
+import { type Component, Errored } from "solid-js"
 import { T } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { Button } from "./ui/button"
+import type { JSX } from "@solidjs/web"
 
 interface SidebarErrorBoundaryProps {
   children: JSX.Element
@@ -66,12 +67,20 @@ export const SidebarErrorBoundary: Component<SidebarErrorBoundaryProps> = (
   props
 ) => {
   return (
-    <ErrorBoundary
+    <Errored
       fallback={(error, reset) => (
-        <SidebarFallback error={error} reset={reset} context={props.context} />
+        <SidebarFallback
+          error={
+            error() instanceof Error
+              ? (error() as Error)
+              : new Error(String(error()))
+          }
+          reset={reset}
+          context={props.context}
+        />
       )}
     >
       {props.children}
-    </ErrorBoundary>
+    </Errored>
   )
 }

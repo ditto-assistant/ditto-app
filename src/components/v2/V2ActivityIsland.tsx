@@ -1,9 +1,8 @@
 import {
   createEffect,
   createSignal,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
 import { Bell } from "lucide-solid"
@@ -60,39 +59,31 @@ export default function V2ActivityIsland() {
   }
 
   createEffect(
-    on(
-      () => {
-        const entry = v2NotificationPeek()
-        return entry?.feedback?.retention === "transient"
-          ? undefined
-          : entry?.id
-      },
-      (id) => {
-        if (!id) return
-        setFreshNotification(true)
-        if (bellRingTimeout !== undefined) window.clearTimeout(bellRingTimeout)
-        bellRingTimeout = window.setTimeout(() => {
-          setFreshNotification(false)
-          bellRingTimeout = undefined
-        }, 520)
-      }
-    )
-  )
-  let previousUnreadCount = v2UnreadNotificationCount()
-  createEffect(
-    on(v2UnreadNotificationCount, (count) => {
-      const arrived = count > previousUnreadCount
-      previousUnreadCount = count
-      if (!arrived) return
-
+    () => {
+      const entry = v2NotificationPeek()
+      return entry?.feedback?.retention === "transient" ? undefined : entry?.id
+    },
+    (id) => {
+      if (!id) return
       setFreshNotification(true)
       if (bellRingTimeout !== undefined) window.clearTimeout(bellRingTimeout)
       bellRingTimeout = window.setTimeout(() => {
-        bellRingTimeout = undefined
         setFreshNotification(false)
+        bellRingTimeout = undefined
       }, 520)
-    })
+    }
   )
+  createEffect(v2UnreadNotificationCount, (count, previousCount) => {
+    const arrived = previousCount !== undefined && count > previousCount
+    if (!arrived) return
+
+    setFreshNotification(true)
+    if (bellRingTimeout !== undefined) window.clearTimeout(bellRingTimeout)
+    bellRingTimeout = window.setTimeout(() => {
+      bellRingTimeout = undefined
+      setFreshNotification(false)
+    }, 520)
+  })
   onCleanup(() => {
     if (bellRingTimeout !== undefined) window.clearTimeout(bellRingTimeout)
   })
@@ -111,7 +102,7 @@ export default function V2ActivityIsland() {
     setExpanded(false)
   }
 
-  onMount(() => {
+  onSettled(() => {
     const handlePointerDown = (event: PointerEvent): void => {
       if (expanded() && rootRef && !rootRef.contains(event.target as Node)) {
         setExpanded(false)
@@ -135,25 +126,27 @@ export default function V2ActivityIsland() {
     }
     document.addEventListener("pointerdown", handlePointerDown)
     document.addEventListener("keydown", handleKeyDown)
-    onCleanup(() => {
+    return () => {
       document.removeEventListener("pointerdown", handlePointerDown)
       document.removeEventListener("keydown", handleKeyDown)
-    })
+    }
   })
 
   return (
     <div
       ref={setRootRef}
-      class="v2-card-indicator-anchor v2-island-anchor"
-      classList={{
-        "is-physical": presentationMode() === "physical",
-        "is-software": presentationMode() === "software",
-        "is-resolving": presentationMode() === "resolving",
-        "has-notification-control": visible(),
-        "has-notification-drawer": visible() && v2NotificationsPopoverOpen(),
-        "has-foreground-activity": hasPhysicalActivity(),
-        "has-fresh-notification": freshNotification(),
-      }}
+      class={[
+        "v2-card-indicator-anchor v2-island-anchor",
+        {
+          "is-physical": presentationMode() === "physical",
+          "is-software": presentationMode() === "software",
+          "is-resolving": presentationMode() === "resolving",
+          "has-notification-control": visible(),
+          "has-notification-drawer": visible() && v2NotificationsPopoverOpen(),
+          "has-foreground-activity": hasPhysicalActivity(),
+          "has-fresh-notification": freshNotification(),
+        },
+      ]}
       data-device-context={deviceContext.runtime}
       data-native-runtime={deviceContext.isNative ? "true" : "false"}
       data-safe-area-aware={deviceContext.safeAreaAware ? "true" : "false"}
@@ -162,12 +155,14 @@ export default function V2ActivityIsland() {
       <Show when={visible()}>
         <button
           type="button"
-          class="v2-card-indicator-toggle"
-          classList={{
-            "has-count": unread() > 0,
-            "is-active": v2NotificationsPopoverOpen(),
-          }}
-          aria-expanded={v2NotificationsPopoverOpen()}
+          class={[
+            "v2-card-indicator-toggle",
+            {
+              "has-count": unread() > 0,
+              "is-active": v2NotificationsPopoverOpen(),
+            },
+          ]}
+          aria-expanded={v2NotificationsPopoverOpen() ? "true" : "false"}
           aria-haspopup="dialog"
           aria-controls="v2-header-notifications-drawer"
           aria-label={
@@ -186,8 +181,7 @@ export default function V2ActivityIsland() {
 
       <Show when={hasPhysicalActivity()}>
         <section
-          class="v2-island-task-activity"
-          classList={{ "is-expanded": expanded() }}
+          class={["v2-island-task-activity", { "is-expanded": expanded() }]}
           data-island-presentation="physical"
           aria-live="polite"
         >

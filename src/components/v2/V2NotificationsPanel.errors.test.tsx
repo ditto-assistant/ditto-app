@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -72,7 +73,9 @@ function errorEntry(overrides: Partial<V2Notification> = {}): V2Notification {
 describe("V2 notification drawer: error entries", () => {
   afterEach(() => {
     resetV2NotificationsForTest()
+    flush()
     setErrorActionHandlers({})
+    flush()
     vi.clearAllMocks()
   })
 
@@ -124,6 +127,7 @@ describe("V2 notification drawer: error entries", () => {
   it("offers the fix first when the user can make it", async () => {
     const openSettings = vi.fn()
     setErrorActionHandlers({ update_settings: openSettings })
+    flush()
     upsertV2Notification(
       errorEntry({
         severity: "warning",

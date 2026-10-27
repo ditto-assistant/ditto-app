@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -15,16 +16,18 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 vi.mock("@/hooks/useAutomations", () => ({
-  useSetAutomationEnabled: () => ({ mutateAsync: mocks.setEnabled }),
+  useSetAutomationEnabled: () => ({ mutate: mocks.setEnabled }),
   useAutomationsList: () => ({
+    isSuccess: true,
     get data() {
       return { automations: mocks.automations }
     },
   }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
-  useDeleteRecipe: () => ({ mutateAsync: mocks.delRecipe }),
+  useDeleteRecipe: () => ({ mutate: mocks.delRecipe }),
   useRecipesList: () => ({
+    isSuccess: true,
     get data() {
       return { recipes: mocks.recipes }
     },
@@ -72,6 +75,7 @@ describe("WorkflowActionProposalCard", () => {
     renderCard({ action: "pause" })
     expect(mocks.setEnabled).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: /Pause workflow/ }))
+    flush()
     expect(await screen.findByText("Paused")).toBeTruthy()
     expect(mocks.setEnabled).toHaveBeenCalledWith({ id: "a1", enabled: false })
   })
@@ -79,6 +83,7 @@ describe("WorkflowActionProposalCard", () => {
   it("deletes the schedule, then the workflow", async () => {
     renderCard({ action: "delete" })
     fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+    flush()
     expect(await screen.findByText("Deleted")).toBeTruthy()
     expect(mocks.deleteAutomation).toHaveBeenCalledWith("u1", "a1")
     expect(mocks.delRecipe).toHaveBeenCalledWith("r1")
@@ -95,11 +100,13 @@ describe("WorkflowActionProposalCard", () => {
     mocks.delRecipe.mockRejectedValueOnce(new Error("boom"))
     renderCard({ action: "delete" })
     fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+    flush()
     expect(
       await screen.findByText(/schedule was removed, but the workflow/)
     ).toBeTruthy()
     // Retry deletes only the workflow; the schedule is already gone.
     fireEvent.click(screen.getByRole("button", { name: /Delete workflow/ }))
+    flush()
     expect(await screen.findByText("Deleted")).toBeTruthy()
     expect(mocks.deleteAutomation).toHaveBeenCalledTimes(1)
   })
@@ -108,6 +115,7 @@ describe("WorkflowActionProposalCard", () => {
     mocks.automations = [{ id: "a1", enabled: false }]
     renderCard({ action: "resume" })
     fireEvent.click(screen.getByRole("button", { name: /Dismiss/ }))
+    flush()
     expect(screen.getByText("Dismissed")).toBeTruthy()
     expect(mocks.setEnabled).not.toHaveBeenCalled()
   })

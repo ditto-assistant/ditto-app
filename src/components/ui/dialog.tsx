@@ -12,14 +12,12 @@ import {
 import { XIcon } from "lucide-solid"
 import {
   type Accessor,
-  ComponentProps,
   createContext,
   createEffect,
   createSignal,
-  JSX,
+  omit,
   onCleanup,
   Show,
-  splitProps,
   useContext,
 } from "solid-js"
 
@@ -32,6 +30,7 @@ import {
   getTopDrawerPortalRoot,
 } from "@/lib/topDrawer"
 import { cn } from "@/lib/utils"
+import type { ComponentProps, JSX } from "@solidjs/web"
 
 const DEFAULT_DIALOG_PORTAL_MOUNT = getTopDrawerPortalRoot
 
@@ -40,24 +39,24 @@ const DIALOG_MODAL_Z_INDEX = 50
 export const DrawerDialogContext = createContext<{
   requestedOpen: Accessor<boolean>
   active: Accessor<boolean>
-}>()
+} | null>(null)
 
 function Dialog(
   props: ComponentProps<typeof DialogRoot> & { drawerPriority?: boolean }
 ) {
-  // Use stable subpath exports rather than Kobalte's mutable compound namespace.
-  // Loading AlertDialog from the root barrel assigns AlertDialog.Content onto the
-  // shared root function in Kobalte 0.13, which otherwise turns ordinary dialogs
-  // into alert dialogs depending on module evaluation order.
+  // Use stable subpath exports rather than Kobalte's compound namespace (in
+  // Kobalte 0.13 loading AlertDialog mutated the shared root function).
   const parent = useContext(DrawerDialogContext)
-  const [local, rest] = splitProps(props, [
+  const local = props
+  const rest = omit(
+    props,
     "children",
     "open",
     "defaultOpen",
     "onOpenChange",
     "drawerPriority",
-    "forceMount",
-  ])
+    "forceMount"
+  )
   const [uncontrolledOpen, setUncontrolledOpen] = createSignal(
     local.defaultOpen ?? false
   )
@@ -66,12 +65,15 @@ function Dialog(
   const requestedOpen = () => !scopeCanceled() && callerRequestedOpen()
   const slot = createTopDrawerDialogSlot()
   const [hasPresented, setHasPresented] = createSignal(false)
-  createEffect(() => {
-    if (!requestedOpen()) setHasPresented(false)
-    else if (slot.isActive()) setHasPresented(true)
-  })
-  createEffect(() => {
-    if (!callerRequestedOpen()) setScopeCanceled(false)
+  createEffect(
+    () => (requestedOpen() ? slot.isActive() : undefined),
+    (active) => {
+      if (active === undefined) setHasPresented(false)
+      else if (active) setHasPresented(true)
+    }
+  )
+  createEffect(callerRequestedOpen, (requested) => {
+    if (!requested) setScopeCanceled(false)
   })
   onCleanup(
     onV2NotificationScopeReset(() => {
@@ -84,14 +86,17 @@ function Dialog(
       if (wasRequested) local.onOpenChange?.(false)
     })
   )
-  createEffect(() => {
-    if (requestedOpen())
-      slot.request(
-        local.drawerPriority ||
+  createEffect(
+    () =>
+      requestedOpen()
+        ? !!local.drawerPriority ||
           (!!parent && parent.requestedOpen() && parent.active())
-      )
-    else slot.release()
-  })
+        : undefined,
+    (priority) => {
+      if (priority === undefined) slot.release()
+      else slot.request(priority)
+    }
+  )
   onCleanup(slot.release)
   return (
     <DialogRoot
@@ -104,11 +109,9 @@ function Dialog(
         local.onOpenChange?.(open)
       }}
     >
-      <DrawerDialogContext.Provider
-        value={{ requestedOpen, active: slot.isActive }}
-      >
+      <DrawerDialogContext value={{ requestedOpen, active: slot.isActive }}>
         {local.children}
-      </DrawerDialogContext.Provider>
+      </DrawerDialogContext>
     </DialogRoot>
   )
 }
@@ -138,7 +141,8 @@ function DialogClose({
 }
 
 function DialogOverlay(props: ComponentProps<typeof DialogOverlayPrimitive>) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <DialogOverlayPrimitive
       data-slot="dialog-overlay"
@@ -158,27 +162,30 @@ function DialogContent(
 ) {
   const context = useDialogContext()
   const drawer = useContext(DrawerDialogContext)
-  const [local, rest] = splitProps(props, [
+  const local = props
+  const rest = omit(
+    props,
     "children",
     "class",
     "forceMount",
     "hideCloseButton",
     "ref",
-    "onCloseAutoFocus",
-  ])
+    "onCloseAutoFocus"
+  )
 
-  createEffect(() => {
-    if (!context.isOpen()) return
+  createEffect(
+    () => (context.isOpen() ? context.modal() : undefined),
+    (modal) => {
+      if (modal === undefined) return
 
-    const releaseBackgroundLock = context.modal()
-      ? lockAppRootForModal()
-      : undefined
-    const releaseDrawer = acquireTopDrawerDialog()
-    onCleanup(() => {
-      releaseBackgroundLock?.()
-      releaseDrawer()
-    })
-  })
+      const releaseBackgroundLock = modal ? lockAppRootForModal() : undefined
+      const releaseDrawer = acquireTopDrawerDialog()
+      return () => {
+        releaseBackgroundLock?.()
+        releaseDrawer()
+      }
+    }
+  )
 
   return (
     <DialogPortalPrimitive
@@ -236,7 +243,8 @@ function DialogContent(
 }
 
 function DialogHeader(props: ComponentProps<"div">) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <div
       data-slot="dialog-header"
@@ -250,7 +258,8 @@ function DialogHeader(props: ComponentProps<"div">) {
 }
 
 function DialogFooter(props: ComponentProps<"div">) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <div
       data-slot="dialog-footer"
@@ -264,7 +273,8 @@ function DialogFooter(props: ComponentProps<"div">) {
 }
 
 function DialogTitle(props: ComponentProps<typeof DialogTitlePrimitive>) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <DialogTitlePrimitive
       data-slot="dialog-title"
@@ -280,7 +290,8 @@ function DialogTitle(props: ComponentProps<typeof DialogTitlePrimitive>) {
 function DialogDescription(
   props: ComponentProps<typeof DialogDescriptionPrimitive>
 ) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <DialogDescriptionPrimitive
       data-slot="dialog-description"

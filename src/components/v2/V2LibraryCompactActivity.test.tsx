@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { describe, expect, it } from "vitest"
@@ -27,6 +28,7 @@ describe("compact Library activity announcement", () => {
     expect(status).toHaveTextContent("2m")
     expect(container.querySelector(".v2-library-card-favorite-mark")).toBeNull()
     setFavorite(true)
+    flush()
     expect(screen.getByRole("img", { name: "Favorite, Updated 2m ago" })).toBe(
       status
     )
@@ -34,6 +36,7 @@ describe("compact Library activity announcement", () => {
       container.querySelector(".v2-library-card-favorite-mark")
     ).toHaveAttribute("aria-hidden", "true")
     setFavorite(false)
+    flush()
     expect(screen.getByRole("img", { name: "Updated 2m ago" })).toBe(status)
   })
 })

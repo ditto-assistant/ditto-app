@@ -8,12 +8,13 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, type JSX, Show, Suspense } from "solid-js"
+import { createSignal, flush, Loading, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import { DRAFT_TIMEOUT_MS } from "@/components/chat-message/useSaveAsWorkflow"
 import { DittoHTTPError } from "@/types/errors"
 import { SuggestedWorkflows, UNDO_MS } from "./SuggestedWorkflows"
+import type { ComponentProps } from "@solidjs/web"
 
 const state = vi.hoisted(() => ({
   list: [] as unknown[],
@@ -57,9 +58,7 @@ vi.mock("@/api/workflowRecommendations", async (importOriginal) => ({
 }))
 vi.mock("@/lib/errors", () => ({ notifyError: state.notifyError }))
 vi.mock("@/components/ui/button", () => ({
-  Button: (props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) => (
-    <button {...props} />
-  ),
+  Button: (props: ComponentProps<"button">) => <button {...props} />,
   buttonVariants: () => "",
 }))
 
@@ -93,14 +92,14 @@ function renderSection(
   const onOpenChat = vi.fn()
   const result = render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={<p data-testid="suspended">Suspended</p>}>
+      <Loading fallback={<p data-testid="suspended">Suspended</p>}>
         <p>Page</p>
         <SuggestedWorkflows
           onDraft={onDraft}
           onOpenChat={onOpenChat}
           {...props}
         />
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
   return { ...result, client, onDraft, onOpenChat }
@@ -117,6 +116,7 @@ beforeEach(() => {
   state.track.mockReset()
   state.listFetches = 0
   setTestFlags(WORKFLOW_FLAGS_ON)
+  flush()
 })
 afterEach(() => {
   cleanup()
@@ -153,6 +153,7 @@ describe("SuggestedWorkflows", () => {
     const more = screen.getByRole("button", { name: "Show more" })
     expect(more).toHaveAttribute("aria-expanded", "false")
     fireEvent.click(more)
+    flush()
     expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(5)
     expect(screen.getByRole("button", { name: "Show fewer" })).toHaveAttribute(
       "aria-expanded",
@@ -211,11 +212,13 @@ describe("SuggestedWorkflows", () => {
     const seeChats = screen.getByRole("button", { name: "Show chats" })
     expect(seeChats).toHaveAttribute("aria-expanded", "false")
     fireEvent.click(seeChats)
+    flush()
     const chats = document.getElementById(
       seeChats.getAttribute("aria-controls") ?? ""
     ) as HTMLElement
     expect(within(chats).getAllByRole("listitem")).toHaveLength(3)
     fireEvent.click(within(chats).getByRole("button", { name: /PR digest/ }))
+    flush()
     await waitFor(() => expect(onOpenChat).toHaveBeenCalledWith("imported-1"))
     // The chat was checked by the turn the suggestion came from.
     expect(state.pairLookup).toHaveBeenCalledWith(
@@ -238,11 +241,13 @@ describe("SuggestedWorkflows", () => {
     fireEvent.click(
       within(first).getByRole("button", { name: "Don't suggest this" })
     )
+    flush()
     expect(within(first).getByRole("status")).toHaveTextContent(
       "Won't suggest tasks like this one again."
     )
     expect(screen.queryByText("Suggestion 1")).not.toBeInTheDocument()
     fireEvent.click(within(first).getByRole("button", { name: "Undo" }))
+    flush()
     expect(screen.getByText("Suggestion 1")).toBeInTheDocument()
     vi.advanceTimersByTime(UNDO_MS + 100)
     expect(state.answer).not.toHaveBeenCalled()
@@ -257,9 +262,11 @@ describe("SuggestedWorkflows", () => {
     fireEvent.click(
       within(first).getByRole("button", { name: "Don't suggest this" })
     )
+    flush()
     vi.advanceTimersByTime(UNDO_MS - 100)
     expect(state.answer).not.toHaveBeenCalled()
     vi.advanceTimersByTime(200)
+    flush()
     expect(state.answer).toHaveBeenCalledWith("u1", "rec-1", "muted")
     expect(state.answer).not.toHaveBeenCalledWith("u1", "rec-1", "dismissed")
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
@@ -281,7 +288,9 @@ describe("SuggestedWorkflows", () => {
     ))
     await screen.findByText("Suggestion 1")
     fireEvent.click(screen.getByRole("button", { name: "Don't suggest this" }))
+    flush()
     setShown(false)
+    flush()
     expect(state.answer).toHaveBeenCalledWith("u1", "rec-1", "muted")
   })
 
@@ -290,6 +299,7 @@ describe("SuggestedWorkflows", () => {
     state.draft.mockResolvedValue({ err: new Error("boom") })
     const { onDraft } = renderSection()
     fireEvent.click(await screen.findByRole("button", { name: "Review" }))
+    flush()
     await waitFor(() => expect(state.notifyError).toHaveBeenCalled())
     expect(onDraft).not.toHaveBeenCalled()
     expect(state.answer).not.toHaveBeenCalled()
@@ -303,7 +313,9 @@ describe("SuggestedWorkflows", () => {
     })
     const { onOpenChat } = renderSection()
     fireEvent.click(await screen.findByRole("button", { name: "Show chats" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /Chat 1/ }))
+    flush()
     expect(await screen.findByText("This chat was deleted")).toBeVisible()
     expect(onOpenChat).not.toHaveBeenCalled()
     // No longer a link to nowhere.
@@ -317,7 +329,9 @@ describe("SuggestedWorkflows", () => {
     })
     const { onOpenChat } = renderSection()
     fireEvent.click(await screen.findByRole("button", { name: "Show chats" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /Chat 1/ }))
+    flush()
     await waitFor(() => expect(onOpenChat).toHaveBeenCalledWith("s1"))
     expect(screen.queryByText("This chat was deleted")).toBeNull()
   })
@@ -340,6 +354,7 @@ describe("SuggestedWorkflows", () => {
     state.draft.mockResolvedValue(drafted)
     const { onDraft } = renderSection()
     fireEvent.click(await screen.findByRole("button", { name: "Review" }))
+    flush()
     await waitFor(() => expect(onDraft).toHaveBeenCalledOnce())
     expect(state.draft.mock.calls[0][2]).toMatchObject({
       entry: "recommendation",
@@ -363,6 +378,7 @@ describe("SuggestedWorkflows", () => {
     state.draft.mockResolvedValue(drafted)
     const { onDraft } = renderSection({ starterId: () => "rec-1" })
     fireEvent.click(await screen.findByRole("button", { name: "Review" }))
+    flush()
     await waitFor(() => expect(onDraft).toHaveBeenCalledOnce())
     expect(state.draft.mock.calls[0][2]).toMatchObject({ entry: "starter" })
     expect(onDraft.mock.calls[0][0].origin.entry).toBe("starter")
@@ -378,12 +394,14 @@ describe("SuggestedWorkflows", () => {
     )
     const { onDraft } = renderSection()
     fireEvent.click(await screen.findByRole("button", { name: "Review" }))
+    flush()
     expect(screen.getByRole("button", { name: /Drafting/ })).toBeDisabled()
     // The way out replaces "Don't suggest this" while it drafts.
     expect(
       screen.queryByRole("button", { name: "Don't suggest this" })
     ).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
     expect(
       await screen.findByRole("button", { name: "Review" })
     ).not.toBeDisabled()
@@ -402,6 +420,7 @@ describe("SuggestedWorkflows", () => {
     const create = await screen.findByRole("button", { name: "Review" })
     vi.useFakeTimers()
     fireEvent.click(create)
+    flush()
     await vi.advanceTimersByTimeAsync(DRAFT_TIMEOUT_MS)
     expect(state.toastError).toHaveBeenCalledExactlyOnceWith(
       "Drafting took too long",
@@ -416,6 +435,7 @@ describe("SuggestedWorkflows", () => {
 
   it("is not there, and asks for nothing, with workflow_recommendations off", async () => {
     setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_recommendations: false })
+    flush()
     state.list = [rec(1), rec(2)]
     const { container } = renderSection()
     await new Promise((done) => setTimeout(done, 20))
@@ -425,6 +445,7 @@ describe("SuggestedWorkflows", () => {
     expect(state.listFetches).toBe(0)
     // On: the section appears.
     setTestFlags(WORKFLOW_FLAGS_ON)
+    flush()
     expect(await screen.findByText("Suggested for you")).toBeVisible()
   })
 })

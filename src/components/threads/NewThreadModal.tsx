@@ -11,7 +11,6 @@ import {
   createSignal,
   For,
   Match,
-  on,
   onCleanup,
   Show,
   Switch,
@@ -91,7 +90,7 @@ export function NewThreadModal() {
   const requestConnectionAccess = async (connectionId: string) => {
     setRequestingConnectionId(connectionId)
     try {
-      await requestMCPAccess.mutateAsync(connectionId)
+      await requestMCPAccess.mutate(connectionId)
       toast.success(
         t(msg("Access request sent to your company owners and admins"))
       )
@@ -144,56 +143,54 @@ export function NewThreadModal() {
   // in-progress rename. We intentionally don't defer: the modal mounts fresh
   // with editingSession already set, so the first run must seed the title.
   createEffect(
-    on(
-      () => editingSession()?.id ?? null,
-      () => {
-        contextGeneration++
-        const session = editingSession()
-        editorScope = { uid: user()?.uid, kgID: activeKgID() }
+    () => editingSession()?.id ?? null,
+    () => {
+      contextGeneration++
+      const session = editingSession()
+      editorScope = { uid: user()?.uid, kgID: activeKgID() }
+      setSubjects([])
+      setMemories([])
+      setNotes([])
+      setThoughtTrainId(null)
+      setOriginalItemIds(new Map())
+      setIsLoadingItems(false)
+      setContextError(false)
+      setDetails(
+        typeof session?.metadata?.description === "string"
+          ? session.metadata.description
+          : ""
+      )
+      if (!session) {
+        // Reset for new agent
+        setTitle("")
         setSubjects([])
         setMemories([])
         setNotes([])
         setThoughtTrainId(null)
         setOriginalItemIds(new Map())
-        setIsLoadingItems(false)
-        setContextError(false)
-        setDetails(
-          typeof session?.metadata?.description === "string"
-            ? session.metadata.description
-            : ""
-        )
-        if (!session) {
-          // Reset for new agent
-          setTitle("")
-          setSubjects([])
-          setMemories([])
-          setNotes([])
-          setThoughtTrainId(null)
-          setOriginalItemIds(new Map())
-          setToolMode("all")
-          setSelectedTools([])
-          setToolPermissionsOpen(false)
-          return
-        }
-
-        // A thread still carrying a writer default ("New Thread") has no name
-        // yet, so the rename field opens EMPTY rather than pre-filled with
-        // internal text the user would have to select and delete first.
-        setTitle(isPlaceholderThreadTitle(session.title) ? "" : session.title)
-        // Child chats share their agent's configuration. Renaming one must
-        // neither load nor rewrite the agent's context or tool allowlist.
-        if (!isMainThread(session)) return
-        const allowedTools = session.metadata?.allowed_tools ?? []
-        setToolMode(allowedTools.length > 0 ? "custom" : "all")
-        setSelectedTools(allowedTools)
-        setToolPermissionsOpen(allowedTools.length > 0)
-        const ttId = session.metadata?.thought_train_id
-        if (ttId) {
-          setThoughtTrainId(ttId)
-          if (!hasSharedContext()) void loadThoughtTrainItems(ttId)
-        }
+        setToolMode("all")
+        setSelectedTools([])
+        setToolPermissionsOpen(false)
+        return
       }
-    )
+
+      // A thread still carrying a writer default ("New Thread") has no name
+      // yet, so the rename field opens EMPTY rather than pre-filled with
+      // internal text the user would have to select and delete first.
+      setTitle(isPlaceholderThreadTitle(session.title) ? "" : session.title)
+      // Child chats share their agent's configuration. Renaming one must
+      // neither load nor rewrite the agent's context or tool allowlist.
+      if (!isMainThread(session)) return
+      const allowedTools = session.metadata?.allowed_tools ?? []
+      setToolMode(allowedTools.length > 0 ? "custom" : "all")
+      setSelectedTools(allowedTools)
+      setToolPermissionsOpen(allowedTools.length > 0)
+      const ttId = session.metadata?.thought_train_id
+      if (ttId) {
+        setThoughtTrainId(ttId)
+        if (!hasSharedContext()) void loadThoughtTrainItems(ttId)
+      }
+    }
   )
 
   const loadThoughtTrainItems = async (trainId: number) => {
@@ -253,14 +250,13 @@ export function NewThreadModal() {
   }
 
   // Debounce search
-  createEffect(() => {
-    const term = searchTerm()
+  createEffect(searchTerm, (term) => {
     if (term.length < 2) {
       search.clear()
       return
     }
     const id = setTimeout(() => search.search(term), 300)
-    onCleanup(() => clearTimeout(id))
+    return () => clearTimeout(id)
   })
 
   const handleClose = () => {

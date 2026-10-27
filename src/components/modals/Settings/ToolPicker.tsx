@@ -128,7 +128,9 @@ const ToolPicker: Component<{
                       <button
                         type="button"
                         onClick={() => props.onToggle(tool.name)}
-                        aria-pressed={props.selected(tool.name)}
+                        aria-pressed={
+                          props.selected(tool.name) ? "true" : "false"
+                        }
                         title={tool.description}
                         class={cn(
                           "flex items-center gap-1 rounded border px-2 py-1 font-mono text-[11px] transition-colors",

@@ -5,7 +5,7 @@ import { resolve } from "path"
 import solidGrab from "solid-grab/vite"
 import { solidTranslate } from "solid-translate/vite"
 import { VitePWA } from "vite-plugin-pwa"
-import solidPlugin from "vite-plugin-solid"
+import solidPlugin from "@solidjs/vite-plugin"
 import { loadEnv, type Plugin } from "vite"
 import { defineConfig } from "vitest/config"
 
@@ -141,7 +141,7 @@ export default defineConfig(({ mode }) => ({
     deps: {
       optimizer: {
         web: {
-          include: ["solid-js", "@solidjs/router"],
+          include: ["solid-js", "@solidjs/web", "@solidjs/router"],
         },
       },
     },
@@ -444,7 +444,12 @@ export default defineConfig(({ mode }) => ({
       { find: "@", replacement: resolve(__dirname, "src") },
     ],
     extensions: [".js", ".jsx", ".ts", ".tsx"],
-    dedupe: ["solid-js", "@tanstack/solid-query"],
+    dedupe: [
+      "solid-js",
+      "@solidjs/web",
+      "@solidjs/signals",
+      "@tanstack/solid-query",
+    ],
     // Simulator builds are QA builds: ship Solid's development build so its
     // dev hooks (component/computation instrumentation) work in the built
     // simulator, exactly as they do under `vite dev`.

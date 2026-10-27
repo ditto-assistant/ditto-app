@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import {
@@ -82,10 +83,7 @@ export const WorkflowTemplateListCard: Component<{
   // Live readiness beats the snapshot in the tool result: the person may have
   // connected an app since.
   const offers = createMemo(
-    () =>
-      new Map(
-        (offersQ.isSuccess ? offersQ.data.templates : []).map((o) => [o.id, o])
-      )
+    () => new Map((queryData(offersQ)?.templates ?? []).map((o) => [o.id, o]))
   )
   const [openId, setOpenId] = createSignal("")
 
@@ -113,12 +111,14 @@ export const WorkflowTemplateListCard: Component<{
                       <For each={item.apps ?? []}>
                         {(app) => (
                           <span
-                            class="rounded px-1.5 py-0.5 text-[10px] font-medium"
-                            classList={{
-                              "bg-primary/10 text-primary": ready(),
-                              "bg-amber-500/10 text-amber-700 dark:text-amber-300":
-                                !ready(),
-                            }}
+                            class={[
+                              "rounded px-1.5 py-0.5 text-[10px] font-medium",
+                              {
+                                "bg-primary/10 text-primary": ready(),
+                                "bg-amber-500/10 text-amber-700 dark:text-amber-300":
+                                  !ready(),
+                              },
+                            ]}
                           >
                             {app}
                           </span>
@@ -154,8 +154,10 @@ export const WorkflowTemplateListCard: Component<{
                       </Show>
                       <ChevronRight
                         size={14}
-                        class="transition-transform"
-                        classList={{ "rotate-90": isOpen() }}
+                        class={[
+                          "transition-transform",
+                          { "rotate-90": isOpen() },
+                        ]}
                       />
                     </Button>
                   </div>

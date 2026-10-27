@@ -7,7 +7,7 @@ import {
   ShieldCheck,
   Wrench,
 } from "lucide-solid"
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import type { AgentTool, AgentToolsResponse } from "@/api/agentTools"
 import { Switch } from "@/components/ui/switch"
 import { msg, T, useT, Var } from "@/i18n"
@@ -227,17 +227,19 @@ export function AgentToolPicker(props: {
 
   // A user can choose Limited access before the catalog resolves. Seed it once
   // the tools arrive so the initial state still means "everything is on".
+  let catalogEffectInitialized = false
   createEffect(
-    on(
-      () => props.catalog,
-      (catalog, prev) => {
-        if (!catalog || prev) return
-        if (props.mode === "custom" && props.selected.length === 0) {
-          props.onSelectedChange(available().map((tool) => tool.name))
-        }
-      },
-      { defer: true }
-    )
+    () => props.catalog,
+    (catalog, prev) => {
+      if (!catalogEffectInitialized) {
+        catalogEffectInitialized = true
+        return
+      }
+      if (!catalog || prev) return
+      if (props.mode === "custom" && props.selected.length === 0) {
+        props.onSelectedChange(available().map((tool) => tool.name))
+      }
+    }
   )
 
   const toggle = (name: string) => {
@@ -358,7 +360,7 @@ export function AgentToolPicker(props: {
         <button
           type="button"
           role="radio"
-          aria-checked={props.mode === "all"}
+          aria-checked={props.mode === "all" ? "true" : "false"}
           onClick={() => setMode("all")}
           class={`flex min-h-16 items-center justify-between gap-2 rounded-xl px-3 py-3 text-left transition-colors ${
             props.mode === "all"
@@ -381,7 +383,7 @@ export function AgentToolPicker(props: {
         <button
           type="button"
           role="radio"
-          aria-checked={props.mode === "custom"}
+          aria-checked={props.mode === "custom" ? "true" : "false"}
           onClick={() => setMode("custom")}
           class={`flex min-h-16 items-center justify-between gap-2 rounded-xl px-3 py-3 text-left transition-colors ${
             props.mode === "custom"
@@ -584,7 +586,9 @@ export function AgentToolPicker(props: {
                           <div class="flex min-h-14 items-center gap-2 px-3">
                             <button
                               type="button"
-                              aria-expanded={expandedGroup() === group.id}
+                              aria-expanded={
+                                expandedGroup() === group.id ? "true" : "false"
+                              }
                               onClick={() => openGroup(group.id)}
                               class="flex min-w-0 flex-1 items-center gap-2.5 py-2.5 text-left"
                             >
@@ -736,6 +740,8 @@ export function AgentToolPicker(props: {
                                               aria-expanded={
                                                 expandedCategory() ===
                                                 category.id
+                                                  ? "true"
+                                                  : "false"
                                               }
                                               onClick={() =>
                                                 openCategory(category.id)
@@ -849,7 +855,7 @@ function ToolChips(props: {
           return (
             <button
               type="button"
-              aria-pressed={selected()}
+              aria-pressed={selected() ? "true" : "false"}
               aria-label={`${selected() ? "Disable" : "Enable"} ${tool.label}`}
               disabled={!interactive()}
               onClick={() => props.onToggle(tool.name)}
@@ -902,7 +908,7 @@ function ConnectedAppRows(props: {
               <div class="flex min-h-12 items-center gap-2 px-2.5">
                 <button
                   type="button"
-                  aria-expanded={props.expanded === app.id}
+                  aria-expanded={props.expanded === app.id ? "true" : "false"}
                   onClick={() => props.onExpand(app.id)}
                   class="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
                 >
@@ -983,7 +989,7 @@ function ConnectedAppRows(props: {
                               return (
                                 <button
                                   type="button"
-                                  aria-pressed={selected()}
+                                  aria-pressed={selected() ? "true" : "false"}
                                   aria-label={`${selected() ? "Disable" : "Enable"} ${tool.label}`}
                                   disabled={!interactive()}
                                   onClick={() => props.onToggle(tool.name)}

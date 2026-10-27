@@ -1,14 +1,6 @@
 // Generated from the actual application asset inventory. Catalog only.
-import {
-  type Component,
-  ErrorBoundary,
-  For,
-  type JSX,
-  lazy,
-  Show,
-  Suspense,
-} from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { type Component, Errored, For, lazy, Loading, Show } from "solid-js"
+import { Dynamic } from "@solidjs/web"
 import { isV2ProvidedIconName } from "@/components/v2/V2ProvidedIcons"
 import type { IconSvgObject } from "@hugeicons/core-free-icons/types"
 import {
@@ -307,6 +299,7 @@ import H64 from "@hugeicons/core-free-icons/VolumeHighIcon"
 import H65 from "@hugeicons/core-free-icons/Xls02Icon"
 import H66 from "@hugeicons/core-free-icons/Xml02Icon"
 import H67 from "@hugeicons/core-free-icons/Zip02Icon"
+import type { JSX } from "@solidjs/web"
 
 export interface AssetIconProps {
   source: string
@@ -2662,10 +2655,10 @@ const icons: Record<string, CatalogIcon> = {
 export default function AssetIcon(props: AssetIconProps): JSX.Element {
   const Icon = () => icons[props.source]
   return (
-    <ErrorBoundary
+    <Errored
       fallback={<span class="catalog-asset-error">Preview unavailable</span>}
     >
-      <Suspense
+      <Loading
         fallback={
           <span class="catalog-asset-loading" aria-label="Loading icon" />
         }
@@ -2682,7 +2675,7 @@ export default function AssetIcon(props: AssetIconProps): JSX.Element {
             />
           )}
         </Show>
-      </Suspense>
-    </ErrorBoundary>
+      </Loading>
+    </Errored>
   )
 }

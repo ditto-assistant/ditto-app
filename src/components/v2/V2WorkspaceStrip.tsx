@@ -1,5 +1,4 @@
-import { Key } from "@solid-primitives/keyed"
-import { createEffect, createMemo, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, For, Show } from "solid-js"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import {
   companyGraphDepth,
@@ -103,8 +102,8 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
   const isHeaderDrawer = () => props.presentation === "header-drawer"
   const isDrawerOpen = () => isHeaderDrawer() && !!props.drawerOpen
 
-  createEffect(() => {
-    if (!isDrawerOpen()) return
+  createEffect(isDrawerOpen, (open) => {
+    if (!open) return
 
     const currentItem = contextRef?.querySelector<HTMLButtonElement>(
       '.v2-header-memory-drawer [role="menuitemradio"][aria-checked="true"]'
@@ -135,11 +134,11 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
     document.addEventListener("focusin", closeFromFocus)
     document.addEventListener("pointerdown", closeFromOutside)
     document.addEventListener("keydown", closeFromKeyboard)
-    onCleanup(() => {
+    return () => {
       document.removeEventListener("focusin", closeFromFocus)
       document.removeEventListener("pointerdown", closeFromOutside)
       document.removeEventListener("keydown", closeFromKeyboard)
-    })
+    }
   })
 
   const choose = (graph: AccessibleKnowledgeGraph): void => {
@@ -164,7 +163,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
             role="menuitem"
             class="v2-workspace-menu-retry"
             disabled={directory.isFetching()}
-            tabIndex={isHeaderDrawer() && !isDrawerOpen() ? -1 : 0}
+            tabindex={isHeaderDrawer() && !isDrawerOpen() ? -1 : 0}
             onClick={() => {
               // The pending state removes Retry. Keep focus on the stable
               // trigger instead of letting it fall back to the document.
@@ -185,12 +184,14 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
   return (
     <section
       ref={contextRef}
-      class="v2-workspace-context"
-      classList={{
-        "is-compact": !!props.compact,
-        "is-icon-only": !!props.iconOnly,
-        "is-header-drawer": isHeaderDrawer(),
-      }}
+      class={[
+        "v2-workspace-context",
+        {
+          "is-compact": !!props.compact,
+          "is-icon-only": !!props.iconOnly,
+          "is-header-drawer": isHeaderDrawer(),
+        },
+      ]}
       // Deliberately unnamed. A named <section> is a landmark, and this strip
       // renders twice (header drawer + menu drawer) — two identical "Memory"
       // landmarks pointing at the same control. The trigger below carries the
@@ -222,13 +223,13 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
               class="v2-workspace-menu v2-floating-menu v2-portal-scope"
             >
               <DirectoryStatus />
-              <Key each={groups()} by="key">
+              <For each={groups()} keyed={(item) => item.key}>
                 {(group) => (
                   <div class="v2-workspace-menu-group">
                     <Show when={group().label}>
                       <div class="v2-workspace-menu-label">{group().label}</div>
                     </Show>
-                    <Key each={group().items} by="alias">
+                    <For each={group().items} keyed={(item) => item.alias}>
                       {(graph) => (
                         <DropdownMenuItem
                           class="v2-workspace-menu-item"
@@ -263,10 +264,10 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
                           </Show>
                         </DropdownMenuItem>
                       )}
-                    </Key>
+                    </For>
                   </div>
                 )}
-              </Key>
+              </For>
             </DropdownMenuContent>
           </DropdownMenu>
         }
@@ -276,7 +277,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
           type="button"
           class="v2-workspace-trigger"
           aria-label={`Memory: ${activeLabel()}. Activate to switch memories.`}
-          aria-expanded={isDrawerOpen()}
+          aria-expanded={isDrawerOpen() ? "true" : "false"}
           aria-controls="v2-header-memory-drawer"
           title="Switch memory"
           onClick={() => props.onDrawerOpenChange?.(!isDrawerOpen())}
@@ -357,21 +358,21 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
             aria-label="Choose memory"
           >
             <DirectoryStatus />
-            <Key each={groups()} by="key">
+            <For each={groups()} keyed={(item) => item.key}>
               {(group) => (
                 <div class="v2-workspace-menu-group">
                   <Show when={group().label}>
                     <div class="v2-workspace-menu-label">{group().label}</div>
                   </Show>
-                  <Key each={group().items} by="alias">
+                  <For each={group().items} keyed={(item) => item.alias}>
                     {(graph) => (
                       <button
                         type="button"
                         role="menuitemradio"
                         class="v2-workspace-menu-item"
-                        aria-checked={isCurrent(graph())}
+                        aria-checked={isCurrent(graph()) ? "true" : "false"}
                         aria-current={isCurrent(graph()) ? "true" : undefined}
-                        tabIndex={isDrawerOpen() ? 0 : -1}
+                        tabindex={isDrawerOpen() ? 0 : -1}
                         style={{
                           "padding-left": `${10 + Math.min(companyGraphDepth(graph()), 6) * 14}px`,
                         }}
@@ -402,10 +403,10 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
                         </Show>
                       </button>
                     )}
-                  </Key>
+                  </For>
                 </div>
               )}
-            </Key>
+            </For>
           </div>
         </div>
       </Show>

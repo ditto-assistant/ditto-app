@@ -69,8 +69,13 @@ export const RunQuestionForm: Component<{
   )
   const draftFor = (q: InputParam): TypedDraft =>
     drafts()[q.name] ?? emptyTypedDraft
+  // Merge from the updater's draft: Solid 2 defers writes, so two patches in
+  // one tick (choice + other text) would otherwise both start from the old read.
   const setDraft = (q: InputParam, patch: Partial<TypedDraft>) =>
-    setDrafts((d) => ({ ...d, [q.name]: { ...draftFor(q), ...patch } }))
+    setDrafts((d) => ({
+      ...d,
+      [q.name]: { ...(d[q.name] ?? emptyTypedDraft), ...patch },
+    }))
   // A question with a usual value can be left blank: the usual value is used.
   const needed = (q: InputParam) =>
     q.required && (q.default === undefined || q.default === null)
@@ -132,12 +137,12 @@ export const RunQuestionForm: Component<{
       </Show>
       <Show when={props.form.prompt}>
         <p
-          class={
+          class={[
             props.notification
               ? "text-sm text-[var(--v2-ink)]"
-              : "text-sm text-foreground"
-          }
-          classList={{ "mt-3": !props.embedded }}
+              : "text-sm text-foreground",
+            { "mt-3": !props.embedded },
+          ]}
         >
           {props.form.prompt}
         </p>
@@ -208,7 +213,7 @@ export const RunQuestionForm: Component<{
             class="v2-notification-action is-primary"
             onClick={send}
             disabled={props.pending || blocked()}
-            aria-busy={props.pending}
+            aria-busy={props.pending ? "true" : "false"}
           >
             <span class="v2-notification-action-label">
               <span class="is-reserved" aria-hidden="true">

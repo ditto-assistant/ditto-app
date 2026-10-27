@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
@@ -15,6 +16,9 @@ const mocks = vi.hoisted(() => {
   return {
     queryState,
     query: {
+      get isSuccess() {
+        return !queryState.isPending && !queryState.isError
+      },
       get data() {
         if (queryState.throwOnDataRead) {
           throw new Error("pending data read")
@@ -78,6 +82,7 @@ describe("useUserAvatar", () => {
 
     const avatar = renderAvatar()
 
+    flush()
     expect(avatar()()).toBe("/fallback-avatar.png")
   })
 
@@ -87,6 +92,7 @@ describe("useUserAvatar", () => {
 
     const avatar = renderAvatar()
 
+    flush()
     expect(avatar()()).toBe("/fallback-avatar.png")
   })
 
@@ -95,6 +101,7 @@ describe("useUserAvatar", () => {
 
     const avatar = renderAvatar(DITTO_AVATAR)
 
+    flush()
     expect(avatar()()).toBe(DEFAULT_USER_AVATAR)
   })
 
@@ -104,6 +111,7 @@ describe("useUserAvatar", () => {
 
     const avatar = renderAvatar()
 
+    flush()
     expect(avatar()()).toBe("https://example.test/me.png")
   })
 })

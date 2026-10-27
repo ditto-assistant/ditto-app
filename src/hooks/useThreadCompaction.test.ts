@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ChatSocketEventSchema } from "@/api/chatSocket"
 import {
@@ -41,6 +42,7 @@ describe("handleCompactionStatusEvent", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     resetLiveCompactionForTests()
+    flush()
     queryClient.clear()
   })
   afterEach(() => {
@@ -55,6 +57,7 @@ describe("handleCompactionStatusEvent", () => {
         data: { sessionID: "main", status: "pending", rawBufferCount: 12 },
       })
     )
+    flush()
     expect(
       liveCompactionByThread()[JSON.stringify([uid, "", "main"])]
     ).toMatchObject({
@@ -68,10 +71,12 @@ describe("handleCompactionStatusEvent", () => {
         data: { sessionID: "main", status: "running", rawBufferCount: 12 },
       })
     )
+    flush()
     expect(
       liveCompactionByThread()[JSON.stringify([uid, "", "main"])].status
     ).toBe("running")
     vi.advanceTimersByTime(COMPACTION_LIVE_TERMINAL_TTL_MS * 2)
+    flush()
     expect(
       liveCompactionByThread()[JSON.stringify([uid, "", "main"])].status
     ).toBe("running")
@@ -95,6 +100,7 @@ describe("handleCompactionStatusEvent", () => {
         },
       })
     )
+    flush()
     expect(
       liveCompactionByThread()[JSON.stringify([uid, "", "main"])]
     ).toMatchObject({
@@ -116,6 +122,7 @@ describe("handleCompactionStatusEvent", () => {
         },
       })
     )
+    flush()
     expect(
       liveCompactionByThread()[JSON.stringify([uid, "", "main"])]
     ).toMatchObject({
@@ -127,6 +134,7 @@ describe("handleCompactionStatusEvent", () => {
       queryClient.getQueryData<ThreadCompactions>(cacheKey)?.items
     ).toEqual([])
     vi.advanceTimersByTime(COMPACTION_LIVE_TERMINAL_TTL_MS + 1)
+    flush()
     expect(
       liveCompactionByThread()[JSON.stringify([uid, "", "main"])]
     ).toBeUndefined()
@@ -136,6 +144,7 @@ describe("handleCompactionStatusEvent", () => {
     handleCompactionStatusEvent(
       frame({ status: "pending", threadID: "thread-9", agentID: "thread-9" })
     )
+    flush()
     expect(
       liveCompactionByThread()[JSON.stringify([uid, "", "thread-9"])]
     ).toMatchObject({
@@ -146,6 +155,7 @@ describe("handleCompactionStatusEvent", () => {
 
   it("ignores frames without a thread or with an unknown status", () => {
     handleCompactionStatusEvent(frame({ status: "pending" }))
+    flush()
     handleCompactionStatusEvent(
       frame({
         status: "exploded",
@@ -153,6 +163,7 @@ describe("handleCompactionStatusEvent", () => {
         data: { status: "exploded" },
       })
     )
+    flush()
     expect(liveCompactionByThread()).toEqual({})
   })
 
@@ -187,6 +198,7 @@ describe("handleCompactionStatusEvent", () => {
         },
       })
     )
+    flush()
     expect(
       liveCompactionByThread()[JSON.stringify([uid, "", "main"])]
     ).toMatchObject({
@@ -215,11 +227,13 @@ describe("handleCompactionStatusEvent", () => {
         },
       })
     )
+    flush()
     expect(
       queryClient.getQueryData<ThreadCompactions>(cacheKey)?.items.length
     ).toBe(2)
 
     vi.advanceTimersByTime(COMPACTION_LIVE_TERMINAL_TTL_MS + 10)
+    flush()
     expect(
       liveCompactionByThread()[JSON.stringify([uid, "", "main"])]
     ).toBeUndefined()
@@ -246,6 +260,7 @@ describe("handleCompactionStatusEvent", () => {
         data: { sessionID: "main", status: "failed", rawBufferCount: 12 },
       })
     )
+    flush()
     expect(
       queryClient.getQueryData<ThreadCompactions>(cacheKey)?.items.length
     ).toBe(1)
@@ -262,7 +277,9 @@ describe("handleCompactionStatusEvent", () => {
         data: { sessionID: "main", status: "completed", foldedPairs: 12 },
       })
     )
+    flush()
     vi.advanceTimersByTime(COMPACTION_LIVE_TERMINAL_TTL_MS - 100)
+    flush()
     handleCompactionStatusEvent(
       frame({
         status: "pending",
@@ -270,7 +287,9 @@ describe("handleCompactionStatusEvent", () => {
         data: { sessionID: "main", status: "pending", rawBufferCount: 12 },
       })
     )
+    flush()
     vi.advanceTimersByTime(200)
+    flush()
     expect(
       liveCompactionByThread()[JSON.stringify([uid, "", "main"])].status
     ).toBe("pending")
@@ -281,6 +300,7 @@ describe("compaction scope isolation", () => {
   beforeEach(() => {
     queryClient.clear()
     resetLiveCompactionForTests()
+    flush()
   })
   afterEach(() => resetLiveCompactionForTests())
   it("updates only the socket account, graph and thread, including replay", () => {
@@ -312,7 +332,9 @@ describe("compaction scope isolation", () => {
       },
     })
     handleEvent(event, "u1")
+    flush()
     handleEvent(event, "u1")
+    flush()
     for (const x of scopes) {
       const expected =
         x.user === "u1" && x.kg === "org-a" && x.thread === "agent-a-thread"
@@ -338,6 +360,7 @@ describe("compaction scope isolation", () => {
       }),
       uid
     )
+    flush()
     expect(
       queryClient
         .getQueryData<ThreadCompactions>(cacheKey)
@@ -355,9 +378,12 @@ describe("compaction scope isolation", () => {
       data: { compactedState: state },
     })
     handleEvent(event, "u2")
+    flush()
     expect(liveCompactionByThread()).toEqual({})
     handleEvent(event, "u1")
+    flush()
     handleEvent(event, "u1")
+    flush()
     expect(
       queryClient.getQueryData<ThreadCompactions>(cacheKey)?.items
     ).toEqual([])

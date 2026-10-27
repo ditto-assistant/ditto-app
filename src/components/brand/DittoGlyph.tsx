@@ -1,6 +1,7 @@
-import { type JSX, mergeProps, splitProps } from "solid-js"
+import { merge, omit } from "solid-js"
 import { cn } from "@/lib/utils"
 import "./brand.css"
+import type { JSX } from "@solidjs/web"
 
 export interface DittoGlyphProps extends JSX.SvgSVGAttributes<SVGSVGElement> {
   /** Rendered width/height in px. */
@@ -27,16 +28,18 @@ export interface DittoGlyphProps extends JSX.SvgSVGAttributes<SVGSVGElement> {
  * Ditto's assistant avatar from the brand kit. App identity uses V2AppMark.
  */
 const DittoGlyph = (props: DittoGlyphProps) => {
-  const merged = mergeProps({ size: 32, label: "Ditto" }, props)
-  const [local, rest] = splitProps(merged, [
+  const merged = merge({ size: 32, label: "Ditto" }, props)
+  const local = merged
+  const rest = omit(
+    merged,
     "size",
     "face",
     "thinking",
     "typeIn",
     "wink",
     "label",
-    "class",
-  ])
+    "class"
+  )
 
   return (
     <svg
@@ -54,7 +57,7 @@ const DittoGlyph = (props: DittoGlyphProps) => {
       )}
       role={local.label ? "img" : undefined}
       aria-label={local.label || undefined}
-      aria-hidden={local.label ? undefined : true}
+      aria-hidden={local.label ? undefined : "true"}
       data-ditto-mark="live-mode-avatar"
       {...rest}
     >

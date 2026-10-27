@@ -93,7 +93,7 @@ export const RecipeRunProposalCard: Component<{
     }
     setState("running")
     try {
-      const run = await runNow.mutateAsync({
+      const run = await runNow.mutate({
         id: props.proposal.recipeId,
         kgId: props.proposal.kgId,
         inputs: props.proposal.context,
@@ -139,8 +139,7 @@ export const RecipeRunProposalCard: Component<{
           </Show>
 
           <div
-            class="mt-3 flex gap-2"
-            classList={{ hidden: startedWithCard() }}
+            class={["mt-3 flex gap-2", { hidden: startedWithCard() }]}
             aria-live="polite"
           >
             <Show

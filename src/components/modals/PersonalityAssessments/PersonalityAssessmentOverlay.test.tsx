@@ -8,8 +8,8 @@
  * Key learnings documented in:
  * docs/reports/2026-01-11-solidjs-collapsible-cards-reactivity.md
  */
-import { createRoot } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createRoot, flush, runWithOwner } from "solid-js"
+import { createStore } from "solid-js"
 import { describe, expect, it } from "vitest"
 
 // ============================================================================
@@ -26,7 +26,12 @@ describe("Collapsible Cards State Pattern", () => {
     const [expandedCards, setExpandedCards] = createStore<boolean[]>([])
 
     const toggleCard = (index: number) => {
-      setExpandedCards(index, (prev) => !prev)
+      runWithOwner(null, () => {
+        setExpandedCards((cards) => {
+          cards[index] = !cards[index]
+        })
+        flush()
+      })
     }
 
     const isExpanded = (index: number) => expandedCards[index] === true

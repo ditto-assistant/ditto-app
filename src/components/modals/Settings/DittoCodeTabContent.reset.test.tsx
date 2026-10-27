@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -7,7 +8,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import DittoCodeTabContent from "./DittoCodeTabContent"
 
@@ -105,13 +106,14 @@ afterEach(() => {
 function mount() {
   render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={<p>Suspended</p>}>
+      <Loading fallback={<p>Suspended</p>}>
         <DittoCodeTabContent />
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
   const input = screen.getByPlaceholderText(/Always write tests/)
   fireEvent.input(input, { target: { value: "Unsaved instructions" } })
+  flush()
   input.focus()
   return input
 }
@@ -180,6 +182,7 @@ describe("Ditto Code settings query resets", () => {
       expect(input).toHaveValue("Unsaved instructions")
       expect(document.activeElement).toBe(input)
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+      flush()
       expect(input).toHaveValue(
         key === "user" ? "Server updated" : "Saved instructions"
       )
@@ -194,6 +197,7 @@ describe("Ditto Code settings query resets", () => {
     client.setQueryData(["features", "b"], structuredClone(flags))
     state.uid = "b"
     setRevision(1)
+    flush()
     await waitFor(() =>
       expect(screen.getByPlaceholderText(/Always write tests/)).toHaveValue(
         "Other user"

@@ -3,14 +3,8 @@ import {
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
 import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
-import {
-  batch,
-  createEffect,
-  createSignal,
-  type JSX,
-  on,
-  onCleanup,
-} from "solid-js"
+import { createEffect, createSignal, onCleanup } from "solid-js"
+import type { JSX } from "@solidjs/web"
 
 // The active knowledge graph alias lives in the URL as `?graph=` (absent or
 // `?graph=main` = the user's main KG, for backward compat). The URL is the SINGLE
@@ -110,7 +104,7 @@ export function GraphParamProvider(props: {
     const previousAlias = projectedAlias
     // Set the transaction marker before notifying reactive consumers.
     projectedAlias = nextAlias
-    batch(() => {
+    {
       if (
         previousAlias !== undefined &&
         !graphAliasMatches(previousAlias, nextAlias)
@@ -118,10 +112,10 @@ export function GraphParamProvider(props: {
         resetGraphScopedState()
       }
       setAliasSignal(nextAlias)
-    })
+    }
   }
   projectLocation = project
-  createEffect(on(() => location.search, project))
+  createEffect(() => location.search, project)
   canonicalizeParam = (alias, expectedAlias) => {
     const current = String(params.graph || "main")
     if (
@@ -137,15 +131,13 @@ export function GraphParamProvider(props: {
     // graph switch and must preserve its selected thread, file and drafts.
     projectedAlias = alias || "main"
     canonicalDestination = `${location.pathname}${search ? `?${search}` : ""}`
-    applyApprovedSurfaceNavigation(() =>
-      batch(() => {
-        setAliasSignal(projectedAlias!)
-        navigate(
-          `${location.pathname}${search ? `?${search}` : ""}${location.hash}`,
-          { replace: true }
-        )
-      })
-    )
+    applyApprovedSurfaceNavigation(() => {
+      setAliasSignal(projectedAlias!)
+      navigate(
+        `${location.pathname}${search ? `?${search}` : ""}${location.hash}`,
+        { replace: true }
+      )
+    })
   }
   onCleanup(() => {
     if (projectLocation === project) {

@@ -1,3 +1,5 @@
+import { deep } from "solid-js"
+import { queryData } from "@/lib/queryData"
 import {
   AlertTriangle,
   AtSign,
@@ -22,10 +24,9 @@ import {
   createMemo,
   createSignal,
   For,
-  type JSX,
   Show,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { GOOGLE_APP_ICONS, GOOGLE_APPS } from "@/components/apps/GoogleIcons"
 import AppCatalog, { type NativeCatalogApp } from "@/components/apps/AppCatalog"
 import {
@@ -84,6 +85,7 @@ import { useAutomationTools } from "@/hooks/useAutomations"
 import type { GitHubRepo } from "@/api/github"
 import type { SlackInstall, SlackInstallSettings } from "@/api/slack"
 import type { DiscordInstall } from "@/api/discord"
+import type { JSX } from "@solidjs/web"
 
 const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const t = useT()
@@ -125,11 +127,12 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const [retainedGoogleAccounts, setRetainedGoogleAccounts] = createStore<
     GoogleAccount[]
   >([])
-  createEffect(() => {
-    setRetainedGoogleAccounts(
-      reconcile(googleStatusData()?.accounts ?? [], { key: "id" })
-    )
-  })
+  createEffect(
+    () => deep(googleStatusData()?.accounts ?? []),
+    (accounts) => {
+      setRetainedGoogleAccounts(reconcile([...accounts], (item) => item.id))
+    }
+  )
   const googleAccounts = (): GoogleAccount[] => retainedGoogleAccounts
   const workspace = useGoogleWorkspaceBundle()
   const workspaceConnectedCount = () =>
@@ -537,10 +540,12 @@ export const GitHubPanel: Component = () => {
   const statusData = useRetainedQueryData(status)
   const reposData = useRetainedQueryData(repos)
   const [retainedRepos, setRetainedRepos] = createStore<GitHubRepo[]>([])
-  createEffect(() => {
-    const next = reposData()
-    setRetainedRepos(reconcile(next ?? [], { key: "id" }))
-  })
+  createEffect(
+    () => deep(reposData() ?? []),
+    (next) => {
+      setRetainedRepos(reconcile(next ?? [], (item) => item.id))
+    }
+  )
   const [search, setSearch] = createSignal("")
   const [langFilter, setLangFilter] = createSignal<string | null>(null)
   const [sortBy, setSortBy] = createSignal<"name" | "updated">("updated")
@@ -1069,7 +1074,12 @@ const SlackInstallRow: Component<{
   const [draft, setDraft] = createSignal<SlackInstallSettings>(
     props.install.settings ?? {}
   )
-  createEffect(() => setDraft(props.install.settings ?? {}))
+  createEffect(
+    () => deep(props.install.settings ?? {}),
+    (settings) => {
+      setDraft(settings)
+    }
+  )
 
   const commitSettings = (patch: Partial<SlackInstallSettings>) => {
     const next = { ...draft(), ...patch }
@@ -1095,7 +1105,7 @@ const SlackInstallRow: Component<{
   const writableGraphs = createMemo(() =>
     graphs.isPending
       ? []
-      : (graphs.data?.knowledgeGraphs ?? []).filter(
+      : (queryData(graphs)?.knowledgeGraphs ?? []).filter(
           (g) => g.canWrite && !g.isMain
         )
   )
@@ -1114,7 +1124,7 @@ const SlackInstallRow: Component<{
   const readableGraphs = createMemo(() =>
     graphs.isPending
       ? []
-      : (graphs.data?.knowledgeGraphs ?? []).filter(
+      : (queryData(graphs)?.knowledgeGraphs ?? []).filter(
           (g) => g.canRead !== false && !g.isMain
         )
   )
@@ -1308,7 +1318,7 @@ const SlackInstallRow: Component<{
           </div>
           <ToolAccessMatrix
             catalog={
-              toolCatalog.isPending ? [] : (toolCatalog.data?.tools ?? [])
+              toolCatalog.isPending ? [] : (queryData(toolCatalog)?.tools ?? [])
             }
             loading={toolCatalog.isPending}
             error={toolCatalog.isError}
@@ -1731,9 +1741,7 @@ export const DiscordBotPanel: Component<{
     if (!props.paidPlanRequired && !props.billingChecking) connect()
   }
 
-  const installs = createMemo(() =>
-    status.isLoading || status.isPending ? [] : (status.data?.installs ?? [])
-  )
+  const installs = createMemo(() => queryData(status)?.installs ?? [])
 
   const handleDisconnect = (install: DiscordInstall) => {
     showConfirmationDialog({
@@ -1763,7 +1771,7 @@ export const DiscordBotPanel: Component<{
       </p>
 
       <Show
-        when={!status.isLoading && !status.isPending}
+        when={!status.isPending}
         fallback={
           <div class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
@@ -1772,10 +1780,10 @@ export const DiscordBotPanel: Component<{
         }
       >
         <Show
-          when={status.data?.connected && installs().length > 0}
+          when={queryData(status)?.connected && installs().length > 0}
           fallback={
             <Show
-              when={!(status.isError && !status.data)}
+              when={!(status.isError && !queryData(status))}
               fallback={
                 <div class="space-y-2" role="alert">
                   <p class="text-sm text-destructive">
@@ -1886,9 +1894,7 @@ export const SlackBotPanel: Component<{
     if (!props.paidPlanRequired && !props.billingChecking) connect()
   }
 
-  const installs = createMemo(() =>
-    status.isLoading || status.isPending ? [] : (status.data?.installs ?? [])
-  )
+  const installs = createMemo(() => queryData(status)?.installs ?? [])
 
   const handleDisconnect = (install: SlackInstall) => {
     showConfirmationDialog({
@@ -1913,7 +1919,7 @@ export const SlackBotPanel: Component<{
     <div class="space-y-4">
       {/* No intro line: the dialog section above already says what this is. */}
       <Show
-        when={!status.isLoading && !status.isPending}
+        when={!status.isPending}
         fallback={
           <div class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
@@ -1922,10 +1928,10 @@ export const SlackBotPanel: Component<{
         }
       >
         <Show
-          when={status.data?.connected && installs().length > 0}
+          when={queryData(status)?.connected && installs().length > 0}
           fallback={
             <Show
-              when={!(status.isError && !status.data)}
+              when={!(status.isError && !queryData(status))}
               fallback={
                 <div class="space-y-2" role="alert">
                   <p class="text-sm text-destructive">

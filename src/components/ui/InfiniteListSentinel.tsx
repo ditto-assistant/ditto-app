@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, Show } from "solid-js"
+import { createEffect, createSignal, Show } from "solid-js"
 
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
@@ -111,51 +111,58 @@ export function InfiniteListSentinel(props: {
   // sentinel merely sits inside is not the user reading this list, and arming
   // on it would page a rail nobody has touched, potentially adding rows under
   // an open menu when the sentinel is already near the viewport.
-  createEffect(() => {
-    const element = sentinel()
-    if (!element || scrolled()) return
-    const onScroll = (event: Event) => {
-      const target = event.target
-      // `contains` first: it is cheap, and it keeps the layout-flushing style
-      // read out of every scroll of an unrelated surface — a streaming chat
-      // transcript fires these continuously.
-      if (target !== document) {
-        if (!(target instanceof Node) || !target.contains(element)) return
+  createEffect(
+    () => (!scrolled() ? sentinel() : undefined),
+    (element) => {
+      if (!element) return
+      const onScroll = (event: Event) => {
+        const target = event.target
+        // `contains` first: it is cheap, and it keeps the layout-flushing style
+        // read out of every scroll of an unrelated surface — a streaming chat
+        // transcript fires these continuously.
+        if (target !== document) {
+          if (!(target instanceof Node) || !target.contains(element)) return
+        }
+        if (target === scrollerFor(element)) setScrolled(true)
       }
-      if (target === scrollerFor(element)) setScrolled(true)
+      document.addEventListener("scroll", onScroll, {
+        capture: true,
+        passive: true,
+      })
+      return () =>
+        document.removeEventListener("scroll", onScroll, { capture: true })
     }
-    document.addEventListener("scroll", onScroll, {
-      capture: true,
-      passive: true,
-    })
-    onCleanup(() =>
-      document.removeEventListener("scroll", onScroll, { capture: true })
-    )
-  })
+  )
 
-  createEffect(() => {
-    const element = sentinel()
-    // Re-arm whenever any input changes: once a fetch settles the observer has
-    // to be recreated, or a sentinel still on screen would never fire again.
-    const armed =
-      !!element &&
-      scrolled() &&
-      props.hasMore() &&
-      !props.isFetching() &&
-      !failed() &&
-      !autoExhausted()
-    if (!armed) return
-    if (typeof IntersectionObserver === "undefined") return
+  createEffect(
+    () => {
+      const element = sentinel()
+      // Re-arm whenever any input changes: once a fetch settles the observer has
+      // to be recreated, or a sentinel still on screen would never fire again.
+      const armed =
+        !!element &&
+        scrolled() &&
+        props.hasMore() &&
+        !props.isFetching() &&
+        !failed() &&
+        !autoExhausted()
+      return armed
+        ? { element, rootMargin: props.rootMargin ?? "600px 0px" }
+        : undefined
+    },
+    (target) => {
+      if (!target || typeof IntersectionObserver === "undefined") return
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) request(true)
-      },
-      { rootMargin: props.rootMargin ?? "600px 0px" }
-    )
-    observer.observe(element)
-    onCleanup(() => observer.disconnect())
-  })
+      const observer = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) request(true)
+        },
+        { rootMargin: target.rootMargin }
+      )
+      observer.observe(target.element)
+      return () => observer.disconnect()
+    }
+  )
 
   return (
     <Show when={props.hasMore() || props.isFetching() || failed()}>

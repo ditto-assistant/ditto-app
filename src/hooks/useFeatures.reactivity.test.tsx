@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -56,6 +57,7 @@ const mount = () => {
 afterEach(() => {
   cleanup()
   setUID(NEW_UID)
+  flush()
   vi.clearAllMocks()
 })
 
@@ -93,6 +95,7 @@ describe("useFeature reactivity", () => {
     })
     const key = featuresQueryKey(NEW_UID)
     client.setQueryData(key, { features: { apps: true, multi_harness: false } })
+    flush()
     let mounts = 0
     let listBuilds = 0
     let fuseTrips = 0
@@ -142,6 +145,7 @@ describe("useFeature reactivity", () => {
       client.setQueryData(key, {
         features: { apps: true, multi_harness: true },
       })
+      flush()
       await waitFor(() =>
         expect(screen.getByTestId("card-flag").textContent).toBe("true")
       )
@@ -152,6 +156,7 @@ describe("useFeature reactivity", () => {
       })
 
       client.setQueryData(key, { features: { apps: false } })
+      flush()
       await waitFor(() => expect(screen.queryByTestId("card-flag")).toBeNull())
     } finally {
       view.unmount()
@@ -173,6 +178,7 @@ describe("useFeature reactivity", () => {
       { features: { apps: false } },
       { updatedAt: pinned }
     )
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("flag").textContent).toBe("false")
     )
@@ -184,6 +190,7 @@ describe("useFeature reactivity", () => {
       { features: { apps: true } },
       { updatedAt: pinned }
     )
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("flag").textContent).toBe("true")
     )
@@ -201,9 +208,11 @@ describe("useFeature account scoping", () => {
     client.setQueryData(featuresQueryKey(OLD_UID), {
       features: { apps: true },
     })
+    flush()
     client.setQueryData(featuresQueryKey(NEW_UID), {
       features: { apps: false },
     })
+    flush()
 
     render(() => (
       <QueryClientProvider client={client}>
@@ -233,11 +242,14 @@ describe("useFeature account scoping", () => {
     client.setQueryData(featuresQueryKey(OLD_UID), {
       features: { apps: true },
     })
+    flush()
     client.setQueryData(featuresQueryKey(NEW_UID), {
       features: { apps: false },
     })
+    flush()
 
     setUID(OLD_UID)
+    flush()
     render(() => (
       <QueryClientProvider client={client}>
         <Probe />
@@ -249,6 +261,7 @@ describe("useFeature account scoping", () => {
 
     // Switch accounts: the accessor must re-key, not keep serving the old map.
     setUID(NEW_UID)
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("flag").textContent).toBe("false")
     )

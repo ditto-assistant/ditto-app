@@ -1,5 +1,6 @@
-import { type Accessor, createMemo, untrack } from "solid-js"
-import { createMutation, useQueryClient } from "@tanstack/solid-query"
+import { queryData } from "@/lib/queryData"
+import { type Accessor, createMemo } from "solid-js"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
 import {
   type AccessibleKnowledgeGraph,
@@ -111,8 +112,13 @@ export function useSelectedKgWritable() {
   return createMemo(() => {
     const alias = activeGraphAlias()
     if (kgQuery.isPending) return false
-    void kgQuery.dataUpdatedAt
-    return untrack(() => selectedKgWritable(kgQuery, alias))
+
+    return (
+      findKnowledgeGraphByAlias(
+        queryData(kgQuery)?.knowledgeGraphs ?? [],
+        alias
+      )?.canWrite ?? false
+    )
   })
 }
 
@@ -127,8 +133,10 @@ export function useSelectedKgID(): Accessor<string | undefined> {
     const alias = activeGraphAlias()
     if (!alias || alias === "main") return ""
     if (kgQuery.isPending) return undefined
-    return findKnowledgeGraphByAlias(kgQuery.data?.knowledgeGraphs ?? [], alias)
-      ?.kgID
+    return findKnowledgeGraphByAlias(
+      queryData(kgQuery)?.knowledgeGraphs ?? [],
+      alias
+    )?.kgID
   })
 }
 
@@ -138,7 +146,7 @@ export function useSelectedKgID(): Accessor<string | undefined> {
 export function useDeleteAccessibleKnowledgeGraph() {
   const t = useT()
   const queryClient = useQueryClient()
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: async (appID: string) => {
       const result = await deleteAccessibleKnowledgeGraph(appID)
       if (result instanceof Error) throw result

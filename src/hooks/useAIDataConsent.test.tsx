@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createEffect, createSignal, Suspense } from "solid-js"
+import { createEffect, createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   AI_DATA_CONSENT_VERSION,
@@ -55,16 +55,17 @@ function renderConsent(passiveStartup = false) {
   const Shell = () => {
     const consent = useAIDataConsent()
     const [done, setDone] = createSignal(false)
-    createEffect(() => {
-      if (
+    createEffect(
+      () =>
         passiveStartup &&
         !consent.isLoading() &&
         !consent.hasAccepted() &&
-        !consent.isPromptOpen()
-      ) {
-        void consent.ensureAIDataConsent("post_tos", { passive: true })
+        !consent.isPromptOpen(),
+      (shouldPrompt) => {
+        if (shouldPrompt)
+          void consent.ensureAIDataConsent("post_tos", { passive: true })
       }
-    })
+    )
     return (
       <div>
         <span data-testid="done">{String(done())}</span>
@@ -86,9 +87,9 @@ function renderConsent(passiveStartup = false) {
   const view = render(() => (
     <QueryClientProvider client={client}>
       <AIDataConsentProvider>
-        <Suspense fallback={fallback()}>
+        <Loading fallback={fallback()}>
           <Shell />
-        </Suspense>
+        </Loading>
       </AIDataConsentProvider>
     </QueryClientProvider>
   ))

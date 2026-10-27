@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createSignal, flush } from "solid-js"
+import { createStore } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoHTTPError } from "@/types/errors"
 import AgentConnectionsCard from "./AgentConnectionsCard"
@@ -33,8 +33,8 @@ vi.mock("@/hooks/useChatAgents", () => ({
   useOAuthGrants: () => mocks.grants,
   useChatAgents: () => mocks.agents,
   useRevokeOAuthGrant: () => ({ mutate: vi.fn() }),
-  useUpdateOAuthGrant: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useCreateChatAgent: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateOAuthGrant: () => ({ mutate: vi.fn(), isPending: false }),
+  useCreateChatAgent: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
@@ -79,7 +79,26 @@ function setup() {
   mocks.grants = grants
   mocks.agents = agents
   mocks.uid = uid
-  return { setKeys, setGrants, setUid }
+  const patchKeys = (patch: Partial<QueryState>) => {
+    setKeys((state) => {
+      Object.assign(state, patch)
+    })
+    flush()
+  }
+  const patchGrants = (patch: Partial<QueryState>) => {
+    setGrants((state) => {
+      Object.assign(state, patch)
+    })
+    flush()
+  }
+  return {
+    setKeys: patchKeys,
+    setGrants: patchGrants,
+    setUid: (uid: string) => {
+      setUid(uid)
+      flush()
+    },
+  }
 }
 const failed = {
   isSuccess: false,
@@ -93,7 +112,7 @@ describe("MCP connections loading and recovery", () => {
 
   it.each(["partner:guide offline_access", "partner:guide memory:read"])(
     "classifies partner-only grants narrowly (%s)",
-    (scope) => {
+    async (scope) => {
       const { setGrants } = setup()
       setGrants({ data: { grants: [{ ...grant, scope }] } })
       render(() => <AgentConnectionsCard />)
@@ -108,14 +127,14 @@ describe("MCP connections loading and recovery", () => {
     }
   )
 
-  it("shows setup advice only after both sources succeed empty", () => {
+  it("shows setup advice only after both sources succeed empty", async () => {
     setup()
     render(() => <AgentConnectionsCard />)
     expect(screen.getByText(/No connections yet/)).toBeTruthy()
     expect(screen.queryByRole("alert")).toBeNull()
   })
 
-  it("keeps a pending source distinct from an empty result", () => {
+  it("keeps a pending source distinct from an empty result", async () => {
     const { setGrants } = setup()
     setGrants({ isSuccess: false, isPending: true })
     render(() => <AgentConnectionsCard />)
@@ -182,7 +201,7 @@ describe("MCP connections loading and recovery", () => {
     expect(screen.getByRole("alert")).toBeTruthy()
   })
 
-  it("clears retained rows on account change and authorization failure", () => {
+  it("clears retained rows on account change and authorization failure", async () => {
     const { setGrants, setUid } = setup()
     setGrants({ data: { grants: [grant] } })
     render(() => <AgentConnectionsCard />)
@@ -195,7 +214,7 @@ describe("MCP connections loading and recovery", () => {
     expect(screen.queryByText("Claude Desktop")).toBeNull()
   })
 
-  it("renders and sorts dates restored as strings from the query cache", () => {
+  it("renders and sorts dates restored as strings from the query cache", async () => {
     const { setKeys, setGrants } = setup()
     setKeys({
       data: {

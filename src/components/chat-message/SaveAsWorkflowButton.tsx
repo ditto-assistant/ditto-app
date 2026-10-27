@@ -32,11 +32,11 @@ export const SaveAsWorkflowButton: Component<
       <span
         class="inline-flex items-center gap-x-3"
         data-save-as-workflow-slot
-        aria-busy={working()}
+        aria-busy={working() ? "true" : "false"}
       >
         <TextAction
           data-save-as-workflow
-          aria-busy={working()}
+          aria-busy={working() ? "true" : "false"}
           disabled={working()}
           onClick={() =>
             void save({

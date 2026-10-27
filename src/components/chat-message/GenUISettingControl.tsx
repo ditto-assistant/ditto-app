@@ -195,13 +195,19 @@ export const GenUISettingControl: Component<{
       setStatus("applied")
       return
     }
-    preferences.mutate(patch, {
-      onSuccess: () => setStatus("applied"),
-      onError: (cause) => {
-        setError(cause?.message || "Ditto could not update that setting.")
-        setStatus("error")
+    void preferences.mutate(patch).then(
+      () => {
+        setStatus("applied")
       },
-    })
+      (cause: unknown) => {
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Ditto could not update that setting."
+        )
+        setStatus("error")
+      }
+    )
   }
 
   return (
@@ -271,7 +277,9 @@ export const GenUISettingControl: Component<{
                     <button
                       type="button"
                       role="radio"
-                      aria-checked={selected() === option.value}
+                      aria-checked={
+                        selected() === option.value ? "true" : "false"
+                      }
                       class={cn(
                         "v2-gen-ui-setting-option",
                         selected() === option.value && "is-selected"

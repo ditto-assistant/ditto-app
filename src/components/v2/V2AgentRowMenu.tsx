@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
+import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import { SessionSchema } from "@/api/sessions"
 import { isMainThread } from "@/components/threads/agentFolders"
@@ -44,7 +44,12 @@ export default function V2AgentRowMenu(props: {
     request = undefined
     setLoading(false)
   }
-  createEffect(on([() => user()?.uid, kg], cancel, { defer: true }))
+  createEffect(
+    () => [user()?.uid, kg()],
+    (_, previous) => {
+      if (previous !== undefined) cancel()
+    }
+  )
   onCleanup(cancel)
 
   const configure = async (): Promise<void> => {

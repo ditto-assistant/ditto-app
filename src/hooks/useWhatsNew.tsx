@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   openWhatsNewVersion,
   selectedWhatsNewVersion,
@@ -37,9 +38,9 @@ export default function useWhatsNew() {
   const dismissedVersions = (): string[] => [
     ...new Set([
       ...readLocalVersions(),
-      ...(dismissedVersionsQuery.isLoading || dismissedVersionsQuery.isPending
+      ...(dismissedVersionsQuery.isPending || dismissedVersionsQuery.isLoading
         ? []
-        : (dismissedVersionsQuery.data ?? [])),
+        : (queryData(dismissedVersionsQuery) ?? [])),
     ]),
   ]
 
@@ -60,11 +61,11 @@ export default function useWhatsNew() {
       const saved =
         dismissedVersionsQuery.isPending || dismissedVersionsQuery.isError
           ? (await dismissedVersionsQuery.refetch({ throwOnError: true })).data
-          : dismissedVersionsQuery.data
+          : queryData(dismissedVersionsQuery)
       const merged = [
         ...new Set([...(saved ?? []), ...next, ...readLocalVersions()]),
       ]
-      await saveDismissedVersions.mutateAsync(merged)
+      await saveDismissedVersions.mutate(merged)
     } catch (error) {
       // Acknowledgement must not prevent the user from reading release notes.
       console.warn("Could not sync release note acknowledgement", error)

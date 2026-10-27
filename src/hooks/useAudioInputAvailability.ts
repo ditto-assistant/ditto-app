@@ -1,4 +1,4 @@
-import { Accessor, createSignal, onCleanup, onMount } from "solid-js"
+import { Accessor, createSignal, onSettled } from "solid-js"
 
 const AUDIO_INPUT_REFRESH_INTERVAL_MS = 2_000
 
@@ -29,7 +29,7 @@ export function useAudioInputAvailability(): AudioInputAvailabilityResult {
     }
   }
 
-  onMount(() => {
+  onSettled(() => {
     void checkAudioInputAvailability()
 
     const mediaDevices = navigator.mediaDevices
@@ -48,10 +48,10 @@ export function useAudioInputAvailability(): AudioInputAvailabilityResult {
           )
         : undefined
 
-    onCleanup(() => {
+    return () => {
       mediaDevices?.removeEventListener?.("devicechange", handleDeviceChange)
       if (refreshInterval !== undefined) window.clearInterval(refreshInterval)
-    })
+    }
   })
 
   return {

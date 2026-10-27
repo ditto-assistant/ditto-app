@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { IDBObjectStore as FakeObjectStore, IDBFactory } from "fake-indexeddb"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
@@ -206,12 +206,16 @@ const mount = (
       request={props.request}
     />
   ))
-const click = (name: string) =>
+const click = (name: string) => {
   fireEvent.click(screen.getByRole("button", { name }))
-const input = (name: string, value: string) =>
+  flush()
+}
+const input = (name: string, value: string) => {
   fireEvent.input(screen.getByLabelText(name, { exact: true }), {
     target: { value },
   })
+  flush()
+}
 const fillPollOptions = (...values: string[]) => {
   for (const [index, value] of values.entries()) {
     if (!screen.queryByLabelText(`Option ${index + 1}`)) click("Add option")
@@ -224,8 +228,10 @@ const beginPoll = async () => {
   await screen.findByText("Synthetic lunch")
   click("Create poll")
 }
-const submit = (name: string) =>
+const submit = (name: string) => {
   fireEvent.submit(screen.getByRole("form", { name }))
+  flush()
+}
 
 it("loads only the explicitly opened collection and cursor", async () => {
   mocks.polls
@@ -514,9 +520,11 @@ it("clears a confirmed originating form after navigating to another conversation
   submit("Create poll")
   await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
   setChat("chat-b")
+  flush()
   finish({ ok: poll })
   await Promise.resolve()
   setChat("chat-a")
+  flush()
   await beginPoll()
   await waitFor(() => expect(screen.getByLabelText("Title")).toHaveValue(""))
 })
@@ -535,6 +543,7 @@ it("accepts a detail receipt after its principal object changes within the same 
   await waitFor(() => expect(mocks.poll).toHaveBeenCalledOnce())
   expect(mocks.poll.mock.calls[0][0].user).toBe(principal)
   setPrincipal({ uid: principal.uid })
+  flush()
   finish({ ok: poll })
   expect(await screen.findByRole("heading", { name: poll.title })).toBeVisible()
   expect(screen.queryByText("Loading…")).toBeNull()
@@ -560,11 +569,14 @@ it("retires a tool mutation after its principal object changes within the same U
   await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
   expect(mocks.createPoll.mock.calls[0][0].user).toBe(principal)
   setPrincipal({ uid: principal.uid })
+  flush()
   finish({ ok: poll })
   expect(await screen.findByRole("heading", { name: poll.title })).toBeVisible()
   fireEvent.click(screen.getByLabelText(/^First choice/))
+  flush()
   expect(screen.getByRole("button", { name: "Vote" })).not.toBeDisabled()
   fireEvent.click(screen.getAllByRole("button", { name: "Polls" })[0])
+  flush()
   await screen.findByText(poll.title)
   click("Create poll")
   expect(screen.getByLabelText("Title")).toHaveValue("")
@@ -614,6 +626,7 @@ it("uses a captured principal and rejects late data or stale pin requests after 
   mocks.user = { uid: "another-owner" }
   mocks.version = 2
   setChat("chat-b")
+  flush()
   finish({ ok: poll })
   await Promise.resolve()
   expect(screen.queryByText("Synthetic lunch")).toBeNull()
@@ -626,6 +639,7 @@ it("opens a referenced poll, submits only the selected option, and shows canonic
   await screen.findByText("Choose one option.")
   expect(mocks.polls).not.toHaveBeenCalled()
   fireEvent.click(screen.getByLabelText(/^First choice/))
+  flush()
   click("Vote")
   await waitFor(() => expect(mocks.vote).toHaveBeenCalledOnce())
   expect(mocks.vote.mock.calls[0]).toEqual([
@@ -682,8 +696,10 @@ it.each(["different polls", "the same poll"])(
     const firstA = await first.findByRole("radio", { name: /^First choice/ })
     const secondB = await second.findByRole("radio", { name: /^Second choice/ })
     fireEvent.click(firstA)
+    flush()
     expect(firstA).toBeChecked()
     fireEvent.click(secondB)
+    flush()
     expect(secondB).toBeChecked()
     // Native radio behavior must not uncheck a separate mounted view while
     // leaving that view's component-local vote payload unchanged.
@@ -710,8 +726,10 @@ it.each(["different polls", "the same poll"])(
       document.getElementById(secondTrigger.getAttribute("aria-controls")!)
     ).toBe(second.getByRole("region", { name: "Group details" }))
     fireEvent.click(first.getByRole("button", { name: "Vote" }))
+    flush()
     await waitFor(() => expect(mocks.vote).toHaveBeenCalledTimes(1))
     fireEvent.click(second.getByRole("button", { name: "Vote" }))
+    flush()
     await waitFor(() => expect(mocks.vote).toHaveBeenCalledTimes(2))
     expect(
       mocks.vote.mock.calls.map(([scope, id, options]) => [
@@ -742,9 +760,11 @@ it("validates events, sends normalized dates and a supported RSVP", async () => 
   fireEvent.change(screen.getByRole("combobox", { name: "Reminder" }), {
     target: { value: "5" },
   })
+  flush()
   fireEvent.change(screen.getByRole("combobox", { name: "Second reminder" }), {
     target: { value: "60" },
   })
+  flush()
   submit("Create event")
   await waitFor(() => expect(mocks.createEvent).toHaveBeenCalledOnce())
   expect(mocks.createEvent.mock.calls[0][1]).toMatchObject({
@@ -833,10 +853,12 @@ const imageFile = (bytes = [1, 2, 3], name = "synthetic.png") => {
   })
   return file
 }
-const stagePhoto = (file: File) =>
+const stagePhoto = (file: File) => {
   fireEvent.change(screen.getByLabelText("Photos to add"), {
     target: { files: [file] },
   })
+  flush()
+}
 it("appends album photo batches and restores every staged reference", async () => {
   const view = mount({ request: request("album", "album-one") })
   await screen.findByText("No photos in this album yet.")
@@ -874,6 +896,7 @@ it.each(["count", "bytes"])(
     fireEvent.change(screen.getByLabelText("Photos to add"), {
       target: { files },
     })
+    flush()
     expect(screen.getByRole("alert")).toHaveTextContent(
       limit === "count" ? "up to 10 files" : "Files are too large"
     )
@@ -907,6 +930,7 @@ it("reads album photo buffers sequentially before dispatching the selected batch
   fireEvent.change(screen.getByLabelText("Photos to add"), {
     target: { files: [first, second] },
   })
+  flush()
   click("Add photos")
   await waitFor(() => expect(readFirst).toHaveBeenCalledOnce())
   expect(readSecond).not.toHaveBeenCalled()
@@ -952,6 +976,7 @@ it.each(["too-many", "too-large"])(
     fireEvent.change(screen.getByLabelText("Photos to add"), {
       target: { files },
     })
+    flush()
     expect(screen.getByRole("alert")).toHaveTextContent(
       reason === "too-many"
         ? german[countKey].replace("{{count}}", "10")
@@ -1087,6 +1112,7 @@ it.each([false, true])(
     )
     expect(screen.queryByText("synthetic.png")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Add photos" }))
+    flush()
     expect(mocks.addMedia).toHaveBeenCalledOnce()
     view.unmount()
     mount({ request: request("album", "album-one") })
@@ -1200,6 +1226,7 @@ it("does not replace a different detail with a late vote receipt", async () => {
   mount({ request: request("poll", "poll-one") })
   await screen.findByText("Choose one option.")
   fireEvent.click(screen.getByLabelText(/^First choice/))
+  flush()
   click("Vote")
   await waitFor(() => expect(mocks.vote).toHaveBeenCalledOnce())
   click("Events")
@@ -1241,6 +1268,7 @@ it("keeps another album and its newer staged files when an upload completes", as
   click("Add photos")
   await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
   fireEvent.click(screen.getAllByRole("button", { name: "Albums" })[0])
+  flush()
   await screen.findByText("Second album")
   click("Second album")
   await screen.findByText("No photos in this album yet.")
@@ -1477,6 +1505,7 @@ it.each(["1", "5, 15, 30"])(
     fireEvent.change(screen.getByRole("combobox", { name: "Reminder" }), {
       target: { value: "15" },
     })
+    flush()
     submit("Create event")
     await waitFor(() => expect(mocks.createEvent).toHaveBeenCalledOnce())
     expect(mocks.createEvent.mock.calls[0][1].reminders).toEqual([900])
@@ -1668,11 +1697,13 @@ it.each(["session", "account"])(
     await screen.findByText("No photos in this album yet.")
     click("Load more photos")
     setRequested(undefined)
+    flush()
     if (change === "account") {
       mocks.user = { uid: "other-owner" }
       mocks.version = 2
     }
     setChat("chat-b")
+    flush()
     setRequested({
       kind: "album",
       id: "album-two",
@@ -1680,6 +1711,7 @@ it.each(["session", "account"])(
       uid: mocks.user.uid,
       accountVersion: mocks.version,
     })
+    flush()
     await waitFor(() => expect(mocks.album).toHaveBeenCalledTimes(3))
     finishPage({
       ok: { ...album, items: [{ type: "image", name: "Stale page", url: "" }] },
@@ -1785,6 +1817,7 @@ it("resets a failed draft durability warning on conversation switch", async () =
     vi.unstubAllGlobals()
   }
   setChat("chat-b")
+  flush()
   click("Group details")
   await screen.findByText("Synthetic lunch")
   expect(
@@ -1811,6 +1844,7 @@ it("does not carry an inactive form's failed receipt-retirement warning into the
   await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
   input("Title", "Newer A form")
   setChat("chat-b")
+  flush()
   click("Group details")
   await screen.findByText("Synthetic lunch")
   const backing = localStorage
@@ -1866,6 +1900,7 @@ it.each(["cold", "loaded", "stale"])(
           })
       )
       setRequest(request("pin", "first-pin"))
+      flush()
       await waitFor(() => expect(mocks.pin).toHaveBeenCalledOnce())
       click("Polls")
       await screen.findByText("Synthetic lunch")
@@ -1902,6 +1937,7 @@ it.each(["cold", "loaded", "stale"])(
       },
     }))
     setRequest(request("pin", "new-pin"))
+    flush()
     await waitFor(() =>
       expect(mocks.pin).toHaveBeenCalledTimes(priorWrites + 1)
     )
@@ -1936,13 +1972,15 @@ it("does not load a failed pin's cold collection after leaving its view", async 
   expect(screen.getByText("Synthetic lunch")).toBeVisible()
 })
 
-const openAlbumList = () =>
+const openAlbumList = () => {
   fireEvent.click(
     within(screen.getByRole("navigation", { name: "GroupMe tools" })).getByRole(
       "button",
       { name: "Albums" }
     )
   )
+  flush()
+}
 it.each([false, true])(
   "keeps exact live album files when returning through the collection (uncertain=%s)",
   async (uncertain) => {
@@ -2066,6 +2104,7 @@ it.each(["uid", "version", "session"])(
       sessionId: change === "session" ? "chat-b" : "chat-a",
     }
     setScope(next)
+    flush()
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Add photos" })).toBeNull()
     )
@@ -2075,6 +2114,7 @@ it.each(["uid", "version", "session"])(
       accountVersion: next.version,
       sessionId: next.sessionId,
     })
+    flush()
     await screen.findByText("No photos in this album yet.")
     expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
     expect(mocks.addMedia).not.toHaveBeenCalled()
@@ -2237,6 +2277,7 @@ it.each(
     ))
     await waitFor(() => expect(detailMock).toHaveBeenCalledOnce())
     setRequested(request("pin", "new-pin"))
+    flush()
     await waitFor(() => expect(mocks.pin).toHaveBeenCalledOnce())
     const loadingCleared = screen.queryByText("Loading…") === null
     if (navigate) {
@@ -2246,6 +2287,7 @@ it.each(
           screen.getByRole("navigation", { name: "GroupMe tools" })
         ).getByRole("button", { name: label })
       )
+      flush()
       await screen.findByRole("button", {
         name: kind === "event" ? album.album.title : event.title,
       })
@@ -2275,13 +2317,15 @@ it.each(
   }
 )
 
-const selectCatalog = (label: string) =>
+const selectCatalog = (label: string) => {
   fireEvent.click(
     within(screen.getByRole("navigation", { name: "GroupMe tools" })).getByRole(
       "button",
       { name: label }
     )
   )
+  flush()
+}
 const createCatalogResource = (
   kind: "polls" | "events" | "albums",
   title: string
@@ -2577,11 +2621,14 @@ it.each(["album", "account", "intent"])(
     let targetScope = firstScope
     if (change === "album") {
       setRequested(request("album", "album-two"))
+      flush()
       await screen.findByText("No photos in this album yet.")
       targetScope = albumDraftScope("album-two")
     } else if (change === "account") {
       setUID("other-owner")
+      flush()
       setVersion(2)
+      flush()
       targetScope = albumDraftScope("album-one", "other-owner", 2)
     }
     const firstBefore = readLocalDraft(firstScope)
@@ -2598,6 +2645,7 @@ it.each(["album", "account", "intent"])(
     })
     const targetBefore = readLocalDraft(targetScope)
     fireEvent.click(staleConfirmation)
+    flush()
     expect(readLocalDraft(targetScope)).toEqual(targetBefore)
     if (change !== "intent")
       expect(readLocalDraft(firstScope)).toEqual(firstBefore)
@@ -2720,9 +2768,11 @@ it.each(["vote", "rsvp", "media"] as const)(
     )
     selectCatalog(label)
     fireEvent.click(await screen.findByRole("button", { name: initialTitle }))
+    flush()
     await screen.findByRole("heading", { name: initialTitle })
     if (operation === "vote") {
       fireEvent.click(screen.getAllByRole("radio")[0])
+      flush()
       click("Vote")
     } else if (operation === "rsvp") click("Going")
     else {
@@ -2932,6 +2982,7 @@ it.each(
     )
     selectCatalog(label)
     fireEvent.click(await screen.findByRole("button", { name: title }))
+    flush()
     await waitFor(() => expect(getter).toHaveBeenCalledOnce())
     await screen.findByText("Loading…")
     click(action)
@@ -3193,6 +3244,7 @@ it.each(
     await screen.findByRole("heading", { name: title })
     if (operation === "vote") {
       fireEvent.click(screen.getAllByRole("radio")[0])
+      flush()
       click("Vote")
     } else if (operation === "rsvp") click("Going")
     else {
@@ -3214,6 +3266,7 @@ it.each(
         kind === "poll" ? "Polls" : kind === "event" ? "Events" : "Albums"
       )
       fireEvent.click(await screen.findByRole("button", { name: title }))
+      flush()
       await waitFor(() => expect(getter).toHaveBeenCalledTimes(2))
     }
     getter.mockResolvedValue({ ok: updated })
@@ -3309,6 +3362,7 @@ it.each(["vote", "rsvp", "media"] as const)(
     await screen.findByRole("heading", { name: title })
     if (operation === "vote") {
       fireEvent.click(screen.getAllByRole("radio")[0])
+      flush()
       click("Vote")
     } else if (operation === "rsvp") click("Going")
     else {
@@ -3333,6 +3387,7 @@ it.each(["vote", "rsvp", "media"] as const)(
           }
     getter.mockResolvedValue({ ok: other })
     setTarget(request(kind, `another-${kind}`))
+    flush()
     await screen.findByRole("heading", { name: "Another resource" })
     finish({ ok: kind === "poll" ? poll : kind === "event" ? event : album })
     await waitFor(() => expect(screen.queryByText("Saving…")).toBeNull())
@@ -3405,6 +3460,7 @@ it("refreshes a reopened newly-created detail without needing its original refer
   await screen.findByRole("heading", { name: poll.title })
   expect(mocks.poll).not.toHaveBeenCalled()
   fireEvent.click(screen.getAllByRole("radio")[0])
+  flush()
   click("Vote")
   await waitFor(() => expect(mocks.vote).toHaveBeenCalledOnce())
   click("Close group details")
@@ -3448,6 +3504,7 @@ it.each(["type", "count", "bytes", "empty", "accepted"] as const)(
     fireEvent.change(screen.getByLabelText("Photos to add"), {
       target: { files: incoming },
     })
+    flush()
     expect(mocks.addMedia).toHaveBeenCalledOnce()
     expect(readLocalDraft(albumDraftScope())).toEqual(original)
     if (selection === "accepted") {
@@ -3538,6 +3595,7 @@ it.each([false, true])(
     const original = readLocalDraft(albumDraftScope())
     if (quota) constrainDraftStorage()
     setTarget(request("album", "album-two"))
+    flush()
     await screen.findByRole("heading", { name: "Album album-two" })
     const nextPhoto = imageFile([7, 8, 9], "new.jpeg")
     Object.defineProperty(nextPhoto, "type", { value: "image/jpeg" })
@@ -3550,6 +3608,7 @@ it.each([false, true])(
     // not have erased the original operation while the quota was exhausted.
     vi.unstubAllGlobals()
     setTarget(request("album", "album-one"))
+    flush()
     await screen.findByRole("heading", { name: "Album album-one" })
     click("Add photos")
     await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledTimes(2))
@@ -3581,6 +3640,7 @@ it("does not dispatch a new album upload when quota can only evict an unresolved
   const original = readLocalDraft(albumDraftScope())
   constrainDraftStorage()
   setTarget(request("album", "album-two"))
+  flush()
   await screen.findByRole("heading", { name: "Album album-two" })
   stagePhoto(imageFile([4, 5, 6], "new.png"))
   click("Add photos")
@@ -3654,8 +3714,10 @@ for (const entry of creationCases) {
       original
     )
     setAccount({ uid: "another-owner", version: 2 })
+    flush()
     await waitFor(() => expect(readLocalDraft(oldScope)).toBeNull())
     setAccount({ uid: "tools-owner", version: 3 })
+    flush()
     await beginCreation(entry)
     fillCreation(entry.kind)
     submit(`Create ${entry.label}`)
@@ -3696,6 +3758,7 @@ for (const entry of creationCases) {
         })
         .find((button) => button.getAttribute("aria-current") === "page")!
     )
+    flush()
     await screen.findByRole("button", { name: `Create ${entry.label}` })
     click(`Create ${entry.label}`)
     expect(screen.getByLabelText("Title")).toHaveValue("")
@@ -3774,9 +3837,12 @@ it("retains an uncertain album upload across the real account-pruning effect and
   const oldScope = albumDraftScope()
   expect(readLocalDraft(oldScope)?.meta?.connectorSend?.actionId).toBe(original)
   setAccount({ uid: "another-owner", version: 2 })
+  flush()
   await waitFor(() => expect(readLocalDraft(oldScope)).toBeNull())
   setAccount({ uid: "tools-owner", version: 3 })
+  flush()
   setTarget({ ...request("album", "album-one"), accountVersion: 3 })
+  flush()
   await screen.findByText("No photos in this album yet.")
   stagePhoto(imageFile([1, 2, 3], "same-owned-photo.png"))
   click("Add photos")
@@ -4055,9 +4121,11 @@ it("restores both reminder choices and sends their original durations", async ()
   fireEvent.change(screen.getByRole("combobox", { name: "Reminder" }), {
     target: { value: "0" },
   })
+  flush()
   fireEvent.change(screen.getByRole("combobox", { name: "Second reminder" }), {
     target: { value: "10080" },
   })
+  flush()
   view.unmount()
   view = mount()
   await beginCreation(creationCases[1])
@@ -4173,6 +4241,7 @@ it.each([
     await beginCreation(creationCases[1])
     input("Title", "All-day calendar dates")
     fireEvent.click(screen.getByRole("checkbox", { name: "All-day event" }))
+    flush()
     expect(screen.getByLabelText("Starts", { exact: true })).toHaveAttribute(
       "type",
       "date"
@@ -4196,8 +4265,10 @@ it("keeps a timed draft while switching to all-day dates and back", async () => 
   input("Title", "Preserved timed draft")
   input("Starts", "2026-12-01T12:45")
   input("Ends (optional)", "2026-12-01T13:45")
-  const toggle = () =>
+  const toggle = () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "All-day event" }))
+    flush()
+  }
   toggle()
   expect(screen.getByLabelText("Starts", { exact: true })).toHaveValue(
     "2026-12-01"
@@ -4250,8 +4321,10 @@ it.each([
     })
     mount()
     await beginCreation(creationCases[1])
-    const toggle = () =>
+    const toggle = () => {
       fireEvent.click(screen.getByRole("checkbox", { name: "All-day event" }))
+      flush()
+    }
     toggle()
     expect(screen.getByLabelText("Starts", { exact: true })).toHaveValue(
       "2030-01-01"
@@ -4317,6 +4390,7 @@ it("leaves an all-day end optional and rejects an earlier last day", async () =>
   await beginCreation(creationCases[1])
   input("Title", "One-day event")
   fireEvent.click(screen.getByRole("checkbox", { name: "All-day event" }))
+  flush()
   input("Starts", "2026-12-02")
   input("Ends (optional)", "2026-12-01")
   submit("Create event")

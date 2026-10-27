@@ -149,14 +149,20 @@ export const WorkflowSuggestionChip: Component<WorkflowSuggestionChipProps> = (
     )
       releaseWorkflowSuggestionSeen(pairId)
   }
-  createEffect(() => {
-    const el = card()
-    if (!el || !enabled() || props.suggestion.status !== "open") return
-    const pairId = props.source.pairId
-    // On screen now: it keeps asking even if another message is sent.
-    markWorkflowSuggestionAsked(pairId)
-    onCleanup(whenSeen(el, () => void reportSeen(pairId)))
-  })
+  createEffect(
+    () => ({
+      el: card(),
+      enabled: enabled(),
+      status: props.suggestion.status,
+      pairId: props.source.pairId,
+    }),
+    ({ el, enabled, status, pairId }) => {
+      if (!el || !enabled || status !== "open") return
+      // On screen now: it keeps asking even if another message is sent.
+      markWorkflowSuggestionAsked(pairId)
+      return whenSeen(el, () => void reportSeen(pairId))
+    }
+  )
 
   const mute = async () => {
     if (await answer("muted")) setMutedHere(true)
@@ -185,7 +191,7 @@ export const WorkflowSuggestionChip: Component<WorkflowSuggestionChipProps> = (
             <ActionRow>
               <PrimaryAction
                 data-workflow-suggestion-save
-                aria-busy={saveAsWorkflow.working()}
+                aria-busy={saveAsWorkflow.working() ? "true" : "false"}
                 disabled={busy()}
                 onClick={save}
               >
@@ -213,7 +219,7 @@ export const WorkflowSuggestionChip: Component<WorkflowSuggestionChipProps> = (
                 }
               >
                 <SecondaryAction
-                  aria-busy={answering() === "dismissed"}
+                  aria-busy={answering() === "dismissed" ? "true" : "false"}
                   disabled={busy()}
                   onClick={() => void answer("dismissed")}
                 >
@@ -224,7 +230,7 @@ export const WorkflowSuggestionChip: Component<WorkflowSuggestionChipProps> = (
                     line. */}
                 <span class="hidden items-center gap-x-1 sm:inline-flex">
                   <SecondaryAction
-                    aria-busy={answering() === "muted"}
+                    aria-busy={answering() === "muted" ? "true" : "false"}
                     aria-describedby={muteHelpId}
                     disabled={busy()}
                     onClick={() => void mute()}

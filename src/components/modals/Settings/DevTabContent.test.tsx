@@ -1,8 +1,10 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import DevTabContent from "./DevTabContent"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => {
   const options = [
@@ -96,6 +98,7 @@ describe("DevTabContent", () => {
     expect(apply).toBeDisabled()
 
     fireEvent.click(staging)
+    flush()
 
     expect(staging).toBeChecked()
     expect(production).not.toBeChecked()
@@ -107,6 +110,7 @@ describe("DevTabContent", () => {
     expect(mocks.clearQueryCaches).not.toHaveBeenCalled()
 
     fireEvent.click(production)
+    flush()
     expect(apply).toBeDisabled()
   })
 
@@ -118,7 +122,9 @@ describe("DevTabContent", () => {
     )
     render(() => <DevTabContent />)
     fireEvent.click(screen.getByRole("radio", { name: /Staging 1/ }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Apply & Reload" }))
+    flush()
 
     expect(mocks.setConfigured).toHaveBeenCalledExactlyOnceWith(
       mocks.options[0].url
@@ -137,10 +143,12 @@ describe("DevTabContent", () => {
     )
 
     fireEvent.click(screen.getByRole("radio", { name: /Staging 1/ }))
+    flush()
     const expectedLink = `${window.location.origin}/settings/dev?apiBase=staging-api`
     expect(link).toHaveValue(expectedLink)
     expect(link).toHaveAttribute("readonly")
     fireEvent.click(screen.getByRole("button", { name: "Copy link" }))
+    flush()
     await Promise.resolve()
 
     expect(mocks.copyTextToClipboard).toHaveBeenCalledExactlyOnceWith(
@@ -157,6 +165,7 @@ describe("DevTabContent", () => {
 
     expect(mocks.clearConfigured).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Use build default" }))
+    flush()
 
     expect(mocks.clearConfigured).toHaveBeenCalledOnce()
     expect(mocks.clearQueryCaches).toHaveBeenCalledOnce()
@@ -186,6 +195,7 @@ describe("DevTabContent", () => {
     expect(screen.getByText(mocks.state.active)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("radio", { name: /Staging 1/ }))
+    flush()
 
     expect(screen.getByRole("button", { name: "Apply & Reload" })).toBeEnabled()
     expect(screen.getByRole("textbox", { name: "Backend link" })).toHaveValue(

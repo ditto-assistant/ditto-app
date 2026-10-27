@@ -4,12 +4,11 @@ import {
   createMemo,
   For,
   Match,
-  on,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useAuth } from "@/hooks/useAuth"
 import { V2FriendsSidebarDirectory } from "@/components/v2/V2FriendsSurface"
@@ -167,18 +166,15 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
     })
   }
 
-  onMount(scrollActiveTabIntoView)
+  onSettled(scrollActiveTabIntoView)
 
-  createEffect(
-    on(
-      settingsSurfaceTab,
-      () => {
-        setExpandedSections(activeSection(), true)
-        scrollActiveTabIntoView()
-      },
-      { defer: true }
-    )
-  )
+  createEffect(settingsSurfaceTab, (_tab, previous) => {
+    if (previous === undefined) return
+    setExpandedSections((sections) => {
+      sections[activeSection()] = true
+    })
+    queueMicrotask(scrollActiveTabIntoView)
+  })
 
   return (
     <section class="v2-sidebar-section" aria-label={`${title()} sections`}>
@@ -208,8 +204,10 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
             {(item) => (
               <button
                 type="button"
-                class="v2-sidebar-settings-link"
-                classList={{ "is-active": isActiveTab(item.id) }}
+                class={[
+                  "v2-sidebar-settings-link",
+                  { "is-active": isActiveTab(item.id) },
+                ]}
                 aria-current={isActiveTab(item.id) ? "page" : undefined}
                 onClick={() => selectSettingsTab(item.id)}
               >
@@ -234,10 +232,12 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
                       type="button"
                       class="v2-sidebar-settings-group-trigger"
                       aria-label={t(settingsSectionLabel(section))}
-                      aria-expanded={expanded()}
+                      aria-expanded={expanded() ? "true" : "false"}
                       aria-controls={sectionId}
                       onClick={() =>
-                        setExpandedSections(section, (isOpen) => !isOpen)
+                        setExpandedSections((sections) => {
+                          sections[section] = !sections[section]
+                        })
                       }
                     >
                       <span>{t(settingsSectionLabel(section))}</span>
@@ -253,11 +253,13 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
                           {(item) => (
                             <button
                               type="button"
-                              class="v2-sidebar-settings-link"
-                              classList={{
-                                "is-active": isActiveTab(item.id),
-                                "is-danger": item.customClass === "danger",
-                              }}
+                              class={[
+                                "v2-sidebar-settings-link",
+                                {
+                                  "is-active": isActiveTab(item.id),
+                                  "is-danger": item.customClass === "danger",
+                                },
+                              ]}
                               aria-current={
                                 isActiveTab(item.id) ? "page" : undefined
                               }

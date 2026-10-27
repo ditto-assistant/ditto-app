@@ -1,8 +1,9 @@
-import { Polymorphic } from "@kobalte/core"
+import { Polymorphic } from "@kobalte/core/polymorphic"
 import { cva, type VariantProps } from "class-variance-authority"
-import { ComponentProps, splitProps, ValidComponent } from "solid-js"
+import { omit } from "solid-js"
 
 import { cn } from "@/lib/utils"
+import type { ComponentProps, ValidComponent } from "@solidjs/web"
 
 const buttonVariants = cva(
   "inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-[background-color,color,border-color,box-shadow,opacity] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive",
@@ -43,14 +44,16 @@ type ButtonProps<T extends ValidComponent = "button"> = ComponentProps<T> &
   }
 
 function Button<T extends ValidComponent = "button">(props: ButtonProps<T>) {
-  const [local, rest] = splitProps(props as ButtonProps<"button">, [
+  const local = props as ButtonProps<"button">
+  const rest = omit(
+    props as ButtonProps<"button">,
     "class",
     "className",
     "variant",
     "size",
     "as",
-    "onPointerDown",
-  ])
+    "onPointerDown"
+  )
 
   const handlePointerDown = (e: PointerEvent) => {
     // Vibrate on press for tactile feedback (10ms is subtle, 20ms for destructive)

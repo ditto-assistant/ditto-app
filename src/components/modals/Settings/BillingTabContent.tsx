@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import "./V2UsageSettings.css"
 import { useQuery } from "@tanstack/solid-query"
 import {
@@ -14,7 +15,7 @@ import {
   createSignal,
   createUniqueId,
   For,
-  onMount,
+  onSettled,
   Show,
   untrack,
 } from "solid-js"
@@ -100,19 +101,19 @@ const WebBillingTabContent: Component<{
   const userQuery = useUser()
   let retainedUserID = authUser()?.uid
   const [retainedUser, setRetainedUser] = createSignal<User | undefined>(
-    userQuery.isPending || userQuery.isError ? undefined : userQuery.data
+    userQuery.isPending || userQuery.isError ? undefined : queryData(userQuery)
   )
-  createEffect(() => {
-    const nextUserID = authUser()?.uid
-    const currentUser =
-      userQuery.isPending || userQuery.isError ? undefined : userQuery.data
-    if (retainedUserID !== nextUserID) {
-      retainedUserID = nextUserID
-      setRetainedUser(currentUser)
-    } else if (currentUser) {
-      setRetainedUser(currentUser)
+  createEffect(
+    () => ({ nextUserID: authUser()?.uid, currentUser: queryData(userQuery) }),
+    ({ nextUserID, currentUser }) => {
+      if (retainedUserID !== nextUserID) {
+        retainedUserID = nextUserID
+        setRetainedUser(currentUser)
+      } else if (currentUser) {
+        setRetainedUser(currentUser)
+      }
     }
-  })
+  )
   const tiersQuery = useQuery(() => ({
     queryKey: ["subscriptionTiers"],
     queryFn: getSubscriptionTiers,
@@ -189,28 +190,23 @@ const WebBillingTabContent: Component<{
 
   const user = () => {
     if (userQuery.isError) return undefined
-    if (userQuery.isLoading || userQuery.isPending)
+    if (userQuery.isPending)
       return retainedUserID === authUser()?.uid ? retainedUser() : undefined
     // Keep refreshes reactive without subscribing the Settings boundary to
     // Solid Query's resource, which can suspend the whole surface on reset.
     void userQuery.dataUpdatedAt
-    return untrack(() => userQuery.data)
+    return untrack(() => queryData(userQuery))
   }
   const isUserReady = (): boolean =>
     !userQuery.isPending && !userQuery.isError && !!user()
 
-  onMount(() => {
+  onSettled(() => {
     void loadBillingStoreEnvironment().then(setBillingEnvironment)
   })
 
   const paidTiers = createMemo(() => {
-    if (
-      tiersQuery.isLoading ||
-      tiersQuery.isPending ||
-      tiersQuery.status !== "success"
-    )
-      return []
-    return (tiersQuery.data?.tiers ?? []).filter((tier) =>
+    if (tiersQuery.isPending || tiersQuery.status !== "success") return []
+    return (queryData(tiersQuery)?.tiers ?? []).filter((tier) =>
       monthlyPriceForTier(tier)
     )
   })
@@ -250,11 +246,9 @@ const WebBillingTabContent: Component<{
     hasActiveTestFlightSubscription(user(), billingEnvironment())
   const testFlightTierNumber = () => testFlightPlanTierNumber(user())
   const testFlightTier = () =>
-    (tiersQuery.isLoading ||
-    tiersQuery.isPending ||
-    tiersQuery.status !== "success"
+    (tiersQuery.isPending || tiersQuery.status !== "success"
       ? []
-      : (tiersQuery.data?.tiers ?? [])
+      : (queryData(tiersQuery)?.tiers ?? [])
     ).find((tier) => tier.planTier === (testFlightTierNumber() ?? 0))
   const testFlightStatusLabel = () =>
     formatTestFlightSubscriptionStatus(
@@ -271,24 +265,26 @@ const WebBillingTabContent: Component<{
   // and re-show the billing group (it moved the Usage scroll position).
   let retainedPlanUserID = authUser()?.uid
   const [retainedStripePlan, setRetainedStripePlan] = createSignal(false)
-  createEffect(() => {
-    const nextUserID = authUser()?.uid
-    const subscription = resourceSubscriptionQuery.isSuccess
-      ? resourceSubscriptionQuery.data
-      : undefined
-    if (retainedPlanUserID !== nextUserID) {
-      retainedPlanUserID = nextUserID
-      setRetainedStripePlan(false)
+  createEffect(
+    () => ({
+      nextUserID: authUser()?.uid,
+      subscription: queryData(resourceSubscriptionQuery),
+    }),
+    ({ nextUserID, subscription }) => {
+      if (retainedPlanUserID !== nextUserID) {
+        retainedPlanUserID = nextUserID
+        setRetainedStripePlan(false)
+      }
+      if (!subscription) return
+      setRetainedStripePlan(
+        subscription.available &&
+          !subscription.legacy &&
+          subscription.planKey !== "free" &&
+          subscription.planKey !== "payg" &&
+          ["active", "trialing", "past_due"].includes(subscription.status)
+      )
     }
-    if (!subscription) return
-    setRetainedStripePlan(
-      subscription.available &&
-        !subscription.legacy &&
-        subscription.planKey !== "free" &&
-        subscription.planKey !== "payg" &&
-        ["active", "trialing", "past_due"].includes(subscription.status)
-    )
-  })
+  )
   const hasStripeResourceSubscription = () =>
     retainedPlanUserID === authUser()?.uid && retainedStripePlan()
   const canManageStripeSubscription = () => {
@@ -409,7 +405,7 @@ const WebBillingTabContent: Component<{
       </details>
       {/* This surface is personal; organization billing lives in the Admin
           console. */}
-      <div id="personal-auto-top-up" tabIndex={-1}>
+      <div id="personal-auto-top-up" tabindex={-1}>
         <AutoTopUpCard />
       </div>
       <details class="border-t">
@@ -599,7 +595,9 @@ const WebBillingTabContent: Component<{
                                           ? `${planDescriptionID} ${planStateID}`
                                           : planDescriptionID
                                       }
-                                      aria-pressed={isSelected()}
+                                      aria-pressed={
+                                        isSelected() ? "true" : "false"
+                                      }
                                       onClick={() =>
                                         setSelectedPlanTier(tier.planTier)
                                       }

@@ -7,12 +7,11 @@ import {
   createEffect,
   createMemo,
   For,
-  JSX,
+  Loading,
   Match,
-  on,
   onCleanup,
+  onSettled,
   Show,
-  Suspense,
   Switch,
   untrack,
   useContext,
@@ -86,6 +85,7 @@ import {
 } from "@/lib/navigationSpaces"
 import "./V2SettingsMobileCraft.css"
 import V2StudioSettingsLayout from "@/components/v2/V2StudioSettingsLayout"
+import type { JSX } from "@solidjs/web"
 
 const SETTINGS_SURFACE_PANEL_ID = "settings-surface-panel"
 const settingsTabId = (tabId: string) => `settings-tab-${tabId}`
@@ -393,7 +393,7 @@ export function SettingsSurfaceContent(props: {
   onCleanup(() => settingsScrollPositions.dispose())
   onCleanup(() => nestedSettingsScrollPositions.dispose())
 
-  createEffect(() => {
+  onSettled(() => {
     const element = settingsScrollRef
     if (!element) return
     const guards = installSettingsScrollResetGuards(element, {
@@ -411,30 +411,30 @@ export function SettingsSurfaceContent(props: {
     })
     settingsScrollGuards = guards
     guards.restoreRootScroll(settingsScrollPositions.get(untrack(activeTab)))
-    onCleanup(() => {
+    return () => {
       guards.dispose()
       settingsScrollGuards = undefined
-    })
+    }
+  })
+
+  createEffect(activeTab, (tab, previous) => {
+    if (previous !== undefined) {
+      settingsScrollGuards?.restoreRootScroll(settingsScrollPositions.get(tab))
+    }
   })
 
   createEffect(
-    on(
-      activeTab,
-      (tab) => {
-        settingsScrollGuards?.restoreRootScroll(
-          settingsScrollPositions.get(tab)
-        )
-      },
-      { defer: true }
-    )
+    () => ({
+      tab: activeTab(),
+      pending: features.isPending,
+      visible: activeTabIsVisible(),
+      fallback: visibleNavItems()[0]?.id,
+    }),
+    ({ tab, pending, visible, fallback }) => {
+      if (!pending && !visible && fallback && tab !== fallback)
+        selectTab(fallback)
+    }
   )
-
-  createEffect(() => {
-    const tab = activeTab()
-    if (features.isLoading || features.isPending || activeTabIsVisible()) return
-    const fallback = visibleNavItems()[0]?.id
-    if (fallback && tab !== fallback) selectTab(fallback)
-  })
 
   const focusSettingsTab = (tabId: string) => {
     queueMicrotask(() => document.getElementById(settingsTabId(tabId))?.focus())
@@ -503,9 +503,9 @@ export function SettingsSurfaceContent(props: {
                   type="button"
                   role="tab"
                   onClick={() => selectTab(item.id)}
-                  aria-selected={activeTab() === item.id}
+                  aria-selected={activeTab() === item.id ? "true" : "false"}
                   aria-controls={SETTINGS_SURFACE_PANEL_ID}
-                  tabIndex={activeTab() === item.id ? 0 : -1}
+                  tabindex={activeTab() === item.id ? 0 : -1}
                   class={cn(
                     "flex h-10 w-full items-center gap-2 rounded-md px-3 text-left text-sm font-medium transition-colors",
                     activeTab() === item.id
@@ -556,7 +556,7 @@ export function SettingsSurfaceContent(props: {
             class="settings-surface-scroll native-bottom-reachability-scroll min-h-0 flex-1 overflow-auto"
           >
             <div class="v2-settings-route">
-              <Suspense fallback={<SettingsSkeleton />}>
+              <Loading on={activeTab()} fallback={<SettingsSkeleton />}>
                 <Show
                   when={activeTabIsVisible()}
                   fallback={
@@ -660,7 +660,7 @@ export function SettingsSurfaceContent(props: {
                     </Match>
                   </Switch>
                 </Show>
-              </Suspense>
+              </Loading>
             </div>
           </div>
         </div>

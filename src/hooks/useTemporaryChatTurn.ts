@@ -159,11 +159,13 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
 
   // Only the newest send may write results; a cancelled or superseded turn
   // unwinding later must not touch the message the user is now reading.
+  let inFlightMessageID: string | null = null
   let requestSeq = 0
   let promptInFlight = false
   let disposed = false
 
   const markIdle = (): void => {
+    inFlightMessageID = null
     setStreamingMessageID(null)
     setV2TemporaryChatStreaming(false)
   }
@@ -179,7 +181,7 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
 
   const cancel = (): void => {
     const chatID = activeTemporaryChatID()
-    const messageID = streamingMessageID()
+    const messageID = inFlightMessageID
     requestSeq += 1
     if (promptInFlight) {
       promptInFlight = false
@@ -215,6 +217,7 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
     const messageID = beginTemporaryChatTurn(chatID, [
       { type: "text", content: trimmed },
     ])
+    inFlightMessageID = messageID
     setStreamingMessageID(messageID)
     setV2TemporaryChatStreaming(true)
     const edit = (update: (output: ContentV2[]) => void): void => {

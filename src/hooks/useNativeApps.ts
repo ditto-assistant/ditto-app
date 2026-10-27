@@ -259,11 +259,13 @@ export function useConnectNativeApp() {
     }
   }
   window.addEventListener("message", onMessage)
-  createEffect(() => {
-    const uid = user()?.uid ?? ""
-    if (owner && owner !== uid) cleanup()
-    owner = uid
-  })
+  createEffect(
+    () => user()?.uid ?? "",
+    (uid) => {
+      if (owner && owner !== uid) cleanup()
+      owner = uid
+    }
+  )
   onCleanup(() => {
     cleanup()
     window.removeEventListener("message", onMessage)

@@ -7,7 +7,13 @@ import {
   ShieldCheck,
   Wrench,
 } from "lucide-solid"
-import { type Component, createResource, createSignal, Show } from "solid-js"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  Loading,
+  Show,
+} from "solid-js"
 import { getInferenceTraceContent } from "@/api/inferenceEndpoints"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -70,14 +76,10 @@ const InferenceTurnHeader: Component<{
 }> = (props) => {
   const t = useT()
   const [open, setOpen] = createSignal(false)
-  const [content] = createResource(
-    () => (open() && props.context.traceId ? props.context.traceId : null),
-    async (traceId) => {
-      const result = await getInferenceTraceContent(traceId)
-      if (result.err || !result.ok) throw result.err ?? new Error("trace")
-      return result.ok
-    }
-  )
+  const content = createMemo(() => {
+    const traceId = open() && props.context.traceId
+    return traceId ? getInferenceTraceContent(traceId) : undefined
+  })
   const modelLine = () => {
     const requested = props.context.requestedModel
     const ran = props.context.model
@@ -116,7 +118,7 @@ const InferenceTurnHeader: Component<{
           <button
             type="button"
             class="ml-auto inline-flex items-center gap-1 text-muted-foreground hover:text-foreground"
-            aria-expanded={open()}
+            aria-expanded={open() ? "true" : "false"}
             onClick={() => setOpen(!open())}
           >
             <Show
@@ -159,8 +161,7 @@ const InferenceTurnHeader: Component<{
       </Show>
       <Show when={open()}>
         <div class="rounded-md border border-border/60 bg-background/60">
-          <Show
-            when={!content.loading}
+          <Loading
             fallback={
               <p class="px-3 py-2 text-xs text-muted-foreground">
                 <T>Loading system prompt…</T>
@@ -168,7 +169,7 @@ const InferenceTurnHeader: Component<{
             }
           >
             <Show
-              when={!content.error}
+              when={!content()?.err}
               fallback={
                 <p class="px-3 py-2 text-xs text-destructive">
                   <T>Could not load this trace.</T>
@@ -176,7 +177,7 @@ const InferenceTurnHeader: Component<{
               }
             >
               <Show
-                when={content()?.systemPrompt}
+                when={content()?.ok?.systemPrompt}
                 fallback={
                   <p class="px-3 py-2 text-xs text-muted-foreground">
                     <T>This request carried no system prompt.</T>
@@ -190,7 +191,7 @@ const InferenceTurnHeader: Component<{
                 )}
               </Show>
             </Show>
-          </Show>
+          </Loading>
         </div>
       </Show>
     </div>

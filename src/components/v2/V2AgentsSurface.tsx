@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "solid-js"
+import { lazy, Loading } from "solid-js"
 import { T } from "@/i18n"
 
 const AgentIntegrations = lazy(
@@ -11,7 +11,7 @@ const AgentIntegrations = lazy(
  */
 export default function V2AgentsSurface() {
   return (
-    <Suspense
+    <Loading
       fallback={
         <div class="v2-settings-status" role="status">
           <T>Loading integrations…</T>
@@ -19,6 +19,6 @@ export default function V2AgentsSurface() {
       }
     >
       <AgentIntegrations />
-    </Suspense>
+    </Loading>
   )
 }

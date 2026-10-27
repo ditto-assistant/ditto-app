@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   EMPTY_ONBOARDING_PROFILE,
@@ -82,8 +82,7 @@ vi.mock("@/hooks/useOnboardingProfile", () => ({
     unavailable: () => false,
   }),
   usePatchOnboardingProfile: () => ({
-    mutate: mocks.patch,
-    mutateAsync: (patch: unknown) => {
+    mutate: (patch: unknown) => {
       mocks.patch(patch)
       return Promise.resolve(patch)
     },
@@ -200,8 +199,11 @@ vi.mock("./steps/DoneStep", () => ({
 
 import OnboardingScreen from "./OnboardingScreen"
 
-const click = (name: string) =>
+const click = (name: string) => {
+  flush()
   fireEvent.click(screen.getByRole("button", { name }))
+  flush()
+}
 
 describe("OnboardingScreen", () => {
   beforeEach(() => {

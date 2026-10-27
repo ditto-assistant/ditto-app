@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, renderHook } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -67,15 +68,18 @@ describe("resolving a workflow approval", () => {
     const { result, invalidated } = setup()
 
     await expect(
-      result.mutateAsync({ actionId: "action-1", apply: true, runId: "run-1" })
+      result.mutate({ actionId: "action-1", apply: true, runId: "run-1" })
     ).rejects.toBe(error)
 
+    flush()
     expect(mocks.notifyError).toHaveBeenCalledWith(
       error,
       expect.any(Function),
       expect.objectContaining({ operation: "Couldn't apply this action" })
     )
+    flush()
     expect(mocks.toast.error).not.toHaveBeenCalled()
+    flush()
     expect(invalidated()).toEqual(
       expect.arrayContaining([
         '["recipe-pending-actions"]',
@@ -90,20 +94,23 @@ describe("resolving a workflow approval", () => {
     })
     const { result, invalidated } = setup()
 
-    await result.mutateAsync({
+    await result.mutate({
       actionId: "action-1",
       apply: true,
       always: true,
       runId: "run-1",
     })
 
+    flush()
     expect(mocks.toast.warning).toHaveBeenCalledWith(
       "googledrive__download_file didn't go through",
       expect.objectContaining({
         description: expect.stringContaining("won't ask again"),
       })
     )
+    flush()
     expect(mocks.toast.success).not.toHaveBeenCalled()
+    flush()
     expect(invalidated()).toContain('["recipe-pending-actions"]')
   })
 
@@ -113,9 +120,11 @@ describe("resolving a workflow approval", () => {
     })
     const { result } = setup()
 
-    await result.mutateAsync({ actionId: "action-1", apply: true })
+    await result.mutate({ actionId: "action-1", apply: true })
 
+    flush()
     expect(mocks.toast.success).toHaveBeenCalledWith("Action applied")
+    flush()
     expect(mocks.toast.warning).not.toHaveBeenCalled()
   })
 })

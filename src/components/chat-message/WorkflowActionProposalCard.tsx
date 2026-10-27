@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   ArrowRight,
   Check,
@@ -81,10 +82,10 @@ export const WorkflowActionProposalCard: Component<{
   const alreadyDone = createMemo(() => {
     const p = props.proposal
     if (p.action === "delete") {
-      const list = recipes.data?.recipes
+      const list = queryData(recipes)?.recipes
       return !!list && !list.some((r) => r.id === p.recipeId)
     }
-    const auto = automations.data?.automations.find(
+    const auto = queryData(automations)?.automations.find(
       (a) => a.id === p.automationId
     )
     if (!auto) return false
@@ -115,14 +116,14 @@ export const WorkflowActionProposalCard: Component<{
           void queryClient.invalidateQueries({ queryKey: ["automations"] })
         }
         try {
-          await delRecipe.mutateAsync(p.recipeId)
+          await delRecipe.mutate(p.recipeId)
         } catch {
           // The schedule is already gone; say exactly what changed.
           setState(p.automationId ? "partial" : "error")
           return
         }
       } else {
-        await setEnabled.mutateAsync({
+        await setEnabled.mutate({
           id: p.automationId!,
           enabled: p.action === "resume",
         })

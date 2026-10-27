@@ -1,12 +1,11 @@
 import { FileText } from "lucide-solid"
 import {
-  batch,
   createEffect,
-  createResource,
+  createMemo,
   createSignal,
-  ErrorBoundary,
+  Errored,
+  Loading,
   Show,
-  Suspense,
   untrack,
   useContext,
 } from "solid-js"
@@ -85,7 +84,7 @@ function ReleaseNotesError(props: {
           type="button"
           class="v2-notification-action is-primary"
           disabled={updateApplying()}
-          aria-busy={updateApplying()}
+          aria-busy={updateApplying() ? "true" : "false"}
           onClick={() => applyUpdate()}
         >
           <span class="v2-notification-action-label">
@@ -125,7 +124,7 @@ type ReleaseNotesContentProps = {
 
 /** Mounted inside the local boundary so module and render failures stay here. */
 function ReleaseNotesAttempt(props: ReleaseNotesContentProps) {
-  const [ready] = createResource(async () => {
+  const ready = createMemo(async () => {
     // Preview failures take the same Suspense/ErrorBoundary path as a failed
     // version module. The retry below remounts a fresh loader in both cases.
     if (import.meta.env.VITE_SIMULATOR) {
@@ -164,12 +163,10 @@ function ReleaseNotesAttempt(props: ReleaseNotesContentProps) {
 export function ReleaseNotesContent(props: ReleaseNotesContentProps) {
   const [attempt, setAttempt] = createSignal(0)
   const retry = (): void => {
-    batch(() => {
-      // Clear a simulator failure, then use precisely the production remount
-      // path. Each version wrapper creates a fresh lazy(loader) on that mount.
-      if (props.review) openWhatsNewVersion(props.version)
-      setAttempt((value) => value + 1)
-    })
+    // Clear a simulator failure, then use precisely the production remount
+    // path. Each version wrapper creates a fresh lazy(loader) on that mount.
+    if (props.review) openWhatsNewVersion(props.version)
+    setAttempt((value) => value + 1)
   }
   return (
     <Show
@@ -181,7 +178,7 @@ export function ReleaseNotesContent(props: ReleaseNotesContentProps) {
       keyed
     >
       {(request) => (
-        <ErrorBoundary
+        <Errored
           fallback={() => (
             <ReleaseNotesError
               onRetry={retry}
@@ -191,14 +188,14 @@ export function ReleaseNotesContent(props: ReleaseNotesContentProps) {
             />
           )}
         >
-          <Suspense fallback={<ReleaseNotesLoading />}>
+          <Loading fallback={<ReleaseNotesLoading />}>
             <ReleaseNotesAttempt
               version={request.version}
               review={request.review}
               acknowledge={props.acknowledge}
             />
-          </Suspense>
-        </ErrorBoundary>
+          </Loading>
+        </Errored>
       )}
     </Show>
   )
@@ -210,27 +207,30 @@ function AcknowledgeVisibleRelease(props: {
 }) {
   const drawer = useContext(DrawerDialogContext)
   let acknowledged = false
-  createEffect(() => {
-    // This effect is beneath the version's Suspense and only exists in its
-    // successful content branch. Loading, failed and unavailable notes cannot
-    // mark the installed-version announcement read or save an acknowledgement.
-    if (
-      acknowledged ||
-      !props.acknowledge ||
-      !drawer?.active() ||
-      selectedWhatsNewVersion() !== props.version
-    )
-      return
-    acknowledged = true
-    untrack(() => {
-      track("whats_new", {
-        action: "view",
-        context: props.version,
-        entry: "drawer",
+  createEffect(
+    () => ({
+      active: drawer?.active(),
+      selected: selectedWhatsNewVersion(),
+      version: props.version,
+      acknowledge: props.acknowledge,
+    }),
+    ({ active, selected, version, acknowledge }) => {
+      // This effect is beneath the version's Suspense and only exists in its
+      // successful content branch. Loading, failed and unavailable notes cannot
+      // mark the installed-version announcement read or save an acknowledgement.
+      if (acknowledged || !acknowledge || !active || selected !== version)
+        return
+      acknowledged = true
+      untrack(() => {
+        track("whats_new", {
+          action: "view",
+          context: version,
+          entry: "drawer",
+        })
+        void acknowledge(version)
       })
-      void props.acknowledge?.(props.version)
-    })
-  })
+    }
+  )
   return null
 }
 
@@ -245,7 +245,7 @@ export default function WhatsNew() {
       <DialogContent
         class="v2-feedback-dialog whats-new-drawer"
         hideCloseButton={updateApplying()}
-        aria-busy={updateApplying()}
+        aria-busy={updateApplying() ? "true" : "false"}
         onEscapeKeyDown={(event) => {
           if (updateApplying()) event.preventDefault()
         }}

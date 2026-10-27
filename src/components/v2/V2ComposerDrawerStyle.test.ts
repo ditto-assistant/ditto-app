@@ -22,9 +22,7 @@ describe("V2 mobile composer drawer styles", () => {
   it("removes bottom primary navigation without remounting the retained composer", () => {
     expect(feed).not.toContain("V2MobileNavigation")
     expect(feed).toContain("<Show when={keepComposerMounted()}>")
-    expect(feed).toContain(
-      'classList={{ "is-composer-hidden": !showComposer() }}'
-    )
+    expect(feed).toContain('{ "is-composer-hidden": !showComposer() }')
     expect(styles).toMatch(
       /\.v2-mobile-command-region\.is-composer-hidden \{\s*display: none;/
     )

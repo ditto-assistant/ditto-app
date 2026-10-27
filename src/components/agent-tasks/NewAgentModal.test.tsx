@@ -1,6 +1,7 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mockCloseHandler = vi.fn()
@@ -151,6 +152,7 @@ import {
   SingleAgentTab,
   WorkflowTab,
 } from "@/components/agent-tasks/NewAgentModal"
+import type { JSX } from "@solidjs/web"
 
 describe("NewAgentModal", () => {
   beforeEach(() => {
@@ -182,12 +184,17 @@ describe("NewAgentModal", () => {
     const goal = screen.getByRole("textbox", {
       name: "Goal",
     }) as HTMLTextAreaElement
+    flush()
     expect(tasks).toHaveLength(2)
+    flush()
     expect(new Set([...tasks, goal].map((field) => field.id)).size).toBe(3)
     for (const field of [...tasks, goal] as HTMLTextAreaElement[]) {
+      flush()
       expect(field.labels).toHaveLength(1)
+      flush()
       expect(field.labels?.[0]).toBeVisible()
       fireEvent.input(field, { target: { value: "A detailed task" } })
+      flush()
       expect(field).toHaveAccessibleName(field === goal ? "Goal" : "Task")
     }
   })
@@ -196,11 +203,14 @@ describe("NewAgentModal", () => {
     render(() => <NewAgentModal />)
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
 
+    flush()
     expect(mockWithScrollPreservationSync).toHaveBeenCalledWith(
       mockCloseHandler,
       { durationMs: 1800 }
     )
+    flush()
     expect(mockCloseHandler).toHaveBeenCalledOnce()
   })
 
@@ -208,11 +218,14 @@ describe("NewAgentModal", () => {
     render(() => <NewAgentModal />)
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    flush()
 
+    flush()
     expect(mockWithScrollPreservationSync).toHaveBeenCalledWith(
       mockCloseHandler,
       { durationMs: 1800 }
     )
+    flush()
     expect(mockCloseHandler).toHaveBeenCalledOnce()
   })
 
@@ -229,11 +242,15 @@ describe("NewAgentModal", () => {
     fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
       target: { value: "Run tests" },
     })
+    flush()
 
+    flush()
     expect(screen.getByRole("button", { name: "Run task" })).toBeDisabled()
+    flush()
     expect(screen.getByRole("status")).toHaveTextContent(
       "Loading workspace details"
     )
+    flush()
     expect(createAgentJob).not.toHaveBeenCalled()
   })
 
@@ -255,8 +272,11 @@ describe("NewAgentModal", () => {
     fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
       target: { value: "Run tests" },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+    flush()
 
+    flush()
     expect(createAgentJob).toHaveBeenCalledWith(
       "user-123",
       expect.objectContaining({ kgID: "app_a_owner" })
@@ -271,12 +291,15 @@ describe("NewAgentModal", () => {
     await vi.waitFor(() =>
       expect(screen.getByText(/task belongs to Space A/i)).toBeInTheDocument()
     )
+    flush()
     expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith(
       "user-123",
       "app_a_owner",
       "job-1"
     )
+    flush()
     expect(mockAgentTaskScope.request).not.toHaveBeenCalled()
+    flush()
     expect(close).not.toHaveBeenCalled()
   })
 
@@ -287,18 +310,23 @@ describe("NewAgentModal", () => {
     fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
       target: { value: "Build my personal dashboard" },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+    flush()
 
     await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+    flush()
     expect(createAgentJob).toHaveBeenCalledWith(
       "user-123",
       expect.objectContaining({ kgID: "" })
     )
+    flush()
     expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith(
       "user-123",
       "",
       "job-main-1"
     )
+    flush()
     expect(mockAgentTaskScope.request).toHaveBeenCalledWith({
       jobId: "job-main-1",
       userId: "user-123",
@@ -323,18 +351,23 @@ describe("NewAgentModal", () => {
     fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
       target: { value: "Build the company dashboard" },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+    flush()
 
     await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+    flush()
     expect(createAgentJob).toHaveBeenCalledWith(
       "user-123",
       expect.objectContaining({ kgID: "app_acme_company-owner" })
     )
+    flush()
     expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith(
       "user-123",
       "app_acme_company-owner",
       "job-company-1"
     )
+    flush()
     expect(mockAgentTaskScope.request).toHaveBeenCalledWith({
       jobId: "job-company-1",
       userId: "user-123",
@@ -350,12 +383,17 @@ describe("NewAgentModal", () => {
       name: "Ditto credits",
     })
     const byok = billing.getByRole("button", { name: "BYOK OpenRouter" })
+    flush()
     expect(dittoTokens).toHaveAttribute("aria-pressed", "true")
+    flush()
     expect(byok).toHaveAttribute("aria-pressed", "false")
 
     fireEvent.click(byok)
+    flush()
 
+    flush()
     expect(dittoTokens).toHaveAttribute("aria-pressed", "false")
+    flush()
     expect(byok).toHaveAttribute("aria-pressed", "true")
   })
 
@@ -367,12 +405,17 @@ describe("NewAgentModal", () => {
       name: "Ditto credits",
     })
     const byok = billing.getByRole("button", { name: "BYOK OpenRouter" })
+    flush()
     expect(dittoTokens).toHaveAttribute("aria-pressed", "true")
+    flush()
     expect(byok).toHaveAttribute("aria-pressed", "false")
 
     fireEvent.click(byok)
+    flush()
 
+    flush()
     expect(dittoTokens).toHaveAttribute("aria-pressed", "false")
+    flush()
     expect(byok).toHaveAttribute("aria-pressed", "true")
   })
 
@@ -382,16 +425,21 @@ describe("NewAgentModal", () => {
     const slider = screen.getByRole("slider", {
       name: "Max parallel sub-agents: 4",
     })
+    flush()
     expect(slider).toHaveAttribute("type", "range")
+    flush()
     expect(slider).toHaveValue("4")
 
     fireEvent.input(slider, { target: { value: "6" } })
+    flush()
 
+    flush()
     expect(
       screen.getByRole("slider", {
         name: "Max parallel sub-agents: 6",
       })
     ).toBe(slider)
+    flush()
     expect(slider).toHaveValue("6")
   })
 
@@ -409,9 +457,13 @@ describe("NewAgentModal", () => {
       screen.getByPlaceholderText(/Describe the multi-part work/),
       { target: { value: "Audit everything" } }
     )
+    flush()
 
+    flush()
     expect(screen.getByRole("button", { name: "Plan workflow" })).toBeDisabled()
+    flush()
     expect(screen.getByRole("status")).toHaveTextContent("Shared is read-only")
+    flush()
     expect(createAgentWorkflow).not.toHaveBeenCalled()
   })
 
@@ -436,7 +488,9 @@ describe("NewAgentModal", () => {
       screen.getByPlaceholderText(/Describe the multi-part work/),
       { target: { value: "Audit everything" } }
     )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Plan workflow" }))
+    flush()
     expect(createAgentWorkflow).toHaveBeenCalledWith(
       "user-123",
       expect.objectContaining({ kgID: "app_a_owner" })
@@ -455,7 +509,9 @@ describe("NewAgentModal", () => {
       },
     })
 
+    flush()
     expect(await screen.findByText("Planned for Space A")).toBeInTheDocument()
+    flush()
     expect(screen.getByRole("button", { name: "Approve & run" })).toBeDisabled()
   })
 })

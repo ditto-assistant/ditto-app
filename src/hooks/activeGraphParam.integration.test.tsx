@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { TestRouter } from "@/test/renderWithRouter"
 import {
   cleanup,
   fireEvent,
@@ -7,7 +8,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { Route, Router } from "@solidjs/router"
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import ViewUrlSync from "@/components/ViewUrlSync"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
@@ -82,16 +83,18 @@ describe("graph switch routing", () => {
     render(() => (
       <QueryClientProvider client={queryClient}>
         <ThreadProvider>
-          <Router>
-            <Route
-              path="*"
-              component={() => (
-                <GraphParamProvider>
-                  <Harness />
-                </GraphParamProvider>
-              )}
-            />
-          </Router>
+          <TestRouter
+            routes={[
+              {
+                path: "*",
+                component: () => (
+                  <GraphParamProvider>
+                    <Harness />
+                  </GraphParamProvider>
+                ),
+              },
+            ]}
+          />
         </ThreadProvider>
       </QueryClientProvider>
     ))
@@ -131,16 +134,18 @@ describe("graph switch routing", () => {
       render(() => (
         <QueryClientProvider client={queryClient}>
           <ThreadProvider>
-            <Router>
-              <Route
-                path="*"
-                component={() => (
-                  <GraphParamProvider>
-                    <Harness />
-                  </GraphParamProvider>
-                )}
-              />
-            </Router>
+            <TestRouter
+              routes={[
+                {
+                  path: "*",
+                  component: () => (
+                    <GraphParamProvider>
+                      <Harness />
+                    </GraphParamProvider>
+                  ),
+                },
+              ]}
+            />
           </ThreadProvider>
         </QueryClientProvider>
       ))
@@ -187,9 +192,9 @@ describe("graph switch routing", () => {
     render(() => (
       <QueryClientProvider client={queryClient}>
         <ThreadProvider>
-          <Router>
-            <Route path="*" component={() => <ViewUrlSync />} />
-          </Router>
+          <TestRouter
+            routes={[{ path: "*", component: () => <ViewUrlSync /> }]}
+          />
         </ThreadProvider>
       </QueryClientProvider>
     ))

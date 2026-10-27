@@ -1,5 +1,4 @@
-import type { JSX } from "solid-js"
-import { createUniqueId, For, Index, Show } from "solid-js"
+import { createUniqueId, For, Show } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
   Popover,
@@ -18,6 +17,7 @@ import { V2_LIBRARY_TYPE_FILTERS } from "@/components/v2/v2LibraryModel"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, type TranslateFn, useT } from "@/i18n"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import type { JSX } from "@solidjs/web"
 
 export type {
   V2FileCategory,
@@ -196,6 +196,8 @@ export function V2FileFilterMenu(props: {
           directory.sourceFilter() !== "all" ||
           directory.typeFilter().size > 0 ||
           directory.sort() !== "date"
+            ? "true"
+            : "false"
         }
       >
         <V2Icon name="file-filter" />
@@ -225,10 +227,12 @@ export function V2FileFilterMenu(props: {
                 {(type) => (
                   <button
                     type="button"
-                    classList={{
+                    class={{
                       "is-selected": directory.typeFilter().has(type.id),
                     }}
-                    aria-pressed={directory.typeFilter().has(type.id)}
+                    aria-pressed={
+                      directory.typeFilter().has(type.id) ? "true" : "false"
+                    }
                     onClick={() => directory.toggleTypeFilter(type.id)}
                   >
                     <span>{t(type.label)}</span>
@@ -259,10 +263,12 @@ export function V2FileFilterMenu(props: {
                 {(source) => (
                   <button
                     type="button"
-                    classList={{
+                    class={{
                       "is-selected": directory.sourceFilter() === source.id,
                     }}
-                    aria-pressed={directory.sourceFilter() === source.id}
+                    aria-pressed={
+                      directory.sourceFilter() === source.id ? "true" : "false"
+                    }
                     onClick={() => selectSource(source.id)}
                   >
                     <span>{source.label}</span>
@@ -299,7 +305,7 @@ export function V2FileFilterMenu(props: {
                     <div class="v2-file-filter-agent-group-label">
                       {group.label}
                     </div>
-                    <Index each={group.choices}>
+                    <For keyed={false} each={group.choices}>
                       {(agent) => {
                         const index = () =>
                           agentChoices().findIndex(
@@ -307,11 +313,13 @@ export function V2FileFilterMenu(props: {
                           )
                         return (
                           <label
-                            class="v2-file-filter-agent-option"
-                            classList={{
-                              "is-selected":
-                                directory.agentFilter() === agent().id,
-                            }}
+                            class={[
+                              "v2-file-filter-agent-option",
+                              {
+                                "is-selected":
+                                  directory.agentFilter() === agent().id,
+                              },
+                            ]}
                           >
                             <input
                               type="radio"
@@ -327,7 +335,7 @@ export function V2FileFilterMenu(props: {
                           </label>
                         )
                       }}
-                    </Index>
+                    </For>
                   </Show>
                 )}
               </For>
@@ -351,10 +359,12 @@ export function V2FileFilterMenu(props: {
                   <button
                     type="button"
                     role="radio"
-                    classList={{
+                    class={{
                       "is-selected": directory.sort() === option.id,
                     }}
-                    aria-checked={directory.sort() === option.id}
+                    aria-checked={
+                      directory.sort() === option.id ? "true" : "false"
+                    }
                     onClick={() => selectSort(option.id)}
                   >
                     <span>{option.label}</span>
@@ -399,7 +409,7 @@ export function V2FileLibraryToolbar() {
           <PopoverTrigger
             class="v2-file-toolbar-button v2-file-toolbar-folder"
             aria-label="Filter by folder"
-            aria-pressed={directory.folderFilter() !== null}
+            aria-pressed={directory.folderFilter() !== null ? "true" : "false"}
             title={
               directory.folderFilter() === null
                 ? "All folders"
@@ -419,7 +429,9 @@ export function V2FileLibraryToolbar() {
               <strong>Folder</strong>
               <button
                 type="button"
-                aria-pressed={directory.folderFilter() === null}
+                aria-pressed={
+                  directory.folderFilter() === null ? "true" : "false"
+                }
                 onClick={() => directory.selectFolderFilter(null)}
               >
                 All folders
@@ -431,7 +443,9 @@ export function V2FileLibraryToolbar() {
                 {(folder) => (
                   <button
                     type="button"
-                    aria-pressed={directory.folderFilter() === folder}
+                    aria-pressed={
+                      directory.folderFilter() === folder ? "true" : "false"
+                    }
                     onClick={() => directory.selectFolderFilter(folder)}
                   >
                     <span>{folder || "Top level"}</span>
@@ -448,7 +462,7 @@ export function V2FileLibraryToolbar() {
           type="button"
           class="v2-file-toolbar-button v2-file-toolbar-starred"
           aria-label="Starred"
-          aria-pressed={directory.starredOnly()}
+          aria-pressed={directory.starredOnly() ? "true" : "false"}
           title="Starred files on this device"
           onClick={() => directory.setStarredOnly(!directory.starredOnly())}
         >
@@ -470,7 +484,9 @@ export function V2FileLibraryToolbar() {
                 {(option) => (
                   <button
                     type="button"
-                    aria-pressed={directory.sort() === option.id}
+                    aria-pressed={
+                      directory.sort() === option.id ? "true" : "false"
+                    }
                     onClick={() => directory.selectSort(option.id)}
                   >
                     <span>{option.label}</span>
@@ -540,26 +556,36 @@ export function V2FileDirectoryRow(props: {
   const row = (
     <button
       type="button"
-      class={`v2-file-row ${props.class ?? ""}`}
-      classList={{
-        "is-nested": (props.depth ?? 0) > 0,
-        "is-expanded": props.expanded === true,
-      }}
+      class={[
+        `v2-file-row ${props.class ?? ""}`,
+        {
+          "is-nested": (props.depth ?? 0) > 0,
+          "is-expanded": props.expanded === true,
+        },
+      ]}
       style={
         props.depth ? { "--v2-file-row-depth": String(props.depth) } : undefined
       }
       disabled={props.disabled}
       aria-current={props.selected ? "true" : undefined}
-      aria-expanded={props.expanded}
+      aria-expanded={
+        props.expanded === undefined
+          ? undefined
+          : props.expanded
+            ? "true"
+            : "false"
+      }
       aria-label={props.label ?? `Open ${props.title}`}
       onClick={props.onClick}
     >
       <span
-        class="v2-file-kind"
-        classList={{
-          "has-preview": Boolean(props.previewURL),
-          "has-type-icon": hasTypeIcon(),
-        }}
+        class={[
+          "v2-file-kind",
+          {
+            "has-preview": Boolean(props.previewURL),
+            "has-type-icon": hasTypeIcon(),
+          },
+        ]}
         aria-hidden="true"
       >
         <Show
@@ -587,13 +613,15 @@ export function V2FileDirectoryRow(props: {
   if (!props.actions) return row
   return (
     <div
-      class="v2-file-row-wrap"
+      class={[
+        "v2-file-row-wrap",
+        {
+          "is-selected": props.selected === true,
+          "has-metadata": props.location !== undefined,
+        },
+      ]}
       data-layout-key={props.layoutKey}
       data-file-kind={props.icon}
-      classList={{
-        "is-selected": props.selected === true,
-        "has-metadata": props.location !== undefined,
-      }}
     >
       {row}
       <Show when={props.location !== undefined}>
@@ -633,7 +661,13 @@ export function V2FileDirectoryRow(props: {
           type="button"
           class="v2-file-star"
           aria-label={`${props.starred ? "Unstar" : "Star"} ${props.title}`}
-          aria-pressed={props.starred}
+          aria-pressed={
+            props.starred === undefined
+              ? undefined
+              : props.starred
+                ? "true"
+                : "false"
+          }
           title={
             props.starred ? "Remove star on this device" : "Star on this device"
           }
@@ -654,7 +688,7 @@ export function V2FileLayoutToggle() {
       <button
         type="button"
         aria-label="List view"
-        aria-pressed={directory.layout() === "list"}
+        aria-pressed={directory.layout() === "list" ? "true" : "false"}
         onClick={() => directory.selectLayout("list")}
       >
         <svg
@@ -673,7 +707,7 @@ export function V2FileLayoutToggle() {
       <button
         type="button"
         aria-label="Grid view"
-        aria-pressed={directory.layout() === "grid"}
+        aria-pressed={directory.layout() === "grid" ? "true" : "false"}
         onClick={() => directory.selectLayout("grid")}
       >
         <V2Icon name="grid" />

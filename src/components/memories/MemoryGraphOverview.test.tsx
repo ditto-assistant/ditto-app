@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -74,6 +75,7 @@ describe("MemoryGraphOverview search and map", () => {
   it("keeps an explicit topic view after the overview remounts", async () => {
     await open([cluster(1, "Travel")])
     fireEvent.click(screen.getByRole("button", { name: "Map view" }))
+    flush()
     cleanup()
     await open([cluster(1, "Travel")])
     expect(screen.getByRole("button", { name: "Map view" })).toHaveAttribute(
@@ -86,13 +88,16 @@ describe("MemoryGraphOverview search and map", () => {
     const search = await open([cluster(1, "Travel"), cluster(2, "Cooking")])
     expect(count(2)).toBeVisible()
     fireEvent.input(search, { target: { value: " TRAVEL " } })
+    flush()
     expect(topicButtons()).toHaveLength(1)
     expect(count(1)).toBeVisible()
     fireEvent.input(search, { target: { value: "missing" } })
+    flush()
     expect(topicButtons()).toHaveLength(0)
     expect(count(0)).toBeVisible()
     expect(screen.getByText("No matching topics")).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }))
+    flush()
     expect(topicButtons()).toHaveLength(2)
     expect(count(2)).toBeVisible()
   })
@@ -105,6 +110,7 @@ describe("MemoryGraphOverview search and map", () => {
       screen.getByRole("button", { name: "Explore Cooking, 4 subjects" })
     ).toHaveTextContent(/4 subjects$/)
     fireEvent.input(search, { target: { value: "Solo" } })
+    flush()
     expect(screen.getByText("1 topic")).toBeVisible()
     expect(screen.queryByText("1 topics")).toBeNull()
   })
@@ -112,12 +118,14 @@ describe("MemoryGraphOverview search and map", () => {
   it("finds the displayed fallback label for an empty topic name", async () => {
     const search = await open([cluster(1, ""), cluster(2, "Cooking")])
     fireEvent.input(search, { target: { value: "UNNAMED TOPIC" } })
+    flush()
     expect(topicButtons()).toHaveLength(1)
     expect(
       screen.getByRole("button", { name: "Explore Unnamed topic, 4 subjects" })
     ).toBeVisible()
     expect(count(1)).toBeVisible()
     fireEvent.input(search, { target: { value: "Cooking" } })
+    flush()
     expect(
       screen.queryByRole("button", { name: /Explore Unnamed topic/ })
     ).toBeNull()
@@ -130,6 +138,7 @@ describe("MemoryGraphOverview search and map", () => {
       cluster(2, "Travel", 4),
     ])
     fireEvent.click(screen.getByRole("button", { name: "Map view" }))
+    flush()
     const travel = screen.getByRole("button", {
       name: "Explore Travel, 4 subjects",
     })
@@ -140,11 +149,14 @@ describe("MemoryGraphOverview search and map", () => {
     expect(before.color).not.toBe("")
     expect(before.width).not.toBe("")
     fireEvent.input(search, { target: { value: "Travel" } })
+    flush()
     expect(topicButtons()).toHaveLength(1)
     expect(travel.style.borderColor).toBe(before.color)
     expect(travel.style.width).toBe(before.width)
     fireEvent.click(screen.getByRole("button", { name: "List view" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Map view" }))
+    flush()
     expect(travel.style.borderColor).toBe(before.color)
     expect(travel.style.width).toBe(before.width)
   })
@@ -166,10 +178,12 @@ describe("MemoryGraphOverview search and map", () => {
     reads.id = 0
     reads.size = 0
     fireEvent.click(screen.getByRole("button", { name: "Map view" }))
+    flush()
     expect(topicButtons()).toHaveLength(80)
     expect(reads.id).toBeLessThanOrEqual(80 * 12)
     expect(reads.size).toBeLessThanOrEqual(80 * 12)
     fireEvent.input(search, { target: { value: "Topic 79" } })
+    flush()
     expect(topicButtons()).toHaveLength(1)
     expect(count(1)).toBeVisible()
   })
@@ -183,8 +197,10 @@ describe("MemoryGraphOverview search and map", () => {
     renderOverview()
     const search = await screen.findByRole("searchbox")
     fireEvent.input(search, { target: { value: "Travel" } })
+    flush()
     expect(search).toHaveValue("Travel")
     setKg("second")
+    flush()
     await screen.findByRole("button", { name: "Explore Cooking, 4 subjects" })
     expect(screen.getByRole("searchbox")).toHaveValue("")
   })
@@ -199,12 +215,14 @@ describe("MemoryGraphOverview search and map", () => {
     renderOverview()
     await screen.findByRole("searchbox")
     fireEvent.click(screen.getByRole("button", { name: "Map view" }))
+    flush()
     const before = screen.getByRole("button", {
       name: "Explore Travel, 4 subjects",
     })
     const oldColor = before.style.borderColor
     const oldWidth = before.style.width
     setActiveKg("second")
+    flush()
     await waitFor(() => expect(count(1)).toBeVisible())
     const after = screen.getByRole("button", {
       name: "Explore Travel, 4 subjects",
@@ -227,4 +245,15 @@ it("defaults to topic list when the host has no matchMedia API", async () => {
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+it("keeps failures local and recovers through an uncached retry", async () => {
+  mocks.overview.mockRejectedValueOnce(new Error("offline"))
+  mocks.overview.mockResolvedValue({ ok: graph([cluster(1, "Travel")]) })
+  renderOverview()
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }))
+  flush()
+  await screen.findByRole("button", { name: "Explore Travel, 4 subjects" })
+  expect(screen.getByRole("searchbox")).toHaveValue("")
+  expect(mocks.overview).toHaveBeenLastCalledWith("", "no-cache")
 })

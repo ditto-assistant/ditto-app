@@ -90,7 +90,9 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
                     selectedReason() === option.value ? "default" : "outline"
                   }
                   class="justify-start"
-                  aria-pressed={selectedReason() === option.value}
+                  aria-pressed={
+                    selectedReason() === option.value ? "true" : "false"
+                  }
                   onClick={() => setSelectedReason(option.value)}
                   disabled={isSubmitting()}
                 >

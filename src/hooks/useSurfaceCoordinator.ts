@@ -1,5 +1,5 @@
 import { activeCodeThreadId } from "@/lib/codeThreads"
-import { type Accessor, batch, createSignal } from "solid-js"
+import { type Accessor, createSignal } from "solid-js"
 import {
   showV2Chat,
   v2CardSurfaceView,
@@ -154,7 +154,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     // Read the safe, already-loaded directory only on this action; no new
     // query or render-time dependency is needed to label a Main draft.
     const main = agent ? undefined : mainIdentity()
-    batch(() => {
+    {
       closeFriendSearch()
       showV2Chat()
       setActiveThreadId(null)
@@ -162,7 +162,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
         agent ?? { agentId: main!.agentId, agentName: main!.name, main: true }
       )
       requestNewChat()
-    })
+    }
   }
 
   // Decided when read, not when the draft opened: launch opens the draft
@@ -186,13 +186,13 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openChatDirectory = (): void => {
-    batch(() => {
+    {
       closeFriendSearch()
       showV2Chat()
       setActiveThreadId(null)
       clearPendingAgentThread()
       requestNewChat()
-    })
+    }
   }
 
   const openMainAgent = (): void => {
@@ -235,12 +235,12 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openFriendSearch = (): void => {
-    batch(() => {
+    {
       leaveCardSurface()
       setSelectedFriendshipId(null)
       requestFriends()
       setFriendSearchOpen(true)
-    })
+    }
   }
 
   const openFriend = (friendshipId: number): void => {
@@ -403,7 +403,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const guarded =
     <Args extends unknown[]>(action: (...args: Args) => void) =>
     (...args: Args): void =>
-      runAfterSurfaceLeave(() => batch(() => action(...args)))
+      runAfterSurfaceLeave(() => action(...args))
 
   return {
     surface: mainSurface,

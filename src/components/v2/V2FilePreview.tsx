@@ -1,21 +1,20 @@
 import {
-  batch,
   createEffect,
   createMemo,
   createSignal,
   createUniqueId,
+  deep,
   For,
-  type JSX,
   lazy,
+  Loading,
   Match,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
-  Suspense,
   Switch,
 } from "solid-js"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import {
   ArrowLeft,
@@ -128,6 +127,7 @@ import {
   v2PreviewStatusLabel,
   v2PreviewTitle,
 } from "@/components/v2/v2FilePreviewChrome"
+import type { JSX } from "@solidjs/web"
 
 const PdfPreview = lazy(() => import("@/components/PdfPreview"))
 const DocxArtifactViewer = lazy(() => import("@/components/DocxArtifactViewer"))
@@ -167,7 +167,7 @@ export default function V2FilePreview(props: {
     new URLSearchParams(window.location.search).get("workbook-preview") === "1"
   ) {
     return (
-      <Suspense fallback={<WorkbookLoading />}>
+      <Loading fallback={<WorkbookLoading />}>
         <WorkbookEditor
           onBack={() => {
             const url = new URL(window.location.href)
@@ -175,7 +175,7 @@ export default function V2FilePreview(props: {
             window.location.assign(url.href)
           }}
         />
-      </Suspense>
+      </Loading>
     )
   }
   const t = useT()
@@ -256,12 +256,10 @@ export default function V2FilePreview(props: {
     () => props.target.artifactId
   )
 
-  // `isPending || isLoading` rather than `isLoading` alone: a rehydrated query
-  // is pending with fetchStatus idle, and reading `.data` there would suspend
-  // the surface boundary.
-  const detail = createMemo(() =>
-    readQuery.isPending || readQuery.isLoading ? undefined : readQuery.data
-  )
+  const detail = createMemo(() => {
+    const result = queryData(readQuery)
+    return result ? deep(result) : undefined
+  })
   const artifact = createMemo<AgentArtifact | undefined>(() =>
     activeKgID() === undefined
       ? undefined
@@ -274,11 +272,7 @@ export default function V2FilePreview(props: {
   const attachment = createMemo<AgentArtifactAttachment | undefined>(
     () => detail()?.attachment
   )
-  const shareURL = createMemo(() =>
-    shareQuery.isPending || shareQuery.isLoading
-      ? ""
-      : shareQuery.data?.publicUrl || ""
-  )
+  const shareURL = createMemo(() => queryData(shareQuery)?.publicUrl || "")
 
   const displayKind = createMemo(() => {
     const current = artifact()
@@ -339,12 +333,11 @@ export default function V2FilePreview(props: {
   const dirty = () => draft() !== draftSourceContent()
   const updateDraft = (content: string): void => {
     if (content === draft()) return
-    batch(() => {
-      setDraft(content)
-      // Opening recovered work alone must not publish it. A new edit resumes
-      // autosave; otherwise the recovery banner offers an explicit Save.
-      setRestoredDraft(false)
-    })
+
+    setDraft(content)
+    // Opening recovered work alone must not publish it. A new edit resumes
+    // autosave; otherwise the recovery banner offers an explicit Save.
+    setRestoredDraft(false)
   }
   const status = createMemo(() => {
     if (savePending()) return t(msg("Saving…"))
@@ -373,15 +366,13 @@ export default function V2FilePreview(props: {
     current: AgentArtifactReadResult,
     restoreEditor: boolean
   ): void => {
-    batch(() => {
-      setDraft(current.content)
-      setDraftSourceContent(current.content)
-      setDraftBaseRevision(current.revision)
-      setSaveConflict(false)
-      setSaveError("")
-      setRestoredDraft(false)
-      if (restoreEditor) setEditorRestoreToken((token) => token + 1)
-    })
+    setDraft(current.content)
+    setDraftSourceContent(current.content)
+    setDraftBaseRevision(current.revision)
+    setSaveConflict(false)
+    setSaveError("")
+    setRestoredDraft(false)
+    if (restoreEditor) setEditorRestoreToken((token) => token + 1)
   }
 
   let draftIdentityRevision = 0
@@ -389,20 +380,31 @@ export default function V2FilePreview(props: {
   let previousDraftContent = ""
   let previousArtifactId = props.target.artifactId
   let hasInitializedDraft = false
-  createEffect(() => {
-    const identity = JSON.stringify([
-      authUser()?.uid,
-      activeKgID(),
-      props.target.agentId,
-      props.target.artifactId,
-    ])
-    if (identity !== requestedDraftIdentity) {
-      draftIdentityRevision += 1
-      previousDraftContent = draft()
-      const artifactChanged = previousArtifactId !== props.target.artifactId
-      previousArtifactId = props.target.artifactId
-      requestedDraftIdentity = identity
-      batch(() => {
+  createEffect(
+    () => ({
+      identity: JSON.stringify([
+        authUser()?.uid,
+        activeKgID(),
+        props.target.agentId,
+        props.target.artifactId,
+      ]),
+      result: detail(),
+      scope: draftScope(),
+      initialized: initializedDraftKey(),
+      pending: savePending(),
+      content: draft(),
+      sourceContent: draftSourceContent(),
+      baseRevision: draftBaseRevision(),
+    }),
+    ({ identity, result, scope }) => {
+      const identityChanged = identity !== requestedDraftIdentity
+      if (identityChanged) {
+        draftIdentityRevision += 1
+        previousDraftContent = draft()
+        const artifactChanged = previousArtifactId !== props.target.artifactId
+        previousArtifactId = props.target.artifactId
+        requestedDraftIdentity = identity
+
         setInitializedDraftKey(null)
         setDraft("")
         setDraftSourceContent("")
@@ -424,16 +426,14 @@ export default function V2FilePreview(props: {
         resolveLeave?.(false)
         resolveLeave = undefined
         setLeaveOpen(false)
-      })
-    }
-    const current = detail()
-    const scope = draftScope()
-    if (!current || !scope || current.artifact.id !== props.target.artifactId)
-      return
-    const key = v2FileDraftKey(scope)
-    if (initializedDraftKey() !== key) {
-      const local = current.artifact.editable ? readV2FileDraft(scope) : null
-      batch(() => {
+      }
+      const current = result
+      if (!current || !scope || current.artifact.id !== props.target.artifactId)
+        return
+      const key = v2FileDraftKey(scope)
+      if (identityChanged || initializedDraftKey() !== key) {
+        const local = current.artifact.editable ? readV2FileDraft(scope) : null
+
         if (local && local.content !== current.content) {
           setDraft(local.content)
           setDraftSourceContent(local.sourceContent)
@@ -453,55 +453,59 @@ export default function V2FilePreview(props: {
         }
         hasInitializedDraft = true
         setInitializedDraftKey(key)
-      })
-      return
-    }
 
-    // The mutation updates the query cache before its promise resolves. Wait
-    // for its acknowledgement before comparing that content with newer typing.
-    if (savePending()) return
-    const baseRevision = draftBaseRevision()
-    if (baseRevision !== null && current.revision < baseRevision) return
-    if (
-      current.revision === baseRevision &&
-      current.content === draftSourceContent()
-    )
-      return
-    if (current.content !== draftSourceContent()) {
-      if (current.content === draft()) {
-        batch(() => {
+        return
+      }
+
+      // The mutation updates the query cache before its promise resolves. Wait
+      // for its acknowledgement before comparing that content with newer typing.
+      if (savePending()) return
+      const baseRevision = draftBaseRevision()
+      if (baseRevision !== null && current.revision < baseRevision) return
+      if (
+        current.revision === baseRevision &&
+        current.content === draftSourceContent()
+      )
+        return
+      if (current.content !== draftSourceContent()) {
+        if (current.content === draft()) {
           setDraftSourceContent(current.content)
           setDraftBaseRevision(current.revision)
           setSaveConflict(false)
-        })
-      } else if (!dirty()) {
-        replaceDraftWithRemote(current, true)
-      } else {
-        setSaveConflict(true)
+        } else if (!dirty()) {
+          replaceDraftWithRemote(current, true)
+        } else {
+          setSaveConflict(true)
+        }
+        return
       }
-      return
+      // Only metadata changed: preserve the draft, advance its actual CAS base.
+      setDraftBaseRevision(current.revision)
     }
-    // Only metadata changed: preserve the draft, advance its actual CAS base.
-    setDraftBaseRevision(current.revision)
-  })
+  )
 
-  createEffect(() => {
-    const scope = draftScope()
-    const baseRevision = draftBaseRevision()
-    if (
-      !scope ||
-      initializedDraftKey() !== v2FileDraftKey(scope) ||
-      baseRevision === null
-    )
-      return
-    const content = draft()
-    const sourceContent = draftSourceContent()
-    const ok =
-      content === sourceContent
-        ? clearV2FileDraft(scope)
-        : writeV2FileDraft(scope, { content, sourceContent, baseRevision })
-    setLocalDraftAvailable(ok)
-  })
+  createEffect(
+    () => ({
+      scope: draftScope(),
+      baseRevision: draftBaseRevision(),
+      initialized: initializedDraftKey(),
+      content: draft(),
+      sourceContent: draftSourceContent(),
+    }),
+    ({ scope, baseRevision, initialized, content, sourceContent }) => {
+      if (
+        !scope ||
+        initialized !== v2FileDraftKey(scope) ||
+        baseRevision === null
+      )
+        return
+      const ok =
+        content === sourceContent
+          ? clearV2FileDraft(scope)
+          : writeV2FileDraft(scope, { content, sourceContent, baseRevision })
+      setLocalDraftAvailable(ok)
+    }
+  )
 
   const draftOwnershipKey = (): string | null => {
     const key = draftKey()
@@ -532,39 +536,37 @@ export default function V2FilePreview(props: {
     resolveLeave?.(false)
     resolveLeave = undefined
   })
-  onMount(() => {
+  onSettled(() => {
     const warnBeforeUnload = (event: BeforeUnloadEvent): void => {
       if (!dirty() && !savePending()) return
       event.preventDefault()
       event.returnValue = ""
     }
     window.addEventListener("beforeunload", warnBeforeUnload)
-    onCleanup(() =>
-      window.removeEventListener("beforeunload", warnBeforeUnload)
-    )
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload)
   })
   // A by-id open (chat card, deep link, notification) has no artifact in hand,
   // so Recents can only learn about it once the detail read lands.
-  createEffect(() => {
-    const resolved = detail()?.artifact
-    if (resolved) props.onArtifactResolved?.(resolved)
-  })
+  createEffect(
+    () => detail()?.artifact,
+    (resolved) => {
+      if (resolved) props.onArtifactResolved?.(resolved)
+    }
+  )
 
   let rootRef: HTMLDivElement | undefined
   let fullscreenRef: HTMLButtonElement | undefined
   let renameInputRef: HTMLInputElement | undefined
 
   createEffect(
-    on(
-      () =>
-        [draftKey(), displayKind(), props.focusDocument, isDesktop()] as const,
-      ([key, kind, focusDocument, desktop]) => {
-        if (!key || kind === "unknown") return
-        // Focused Files documents use the whole app shell on desktop. Mobile
-        // opens them as a full-screen surface to preserve the narrow viewport.
-        setFullscreen(kind === "markdown" && !!focusDocument && !desktop)
-      }
-    )
+    () =>
+      [draftKey(), displayKind(), props.focusDocument, isDesktop()] as const,
+    ([key, kind, focusDocument, desktop]) => {
+      if (!key || kind === "unknown") return
+      // Focused Files documents use the whole app shell on desktop. Mobile
+      // opens them as a full-screen surface to preserve the narrow viewport.
+      setFullscreen(kind === "markdown" && !!focusDocument && !desktop)
+    }
   )
 
   const toggleFullscreen = (): void => {
@@ -583,8 +585,8 @@ export default function V2FilePreview(props: {
     setActionsOpen(false)
     if (returnFocus) actionsTrigger?.focus({ preventScroll: true })
   }
-  createEffect(() => {
-    if (!actionsOpen()) return
+  createEffect(actionsOpen, (open) => {
+    if (!open) return
     const dismiss = (event: PointerEvent): void => {
       const target = event.target as Node
       if (actionsDrawer?.contains(target) || actionsTrigger?.contains(target))
@@ -601,7 +603,7 @@ export default function V2FilePreview(props: {
       closeActions(!acceptsFocus)
     }
     document.addEventListener("pointerdown", dismiss)
-    onCleanup(() => document.removeEventListener("pointerdown", dismiss))
+    return () => document.removeEventListener("pointerdown", dismiss)
   })
   /** Menu keyboard model: arrows move, Home/End jump, Escape closes. */
   const onActionsKeyDown = (event: KeyboardEvent): void => {
@@ -643,8 +645,7 @@ export default function V2FilePreview(props: {
       role="menuitem"
       disabled={action.disabled}
       tabindex="-1"
-      class="v2-preview-drawer-item"
-      classList={{ "v2-menu-danger": !!action.danger }}
+      class={["v2-preview-drawer-item", { "v2-menu-danger": !!action.danger }]}
       onClick={() => {
         // Return focus to "…" before the action runs; an action that opens
         // a dialog then takes focus from there as usual.
@@ -661,37 +662,27 @@ export default function V2FilePreview(props: {
     </button>
   )
 
-  createEffect(() => {
-    if (
-      !props.focusDocument ||
-      displayKind() !== "markdown" ||
-      !fullscreen() ||
-      !rootRef
-    )
-      return
-    onCleanup(
-      containFocusedDocument(
+  createEffect(
+    () => !!props.focusDocument && displayKind() === "markdown" && fullscreen(),
+    (contain) => {
+      if (!contain || !rootRef) return
+      return containFocusedDocument(
         rootRef,
         documentReturnFocus,
         rootRef.closest<HTMLElement>(".v2-files-surface")
       )
-    )
-  })
+    }
+  )
 
   // Focus follows the mode change so a keyboard user is not stranded on a
   // button that just moved out from under them.
-  createEffect(
-    on(
-      fullscreen,
-      (isFullscreen) => {
-        if (isFullscreen || isDesktop()) rootRef?.focus()
-        else fullscreenRef?.focus()
-      },
-      { defer: true }
-    )
-  )
+  createEffect(fullscreen, (isFullscreen, previous) => {
+    if (previous === undefined) return
+    if (isFullscreen || isDesktop()) rootRef?.focus()
+    else fullscreenRef?.focus()
+  })
 
-  onMount(() => {
+  onSettled(() => {
     if (fullscreen()) rootRef?.focus({ preventScroll: true })
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.isComposing || event.key !== "Escape")
@@ -720,20 +711,15 @@ export default function V2FilePreview(props: {
       setFullscreen(false)
     }
     window.addEventListener("keydown", onKeyDown)
-    onCleanup(() => window.removeEventListener("keydown", onKeyDown))
+    return () => window.removeEventListener("keydown", onKeyDown)
   })
 
-  createEffect(
-    on(
-      renaming,
-      (isRenaming) => {
-        if (!isRenaming) return
-        renameInputRef?.focus()
-        renameInputRef?.select()
-      },
-      { defer: true }
-    )
-  )
+  createEffect(renaming, (isRenaming, previous) => {
+    if (previous === undefined) return
+    if (!isRenaming) return
+    renameInputRef?.focus()
+    renameInputRef?.select()
+  })
 
   const save = async (options?: {
     baseRevision?: number
@@ -758,7 +744,7 @@ export default function V2FilePreview(props: {
     setSavePending(true)
     setSaveError("")
     try {
-      const updated = await updateArtifact.mutateAsync({
+      const updated = await updateArtifact.mutate({
         agentId: scope.agentId,
         artifactId: scope.artifactId,
         kg: scope.kgID,
@@ -767,14 +753,14 @@ export default function V2FilePreview(props: {
         silent: true,
       })
       if (!stillOwnsDraft(scopeKey)) return false
-      batch(() => {
-        setDraftSourceContent(content)
-        setDraftBaseRevision(updated.revision)
-        setSaveConflict(false)
-        setRestoredDraft(false)
-        setSaved(true)
-      })
-      return !dirty()
+
+      setDraftSourceContent(content)
+      setDraftBaseRevision(updated.revision)
+      setSaveConflict(false)
+      setRestoredDraft(false)
+      setSaved(true)
+
+      return draft() === content
     } catch (error) {
       if (!stillOwnsDraft(scopeKey)) return false
       if (hasErrorStatus(error, 409)) setSaveConflict(true)
@@ -788,30 +774,46 @@ export default function V2FilePreview(props: {
     }
   }
 
-  createEffect(() => {
-    const ownershipKey = draftOwnershipKey()
-    const content = draft()
-    if (
-      !ownershipKey ||
-      !stillOwnsDraft(ownershipKey) ||
-      displayKind() !== "markdown" ||
-      !canEditContent() ||
-      !dirty() ||
-      restoredDraft() ||
-      savePending() ||
-      saveConflict() ||
-      saveError() ||
-      conflictResolutionPending() ||
-      leaveOpen() ||
-      confirmingDelete()
-    )
-      return
-    const timer = window.setTimeout(() => {
-      // Scope checks also cover leaving and returning to the same document.
-      if (stillOwnsDraft(ownershipKey) && draft() === content) void save()
-    }, DOCUMENT_AUTOSAVE_DELAY_MS)
-    onCleanup(() => window.clearTimeout(timer))
-  })
+  createEffect(
+    () => ({
+      ownershipKey: draftOwnershipKey(),
+      content: draft(),
+      initialized: initializedDraftKey(),
+      key: draftKey(),
+      kind: displayKind(),
+      writable: canEditContent(),
+      dirty: dirty(),
+      restored: restoredDraft(),
+      pending: savePending(),
+      conflict: saveConflict(),
+      error: saveError(),
+      resolving: conflictResolutionPending(),
+      leaving: leaveOpen(),
+      deleting: confirmingDelete(),
+    }),
+    ({ ownershipKey, content }) => {
+      if (
+        !ownershipKey ||
+        !stillOwnsDraft(ownershipKey) ||
+        displayKind() !== "markdown" ||
+        !canEditContent() ||
+        !dirty() ||
+        restoredDraft() ||
+        savePending() ||
+        saveConflict() ||
+        saveError() ||
+        conflictResolutionPending() ||
+        leaveOpen() ||
+        confirmingDelete()
+      )
+        return
+      const timer = window.setTimeout(() => {
+        // Scope checks also cover leaving and returning to the same document.
+        if (stillOwnsDraft(ownershipKey) && draft() === content) void save()
+      }, DOCUMENT_AUTOSAVE_DELAY_MS)
+      return () => window.clearTimeout(timer)
+    }
+  )
 
   // Metadata/refetch updates keep the same editing session and its Undo state.
   const assistantScopeKey = createMemo(() =>
@@ -860,19 +862,14 @@ export default function V2FilePreview(props: {
     setAssistantReviewError("")
     setAssistantReviewNotice("")
   }
-  createEffect(
-    on(
-      assistantScopeKey,
-      () => {
-        setAssistantOpen(false)
-        clearAssistantReview()
-        setAssistantApplied(null)
-        setAssistantSelection("")
-        setAssistantPrompt("")
-      },
-      { defer: true }
-    )
-  )
+  createEffect(assistantScopeKey, (_value, previous) => {
+    if (previous === undefined) return
+    setAssistantOpen(false)
+    clearAssistantReview()
+    setAssistantApplied(null)
+    setAssistantSelection("")
+    setAssistantPrompt("")
+  })
   const openAssistant = () => {
     const bridge = assistantBridge()
     if (!bridge || !canEditContent() || !isEditing()) return
@@ -1096,11 +1093,11 @@ export default function V2FilePreview(props: {
       )
       return
     }
-    batch(() => {
-      setDraft(draftSourceContent())
-      setRestoredDraft(false)
-      setSaveError("")
-    })
+
+    setDraft(draftSourceContent())
+    setRestoredDraft(false)
+    setSaveError("")
+
     finishLeave(true)
   }
 
@@ -1256,35 +1253,37 @@ export default function V2FilePreview(props: {
     if (!scope) return
     const key = draftOwnershipKey()
     if (!key) return
-    await deleteArtifact.mutateAsync({
+    await deleteArtifact.mutate({
       agentId: file.agentId,
       artifactId: file.id,
     })
     clearV2FileDraft(scope)
     if (!stillOwnsDraft(key)) return
-    batch(() => {
-      setDraft(draftSourceContent())
-      setConfirmingDelete(false)
-    })
+
+    setDraft(draftSourceContent())
+    setConfirmingDelete(false)
+
     props.onBack()
   }
 
   return (
     <div
-      class="v2-file-preview"
-      classList={{
-        "is-fullscreen": fullscreen(),
-        "is-document": displayKind() === "markdown",
-        "has-workbook":
-          artifact()?.metadata?.workbookFormat === "xlsx" ||
-          (/\.xlsx$/i.test(
-            artifact()?.originalFilename ||
-              artifact()?.path ||
-              artifact()?.title ||
-              ""
-          ) &&
-            !!artifactOpenURL(artifact(), attachment())),
-      }}
+      class={[
+        "v2-file-preview",
+        {
+          "is-fullscreen": fullscreen(),
+          "is-document": displayKind() === "markdown",
+          "has-workbook":
+            artifact()?.metadata?.workbookFormat === "xlsx" ||
+            (/\.xlsx$/i.test(
+              artifact()?.originalFilename ||
+                artifact()?.path ||
+                artifact()?.title ||
+                ""
+            ) &&
+              !!artifactOpenURL(artifact(), attachment())),
+        },
+      ]}
       ref={(element) => {
         rootRef = element
       }}
@@ -1293,8 +1292,7 @@ export default function V2FilePreview(props: {
       <header class="v2-preview-bar">
         <button
           type="button"
-          class="v2-preview-back"
-          classList={{ "has-label": !!props.backText }}
+          class={["v2-preview-back", { "has-label": !!props.backText }]}
           aria-label={props.backLabel ?? t(msg("Back to files"))}
           title={props.backLabel ?? t(msg("Back to files"))}
           onClick={() => runAfterSurfaceLeave(props.onBack)}
@@ -1392,7 +1390,7 @@ export default function V2FilePreview(props: {
                   ? t(msg("Switch to reading mode"))
                   : t(msg("Switch to editing mode"))
               }
-              aria-pressed={isEditing()}
+              aria-pressed={isEditing() ? "true" : "false"}
               onClick={() => setIsEditing(!isEditing())}
             >
               <Show
@@ -1424,7 +1422,7 @@ export default function V2FilePreview(props: {
               aria-label={t(msg("Edit with Ditto"))}
               title={t(msg("Edit with Ditto"))}
               aria-haspopup="dialog"
-              aria-expanded={assistantOpen()}
+              aria-expanded={assistantOpen() ? "true" : "false"}
               disabled={!assistantBridge()}
               onClick={openAssistant}
             >
@@ -1434,8 +1432,14 @@ export default function V2FilePreview(props: {
           <Show when={canShowSource()}>
             <button
               type="button"
-              class="v2-preview-action v2-preview-source-action"
-              aria-pressed={viewMode() === "source"}
+              class={[
+                "v2-preview-action v2-preview-source-action",
+                {
+                  "is-active": viewMode() === "source",
+                  "v2-preview-document-secondary": displayKind() === "markdown",
+                },
+              ]}
+              aria-pressed={viewMode() === "source" ? "true" : "false"}
               aria-label={
                 viewMode() === "source"
                   ? displayKind() === "markdown" && editable()
@@ -1443,10 +1447,6 @@ export default function V2FilePreview(props: {
                     : t(msg("Show file preview"))
                   : t(msg("Show file source"))
               }
-              classList={{
-                "is-active": viewMode() === "source",
-                "v2-preview-document-secondary": displayKind() === "markdown",
-              }}
               onClick={() =>
                 setViewMode(viewMode() === "source" ? "preview" : "source")
               }
@@ -1530,14 +1530,16 @@ export default function V2FilePreview(props: {
           <Show when={!isDesktop()}>
             <button
               type="button"
-              class="v2-preview-action"
-              classList={{
-                "v2-preview-document-secondary": displayKind() === "markdown",
-              }}
+              class={[
+                "v2-preview-action",
+                {
+                  "v2-preview-document-secondary": displayKind() === "markdown",
+                },
+              ]}
               ref={(element) => {
                 fullscreenRef = element
               }}
-              aria-pressed={fullscreen()}
+              aria-pressed={fullscreen() ? "true" : "false"}
               aria-label={
                 fullscreen() ? "Exit full screen" : "View full screen"
               }
@@ -1556,7 +1558,7 @@ export default function V2FilePreview(props: {
               title: title(),
             })}
             aria-haspopup="menu"
-            aria-expanded={actionsOpen()}
+            aria-expanded={actionsOpen() ? "true" : "false"}
             aria-controls={actionsOpen() ? actionsDrawerId : undefined}
             // Touch may focus the trigger before click, dismissing the drawer.
             // Preserve the pointer's toggle intent across that focus-out.
@@ -1859,7 +1861,7 @@ export default function V2FilePreview(props: {
 
       <div class="v2-preview-canvas">
         <Switch>
-          <Match when={readQuery.isPending || readQuery.isLoading}>
+          <Match when={readQuery.isPending}>
             <div class="v2-directory-state" role="status">
               Opening file…
             </div>
@@ -1879,7 +1881,7 @@ export default function V2FilePreview(props: {
                   if (canEditContent()) void save()
                 }
               }}
-              readOnly={
+              readonly={
                 !canEditContent() ||
                 (displayKind() === "markdown" && !isEditing())
               }
@@ -1887,7 +1889,7 @@ export default function V2FilePreview(props: {
             />
           </Match>
           <Match when={artifact()?.metadata?.workbookFormat === "xlsx"}>
-            <Suspense fallback={<WorkbookLoading />}>
+            <Loading fallback={<WorkbookLoading />}>
               <WorkbookEditor
                 initialContent={artifact()?.content}
                 artifactId={artifact()?.id}
@@ -1913,7 +1915,7 @@ export default function V2FilePreview(props: {
                 )}
                 onBack={props.onBack}
               />
-            </Suspense>
+            </Loading>
           </Match>
           <Match when={displayKind() === "markdown"}>
             <V2DocumentWorkspace controlsHost={documentOutlineHost()}>
@@ -2130,7 +2132,7 @@ function V2ArtifactPreview(props: {
           ) && !!openURL()
         }
       >
-        <Suspense fallback={<WorkbookLoading />}>
+        <Loading fallback={<WorkbookLoading />}>
           <WorkbookEditor
             sourceId={JSON.stringify([
               props.artifact.agentId,
@@ -2151,7 +2153,7 @@ function V2ArtifactPreview(props: {
               else window.history.back()
             }}
           />
-        </Suspense>
+        </Loading>
       </Match>
       <Match when={props.displayKind === "html" && !!storedHtml()}>
         <iframe
@@ -2239,7 +2241,7 @@ function V2ArtifactPreview(props: {
         </div>
       </Match>
       <Match when={props.displayKind === "document" && props.docxEnabled}>
-        <Suspense
+        <Loading
           fallback={
             <div class="v2-directory-state" role="status">
               Opening document…
@@ -2247,7 +2249,7 @@ function V2ArtifactPreview(props: {
           }
         >
           <DocxArtifactViewer artifact={props.artifact} />
-        </Suspense>
+        </Loading>
       </Match>
       <Match when={props.displayKind === "document"}>
         <div class="v2-binary-file">
@@ -2266,7 +2268,7 @@ function V2ArtifactPreview(props: {
       <Match when={props.displayKind === "pdf" && !!openURL()}>
         {/* pdf.js rasterisation rather than an <iframe>: mobile Safari and
             Android WebView refuse to render PDFs inline in a frame. */}
-        <Suspense
+        <Loading
           fallback={
             <div class="v2-directory-state" role="status">
               Rendering PDF…
@@ -2278,7 +2280,7 @@ function V2ArtifactPreview(props: {
             filename={props.artifact.title || props.artifact.path}
             class="v2-pdf-preview"
           />
-        </Suspense>
+        </Loading>
       </Match>
       <Match when={props.plainText}>
         <pre class="v2-plain-text-preview">{props.content}</pre>
@@ -2296,9 +2298,7 @@ function V2FileShare(props: { artifact: AgentArtifact; onClose: () => void }) {
   )
   const publish = usePublishAgentArtifactShare()
   const unpublish = useUnpublishAgentArtifactShare()
-  const share = createMemo(() =>
-    shareQuery.isPending || shareQuery.isLoading ? undefined : shareQuery.data
-  )
+  const share = createMemo(() => queryData(shareQuery))
   const currentVisibility = createMemo(() =>
     !share()?.published ? "private" : share()?.visibility || "public"
   )
@@ -2315,7 +2315,7 @@ function V2FileShare(props: { artifact: AgentArtifact; onClose: () => void }) {
       return
     }
     if (visibility === "shared") {
-      const result = await publish.mutateAsync({ ...input, visibility })
+      const result = await publish.mutate({ ...input, visibility })
       if (result.shareId) {
         setSpecificShareId(result.shareId)
         setSpecificOpen(true)
@@ -2382,13 +2382,14 @@ function V2FileShare(props: { artifact: AgentArtifact; onClose: () => void }) {
               {(option) => (
                 <button
                   type="button"
-                  aria-pressed={currentVisibility() === option.id}
-                  classList={{
+                  aria-pressed={
+                    currentVisibility() === option.id ? "true" : "false"
+                  }
+                  class={{
                     "is-active": currentVisibility() === option.id,
                   }}
                   disabled={
                     shareQuery.isPending ||
-                    shareQuery.isLoading ||
                     publish.isPending ||
                     unpublish.isPending
                   }
@@ -2436,16 +2437,8 @@ function V2SpecificFriendsShare(props: {
   const grantAccess = useGrantShareAccess()
   const revokeAccess = useRevokeShareAccess()
 
-  const friends = createMemo(() =>
-    friendsQuery.isPending || friendsQuery.isLoading
-      ? []
-      : (friendsQuery.data ?? [])
-  )
-  const grants = createMemo(() =>
-    grantsQuery.isPending || grantsQuery.isLoading
-      ? []
-      : (grantsQuery.data ?? [])
-  )
+  const friends = createMemo(() => queryData(friendsQuery) ?? [])
+  const grants = createMemo(() => queryData(grantsQuery) ?? [])
   const grantForUid = (uid: string) =>
     grants().find((grant) => grant.granted_to_user_id === uid)
   const busy = () => grantAccess.isPending || revokeAccess.isPending
@@ -2483,14 +2476,7 @@ function V2SpecificFriendsShare(props: {
         <p>Only the friends you select can open this file.</p>
         <div class="v2-share-options" aria-label="Ditto friends">
           <Switch>
-            <Match
-              when={
-                friendsQuery.isPending ||
-                friendsQuery.isLoading ||
-                grantsQuery.isPending ||
-                grantsQuery.isLoading
-              }
-            >
+            <Match when={friendsQuery.isPending || grantsQuery.isPending}>
               <div class="v2-directory-state" role="status">
                 Loading friends…
               </div>

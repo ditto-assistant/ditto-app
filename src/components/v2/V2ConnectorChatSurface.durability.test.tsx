@@ -9,7 +9,7 @@ import {
 } from "vitest"
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { webcrypto } from "node:crypto"
 
 const h = vi.hoisted(() => ({
@@ -264,6 +264,7 @@ function type(text: string) {
   fireEvent.input(field(), {
     target: { value: text, selectionStart: text.length },
   })
+  flush()
 }
 function submit() {
   fireEvent.click(
@@ -271,6 +272,7 @@ function submit() {
       'button[aria-label="Send message"],button[aria-label="Save edit"]'
     )!
   )
+  flush()
 }
 const tick = () => new Promise((r) => setTimeout(r, 15))
 function receipt(op: any) {
@@ -558,6 +560,7 @@ it.each(
     first.save("Physical input")
     h.storageFault = "all"
     first.save("Shared failed input")
+    flush()
     expect(first.isDurable()).toBe(false)
     if (sameScope)
       await waitFor(() => {

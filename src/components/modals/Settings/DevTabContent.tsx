@@ -209,7 +209,7 @@ export default function DevTabContent() {
                 id={`${controlId}-link`}
                 value={shareURL()}
                 aria-label={t(msg("Backend link"))}
-                readOnly
+                readonly
                 onFocus={(event) => event.currentTarget.select()}
               />
               <Button variant="outline" size="sm" onClick={copyShareURL}>

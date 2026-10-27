@@ -1,5 +1,5 @@
 import { AlertCircle, CheckCircle2, ChevronRight, Loader2 } from "lucide-solid"
-import { Component, type JSX, Match, Show, Switch } from "solid-js"
+import { Component, Match, Show, Switch } from "solid-js"
 import {
   Dialog,
   DialogContent,
@@ -13,6 +13,7 @@ import {
   V2SettingsActionRow,
   V2SettingsRow,
 } from "@/components/v2/V2SettingsPrimitives"
+import type { JSX } from "@solidjs/web"
 
 /**
  * How one app reads at a glance.

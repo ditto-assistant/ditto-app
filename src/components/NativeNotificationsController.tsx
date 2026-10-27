@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { App as CapacitorApp } from "@capacitor/app"
 import {
   FirebaseMessaging,
@@ -5,7 +6,7 @@ import {
   Visibility,
 } from "@capacitor-firebase/messaging"
 import type { PluginListenerHandle } from "@capacitor/core"
-import { createEffect, createSignal, on, onCleanup, onMount } from "solid-js"
+import { createEffect, createSignal, onCleanup, onSettled } from "solid-js"
 import {
   type AgentJob,
   AgentJobListResponseSchema,
@@ -187,7 +188,7 @@ export default function NativeNotificationsController() {
     handleNotificationTap,
   } = useNotificationTapRouter()
 
-  onMount(() => {
+  onSettled(() => {
     // Cleanup intentionally silences both native and WebSocket presentation.
     // On a remount, keep that conservative state until Capacitor reports the
     // app's real lifecycle instead of briefly presenting into a backgrounded
@@ -327,89 +328,98 @@ export default function NativeNotificationsController() {
   })
 
   createEffect(
-    on(
-      () => [auth.user()?.uid ?? "", nativeNotificationPermission()] as const,
-      ([uid, permission], previous) => {
-        const previousUID = previous?.[0] ?? ""
-        const identityChanged = Boolean(previous && previousUID !== uid)
-        if (identityChanged) {
-          registrationVersion += 1
-          registeredUID = ""
-          registeredToken = ""
-          syncedJobStatuses.clear()
-          if (isNativeIOSPlatform()) void endAllDittoLiveActivities()
+    () => [auth.user()?.uid ?? "", nativeNotificationPermission()] as const,
+    ([uid, permission], previous) => {
+      const previousUID = previous?.[0] ?? ""
+      const identityChanged = Boolean(previous && previousUID !== uid)
+      if (identityChanged) {
+        registrationVersion += 1
+        registeredUID = ""
+        registeredToken = ""
+        syncedJobStatuses.clear()
+        if (isNativeIOSPlatform()) void endAllDittoLiveActivities()
 
-          const resetToken = FirebaseMessaging.deleteToken().catch(
-            () => undefined
-          )
-          if (!uid) {
-            return
-          }
-          if (permission === "granted") {
-            void resetToken
-              .then(() => FirebaseMessaging.getToken())
-              .then(({ token }) => registerToken(uid, token))
-              .catch((error) => {
-                console.warn(
-                  "[notifications] Token refresh failed after reset",
-                  error
-                )
-              })
-          }
-          return
-        }
-
-        if (!uid) {
-          void FirebaseMessaging.deleteToken().catch(() => undefined)
-          if (isNativeIOSPlatform()) void endAllDittoLiveActivities()
-          return
-        }
-        if (permission !== "granted") {
-          // Forget the successful registration when access is revoked so a
-          // later grant reconnects even if FCM returns the same token. Ignore
-          // any registration response that was already in flight.
-          registrationVersion += 1
-          registeredUID = ""
-          registeredToken = ""
-          return
-        }
-        void FirebaseMessaging.getToken().then(({ token }) =>
-          registerToken(uid, token)
+        const resetToken = FirebaseMessaging.deleteToken().catch(
+          () => undefined
         )
+        if (!uid) {
+          return
+        }
+        if (permission === "granted") {
+          void resetToken
+            .then(() => FirebaseMessaging.getToken())
+            .then(({ token }) => registerToken(uid, token))
+            .catch((error) => {
+              console.warn(
+                "[notifications] Token refresh failed after reset",
+                error
+              )
+            })
+        }
+        return
       }
-    )
+
+      if (!uid) {
+        void FirebaseMessaging.deleteToken().catch(() => undefined)
+        if (isNativeIOSPlatform()) void endAllDittoLiveActivities()
+        return
+      }
+      if (permission !== "granted") {
+        // Forget the successful registration when access is revoked so a
+        // later grant reconnects even if FCM returns the same token. Ignore
+        // any registration response that was already in flight.
+        registrationVersion += 1
+        registeredUID = ""
+        registeredToken = ""
+        return
+      }
+      void FirebaseMessaging.getToken().then(({ token }) =>
+        registerToken(uid, token)
+      )
+    }
   )
 
-  createEffect(() => {
-    if (!isNativeIOSPlatform()) return
-    const userID = auth.user()?.uid ?? ""
-    const capabilities = dittoLiveActivityCapabilities()
-    if (!userID || !capabilities.pushToStartToken) return
-    void registerActivityToken(userID, {
-      token: capabilities.pushToStartToken,
-      tokenKind: "push-to-start",
-      environment: capabilities.environment,
-    })
-  })
+  createEffect(
+    () => ({
+      userID: auth.user()?.uid ?? "",
+      capabilities: dittoLiveActivityCapabilities(),
+    }),
+    ({ userID, capabilities }) => {
+      if (!isNativeIOSPlatform()) return
+      if (!userID || !capabilities.pushToStartToken) return
+      void registerActivityToken(userID, {
+        token: capabilities.pushToStartToken,
+        tokenKind: "push-to-start",
+        environment: capabilities.environment,
+      })
+    }
+  )
 
-  createEffect(() => {
-    if (!isNativeIOSPlatform()) return
-    if (!jobsQuery.isSuccess) return
-    const userID = auth.user()?.uid ?? ""
-    if (!userID) return
+  createEffect(
+    () => {
+      const userID = auth.user()?.uid ?? ""
+      return {
+        userID,
+        jobs: (queryData(jobsQuery)?.jobs ?? []).map((job) =>
+          jobActivity(job, userID)
+        ),
+      }
+    },
+    ({ userID, jobs }) => {
+      if (!isNativeIOSPlatform() || !userID) return
 
-    for (const job of jobsQuery.data?.jobs ?? []) {
-      const previousStatus = syncedJobStatuses.get(job.id)
-      if (previousStatus === job.status) continue
-      syncedJobStatuses.set(job.id, job.status)
-      const activity = jobActivity(job, userID)
-      if (ACTIVE_JOB_STATUSES.has(job.status)) {
-        void upsertDittoJobLiveActivity(activity)
-      } else if (previousStatus && ACTIVE_JOB_STATUSES.has(previousStatus)) {
-        void endDittoJobLiveActivity(activity)
+      for (const activity of jobs) {
+        const previousStatus = syncedJobStatuses.get(activity.jobID)
+        if (previousStatus === activity.status) continue
+        syncedJobStatuses.set(activity.jobID, activity.status)
+        if (ACTIVE_JOB_STATUSES.has(activity.status)) {
+          void upsertDittoJobLiveActivity(activity)
+        } else if (previousStatus && ACTIVE_JOB_STATUSES.has(previousStatus)) {
+          void endDittoJobLiveActivity(activity)
+        }
       }
     }
-  })
+  )
 
   onCleanup(() => {
     disposed = true

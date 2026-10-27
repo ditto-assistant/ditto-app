@@ -1,6 +1,7 @@
+import { flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { batch, createSignal } from "solid-js"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TimezoneSync } from "./useTimezoneSync"
 
@@ -17,6 +18,9 @@ const mocks = vi.hoisted(() => {
   return {
     state,
     userQuery: {
+      get isSuccess() {
+        return true
+      },
       get data() {
         return state.data()
       },
@@ -96,6 +100,7 @@ describe("TimezoneSync", () => {
 
   it("stores the device zone when the server has none", async () => {
     setProfile(profileWithTimezone(undefined))
+    flush()
     mount()
     await waitFor(() =>
       expect(mocks.updateUserPreferences).toHaveBeenCalledWith({
@@ -106,6 +111,7 @@ describe("TimezoneSync", () => {
 
   it("updates a stale stored zone after the user moves", async () => {
     setProfile(profileWithTimezone("America/New_York"))
+    flush()
     mount()
     await waitFor(() =>
       expect(mocks.updateUserPreferences).toHaveBeenCalledWith({
@@ -116,21 +122,26 @@ describe("TimezoneSync", () => {
 
   it("writes nothing when the stored zone already matches", async () => {
     setProfile(profileWithTimezone("America/Los_Angeles"))
+    flush()
     mount()
     await new Promise((r) => setTimeout(r, 20))
+    flush()
     expect(mocks.updateUserPreferences).not.toHaveBeenCalled()
   })
 
   it("waits for the profile before syncing", async () => {
     mount()
     await new Promise((r) => setTimeout(r, 20))
+    flush()
     expect(mocks.updateUserPreferences).not.toHaveBeenCalled()
     setProfile(profileWithTimezone(undefined))
+    flush()
     await waitFor(() => expect(mocks.updateUserPreferences).toHaveBeenCalled())
   })
 
   it("swallows a failed write", async () => {
     setProfile(profileWithTimezone(undefined))
+    flush()
     mocks.updateUserPreferences.mockRejectedValue(new Error("offline"))
     mount()
     await waitFor(() => expect(mocks.updateUserPreferences).toHaveBeenCalled())
@@ -139,22 +150,25 @@ describe("TimezoneSync", () => {
 
   it("syncs each account once when switching accounts", async () => {
     setProfile(profileWithTimezone(undefined))
+    flush()
     mount()
     await waitFor(() =>
       expect(mocks.updateUserPreferences).toHaveBeenCalledTimes(1)
     )
 
-    batch(() => {
+    {
       mocks.state.setUser({ uid: "user-2" })
       mocks.state.setIsPlaceholderData(true)
-    })
+    }
     await new Promise((r) => setTimeout(r, 20))
+    flush()
     expect(mocks.updateUserPreferences).toHaveBeenCalledTimes(1)
 
-    batch(() => {
+    {
       setProfile(profileWithTimezone("America/New_York"))
+      flush()
       mocks.state.setIsPlaceholderData(false)
-    })
+    }
     await waitFor(() =>
       expect(mocks.updateUserPreferences).toHaveBeenCalledTimes(2)
     )
@@ -163,8 +177,10 @@ describe("TimezoneSync", () => {
   it("does not overwrite a stored zone when the device zone is unavailable", async () => {
     mocks.state.browserTimezone = undefined
     setProfile(profileWithTimezone("America/New_York"))
+    flush()
     mount()
     await new Promise((r) => setTimeout(r, 20))
+    flush()
     expect(mocks.updateUserPreferences).not.toHaveBeenCalled()
   })
 })

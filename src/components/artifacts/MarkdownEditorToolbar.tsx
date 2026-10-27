@@ -20,7 +20,7 @@ import {
   Undo2,
 } from "lucide-solid"
 import { createUniqueId, For, Show } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Dynamic } from "@solidjs/web"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import {
   DropdownMenu,
@@ -233,7 +233,9 @@ export default function MarkdownEditorToolbar(props: {
               class="v2-document-tool"
               aria-label={t(tool.label)}
               title={t(tool.label)}
-              aria-pressed={props.tools.state()[tool.command]}
+              aria-pressed={
+                props.tools.state()[tool.command] ? "true" : "false"
+              }
               disabled={disabled()}
               onClick={() => props.tools.run(tool.command)}
             >
@@ -249,7 +251,7 @@ export default function MarkdownEditorToolbar(props: {
           aria-label={t(msg("Insert or edit link"))}
           title={t(msg("Insert or edit link"))}
           aria-haspopup="dialog"
-          aria-expanded={props.tools.panel() === "link"}
+          aria-expanded={props.tools.panel() === "link" ? "true" : "false"}
           disabled={disabled()}
           onClick={() => props.tools.openLink()}
         >
@@ -300,7 +302,9 @@ export default function MarkdownEditorToolbar(props: {
               class="v2-document-tool"
               aria-label={t(tool.label)}
               title={t(tool.label)}
-              aria-pressed={props.tools.state()[tool.command]}
+              aria-pressed={
+                props.tools.state()[tool.command] ? "true" : "false"
+              }
               disabled={blockDisabled()}
               onClick={() => props.tools.run(tool.command)}
             >
@@ -522,7 +526,7 @@ export function MarkdownEditorPopover(props: {
                   inputmode="url"
                   value={props.tools.linkURL()}
                   placeholder="https://"
-                  aria-invalid={props.tools.linkError()}
+                  aria-invalid={props.tools.linkError() ? "true" : "false"}
                   aria-describedby={
                     props.tools.linkError() ? errorId : undefined
                   }

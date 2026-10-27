@@ -15,9 +15,7 @@ import {
   createMemo,
   createSignal,
   For,
-  type JSX,
   Match,
-  on,
   onCleanup,
   Show,
   Switch,
@@ -46,6 +44,7 @@ import {
   SettingsAppStatusPill,
 } from "./SettingsAppShell"
 import { formatRelative } from "./passport/formatters"
+import type { JSX } from "@solidjs/web"
 
 /** Which chat app hosts a Ditto bot you can talk to from inside it. */
 export type BotKind = "slack" | "discord"
@@ -182,17 +181,15 @@ export const ChatAppDialog: Component<{
     !props.paidPlanRequired && !props.billingChecking && !props.billingError
   const openConnectionID = createMemo(() => props.app?.connection?.id ?? null)
 
-  createEffect(
-    on(openConnectionID, (connectionID) => {
-      if (!connectionID) return
-      props.onRefresh()
-      const timer = window.setInterval(
-        props.onRefresh,
-        CONNECTION_DIAGNOSTICS_REFRESH_MS
-      )
-      onCleanup(() => window.clearInterval(timer))
-    })
-  )
+  createEffect(openConnectionID, (connectionID) => {
+    if (!connectionID) return
+    props.onRefresh()
+    const timer = window.setInterval(
+      props.onRefresh,
+      CONNECTION_DIAGNOSTICS_REFRESH_MS
+    )
+    return () => window.clearInterval(timer)
+  })
 
   return (
     <>
@@ -403,12 +400,11 @@ const ReconnectSlack: Component<{
         size="sm"
         variant="outline"
         disabled={pending()}
-        aria-busy={pending()}
+        aria-busy={pending() ? "true" : "false"}
         onClick={() => void reconnect()}
       >
         <RefreshCw
-          class="h-3.5 w-3.5"
-          classList={{ "animate-spin": pending() }}
+          class={pending() ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"}
           aria-hidden="true"
         />
         <T>Reconnect Slack</T>
@@ -436,9 +432,12 @@ const ConnectPanel: Component<{
 }> = (props) => {
   const [reconnecting, setReconnecting] = createSignal(false)
   const t = useT()
-  createEffect(() => {
-    if (!props.app.connection?.needsReconnect) setReconnecting(false)
-  })
+  createEffect(
+    () => props.app.connection?.needsReconnect,
+    (needsReconnect) => {
+      if (!needsReconnect) setReconnecting(false)
+    }
+  )
   return (
     <Switch
       fallback={
@@ -767,25 +766,29 @@ const ConnectForm: Component<{
     }, 1800)
   }
 
-  createEffect(() => {
-    const current = deviceChallenge()
-    const payload = current?.kind === "qr" ? current.prompt : ""
-    const generation = ++qrGeneration
-    setQrDataUrl("")
-    setQrFailed(false)
-    if (!payload) return
-    void QRCode.toDataURL(payload, {
-      errorCorrectionLevel: "M",
-      margin: 2,
-      width: 240,
-    })
-      .then((url) => {
-        if (generation === qrGeneration) setQrDataUrl(url)
+  createEffect(
+    () => {
+      const current = deviceChallenge()
+      return current?.kind === "qr" ? current.prompt : ""
+    },
+    (payload) => {
+      const generation = ++qrGeneration
+      setQrDataUrl("")
+      setQrFailed(false)
+      if (!payload) return
+      void QRCode.toDataURL(payload, {
+        errorCorrectionLevel: "M",
+        margin: 2,
+        width: 240,
       })
-      .catch(() => {
-        if (generation === qrGeneration) setQrFailed(true)
-      })
-  })
+        .then((url) => {
+          if (generation === qrGeneration) setQrDataUrl(url)
+        })
+        .catch(() => {
+          if (generation === qrGeneration) setQrFailed(true)
+        })
+    }
+  )
 
   onCleanup(() => {
     stopDevicePolling()

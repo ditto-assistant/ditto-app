@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { afterEach, describe, expect, it } from "vitest"
 import type { ConnectorTypingNotice } from "@/api/connectors"
 import {
@@ -137,6 +138,7 @@ describe("the typing store", () => {
       [notice(), notice({ sessionId: "external:telegram-2", senderId: "22" })],
       1000
     )
+    flush()
     expect(connectorTypingFor("external:telegram-1")).toHaveLength(1)
     expect(connectorTypingFor("external:telegram-2")).toHaveLength(1)
     expect(connectorTypingFor("external:telegram-3")).toEqual([])
@@ -146,11 +148,13 @@ describe("the typing store", () => {
   it("forgets a thread once its last typer stops", () => {
     recordConnectorTyping([notice()], 1000)
     recordConnectorTyping([notice({ action: "cancel" })], 1500)
+    flush()
     expect(connectorTypingFor("external:telegram-1")).toEqual([])
   })
 
   it("ignores an empty push", () => {
     recordConnectorTyping([], 1000)
+    flush()
     expect(connectorTypingFor("external:telegram-1")).toEqual([])
   })
 })

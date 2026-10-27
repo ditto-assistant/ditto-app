@@ -1,5 +1,5 @@
 import type { V2FileCategory } from "@/components/v2/v2FilesState"
-import { batch, createSignal } from "solid-js"
+import { createSignal } from "solid-js"
 import { rememberChatSurfaceDeparture } from "@/lib/chat-scroll"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
@@ -77,11 +77,9 @@ const setMainSurface = (next: MainSurface): MainSurface => {
   if (next !== "chat" && mainSurface() === "chat") {
     rememberChatSurfaceDeparture()
   }
-  return batch(() => {
-    if (mainSurface() === "new-chat" && next !== "new-chat")
-      clearPendingAgentThread()
-    return setMainSurfaceSignal(next)
-  })
+  if (mainSurface() === "new-chat" && next !== "new-chat")
+    clearPendingAgentThread()
+  return setMainSurfaceSignal(next)
 }
 // Ditto pops the live browser open by itself when a browser tool runs. A user
 // who closes it mid-run means it, so a close suppresses further auto-opens
@@ -199,10 +197,8 @@ const requestConnections = (tab?: SettingsSurfaceTab) =>
   requestNavigationSpace("connections", tab)
 const returnFromSettings = () => {
   if (deferSurfaceLeave(returnFromSettings)) return
-  batch(() => {
-    if (settingsReturnTab) setSettingsSurfaceTab(settingsReturnTab)
-    setMainSurface(settingsReturnSurface())
-  })
+  if (settingsReturnTab) setSettingsSurfaceTab(settingsReturnTab)
+  setMainSurface(settingsReturnSurface())
 }
 const returnFromFiles = () => setMainSurface(filesReturnSurface())
 const openAgentTasksView = (view: AgentTasksView) => {
@@ -210,10 +206,8 @@ const openAgentTasksView = (view: AgentTasksView) => {
   if (currentSurface !== "agent-tasks") {
     setAgentTasksReturnSurface(currentSurface)
   }
-  batch(() => {
-    setAgentTasksView(view)
-    setMainSurface("agent-tasks")
-  })
+  setAgentTasksView(view)
+  setMainSurface("agent-tasks")
 }
 const requestAgentTasks = () => {
   if (mainSurface() !== "agent-tasks" && deferSurfaceLeave(requestAgentTasks))
@@ -244,10 +238,8 @@ const requestAutomations = () => {
 // In-surface tab changes and Settings return preserve the subject being read.
 const requestMemories = () => {
   if (deferSurfaceLeave(requestMemories)) return
-  batch(() => {
-    if (mainSurface() !== "memories") setActiveSubjectData(null)
-    setMainSurface("memories")
-  })
+  if (mainSurface() !== "memories") setActiveSubjectData(null)
+  setMainSurface("memories")
 }
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
@@ -270,8 +262,12 @@ export interface RequestedThread {
 }
 const [requestedThread, setRequestedThread] =
   createSignal<RequestedThread | null>(null)
+// Taking a command must be synchronous even though its reactive notification
+// commits later, otherwise two consumers can open the same request.
+let pendingThreadRequest: RequestedThread | null = null
 const requestThread = (target: RequestedThread) => {
   if (deferSurfaceLeave(() => requestThread(target))) return
+  pendingThreadRequest = target
   setRequestedThread(target)
   setMainSurface("chat")
 }
@@ -285,8 +281,9 @@ const requestThread = (target: RequestedThread) => {
 const consumeRequestedThreadForScope = (
   kgID: string | undefined
 ): RequestedThread | null => {
-  const pending = requestedThread()
+  const pending = pendingThreadRequest
   if (!pending || kgID === undefined || pending.graphId !== kgID) return null
+  pendingThreadRequest = null
   setRequestedThread(null)
   return pending
 }

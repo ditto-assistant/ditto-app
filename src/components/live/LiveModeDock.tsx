@@ -6,12 +6,11 @@ import {
   PhoneOff,
   RotateCcw,
 } from "lucide-solid"
-import { createHotkey } from "@tanstack/solid-hotkeys"
+import { createHotkey } from "@/lib/hotkeys"
 import {
   createEffect,
   createMemo,
   createSignal,
-  type JSX,
   onCleanup,
   Show,
 } from "solid-js"
@@ -43,6 +42,7 @@ import {
 import { cn } from "@/lib/utils"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import "./liveDock.css"
+import type { JSX } from "@solidjs/web"
 
 /** Distance from the viewport edge, before safe-area insets. */
 const DOCK_INSET = 16
@@ -145,7 +145,7 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
             class="live-dock-control"
             data-active={props.muted ? "" : undefined}
             onClick={props.onToggleMute}
-            aria-pressed={props.muted}
+            aria-pressed={props.muted ? "true" : "false"}
             aria-label={
               props.muted
                 ? t(msg("Unmute microphone"))
@@ -221,7 +221,7 @@ export function LiveModeButton(props: {
         data-testid="live-mode-launcher"
         data-placement={props.placement}
         data-active={running() ? "true" : undefined}
-        aria-pressed={running()}
+        aria-pressed={running() ? "true" : "false"}
         aria-disabled={blocked() ? "true" : undefined}
         onClick={activate}
         aria-label={
@@ -442,16 +442,17 @@ export function LiveModeDock(): JSX.Element {
     })
   }
 
-  createEffect(() => {
-    const els = liveDockObstacles()
-    view()
-    if (!dockRef || typeof ResizeObserver === "undefined") return
-    const observer = new ResizeObserver(scheduleMeasure)
-    observer.observe(dockRef)
-    for (const el of els) observer.observe(el)
-    scheduleMeasure()
-    onCleanup(() => observer.disconnect())
-  })
+  createEffect(
+    () => ({ els: liveDockObstacles(), view: view() }),
+    ({ els }) => {
+      if (!dockRef || typeof ResizeObserver === "undefined") return
+      const observer = new ResizeObserver(scheduleMeasure)
+      observer.observe(dockRef)
+      for (const el of els) observer.observe(el)
+      scheduleMeasure()
+      return () => observer.disconnect()
+    }
+  )
 
   if (typeof window !== "undefined") {
     window.addEventListener("resize", scheduleMeasure)

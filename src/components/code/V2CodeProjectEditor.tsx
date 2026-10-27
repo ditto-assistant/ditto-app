@@ -3,8 +3,8 @@ import {
   createSignal,
   createUniqueId,
   For,
-  type JSX,
   Show,
+  untrack,
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
@@ -32,6 +32,7 @@ import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { NO_REPO_KEY, repoRefFromUrl } from "./codeTasks"
+import type { JSX } from "@solidjs/web"
 
 const sameList = (left: readonly string[], right: readonly string[]) =>
   left.length === right.length && left.every((value, i) => value === right[i])
@@ -57,7 +58,7 @@ export function V2CodeProjectEditor(props: {
     props.projects.byId().get(props.projectId)
   )
   // Seeded once from the project; the dialog edits a copy.
-  const initial = project()
+  const initial = untrack(project)
   const [name, setName] = createSignal(initial?.name ?? "")
   const [description, setDescription] = createSignal(initial?.description ?? "")
   // Keep each repository's own spelling (the stored url is lower case).
@@ -121,14 +122,16 @@ export function V2CodeProjectEditor(props: {
     setRepoInput("")
   }
 
+  let savePending = false
   const save = async () => {
     const current = project()
-    if (!current || saving()) return
+    if (!current || savePending) return
     const trimmed = name().trim()
     if (!trimmed) {
       toast.info(t(msg("Give the project a name.")))
       return
     }
+    savePending = true
     setSaving(true)
     try {
       let next = current
@@ -162,6 +165,7 @@ export function V2CodeProjectEditor(props: {
     } catch (err) {
       notifyError(err, t, { operation: t(msg("Couldn't save the project")) })
     } finally {
+      savePending = false
       setSaving(false)
     }
   }
@@ -199,7 +203,7 @@ export function V2CodeProjectEditor(props: {
                 id={nameId}
                 class="v2-code-repo-search"
                 value={name()}
-                maxLength={120}
+                maxlength={120}
                 onInput={(event) => setName(event.currentTarget.value)}
               />
             </label>
@@ -211,7 +215,7 @@ export function V2CodeProjectEditor(props: {
                 id={descriptionId}
                 class="v2-code-repo-search"
                 value={description()}
-                maxLength={400}
+                maxlength={400}
                 placeholder={t(msg("Optional"))}
                 onInput={(event) => setDescription(event.currentTarget.value)}
               />
@@ -282,7 +286,9 @@ export function V2CodeProjectEditor(props: {
                       <button
                         type="button"
                         class="v2-code-project-app"
-                        aria-pressed={hasResource("app", app.slug)}
+                        aria-pressed={
+                          hasResource("app", app.slug) ? "true" : "false"
+                        }
                         onClick={() => toggleApp(app.slug, app.name)}
                       >
                         <Show when={app.iconUrl}>
@@ -370,7 +376,7 @@ export function V2CodeProjectEditor(props: {
           </Button>
           <Button
             disabled={!project() || saving()}
-            aria-busy={saving()}
+            aria-busy={saving() ? "true" : "false"}
             onClick={() => void save()}
             data-testid="code-project-save"
           >

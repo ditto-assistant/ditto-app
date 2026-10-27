@@ -7,7 +7,7 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Show } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { User } from "firebase/auth"
 import type { DocumentAssistantContext } from "@/lib/documentAssistant"
@@ -159,6 +159,7 @@ const mountAssistant = (
       <Parent />
     </QueryClientProvider>
   ))
+  flush()
   return client
 }
 
@@ -178,11 +179,13 @@ describe("document assistant failed request recovery", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Send editing request" })
     )
+    flush()
     await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1))
     fireEvent.input(
       screen.getByRole("textbox", { name: "Document editing instructions" }),
       { target: { value: "Then shorten the conclusion" } }
     )
+    flush()
     rejectRequest(new Error("provider failure"))
     await waitFor(() =>
       expect(screen.getByText("Fix the first sentence")).toBeVisible()
@@ -193,13 +196,16 @@ describe("document assistant failed request recovery", () => {
     fireEvent.click(
       screen.getAllByRole("button", { name: "Close document assistant" })[1]!
     )
+    flush()
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Reopen assistant" }))
+    flush()
     expect(screen.getByText("Fix the first sentence")).toBeVisible()
     expect(screen.getByRole("textbox")).toHaveValue(
       "Then shorten the conclusion"
     )
     fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    flush()
     await waitFor(() =>
       expect(
         screen.queryByRole("button", { name: "Retry" })
@@ -215,8 +221,11 @@ describe("document assistant failed request recovery", () => {
     fireEvent.click(
       screen.getAllByRole("button", { name: "Close document assistant" })[1]!
     )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Switch document" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Reopen assistant" }))
+    flush()
     expect(screen.queryByText("Fix the first sentence")).not.toBeInTheDocument()
     client.clear()
   })
@@ -232,9 +241,11 @@ describe("document assistant failed request recovery", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Send editing request" })
       )
+    flush()
     submit()
     await waitFor(() => expect(rejections).toHaveLength(1))
     fireEvent.input(composer(), { target: { value: "Request B" } })
+    flush()
     rejections[0]!(new Error("first failure"))
     await waitFor(() => expect(screen.getByText("Request A")).toBeVisible())
     // A user can send the next request in a later event-loop turn.
@@ -242,6 +253,7 @@ describe("document assistant failed request recovery", () => {
     submit()
     await waitFor(() => expect(rejections).toHaveLength(2))
     fireEvent.input(composer(), { target: { value: "Draft C" } })
+    flush()
     rejections[1]!(new Error("second failure"))
     await waitFor(() => expect(screen.getByText("Request B")).toBeVisible())
     expect(screen.getByText("Request A")).toBeVisible()
@@ -249,7 +261,9 @@ describe("document assistant failed request recovery", () => {
     fireEvent.click(
       screen.getAllByRole("button", { name: "Close document assistant" })[1]!
     )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Reopen assistant" }))
+    flush()
     expect(screen.getByText("Request A")).toBeVisible()
     expect(screen.getByText("Request B")).toBeVisible()
     expect(composer()).toHaveValue("Draft C")
@@ -258,6 +272,7 @@ describe("document assistant failed request recovery", () => {
     )
     const failedA = screen.getByText("Request A").parentElement!
     fireEvent.click(within(failedA).getByRole("button", { name: "Retry" }))
+    flush()
     await waitFor(() => expect(failedA).not.toBeInTheDocument())
     expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(1)
     expect(screen.getByText("Request B")).toBeVisible()
@@ -268,8 +283,11 @@ describe("document assistant failed request recovery", () => {
     fireEvent.click(
       screen.getAllByRole("button", { name: "Close document assistant" })[1]!
     )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Switch document" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Reopen assistant" }))
+    flush()
     expect(
       screen.queryByRole("button", { name: "Retry" })
     ).not.toBeInTheDocument()
@@ -284,9 +302,11 @@ describe("document assistant failed request recovery", () => {
       screen.getByRole("textbox", { name: "Document editing instructions" })
     for (let index = 1; index <= 8; index += 1) {
       fireEvent.input(composer(), { target: { value: `Failed ${index}` } })
+      flush()
       fireEvent.click(
         screen.getByRole("button", { name: "Send editing request" })
       )
+      flush()
       await waitFor(() =>
         expect(screen.getByText(`Failed ${index}`)).toBeVisible()
       )
@@ -294,9 +314,11 @@ describe("document assistant failed request recovery", () => {
     }
     expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(8)
     fireEvent.input(composer(), { target: { value: "Unsent ninth request" } })
+    flush()
     const send = screen.getByRole("button", { name: "Send editing request" })
     expect(send).toBeDisabled()
     fireEvent.click(send)
+    flush()
     expect(mocks.request).toHaveBeenCalledTimes(8)
     for (let index = 1; index <= 8; index += 1)
       expect(screen.getByText(`Failed ${index}`)).toBeVisible()
@@ -304,6 +326,7 @@ describe("document assistant failed request recovery", () => {
     fireEvent.click(
       within(first).getByRole("button", { name: "Discard request" })
     )
+    flush()
     expect(screen.queryByText("Failed 1")).not.toBeInTheDocument()
     expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(7)
     expect(send).toBeEnabled()
@@ -311,8 +334,11 @@ describe("document assistant failed request recovery", () => {
     fireEvent.click(
       screen.getAllByRole("button", { name: "Close document assistant" })[1]!
     )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Reset assistant" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Reopen assistant" }))
+    flush()
     expect(
       screen.queryByRole("button", { name: "Retry" })
     ).not.toBeInTheDocument()
@@ -328,6 +354,7 @@ it("shows the retained review error alongside a failed follow-up request", async
     "The document changed after this proposal."
   )
   fireEvent.click(screen.getByRole("button", { name: "Send editing request" }))
+  flush()
   await waitFor(() =>
     expect(
       screen.getByText("Couldn't edit the document. Try again.")

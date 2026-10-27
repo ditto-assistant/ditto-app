@@ -1,7 +1,8 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -18,39 +19,41 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
-  useRecipesList: () => ({ data: { recipes: mocks.recipes } }),
+  useRecipesList: () => ({ isSuccess: true, data: { recipes: mocks.recipes } }),
   useCreateRecipe: () => ({
     isPending: false,
-    mutateAsync: mocks.createRecipe,
+    mutate: mocks.createRecipe,
   }),
   useUpdateRecipe: () => ({
     isPending: false,
-    mutateAsync: mocks.updateRecipe,
+    mutate: mocks.updateRecipe,
   }),
-  useDeleteRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useDeleteRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useRunRecipeNow: () => ({
     isPending: false,
     mutate: vi.fn(),
-    mutateAsync: vi.fn(),
   }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
   useRecordChatCardDecision: () => vi.fn(),
 }))
 vi.mock("@/hooks/useAutomations", () => ({
-  useAutomationsList: () => ({ data: { automations: mocks.automations } }),
+  useAutomationsList: () => ({
+    isSuccess: true,
+    data: { automations: mocks.automations },
+  }),
   useSetAutomationEnabled: () => ({ isPending: false, mutate: vi.fn() }),
   useAutomationByKey: () => ({ data: undefined, isPending: false }),
   useCreateAutomation: () => ({
     isPending: false,
-    mutateAsync: mocks.createAutomation,
+    mutate: mocks.createAutomation,
   }),
   useUpdateAutomation: () => ({
     isPending: false,
-    mutateAsync: mocks.updateAutomation,
+    mutate: mocks.updateAutomation,
   }),
   useDeleteAutomation: () => ({
     isPending: false,
-    mutateAsync: mocks.deleteAutomation,
+    mutate: mocks.deleteAutomation,
   }),
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
@@ -64,6 +67,7 @@ import {
   parseRecipeApprovalProposal,
   RecipeApprovalCard,
 } from "./RecipeApprovalCard"
+import type { JSX } from "@solidjs/web"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -177,6 +181,7 @@ describe("a workflow built in chat", () => {
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: "Save workflow" }))
+    flush()
     await waitFor(() => expect(mocks.createRecipe).toHaveBeenCalledTimes(1))
     expect(mocks.createRecipe.mock.calls[0][0]).toMatchObject({
       name: "Weekly house hunt email",
@@ -192,6 +197,7 @@ describe("a workflow built in chat", () => {
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: "Don't save" }))
+    flush()
     expect(screen.getByText("Not saved")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Save workflow" })).toBeNull()
   })
@@ -234,6 +240,7 @@ describe("an edit made from chat", () => {
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    flush()
     await screen.findByText("Change undone")
     expect(mocks.updateRecipe).toHaveBeenCalledTimes(1)
     expect(mocks.updateRecipe.mock.calls[0][0]).toMatchObject({
@@ -287,6 +294,7 @@ describe("an edit made from chat", () => {
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    flush()
     await screen.findByText("Change undone")
     // Only the schedule changed, so the steps written back are the card's own.
     expect(mocks.updateRecipe.mock.calls[0][0]).toMatchObject({
@@ -342,6 +350,7 @@ describe("an edit made from chat", () => {
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    flush()
     await waitFor(() => expect(mocks.updateAutomation).toHaveBeenCalledTimes(1))
     // The schedule goes first, so the steps were never touched.
     expect(mocks.updateRecipe).not.toHaveBeenCalled()
@@ -363,11 +372,13 @@ describe("an edit made from chat", () => {
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    flush()
     await waitFor(() => expect(mocks.updateRecipe).toHaveBeenCalledTimes(1))
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled()
     )
     fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    flush()
     await screen.findByText("Change undone")
     expect(mocks.updateAutomation).toHaveBeenCalledTimes(1)
     expect(mocks.updateRecipe).toHaveBeenCalledTimes(2)
@@ -390,6 +401,7 @@ describe("an edit made from chat", () => {
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: "Update workflow" }))
+    flush()
     await waitFor(() => expect(mocks.updateRecipe).toHaveBeenCalledTimes(1))
     expect(mocks.updateRecipe.mock.calls[0][0]).toMatchObject({
       id: "r1",

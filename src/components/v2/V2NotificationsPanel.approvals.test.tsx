@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -69,11 +70,13 @@ const seedApproval = (overrides: Record<string, unknown> = {}): void => {
 describe("V2 notification tool approvals", () => {
   afterEach(() => {
     resetV2NotificationsForTest()
+    flush()
     vi.clearAllMocks()
   })
 
   it("offers allow and decline on the row itself", () => {
     seedApproval()
+    flush()
     render(() => <V2NotificationList />)
 
     expect(
@@ -87,11 +90,13 @@ describe("V2 notification tool approvals", () => {
   it("allows the call through the approval id, not the notification id", async () => {
     mocks.approve.mockResolvedValue({ id: "approval-1", status: "applied" })
     seedApproval()
+    flush()
     render(() => <V2NotificationList />)
 
     fireEvent.click(
       screen.getByRole("button", { name: /allow notion__delete_page/i })
     )
+    flush()
     await waitFor(() =>
       expect(mocks.approve).toHaveBeenCalledWith("approval-1")
     )
@@ -101,11 +106,13 @@ describe("V2 notification tool approvals", () => {
   it("declines without running the tool", async () => {
     mocks.reject.mockResolvedValue({ id: "approval-1", status: "rejected" })
     seedApproval()
+    flush()
     render(() => <V2NotificationList />)
 
     fireEvent.click(
       screen.getByRole("button", { name: /don't run notion__delete_page/i })
     )
+    flush()
     await waitFor(() => expect(mocks.reject).toHaveBeenCalledWith("approval-1"))
     expect(mocks.approve).not.toHaveBeenCalled()
   })
@@ -122,13 +129,16 @@ describe("V2 notification tool approvals", () => {
       })
     )
     seedApproval()
+    flush()
     render(() => <V2NotificationList />)
 
     const allow = screen.getByRole("button", {
       name: /allow notion__delete_page/i,
     })
     fireEvent.click(allow)
+    flush()
     fireEvent.click(allow)
+    flush()
     await waitFor(() => expect(mocks.approve).toHaveBeenCalledTimes(1))
     expect(allow.hasAttribute("disabled")).toBe(true)
 
@@ -155,12 +165,14 @@ describe("V2 notification tool approvals", () => {
   it("marks the row read when a decision is made", async () => {
     mocks.approve.mockResolvedValue({ id: "approval-1", status: "applied" })
     seedApproval()
+    flush()
     render(() => <V2NotificationList />)
     expect(isV2NotificationUnread("srv:notification-1")).toBe(true)
 
     fireEvent.click(
       screen.getByRole("button", { name: /allow notion__delete_page/i })
     )
+    flush()
     await waitFor(() =>
       expect(isV2NotificationUnread("srv:notification-1")).toBe(false)
     )

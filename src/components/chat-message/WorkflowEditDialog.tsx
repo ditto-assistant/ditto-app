@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   Component,
   createEffect,
@@ -34,17 +35,18 @@ const WorkflowEditDialog: Component<{
   // Seeded once, from an effect: a refetch must not reset an edit in progress,
   // and a render-time read would suspend the chat this card sits in.
   const [seed, setSeed] = createSignal<WorkflowEditSeed>()
-  createEffect(() => {
-    if (seed() || !recipe.isSuccess) return
-    const r = recipe.data
-    if (r && r.id === props.recipeId)
-      setSeed(
-        workflowEditSeed(
-          r,
-          untrack(() => props.automation)
+  createEffect(
+    () => ({ recipe: queryData(recipe), recipeId: props.recipeId }),
+    ({ recipe: r, recipeId }) => {
+      if (!seed() && r && r.id === recipeId)
+        setSeed(
+          workflowEditSeed(
+            r,
+            untrack(() => props.automation)
+          )
         )
-      )
-  })
+    }
+  )
 
   // Through the leave guard, like the editor's own Cancel: a save in flight
   // finishes before the editor goes away.

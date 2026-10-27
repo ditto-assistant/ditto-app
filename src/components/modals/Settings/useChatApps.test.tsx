@@ -1,6 +1,7 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { ErrorBoundary, Show } from "solid-js"
+import { Errored, Show } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useChatApps } from "./useChatApps"
 import type { BillingResources } from "@/api/billingResources"
@@ -104,6 +105,7 @@ describe("useChatApps error handling", () => {
       chatApps = useChatApps()
       return <p>ready</p>
     })
+    flush()
     expect(chatApps!.billingReady()).toBe(false)
     expect(chatApps!.billingError()).toBe(true)
     await chatApps!.retryBilling()
@@ -133,6 +135,7 @@ describe("useChatApps error handling", () => {
       chatApps = useChatApps()
       return <p>ready</p>
     })
+    flush()
     expect(chatApps!.requiresPaidPlan()).toBe(true)
     await chatApps!.handleConnect("telegram", {})
     expect(mocks.refetchBilling).toHaveBeenCalledOnce()
@@ -158,6 +161,7 @@ describe("useChatApps error handling", () => {
         return <p>ready</p>
       }
       render(() => <Probe />)
+      flush()
       await chatApps!.handleConnect("telegram", {})
       expect(mocks.connectProvider).not.toHaveBeenCalled()
       expect(chatApps!.requiresPaidPlan()).toBe(true)
@@ -187,15 +191,16 @@ describe("useChatApps error handling", () => {
     }
 
     render(() => (
-      <ErrorBoundary
+      <Errored
         fallback={(error) => {
           boundaryError = error
           return <p>boundary caught</p>
         }}
       >
         <Probe />
-      </ErrorBoundary>
+      </Errored>
     ))
+    flush()
 
     // The failed load is surfaced as hook state, never as a render throw.
     await waitFor(() => expect(screen.getByText("retry lists")).toBeTruthy())
@@ -205,6 +210,7 @@ describe("useChatApps error handling", () => {
 
     // Retry re-runs both failed list fetches.
     fireEvent.click(screen.getByText("retry lists"))
+    flush()
     await waitFor(() => expect(mocks.listConnectors).toHaveBeenCalledTimes(2))
     expect(mocks.listConnections).toHaveBeenCalledTimes(2)
   })
@@ -218,10 +224,11 @@ describe("useChatApps error handling", () => {
     }
 
     render(() => (
-      <ErrorBoundary fallback={() => <p>boundary caught</p>}>
+      <Errored fallback={() => <p>boundary caught</p>}>
         <Probe />
-      </ErrorBoundary>
+      </Errored>
     ))
+    flush()
 
     await waitFor(() => expect(chatApps?.loading()).toBe(false))
     expect(screen.getByText("apps: 0")).toBeTruthy()
@@ -275,6 +282,7 @@ describe("useChatApps diagnostics refresh", () => {
       )
     }
     render(() => <Probe />)
+    flush()
 
     await waitFor(() => expect(screen.getByText("status: active")).toBeTruthy())
     expect(screen.getByText("messages: 12")).toBeTruthy()
@@ -326,6 +334,7 @@ describe("useChatApps connector thread refresh", () => {
       return null
     }
     render(() => <Probe />)
+    flush()
     chatApps?.handleDisconnect({
       ...connection,
       status: "error",
@@ -361,6 +370,7 @@ describe("useChatApps connector thread refresh", () => {
     }
 
     render(() => <Probe />)
+    flush()
     await waitFor(() => expect(screen.getByText("ready")).toBeTruthy())
 
     await chatApps?.handleConnect("googlemessages", {})
@@ -382,6 +392,7 @@ describe("useChatApps connector thread refresh", () => {
       return <p>{chatApps.loading() ? "loading" : "ready"}</p>
     }
     render(() => <Probe />)
+    flush()
     await waitFor(() => expect(screen.getByText("ready")).toBeTruthy())
     const catalogLoads = mocks.listConnectors.mock.calls.length
 
@@ -425,6 +436,7 @@ describe("useChatApps connector thread refresh", () => {
       return <p>{chatApps.loading() ? "loading" : "ready"}</p>
     }
     render(() => <Probe />)
+    flush()
     await waitFor(() =>
       expect(chatApps?.apps().some((a) => a.id === "telegram")).toBe(true)
     )
@@ -482,6 +494,7 @@ describe("useChatApps connector thread refresh", () => {
       return <p>{chatApps.loading() ? "loading" : "ready"}</p>
     }
     render(() => <Probe />)
+    flush()
     await waitFor(() =>
       expect(chatApps?.apps().some((a) => a.id === "telegram")).toBe(true)
     )
@@ -506,6 +519,7 @@ describe("useChatApps connector thread refresh", () => {
     }
 
     render(() => <Probe />)
+    flush()
     await waitFor(() => expect(screen.getByText("ready")).toBeTruthy())
     await waitFor(() =>
       expect(mocks.invalidateQueries).toHaveBeenCalledWith({

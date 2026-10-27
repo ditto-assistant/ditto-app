@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -11,9 +12,10 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/solid-query"
-import { createSignal, For, type JSX, Suspense } from "solid-js"
+import { createSignal, For, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import MCPKeysTabContent from "./MCPKeysTabContent"
+import type { JSX } from "@solidjs/web"
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
 const deferred = <T,>() => {
@@ -129,7 +131,9 @@ beforeEach(() => {
   state.keys = { keys: [keyItem()] }
   state.agents = { agents: [agent()] }
   setUID("mcp-user")
+  flush()
   setKgID("kg-test")
+  flush()
 })
 afterEach(() => cleanup())
 
@@ -140,9 +144,9 @@ describe("MCPKeysTabContent query resets", () => {
     })
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback={<p data-testid="parent-fallback">Loading</p>}>
+        <Loading fallback={<p data-testid="parent-fallback">Loading</p>}>
           <MCPKeysTabContent autoOpenCreate />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
 
@@ -153,6 +157,7 @@ describe("MCPKeysTabContent query resets", () => {
     })
     const nameInput = screen.getByLabelText("API key name")
     fireEvent.input(nameInput, { target: { value: "unsaved MCP key" } })
+    flush()
     nameInput.focus()
 
     const keysPending = deferred<unknown>()
@@ -221,20 +226,24 @@ describe("MCPKeysTabContent query resets", () => {
     await screen.findByText("Desktop key")
     const input = screen.getByLabelText("API key name")
     fireEvent.input(input, { target: { value: "private draft" } })
+    flush()
     client.setQueryData(["mcpKeys", "mcp-user"], { keys: [] })
     client.setQueryData(["chatAgents", "kg-test", "mcp-user"], { agents: [] })
     await waitFor(() => expect(screen.queryByText("Desktop key")).toBeNull())
     expect(screen.queryByRole("button", { name: "Research agent" })).toBeNull()
 
     setUID("other-user")
+    flush()
     await screen.findByText("Other key")
     expect(screen.queryByDisplayValue("private draft")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Create Key" }))
+    flush()
     expect(
       await screen.findByRole("button", { name: "Other agent" })
     ).toBeInTheDocument()
 
     setUID(undefined)
+    flush()
     await screen.findByText("Please log in to manage your MCP API keys.")
     expect(screen.queryByText("Other key")).toBeNull()
   })
@@ -251,6 +260,7 @@ describe("MCPKeysTabContent query resets", () => {
     await screen.findByText("Desktop key")
     const input = screen.getByLabelText("API key name")
     fireEvent.input(input, { target: { value: "error draft" } })
+    flush()
     input.focus()
     const query = client.getQueryCache().find({
       queryKey: ["mcpKeys", "mcp-user"],
@@ -294,8 +304,10 @@ describe("MCPKeysTabContent query resets", () => {
     await screen.findByRole("button", { name: "Research agent" })
     const input = screen.getByLabelText("API key name")
     fireEvent.input(input, { target: { value: "global key draft" } })
+    flush()
 
     setKgID("kg-two")
+    flush()
     expect(
       await screen.findByRole("button", { name: "Second graph agent" })
     ).toBeInTheDocument()

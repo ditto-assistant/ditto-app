@@ -4,14 +4,7 @@ import {
   workflowRunFromHref,
 } from "@/components/workflows/workflowNavigation"
 import { NotificationRunQuestion } from "@/components/workflows/NotificationRunQuestion"
-import {
-  type Component,
-  createEffect,
-  createSignal,
-  For,
-  onCleanup,
-  Show,
-} from "solid-js"
+import { type Component, createEffect, createSignal, For, Show } from "solid-js"
 import {
   AlertTriangle,
   Bot,
@@ -210,7 +203,11 @@ export const V2NotificationApprovalActions: Component<{
         type="button"
         class="v2-notification-action is-primary"
         disabled={isV2NotificationPending(props.entry.id)}
-        aria-busy={isV2NotificationActionPending(props.entry.id, "approve")}
+        aria-busy={
+          isV2NotificationActionPending(props.entry.id, "approve")
+            ? "true"
+            : "false"
+        }
         aria-label={t(
           isV2NotificationActionPending(props.entry.id, "approve")
             ? msg("Allowing {{tool}}…")
@@ -229,7 +226,11 @@ export const V2NotificationApprovalActions: Component<{
         type="button"
         class="v2-notification-action"
         disabled={isV2NotificationPending(props.entry.id)}
-        aria-busy={isV2NotificationActionPending(props.entry.id, "reject")}
+        aria-busy={
+          isV2NotificationActionPending(props.entry.id, "reject")
+            ? "true"
+            : "false"
+        }
         aria-label={t(
           isV2NotificationActionPending(props.entry.id, "reject")
             ? msg("Declining {{tool}}…")
@@ -260,10 +261,12 @@ const V2NotificationFeedbackActions: Component<{
         return (
           <button
             type="button"
-            class="v2-notification-action"
-            classList={{ "is-primary": action.role === "primary" }}
+            class={[
+              "v2-notification-action",
+              { "is-primary": action.role === "primary" },
+            ]}
             disabled={isV2NotificationPending(props.entry.id)}
-            aria-busy={pending()}
+            aria-busy={pending() ? "true" : "false"}
             onClick={(event) =>
               void runV2NotificationAction(props.entry.id, action.id, event)
             }
@@ -317,10 +320,11 @@ const V2ErrorNotificationDetail: Component<{
                     type="button"
                     class="v2-notification-action is-primary"
                     disabled={isV2NotificationPending(props.entry.id)}
-                    aria-busy={isV2NotificationActionPending(
-                      props.entry.id,
-                      "primary"
-                    )}
+                    aria-busy={
+                      isV2NotificationActionPending(props.entry.id, "primary")
+                        ? "true"
+                        : "false"
+                    }
                     onClick={() =>
                       void runV2NotificationTask(
                         props.entry.id,
@@ -348,10 +352,11 @@ const V2ErrorNotificationDetail: Component<{
                 type="button"
                 class="v2-notification-action"
                 disabled={isV2NotificationPending(props.entry.id)}
-                aria-busy={isV2NotificationActionPending(
-                  props.entry.id,
-                  "copy"
-                )}
+                aria-busy={
+                  isV2NotificationActionPending(props.entry.id, "copy")
+                    ? "true"
+                    : "false"
+                }
                 onClick={() =>
                   void runV2NotificationTask(
                     props.entry.id,
@@ -555,12 +560,14 @@ export const V2NotificationList: Component<{
     }
   }
 
-  createEffect(() => {
-    const entry = pendingWorkspaceEntry()
-    if (!entry || workspaceDirectory.isPending()) return
-    setPendingWorkspaceEntry(null)
-    activate(entry)
-  })
+  createEffect(
+    () => (workspaceDirectory.isPending() ? null : pendingWorkspaceEntry()),
+    (entry) => {
+      if (!entry) return
+      setPendingWorkspaceEntry(null)
+      activate(entry)
+    }
+  )
 
   return (
     <Show
@@ -589,23 +596,25 @@ export const V2NotificationList: Component<{
               !!entry.error && expandedErrorId() === entry.id
             return (
               <li
-                class="v2-notification-item"
+                class={[
+                  "v2-notification-item",
+                  {
+                    "is-dismissible":
+                      entry.action !== "apply_update" &&
+                      (!!entry.serverId || !!entry.error || !!entry.feedback) &&
+                      entry.feedback?.dismissible !== false,
+                    // A workflow's question is a third child of the row too
+                    // (see the grid in v2.css): without this it is dealt into
+                    // the 44px dismiss column.
+                    "has-actions":
+                      !!entry.feedback?.actions?.length ||
+                      !!entry.approvalId ||
+                      entry.action === "apply_update" ||
+                      expanded() ||
+                      (!entry.done && !!waitingRun(entry)),
+                  },
+                ]}
                 data-expanded={expanded() ? "true" : "false"}
-                classList={{
-                  "is-dismissible":
-                    entry.action !== "apply_update" &&
-                    (!!entry.serverId || !!entry.error || !!entry.feedback) &&
-                    entry.feedback?.dismissible !== false,
-                  // A workflow's question is a third child of the row too
-                  // (see the grid in v2.css): without this it is dealt into
-                  // the 44px dismiss column.
-                  "has-actions":
-                    !!entry.feedback?.actions?.length ||
-                    !!entry.approvalId ||
-                    entry.action === "apply_update" ||
-                    expanded() ||
-                    (!entry.done && !!waitingRun(entry)),
-                }}
               >
                 <button
                   type="button"
@@ -613,7 +622,9 @@ export const V2NotificationList: Component<{
                   data-kind={entry.kind}
                   data-severity={entry.severity ?? "info"}
                   data-unread={isV2NotificationUnread(entry.id)}
-                  aria-expanded={entry.error ? expanded() : undefined}
+                  aria-expanded={
+                    entry.error ? (expanded() ? "true" : "false") : undefined
+                  }
                   aria-controls={expanded() ? detailId : undefined}
                   onClick={() =>
                     entry.action === "apply_update"
@@ -673,7 +684,7 @@ export const V2NotificationList: Component<{
                       type="button"
                       class="v2-notification-action is-primary"
                       disabled={updateApplying()}
-                      aria-busy={updateApplying()}
+                      aria-busy={updateApplying() ? "true" : "false"}
                       onClick={() => applyUpdate()}
                     >
                       <V2NotificationActionLabel
@@ -774,19 +785,24 @@ export const V2NotificationList: Component<{
  */
 export const V2NotificationsPopover: Component = () => {
   let panelRef: HTMLElement | undefined
+  let focusRevision = 0
   const closeAndRestoreFocus = () => {
     const trigger = document.querySelector<HTMLElement>(
       ".v2-card-indicator-toggle"
     )
+    // Cancel a queued opening focus before handing focus back to the bell.
+    focusRevision += 1
     toggleV2NotificationsPopover(false)
     trigger?.focus({ preventScroll: true })
   }
   // Escape closes the popover and hands focus back to the bell that opened
   // it, so keyboard users return to the control that opened the drawer.
-  createEffect(() => {
-    if (!v2NotificationsPopoverOpen()) return
+  createEffect(v2NotificationsPopoverOpen, (open) => {
+    if (!open) return
+    const revision = focusRevision
     queueMicrotask(() => {
-      if (v2NotificationsPopoverOpen()) panelRef?.focus({ preventScroll: true })
+      if (revision === focusRevision && v2NotificationsPopoverOpen())
+        panelRef?.focus({ preventScroll: true })
     })
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented)
@@ -815,10 +831,10 @@ export const V2NotificationsPopover: Component = () => {
     }
     document.addEventListener("keydown", onKeyDown)
     document.addEventListener("pointerdown", onPointerDown)
-    onCleanup(() => {
+    return () => {
       document.removeEventListener("keydown", onKeyDown)
       document.removeEventListener("pointerdown", onPointerDown)
-    })
+    }
   })
 
   return (

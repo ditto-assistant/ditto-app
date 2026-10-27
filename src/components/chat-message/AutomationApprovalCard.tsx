@@ -226,7 +226,7 @@ export const AutomationApprovalCard: Component<{
     setState("applying")
     try {
       const key = props.idempotencyKey
-      const created = await mutation.mutateAsync(
+      const created = await mutation.mutate(
         key ? { ...spec(), idempotencyKey: key } : spec()
       )
       setPersistedAutomation(created)
@@ -245,7 +245,7 @@ export const AutomationApprovalCard: Component<{
     setErrorMsg("")
     setState("cancelling")
     try {
-      const cancelled = await setEnabled.mutateAsync({
+      const cancelled = await setEnabled.mutate({
         id: automation.id,
         enabled: false,
         idempotencyKey: props.idempotencyKey,

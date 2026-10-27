@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { beforeEach, describe, expect, it } from "vitest"
 import {
   clearV2FilePreviewRequest,
@@ -54,6 +55,7 @@ describe("resolveV2PreviewTarget", () => {
 describe("v2 file preview requests", () => {
   beforeEach(() => {
     resetV2FilePreviewRequests()
+    flush()
   })
 
   it("starts empty", () => {
@@ -62,6 +64,7 @@ describe("v2 file preview requests", () => {
 
   it("publishes the requested file", () => {
     requestV2FilePreview("artifact-1", "agent-1")
+    flush()
     expect(v2FilePreviewRequest()).toEqual({
       artifactId: "artifact-1",
       agentId: "agent-1",
@@ -72,12 +75,16 @@ describe("v2 file preview requests", () => {
   it("gives repeat requests for the same file a fresh id", () => {
     requestV2FilePreview("artifact-1", "agent-1")
     requestV2FilePreview("artifact-1", "agent-1")
+    flush()
     expect(v2FilePreviewRequest()?.requestId).toBe(2)
   })
 
   it("clears once the previewer has consumed the request", () => {
     requestV2FilePreview("artifact-1", null)
+    flush()
+    expect(v2FilePreviewRequest()?.artifactId).toBe("artifact-1")
     clearV2FilePreviewRequest()
+    flush()
     expect(v2FilePreviewRequest()).toBeNull()
   })
 })

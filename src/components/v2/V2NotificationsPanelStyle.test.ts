@@ -113,7 +113,9 @@ describe("neutral popup content in the shared drawer", () => {
   it("keeps feedback choices neutral and programmatically selected", () => {
     const report = componentSource("chat-message/FeedbackFlagDialog.tsx")
     expect(report).not.toContain("bg-amber-")
-    expect(report).toContain("aria-pressed={selectedReason() === option.value}")
+    expect(report).toMatch(
+      /aria-pressed=\{\s*selectedReason\(\) === option\.value \? "true" : "false"\s*\}/
+    )
   })
 
   it("does not reintroduce light-only modal paint or a second close control", () => {

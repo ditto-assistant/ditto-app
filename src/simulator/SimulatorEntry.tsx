@@ -1,17 +1,17 @@
 /**
  * Stripped-down App.tsx for simulator/embedding mode.
- * No Router, no PWA, no RegionGate, no service worker, no analytics.
+ * Memory routing only; no PWA, RegionGate, service worker, or analytics.
  * Used for:
  *   1. Landing page Solid island
  *   2. Standalone simulator dev mode
  */
 
 import "./simulator-global.css"
-import { MemoryRouter, Route } from "@solidjs/router"
+import { createRouter, memoryHistory } from "@solidjs/router"
 import { UserCheck } from "lucide-solid"
-import { Component, lazy, onMount, Suspense } from "solid-js"
+import { Component, lazy, Loading, onSettled } from "solid-js"
 import { AppToaster } from "@/components/ui/AppToaster"
-import { Portal } from "solid-js/web"
+import { Portal } from "@solidjs/web"
 import LiveMode from "@/components/LiveMode"
 import { AppTranslationProvider } from "@/i18n"
 import ComposeModal from "@/components/modals/ComposeModal"
@@ -124,84 +124,88 @@ interface SimulatorEntryProps {
 }
 
 const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
+  const SimulatorRouter = createRouter({
+    routes: [
+      {
+        path: "*",
+        component: () => (
+          <PersistQueryClientProvider
+            client={queryClient}
+            persistOptions={persistOptions}
+          >
+            <AppTranslationProvider>
+              <AuthProvider>
+                <ImageViewerProvider>
+                  <ThemeProvider>
+                    <FontSizeProvider>
+                      <ConfirmationDialogProvider>
+                        <SettingsSidebarProvider>
+                          <ThreadProvider>
+                            <ConversationProvider>
+                              <ChatSocketProvider>
+                                <LiveModeProvider>
+                                  <ComposeProvider>
+                                    <ReadAloudProvider>
+                                      <MemoryNodeViewerProvider>
+                                        <ModalProvider registry={modalRegistry}>
+                                          <BookmarkProvider>
+                                            <SimulatorGateProvider>
+                                              <SimulatorController />
+                                              <MemoryLinkHandler />
+                                              <ComposeModal />
+                                              <Loading
+                                                fallback={<AppSkeleton />}
+                                              >
+                                                <Layout class="main-layout simulator-layout">
+                                                  {window.location.pathname ===
+                                                  "/studio-prototype" ? (
+                                                    <StudioPrototype />
+                                                  ) : (
+                                                    <HomeScreen />
+                                                  )}
+                                                </Layout>
+                                              </Loading>
+                                              <Portal
+                                                mount={getInteractiveOverlayRoot()}
+                                              >
+                                                <AppToaster offset={50} />
+                                              </Portal>
+                                            </SimulatorGateProvider>
+                                          </BookmarkProvider>
+                                        </ModalProvider>
+                                      </MemoryNodeViewerProvider>
+                                    </ReadAloudProvider>
+                                  </ComposeProvider>
+                                  <LiveMode />
+                                </LiveModeProvider>
+                              </ChatSocketProvider>
+                            </ConversationProvider>
+                          </ThreadProvider>
+                        </SettingsSidebarProvider>
+                      </ConfirmationDialogProvider>
+                    </FontSizeProvider>
+                  </ThemeProvider>
+                </ImageViewerProvider>
+              </AuthProvider>
+            </AppTranslationProvider>
+          </PersistQueryClientProvider>
+        ),
+      },
+    ],
+    history: memoryHistory("/"),
+  })
+
   applySnapshotThemeOverride()
 
-  onMount(() => {
+  onSettled(() => {
     installSimulatorScrollProbe()
   })
 
   return (
     <div class={props.class ?? "w-full h-full"}>
-      <MemoryRouter>
-        <Route
-          path="*"
-          component={() => (
-            <PersistQueryClientProvider
-              client={queryClient}
-              persistOptions={persistOptions}
-            >
-              <AppTranslationProvider>
-                <AuthProvider>
-                  <ImageViewerProvider>
-                    <ThemeProvider>
-                      <FontSizeProvider>
-                        <ConfirmationDialogProvider>
-                          <SettingsSidebarProvider>
-                            <ThreadProvider>
-                              <ConversationProvider>
-                                <ChatSocketProvider>
-                                  <LiveModeProvider>
-                                    <ComposeProvider>
-                                      <ReadAloudProvider>
-                                        <MemoryNodeViewerProvider>
-                                          <ModalProvider
-                                            registry={modalRegistry}
-                                          >
-                                            <BookmarkProvider>
-                                              <SimulatorGateProvider>
-                                                <SimulatorController />
-                                                <MemoryLinkHandler />
-                                                <ComposeModal />
-                                                <Suspense
-                                                  fallback={<AppSkeleton />}
-                                                >
-                                                  <Layout class="main-layout simulator-layout">
-                                                    {window.location
-                                                      .pathname ===
-                                                    "/studio-prototype" ? (
-                                                      <StudioPrototype />
-                                                    ) : (
-                                                      <HomeScreen />
-                                                    )}
-                                                  </Layout>
-                                                </Suspense>
-                                                <Portal
-                                                  mount={getInteractiveOverlayRoot()}
-                                                >
-                                                  <AppToaster offset={50} />
-                                                </Portal>
-                                              </SimulatorGateProvider>
-                                            </BookmarkProvider>
-                                          </ModalProvider>
-                                        </MemoryNodeViewerProvider>
-                                      </ReadAloudProvider>
-                                    </ComposeProvider>
-                                    <LiveMode />
-                                  </LiveModeProvider>
-                                </ChatSocketProvider>
-                              </ConversationProvider>
-                            </ThreadProvider>
-                          </SettingsSidebarProvider>
-                        </ConfirmationDialogProvider>
-                      </FontSizeProvider>
-                    </ThemeProvider>
-                  </ImageViewerProvider>
-                </AuthProvider>
-              </AppTranslationProvider>
-            </PersistQueryClientProvider>
-          )}
-        />
-      </MemoryRouter>
+      <Loading fallback={<AppSkeleton />}>
+        <SimulatorRouter />
+      </Loading>
     </div>
   )
 }
@@ -211,7 +215,7 @@ export default SimulatorEntry
 function SimulatorController() {
   const threads = useThreads()
 
-  onMount(() => {
+  onSettled(() => {
     installSimulatorControls(threads, queryClient)
     installSimulatorSnapshotController(threads)
   })
@@ -220,4 +224,4 @@ function SimulatorController() {
 }
 
 // Re-export render for standalone iframe usage (solid-js is bundled in)
-export { render } from "solid-js/web"
+export { render } from "@solidjs/web"

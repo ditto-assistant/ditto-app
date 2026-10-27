@@ -4,8 +4,7 @@ import {
   createMemo,
   For,
   Match,
-  on,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
@@ -41,7 +40,7 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
 
   // Auto-start recording once when mounted
   let hasStarted = false
-  onMount(() => {
+  onSettled(() => {
     hasStarted = true
     track("compose", { action: "record_start", context: "voice" })
     recorder.startRecording()
@@ -50,15 +49,13 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
   // Auto-dismiss when phase returns to idle (recording flow complete)
   // defer: true = only run on changes, never on initial mount (avoids dismissing before recording starts)
   createEffect(
-    on(
-      () => recorder.phase().state,
-      (state) => {
-        if (hasStarted && state === "idle" && !recorder.error()) {
-          props.onCancel()
-        }
-      },
-      { defer: true }
-    )
+    () => recorder.phase().state,
+    (state, previous) => {
+      if (previous === undefined) return
+      if (hasStarted && state === "idle" && !recorder.error()) {
+        props.onCancel()
+      }
+    }
   )
 
   const bars = createMemo(() => {

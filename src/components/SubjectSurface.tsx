@@ -1,10 +1,11 @@
+import { queryData } from "@/lib/queryData"
 import {
   type Component,
   createMemo,
   createSignal,
   For,
-  type JSX,
   Match,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
@@ -50,6 +51,7 @@ import { Subject } from "@/types/common"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import type { JSX } from "@solidjs/web"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
 const MEMORY_LIMIT = 25
@@ -411,7 +413,7 @@ const SubjectList: Component<{
             >
               <button
                 type="button"
-                aria-pressed={!isIngesting()}
+                aria-pressed={!isIngesting() ? "true" : "false"}
                 onClick={() => setSubjectsFilter("all")}
                 class={cn(
                   "flex-1 rounded-md px-2 py-1 font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
@@ -424,7 +426,7 @@ const SubjectList: Component<{
               </button>
               <button
                 type="button"
-                aria-pressed={isIngesting()}
+                aria-pressed={isIngesting() ? "true" : "false"}
                 onClick={() => setSubjectsFilter("ingesting")}
                 class={cn(
                   "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
@@ -582,14 +584,16 @@ const SubjectList: Component<{
                       <li>
                         <button
                           type="button"
-                          class={cn(
-                            "v2-file-row v2-memory-subject-row",
-                            props.sidebar && "is-sidebar"
-                          )}
-                          classList={{
-                            "is-selected": isSelected(),
-                            "is-pending": !!subject().pending,
-                          }}
+                          class={[
+                            cn(
+                              "v2-file-row v2-memory-subject-row",
+                              props.sidebar && "is-sidebar"
+                            ),
+                            {
+                              "is-selected": isSelected(),
+                              "is-pending": !!subject().pending,
+                            },
+                          ]}
                           onClick={() => {
                             const target = {
                               id: subject().id,
@@ -656,6 +660,18 @@ const SubjectDetail: Component<{
   // also rejects edits to a graph the caller doesn't own).
   const writable = useSelectedKgWritable()
   const activeKgID = useActiveGraphKgID()
+
+  let focusFrame: number | undefined
+  const focusEditor = (element: HTMLElement): void => {
+    if (focusFrame !== undefined) cancelAnimationFrame(focusFrame)
+    focusFrame = requestAnimationFrame(() => {
+      focusFrame = undefined
+      if (element.isConnected) element.focus()
+    })
+  }
+  onCleanup(() => {
+    if (focusFrame !== undefined) cancelAnimationFrame(focusFrame)
+  })
 
   // Inline editing state
   const [editingName, setEditingName] = createSignal(false)
@@ -760,7 +776,7 @@ const SubjectDetail: Component<{
   // blocking the entire layout (data-guard-suspense)
   const memories = createMemo((): SubjectMemoryItem[] => {
     if (memoriesQuery.isPending) return []
-    return memoriesQuery.data?.memories ?? []
+    return queryData(memoriesQuery)?.memories ?? []
   })
 
   // Files that produced this subject. A subject extracted only from a document
@@ -768,7 +784,7 @@ const SubjectDetail: Component<{
   // from — without it the viewer just says "no memories" and looks broken.
   const files = createMemo((): SubjectFilePreview[] => {
     if (memoriesQuery.isPending) return []
-    return memoriesQuery.data?.files ?? []
+    return queryData(memoriesQuery)?.files ?? []
   })
   const memoryKeys = createMemo(() => memories().map((memory) => memory.pairId))
   const memoriesByKey = createMemo(
@@ -832,7 +848,7 @@ const SubjectDetail: Component<{
                 !props.v2 && "font-serif",
                 "focus:outline-none focus:ring-2 focus:ring-primary/35"
               )}
-              ref={(el) => requestAnimationFrame(() => el.focus())}
+              ref={focusEditor}
               aria-label={t(msg("Subject name"))}
             />
             <button
@@ -913,7 +929,7 @@ const SubjectDetail: Component<{
               "text-sm text-foreground resize-y",
               "focus:outline-none focus:ring-2 focus:ring-primary/35"
             )}
-            ref={(el) => requestAnimationFrame(() => el.focus())}
+            ref={focusEditor}
             aria-label={t(msg("Subject description"))}
           />
           <div class="flex items-center gap-1.5 mt-1.5">
@@ -950,14 +966,14 @@ const SubjectDetail: Component<{
 
       <div class="mb-3 mt-4 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
         <T>Memories</T>
-        <Show when={!memoriesQuery.isLoading && memories().length > 0}>
+        <Show when={!memoriesQuery.isPending && memories().length > 0}>
           {" "}
           ({memories().length})
         </Show>
       </div>
 
       <Show
-        when={!memoriesQuery.isLoading}
+        when={!memoriesQuery.isPending}
         fallback={
           <div class="flex items-center gap-2 py-8 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />

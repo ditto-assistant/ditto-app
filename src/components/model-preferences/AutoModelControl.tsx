@@ -102,7 +102,7 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
       <button
         type="button"
         role="switch"
-        aria-checked={enabled()}
+        aria-checked={enabled() ? "true" : "false"}
         aria-labelledby={labelId}
         aria-describedby={
           heldOn() ? `${descriptionId} ${heldOnHintId}` : descriptionId
@@ -184,8 +184,8 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
                     type="button"
                     role="radio"
                     aria-disabled={props.disabled ? "true" : undefined}
-                    aria-checked={level() === option}
-                    tabIndex={level() === option ? 0 : -1}
+                    aria-checked={level() === option ? "true" : "false"}
+                    tabindex={level() === option ? 0 : -1}
                     onClick={() => {
                       if (level() !== option) choose(option)
                     }}

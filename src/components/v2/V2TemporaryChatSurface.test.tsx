@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 import { V2TemporaryChatEmptyState } from "./V2TemporaryChatSurface"
@@ -36,6 +37,7 @@ describe("V2TemporaryChatEmptyState", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Draft something off the record" })
     )
+    flush()
     expect(onSelectStarter).toHaveBeenCalledWith(
       "Draft something off the record"
     )

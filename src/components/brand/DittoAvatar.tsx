@@ -1,6 +1,7 @@
-import { createMemo, type JSX, mergeProps, splitProps } from "solid-js"
+import { createMemo, merge, omit } from "solid-js"
 import { cn } from "@/lib/utils"
 import "./brand.css"
+import type { JSX } from "@solidjs/web"
 
 export interface DittoAvatarProps extends JSX.HTMLAttributes<HTMLSpanElement> {
   /** Display name; initials are derived from the first two words. */
@@ -15,8 +16,9 @@ export interface DittoAvatarProps extends JSX.HTMLAttributes<HTMLSpanElement> {
  * replace it later; this is the default identity block.
  */
 const DittoAvatar = (props: DittoAvatarProps) => {
-  const merged = mergeProps({ size: 40 }, props)
-  const [local, rest] = splitProps(merged, ["name", "size", "class"])
+  const merged = merge({ size: 40 }, props)
+  const local = merged
+  const rest = omit(merged, "name", "size", "class")
 
   const initials = createMemo(() =>
     local.name

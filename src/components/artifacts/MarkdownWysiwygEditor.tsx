@@ -1,12 +1,4 @@
-import {
-  type Component,
-  createEffect,
-  createSignal,
-  For,
-  on,
-  onCleanup,
-  Show,
-} from "solid-js"
+import { type Component, createEffect, For, Show, untrack } from "solid-js"
 import DOMPurify from "dompurify"
 import { marked, Renderer } from "marked"
 import { msg, useT } from "@/i18n"
@@ -1605,9 +1597,9 @@ export const MarkdownWysiwygEditor: Component<{
     toggleTask: t(msg("Toggle task")),
     loadingImageArtifact: t(msg("Loading image artifact")),
   })
-  const [renderedMarkdown, setRenderedMarkdown] = createSignal("")
-  let appliedRestoreToken = props.restoreToken
-  let appliedImageHydrationToken = props.imageHydrationToken
+  let renderedMarkdown = ""
+  let appliedRestoreToken = untrack(() => props.restoreToken)
+  let appliedImageHydrationToken = untrack(() => props.imageHydrationToken)
   let appliedFocusToken = 0
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let editorRef: HTMLDivElement | undefined
@@ -1917,72 +1909,72 @@ export const MarkdownWysiwygEditor: Component<{
   }
 
   createEffect(
-    on(
-      () =>
-        [
-          props.content,
-          props.restoreToken,
-          props.imageHydrationToken,
-          props.focusToken ?? 0,
-          props.canEdit,
-        ] as const,
-      ([content, restoreToken, _imageHydrationToken, focusToken, canEdit]) => {
-        const shouldRestore = restoreToken !== appliedRestoreToken
-        const shouldHydrateImages =
-          _imageHydrationToken !== appliedImageHydrationToken
-        const shouldFocus = canEdit && focusToken !== appliedFocusToken
-        const editorIsEmpty = editorRef?.childNodes.length === 0
-        if (
-          !editorRef ||
-          (!editorIsEmpty &&
-            content === renderedMarkdown() &&
-            !shouldRestore &&
-            !shouldHydrateImages)
-        ) {
-          return
-        }
-        if (typeof document === "undefined") return
-        if (shouldHydrateImages) {
-          appliedImageHydrationToken = _imageHydrationToken
-          hydrateArtifactImages()
-          if (!shouldRestore && content === renderedMarkdown()) return
-        }
-        if (editorHasFocus() && !shouldRestore) {
-          setRenderedMarkdown(editableElementToMarkdown(editorRef))
-          return
-        }
-        tools.reset()
-        editorRef.innerHTML = markdownToEditableHtml(
-          content,
-          props.resolveArtifactImageURL,
-          editorMessages()
-        )
-        hydrateArtifactImages()
-        setRenderedMarkdown(content)
-        tools.refreshContent()
-        appliedRestoreToken = restoreToken
-        if (props.canEdit && (shouldRestore || shouldFocus)) {
-          appliedFocusToken = focusToken
-          setCaretAtEnd(editorRef)
-        }
+    () =>
+      [
+        props.content,
+        props.restoreToken,
+        props.imageHydrationToken,
+        props.focusToken ?? 0,
+        props.canEdit,
+      ] as const,
+    ([content, restoreToken, _imageHydrationToken, focusToken, canEdit]) => {
+      const shouldRestore = restoreToken !== appliedRestoreToken
+      const shouldHydrateImages =
+        _imageHydrationToken !== appliedImageHydrationToken
+      const shouldFocus = canEdit && focusToken !== appliedFocusToken
+      const editorIsEmpty = editorRef?.childNodes.length === 0
+      if (
+        !editorRef ||
+        (!editorIsEmpty &&
+          content === renderedMarkdown &&
+          !shouldRestore &&
+          !shouldHydrateImages)
+      ) {
+        return
       }
-    )
+      if (typeof document === "undefined") return
+      if (shouldHydrateImages) {
+        appliedImageHydrationToken = _imageHydrationToken
+        hydrateArtifactImages()
+        if (!shouldRestore && content === renderedMarkdown) return
+      }
+      if (editorHasFocus() && !shouldRestore) {
+        renderedMarkdown = editableElementToMarkdown(editorRef)
+        return
+      }
+      tools.reset()
+      editorRef.innerHTML = markdownToEditableHtml(
+        content,
+        props.resolveArtifactImageURL,
+        editorMessages()
+      )
+      hydrateArtifactImages()
+      renderedMarkdown = content
+      tools.refreshContent()
+      appliedRestoreToken = restoreToken
+      if (canEdit && (shouldRestore || shouldFocus)) {
+        appliedFocusToken = focusToken
+        setCaretAtEnd(editorRef)
+      }
+    }
   )
 
-  createEffect(() => {
-    const focusToken = props.focusToken ?? 0
-    if (!editorRef || !props.canEdit || focusToken === appliedFocusToken) return
-    appliedFocusToken = focusToken
-    if (typeof window === "undefined") return
-    const frame = window.requestAnimationFrame(() => setCaretAtEnd(editorRef))
-    onCleanup(() => window.cancelAnimationFrame(frame))
-  })
+  createEffect(
+    () => [props.focusToken ?? 0, props.canEdit] as const,
+    ([focusToken, canEdit]) => {
+      if (!editorRef || !canEdit || focusToken === appliedFocusToken) return
+      appliedFocusToken = focusToken
+      if (typeof window === "undefined") return
+      const frame = window.requestAnimationFrame(() => setCaretAtEnd(editorRef))
+      return () => window.cancelAnimationFrame(frame)
+    }
+  )
 
   const syncFromEditor = () => {
     if (!editorRef) return
     normalizeEditableMarkdownDOM(editorRef)
     const nextContent = editableElementToMarkdown(editorRef)
-    setRenderedMarkdown(nextContent)
+    renderedMarkdown = nextContent
     props.setContent(nextContent)
     tools.refreshContent()
   }
@@ -2027,12 +2019,12 @@ export const MarkdownWysiwygEditor: Component<{
       <div class={documentLayout() ? "v2-document-content-scroll" : "contents"}>
         <div
           ref={editorRef}
-          contentEditable={props.canEdit}
+          contenteditable={props.canEdit ? "true" : "false"}
           style={{ zoom: documentLayout() ? `${tools.zoom()}%` : undefined }}
           role="textbox"
           aria-label={props.ariaLabel ?? t(msg("Markdown artifact content"))}
           aria-multiline="true"
-          spellcheck={true}
+          spellcheck="true"
           onPaste={handleMarkdownPaste}
           onInput={() => {
             if (applyMarkdownInputShortcut()) return

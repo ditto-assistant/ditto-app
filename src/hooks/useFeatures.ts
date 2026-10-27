@@ -86,7 +86,11 @@ export function useFeature(key: string): Accessor<boolean> {
   const q = useFeatures()
   const client = useQueryClient()
   const { user: authUser } = useAuth()
-  const [revision, setRevision] = createSignal(0)
+  const [revision, setRevision] = createSignal(0, {
+    // Bumped from query-cache events, which query-core can emit while a
+    // query compute builds its cache entry, i.e. inside an owned scope.
+    ownedWrite: true,
+  })
 
   // Notification is bound to the same identity as the value: the current uid's
   // entry only. A write to another account's entry is not this flag changing.
@@ -114,7 +118,7 @@ export function useFeature(key: string): Accessor<boolean> {
   return createMemo(() => {
     void revision()
     // Plain store reads: tracked, never suspending.
-    if (q.isLoading || q.isPending) return false
+    if (q.isPending) return false
     // Tracked read of the uid, so an account switch re-runs this accessor and
     // re-reads at the new key rather than serving the old account's map.
     const uid = authUser()?.uid

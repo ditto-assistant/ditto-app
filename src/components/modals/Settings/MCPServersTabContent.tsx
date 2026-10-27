@@ -16,12 +16,11 @@ import {
   createSignal,
   For,
   Match,
-  onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { toast } from "@/lib/toast"
 import { CreateMCPServerRequest, MCPServer } from "@/api/mcpServers"
 import { Button } from "@/components/ui/button"
@@ -88,30 +87,42 @@ const ServerRow: Component<{
 
   // Query resets clear TanStack's data while refetching. Keep this row's
   // resolved tool records until the same account receives a settled result.
-  createEffect(() => {
-    const uid = auth.user()?.uid
-    void toolsQuery.dataUpdatedAt
-    const error = toolsQuery.error
-    if (
-      !uid ||
-      uid !== toolsUID ||
-      hasErrorStatus(error, 401) ||
-      hasErrorStatus(error, 403)
-    ) {
-      toolsUID = uid
-      setToolRecords("items", [])
-      setToolsResolved(false)
-      if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
-        return
+  createEffect(
+    () => [
+      auth.user()?.uid,
+      props.server.id,
+      toolsQuery.dataUpdatedAt,
+      toolsQuery.error,
+    ],
+    () => {
+      const uid = auth.user()?.uid
+      void toolsQuery.dataUpdatedAt
+      const error = toolsQuery.error
+      if (
+        !uid ||
+        uid !== toolsUID ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        toolsUID = uid
+        setToolRecords((state) => {
+          state.items = []
+        })
+        setToolsResolved(false)
+        if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+          return
+      }
+      const next = queryClient.getQueryData<{
+        tools: Array<{ name: string; description?: string }>
+      }>(["mcpServerTools", props.server.id, uid])
+      if (next !== undefined) {
+        setToolRecords((state) => {
+          reconcile(next.tools, (item) => item.name)(state.items)
+        })
+        setToolsResolved(true)
+      }
     }
-    const next = queryClient.getQueryData<{
-      tools: Array<{ name: string; description?: string }>
-    }>(["mcpServerTools", props.server.id, uid])
-    if (next !== undefined) {
-      setToolRecords("items", reconcile(next.tools, { key: "name" }))
-      setToolsResolved(true)
-    }
-  })
+  )
 
   const configSummary = () => {
     return props.server.config.url || t(msg("No URL configured"))
@@ -289,12 +300,7 @@ const ServerRow: Component<{
             <T>Available Tools:</T>
           </div>
           <Switch>
-            <Match
-              when={
-                (toolsQuery.isLoading || toolsQuery.isPending) &&
-                !toolsResolved()
-              }
-            >
+            <Match when={toolsQuery.isPending && !toolsResolved()}>
               <Skeleton class="h-8 w-full" />
             </Match>
             <Match when={toolsQuery.error && !toolsResolved()}>
@@ -657,41 +663,54 @@ const MCPServersTabContent: Component = () => {
   // Keep the mounted rows and their expanded editor stable through warm query
   // resets. Read the exact authenticated cache in an effect, never from a
   // render-time projection that turns pending data into an empty list.
-  createEffect(() => {
-    const uid = auth.user()?.uid
-    void serversQuery.dataUpdatedAt
-    const error = serversQuery.error
-    if (
-      !uid ||
-      uid !== serversUID ||
-      hasErrorStatus(error, 401) ||
-      hasErrorStatus(error, 403)
-    ) {
-      serversUID = uid
-      setServerRecords("items", [])
-      setServersResolved(false)
-      setExpandedServerId(null)
-      setEditingServer(null)
-      setShowCreateForm(false)
-      if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
-        return
+  createEffect(
+    () => [
+      auth.user()?.uid,
+      serversQuery.dataUpdatedAt,
+      serversQuery.error,
+      expandedServerId(),
+      editingServer()?.id,
+    ],
+    () => {
+      const uid = auth.user()?.uid
+      void serversQuery.dataUpdatedAt
+      const error = serversQuery.error
+      if (
+        !uid ||
+        uid !== serversUID ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        serversUID = uid
+        setServerRecords((state) => {
+          state.items = []
+        })
+        setServersResolved(false)
+        setExpandedServerId(null)
+        setEditingServer(null)
+        setShowCreateForm(false)
+        if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+          return
+      }
+      const next = queryClient.getQueryData<{ servers: MCPServer[] }>([
+        "mcpServers",
+        uid,
+      ])
+      if (next === undefined) return
+      setServerRecords((state) => {
+        reconcile(next.servers, (item) => item.id)(state.items)
+      })
+      setServersResolved(true)
+      if (
+        expandedServerId() &&
+        !next.servers.some((server) => server.id === expandedServerId())
+      )
+        setExpandedServerId(null)
+      const editingID = editingServer()?.id
+      if (editingID && !next.servers.some((server) => server.id === editingID))
+        setEditingServer(null)
     }
-    const next = queryClient.getQueryData<{ servers: MCPServer[] }>([
-      "mcpServers",
-      uid,
-    ])
-    if (next === undefined) return
-    setServerRecords("items", reconcile(next.servers, { key: "id" }))
-    setServersResolved(true)
-    if (
-      expandedServerId() &&
-      !next.servers.some((server) => server.id === expandedServerId())
-    )
-      setExpandedServerId(null)
-    const editingID = editingServer()?.id
-    if (editingID && !next.servers.some((server) => server.id === editingID))
-      setEditingServer(null)
-  })
+  )
   const oauthPopups = new Map<
     Window,
     ReturnType<typeof setInterval> | undefined
@@ -702,7 +721,7 @@ const MCPServersTabContent: Component = () => {
   }
 
   // The OAuth callback page posts a completion hint from the popup.
-  onMount(() => {
+  onSettled(() => {
     const oauthCallbackOrigin = new URL(getAPIBaseURL(), window.location.href)
       .origin
     const handler = (event: MessageEvent) => {
@@ -719,13 +738,13 @@ const MCPServersTabContent: Component = () => {
       }
     }
     window.addEventListener("message", handler)
-    onCleanup(() => {
+    return () => {
       window.removeEventListener("message", handler)
       for (const timer of oauthPopups.values()) {
         if (timer) clearInterval(timer)
       }
       oauthPopups.clear()
-    })
+    }
   })
 
   // Opens the server's OAuth authorization flow in a popup. Pass a pre-opened
@@ -738,7 +757,7 @@ const MCPServersTabContent: Component = () => {
     if (popup) oauthPopups.set(popup, undefined)
     try {
       track("mcp_servers", { action: "oauth_start" })
-      const result = await startOAuthMutation.mutateAsync(serverId)
+      const result = await startOAuthMutation.mutate(serverId)
       if (popup && !popup.closed) {
         popup.location.href = result.authorization_url
       } else {
@@ -776,7 +795,7 @@ const MCPServersTabContent: Component = () => {
       : undefined
     try {
       track("mcp_servers", { action: "create" })
-      const created = await createServerMutation.mutateAsync(request)
+      const created = await createServerMutation.mutate(request)
       setShowCreateForm(false)
       if (isOAuth) {
         await connectOAuth(created.id, popup)
@@ -793,7 +812,7 @@ const MCPServersTabContent: Component = () => {
 
     try {
       track("mcp_servers", { action: "update" })
-      await updateServerMutation.mutateAsync({
+      await updateServerMutation.mutate({
         id: server.id,
         request,
       })

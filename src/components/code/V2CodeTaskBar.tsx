@@ -1,13 +1,5 @@
 import "./V2Code.css"
-import {
-  createEffect,
-  createMemo,
-  For,
-  type JSX,
-  on,
-  onCleanup,
-  Show,
-} from "solid-js"
+import { createEffect, createMemo, For, onCleanup, Show } from "solid-js"
 import type { AgentJob, AgentJobStatus } from "@/api/agentJobs"
 import { V2Icon } from "@/components/v2/V2Brand"
 import {
@@ -27,6 +19,7 @@ import { TaskRecoveryStatus } from "./TaskRecoveryStatus"
 import { clearCodeTask } from "./codeModeState"
 import { isActiveCodeTask, NO_REPO_KEY, repoRefFromUrl } from "./codeTasks"
 import { useCodeTask, useCodeTaskList } from "./useCodeTasks"
+import type { JSX } from "@solidjs/web"
 
 const STATUS_LABEL: Record<AgentJobStatus, string> = {
   awaiting_approval: msg("Awaiting approval"),
@@ -83,13 +76,10 @@ export function V2CodeTaskBar(props: { jobId: string }): JSX.Element {
   const refresher = setInterval(refreshList, 8_000)
   onCleanup(() => clearInterval(refresher))
   createEffect(
-    on(
-      () => job()?.status,
-      (status, previous) => {
-        if (previous && status !== previous) refreshList()
-      },
-      { defer: true }
-    )
+    () => job()?.status,
+    (status, previous) => {
+      if (previous && status !== previous) refreshList()
+    }
   )
 
   const back = () => {

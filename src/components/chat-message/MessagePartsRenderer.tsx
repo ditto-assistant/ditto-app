@@ -1,6 +1,5 @@
 import { useFeature } from "@/hooks/useFeatures"
 import type { DittoAppIcon } from "@/components/v2/V2AppIcons"
-import { Key } from "@solid-primitives/keyed"
 import {
   AlertCircle,
   AtSign,
@@ -52,7 +51,7 @@ import {
   createMemo,
   createSignal,
   For,
-  onCleanup,
+  onSettled,
   Show,
 } from "solid-js"
 import { z } from "zod"
@@ -610,9 +609,9 @@ interface MessagePartsRendererProps {
    * What happened before the reply's work began (Auto choosing its model),
    * above its execution Details.
    */
-  header?: import("solid-js").JSX.Element
+  header?: import("@solidjs/web").JSX.Element
   /** Message actions stay after the answer, outside its execution disclosure. */
-  footer?: import("solid-js").JSX.Element
+  footer?: import("@solidjs/web").JSX.Element
   parts: ContentV2[]
   keyPrefix: string
   /** Backroom-controlled Gen UI capability. Omitted is intentionally off. */
@@ -1329,7 +1328,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
     let audioRef!: HTMLAudioElement
 
-    createEffect(() => {
+    onSettled(() => {
       const audio = audioRef
       if (!audio) return
 
@@ -1341,11 +1340,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       audio.addEventListener("loadedmetadata", handleLoadedMetadata)
       audio.addEventListener("ended", handleEnded)
 
-      onCleanup(() => {
+      return () => {
         audio.removeEventListener("timeupdate", handleTimeUpdate)
         audio.removeEventListener("loadedmetadata", handleLoadedMetadata)
         audio.removeEventListener("ended", handleEnded)
-      })
+      }
     })
 
     const handlePlayPause = () => {
@@ -1486,13 +1485,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           : () => undefined
         const [rawOpened, setRawOpened] = createSignal(false)
         const [rawSource, setRawSource] = createSignal("")
-        createEffect(() => {
-          if (!isVisible() || !requestedOpen()) setRawOpened(false)
-          else if (isCodeMode && codeSource() === null) {
-            setRawOpened(true)
-            setRawSource(getToolCallArgsText(part))
+        createEffect(
+          () => ({
+            visible: isVisible(),
+            open: requestedOpen(),
+            source: codeSource(),
+            args: getToolCallArgsText(part),
+          }),
+          ({ visible, open, source, args }) => {
+            if (!visible || !open) setRawOpened(false)
+            else if (isCodeMode && source === null) {
+              setRawOpened(true)
+              setRawSource(args)
+            }
           }
-        })
+        )
         const getToolCallOpen = () =>
           requestedOpen() &&
           (!isCodeMode || codeSource() === null || !!prepared() || rawOpened())
@@ -1821,33 +1828,36 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           collapsedStates()[imageToolResultKey] !== undefined
             ? collapsedStates()[imageToolResultKey]
             : true
-        createEffect(() => {
-          const image = imageElement()
-          if (
-            !props.compactAssistant ||
-            !getImageOpen() ||
-            !imageURL() ||
-            !image
-          )
-            return
-          const container = image.closest<HTMLElement>(".messages-scroll-view")
-          if (!container) return
-          const refreshSnapshot = () => {
-            if (!image.complete) {
-              imageScrollSnapshot = captureImageReaderState(container, image)
+        createEffect(
+          () => ({
+            image: imageElement(),
+            compact: props.compactAssistant,
+            open: getImageOpen(),
+            url: imageURL(),
+          }),
+          ({ image, compact, open, url }) => {
+            if (!compact || !open || !url || !image) return
+            const container = image.closest<HTMLElement>(
+              ".messages-scroll-view"
+            )
+            if (!container) return
+            const refreshSnapshot = () => {
+              if (!image.complete) {
+                imageScrollSnapshot = captureImageReaderState(container, image)
+              }
+            }
+            imageScrollContainer = container
+            refreshSnapshot()
+            container.addEventListener("scroll", refreshSnapshot, {
+              passive: true,
+            })
+            return () => {
+              container.removeEventListener("scroll", refreshSnapshot)
+              imageScrollSnapshot = null
+              imageScrollContainer = null
             }
           }
-          imageScrollContainer = container
-          refreshSnapshot()
-          container.addEventListener("scroll", refreshSnapshot, {
-            passive: true,
-          })
-          onCleanup(() => {
-            container.removeEventListener("scroll", refreshSnapshot)
-            imageScrollSnapshot = null
-            imageScrollContainer = null
-          })
-        })
+        )
 
         // Parse metadata JSON from ToolCallResponse with Zod validation
         let metadata: z.infer<typeof CreateImageResultSchema> | null = null
@@ -1936,7 +1946,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     src={imageURL()!}
                     alt={metadata?.title || t(msg("Generated image"))}
                     role="button"
-                    tabIndex={0}
+                    tabindex={0}
                     aria-label={imageTitle}
                     loading="lazy"
                     class={cn(
@@ -3165,16 +3175,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     // Tool completion is a pause within a turn, not the end of the activity.
     // Hold the automatic expansion through subsequent reasoning/tool rounds.
     const hasStreamedActivity = createMemo<boolean>(
-      (wasStreaming) =>
-        hasStreamingActivity() || (!!props.isMessageStreaming && wasStreaming),
-      false
+      (wasStreaming = false) =>
+        hasStreamingActivity() || (!!props.isMessageStreaming && wasStreaming)
     )
     const getActivityOpen = () =>
       collapsedStates()[groupProps.groupKey] ??
       (hasInteractiveToolResult() ||
         (!props.compactAssistant && hasStreamedActivity()))
-    createEffect(() => {
-      if (getActivityOpen()) setHasOpened(true)
+    createEffect(getActivityOpen, (open) => {
+      if (open) setHasOpened(true)
     })
     const activitySummary = createMemo(() => {
       let reasoningCount = 0
@@ -3318,8 +3327,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         onOpenChange={handleActivityOpenChange}
       >
         <div
-          class="chat-activity-group overflow-hidden"
-          classList={{ "chat-response-details": props.compactAssistant }}
+          class={[
+            "chat-activity-group overflow-hidden",
+            { "chat-response-details": props.compactAssistant },
+          ]}
           data-chat-card="activity"
         >
           <div class="chat-response-utility-row not-prose">
@@ -3530,7 +3541,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Show>
 
           {/* Render non-image parts, grouping activity details into one compact row. */}
-          <Key each={answerItems()} by="key">
+          <For each={answerItems()} keyed={(item) => item.key}>
             {(item) => {
               const activity = () => {
                 const value = item()
@@ -3553,7 +3564,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 </Show>
               )
             }}
-          </Key>
+          </For>
           <Show
             when={
               props.compactAssistant ||
@@ -3582,14 +3593,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             }
           >
             <div class="chat-response-billing-row not-prose">
-              <Key each={compactUsageItems()} by="key">
+              <For each={compactUsageItems()} keyed={(item) => item.key}>
                 {(item) => {
                   const usage = item()
                   return usage.type === "part" ? (
                     <RenderedPart part={usage.part} index={usage.index} />
                   ) : null
                 }}
-              </Key>
+              </For>
             </div>
           </Show>
         </div>

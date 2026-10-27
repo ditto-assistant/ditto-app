@@ -15,7 +15,6 @@ import {
   createMemo,
   createSignal,
   For,
-  type JSX,
   Show,
 } from "solid-js"
 import { toast } from "@/lib/toast"
@@ -85,6 +84,7 @@ import {
 } from "@/lib/connectorFolders"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 interface ThreadSidebarContentProps {
   onClose?: () => void
@@ -126,7 +126,10 @@ function promoteConnectorContainingSession(
   return folder ? promoteStableId(order, folder.key) : order
 }
 
-function stableSessionOrder(previous: string[], sessions: readonly Session[]) {
+function stableSessionOrder(
+  previous: string[],
+  sessions: readonly Pick<Session, "id" | "pinned">[]
+) {
   const byId = new Map(sessions.map((session) => [session.id, session]))
   return reconcileStablePinnedOrder(
     previous,
@@ -210,19 +213,23 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     staleTime: 15 * 1000,
   }))
 
-  createEffect(() => {
-    const key = queueSummaryQueryKey()
-    const status = queueSummaryQuery.status
-    void queueSummaryQuery.dataUpdatedAt
-    if (status !== "success") return
-    const snapshot = queryClient.getQueryData<ChatQueueSummaryList>(key)
-    for (const summary of snapshot?.items ?? []) {
-      queryClient.setQueryData<ChatQueueState>(
-        chatQueueKey(summary.graphID, summary.agentID),
-        (old) => applyQueueSummary(old, summary)
-      )
+  createEffect(
+    () => ({
+      key: queueSummaryQueryKey(),
+      status: queueSummaryQuery.status,
+      revision: queueSummaryQuery.dataUpdatedAt,
+    }),
+    ({ key, status }) => {
+      if (status !== "success") return
+      const snapshot = queryClient.getQueryData<ChatQueueSummaryList>(key)
+      for (const summary of snapshot?.items ?? []) {
+        queryClient.setQueryData<ChatQueueState>(
+          chatQueueKey(summary.graphID, summary.agentID),
+          (old) => applyQueueSummary(old, summary)
+        )
+      }
     }
-  })
+  )
 
   // Background-stream indicator for the Main Agent (session id "main").
   const mainIndicator = useAgentStreamIndicator(
@@ -279,72 +286,78 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
 
   const orderScope = () => `${authUser()?.uid ?? ""}:${currentKgID()}`
   let orderedGraphScope = orderScope()
-  createEffect(() => {
-    const current = canonicalModel()
-    const graphScope = orderScope()
-    const resetOrder = graphScope !== orderedGraphScope
-    const activeId = activeThreadId()
-    orderedGraphScope = graphScope
-    setMainThreadOrder((previous) =>
-      activeId && current.mainThreads.some((session) => session.id === activeId)
-        ? promoteStablePinnedId(
-            resetOrder
-              ? current.mainThreads.map((session) => session.id)
-              : stableSessionOrder(previous, current.mainThreads),
-            activeId,
-            (id) =>
-              !!current.mainThreads.find((session) => session.id === id)?.pinned
-          )
-        : resetOrder
-          ? current.mainThreads.map((session) => session.id)
-          : stableSessionOrder(previous, current.mainThreads)
-    )
-    setChatFolderOrder((previous) =>
-      activeId
-        ? promoteFolderContainingSession(
-            resetOrder
-              ? current.chatFolders.map((folder) => folder.key)
-              : stableFolderOrder(previous, current.chatFolders),
-            current.chatFolders,
-            activeId
-          )
-        : resetOrder
-          ? current.chatFolders.map((folder) => folder.key)
-          : stableFolderOrder(previous, current.chatFolders)
-    )
-    setExternalFolderOrder((previous) =>
-      activeId
-        ? promoteFolderContainingSession(
-            resetOrder
-              ? current.externalFolders.map((folder) => folder.key)
-              : stableFolderOrder(previous, current.externalFolders),
-            current.externalFolders,
-            activeId
-          )
-        : resetOrder
-          ? current.externalFolders.map((folder) => folder.key)
-          : stableFolderOrder(previous, current.externalFolders)
-    )
-    setConnectorFolderOrder((previous) =>
-      activeId
-        ? promoteConnectorContainingSession(
-            resetOrder
-              ? current.connectorFolders.map((folder) => folder.key)
-              : reconcileStableOrder(
-                  previous,
-                  current.connectorFolders.map((folder) => folder.key)
-                ),
-            current.connectorFolders,
-            activeId
-          )
-        : resetOrder
-          ? current.connectorFolders.map((folder) => folder.key)
-          : reconcileStableOrder(
-              previous,
-              current.connectorFolders.map((folder) => folder.key)
+  createEffect(
+    () => ({
+      current: canonicalModel(),
+      graphScope: orderScope(),
+      activeId: activeThreadId(),
+    }),
+    ({ current, graphScope, activeId }) => {
+      const resetOrder = graphScope !== orderedGraphScope
+      orderedGraphScope = graphScope
+      setMainThreadOrder((previous) =>
+        activeId &&
+        current.mainThreads.some((session) => session.id === activeId)
+          ? promoteStablePinnedId(
+              resetOrder
+                ? current.mainThreads.map((session) => session.id)
+                : stableSessionOrder(previous, current.mainThreads),
+              activeId,
+              (id) =>
+                !!current.mainThreads.find((session) => session.id === id)
+                  ?.pinned
             )
-    )
-  })
+          : resetOrder
+            ? current.mainThreads.map((session) => session.id)
+            : stableSessionOrder(previous, current.mainThreads)
+      )
+      setChatFolderOrder((previous) =>
+        activeId
+          ? promoteFolderContainingSession(
+              resetOrder
+                ? current.chatFolders.map((folder) => folder.key)
+                : stableFolderOrder(previous, current.chatFolders),
+              current.chatFolders,
+              activeId
+            )
+          : resetOrder
+            ? current.chatFolders.map((folder) => folder.key)
+            : stableFolderOrder(previous, current.chatFolders)
+      )
+      setExternalFolderOrder((previous) =>
+        activeId
+          ? promoteFolderContainingSession(
+              resetOrder
+                ? current.externalFolders.map((folder) => folder.key)
+                : stableFolderOrder(previous, current.externalFolders),
+              current.externalFolders,
+              activeId
+            )
+          : resetOrder
+            ? current.externalFolders.map((folder) => folder.key)
+            : stableFolderOrder(previous, current.externalFolders)
+      )
+      setConnectorFolderOrder((previous) =>
+        activeId
+          ? promoteConnectorContainingSession(
+              resetOrder
+                ? current.connectorFolders.map((folder) => folder.key)
+                : reconcileStableOrder(
+                    previous,
+                    current.connectorFolders.map((folder) => folder.key)
+                  ),
+              current.connectorFolders,
+              activeId
+            )
+          : resetOrder
+            ? current.connectorFolders.map((folder) => folder.key)
+            : reconcileStableOrder(
+                previous,
+                current.connectorFolders.map((folder) => folder.key)
+              )
+      )
+    }
+  )
 
   const mainThreadsById = createMemo(
     () => new Map(model().mainThreads.map((session) => [session.id, session]))
@@ -1099,7 +1112,7 @@ function AgentFolderSection(
           <button
             type="button"
             onClick={props.onToggle}
-            aria-expanded={props.open}
+            aria-expanded={props.open ? "true" : "false"}
             aria-controls={listId()}
             aria-label={t(msg("{{agent}} threads"), {
               agent: props.folder.label,
@@ -1197,7 +1210,7 @@ function ConnectorFolderSection(
       <button
         type="button"
         onClick={props.onToggle}
-        aria-expanded={props.open}
+        aria-expanded={props.open ? "true" : "false"}
         aria-controls={listId()}
         title={props.compact ? `${props.group.label} (${count()})` : undefined}
         class={cn(
@@ -1268,8 +1281,15 @@ function ThreadList(
   const [sessionOrder, setSessionOrder] = createSignal(
     props.sessions.map((session) => session.id)
   )
-  createEffect(() =>
-    setSessionOrder((previous) => stableSessionOrder(previous, props.sessions))
+  createEffect(
+    () =>
+      props.sessions.map((session) => ({
+        id: session.id,
+        pinned: session.pinned,
+      })),
+    (sessions) => {
+      setSessionOrder((previous) => stableSessionOrder(previous, sessions))
+    }
   )
   const sessionsById = createMemo(
     () => new Map(props.sessions.map((session) => [session.id, session]))
@@ -1540,7 +1560,7 @@ function MainAgentItem(props: {
         props.onSwitch()
       }}
       role="button"
-      tabIndex={0}
+      tabindex={0}
       onKeyDown={(e) => {
         if (e.key === "Enter") props.onSwitch()
       }}

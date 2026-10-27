@@ -1,4 +1,4 @@
-import { createMutation, useQueryClient } from "@tanstack/solid-query"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import { toast } from "@/lib/toast"
 import { UserSearchResultsSchema } from "@/api/friends"
@@ -138,7 +138,7 @@ export function useDismissKnowledgeGraphShare() {
   const invalidate = useInvalidateKnowledgeGraphQueries()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (share: { graphUsername: string; kgId: string }) =>
       dismissKnowledgeGraphShare(share.graphUsername, share.kgId),
     onSuccess: () => {
@@ -156,7 +156,7 @@ export function useShareKnowledgeGraphWithFriend(kg?: Accessor<string>) {
   const invalidate = useInvalidateKnowledgeGraphQueries()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (username: string) =>
       shareKnowledgeGraphWithFriend(username, kg?.()),
     onSuccess: (share) => {
@@ -182,7 +182,7 @@ export function useRevokeKnowledgeGraphFriendShare(kg?: Accessor<string>) {
   const invalidate = useInvalidateKnowledgeGraphQueries()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (username: string) =>
       revokeKnowledgeGraphFriendShare(username, kg?.()),
     onSuccess: () => {
@@ -200,7 +200,7 @@ export function useUpdateKnowledgeGraphSharingSettings(kg?: Accessor<string>) {
   const invalidate = useInvalidateKnowledgeGraphQueries()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (input: UpdateKnowledgeGraphSharingSettingsInput) =>
       updateKnowledgeGraphSharingSettings(input, kg?.()),
     onSuccess: () => {
@@ -218,7 +218,7 @@ export function useSubscribeKnowledgeGraph() {
   const invalidate = useInvalidateKnowledgeGraphQueries()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (target: string | { graphUsername: string; kgId: string }) =>
       typeof target === "string"
         ? subscribeKnowledgeGraph(target)
@@ -248,7 +248,7 @@ export function useUnsubscribeKnowledgeGraph() {
   const invalidate = useInvalidateKnowledgeGraphQueries()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (username: string) => unsubscribeKnowledgeGraph(username),
     onSuccess: () => {
       invalidate()

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import RotatePassphraseDialog from "./RotatePassphraseDialog"
@@ -25,9 +26,14 @@ afterEach(() => {
 })
 describe("scan into the existing recovery form", () => {
   it("fills the code and requires an explicit passphrase submission", () => {
+    fixture.recover.mockResolvedValue({})
+    fixture.rotate.mockResolvedValue({})
     render(() => <RotatePassphraseDialog open onClose={vi.fn()} />)
+    flush()
     fireEvent.click(screen.getByRole("tab", { name: "Use my recovery code" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Synthetic scan" }))
+    flush()
     expect(
       (screen.getByLabelText("Recovery code") as HTMLInputElement).value
     ).toBe(fixture.code)
@@ -37,16 +43,19 @@ describe("scan into the existing recovery form", () => {
     fireEvent.input(screen.getByLabelText("New passphrase"), {
       target: { value: "Synthetic new passphrase" },
     })
+    flush()
     fireEvent.input(screen.getByLabelText("Confirm new passphrase"), {
       target: { value: "Synthetic new passphrase" },
     })
+    flush()
     expect(submit.hasAttribute("disabled")).toBe(false)
     expect(fixture.recover).not.toHaveBeenCalled()
     fireEvent.click(submit)
-    expect(fixture.recover).toHaveBeenCalledExactlyOnceWith(
-      { recoveryCode: fixture.code, newPassphrase: "Synthetic new passphrase" },
-      expect.any(Object)
-    )
+    flush()
+    expect(fixture.recover).toHaveBeenCalledExactlyOnceWith({
+      recoveryCode: fixture.code,
+      newPassphrase: "Synthetic new passphrase",
+    })
     expect(fixture.rotate).not.toHaveBeenCalled()
   })
 })

@@ -1,4 +1,4 @@
-import { batch, createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { registerSW } from "virtual:pwa-register"
 import {
   flushRegisteredDrafts,
@@ -145,10 +145,8 @@ const failActivation = (attempt: number, error?: unknown): void => {
   activationAttempt += 1
   clearActivationTimeout()
   if (error) logger.error("Update activation did not complete", error)
-  batch(() => {
-    setApplyError(UPDATE_ACTIVATION_ERROR)
-    setApplying(false)
-  })
+  setApplyError(UPDATE_ACTIVATION_ERROR)
+  setApplying(false)
 }
 
 /** Only the simulator can substitute activation; no worker or reload is invoked. */
@@ -159,10 +157,8 @@ export const setUpdateActivationReviewState = (
   activationAttempt += 1
   clearActivationTimeout()
   reviewActivation = next
-  batch(() => {
-    setApplyError(next === "error" ? UPDATE_ACTIVATION_ERROR : undefined)
-    setApplying(next === "applying")
-  })
+  setApplyError(next === "error" ? UPDATE_ACTIVATION_ERROR : undefined)
+  setApplying(next === "applying")
 }
 
 // Retry mechanism with exponential backoff
@@ -615,10 +611,10 @@ export const applyUpdate = (): void => {
   if (applying()) return
   const attempt = ++activationAttempt
   clearActivationTimeout()
-  batch(() => {
-    setApplyError(undefined)
-    setApplying(true)
-  })
+  setApplyError(undefined)
+  setApplying(true)
+  // proceed() and a second click must observe this imperative activation.
+  flush()
   // Catalog buttons exercise the real shared pending state, without touching
   // drafts, service workers, or navigation. Production never enters this path.
   if (import.meta.env.VITE_SIMULATOR && reviewActivation !== undefined) return

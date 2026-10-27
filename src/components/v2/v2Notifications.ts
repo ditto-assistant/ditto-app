@@ -1,4 +1,4 @@
-import { batch, createMemo, createSignal, type JSX, untrack } from "solid-js"
+import { createMemo, createSignal, flush, untrack } from "solid-js"
 import { notificationEventData } from "@/api/notifications"
 import {
   CompactionStatusPayloadSchema,
@@ -10,6 +10,7 @@ import {
   nativeNotificationAppIsActive,
   setVisibleNotificationThread,
 } from "@/lib/notificationPresence"
+import type { JSX } from "@solidjs/web"
 
 /**
  * The v2 notification center's store. One in-memory feed the bell, the
@@ -329,6 +330,7 @@ async function executeNotificationAction(
   const revision = scopeRevision
   const operation = { id, actionId }
   setPendingActions((current) => new Set([...current, operation]))
+  flush()
   if (peekQueue()[0] === id) pausePeekClock()
   const click = event ?? new MouseEvent("click", { cancelable: true })
   let actionFailed = false
@@ -392,6 +394,7 @@ function clearPeekTimer(): void {
 }
 
 function startPeekTimer(reset: boolean): void {
+  flush()
   clearPeekTimer()
   const entry = v2NotificationPeek()
   if (!entry) return
@@ -430,10 +433,22 @@ export function suppressV2NotificationPeek(id: string): void {
 }
 
 export function enqueueV2NotificationPeek(id: string): void {
-  untrack(() => enqueueV2NotificationPeekImpl(id))
+  untrack(() => {
+    flush()
+    if (entries().has(id)) enqueueV2NotificationPeekImpl(id)
+    else {
+      // An effect can publish a row before its deferred write is visible;
+      // flush() cannot drain writes from inside that effect's apply callback.
+      const revision = scopeRevision
+      queueMicrotask(() => {
+        if (revision === scopeRevision) enqueueV2NotificationPeekImpl(id)
+      })
+    }
+  })
 }
 
 function enqueueV2NotificationPeekImpl(id: string): void {
+  flush()
   if (
     !entries().has(id) ||
     suppressedPeeks.has(id) ||
@@ -457,6 +472,7 @@ function enqueueV2NotificationPeekImpl(id: string): void {
   if (current.includes(id)) return
   setPeekQueue([...current, id])
   if (current.length === 0) startPeekTimer(true)
+  flush()
 }
 
 export function dismissV2NotificationPeek(
@@ -502,7 +518,7 @@ export function replaceV2NotificationIdentity(
     runtimes.set(next.id, runtime)
     runtimes.delete(oldId)
   }
-  batch(() => {
+  {
     setPendingActions((current) => new Set(current))
     setEntries((current) => {
       const changed = new Map(current)
@@ -518,7 +534,7 @@ export function replaceV2NotificationIdentity(
     ])
     if (seenIds().has(oldId))
       setSeenIds((current) => new Set([...current, next.id]))
-  })
+  }
   persistLocalHistory()
   startPeekTimer(false)
 }
@@ -557,6 +573,7 @@ const historyStorageKey = (scope: string): string =>
   `ditto:v2-notifications-history:${encodeURIComponent(scope)}`
 
 function persistLocalHistory(): void {
+  flush()
   if (!seenScope || typeof localStorage === "undefined") return
   try {
     const rows = [...entries().values()]
@@ -642,6 +659,7 @@ function loadSeen(scope: string): Set<string> {
 }
 
 function persistSeen(): void {
+  flush()
   if (!seenScope || typeof localStorage === "undefined") return
   try {
     // Cap what we persist: ancient ids belong to entries that will never be
@@ -658,13 +676,14 @@ function persistSeen(): void {
 /** Bind read-state to a user. Switching accounts swaps the seen set. */
 export function setV2NotificationScope(scope: string): void {
   if (scope === seenScope) return
-  batch(() => {
+  {
     resetLocalFeedback()
     seenScope = scope
     setSeenIds(loadSeen(scope))
     setEntries(loadLocalHistory(scope))
     setPopoverOpen(false)
-  })
+  }
+  flush()
 }
 
 /**
@@ -679,6 +698,7 @@ export function setV2NotificationScope(scope: string): void {
  */
 export function setV2VisibleThread(graphId: string, sessionId: string): void {
   setVisibleNotificationThread(graphId, sessionId)
+  flush()
 }
 
 /**
@@ -728,28 +748,26 @@ function upsertV2NotificationImpl(entry: V2Notification): void {
     if (entry.serverId) readSync?.([entry.serverId])
     return
   }
+  const existing = entries().get(entry.id)
+  if (existing && JSON.stringify(existing) === JSON.stringify(entry)) return
+  // A meaningful update makes the entry new again.
+  if (
+    existing &&
+    (existing.title !== entry.title ||
+      existing.body !== entry.body ||
+      existing.done !== entry.done ||
+      existing.feedback?.status !== entry.feedback?.status)
+  ) {
+    setSeenIds((seen) => {
+      if (!seen.has(entry.id)) return seen
+      const nextSeen = new Set<string>(seen)
+      nextSeen.delete(entry.id)
+      return nextSeen
+    })
+    persistSeen()
+  }
   setEntries((current) => {
-    const existing = current.get(entry.id)
-    if (existing && JSON.stringify(existing) === JSON.stringify(entry)) {
-      return current
-    }
     const next = new Map(current)
-    // A meaningful update makes the entry new again.
-    if (
-      existing &&
-      (existing.title !== entry.title ||
-        existing.body !== entry.body ||
-        existing.done !== entry.done ||
-        existing.feedback?.status !== entry.feedback?.status)
-    ) {
-      setSeenIds((seen) => {
-        if (!seen.has(entry.id)) return seen
-        const nextSeen = new Set<string>(seen)
-        nextSeen.delete(entry.id)
-        return nextSeen
-      })
-      persistSeen()
-    }
     next.set(entry.id, entry)
     return next
   })
@@ -877,6 +895,7 @@ function replaceV2ServerNotificationsImpl(rows: V2Notification[]): void {
     }
     return next
   })
+  flush()
   setPendingActions(
     (current) =>
       new Set([...current].filter((operation) => entries().has(operation.id)))
@@ -887,6 +906,7 @@ function replaceV2ServerNotificationsImpl(rows: V2Notification[]): void {
     if (!entries().has(id)) runtimes.delete(id)
   }
   setPeekQueue((queue) => queue.filter((id) => entries().has(id)))
+  flush()
   if (previousPeek !== peekQueue()[0]) startPeekTimer(true)
   // Rows the server already considers read must not light up the badge. Seed
   // them into the seen set so a reload doesn't resurrect a cleared count.

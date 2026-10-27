@@ -1,11 +1,12 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  mutateAsync: vi.fn(),
+  mutate: vi.fn(),
   submitAsync: vi.fn(),
   discard: vi.fn(),
   byKeyData: undefined as unknown,
@@ -21,11 +22,11 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useFeedbackReports", () => ({
   useCreateFeedbackReport: () => ({
     isPending: false,
-    mutateAsync: mocks.mutateAsync,
+    mutate: mocks.mutate,
   }),
   useSubmitFeedbackDraft: () => ({
     isPending: false,
-    mutateAsync: mocks.submitAsync,
+    mutate: mocks.submitAsync,
   }),
   useDeleteFeedbackDraft: () => ({ isPending: false, mutate: mocks.discard }),
   useFeedbackReportByToolCall: () => ({
@@ -55,7 +56,7 @@ vi.mock("@/hooks/useFeedbackReports", () => ({
   }),
   // The dialog's hooks; the dialog stays closed in these tests.
   useFeedbackMessages: () => ({ data: [], isSuccess: true, isPending: false }),
-  useSendFeedbackFollowUp: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useSendFeedbackFollowUp: () => ({ isPending: false, mutate: vi.fn() }),
   useAddFeedbackAttachment: () => ({ isPending: false, mutate: vi.fn() }),
   useSetFeedbackAttachmentIncluded: () => ({
     isPending: false,
@@ -64,6 +65,7 @@ vi.mock("@/hooks/useFeedbackReports", () => ({
 }))
 
 import { FeedbackApprovalCard } from "./FeedbackApprovalCard"
+import type { JSX } from "@solidjs/web"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -118,7 +120,7 @@ const draftRow = {
 
 describe("FeedbackApprovalCard", () => {
   beforeEach(() => {
-    mocks.mutateAsync.mockReset()
+    mocks.mutate.mockReset()
     mocks.submitAsync.mockReset()
     mocks.discard.mockReset()
     mocks.byKeyData = undefined
@@ -153,11 +155,12 @@ describe("FeedbackApprovalCard", () => {
   })
 
   it("legacy Send creates the report with the tool-call id", async () => {
-    mocks.mutateAsync.mockResolvedValue({ id: "r1" })
+    mocks.mutate.mockResolvedValue({ id: "r1" })
     render(withQuery(() => <FeedbackApprovalCard proposal={legacyProposal} />))
     fireEvent.click(screen.getByRole("button", { name: /send to team/i }))
-    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(1))
-    expect(mocks.mutateAsync.mock.calls[0][0]).toMatchObject({
+    flush()
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1))
+    expect(mocks.mutate.mock.calls[0][0]).toMatchObject({
       title: "Settings crash",
       sourceToolCallId: "call-1",
     })
@@ -171,12 +174,13 @@ describe("FeedbackApprovalCard", () => {
     render(withQuery(() => <FeedbackApprovalCard proposal={draftProposal} />))
     expect(screen.getByText(/1 of 2 attachments/i)).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: /send to team/i }))
+    flush()
     await waitFor(() => expect(mocks.submitAsync).toHaveBeenCalledTimes(1))
     expect(mocks.submitAsync.mock.calls[0][0]).toMatchObject({
       reportId: "draft-1",
       toolCallId: "call-1",
     })
-    expect(mocks.mutateAsync).not.toHaveBeenCalled()
+    expect(mocks.mutate).not.toHaveBeenCalled()
   })
 
   it("a draft card renders the server's latest title and heals to sent", () => {
@@ -202,9 +206,10 @@ describe("FeedbackApprovalCard", () => {
     mocks.draftSuccess = true
     render(withQuery(() => <FeedbackApprovalCard proposal={draftProposal} />))
     fireEvent.click(screen.getByRole("button", { name: /dismiss/i }))
+    flush()
     expect(screen.getByText(/dismissed — nothing was sent/i)).toBeTruthy()
     expect(mocks.discard).toHaveBeenCalledWith({ reportId: "draft-1" })
     expect(mocks.submitAsync).not.toHaveBeenCalled()
-    expect(mocks.mutateAsync).not.toHaveBeenCalled()
+    expect(mocks.mutate).not.toHaveBeenCalled()
   })
 })

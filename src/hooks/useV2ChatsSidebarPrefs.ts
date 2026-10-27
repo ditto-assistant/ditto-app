@@ -1,9 +1,10 @@
+import { queryData } from "@/lib/queryData"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
   type Accessor,
   createEffect,
   createSignal,
-  on,
+  flush,
   untrack,
 } from "solid-js"
 import type { SidebarPreferences, User } from "@/api/getUser"
@@ -107,37 +108,38 @@ export function useV2ChatsSidebarPrefs(): V2ChatsSidebarPrefsController {
   // .data while pending would register the app-root Suspense owner and let a
   // later user-query reset remount #main-content (see AGENTS.md).
   createEffect(
-    on(
-      () =>
-        userQuery.isPending ? undefined : userQuery.data?.preferences.sidebar,
-      (sidebar: SidebarPreferences | undefined) => {
-        if (userQuery.isPending) return
-        const next: Partial<V2ChatsSidebarPrefs> = {
-          ...(sidebar?.organize ? { organize: sidebar.organize } : {}),
-          ...(sidebar?.sort ? { sort: sidebar.sort } : {}),
-        }
-        setServerPrefs(next)
-        // Mirror it so the next cold start paints the account's choice rather
-        // than the default.
-        if (Object.keys(next).length > 0) {
-          setSyncedCache(next)
-          persistSyncedCache(next)
-        }
+    () =>
+      userQuery.isPending
+        ? undefined
+        : queryData(userQuery)?.preferences.sidebar,
+    (sidebar: SidebarPreferences | undefined) => {
+      if (userQuery.isPending) return
+      const next: Partial<V2ChatsSidebarPrefs> = {
+        ...(sidebar?.organize ? { organize: sidebar.organize } : {}),
+        ...(sidebar?.sort ? { sort: sidebar.sort } : {}),
       }
-    )
+      setServerPrefs(next)
+      // Mirror it so the next cold start paints the account's choice rather
+      // than the default.
+      if (Object.keys(next).length > 0) {
+        setSyncedCache(next)
+        persistSyncedCache(next)
+      }
+    }
   )
 
   // Manual order is graph-scoped: an id list from another graph means nothing.
-  createEffect(() => {
-    const uid = user()?.uid
-    const kgID = activeKgID()
-    if (!uid || kgID === undefined) return
-    const scope = `${uid}:${kgID}`
-    if (scope === untrack(manualScope)) return
-    setExplicitView("by-agent")
-    setManualScope(scope)
-    setManualOrders(loadManualOrder(uid, kgID))
-  })
+  createEffect(
+    () => ({ uid: user()?.uid, kgID: activeKgID() }),
+    ({ uid, kgID }) => {
+      if (!uid || kgID === undefined) return
+      const scope = `${uid}:${kgID}`
+      if (scope === untrack(manualScope)) return
+      setExplicitView("by-agent")
+      setManualScope(scope)
+      setManualOrders(loadManualOrder(uid, kgID))
+    }
+  )
 
   const mutation = useMutation<User, Error, SyncedChatsSidebarPrefs>(() => ({
     scope: { id: "v2-chats-sidebar-prefs" },
@@ -169,6 +171,7 @@ export function useV2ChatsSidebarPrefs(): V2ChatsSidebarPrefsController {
     setSyncedCache(merged)
     persistSyncedCache(merged)
     setServerPrefs((current) => ({ ...current, ...next }))
+    flush()
     if (!syncUnsupported && user()?.uid) mutation.mutate(next)
   }
 

@@ -1,10 +1,4 @@
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  onCleanup,
-  Show,
-} from "solid-js"
+import { createEffect, createMemo, createSignal, Show } from "solid-js"
 import { useT } from "@/i18n"
 
 export interface DocumentToolbarScrollbarProps {
@@ -39,62 +33,63 @@ export default function DocumentToolbarScrollbar(
   let dragPointer: number | undefined
   let grabOffset = 0
 
-  createEffect(() => {
-    const target = props.target
-    let frame = 0
-    const measure = () => {
-      frame = 0
-      setViewportWidth(target.clientWidth)
-      setContentWidth(target.scrollWidth)
-      setOffset(
-        Math.max(
-          0,
-          Math.min(target.scrollLeft, target.scrollWidth - target.clientWidth)
+  createEffect(
+    () => props.target,
+    (target) => {
+      let frame = 0
+      const measure = () => {
+        frame = 0
+        setViewportWidth(target.clientWidth)
+        setContentWidth(target.scrollWidth)
+        setOffset(
+          Math.max(
+            0,
+            Math.min(target.scrollLeft, target.scrollWidth - target.clientWidth)
+          )
         )
-      )
-    }
-    const scheduleMeasure = () => {
-      if (!frame) frame = requestAnimationFrame(measure)
-    }
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? undefined
-        : new ResizeObserver(scheduleMeasure)
-    const observedChildren = new Set<Element>()
-    const observeChildren = () => {
-      for (const child of observedChildren) {
-        if (child.parentElement !== target) {
-          observer?.unobserve(child)
-          observedChildren.delete(child)
-        }
       }
-      for (const child of target.children) {
-        if (!observedChildren.has(child)) {
-          observer?.observe(child)
-          observedChildren.add(child)
-        }
+      const scheduleMeasure = () => {
+        if (!frame) frame = requestAnimationFrame(measure)
       }
-      scheduleMeasure()
+      const observer =
+        typeof ResizeObserver === "undefined"
+          ? undefined
+          : new ResizeObserver(scheduleMeasure)
+      const observedChildren = new Set<Element>()
+      const observeChildren = () => {
+        for (const child of observedChildren) {
+          if (child.parentElement !== target) {
+            observer?.unobserve(child)
+            observedChildren.delete(child)
+          }
+        }
+        for (const child of target.children) {
+          if (!observedChildren.has(child)) {
+            observer?.observe(child)
+            observedChildren.add(child)
+          }
+        }
+        scheduleMeasure()
+      }
+      observer?.observe(target)
+      observeChildren()
+      // Conditional table controls can add/remove groups without resizing the viewport.
+      const mutations = new MutationObserver(observeChildren)
+      mutations.observe(target, { childList: true })
+      target.addEventListener("scroll", scheduleMeasure, { passive: true })
+      if (!observer) window.addEventListener("resize", scheduleMeasure)
+      measure()
+      return () => {
+        cancelAnimationFrame(frame)
+        observer?.disconnect()
+        mutations.disconnect()
+        target.removeEventListener("scroll", scheduleMeasure)
+        if (!observer) window.removeEventListener("resize", scheduleMeasure)
+      }
     }
-    observer?.observe(target)
-    observeChildren()
-    // Conditional table controls can add/remove groups without resizing the viewport.
-    const mutations = new MutationObserver(observeChildren)
-    mutations.observe(target, { childList: true })
-    target.addEventListener("scroll", scheduleMeasure, { passive: true })
-    if (!observer) window.addEventListener("resize", scheduleMeasure)
-    measure()
-    onCleanup(() => {
-      cancelAnimationFrame(frame)
-      observer?.disconnect()
-      mutations.disconnect()
-      target.removeEventListener("scroll", scheduleMeasure)
-      if (!observer) window.removeEventListener("resize", scheduleMeasure)
-    })
-  })
+  )
 
-  createEffect(() => {
-    const element = track()
+  createEffect(track, (element) => {
     if (!element) return
     const measure = () => setTrackWidth(element.clientWidth)
     const observer =
@@ -104,10 +99,10 @@ export default function DocumentToolbarScrollbar(
     observer?.observe(element)
     if (!observer) window.addEventListener("resize", measure)
     measure()
-    onCleanup(() => {
+    return () => {
       observer?.disconnect()
       if (!observer) window.removeEventListener("resize", measure)
-    })
+    }
   })
 
   function scrollTo(nextOffset: number): void {
@@ -192,10 +187,9 @@ export default function DocumentToolbarScrollbar(
     <Show when={maxOffset() > 1}>
       <div
         ref={setTrack}
-        class="v2-doc-toolbar-scrollbar"
-        classList={{ "is-dragging": dragging() }}
+        class={["v2-doc-toolbar-scrollbar", { "is-dragging": dragging() }]}
         role="scrollbar"
-        tabIndex={0}
+        tabindex={0}
         aria-label={t("Scroll formatting tools")}
         aria-orientation="horizontal"
         aria-controls={props.controlsId}

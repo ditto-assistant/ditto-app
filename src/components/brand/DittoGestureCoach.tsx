@@ -1,6 +1,7 @@
-import { type JSX, mergeProps, splitProps } from "solid-js"
+import { merge, omit } from "solid-js"
 import { cn } from "@/lib/utils"
 import "./brand.css"
+import type { JSX } from "@solidjs/web"
 
 export interface DittoGestureCoachProps extends JSX.HTMLAttributes<HTMLDivElement> {
   /** Stops the loop once the user has actually swiped. */
@@ -14,8 +15,9 @@ export interface DittoGestureCoachProps extends JSX.HTMLAttributes<HTMLDivElemen
  * screen readers.
  */
 const DittoGestureCoach = (props: DittoGestureCoachProps) => {
-  const merged = mergeProps({ dismissed: false }, props)
-  const [local, rest] = splitProps(merged, ["dismissed", "class"])
+  const merged = merge({ dismissed: false }, props)
+  const local = merged
+  const rest = omit(merged, "dismissed", "class")
 
   return (
     <div

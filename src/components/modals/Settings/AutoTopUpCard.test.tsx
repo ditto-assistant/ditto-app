@@ -1,7 +1,8 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AutoTopUp } from "@/api/autoTopUp"
 import { DittoHTTPError } from "@/types/errors"
@@ -50,10 +51,10 @@ function renderCard(companyId?: string, gcTime = 0) {
   })
   render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={<div>Outer suspended</div>}>
+      <Loading fallback={<div>Outer suspended</div>}>
         <div>Billing shell</div>
         <AutoTopUpCard companyId={companyId} />
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
   return client
@@ -62,6 +63,7 @@ async function loaded() {
   fireEvent.click(
     await screen.findByRole("button", { name: "Set up auto-top-up" })
   )
+  flush()
   await screen.findByRole("button", { name: "Enable auto-top-up" })
 }
 const enableButton = () =>
@@ -98,13 +100,18 @@ describe("automatic credit top-up controls", () => {
       screen.queryByLabelText("Monthly auto-top-up budget (USD)")
     ).toBeNull()
     fireEvent.click(toggle)
+    flush()
     expect(
       document.getElementById(toggle.getAttribute("aria-controls")!)
     ).toBeTruthy()
     fireEvent.input(budgetInput(), { target: { value: "50" } })
+    flush()
     fireEvent.click(screen.getByRole("checkbox"))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Close setup" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Set up auto-top-up" }))
+    flush()
     expect(budgetInput().value).toBe("50")
     expect(screen.getByRole("checkbox")).not.toBeChecked()
     expect(enableButton()).toBeDisabled()
@@ -116,10 +123,13 @@ describe("automatic credit top-up controls", () => {
     expect(budgetInput().value).toBe("")
     expect(enableButton().disabled).toBe(true)
     fireEvent.input(budgetInput(), { target: { value: "50" } })
+    flush()
     expect(enableButton().disabled).toBe(true)
     fireEvent.click(screen.getByRole("checkbox"))
+    flush()
     expect(enableButton().disabled).toBe(false)
     fireEvent.click(enableButton())
+    flush()
     await waitFor(() =>
       expect(mocks.patch).toHaveBeenCalledWith(
         {
@@ -139,8 +149,11 @@ describe("automatic credit top-up controls", () => {
     const client = renderCard()
     await loaded()
     fireEvent.input(budgetInput(), { target: { value: "50" } })
+    flush()
     fireEvent.click(screen.getByRole("checkbox"))
+    flush()
     fireEvent.click(enableButton())
+    flush()
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Disable auto-top-up" })
@@ -167,10 +180,14 @@ describe("automatic credit top-up controls", () => {
     const client = renderCard(undefined, Infinity)
     await loaded()
     fireEvent.input(budgetInput(), { target: { value: "50" } })
+    flush()
     fireEvent.click(screen.getByRole("checkbox"))
+    flush()
     fireEvent.click(enableButton())
+    flush()
     await waitFor(() => expect(mocks.patch).toHaveBeenCalledOnce())
     setCurrentUser({ uid: "other-user" })
+    flush()
     await loaded()
     await waitFor(() => expect(budgetInput().value).toBe(""))
     const updated = configuration({
@@ -189,6 +206,7 @@ describe("automatic credit top-up controls", () => {
     ).toMatchObject({ enabled: false })
     expect(enableButton()).toBeDisabled()
     setCurrentUser({ uid: "me" })
+    flush()
     await screen.findByRole("button", { name: "Disable auto-top-up" })
   })
   it("requires a reusable payment method and does not opt in while setting one up", async () => {
@@ -197,9 +215,12 @@ describe("automatic credit top-up controls", () => {
     renderCard()
     await loaded()
     fireEvent.input(budgetInput(), { target: { value: "50" } })
+    flush()
     fireEvent.click(screen.getByRole("checkbox"))
+    flush()
     expect(enableButton().disabled).toBe(true)
     fireEvent.click(screen.getByRole("button", { name: "Add payment method" }))
+    flush()
     await screen.findByRole("alert")
     expect(screen.queryByText("Stripe setup unavailable")).toBeNull()
     expect(mocks.setup).toHaveBeenCalledWith(undefined)
@@ -209,12 +230,16 @@ describe("automatic credit top-up controls", () => {
     renderCard()
     await loaded()
     fireEvent.click(screen.getByRole("checkbox"))
+    flush()
     fireEvent.input(budgetInput(), { target: { value: "24.99" } })
+    flush()
     expect(enableButton().disabled).toBe(true)
     fireEvent.input(budgetInput(), { target: { value: "50" } })
+    flush()
     fireEvent.input(screen.getByLabelText("Balance threshold (USD)"), {
       target: { value: "26" },
     })
+    flush()
     expect(enableButton().disabled).toBe(true)
     expect(mocks.patch).not.toHaveBeenCalled()
   })
@@ -237,6 +262,7 @@ describe("automatic credit top-up controls", () => {
       screen.getByText(/a payment already in progress may still complete/)
     ).toBeTruthy()
     fireEvent.click(disable)
+    flush()
     await waitFor(() =>
       expect(mocks.patch).toHaveBeenCalledWith({ enabled: false }, "org-1")
     )
@@ -264,7 +290,9 @@ describe("automatic credit top-up controls", () => {
     const client = renderCard()
     await loaded()
     fireEvent.input(budgetInput(), { target: { value: "72" } })
+    flush()
     fireEvent.input(budgetInput(), { target: { value: "50.00" } })
+    flush()
     client.setQueryData(
       ["autoTopUp", "me", "personal"],
       configuration({
@@ -282,6 +310,7 @@ describe("automatic credit top-up controls", () => {
     const client = renderCard()
     await loaded()
     fireEvent.input(budgetInput(), { target: { value: "72" } })
+    flush()
     let resolve!: (value: AutoTopUp) => void
     mocks.get.mockReturnValueOnce(
       new Promise<AutoTopUp>((done) => {
@@ -302,8 +331,11 @@ describe("automatic credit top-up controls", () => {
     renderCard()
     await loaded()
     fireEvent.input(budgetInput(), { target: { value: "72" } })
+    flush()
     fireEvent.click(screen.getByRole("checkbox"))
+    flush()
     setCurrentUser({ uid: "other-user" })
+    flush()
     await waitFor(() =>
       expect(
         screen.queryByLabelText("Monthly auto-top-up budget (USD)")
@@ -324,11 +356,15 @@ describe("automatic credit top-up controls", () => {
       fireEvent.input(screen.getByLabelText("Top-up amount (USD)"), {
         target: { value: "90" },
       })
+      flush()
       fireEvent.input(screen.getByLabelText("Balance threshold (USD)"), {
         target: { value: "12" },
       })
+      flush()
       fireEvent.input(budgetInput(), { target: { value: "200" } })
+      flush()
       fireEvent.click(screen.getByRole("checkbox"))
+      flush()
       mocks.get.mockRejectedValueOnce(new DittoHTTPError(status, "Denied"))
       await client.refetchQueries({ queryKey: ["autoTopUp"] })
       await waitFor(() =>
@@ -342,6 +378,7 @@ describe("automatic credit top-up controls", () => {
         })
       )
       fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+      flush()
       await loaded()
       expect(
         (screen.getByLabelText("Top-up amount (USD)") as HTMLInputElement).value
@@ -355,7 +392,9 @@ describe("automatic credit top-up controls", () => {
       expect(enableButton()).toBeDisabled()
       expect(mocks.patch).not.toHaveBeenCalled()
       fireEvent.click(screen.getByRole("checkbox"))
+      flush()
       fireEvent.click(enableButton())
+      flush()
       await waitFor(() =>
         expect(mocks.patch).toHaveBeenCalledWith(
           {
@@ -419,6 +458,7 @@ describe("automatic credit top-up controls", () => {
       ).toBeNull()
       expect(disable).toBeEnabled()
       fireEvent.click(disable)
+      flush()
       await waitFor(() =>
         expect(mocks.patch).toHaveBeenCalledExactlyOnceWith(
           { enabled: false },

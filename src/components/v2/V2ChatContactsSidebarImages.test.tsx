@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { SessionSchema } from "@/api/sessions"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -42,6 +42,8 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useAgentArtifacts", () => ({
   useAgentArtifactsInfinite: () => ({
     isPending: false,
+    isSuccess: !mocks.artifactError,
+    isRefetchError: false,
     isError: mocks.artifactError,
     hasNextPage: false,
     data: { pages: [{ items: mocks.artifactItems }] },
@@ -155,6 +157,7 @@ describe("Chat Info image tiles", () => {
     const retry = await screen.findByRole("button", { name: "Retry image" })
     expect(retry).toBeEnabled()
     fireEvent.click(retry)
+    flush()
     await waitFor(() =>
       expect(screen.getByAltText("Photo")).toHaveAttribute("src", "blob:retry")
     )
@@ -176,14 +179,17 @@ describe("Chat Info image tiles", () => {
     ))
     const image = await screen.findByAltText("Photo")
     fireEvent.error(image)
+    flush()
     expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:decode-failed")
     expect(screen.getByRole("button", { name: "Retry image" })).toBeEnabled()
     fireEvent.click(screen.getByRole("button", { name: "Retry image" }))
+    flush()
     await waitFor(() =>
       expect(screen.getByAltText("Photo")).toHaveAttribute("src", "blob:retry")
     )
     expect(mocks.fetch).toHaveBeenCalledTimes(2)
     fireEvent.error(image)
+    flush()
     expect(screen.getByAltText("Photo")).toHaveAttribute("src", "blob:retry")
     expect(revoke).toHaveBeenCalledTimes(1)
   })
@@ -197,9 +203,11 @@ describe("Chat Info image tiles", () => {
     ))
     const original = screen.getByAltText("Signed photo")
     fireEvent.error(original)
+    flush()
     expect(screen.queryByAltText("Signed photo")).toBeNull()
     expect(screen.getByLabelText("Image unavailable")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Retry image" }))
+    flush()
     const retried = screen.getByAltText("Signed photo")
     expect(retried).not.toBe(original)
     expect(retried).toHaveAttribute("src", url)
@@ -223,6 +231,7 @@ describe("Chat Info image tiles", () => {
       focusAtOpen = mocks.setReturnFocusTo.mock.calls.at(-1)?.[0]
     })
     fireEvent.click(tile)
+    flush()
     expect(mocks.open).toHaveBeenCalledOnce()
     expect(focusAtOpen).toBe(tile)
   })
@@ -323,6 +332,7 @@ describe("Chat Info combined image states", () => {
       screen.queryByText("No images in this chat yet")
     ).not.toBeInTheDocument()
     fireEvent.click(older)
+    flush()
     await screen.findByText("No images in this chat yet")
     expect(mocks.list).toHaveBeenLastCalledWith("image-chat", {
       limit: 50,
@@ -354,6 +364,7 @@ describe("Chat Info combined image states", () => {
     renderImages()
     await screen.findByAltText("Loaded photo")
     fireEvent.click(screen.getByRole("button", { name: "Load older images" }))
+    flush()
     await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2))
     await waitFor(() =>
       expect(
@@ -394,6 +405,7 @@ describe("Chat Info combined image states", () => {
     const retry = await screen.findByRole("button", { name: "Retry images" })
     mocks.list.mockResolvedValueOnce({ ok: { messages: [], hasMore: false } })
     fireEvent.click(retry)
+    flush()
     await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(3))
     expect(
       screen.queryByText("Images could not be loaded")
@@ -440,6 +452,7 @@ describe("Chat Info combined image states", () => {
     const { client } = renderImages()
     await screen.findByAltText("Overlapping photo")
     fireEvent.click(screen.getByRole("button", { name: "Load older images" }))
+    flush()
     await waitFor(() =>
       expect(
         client.getQueryData<{ pages: unknown[] }>([

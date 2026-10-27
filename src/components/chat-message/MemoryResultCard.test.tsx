@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -49,6 +50,7 @@ describe("MemoryResultCard", () => {
     expect(screen.queryByText(/a96d63c0/i)).not.toBeInTheDocument()
 
     fireEvent.click(card)
+    flush()
     expect(mockViewMemory).toHaveBeenCalledWith("memory-a96d63c0")
   })
 

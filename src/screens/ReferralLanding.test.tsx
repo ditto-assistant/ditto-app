@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
@@ -58,6 +59,7 @@ describe("ReferralLanding", () => {
     render(() => <ReferralLanding />)
     expect(mocks.navigate).not.toHaveBeenCalled()
     setLoading(false)
+    flush()
     expect(mocks.navigate).toHaveBeenCalledWith(referralSignupPath(), {
       replace: true,
     })

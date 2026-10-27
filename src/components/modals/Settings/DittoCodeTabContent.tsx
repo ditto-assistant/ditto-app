@@ -17,7 +17,6 @@ import {
   createMemo,
   createSignal,
   For,
-  JSX,
   Show,
 } from "solid-js"
 import type { LLMModel } from "@/api/services"
@@ -44,6 +43,7 @@ import { HARNESS_DITTO_CODE, HARNESSES } from "@/lib/harness"
 import { useFeatures } from "@/hooks/useFeatures"
 import { FLAG_MULTI_HARNESS } from "@/api/features"
 import { ProviderCatalogTabs } from "../../model-preferences/ProviderCatalogTabs"
+import type { JSX } from "@solidjs/web"
 
 // The visible model id for the backend Ditto Code fallback
 // (agentjobs.AgentModel), used when the user has not selected one.
@@ -219,35 +219,44 @@ const DittoCodeTabContent: Component = () => {
     createSignal<typeof keyStorageQuery.data>()
   const [multiHarness, setMultiHarness] = createSignal(false)
   let retainedUID = user()?.uid
-  createEffect(() => {
-    const uid = user()?.uid
-    void keyStorageQuery.dataUpdatedAt
-    void featuresQuery.dataUpdatedAt
-    const denied =
-      hasErrorStatus(keyStorageQuery.error, 401) ||
-      hasErrorStatus(keyStorageQuery.error, 403) ||
-      hasErrorStatus(featuresQuery.error, 401) ||
-      hasErrorStatus(featuresQuery.error, 403)
-    if (!uid || uid !== retainedUID || denied) {
-      setRetainedKeys(undefined)
-      setMultiHarness(false)
-      setDraftInstructions(null)
-      setSearch("")
+  createEffect(
+    () => {
+      const uid = user()?.uid
+      void keyStorageQuery.dataUpdatedAt
+      void featuresQuery.dataUpdatedAt
+      const denied =
+        hasErrorStatus(keyStorageQuery.error, 401) ||
+        hasErrorStatus(keyStorageQuery.error, 403) ||
+        hasErrorStatus(featuresQuery.error, 401) ||
+        hasErrorStatus(featuresQuery.error, 403)
+      const keys = uid
+        ? client.getQueryData<NonNullable<typeof keyStorageQuery.data>>([
+            "keyStorage",
+            uid,
+          ])
+        : undefined
+      const flags = uid
+        ? client.getQueryData<NonNullable<typeof featuresQuery.data>>([
+            "features",
+            uid,
+          ])
+        : undefined
+      return { uid, denied, keys, flags }
+    },
+    ({ uid, denied, keys, flags }) => {
+      if (!uid || uid !== retainedUID || denied) {
+        setRetainedKeys(undefined)
+        setMultiHarness(false)
+        setDraftInstructions(null)
+        setSearch("")
+      }
+      retainedUID = uid
+      if (!uid || denied) return
+      if (keys !== undefined) setRetainedKeys(() => keys)
+      if (flags !== undefined)
+        setMultiHarness(flags.features[FLAG_MULTI_HARNESS] === true)
     }
-    retainedUID = uid
-    if (!uid || denied) return
-    const keys = client.getQueryData<NonNullable<typeof keyStorageQuery.data>>([
-      "keyStorage",
-      uid,
-    ])
-    const flags = client.getQueryData<NonNullable<typeof featuresQuery.data>>([
-      "features",
-      uid,
-    ])
-    if (keys !== undefined) setRetainedKeys(() => keys)
-    if (flags !== undefined)
-      setMultiHarness(flags.features[FLAG_MULTI_HARNESS] === true)
-  })
+  )
   // Raw provider ids with an enabled key, to gate BYO harness selection
   // (harness.keyProvider is a raw provider id like "claude"/"openai"/"cursor").
   const enabledKeyProviders = createMemo(() => {
@@ -259,15 +268,16 @@ const DittoCodeTabContent: Component = () => {
   })
   const [search, setSearch] = createSignal("")
 
-  createEffect(() => {
-    const q = search().trim()
-    const current = services.promptFilters()
-    if (current.search === q) return
-    services.setPromptFilters({
-      ...current,
-      search: q,
-    })
-  })
+  createEffect(
+    () => ({ q: search().trim(), current: services.promptFilters() }),
+    ({ q, current }) => {
+      if (current.search === q) return
+      services.setPromptFilters({
+        ...current,
+        search: q,
+      })
+    }
+  )
 
   const catalogOptions = createMemo(() => {
     const counts = new Map<ProviderCatalogID, number>()
@@ -293,17 +303,22 @@ const DittoCodeTabContent: Component = () => {
     () => services.promptFilters().catalogProvider || "openrouter"
   )
 
-  createEffect(() => {
-    if (catalogOptions().some((option) => option.id === activeCatalog())) {
-      return
+  createEffect(
+    () => ({
+      valid: catalogOptions().some((option) => option.id === activeCatalog()),
+      current: services.promptFilters(),
+    }),
+    ({ valid, current }) => {
+      if (valid) {
+        return
+      }
+      services.setPromptFilters({
+        ...current,
+        catalogProvider: "openrouter",
+        vendor: null,
+      })
     }
-    const current = services.promptFilters()
-    services.setPromptFilters({
-      ...current,
-      catalogProvider: "openrouter",
-      vendor: null,
-    })
-  })
+  )
 
   const selectCatalog = (catalogProvider: ProviderCatalogID) => {
     const current = services.promptFilters()
@@ -596,7 +611,7 @@ const DittoCodeTabContent: Component = () => {
               <Textarea
                 value={instructionsValue()}
                 onInput={(e) => setDraftInstructions(e.currentTarget.value)}
-                maxLength={MAX_CUSTOM_INSTRUCTIONS}
+                maxlength={MAX_CUSTOM_INSTRUCTIONS}
                 rows={6}
                 aria-label={t(msg("Custom instructions"))}
                 placeholder={t(

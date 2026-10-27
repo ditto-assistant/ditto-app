@@ -85,8 +85,7 @@ export default function RemoteControlComposer(
     filterCommands(catalog(), paletteQuery() ?? "")
   )
   const [paletteIndex, setPaletteIndex] = createSignal(0)
-  createEffect(() => {
-    paletteQuery()
+  createEffect(paletteQuery, () => {
     setPaletteIndex(0)
   })
   const unavailable = (command: SessionCommand) =>
@@ -114,7 +113,7 @@ export default function RemoteControlComposer(
   const respond = async (promptId: string, value: string) => {
     if (answer.isPending) return
     try {
-      await answer.mutateAsync({ promptId, value })
+      await answer.mutate({ promptId, value })
       setAnsweredPromptId(promptId)
       setPromptAnswer("")
     } catch (error) {
@@ -227,7 +226,7 @@ export default function RemoteControlComposer(
           }
         : { text: body, attachmentIds, kind: "prompt" }
     try {
-      const res = await submit.mutateAsync(params)
+      const res = await submit.mutate(params)
       if (res.status === "host_offline") {
         setHostOffline(true)
         return
@@ -250,7 +249,7 @@ export default function RemoteControlComposer(
 
   const stop = async () => {
     try {
-      await interrupt.mutateAsync()
+      await interrupt.mutate()
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : t(msg("Could not interrupt"))
@@ -349,11 +348,13 @@ export default function RemoteControlComposer(
         data-testid="remote-control-strip"
       >
         <span
-          class="inline-block h-2 w-2 rounded-full"
-          classList={{
-            "bg-emerald-500": online(),
-            "bg-zinc-400": !online(),
-          }}
+          class={[
+            "inline-block h-2 w-2 rounded-full",
+            {
+              "bg-emerald-500": online(),
+              "bg-zinc-400": !online(),
+            },
+          ]}
           aria-hidden="true"
         />
         <span class="font-medium text-foreground">
@@ -534,11 +535,13 @@ export default function RemoteControlComposer(
                   {(option) => (
                     <button
                       type="button"
-                      class="rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
-                      classList={{
-                        "bg-primary text-primary-foreground border-primary":
-                          option.id === prompt().default,
-                      }}
+                      class={[
+                        "rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50",
+                        {
+                          "bg-primary text-primary-foreground border-primary":
+                            option.id === prompt().default,
+                        },
+                      ]}
                       disabled={answer.isPending}
                       onClick={() => void respond(prompt().promptId, option.id)}
                       data-testid={`remote-control-prompt-option-${option.id}`}
@@ -596,16 +599,20 @@ export default function RemoteControlComposer(
             {(command, index) => (
               <li
                 role="option"
-                aria-selected={index() === paletteIndex()}
-                aria-disabled={unavailable(command)}
+                aria-selected={index() === paletteIndex() ? "true" : "false"}
+                aria-disabled={unavailable(command) ? "true" : "false"}
                 data-testid={`remote-control-command-${command.name}`}
                 data-disabled={unavailable(command) ? "true" : undefined}
-                class="flex min-w-0 cursor-pointer items-baseline gap-2 px-3 py-1.5"
-                classList={{
-                  "bg-muted": index() === paletteIndex(),
-                  "cursor-not-allowed opacity-50": unavailable(command),
+                class={[
+                  "flex min-w-0 cursor-pointer items-baseline gap-2 px-3 py-1.5",
+                  {
+                    "bg-muted": index() === paletteIndex(),
+                    "cursor-not-allowed opacity-50": unavailable(command),
+                  },
+                ]}
+                onMouseEnter={() => {
+                  setPaletteIndex(index())
                 }}
-                onMouseEnter={() => setPaletteIndex(index())}
                 onMouseDown={(e) => {
                   e.preventDefault()
                   insertCommand(command)
@@ -679,7 +686,7 @@ export default function RemoteControlComposer(
           }}
           id="remote-control-input"
           aria-autocomplete="list"
-          aria-expanded={paletteOpen()}
+          aria-expanded={paletteOpen() ? "true" : "false"}
           class="max-h-40 min-h-[40px] min-w-0 flex-1 resize-none rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           rows={1}
           placeholder={t(
@@ -691,7 +698,9 @@ export default function RemoteControlComposer(
             }
           )}
           value={text()}
-          onInput={(e) => setText(e.currentTarget.value)}
+          onInput={(e) => {
+            setText(e.currentTarget.value)
+          }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />

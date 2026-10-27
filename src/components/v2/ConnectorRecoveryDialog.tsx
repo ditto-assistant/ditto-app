@@ -1,4 +1,4 @@
-import { ErrorBoundary, lazy, Match, Show, Suspense, Switch } from "solid-js"
+import { Errored, lazy, Loading, Match, Show, Switch } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -99,14 +99,14 @@ function RecoveryContent(props: RecoveryProps) {
 /** Provider management stays over the chat so closing preserves its draft and reader. */
 export default function ConnectorRecoveryDialog(props: RecoveryProps) {
   return (
-    <ErrorBoundary
+    <Errored
       fallback={(_error, reset) => (
         <RecoveryStatus {...props} onRetry={reset} />
       )}
     >
-      <Suspense fallback={<RecoveryStatus {...props} pending />}>
+      <Loading fallback={<RecoveryStatus {...props} pending />}>
         <RecoveryContent {...props} />
-      </Suspense>
-    </ErrorBoundary>
+      </Loading>
+    </Errored>
   )
 }
