@@ -10,6 +10,7 @@
     "ai": "4.3.19",
     "faircopy": "1.25.0",
     "opencode-ai": "1.19.3",
-    "solid-translate": "2.1.0"
+    "solid-translate": "2.1.0",
+    "zod": "3.25.76"
   }
 }

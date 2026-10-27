@@ -11,6 +11,7 @@ import {
   RELEASE_BOT,
   REQUIRED_CHECKS,
   REVIEW_BOT,
+  untrustedJSON,
 } from "./auto-merge-release-notes.mjs"
 
 const head = "a".repeat(40),
@@ -588,4 +589,48 @@ test("event PR numbers come from data, never shell interpolation", () => {
     [123]
   )
   assert.deepEqual(candidates("issue_comment", { issue: { number: 123 } }), [])
+})
+
+test("missing and malformed contributor data rejects one PR without swallowing API outages", async () => {
+  for (const request of [
+    () => ({
+      encoding: "base64",
+      content: Buffer.from("invalid JSON").toString("base64"),
+    }),
+    () => {
+      const error = new Error("missing")
+      error.status = 404
+      throw error
+    },
+  ]) {
+    const data = untrustedJSON(head, "src/locales/es.json", request)
+    assert.equal(data, null)
+    const invalid = fixture()
+    invalid.notes[filename] = data
+    const written = []
+    for (const number of [123, 124]) {
+      await act(number, head, {
+        attempts: 1,
+        writeToken: "fixture",
+        load: () => (number === 123 ? invalid : fixture()),
+        send: (endpoint) => {
+          written.push(endpoint)
+          return endpoint.endsWith("/merge")
+            ? { merged: true, sha: base }
+            : fixture().pr
+        },
+      })
+    }
+    assert.equal(written.length, 2)
+    assert.ok(written.every((endpoint) => endpoint.includes("/124")))
+  }
+  assert.throws(
+    () =>
+      untrustedJSON(head, "src/locales/es.json", () => {
+        const error = new Error("API unavailable")
+        error.status = 503
+        throw error
+      }),
+    /API unavailable/
+  )
 })

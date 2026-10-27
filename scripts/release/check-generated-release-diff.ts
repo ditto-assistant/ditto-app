@@ -63,4 +63,7 @@ if (translations.length) {
   )
   if (problem) throw new Error(problem)
 }
+// This names the EXISTING tag for the generated PR, not a new release.
+// Translation-only refreshes must publish too, even when no notes are missing.
+// The publisher's chore(release) commit does not cut another semantic tag.
 if (changes.length) console.log(`version=${plan.version}`)

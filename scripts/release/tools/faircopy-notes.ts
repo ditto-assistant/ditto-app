@@ -67,13 +67,13 @@ export function faircopyNotes(files: string[]): {
         maxBuffer: 2 * 1024 * 1024,
       }
     )
-    if (result.error) throw result.error
     const output =
       files.map((file, i) => `${i}.txt = ${file}`).join("\n") +
       "\n" +
-      result.stdout +
-      result.stderr
-    return { status: result.status ?? 2, output }
+      (result.stdout ?? "") +
+      (result.stderr ?? "") +
+      (result.error ? `\nFaircopy process failed: ${result.error.message}` : "")
+    return { status: result.error ? 2 : (result.status ?? 2), output }
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }

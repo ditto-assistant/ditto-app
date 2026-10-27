@@ -285,6 +285,22 @@ function content(ref, filename, request = api) {
     throw new Error("Incomplete file content")
   return Buffer.from(data.content, "base64").toString("utf8")
 }
+export function untrustedJSON(ref, filename, request = api) {
+  try {
+    return JSON.parse(content(ref, filename, request))
+  } catch (error) {
+    if (
+      error instanceof SyntaxError ||
+      error.status === 404 ||
+      /\(HTTP 404\)/.test(String(error.stderr))
+    )
+      return null
+    // Permission, network and server failures remain fatal; none mean that
+    // a PR has safe scope. Malformed/missing data is a per-PR rejection.
+    throw error
+  }
+}
+
 export function loadSnapshot(number, request = api) {
   const list = (endpoint) => request(endpoint, { paginate: true }).flat()
   const pr = request(`repos/${REPOSITORY}/pulls/${number}`)
@@ -324,8 +340,10 @@ export function loadSnapshot(number, request = api) {
       file.filename !== "package.json" &&
       !isTranslationFile(file.filename, snapshot.translationConfig)
     ) {
-      snapshot.notes[file.filename] = JSON.parse(
-        content(pr.head.sha, file.filename, request)
+      snapshot.notes[file.filename] = untrustedJSON(
+        pr.head.sha,
+        file.filename,
+        request
       )
       const version = file.filename.slice(NOTES.length, -5)
       if (tagRef(version, request) === `refs/tags/v${version}`)
@@ -344,8 +362,10 @@ export function loadSnapshot(number, request = api) {
         ...snapshot.translationConfig.targetLocales,
       ].map((locale) => `src/locales/${locale}.json`),
     ]) {
-      snapshot.translations[filename] = JSON.parse(
-        content(pr.head.sha, filename, request)
+      snapshot.translations[filename] = untrustedJSON(
+        pr.head.sha,
+        filename,
+        request
       )
     }
   }

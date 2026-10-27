@@ -12,9 +12,13 @@ export const FaircopyPlugin: Plugin = async ({ directory }) => ({
         "Run Faircopy CLI on all drafted release notes. Revise each error and consider warnings, then call again until clean.",
       args: {},
       async execute() {
-        const plan = JSON.parse(
-          readFileSync(process.env.PLAN_FILE!, "utf8")
-        ) as { releases: { version: string }[] }
+        const planFile = process.env.PLAN_FILE
+        const receiptFile = process.env.FAIRCOPY_RECEIPT
+        if (!planFile || !receiptFile)
+          throw new Error("PLAN_FILE and FAIRCOPY_RECEIPT must be set")
+        const plan = JSON.parse(readFileSync(planFile, "utf8")) as {
+          releases: { version: string }[]
+        }
         const files = plan.releases
           .map(({ version }) => {
             if (!/^\d+\.\d+\.\d+$/.test(version))
@@ -27,7 +31,7 @@ export const FaircopyPlugin: Plugin = async ({ directory }) => ({
           .filter(existsSync)
         const result = faircopyNotes(files)
         appendFileSync(
-          process.env.FAIRCOPY_RECEIPT!,
+          receiptFile,
           JSON.stringify({ files, status: result.status }) + "\n"
         )
         return result.output + `\nFaircopy exit: ${result.status}`

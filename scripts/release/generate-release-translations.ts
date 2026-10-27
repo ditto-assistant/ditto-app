@@ -26,8 +26,15 @@ try {
   const check = run("check", true)
   if (![0, 1].includes(check.status ?? -1))
     throw new Error(`Translation check failed: ${check.stderr}`)
-  const report = JSON.parse(check.stdout)
-  if (typeof report.fresh !== "boolean")
+  let report
+  try {
+    report = JSON.parse(check.stdout)
+  } catch {
+    throw new Error(
+      `Translation check produced no JSON report (exit ${check.status}): ${check.stderr}`
+    )
+  }
+  if (!report || typeof report.fresh !== "boolean")
     throw new Error("Invalid translation freshness report")
   if (!report.fresh) {
     if (process.env.DITTO_TRANSLATE_KEY) {
