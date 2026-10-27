@@ -182,6 +182,78 @@ describe("MessageActions - Report menu", () => {
     )
   })
 
+  it("heads More with the reply's model and cost, which opens its usage details", async () => {
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        timestampLabel="Sep 20 10:30 AM"
+        modelLabel="openai/gpt-6-luna"
+        usage={{
+          model: "openai/gpt-6-luna",
+          agentTurns: 1,
+          inputTokens: 1_000,
+          outputTokens: 200,
+          costCredits: 300_000,
+          billed: true,
+          costAvailable: true,
+        }}
+      />
+    ))
+    // Nothing about cost is drawn on the reply itself.
+    expect(screen.queryByText(/\$0\.0/)).toBeNull()
+
+    const menu = await openMoreMenu()
+    const receipt = within(menu).getByTestId("message-usage-menu-item")
+    expect(receipt).toHaveTextContent("Sep 20 10:30 AM")
+    expect(receipt).toHaveTextContent(/GPT-6 Luna · \$0\.0/)
+    // The usage header replaces the plain "Model:" line, not adds to it.
+    expect(within(menu).queryByText(/^Model:/)).toBeNull()
+
+    receipt.focus()
+    fireEvent.keyDown(receipt, { key: "Enter" })
+    const dialog = await screen.findByTestId("usage-details-dialog")
+    expect(within(dialog).getByText("Usage details")).toBeInTheDocument()
+    expect(within(dialog).getByText("Total tokens")).toBeInTheDocument()
+  })
+
+  it("says in More how Ditto tuned an Auto reply", async () => {
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        usage={{
+          model: "openai/gpt-6-luna",
+          agentTurns: 1,
+          inputTokens: 1_000,
+          outputTokens: 200,
+          costCredits: 300_000,
+          billed: true,
+          costAvailable: true,
+          execution: {
+            routing: {
+              mode: "auto",
+              model: "openai/gpt-6-luna",
+              effort: "low",
+              level: "quick",
+              tier: "fast",
+              reason: "simple",
+              decisionMs: 120,
+            },
+            requestedModel: "ditto/auto",
+            finalModel: "openai/gpt-6-luna",
+            totalAttempts: 1,
+            attempts: [],
+          },
+        }}
+      />
+    ))
+    const menu = await openMoreMenu()
+    expect(within(menu).getByTestId("message-usage-tuned")).toHaveTextContent(
+      "Tuned by Auto · Fast · Low reasoning"
+    )
+  })
+
   it("keeps primary actions inline and moves keyboard focus from Report into its dialog", async () => {
     render(() => <MessageActions {...baseProps} isUser={false} />)
     for (const name of ["Copy message", "Like response", "Dislike response"]) {

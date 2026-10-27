@@ -165,6 +165,11 @@ vi.mock("@/lib/deployedAppUrl", async (importOriginal) => ({
   watchDeployedAppUrl: mocks.watchApp,
 }))
 
+// Details fields render normally; subject extraction is unrelated network work.
+vi.mock("@/components/artifacts/ArtifactSubjectsSection", () => ({
+  ArtifactSubjectsSection: () => <div data-testid="artifact-subjects" />,
+}))
+
 vi.mock("@/components/MarkdownRenderer", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/MarkdownRenderer")>()),
   default: (props: { children: string }) => <div>{props.children}</div>,
@@ -301,6 +306,88 @@ describe("V2FilePreview", () => {
     cleanup()
     vi.useRealTimers()
     vi.restoreAllMocks()
+  })
+
+  it.each([
+    ["video/mp4", "video"],
+    ["audio/mp4", "audio"],
+    ["application/octet-stream", "audio"],
+  ])("renders %s MP4 with the correct media controls", async (mime, tag) => {
+    const file = {
+      ...artifact,
+      title: "Synthetic clip",
+      path: "synthetic.mp4",
+      artifactType: "attachment",
+      fileType: "mp4",
+      contentType: mime,
+      editable: false,
+      downloadURL: "https://cdn.example.com/synthetic.mp4",
+    }
+    mocks.read.data = { artifact: file, content: "", revision: 1 }
+    render(() => (
+      <V2FilePreview
+        target={{ artifactId: file.id, agentId: file.agentId, artifact: file }}
+        onBack={vi.fn()}
+      />
+    ))
+    await waitFor(() => expect(document.querySelector(tag)).not.toBeNull())
+    const media = document.querySelector(tag)!
+    expect(media).toHaveAttribute("src", file.downloadURL)
+    expect(media).toHaveAttribute("controls")
+    expect(media).toHaveAttribute("preload", "metadata")
+    expect(media).not.toHaveAttribute("autoplay")
+    expect(
+      document.querySelector(tag === "video" ? "audio" : "video")
+    ).toBeNull()
+    if (tag === "video") expect(media).toHaveAttribute("playsinline")
+  })
+
+  it("labels read-MIME-only generic video as Video in actual file details", async () => {
+    const file = {
+      ...artifact,
+      title: "Generic clip",
+      path: "generic.bin",
+      artifactType: "attachment",
+      fileType: "attachment",
+      contentType: "application/octet-stream",
+      content: "",
+      editable: false,
+    }
+    mocks.read.data = {
+      artifact: file,
+      content: "",
+      revision: 1,
+      attachment: {
+        kind: "file",
+        contentType: "video/mp4",
+        fileType: "mp4",
+        filename: "generic.bin",
+        url: "https://cdn.example.com/generic.bin",
+        fileURL: "",
+        previewURL: "",
+        modelReadable: false,
+        hint: "",
+      },
+    }
+    render(() => (
+      <V2FilePreview
+        target={{ artifactId: file.id, agentId: file.agentId, artifact: file }}
+        onBack={vi.fn()}
+      />
+    ))
+    await waitFor(() => expect(document.querySelector("video")).not.toBeNull())
+    expect(document.querySelector("audio")).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Details" }))
+    const dialog = await screen.findByRole("dialog")
+    const typeField = within(dialog).getByText("Type", {
+      exact: true,
+    }).parentElement!
+    expect(
+      within(typeField).getByText("Video", { exact: true })
+    ).toBeInTheDocument()
+    expect(
+      within(typeField).queryByText("Attachment", { exact: true })
+    ).toBeNull()
   })
 
   // The point of the redesign: chrome is one bar, not header + segmented

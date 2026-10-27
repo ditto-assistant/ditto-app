@@ -3,21 +3,23 @@
  * Gatekeeper between the release-notes agent and the credentialed publish
  * step in .github/workflows/release-notes.yml.
  *
- * The agent runs without GitHub credentials and may only leave two changes in
- * the working tree: the `"version"` line of package.json and the new
- * `src/components/WhatsNew/versions/<version>.json`. This script fails unless
+ * The agent runs without GitHub credentials and may only leave two kinds of changes in
+ * the working tree: the `"version"` line of package.json and new notes in
+ * the publish job's trusted backfill plan (one release by default). It fails unless
  * that is exactly what it left, and that the JSON matches the release-notes
  * schema, so nothing the agent was talked into doing can reach a branch.
  *
  * Usage: [RELEASE_VERSION=x.y.z] bun scripts/release/check-release-notes-diff.ts
  * With RELEASE_VERSION, the notes must be for that release, and package.json
- * may stay untouched when main is already at or past it.
+ * may stay untouched when main is already at or past it. RELEASE_NOTES_PLAN
+ * names the trusted plan recomputed by the publish job, never a draft artifact.
  * Prints `version=<x.y.z>` (for $GITHUB_OUTPUT) when there is a valid change,
  * prints nothing and exits 0 when the agent changed nothing, exits 1 otherwise.
  */
 import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { VersionNotesSchema } from "../../src/components/WhatsNew/versions/schema"
+import type { ReleaseNotesPlan } from "./plan-release-notes"
 
 const VERSIONS_DIR = "src/components/WhatsNew/versions"
 const SEMVER = /^\d+\.\d+\.\d+$/
@@ -54,7 +56,8 @@ export function checkReleaseNotesDiff(
   packageJsonBefore: string,
   packageJsonAfter: string,
   readNotes: (path: string) => string,
-  releaseVersion?: string
+  releaseVersion?: string,
+  releaseVersions?: readonly string[]
 ): DiffVerdict {
   if (changes.length === 0) return { kind: "none" }
 
@@ -78,8 +81,18 @@ export function checkReleaseNotesDiff(
     }
   }
 
-  const notesPath = `${VERSIONS_DIR}/${version}.json`
-  const allowed = new Set(["package.json", notesPath])
+  // Backfill targets come from the publish job's trusted, recomputed plan,
+  // never from the draft artifact or agent-controlled job outputs.
+  const targets = releaseVersions ?? [version]
+  if (
+    targets.some(
+      (target) => !SEMVER.test(target) || compareSemver(target, version) > 0
+    )
+  ) {
+    return { kind: "rejected", reason: "invalid release-notes backfill target" }
+  }
+  const notesPaths = targets.map((target) => `${VERSIONS_DIR}/${target}.json`)
+  const allowed = new Set(["package.json", ...notesPaths])
   const unexpected = changes.filter((change) => !allowed.has(change.path))
   if (unexpected.length > 0) {
     return {
@@ -88,11 +101,16 @@ export function checkReleaseNotesDiff(
     }
   }
 
-  const notesChange = changes.find((change) => change.path === notesPath)
-  if (!notesChange || !["A", "??"].includes(notesChange.status)) {
+  const notesChanges = changes.filter(
+    (change) => change.path !== "package.json"
+  )
+  if (
+    notesChanges.length === 0 ||
+    notesChanges.some((change) => !["A", "??"].includes(change.status))
+  ) {
     return {
       kind: "rejected",
-      reason: `${notesPath} must be a new file`,
+      reason: "release notes must be new files",
     }
   }
 
@@ -138,17 +156,18 @@ export function checkReleaseNotesDiff(
     }
   }
 
-  let notes: unknown
-  try {
-    notes = JSON.parse(readNotes(notesPath))
-  } catch {
-    return { kind: "rejected", reason: `${notesPath} is not valid JSON` }
-  }
-  const parsed = VersionNotesSchema.safeParse(notes)
-  if (!parsed.success) {
-    return {
-      kind: "rejected",
-      reason: `${notesPath} does not match the release-notes schema`,
+  for (const { path: notesPath } of notesChanges) {
+    let notes: unknown
+    try {
+      notes = JSON.parse(readNotes(notesPath))
+    } catch {
+      return { kind: "rejected", reason: `${notesPath} is not valid JSON` }
+    }
+    if (!VersionNotesSchema.safeParse(notes).success) {
+      return {
+        kind: "rejected",
+        reason: `${notesPath} does not match the release-notes schema`,
+      }
     }
   }
 
@@ -170,12 +189,16 @@ function workingTreeChanges(): WorkingTreeChange[] {
 }
 
 if (import.meta.main) {
+  const plan: ReleaseNotesPlan | undefined = process.env.RELEASE_NOTES_PLAN
+    ? JSON.parse(readFileSync(process.env.RELEASE_NOTES_PLAN, "utf8"))
+    : undefined
   const verdict = checkReleaseNotesDiff(
     workingTreeChanges(),
     execFileSync("git", ["show", "HEAD:package.json"], { encoding: "utf8" }),
     readFileSync("package.json", "utf8"),
     (path) => readFileSync(path, "utf8"),
-    process.env.RELEASE_VERSION || undefined
+    process.env.RELEASE_VERSION || undefined,
+    plan?.releases.map((release) => release.version)
   )
   if (verdict.kind === "rejected") {
     console.error(`Refusing to publish release notes: ${verdict.reason}`)

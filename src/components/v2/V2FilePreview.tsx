@@ -1240,7 +1240,10 @@ export default function V2FilePreview(props: {
     const file = artifact()
     if (!file) return
     const fields: ArtifactDetailsData["fields"] = [
-      { label: "Type", value: getArtifactKindLabel(file) || "File" },
+      {
+        label: "Type",
+        value: getArtifactKindLabel(file, attachment()) || "File",
+      },
       { label: "Path", value: file.path, mono: true },
     ]
     if (file.totalLines)
@@ -2283,6 +2286,18 @@ function V2ArtifactPreview(props: {
           >
             <img src={openURL()} alt={props.artifact.title || "File preview"} />
           </button>
+        </div>
+      </Match>
+      <Match when={props.displayKind === "video" && !!openURL()}>
+        <div class="v2-media-preview">
+          <video
+            class="max-h-full max-w-full rounded-xl"
+            controls
+            playsinline
+            preload="metadata"
+            aria-label={props.artifact.title || props.artifact.originalFilename}
+            src={openURL()}
+          />
         </div>
       </Match>
       <Match when={props.displayKind === "audio" && !!openURL()}>

@@ -27,6 +27,9 @@ import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
+import { messageTokenUsage } from "@/lib/messageTokenUsage"
+import { type AutoDecision } from "@/lib/autoDecision"
+import AutoDecisionStatus from "./AutoDecisionStatus"
 import MarkdownRenderer from "../MarkdownRenderer"
 import ConnectorTranscript from "./ConnectorTranscript"
 import "./ConnectorTranscript.css"
@@ -106,6 +109,11 @@ interface ChatMessageProps {
   }
   // Progressive image rendering (only for partial images during streaming)
   imagePartial?: string
+  /**
+   * What Auto chose for this streaming reply. While the reply starts it heads
+   * the reply as Ditto tuning the request, then collapses away.
+   */
+  autoDecision?: AutoDecision
   // v2 content arrays (already presigned by backend)
   inputParts?: ContentV2[]
   outputParts?: ContentV2[]
@@ -407,6 +415,15 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     !isRealtimeSummary() &&
     !isArtifactEdit() &&
     (hasContent() || props.isOptimistic || showUnknownResponse())
+  const usageInMenu = () => !!usesRendererFooter() && !isOnboardingMessage()
+  const responseUsage = createMemo(() => messageTokenUsage(props.outputParts))
+  // The agent has started on the reply: anything beyond the memories Ditto
+  // recalled for it and its usage.
+  const agentStarted = createMemo(() =>
+    (props.outputParts ?? []).some(
+      (part) => part.type !== "seed_memories" && part.type !== "token_usage"
+    )
+  )
   const MessageUtility = () => (
     <div
       class={cn(
@@ -506,6 +523,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           <Show when={!isOnboardingMessage()}>
             <MessageActions
               isUser={props.isUser}
+              usage={usageInMenu() ? responseUsage() : undefined}
               timestampLabel={formatChatTimestamp(props.timestamp)}
               canCopy={
                 !isAndroidExplicitContentHidden() &&
@@ -647,14 +665,6 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             <T>No reply was saved.</T>
                           </p>
                         </Show>
-                        {/* Show skeleton placeholder for optimistic messages without content */}
-                        <Show when={props.isOptimistic && !hasContent()}>
-                          <div class="flex flex-col gap-2 animate-pulse min-w-[120px]">
-                            <div class="h-3 bg-muted-foreground/20 rounded w-3/4"></div>
-                            <div class="h-3 bg-muted-foreground/20 rounded w-1/2"></div>
-                          </div>
-                        </Show>
-
                         {/* Render v2 parts if provided (images/files already presigned) */}
                         <Show when={props.inputParts && props.isUser}>
                           <Show
@@ -728,7 +738,22 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     genUIEnabled={props.genUIEnabled}
                                     isMessageStreaming={props.isOptimistic}
                                     compactAssistant
+                                    usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
+                                    // Only while the reply is starting,
+                                    // including before its first part.
+                                    header={
+                                      props.isOptimistic ? (
+                                        <Show when={props.autoDecision} keyed>
+                                          {(decision) => (
+                                            <AutoDecisionStatus
+                                              decision={decision}
+                                              started={agentStarted()}
+                                            />
+                                          )}
+                                        </Show>
+                                      ) : undefined
+                                    }
                                     footer={
                                       usesRendererFooter() ? (
                                         <MessageUtility />

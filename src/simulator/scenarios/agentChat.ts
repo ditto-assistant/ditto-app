@@ -494,6 +494,29 @@ function reply(
         graphID: "",
         seq: 1,
       })
+      // Auto's decision, as the backend announces it before the first token
+      // (`model.routing`), so the reply shows the choice while it streams.
+      ctx.streams.publish(topic, {
+        type: "model.routing",
+        streamID,
+        turnID,
+        threadID,
+        graphID: "",
+        data: {
+          mode: "auto",
+          model: "openai/gpt-5.6-luna",
+          effort: "low",
+          candidates: [
+            "openai/gpt-5.6-luna",
+            "anthropic/claude-sonnet-5",
+            "anthropic/claude-opus-5",
+          ],
+          level: "balanced",
+          tier: "fast",
+          reason: "simple",
+          decisionMs: 140,
+        },
+      })
       if (timing.failStream && !turn?.retried) {
         ctx.clock.after(
           timing.chunkMs,

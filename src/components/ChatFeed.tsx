@@ -198,7 +198,7 @@ import {
   openConnectorDittoChat,
 } from "@/components/v2/v2ConnectorDittoChatState"
 import { connectorThreadQualifiers } from "@/lib/connectorThreadTitles"
-import { isConnectorBatchPair } from "@/lib/connectorChat"
+import { connectorPrivateHistoryMessages } from "@/lib/connectorChat"
 import type { Session } from "@/api/sessions"
 import {
   useConnectorAutoSync,
@@ -385,6 +385,18 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         activeConnectorSession()?.metadata?.provider?.toLowerCase() ?? ""
       )
   )
+  // The provider owns this projection's request and every imperative cache write.
+  // Pending connector decisions retain the ordinary feed until native/legacy is known.
+  createComputed(() => {
+    const session = activeConnectorSession()
+    if (!session) return
+    const decision = connectorDecision()
+    if (chatConnectorsEnabled() && decision === "pending") return
+    conversationHistory.setConnectorPrivateHistory(
+      session.id,
+      chatConnectorsEnabled() && decision === "native"
+    )
+  })
   const connectorDittoSession = createMemo(() => {
     const session = activeConnectorSession()
     return session?.id === connectorDittoChatSessionID() ? session : null
@@ -1802,8 +1814,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   hasOlderPrivateMessages={conversationHistory.hasNextPage()}
                   isLoadingOlderPrivateMessages={conversationHistory.isFetchingNextPage()}
                   onLoadOlderPrivateMessages={fetchNextPage}
-                  privateMessages={chatDisplayMessages().filter(
-                    (message) => !isConnectorBatchPair(message)
+                  privateMessages={connectorPrivateHistoryMessages(
+                    chatDisplayMessages()
                   )}
                   renderPrivateMessage={(message) => (
                     <MessageRow
@@ -3068,6 +3080,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             isUser={false}
             isOptimistic={true}
             imagePartial={props.streamingAssistant!.generatedImagePartial}
+            // Ditto tuning the request shows only while the reply starts; a
+            // finished reply keeps the details in its ⋯ menu instead.
+            autoDecision={props.streamingAssistant!.autoDecision}
             actorUID={props.actorUID}
             kgID={props.kgID}
             canModerate={props.canModerate}

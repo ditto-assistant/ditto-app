@@ -14,14 +14,16 @@ on:
     # Only titles that become headers on main matter. A stacked PR is checked
     # when it is retargeted to main, which GitHub reports as `edited`.
     branches: [main]
-    # Only the title matters, so pushes (synchronize) don't re-run it.
-    types: [opened, edited, reopened]
+    # Generated notes need a title result at every head for guarded auto-merge.
+    # Other PRs retain the inexpensive title-only trigger behavior.
+    types: [opened, edited, reopened, synchronize]
 
 permissions:
   contents: read
 
 jobs:
   validate:
+    if: github.event.action != 'synchronize' || startsWith(github.event.pull_request.head.ref, 'release-notes/')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

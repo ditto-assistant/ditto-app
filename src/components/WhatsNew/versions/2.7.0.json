@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connectors in Chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Agents can show the connectors you need",
+          "description": "Agents can now present a focused panel of connectors selected for the conversation. Duplicate listings are combined, and connected status stays clear when an app appears from more than one source."
+        }
+      ]
+    }
+  ]
+}

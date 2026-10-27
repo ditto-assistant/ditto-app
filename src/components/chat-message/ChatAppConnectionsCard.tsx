@@ -1,41 +1,71 @@
-import { For, Show } from "solid-js"
+import { createMemo, For, Show } from "solid-js"
 import { z } from "zod"
+import AppIcon from "@/components/apps/AppIcon"
+import { TEAMSNAP_ICON_URL } from "@/components/apps/nativeAppBranding"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
-import { Plug } from "@/components/v2/V2AppIcons"
+import { Check, Plug } from "@/components/v2/V2AppIcons"
+import { useAuth } from "@/hooks/useAuth"
+import { useComposioApps } from "@/hooks/useComposioApps"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
+import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
 
-const OfferSchema = z.object({
+const AppSchema = z.object({
   slug: z.string().min(1).max(64),
   name: z.string().trim().min(1).max(200),
   source: z.enum(["ditto", "composio"]),
-  connectionStatus: z.literal("available"),
-  connectUrl: z.string(),
 })
-export type ChatAppConnectionOffer = z.infer<typeof OfferSchema>
+const DiscoveryAppSchema = z.discriminatedUnion("connectionStatus", [
+  AppSchema.extend({
+    connectionStatus: z.literal("available"),
+    connectUrl: z.string(),
+  }),
+  AppSchema.extend({ connectionStatus: z.literal("connected") }),
+  AppSchema.extend({ connectionStatus: z.literal("needs_attention") }),
+  AppSchema.extend({ connectionStatus: z.literal("connecting") }),
+  AppSchema.extend({ connectionStatus: z.literal("unknown") }),
+])
+export type ChatAppDiscoveryApp = z.infer<typeof DiscoveryAppSchema>
 
 /** Only the server's flagged discovery contract can offer these local routes. */
-export function parseChatAppConnectionOffers(
+export function parseChatAppDiscoveryApps(
   value: unknown
-): ChatAppConnectionOffer[] {
+): ChatAppDiscoveryApp[] {
+  return parseConnectorApps(value, "chat_discovery")
+}
+
+export function parseChatConnectorPanelApps(
+  value: unknown
+): ChatAppDiscoveryApp[] {
+  return parseConnectorApps(value, "connector_panel")
+}
+
+function parseConnectorApps(
+  value: unknown,
+  kind: string
+): ChatAppDiscoveryApp[] {
   const record = findStructuredOutputRecord(
     value,
-    (record) => record.kind === "chat_discovery"
+    (record) => record.kind === kind
   )
   if (
-    record?.kind !== "chat_discovery" ||
+    record?.kind !== kind ||
     record.showConnectActions !== true ||
     !Array.isArray(record.apps) ||
     record.apps.length > 5
   )
     return []
-  return record.apps.flatMap((value) => {
-    const parsed = OfferSchema.safeParse(value)
+  return record.apps.flatMap<ChatAppDiscoveryApp>((value) => {
+    const parsed = DiscoveryAppSchema.safeParse(value)
     if (!parsed.success) return []
     const app = parsed.data
     if (normalizeConnectSlug(app.slug) !== app.slug) return []
+    if (app.connectionStatus !== "available") return [app]
     const expected = `/connections/apps?connect=${encodeURIComponent(app.slug)}&connectSource=${app.source}`
     return app.connectUrl === expected ? [app] : []
   })
@@ -45,39 +75,188 @@ export function isChatAppDiscoveryTool(name: string | undefined): boolean {
   return name === "search_tools" || name === "discover_apps"
 }
 
-/** Starts at the existing exact-app review; authorization needs the user's next click. */
-export function ChatAppConnectionsCard(props: {
-  apps: ChatAppConnectionOffer[]
-}) {
+export function isChatConnectorPanelTool(name: string | undefined): boolean {
+  return name === "present_connector_panel"
+}
+
+/** Verified connected apps are receipts; available apps remain connection controls. */
+export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
   const enabled = useFeature("chat_app_discovery")
   const t = useT()
+  const { user } = useAuth()
+  const slugs = createMemo(() =>
+    [
+      ...new Set(
+        props.apps
+          .filter((app) => app.source === "composio")
+          .map((app) => app.slug)
+      ),
+    ].sort()
+  )
+  // One small, shared-cache lookup per panel; completion invalidates this same
+  // catalog. Never start OAuth or completion POSTs just to read a saved tile.
+  const catalog = useComposioApps(() => ({
+    slugs: slugs(),
+    limit: 5,
+    enabled: enabled() && slugs().length > 0,
+  }))
+  const liveStatuses = createMemo(() => {
+    void user()?.uid
+    const selected = slugs()
+    if (
+      !enabled() ||
+      !user()?.uid ||
+      catalog.isPending ||
+      catalog.isPlaceholderData
+    )
+      return new Map<string, string>()
+    const data = untrackedQueryData(catalog)
+    return new Map(
+      data?.pages.flatMap((page) =>
+        page.apps
+          .filter((app) => selected.includes(app.slug))
+          .map((app) => [app.slug, app.connectionStatus] as const)
+      ) ?? []
+    )
+  })
+  const label = (status: string) => {
+    switch (status) {
+      case "connected":
+        return t(msg("Connected"))
+      case "needs_attention":
+        return t(msg("Needs attention"))
+      case "connecting":
+        return t(msg("Connecting"))
+      case "setup_required":
+        return t(msg("Setup required"))
+      case "unknown":
+        return t(msg("Status unavailable"))
+      default:
+        return t(msg("Connect"))
+    }
+  }
   return (
     <Show when={enabled() && props.apps.length > 0}>
       <section
         class="rounded-2xl border border-border bg-card p-4 text-card-foreground"
         data-chat-inline-card
         data-testid="chat-app-connections"
-        aria-label={t(msg("Apps you can connect"))}
+        aria-label={t(msg("Apps for this request"))}
       >
         <div class="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
           <Plug size={16} aria-hidden="true" />
-          <T>Available to connect</T>
+          <T>Apps for this request</T>
         </div>
-        <div class="space-y-3">
+        <div class="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2">
           <For each={props.apps}>
-            {(app) => (
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <span class="min-w-0 break-words text-sm font-medium">
-                  {app.name}
-                </span>
-                <Button as="a" href={app.connectUrl} class="min-h-11 shrink-0">
-                  {t(msg("Connect {{appName}}"), { appName: app.name })}
-                </Button>
-              </div>
-            )}
+            {(app) => {
+              const status = () =>
+                app.source === "composio"
+                  ? (liveStatuses().get(app.slug) ?? app.connectionStatus)
+                  : app.connectionStatus
+              const identity = () => (
+                <>
+                  <ChatAppTileIdentity app={app} />
+                  <span
+                    class={`mt-auto inline-flex items-center gap-1 text-xs ${status() === "connected" ? "font-medium text-[var(--status-positive)]" : "text-muted-foreground"}`}
+                  >
+                    <Show when={status() === "connected"}>
+                      <Check class="size-3.5" aria-hidden="true" />
+                    </Show>
+                    {label(status())}
+                  </span>
+                </>
+              )
+              return (
+                <Show
+                  when={app.source === "composio"}
+                  fallback={
+                    <Show
+                      when={app.connectionStatus === "available"}
+                      fallback={
+                        <div
+                          role="group"
+                          aria-label={
+                            status() === "connected"
+                              ? t(msg("{{appName}}, connected"), {
+                                  appName: app.name,
+                                })
+                              : t(msg("{{appName}}: {{status}}"), {
+                                  appName: app.name,
+                                  status: label(status()),
+                                })
+                          }
+                          data-connection-status={status()}
+                          class={`${connectionTileClass} flex items-center border`}
+                        >
+                          {identity()}
+                        </div>
+                      }
+                    >
+                      <Button
+                        as="a"
+                        variant="outline"
+                        href={
+                          app.connectionStatus === "available"
+                            ? app.connectUrl
+                            : undefined
+                        }
+                        class={connectionTileClass}
+                        aria-label={t(msg("Connect {{appName}}"), {
+                          appName: app.name,
+                        })}
+                      >
+                        {identity()}
+                      </Button>
+                    </Show>
+                  }
+                >
+                  <ChatComposioConnectButton
+                    slug={app.slug}
+                    name={app.name}
+                    class={connectionTileClass}
+                    connectionStatus={status()}
+                    statusLabel={label(status())}
+                  >
+                    {identity()}
+                  </ChatComposioConnectButton>
+                </Show>
+              )
+            }}
           </For>
         </div>
       </section>
     </Show>
+  )
+}
+
+const connectionTileClass =
+  "h-full min-h-24 w-full min-w-0 flex-col justify-start gap-2 whitespace-normal text-center rounded-xl border-border bg-background px-3 py-3 text-foreground shadow-none [&_svg:not([class*='size-'])]:size-8"
+
+function ChatAppTileIdentity(props: { app: ChatAppDiscoveryApp }) {
+  return (
+    <>
+      <Show
+        when={props.app.source === "composio" || props.app.slug === "teamsnap"}
+        fallback={
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center">
+            <ConnectorLogo provider={props.app.slug} size={32} decorative />
+          </span>
+        }
+      >
+        <AppIcon
+          url={
+            props.app.source === "composio"
+              ? `${getAPIBaseURL()}/api/v2/composio/apps/${encodeURIComponent(props.app.slug)}/icon`
+              : TEAMSNAP_ICON_URL
+          }
+          alt=""
+          class="h-10 w-10"
+        />
+      </Show>
+      <span class="max-w-full min-w-0 break-words text-sm font-medium">
+        {props.app.name}
+      </span>
+    </>
   )
 }

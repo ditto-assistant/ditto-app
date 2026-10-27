@@ -79,7 +79,10 @@ export function probeChatDetailsLayout({
     const footer = [...root.querySelectorAll("[aria-label]")].find(
       (el) => el.getAttribute("aria-label") === actionsLabel
     )
-    const billing = root.querySelector(".chat-token-usage")
+    // Pricing lives in the reply's ⋯ menu; none is drawn on the reply.
+    const inlineBilling = root.querySelector(
+      ".chat-token-usage, .chat-response-billing-row"
+    )
     const workflow = [...root.querySelectorAll("button")].find(
       (el) => el.textContent?.trim() === workflowLabel
     )
@@ -88,7 +91,7 @@ export function probeChatDetailsLayout({
       details,
       toggle,
       answer,
-      ...(!expected.streaming ? { footer, billing } : {}),
+      ...(!expected.streaming ? { footer } : {}),
       ...(requireWorkflow && !expected.streaming ? { workflow } : {}),
     }
     let measured = true
@@ -137,8 +140,8 @@ export function probeChatDetailsLayout({
       if (!expected.streaming) {
         if (boxes.footer.top < boxes.answer.bottom - 1)
           failures.push({ id: expected.id, reason: "footer-before-answer" })
-        if (boxes.billing.top < boxes.answer.bottom - 1)
-          failures.push({ id: expected.id, reason: "billing-before-answer" })
+        if (inlineBilling)
+          failures.push({ id: expected.id, reason: "inline-billing" })
       }
       if (root.querySelectorAll(".chat-response-details").length !== 1)
         failures.push({ id: expected.id, reason: "duplicate-details" })
@@ -200,7 +203,7 @@ export function selftestChatDetailsLayoutProbe() {
     host.innerHTML =
       mode === "empty"
         ? ""
-        : `<div data-message-id="probe-selftest"><div class="chat-message-row"><div class="chat-message-parts" style="width:400px">${localized ? `<button style="display:block;height:30px">${workflowLabel}</button>` : ""}${mode === "generated-image-unrelated" ? image : ""}${mode === "bad-order" ? answer + detail : detail + answer}<button aria-label="${actionsLabel}" style="display:block;height:30px">More</button><div class="chat-token-usage" style="height:30px">Cost</div></div></div></div>`
+        : `<div data-message-id="probe-selftest"><div class="chat-message-row"><div class="chat-message-parts" style="width:400px">${localized ? `<button style="display:block;height:30px">${workflowLabel}</button>` : ""}${mode === "generated-image-unrelated" ? image : ""}${mode === "bad-order" ? answer + detail : detail + answer}<button aria-label="${actionsLabel}" style="display:block;height:30px">More</button></div></div></div>`
     if (mode === "missing-structure")
       host.querySelector('[aria-label="More actions"]').remove()
     if (mode === "hidden")

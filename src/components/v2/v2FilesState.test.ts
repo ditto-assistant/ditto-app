@@ -53,6 +53,22 @@ const artifact = (overrides: Partial<AgentArtifact> = {}): AgentArtifact => ({
 describe("V2 Files shared state", () => {
   afterEach(() => vi.clearAllMocks())
 
+  it.each([
+    ["video/mp4", false],
+    ["audio/mp4", true],
+    ["application/octet-stream", true],
+  ])("keeps %s MP4 in its MIME-authoritative collection", (mime, audio) => {
+    const file = artifact({
+      artifactType: "attachment",
+      fileType: "mp4",
+      path: "clip.mp4",
+      contentType: mime,
+    })
+    expect(v2ArtifactMatchesCategory(file, "all")).toBe(true)
+    expect(v2ArtifactMatchesCategory(file, "audio")).toBe(audio)
+    expect(v2ArtifactMatchesCategory(file, "docs")).toBe(false)
+  })
+
   it("keeps projects and media out of the Docs collection", () => {
     expect(v2ArtifactMatchesCategory(artifact(), "docs")).toBe(true)
     expect(

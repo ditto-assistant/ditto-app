@@ -10,6 +10,11 @@ import { loadEnv, type Plugin } from "vite"
 import { defineConfig } from "vitest/config"
 
 import i18nConfig from "./solid-translate.config.json"
+import { version as packageVersion } from "./package.json"
+import {
+  releaseNotesChunkFileName,
+  releaseNotesPrecache,
+} from "./scripts/build/release-notes-cache"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
 
@@ -189,6 +194,27 @@ export default defineConfig(({ mode }) => ({
             },
             workbox: {
               globPatterns: ["**/*.{js,css,html,ico,png,svg,jpg,jpeg,json}"],
+              manifestTransforms: [
+                async (entries) => {
+                  // Match appVersion.ts: production injects the release tag;
+                  // previews fall back to package.json. Older notes are cached
+                  // only after they are opened, rather than on every install.
+                  const injectedVersion = loadEnv(
+                    mode,
+                    process.cwd(),
+                    "VITE_APP_VERSION"
+                  ).VITE_APP_VERSION
+                  const currentVersion = /^\d+\.\d+\.\d+$/.test(
+                    injectedVersion ?? ""
+                  )
+                    ? injectedVersion
+                    : packageVersion
+                  return {
+                    manifest: releaseNotesPrecache(entries, currentVersion),
+                    warnings: [],
+                  }
+                },
+              ],
               // Locale dictionaries are lazy by design (one chunk per locale,
               // fetched on demand). Precaching them would undo that: every user
               // would download all 9 dictionaries (~1.9 MB) on SW install and
@@ -237,6 +263,18 @@ export default defineConfig(({ mode }) => ({
               ],
               runtimeCaching: [
                 {
+                  urlPattern: ({ url, sameOrigin }) =>
+                    sameOrigin &&
+                    /^\/assets\/release-notes\/\d+\.\d+\.\d+-[^/]+\.js$/.test(
+                      url.pathname
+                    ),
+                  handler: "CacheFirst",
+                  options: {
+                    cacheName: "release-notes",
+                    expiration: { maxEntries: 20 },
+                  },
+                },
+                {
                   // Cache a locale dictionary only once the user actually
                   // selects that language. Content-hashed filenames make
                   // CacheFirst safe; maxEntries keeps a few switches around
@@ -275,7 +313,7 @@ export default defineConfig(({ mode }) => ({
                     },
                   },
                 },
-                // Same-origin build assets are already handled by Workbox
+                // Other same-origin build assets are handled by Workbox
                 // precaching. Runtime StaleWhileRevalidate caches can serve an
                 // older module graph after Cloudflare Pages swaps deployments,
                 // which leaves Vite dynamic imports requesting stale chunks.
@@ -428,7 +466,8 @@ export default defineConfig(({ mode }) => ({
         main: resolve(__dirname, "index.html"),
       },
       output: {
-        chunkFileNames: "assets/[name]-[hash].js",
+        chunkFileNames: (chunk) =>
+          releaseNotesChunkFileName(chunk.facadeModuleId),
         entryFileNames: "assets/[name]-[hash].js",
       },
     },

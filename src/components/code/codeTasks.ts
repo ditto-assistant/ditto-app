@@ -1,5 +1,69 @@
 import type { AgentJob, AgentJobStatus } from "@/api/agentJobs"
 
+/** Preserve custom titles; make legacy prompt/worker-label fallbacks plain. */
+export function codeTaskTitle(
+  job: AgentJob,
+  fallback = "Untitled task"
+): string {
+  if (job.title?.trim()) return job.title.trim()
+  const first =
+    (job.subjobLabel?.trim() || job.prompt)
+      .split(/\r?\n/)
+      .find((line) => line.trim()) ?? ""
+  return (
+    first
+      .trim()
+      .replace(/^#{1,6}\s+/, "")
+      .replace(/^[-*+]\s+/, "")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/`([^`]+)`/g, "$1")
+      .slice(0, 80) || fallback
+  )
+}
+
+export type CodeTaskEntry =
+  | { kind: "task"; job: AgentJob }
+  | {
+      kind: "workflow"
+      key: string
+      name: string
+      recipeId?: string
+      tasks: AgentJob[]
+    }
+
+/** Only persisted provenance joins different runs of a recurring workflow. */
+export function groupWorkflowTasks(jobs: readonly AgentJob[]): CodeTaskEntry[] {
+  const out: CodeTaskEntry[] = []
+  const workflows = new Map<
+    string,
+    Extract<CodeTaskEntry, { kind: "workflow" }>
+  >()
+  for (const job of sortCodeTasks(jobs)) {
+    if (!job.workflowId && !job.workflowSource) {
+      out.push({ kind: "task", job })
+      continue
+    }
+    const source = job.workflowSource
+    const key = source?.recipeId
+      ? `recipe:${source.recipeId}`
+      : `run:${job.workflowId}`
+    let group = workflows.get(key)
+    if (!group) {
+      group = {
+        kind: "workflow",
+        key,
+        name: source?.recipeName || "",
+        recipeId: source?.recipeId,
+        tasks: [],
+      }
+      workflows.set(key, group)
+      out.push(group)
+    }
+    group.tasks.push(job)
+  }
+  return out
+}
+
 /**
  * Pure model for Code mode's task list: which jobs are code tasks, how they
  * group by repository, and how groups and rows sort. Kept free of Solid and

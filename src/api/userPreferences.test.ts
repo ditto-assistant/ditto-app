@@ -61,6 +61,30 @@ function makePreferencesUpdate(
 // ============================================================================
 
 describe("updateUserPreferences", () => {
+  it("sends explicit autocomplete opt-out and preserves it through response parsing", async () => {
+    const response = makeUserResponse()
+    const withPreference = {
+      ...response,
+      preferences: { ...response.preferences, promptAutocomplete: false },
+    }
+    mockFetchDittoAPIOrThrow.mockResolvedValue(UserSchema.parse(withPreference))
+
+    const saved = await updateUserPreferences({ promptAutocomplete: false })
+
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      expect.any(Function),
+      UserSchema,
+      expect.objectContaining({ body: { promptAutocomplete: false } })
+    )
+    expect(saved.preferences.promptAutocomplete).toBe(false)
+    expect(
+      UserPreferencesUpdateSchema.parse({ promptAutocomplete: false })
+    ).toEqual({ promptAutocomplete: false })
+    expect(
+      UserSchema.parse(response).preferences.promptAutocomplete
+    ).toBeUndefined()
+  })
+
   it("passes the captured Firebase principal to the UID-bound transport", async () => {
     const actor = { uid: "captured-member" } as import("firebase/auth").User
     const preferences = { reasoningEffort: "" } as const

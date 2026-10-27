@@ -3,28 +3,30 @@ name: Release Notes
 # Automated release-notes PR: after the main deploy/release workflow finishes,
 # a headless OpenCode agent (same pattern as the backend's feedback-triage and
 # mcp-maintenance workflows) takes the version semantic-release just tagged
-# and writes the matching What's New JSON from the merged commits. Full agent
+# and backfills every missing What's New JSON in the archive. Full agent
 # instructions live in .github/release-notes/prompt.md. The PR also brings
 # package.json up to the tagged version, because the release job never pushes
 # to main.
 #
 # Two jobs, because commit messages are untrusted input:
 #   - draft runs the agent with no GitHub write access and no shell at all:
-#     it reads files and writes the one notes JSON, nothing else. Any command
+#     it reads files and writes the planned notes JSON files. Any command
 #     it could run would let it run its own code, since it can edit the
 #     checkout (package.json scripts, node_modules, .git/config) and the
 #     command would pick that up with the Router key in its environment. So
 #     the workflow renders the commit history for it up front, and puts the
 #     file's path and the version straight into the task (with no shell, the
 #     agent cannot read environment variables). Only
-#     package.json and the notes JSON leave the job, as an artifact.
+#     the notes JSON leaves the agent step as an artifact. The input plan is
+#     uploaded separately, before the agent can edit anything.
 #   - publish starts on a fresh VM from a trusted checkout, overlays just
 #     those files, formats the notes, checks that nothing changed but
-#     package.json's version line and one new notes JSON
+#     package.json's version line and new notes JSON files from a trusted plan
 #     (scripts/release/check-release-notes-diff.ts from that trusted
 #     checkout), and only then gets a token, pushes a
-#     release-notes/v<version> branch and opens the PR.
-# Humans review + merge the PR; this workflow never pushes to main directly.
+#     release-notes/backfill-v<version> branch and opens the PR.
+# The separate auto-merge controller requests Ditto Review and merges only
+# generated notes after exact-head CI/review gates pass. No direct main push.
 #
 # Required secrets (human setup):
 #   - DITTO_ROUTER_RELEASE_NOTES_KEY — an API key for the
@@ -40,8 +42,8 @@ name: Release Notes
 #
 # Loop safety — a merged release-notes PR does cause a deploy, but its
 # chore(release) title cuts no new tag, so the subsequent workflow_run is a
-# no-op because the JSON for the newest tag already exists. The source-change
-# gate is a second guard against generating notes for an internal-only release.
+# no-op once all user-facing tagged releases have notes. Per-tag source gates
+# skip releases whose only changes were internal.
 
 on:
   workflow_run:
@@ -80,6 +82,10 @@ jobs:
       contents: read
     outputs:
       run: ${{ steps.gate.outputs.run }}
+      # Unique per attempt so a failed agent job can retry without replacing
+      # its earlier immutable plan. A publish-only retry retains this value.
+      plan_artifact: release-notes-plan-${{ github.run_attempt }}
+      draft_artifact: release-notes-draft-${{ github.run_attempt }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -93,75 +99,26 @@ jobs:
           fetch-tags: true
           persist-credentials: false
 
-      - name: Gate — skip unless user-facing code changed
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Plan all missing release notes
         id: gate
         run: |
           set -euo pipefail
-          # Only strict vX.Y.Z tags count; a stray tag like `vnext` must not
-          # shadow the newest release.
-          TAG=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
-          if [ -z "$TAG" ]; then
-            echo "No release tag found; skipping."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          VERSION="${TAG#v}"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          bun scripts/release/plan-release-notes.ts "${RUNNER_TEMP}/release-notes-input" | tee -a "$GITHUB_OUTPUT"
 
-          NOTES_FILE="src/components/WhatsNew/versions/${VERSION}.json"
-          # Notes roll up: the commit range below starts at the last notes, so
-          # if several releases were tagged before this ran, the newest
-          # version's notes cover all of them and the intermediate versions
-          # get none (the app shows "not available yet" for those).
-          if [ -f "$NOTES_FILE" ]; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "Release notes already exist for v$VERSION; skipping."
-            exit 0
-          fi
-
-          # BASE = last commit that touched the release-notes data (the
-          # per-version JSON files); everything after it is not yet covered by
-          # release notes. Only the JSON counts: the same directory also holds
-          # the renderer and schema code, and a code edit there would otherwise
-          # move BASE forward and silently drop every commit before it.
-          # The range ends at the tagged commit, so commits that landed on main
-          # after the release (and are not in it) never reach its notes.
-          NOTES_DATA='src/components/WhatsNew/versions/*.json'
-          RELEASE_SHA=$(git rev-parse "${TAG}^{commit}")
-          BASE=$(git log -n1 --format=%H "$RELEASE_SHA" -- "$NOTES_DATA")
-          if [ -z "$BASE" ]; then
-            # No release notes exist yet — cover the whole history.
-            BASE=$(git rev-list --max-parents=0 "$RELEASE_SHA" | tail -1)
-          fi
-          echo "base=$BASE" >> "$GITHUB_OUTPUT"
-          # The notes data is excluded from the "user-facing" check so a manual
-          # typo-fix to existing notes doesn't count.
-          # grep without -q reads all input, so a long log cannot SIGPIPE
-          # git log and flip the pipefail status.
-          if git log --oneline "$BASE".."$RELEASE_SHA" -- 'src/' ":(exclude)$NOTES_DATA" | grep . >/dev/null; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            # Source material for the agent, kept outside the checkout so it
-            # can never be committed. Each commit's message and changed files
-            # are rendered here because the agent has no shell to run git.
-            # Only the header starts at column 0: %w indents every body line
-            # (git log's --stat lines are indented already), so a body line
-            # shaped like "=== <sha> <subject>" cannot pass for a header.
-            # It gets a directory of its own because opencode grants read
-            # access outside the checkout per directory (<dir>/*), not per
-            # file, and nothing else may be readable there.
-            mkdir -p "${RUNNER_TEMP}/release-notes-input"
-            git log --stat=120 --format='%n=== %h %s%n%n%w(0,4,4)%b' "$BASE".."$RELEASE_SHA" > "${RUNNER_TEMP}/release-notes-input/commits.txt"
-            echo "Commits since last release notes ($BASE):"
-            git log --format='%h %s' "$BASE".."$RELEASE_SHA"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No user-facing src/ changes since $BASE; skipping."
-          fi
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      # v4 artifacts are immutable. Capture this before any agent runs so
+      # later edits to the checkout or input directory cannot forge the plan.
+      - name: Preserve the draft-time release plan
         if: steps.gate.outputs.run == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          bun-version: 1.3.14
+          name: release-notes-plan-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-notes-input/plan.json
+          retention-days: 3
+          if-no-files-found: error
 
       - name: Install dependencies
         if: steps.gate.outputs.run == 'true'
@@ -247,17 +204,6 @@ jobs:
             }' > "${RUNNER_TEMP}/opencode-ci.json"
           echo "OPENCODE_CONFIG=${RUNNER_TEMP}/opencode-ci.json" >> "$GITHUB_ENV"
 
-      # The release job only tags; the release-notes PR is what brings
-      # package.json up to the released version. Done here, not by the agent,
-      # so the version is never model-written.
-      - name: Sync package.json to the released version
-        if: steps.gate.outputs.run == 'true'
-        env:
-          RELEASE_VERSION: ${{ steps.gate.outputs.version }}
-        run: |
-          set -euo pipefail
-          bun scripts/release/set-package-version.ts "$RELEASE_VERSION"
-
       - name: Run release-notes agent
         if: steps.gate.outputs.run == 'true'
         # Hard ceiling so a hung headless agent (e.g. an unanswered prompt)
@@ -269,8 +215,7 @@ jobs:
           # GitHub token of any kind.
           DITTO_ROUTER_API_KEY: ${{ secrets.DITTO_ROUTER_RELEASE_NOTES_KEY }}
           MODEL: ${{ github.event.inputs.model || 'ditto/gm/gpt-6-luna' }}
-          BASE_SHA: ${{ steps.gate.outputs.base }}
-          COMMITS_FILE: ${{ runner.temp }}/release-notes-input/commits.txt
+          PLAN_FILE: ${{ runner.temp }}/release-notes-input/plan.json
           RELEASE_VERSION: ${{ steps.gate.outputs.version }}
         run: |
           set -euo pipefail
@@ -279,11 +224,8 @@ jobs:
             exit 1
           fi
           "$OPENCODE_BIN" --version
-          # The values are written into the task itself: with no shell, the
-          # agent cannot expand environment variables. All three are
-          # workflow-controlled (a runner path, a commit SHA, and a version the
-          # gate already checked is X.Y.Z), so interpolating them is safe.
-          PROMPT="Read .github/release-notes/prompt.md for your full instructions, then read ${COMMITS_FILE} (the commits merged since the last release notes, with their messages and changed files; the range starts after ${BASE_SHA}) and write src/components/WhatsNew/versions/${RELEASE_VERSION}.json, the What's New notes for ${RELEASE_VERSION}. You can only read and write files. If nothing user-facing changed, change nothing."
+          # Only workflow-controlled paths and a strict version reach the task.
+          PROMPT="Read .github/release-notes/prompt.md for your instructions, then read ${PLAN_FILE}. Write a separate notes JSON for every user-facing release in that plan, using each release's commits file in the same directory. Backfill every missing entry, including holes behind newer merged notes; do not roll earlier releases into ${RELEASE_VERSION}. You can only read and write files."
           # stdin closed: with it open, opencode run waits on it.
           "$OPENCODE_BIN" run --agent release-notes --model "$MODEL" "$PROMPT" < /dev/null
 
@@ -292,10 +234,8 @@ jobs:
         if: steps.gate.outputs.run == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: release-notes-draft
-          path: |
-            package.json
-            src/components/WhatsNew/versions/*.json
+          name: release-notes-draft-${{ github.run_attempt }}
+          path: src/components/WhatsNew/versions/*.json
           retention-days: 3
           if-no-files-found: error
 
@@ -331,22 +271,16 @@ jobs:
           fetch-tags: true
           persist-credentials: false
 
-      # Recomputed here rather than taken from the draft job, whose outputs
-      # are not trusted.
-      - name: Resolve the release
-        id: release
-        run: |
-          set -euo pipefail
-          tag="$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [ -z "$tag" ]; then
-            echo "::error::No release tag found."
-            exit 1
-          fi
-          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
-
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.3.14
+
+      # Recompute from this trusted checkout, never from an agent artifact.
+      - name: Resolve the release and backfill targets
+        id: release
+        run: |
+          set -euo pipefail
+          bun scripts/release/plan-release-notes.ts "${RUNNER_TEMP}/release-notes-input" | tee -a "$GITHUB_OUTPUT"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -354,42 +288,29 @@ jobs:
       - name: Download the draft
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: release-notes-draft
+          name: ${{ needs.draft.outputs.draft_artifact }}
           path: ${{ runner.temp }}/draft
 
-      # Copy in only the notes file for this release, and package.json only
-      # alongside it: no notes means nothing user-facing, so the version sync
-      # is dropped too and the run ends as a no-op. package.json is also left
-      # alone when main already moved past the release (a version jump merged
-      # while the draft ran), so a stale draft can never downgrade it.
-      # Anything else the draft carried is simply not applied.
-      - name: Apply the draft
-        env:
-          RELEASE_VERSION: ${{ steps.release.outputs.version }}
-        run: |
-          set -euo pipefail
-          draft="${RUNNER_TEMP}/draft"
-          notes="src/components/WhatsNew/versions/${RELEASE_VERSION}.json"
-          if [ -f "$draft/$notes" ] && [ ! -e "$notes" ]; then
-            cp "$draft/$notes" "$notes"
-            main_version="$(bun -p "require('./package.json').version")"
-            if [ "$(printf '%s\n%s\n' "$main_version" "$RELEASE_VERSION" | sort -V | tail -n 1)" != "$main_version" ]; then
-              cp "$draft/package.json" package.json
-            fi
-          else
-            echo "No new release notes for v${RELEASE_VERSION}; nothing to publish."
-          fi
+      - name: Download the preserved draft-time plan
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ needs.draft.outputs.plan_artifact }}
+          path: ${{ runner.temp }}/draft-plan
 
-      # Formatting happens here, with this job's trusted oxfmt, because the
-      # agent has no shell and the draft job's node_modules is agent-writable.
-      - name: Format the notes
-        env:
-          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+      # Existing notes and package contents are never taken from the agent.
+      # New files must be in this job's own plan; the validator below checks
+      # every file and the version line before any write token is minted.
+      - name: Apply the draft
         run: |
           set -euo pipefail
-          notes="src/components/WhatsNew/versions/${RELEASE_VERSION}.json"
-          if [ -f "$notes" ] && [ -n "$(git status --porcelain -- "$notes")" ]; then
-            bunx oxfmt "$notes"
+          bun scripts/release/apply-release-notes-draft.ts "${RUNNER_TEMP}/release-notes-input/plan.json" "${RUNNER_TEMP}/draft-plan/plan.json" "${RUNNER_TEMP}/draft"
+
+      - name: Format the new notes
+        run: |
+          set -euo pipefail
+          mapfile -t notes < <(git ls-files --others --exclude-standard -- 'src/components/WhatsNew/versions/*.json')
+          if [ "${#notes[@]}" -gt 0 ]; then
+            bunx oxfmt "${notes[@]}"
           fi
 
       # The validator runs from this job's own trusted checkout.
@@ -397,6 +318,7 @@ jobs:
         id: diff
         env:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_NOTES_PLAN: ${{ runner.temp }}/release-notes-input/plan.json
         run: |
           set -euo pipefail
           bun scripts/release/check-release-notes-diff.ts | tee -a "$GITHUB_OUTPUT"
@@ -445,8 +367,8 @@ jobs:
             echo "::error::Changes are for v$VERSION but the release is v$RELEASE_VERSION; refusing to publish."
             exit 1
           fi
-          branch="release-notes/v${VERSION}"
-          notes="src/components/WhatsNew/versions/${VERSION}.json"
+          branch="release-notes/backfill-v${VERSION}"
+          mapfile -t notes < <(git ls-files --others --exclude-standard -- 'src/components/WhatsNew/versions/*.json')
           # The token reaches git through a one-shot credential helper that
           # reads it from the environment (after clearing any runner-wide
           # helpers): it is never written to .git/config and never appears in
@@ -471,26 +393,28 @@ jobs:
             echo "::error::Could not check for an existing $branch (git ls-remote exit $status)."
             exit 1
           fi
+          body_file="${RUNNER_TEMP}/release-notes-pr.md"
+          printf "What's New notes through v%s, including every missing user-facing release in the archive. Each entry uses its own tagged commit range. Review the wording before merging.\n\n" "$VERSION" > "$body_file"
+          bun scripts/release/release-notes-pr-body.ts "${notes[@]}" >> "$body_file"
           git switch -c "$branch"
-          git add package.json "$notes"
+          git add package.json "${notes[@]}"
           git -c user.name="ditto-bot" -c user.email="bot@heyditto.ai" \
-            commit -m "chore(release): v${VERSION} release notes"
+            commit -m "chore(release): v${VERSION} release notes and backfill"
           authed_git push "$remote" "HEAD:refs/heads/${branch}"
-          body="$(bun scripts/release/release-notes-pr-body.ts "$notes")"
           new_pr="$(gh pr create --repo "$REPO" --base main --head "$branch" \
-            --title "chore(release): v${VERSION} release notes" \
-            --body "$(printf "What's New notes for v%s, drafted by the release-notes agent from the commits merged since the last notes. Review the wording before merging.\n\n%s\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)" "$VERSION" "$body")")"
+            --title "chore(release): v${VERSION} release notes and backfill" \
+            --body-file "$body_file")"
           echo "Opened $new_pr"
-          # These notes start at the last notes merged to main, so they already
-          # cover any older release-notes PR still open. Close those so they
+          # This PR backfills missing releases individually. Close older
+          # generated notes PRs only when their version was actually included,
+          # so a partial/no-op agent draft cannot discard uncovered notes. They
           # can no longer merge, roll package.json back, or duplicate entries.
-          gh pr list --repo "$REPO" --state open --base main --limit 100 \
-            --json number,headRefName \
-            --jq '.[] | select(.headRefName | test("^release-notes/v[0-9]+\\.[0-9]+\\.[0-9]+$")) | "\(.number) \(.headRefName | ltrimstr("release-notes/v"))"' |
+          gh api --paginate "repos/${REPO}/pulls?state=open&base=main&per_page=100" \
+            --jq '.[] | select(.head.ref | test("^release-notes/(backfill-)?v[0-9]+\\.[0-9]+\\.[0-9]+$")) | "\(.number) \(.head.ref | sub("^release-notes/(backfill-)?v"; ""))"' |
             while read -r number older; do
-              [ "$older" = "$VERSION" ] && continue
-              if [ "$(printf '%s\n%s\n' "$older" "$VERSION" | sort -V | tail -n 1)" = "$VERSION" ]; then
-                gh pr close "$number" --repo "$REPO" --delete-branch \
-                  --comment "Superseded by $new_pr: the v${VERSION} notes cover everything merged since the last notes on main, including this release."
+              [ "$number" = "${new_pr##*/}" ] && continue
+              if git cat-file -e "HEAD:src/components/WhatsNew/versions/${older}.json" 2>/dev/null; then
+                gh pr close "$number" --repo "$REPO" \
+                  --comment "Superseded by $new_pr: the backfill includes a separate entry for v${older}."
               fi
             done

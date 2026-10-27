@@ -10,6 +10,8 @@
  * to "what's running?" when nothing is.
  */
 
+import { msg, useT } from "@/i18n"
+import { codeTaskTitle } from "@/components/code/codeTasks"
 import { createEffect, createSignal, onCleanup } from "solid-js"
 import type { GenUICardValue } from "@/components/chat-message/genUIProtocol"
 import {
@@ -39,6 +41,7 @@ function ago(iso: string | undefined): string {
 }
 
 export function useTaskCards() {
+  const t = useT()
   const jobs = useAgentJobsList()
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
@@ -53,10 +56,7 @@ export function useTaskCards() {
     setTasks(
       rows.map((job) => ({
         id: job.id,
-        title:
-          job.title?.trim() ||
-          job.prompt.split("\n")[0].trim().slice(0, 60) ||
-          "Task",
+        title: codeTaskTitle(job, t(msg("Task"))),
         status: job.status,
         age: ago(job.createdAt),
         usage:
@@ -120,7 +120,7 @@ export function useTaskCards() {
 
     return jobDetailCard({
       id: job.id,
-      title: job.title?.trim() || job.prompt.split("\n")[0].slice(0, 60),
+      title: codeTaskTitle(job, t(msg("Task"))),
       status: job.status,
       pipelineLabel: job.harness ?? "Ditto Code",
       paused: false,

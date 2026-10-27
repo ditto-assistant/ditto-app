@@ -21,14 +21,25 @@ export function renderReleaseNotesMarkdown(notes: VersionNotes): string {
 }
 
 if (import.meta.main) {
-  const path = process.argv[2]
-  if (!path) {
+  const paths = process.argv.slice(2)
+  if (paths.length === 0) {
     console.error(
       "Usage: bun scripts/release/release-notes-pr-body.ts <notes.json>"
     )
     process.exit(1)
   }
   console.log(
-    renderReleaseNotesMarkdown(JSON.parse(readFileSync(path, "utf8")))
+    paths
+      .map((path) => {
+        const notes = renderReleaseNotesMarkdown(
+          JSON.parse(readFileSync(path, "utf8"))
+        )
+        const version = path
+          .split("/")
+          .at(-1)
+          ?.replace(/\.json$/, "")
+        return paths.length > 1 ? `## v${version}\n\n${notes}` : notes
+      })
+      .join("\n\n")
   )
 }

@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { AppTranslationProvider, LOCALE_STORAGE_KEY } from "@/i18n"
 import type { AgentJob } from "@/api/agentJobs"
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -80,6 +81,56 @@ describe("AgentJobDetail mobile accessibility", () => {
       value: 844,
       configurable: true,
     })
+  })
+
+  it("uses the plain worker label when a historical workflow title is blank", () => {
+    render(() => (
+      <AgentJobDetail
+        job={{
+          ...completedAgentJob,
+          title: "",
+          prompt: "# Workflow context\nInternal context",
+          subjobLabel: "## **Audit backend**",
+        }}
+        canMutate
+        onBack={vi.fn()}
+        onApprove={vi.fn()}
+        onDelete={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+    expect(screen.getByRole("button", { name: "Audit backend" })).toBeTruthy()
+    expect(
+      screen.queryByRole("button", { name: "# Workflow context" })
+    ).toBeNull()
+  })
+
+  it("translates an empty task title with the active French dictionary", async () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, "fr")
+    try {
+      render(() => (
+        <AppTranslationProvider>
+          <AgentJobDetail
+            job={{
+              ...completedAgentJob,
+              title: "",
+              prompt: " ",
+              subjobLabel: " ",
+            }}
+            canMutate
+            onBack={vi.fn()}
+            onApprove={vi.fn()}
+            onDelete={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </AppTranslationProvider>
+      ))
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Tâche" })).toBeTruthy()
+      )
+    } finally {
+      localStorage.removeItem(LOCALE_STORAGE_KEY)
+    }
   })
 
   it("uses named 44px controls and wrapping header/actions at 390x844", () => {

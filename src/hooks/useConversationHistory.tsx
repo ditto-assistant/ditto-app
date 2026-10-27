@@ -16,7 +16,7 @@ import {
   untrack,
   useContext,
 } from "solid-js"
-import { createStore, produce } from "solid-js/store"
+import { createStore, produce, unwrap } from "solid-js/store"
 import { z } from "zod"
 import { chatSocketConnected } from "@/api/chatSocket"
 import { ContentV2 } from "@/api/getMemories"
@@ -46,7 +46,9 @@ import {
 import {
   finalizePendingPairOutput,
   insertPendingPair,
+  knownMemoryInsertionIndex,
   mapPendingPairInput,
+  reconcileConfirmedPair,
   removeMemoryFromAllPages,
   removePendingPairFromFirstPage,
   swapPendingPairId,
@@ -66,6 +68,7 @@ import { autoOpenBrowser, rearmBrowserAutoOpen } from "@/hooks/useHomeScreen"
 import { useThreads } from "./useThreads"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { setPersonalMainIsEmpty } from "@/hooks/usePendingAgentThread"
+import { type AutoDecision, parseAutoDecision } from "@/lib/autoDecision"
 
 // Conversation feed cache lifetimes. See the query options for the rationale.
 const CONVERSATION_STALE_TIME_SOCKET_MS = 30 * 60 * 1000
@@ -99,16 +102,6 @@ export const ConversationResponseSchema = z.object({
   nextCursor: z.string().optional().default(""),
 })
 type ConversationResponse = z.infer<typeof ConversationResponseSchema>
-
-// Query key factory for consistent cache keys. The active-graph kgID is part of
-// the key so switching workspaces re-keys and refetches the conversation feed
-// scoped to that graph (and never shows another graph's cached feed). EVERY call
-// site below must pass the same kgID, or setQueryData writes won't match the live
-// query's reads.
-const conversationKeys = {
-  list: (uid: string, kgID: string, sessionId: string) =>
-    ["conversations", uid, kgID, sessionId] as const,
-} as const
 
 // Command turns are driven by the websocket rather than the local SSE prompt
 // lifecycle. Keep their confirmed outgoing rows outside ConversationProvider so
@@ -183,11 +176,16 @@ class PendingCommandMessages extends Map<string, PendingCommandMessage[]> {
 }
 const pendingCommandMessages = new PendingCommandMessages()
 const [pendingCommandRevision, setPendingCommandRevision] = createSignal(0)
+// A finalized command row's durable pair id → the `remote-*` id it had. The
+// cache renames its copy of the row a layout later (swapPendingPairId), and
+// until it does, both ids would render: the same exchange twice for a frame.
+const commandMessageAliases = new Map<string, string>()
 
 export const resetPendingCommandMessagesForTesting = (
   preserveStorage = false
 ): void => {
   pendingCommandMessages.clear()
+  commandMessageAliases.clear()
   if (!preserveStorage) {
     try {
       for (let index = sessionStorage.length - 1; index >= 0; index--) {
@@ -266,6 +264,8 @@ interface SessionStreamState {
   pendingMessageId: string | null // temp ID of message in cache
   pendingSessionId: string | null
   pendingGraphID: string
+  /** The feed projection which owns this stream's optimistic row. */
+  pendingConversationKey: readonly string[]
   pendingInput: PromptV2Content[]
   // The turn began a new conversation in its thread (see OptimisticMessageOptions).
   // Kept on the slot because the slot, not the cache, is what the pending row
@@ -292,14 +292,18 @@ interface SessionStreamState {
   // A durable queue `message: completed` frame is independent from the live
   // stream transport. When it arrives before (or instead of) stream.done, keep
   // rendering this slot until a post-completion conversation refetch succeeds.
-  // The baseline prevents an already-running, pre-completion fetch from being
-  // mistaken for that authoritative hydration.
-  durableCompletionBaselineDataUpdatedAt?: number
+  // Only a committed, non-manual head REST request started after completion
+  // can hydrate a view. Cache writes and pre-completion reads are not proof.
+  durableCompletionReadSequence?: number
+  durableCompletionStartedViews?: Record<string, number>
+  durableCompletionHydratedViews?: string[]
   durableCompletionRecoveryID?: number
   output: ContentV2[]
   pendingModerationText: string
   approvedModerationText: string
   generatedImagePartial?: string
+  /** What Auto chose for this turn, announced before the first token. */
+  autoDecision?: AutoDecision
 }
 
 // Streaming assistant state - only the assistant response is streaming,
@@ -309,6 +313,8 @@ export interface StreamingAssistant {
   output: ContentV2[]
   pendingModerationText?: string
   generatedImagePartial?: string
+  /** What Auto chose for this turn, announced before the first token. */
+  autoDecision?: AutoDecision
   /** Live streaming args by tool call ID — signal-backed for guaranteed reactivity */
   streamingArgs: Accessor<Map<string, string>>
   /** Provenance of a remote turn (a Router-recorded turn's inference context). */
@@ -323,7 +329,20 @@ export interface RemoteStreamIdentity {
   sourceContext?: string
 }
 
+export interface ConversationFeedScope {
+  uid: string
+  accountVersion: number
+  graphID: string
+  sessionID: string
+}
+
 interface ConversationContextType {
+  /** Resolve only the selected connector's native/legacy view, never a pending decision. */
+  setConnectorPrivateHistory: (sessionID: string, enabled: boolean) => void
+  /** Resolve a captured target against its current classification and principal. */
+  resolveConversationFeedKey: (
+    scope: ConversationFeedScope
+  ) => readonly string[] | null
   messages: Accessor<Memory[]>
   streamingAssistant: Accessor<StreamingAssistant | null>
   /**
@@ -375,6 +394,8 @@ interface ConversationContextType {
   approvePendingModerationResponse: (responseChunk: string) => void
   revealPendingModerationResponse: (responseText: string) => void
   flagOptimisticInputForAndroidModeration: (payload: unknown) => void
+  /** Records the `model.routing` decision for this device's in-flight turn. */
+  setAutoDecision: (routing: unknown) => void
   finalizeOptimisticMessage: (finalizedPairId: string) => void
   rollbackOptimisticMessage: (
     owner?: OptimisticRollbackOwner
@@ -490,6 +511,13 @@ interface ConversationContextType {
     identity?: RemoteStreamIdentity
   ) => void
   /** Mark the remote queued prompt as explicit for Android display policy. */
+  /** Records the `model.routing` decision for a remote (socket) turn. */
+  setRemoteAutoDecision: (
+    sessionId: string,
+    data: unknown,
+    graphID?: string,
+    identity?: RemoteStreamIdentity
+  ) => void
   flagRemoteInputForAndroidModeration: (
     sessionId: string,
     data: unknown,
@@ -743,12 +771,80 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     graphID = activeConversationGraphID()
   ) => `${graphID}\x00${getConversationSessionId(sessionId)}`
   const currentConversationSessionId = () => activeThreadId() ?? "main"
+  // Native connector rows already represent imported batches. Keep their private
+  // conversation projection in a separate cache, including background stream
+  // writes after navigation. Classification belongs to one authenticated scope.
+  const [connectorPrivateScopes, setConnectorPrivateScopes] = createSignal<
+    ReadonlySet<string>
+  >(new Set())
+  const privateHistoryScope = (
+    uid: string,
+    graphID: string,
+    sessionID: string
+  ) => JSON.stringify([accountScopedStateVersion(), uid, graphID, sessionID])
+  const excludesConnectorBatches = (
+    uid: string,
+    graphID: string,
+    sessionID: string
+  ) =>
+    connectorPrivateScopes().has(privateHistoryScope(uid, graphID, sessionID))
+  const conversationKeys = {
+    list: (
+      uid: string,
+      graphID: string,
+      sessionID: string,
+      exclude = excludesConnectorBatches(uid, graphID, sessionID)
+    ) => {
+      const key = ["conversations", uid, graphID, sessionID] as const
+      return exclude ? ([...key, "connector-private"] as const) : key
+    },
+  }
+  const resolveConversationFeedKey = (scope: ConversationFeedScope) => {
+    if (
+      scope.uid !== user()?.uid ||
+      scope.accountVersion !== accountScopedStateVersion()
+    )
+      return null
+    return conversationKeys.list(scope.uid, scope.graphID, scope.sessionID)
+  }
+  const setConnectorPrivateHistory = (sessionID: string, enabled: boolean) => {
+    const uid = user()?.uid
+    if (
+      !uid ||
+      sessionID !== currentConversationSessionId() ||
+      sessionID === "main"
+    )
+      return
+    const scope = privateHistoryScope(
+      uid,
+      activeConversationGraphID(),
+      sessionID
+    )
+    const principalPrefix =
+      JSON.stringify([accountScopedStateVersion(), uid]).slice(0, -1) + ","
+    setConnectorPrivateScopes((previous) => {
+      const retained = [...previous].filter((entry) =>
+        entry.startsWith(principalPrefix)
+      )
+      if (retained.length === previous.size && previous.has(scope) === enabled)
+        return previous
+      const next = new Set(retained)
+      if (enabled) next.add(scope)
+      else next.delete(scope)
+      return next
+    })
+  }
   const currentConversationScopeKey = () =>
     [
       accountScopedStateVersion(),
       user()?.uid ?? "",
       activeConversationGraphID(),
       currentConversationSessionId(),
+      excludesConnectorBatches(
+        user()?.uid ?? "",
+        activeConversationGraphID(),
+        currentConversationSessionId()
+      ),
     ].join(":")
 
   // Per-graph/thread streaming state - tracks only the streaming output; the user
@@ -769,6 +865,99 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     bySession: {},
     rollbackData: null,
   })
+
+  type BodyEvidence = { kind: "read"; sequence: number } | { kind: "manual" }
+  let bodyEvidence = new WeakMap<object, WeakMap<object, BodyEvidence>>()
+  let pageReadAttempts = new WeakMap<object, Map<string, number>>()
+  let contentObservations = new WeakMap<
+    object,
+    { scope: string; output: string; sequence: number }
+  >()
+  // Observe exact buffer changes only at read/snapshot boundaries, not per token.
+  // Pair-created, provenance and replay bookkeeping do not change this clock.
+  const observeStreamContent = (slot: SessionStreamState) => {
+    const scope = JSON.stringify([
+      accountScopedStateVersion(),
+      ...slot.pendingConversationKey.slice(0, 4),
+      slot.pendingMessageId,
+      slot.remoteStreamID,
+      slot.remoteTurnID,
+    ])
+    const output = JSON.stringify(unwrap(slot.output))
+    const raw = unwrap(slot)
+    const previous = contentObservations.get(raw)
+    if (previous?.scope === scope && previous.output === output)
+      return previous.sequence
+    const sequence = ++conversationReadSequence
+    contentObservations.set(raw, { scope, output, sequence })
+    return sequence
+  }
+
+  const streamConversationKey = (
+    slot: SessionStreamState | undefined,
+    sessionID: string,
+    graphID: string
+  ): readonly string[] =>
+    slot?.pendingConversationKey ??
+    conversationKeys.list(user()?.uid ?? "", graphID, sessionID)
+  const refreshOtherConversationViews = (ownerKey: readonly string[]) => {
+    // Refresh other existing projections after settlement. Copying pages would
+    // mix imported batches/cursors into private history; only REST may fill them.
+    void queryClient.invalidateQueries({
+      queryKey: ownerKey.slice(0, 4),
+      predicate: (entry) =>
+        JSON.stringify(entry.queryKey) !== JSON.stringify(ownerKey),
+    })
+  }
+
+  const cancelOwnerConversationRead = (ownerKey: readonly string[]) => {
+    const state = queryClient.getQueryState(ownerKey)
+    if (!state || state.fetchStatus === "idle") return false
+    // TanStack restores its last cache snapshot synchronously on cancellation.
+    // Cancel BEFORE writing the receipt, retaining existing pages and cursors;
+    // the old request must never replace a now-confirmed answer.
+    void queryClient.cancelQueries(
+      { queryKey: ownerKey, exact: true },
+      { revert: true }
+    )
+    return true
+  }
+
+  const refreshReceiptConversationViews = (
+    ownerKey: readonly string[],
+    ownerReadCanceled: boolean
+  ) => {
+    // A canceled cold read has not supplied its head or pagination cursor yet.
+    // Start a fresh read after settlement; inactive owners stay stale until
+    // selected, and a failed read can retry through focus/reconnect/refetch.
+    if (ownerReadCanceled)
+      void queryClient.invalidateQueries({ queryKey: ownerKey, exact: true })
+    refreshOtherConversationViews(ownerKey)
+  }
+
+  const reconcileOtherConversationViews = (
+    ownerKey: readonly string[],
+    pendingID: string,
+    confirmed: Memory,
+    options: NonNullable<Parameters<typeof reconcileConfirmedPair>[3]> = {}
+  ) => {
+    const views = {
+      queryKey: ownerKey.slice(0, 4),
+      predicate: (entry: { queryKey: readonly unknown[] }) =>
+        (entry.queryKey.length === 4 ||
+          (entry.queryKey.length === 5 &&
+            entry.queryKey[4] === "connector-private")) &&
+        JSON.stringify(entry.queryKey) !== JSON.stringify(ownerKey),
+    }
+    // A read started before the receipt cannot replace this completed pair
+    // with its earlier partial answer. The following refetch remains independent.
+    void queryClient.cancelQueries(views)
+    queryClient.setQueriesData<InfiniteData<ConversationResponse>>(
+      views,
+      (data) => reconcileConfirmedPair(data, pendingID, confirmed, options)
+    )
+    notifyConversationCacheMutation()
+  }
 
   // The session whose stream the single-argument mutators
   // (updateOptimisticResponse, addToolCall*, moderation, finalize, …) target.
@@ -954,10 +1143,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }
 
   let durableCompletionRecoverySequence = 0
+  let conversationReadSequence = 0
   const retireDurablyHydratedStream = (
     key: string,
     pendingMessageID: string | null,
-    recoveryID: number
+    recoveryID: number,
+    ownerHydrated = false
   ) => {
     const current = streamingStore.bySession[key]
     if (
@@ -968,6 +1159,29 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
+    const ownerKey = current.pendingConversationKey
+    const selectedKey = conversationKeys.list(
+      ownerKey[1],
+      ownerKey[2],
+      ownerKey[3]
+    )
+    const selectedState = queryClient.getQueryState(selectedKey)
+    const hydrated = current.durableCompletionHydratedViews?.includes(
+      JSON.stringify(selectedKey)
+    )
+    // No pair ID arrived, so a row cannot be matched to this stream safely.
+    // An owner read must not remove the only answer visible in another view.
+    // Keep the overlay until that selected projection has its own successful
+    // post-completion read; neither imports nor cursor state cross the boundary.
+    if (
+      !hydrated ||
+      selectedState?.status !== "success" ||
+      selectedState.fetchStatus !== "idle"
+    ) {
+      if (ownerHydrated) refreshOtherConversationViews(ownerKey)
+      return
+    }
+
     const activeKey = getConversationStreamKey(
       currentConversationSessionId(),
       activeConversationGraphID()
@@ -975,6 +1189,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const scrollSnapshot = key === activeKey ? captureChatScrollState() : null
     clearRemoteStreamingArgs(key)
     clearSessionStream(key)
+    refreshOtherConversationViews(ownerKey)
     restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
@@ -997,6 +1212,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       output: slot.output,
       pendingModerationText: slot.pendingModerationText,
       generatedImagePartial: slot.generatedImagePartial,
+      autoDecision: slot.autoDecision,
       streamingArgs: isRemote
         ? () => remoteStreamingArgs().get(streamKey) ?? emptyStreamingArgs
         : streamingArgs,
@@ -1032,14 +1248,98 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     turnID: string
     pairID: string
     queueTurnID?: string
+    conversationKey: readonly string[]
+    snapshot: Memory
+    contentSequence: number
+    newerIDs: Set<string>
   }
   const retiredRemoteStreams = new Map<string, RetiredRemoteStream>()
   onCleanup(() => retiredRemoteStreams.clear())
+  const rememberNewerRemoteRow = (
+    sessionID: string,
+    graphID: string,
+    pendingID: string,
+    pairID?: string
+  ) => {
+    for (const retired of new Set(retiredRemoteStreams.values())) {
+      if (retired.sessionID !== sessionID || retired.graphID !== graphID)
+        continue
+      if (!pairID) retired.newerIDs.add(pendingID)
+      else if (retired.newerIDs.has(pendingID)) retired.newerIDs.add(pairID)
+    }
+  }
+  const retiredInsertion = (retired: RetiredRemoteStream) => ({
+    sourceOrder:
+      queryClient
+        .getQueryData<InfiniteData<ConversationResponse>>(
+          retired.conversationKey
+        )
+        ?.pages.flatMap((page) => page.items.map((row) => row.id)) ?? [],
+    newerIDs: retired.newerIDs,
+  })
+  const sameRetiredPair = (
+    left: RetiredRemoteStream,
+    right: RetiredRemoteStream
+  ) =>
+    !!left.pairID &&
+    left.pairID === right.pairID &&
+    JSON.stringify(left.conversationKey.slice(0, 4)) ===
+      JSON.stringify(right.conversationKey.slice(0, 4))
+  const retiredPairStreams = (retired: RetiredRemoteStream) => [
+    retired,
+    ...new Set(
+      [...retiredRemoteStreams.values()].filter(
+        (candidate) =>
+          candidate !== retired && sameRetiredPair(retired, candidate)
+      )
+    ),
+  ]
+  const latestRetiredBody = (streams: RetiredRemoteStream[]) =>
+    streams.reduce((latest, candidate) =>
+      candidate.contentSequence > latest.contentSequence ? candidate : latest
+    )
+  const retiredBodyChoice = (
+    retired: RetiredRemoteStream,
+    aliases = retiredPairStreams(retired)
+  ) => {
+    // Process-local producers can expose the same persisted turn under distinct
+    // stream IDs. Their exact receipt joins bodies, never prompt/clock similarity.
+    retired = latestRetiredBody(aliases)
+    const owner = retired.conversationKey
+    const alternate =
+      owner.length === 5 ? owner.slice(0, 4) : [...owner, "connector-private"]
+    let canonical: Memory | undefined
+    let output = retired.snapshot.output
+    let sequence = retired.contentSequence
+    for (const queryKey of [owner, alternate]) {
+      const query = queryClient.getQueryCache().find({ queryKey, exact: true })
+      const data =
+        queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
+      for (const row of data?.pages.flatMap((page) => page.items) ?? []) {
+        if (!retired.pairID || row.id !== retired.pairID) continue
+        canonical ??= row
+        const evidence = query && bodyEvidence.get(query)?.get(row)
+        // Persisted/legacy canonical rows have no causal evidence; do not
+        // downgrade their authority based on an invented clock.
+        if (!evidence) return { canonical: row, output: row.output }
+        if (evidence.kind === "read" && evidence.sequence >= sequence) {
+          canonical = row
+          output = row.output
+          sequence = evidence.sequence
+        }
+      }
+    }
+    return { canonical, output }
+  }
+
   const runningCommandTurns = new Map<string, string>()
   onCleanup(() => runningCommandTurns.clear())
   const resetStreamingState = () => {
     runningCommandTurns.clear()
     retiredRemoteStreams.clear()
+    bodyEvidence = new WeakMap()
+    pageReadAttempts = new WeakMap()
+    contentObservations = new WeakMap()
     setStreamingArgs(new Map())
     setRemoteStreamingArgs(new Map())
     resetModerationRevealState()
@@ -1105,19 +1405,121 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
   }
 
+  const unsubscribeRecoveryReads = queryClient
+    .getQueryCache()
+    .subscribe((event) => {
+      if (event.type !== "updated") return
+      const queryKey = event.query.queryKey
+      if (
+        queryKey[0] !== "conversations" ||
+        queryKey[1] !== user()?.uid ||
+        !(
+          queryKey.length === 4 ||
+          (queryKey.length === 5 && queryKey[4] === "connector-private")
+        )
+      )
+        return
+      if (event.action.type === "fetch") {
+        pageReadAttempts.set(event.query, new Map())
+        return
+      }
+      if (event.action.type === "error") {
+        pageReadAttempts.delete(event.query)
+        return
+      }
+      if (event.action.type !== "success") return
+      const attempts = pageReadAttempts.get(event.query)
+      const data = event.query.state.data as
+        | InfiniteData<ConversationResponse>
+        | undefined
+      let evidence = bodyEvidence.get(event.query)
+      if (!evidence) bodyEvidence.set(event.query, (evidence = new WeakMap()))
+      for (const [index, page] of (data?.pages ?? []).entries()) {
+        const sequence = !event.action.manual
+          ? attempts?.get(JSON.stringify(data?.pageParams[index] ?? ""))
+          : undefined
+        for (const row of page.items) {
+          if (sequence !== undefined)
+            evidence.set(row, { kind: "read", sequence })
+          else if (event.action.manual && !evidence.has(row))
+            evidence.set(row, { kind: "manual" })
+        }
+      }
+      if (!event.action.manual) {
+        pageReadAttempts.delete(event.query)
+        notifyConversationCacheMutation()
+      }
+      // Recovery admission still requires a post-completion head commit;
+      // tail page observations above do not qualify it.
+      if (event.action.manual || event.query.state.fetchMeta?.fetchMore) return
+      const streamKey = getConversationStreamKey(
+        String(queryKey[3]),
+        String(queryKey[2])
+      )
+      const slot = streamingStore.bySession[streamKey]
+      const view = JSON.stringify(queryKey)
+      const started = slot?.durableCompletionStartedViews?.[view]
+      if (
+        slot?.durableCompletionRecoveryID === undefined ||
+        started === undefined ||
+        started <=
+          (slot.durableCompletionReadSequence ?? Number.POSITIVE_INFINITY) ||
+        slot.durableCompletionHydratedViews?.includes(view)
+      )
+        return
+      setStreamingStore(
+        "bySession",
+        streamKey,
+        "durableCompletionHydratedViews",
+        (views) => [...(views ?? []), view]
+      )
+    })
+  onCleanup(unsubscribeRecoveryReads)
+
   const fetchConversationPage = async (
     uid: string,
     graphID: string,
     sessionID: string,
     pageParam: unknown,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    excludeConnectorBatches = false
   ): Promise<ConversationResponse> => {
-    const previous = queryClient.getQueryData<
-      InfiniteData<ConversationResponse>
-    >(conversationKeys.list(uid, graphID, sessionID))
+    const live =
+      streamingStore.bySession[getConversationStreamKey(sessionID, graphID)]
+    if (live?.pendingMessageId) observeStreamContent(live)
+    const readSequence = ++conversationReadSequence
+    const queryKey = conversationKeys.list(
+      uid,
+      graphID,
+      sessionID,
+      excludeConnectorBatches
+    )
+    const queryInstance = queryClient
+      .getQueryCache()
+      .find({ queryKey, exact: true })
+    const attempt = queryInstance && pageReadAttempts.get(queryInstance)
+    const previous =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
     const param = pageParam as ConversationPageParam
     let cursor =
       typeof param === "object" && param ? param.cursor : String(param || "")
+    const streamKey = getConversationStreamKey(sessionID, graphID)
+    const recovering = streamingStore.bySession[streamKey]
+    if (
+      !cursor &&
+      uid === user()?.uid &&
+      recovering?.pendingConversationKey[1] === uid &&
+      recovering.durableCompletionRecoveryID !== undefined &&
+      readSequence >
+        (recovering.durableCompletionReadSequence ?? Number.POSITIVE_INFINITY)
+    ) {
+      setStreamingStore(
+        "bySession",
+        streamKey,
+        "durableCompletionStartedViews",
+        (views) => ({ ...views, [JSON.stringify(queryKey)]: readSequence })
+      )
+    }
     // Keep the visible head range even when older persisted pages are hidden.
     const through =
       typeof param === "object" && param
@@ -1137,6 +1539,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       if (cursor) params.set("cursor", cursor)
       if (sessionID !== "main") params.set("session_id", sessionID)
       if (graphID) params.set("kg", graphID)
+      if (excludeConnectorBatches) params.set("excludeConnectorBatches", "true")
       const page = await fetchDittoAPIOrThrow(
         () => `/api/v2/users/${uid}/conversations?${params}`,
         ConversationResponseSchema,
@@ -1154,8 +1557,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         !through ||
         !page.nextCursor ||
         reachesConversationBoundary(page, through)
-      )
+      ) {
+        attempt?.set(JSON.stringify(pageParam ?? ""), readSequence)
         return result
+      }
       cursor = page.nextCursor
     }
   }
@@ -1168,10 +1573,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const graphID = activeConversationGraphID()
     const sessionID = currentConversationSessionId()
     const key = conversationKeys.list(uid, graphID, sessionID)
+    const excludeConnectorBatches = key[4] === "connector-private"
     return {
       queryKey: key,
       queryFn: ({ pageParam, signal }) =>
-        fetchConversationPage(uid, graphID, sessionID, pageParam, signal),
+        fetchConversationPage(
+          uid,
+          graphID,
+          sessionID,
+          pageParam,
+          signal,
+          excludeConnectorBatches
+        ),
       initialPageParam: "" as ConversationPageParam,
       getNextPageParam: (
         lastPage: ConversationResponse,
@@ -1289,25 +1702,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // A completed queue row is persisted only after PromptV2 saved its pair. The
   // terminal queue frame can outlive (or race past) stream.done, so it marks the
   // synthetic slot as awaiting durable hydration and invalidates the exact
-  // feed. Keep the slot visible through failures; retire it only after a query
-  // result newer than the completion baseline lands successfully.
+  // feed. Keep the slot visible through failures; retire it only after an
+  // actual post-completion head read commits in the selected projection.
   createEffect(() => {
     const graphID = activeConversationGraphID()
     const sessionID = currentConversationSessionId()
     const key = getConversationStreamKey(sessionID, graphID)
     const slot = streamingStore.bySession[key]
-    const baseline = slot?.durableCompletionBaselineDataUpdatedAt
     const recoveryID = slot?.durableCompletionRecoveryID
-    const dataUpdatedAt = query.dataUpdatedAt
-    if (
-      baseline === undefined ||
-      recoveryID === undefined ||
-      query.isFetching ||
-      query.isError ||
-      dataUpdatedAt <= baseline
-    ) {
-      return
-    }
+    void query.dataUpdatedAt
+    if (recoveryID === undefined || query.isFetching || query.isError) return
 
     retireDurablyHydratedStream(key, slot.pendingMessageId, recoveryID)
   })
@@ -1483,7 +1887,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // it as this thread's messages; an uncached switch shows the skeleton until
     // the real page lands, a cached switch never hits this branch.
     const observerPages =
-      isPending || query.isPlaceholderData ? undefined : query.data?.pages
+      isPending ||
+      query.isPlaceholderData ||
+      (!cachePages &&
+        excludesConnectorBatches(
+          user()?.uid ?? "",
+          activeConversationGraphID(),
+          currentConversationSessionId()
+        ))
+        ? undefined
+        : query.data?.pages
     const pages = resolveVisibleMessagePages(
       isPending,
       cachePages,
@@ -1519,6 +1932,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   })
 
   const messages = createMemo(() => {
+    // A pending selected view may use stableMessages instead of rawMessages;
+    // owner-cache reads still change retired body/placement evidence.
+    conversationCacheVersion()
     const currentSessionId = currentConversationSessionId()
     const currentScopeKey = currentConversationScopeKey()
     const isQueryPending = query.isLoading || query.isPending
@@ -1542,7 +1958,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const commandMessages = pendingCommandMessages.get(commandScopeKey) ?? []
     const itemIds = new Set(items.map((item) => item.id))
     const visibleItems = [
-      ...commandMessages.filter((message) => !itemIds.has(message.id)),
+      ...commandMessages.filter(
+        (message) =>
+          !itemIds.has(message.id) &&
+          !itemIds.has(commandMessageAliases.get(message.id) ?? "")
+      ),
       ...items,
     ]
     const slot =
@@ -1559,10 +1979,75 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         )
         .map((retired) => `remote-${retired.queueTurnID}`)
     )
-    const projectedItems = visibleItems.filter(
-      (item) => !retiredCommandIDs.has(item.id)
+    // Retiring A for B must not hide A when the selected projection differs
+    // from the one A started in. This is an exact local stream snapshot, not a
+    // durable receipt or a copied history page. Its identity is retired below
+    // only by that stream's matching terminal event.
+    const retiredInScope = [...new Set(retiredRemoteStreams.values())].filter(
+      (retired) =>
+        retired.sessionID === currentSessionId &&
+        retired.graphID === activeConversationGraphID()
     )
+    const visibleByID = new Map<string, Memory>()
+    if (retiredInScope.length)
+      for (const item of visibleItems)
+        if (!visibleByID.has(item.id)) visibleByID.set(item.id, item)
+    const retiredGroups = new Map<string, RetiredRemoteStream[]>()
+    for (const retired of retiredInScope) {
+      const key = JSON.stringify([
+        ...retired.conversationKey.slice(0, 4),
+        retired.pairID ? "pair" : "pending",
+        retired.pairID || retired.pendingID,
+      ])
+      const group = retiredGroups.get(key)
+      if (group) group.push(retired)
+      else retiredGroups.set(key, [retired])
+    }
+    const retiredSnapshots = [...retiredGroups.values()].map((aliases) => {
+      const retired = latestRetiredBody(aliases)
+      const choice = retiredBodyChoice(retired, aliases)
+      const row =
+        (retired.pairID ? visibleByID.get(retired.pairID) : undefined) ??
+        choice.canonical ??
+        retired.snapshot
+      return {
+        retired,
+        aliases,
+        row:
+          row.output === choice.output
+            ? row
+            : { ...row, output: choice.output },
+      }
+    })
+    const retiredByID = new Map<string, (typeof retiredSnapshots)[number]>()
+    for (const snapshot of retiredSnapshots) {
+      for (const alias of snapshot.aliases)
+        for (const id of [alias.pendingID, alias.pairID])
+          if (id) retiredByID.set(id, snapshot)
+    }
     const pendingId = slot?.pendingMessageId
+    const placed = new Set<RetiredRemoteStream>()
+    const projectedItems = visibleItems.flatMap((item) => {
+      if (retiredCommandIDs.has(item.id)) return []
+      const snapshot = retiredByID.get(item.id)
+      if (!snapshot) return [item]
+      if (placed.has(snapshot.retired)) return []
+      placed.add(snapshot.retired)
+      return [snapshot.row]
+    })
+    // The owner cache anchors missing cross-projection rows. With no shared
+    // neighbor, inserting oldest first retains the known local retirement order.
+    for (const { retired, row } of retiredSnapshots) {
+      if (placed.has(retired)) continue
+      const insertion = retiredInsertion(retired)
+      const index = knownMemoryInsertionIndex(
+        projectedItems,
+        [retired.pendingID, retired.pairID],
+        insertion.sourceOrder,
+        insertion.newerIDs
+      )
+      projectedItems.splice(index, 0, row)
+    }
     if (!pendingId) return projectedItems
 
     // A refetch while a Router turn runs (a socket reconnect, a focus) loads
@@ -1573,7 +2058,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       ? `remote-${slot.queueTurnID}`
       : ""
     const shownItems = projectedItems.filter(
-      (item) => item.id !== ownPairID && item.id !== answeredCommandID
+      (item) =>
+        item.id !== ownPairID &&
+        item.id !== answeredCommandID &&
+        !(ownPairID && retiredByID.get(item.id)?.retired.pairID === ownPairID)
     )
 
     if (shownItems.some((item) => item.id === pendingId)) return shownItems
@@ -1615,6 +2103,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         message.id.startsWith("remote-") || !durableIDs.has(message.id)
     )
     if (remainingMessages.length === commandMessages.length) return
+    for (const message of commandMessages) {
+      if (!remainingMessages.includes(message))
+        commandMessageAliases.delete(message.id)
+    }
     if (remainingMessages.length === 0) {
       pendingCommandMessages.delete(commandScopeKey)
     } else {
@@ -1778,6 +2270,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingMessageId: tempPairId,
       pendingSessionId: cacheSessionId,
       pendingGraphID: graphID,
+      pendingConversationKey: queryKey,
       pendingInput: input,
       conversationStart: options.conversationStart,
       // Recorded so the socket bridge suppresses only THIS turn's own WS echo
@@ -1787,7 +2280,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingModerationText: "",
       approvedModerationText: "",
       generatedImagePartial: undefined,
-      durableCompletionBaselineDataUpdatedAt: undefined,
+      autoDecision: undefined,
+      durableCompletionReadSequence: undefined,
+      durableCompletionStartedViews: undefined,
+      durableCompletionHydratedViews: undefined,
       durableCompletionRecoveryID: undefined,
     })
     setActiveStreamKey(streamKey)
@@ -1900,6 +2396,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
     const existing = pendingCommandMessages.get(commandScopeKey)
     if (!existing?.some((message) => message.id === pendingMessageId)) return
+    if (finalizedPairID && finalizedPairID !== pendingMessageId) {
+      commandMessageAliases.set(finalizedPairID, pendingMessageId)
+    }
     pendingCommandMessages.set(
       commandScopeKey,
       existing.map((message) =>
@@ -2025,11 +2524,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const pendingSessionId = slot?.pendingSessionId ?? "main"
       const pendingGraphID = slot?.pendingGraphID ?? activeConversationGraphID()
       queryClient.setQueryData(
-        conversationKeys.list(
-          user()?.uid ?? "",
-          pendingGraphID,
-          pendingSessionId
-        ),
+        streamConversationKey(slot, pendingSessionId, pendingGraphID),
         (oldData: InfiniteData<ConversationResponse> | undefined) =>
           removePendingPairFromFirstPage(oldData, pendingId)
       )
@@ -2039,6 +2534,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // Clear streaming state
     if (key != null) clearSessionStream(key)
     if (ownsActiveStream) setStreamingStore("rollbackData", null)
+    if (slot) refreshOtherConversationViews(slot.pendingConversationKey)
 
     return rollbackData
   }
@@ -2109,10 +2605,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     const scrollSnapshot = captureChatScrollState()
     queryClient.setQueryData(
-      conversationKeys.list(
-        user()?.uid ?? "",
-        slot.pendingGraphID,
-        slot.pendingSessionId ?? "main"
+      streamConversationKey(
+        slot,
+        slot.pendingSessionId ?? "main",
+        slot.pendingGraphID
       ),
       (oldData: InfiniteData<ConversationResponse> | undefined) =>
         mapPendingPairInput(oldData, pendingId, (input) => withSafety(input))
@@ -2156,10 +2652,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // and recreate the DOM node, which clamps scrollTop and causes a visible
     // jump to the top of the feed. By keeping the temp ID, the <For> sees
     // no change in its items — only the message data (output) updates.
-    const queryKey = conversationKeys.list(
-      user()?.uid ?? "",
-      pendingGraphID,
-      pendingSessionId
+    const queryKey = streamConversationKey(
+      slot,
+      pendingSessionId,
+      pendingGraphID
     )
 
     const finalizedMessage: Memory = {
@@ -2173,11 +2669,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       ...pendingMetadata,
     }
 
+    const ownerReadCanceled = cancelOwnerConversationRead(queryKey)
     queryClient.setQueryData(
       queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) =>
-        finalizePendingPairOutput(oldData, pendingId, finalizedMessage)
+        finalizePendingPairOutput(
+          removeMemoryFromAllPages(oldData, finalizedPairId),
+          pendingId,
+          finalizedMessage
+        )
     )
+    reconcileOtherConversationViews(queryKey, pendingId, {
+      ...finalizedMessage,
+      id: finalizedPairId,
+    })
 
     // Phase 2: Deferred ID swap — update the temp ID to the real pair ID
     // after the DOM has settled. This causes a <For> row swap, but since
@@ -2189,6 +2694,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         (oldData: InfiniteData<ConversationResponse> | undefined) =>
           swapPendingPairId(oldData, pendingId, finalizedPairId)
       )
+      refreshReceiptConversationViews(queryKey, ownerReadCanceled)
       restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
     })
 
@@ -2209,6 +2715,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
 
     finalizeOptimisticMessageNow(finalizedPairId)
+  }
+
+  // The first decision for a turn is the one shown: the notice can reach a tab
+  // twice, and replaying it would restart the animation for the same choice.
+  const setAutoDecision = (routing: unknown) => {
+    const decision = parseAutoDecision(routing)
+    if (!decision) return
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId || state.autoDecision) return
+      state.autoDecision = decision
+    })
   }
 
   // Image generation progressive updates (partial frames)
@@ -2711,9 +3228,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     }
   }
 
-  // Refetch a single conversation feed (by resolved session id, "main" for the
-  // default thread) in the active graph. Used to rehydrate a durable pair after
-  // a background stream completes without a local optimistic finalize.
+  // Stale both projections of this thread. A later classification change must
+  // rehydrate too, rather than restoring an untouched pre-event cache.
   const invalidateConversation = (
     sessionId: string,
     graphID = activeConversationGraphID()
@@ -2722,7 +3238,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       queryKey: conversationKeys.list(
         user()?.uid ?? "",
         graphID,
-        getConversationSessionId(sessionId)
+        getConversationSessionId(sessionId),
+        false
       ),
     })
 
@@ -2790,28 +3307,31 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     graphID: string
   ) => {
     if (!slot.pendingMessageId) return
-    const queryKey = conversationKeys.list(
-      user()?.uid ?? "",
-      graphID,
-      getConversationSessionId(sessionID)
+    const queryKey = streamConversationKey(
+      slot,
+      getConversationSessionId(sessionID),
+      graphID
     )
-    const message: Memory = {
-      id: slot.pendingMessageId,
-      sourceContext: slot.sourceContext,
-      input: slot.pendingInput,
-      output: slot.output,
-      timestamp: new Date(),
-      score: 0,
-      vector_distance: 0,
-      depth: 0,
-      ...optimisticMessageMetadata(slot),
-    }
+    const message: Memory = structuredClone(
+      unwrap({
+        id: slot.pendingMessageId,
+        sourceContext: slot.sourceContext,
+        input: slot.pendingInput,
+        output: slot.output,
+        timestamp: new Date(),
+        score: 0,
+        vector_distance: 0,
+        depth: 0,
+        ...optimisticMessageMetadata(slot),
+      })
+    )
     queryClient.setQueryData(
       queryKey,
       (oldData: InfiniteData<ConversationResponse> | undefined) =>
         finalizePendingPairOutput(oldData, slot.pendingMessageId!, message)
     )
     notifyConversationCacheMutation()
+    return message
   }
   const retireRemoteStream = (
     slot: SessionStreamState,
@@ -2819,7 +3339,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     graphID: string
   ) => {
     if (!slot.pendingMessageId?.startsWith("remote-")) return
-    cacheRemoteStreamSnapshot(slot, sessionID, graphID)
+    const contentSequence = observeStreamContent(slot)
+    const snapshot = cacheRemoteStreamSnapshot(slot, sessionID, graphID)
+    if (!snapshot) return
     rememberRetiredRemoteStream({
       pendingID: slot.pendingMessageId,
       sessionID,
@@ -2828,6 +3350,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       turnID: slot.remoteTurnID ?? "",
       pairID: slot.finalizedPairID ?? "",
       queueTurnID: slot.queueTurnID,
+      conversationKey: slot.pendingConversationKey,
+      snapshot,
+      contentSequence,
+      newerIDs: new Set(),
     })
   }
 
@@ -3027,6 +3553,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       // remote stream: `stream.start` repeats within one turn, and re-arming on
       // every frame would undo the user's close mid-run.
       rearmBrowserAutoOpen()
+      rememberNewerRemoteRow(
+        getConversationSessionId(sessionId),
+        graphID,
+        `remote-${stableRemoteID}`
+      )
     }
     setStreamingStore("bySession", key, {
       pendingMessageId: existingRemote
@@ -3037,6 +3568,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         (existingRemote ? existing.sourceContext : undefined),
       pendingSessionId: getConversationSessionId(sessionId),
       pendingGraphID: graphID,
+      pendingConversationKey: existingRemote
+        ? streamConversationKey(
+            existing,
+            getConversationSessionId(sessionId),
+            graphID
+          )
+        : conversationKeys.list(
+            user()?.uid ?? "",
+            graphID,
+            getConversationSessionId(sessionId)
+          ),
       // A command-driven local send marked its confirmed row; the stream that
       // follows is the same turn under the same `remote-<turnID>` id.
       conversationStart: existingRemote
@@ -3079,8 +3621,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       generatedImagePartial: existingRemote
         ? existing.generatedImagePartial
         : undefined,
-      durableCompletionBaselineDataUpdatedAt: existingRemote
-        ? existing.durableCompletionBaselineDataUpdatedAt
+      autoDecision: existingRemote ? existing.autoDecision : undefined,
+      durableCompletionReadSequence: existingRemote
+        ? existing.durableCompletionReadSequence
+        : undefined,
+      durableCompletionStartedViews: existingRemote
+        ? existing.durableCompletionStartedViews
+        : undefined,
+      durableCompletionHydratedViews: existingRemote
+        ? existing.durableCompletionHydratedViews
         : undefined,
       durableCompletionRecoveryID: existingRemote
         ? existing.durableCompletionRecoveryID
@@ -3163,6 +3712,25 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     data && typeof data === "object" && !Array.isArray(data)
       ? (data as Record<string, unknown>)
       : null
+
+  const setRemoteAutoDecision = (
+    sessionId: string,
+    data: unknown,
+    graphID = activeConversationGraphID(),
+    identity?: RemoteStreamIdentity
+  ) => {
+    const decision = parseAutoDecision(data)
+    if (!decision) return
+    mutateStream(
+      sessionId,
+      (state) => {
+        if (!state.pendingMessageId || state.autoDecision) return
+        state.autoDecision = decision
+      },
+      graphID,
+      identity
+    )
+  }
 
   const flagRemoteInputForAndroidModeration = (
     sessionId: string,
@@ -3526,6 +4094,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const retired = findRetiredRemoteStream(identity)
       if (retired) {
         retired.pairID = pairID
+        rememberNewerRemoteRow(
+          retired.sessionID,
+          retired.graphID,
+          retired.pendingID,
+          pairID
+        )
+        setPendingCommandRevision((revision) => revision + 1)
         if (retired.queueTurnID)
           discardCommandMessage(
             retired.sessionID,
@@ -3543,6 +4118,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       graphID,
       identity
     )
+    if (slot?.pendingMessageId)
+      rememberNewerRemoteRow(
+        getConversationSessionId(sessionId),
+        graphID,
+        slot.pendingMessageId,
+        pairID
+      )
     if (slot?.queueTurnID)
       discardCommandMessage(sessionId, graphID, slot.queueTurnID)
   }
@@ -3561,14 +4143,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         retired.graphID,
         retired.queueTurnID
       )
-    const queryKey = conversationKeys.list(
-      user()?.uid ?? "",
-      retired.graphID,
-      getConversationSessionId(retired.sessionID)
-    )
-    forgetRetiredRemoteStream(retired)
+    const queryKey = retired.conversationKey
+    if (finalizedPairID)
+      rememberNewerRemoteRow(
+        retired.sessionID,
+        retired.graphID,
+        retired.pendingID,
+        finalizedPairID
+      )
+    const insertion = retiredInsertion(retired)
 
     if (!finalizedPairID) {
+      forgetRetiredRemoteStream(retired)
       if (retired.queueTurnID && errorMessage)
         finalizeCommandMessage(
           retired.sessionID,
@@ -3590,6 +4176,61 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return true
     }
 
+    const receipt = { ...retired, pairID: finalizedPairID }
+    const aliases = retiredPairStreams(receipt)
+    const latest = latestRetiredBody(aliases)
+    const choice = retiredBodyChoice(receipt, aliases)
+    // A later terminal for another producer of this exact pair must retain
+    // the body already selected here, even after its winning record retires.
+    for (const alias of aliases) {
+      alias.snapshot = { ...alias.snapshot, output: choice.output }
+      alias.contentSequence = latest.contentSequence
+    }
+    forgetRetiredRemoteStream(retired)
+    const confirmed = {
+      ...(choice.canonical ?? latest.snapshot),
+      id: finalizedPairID,
+      output: choice.output,
+    }
+    const options = {
+      preserveCanonical: true,
+      canonicalBody: { output: choice.output },
+      insertion,
+    }
+    const ownerReadCanceled = cancelOwnerConversationRead(queryKey)
+    // Retire every redundant synthetic alias, including those cached in the
+    // other projection. Keep each view's pages and cursor under its own key.
+    const redundantIDs = new Set(
+      aliases
+        .map((alias) => alias.pendingID)
+        .filter((id) => id !== retired.pendingID)
+    )
+    queryClient.setQueriesData<InfiniteData<ConversationResponse>>(
+      {
+        queryKey: queryKey.slice(0, 4),
+        predicate: (entry) =>
+          entry.queryKey.length === 4 ||
+          (entry.queryKey.length === 5 &&
+            entry.queryKey[4] === "connector-private"),
+      },
+      (data) => {
+        for (const id of redundantIDs) data = removeMemoryFromAllPages(data, id)
+        return data
+      }
+    )
+    queryClient.setQueryData(
+      queryKey,
+      (oldData: InfiniteData<ConversationResponse> | undefined) =>
+        reconcileConfirmedPair(oldData, retired.pendingID, confirmed, options)
+    )
+    reconcileOtherConversationViews(
+      queryKey,
+      retired.pendingID,
+      confirmed,
+      options
+    )
+    notifyConversationCacheMutation()
+
     afterLayoutSettles(() => {
       queryClient.setQueryData(
         queryKey,
@@ -3604,6 +4245,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         finalizedPairID
       )
       queryClient.invalidateQueries({ queryKey, refetchType: "none" })
+      refreshReceiptConversationViews(queryKey, ownerReadCanceled)
     })
     return true
   }
@@ -3668,13 +4310,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const terminalOutput = errorMessage
       ? [...slot.output, ...errorOutput]
       : slot.output
-    const queryKey = conversationKeys.list(
-      user()?.uid ?? "",
-      graphID,
-      getConversationSessionId(sessionId)
+    const queryKey = streamConversationKey(
+      slot,
+      getConversationSessionId(sessionId),
+      graphID
     )
 
     if (pendingID && finalizedPairID) {
+      rememberNewerRemoteRow(
+        getConversationSessionId(sessionId),
+        graphID,
+        pendingID,
+        finalizedPairID
+      )
       if (slot.queueTurnID)
         discardCommandMessage(sessionId, graphID, slot.queueTurnID)
       const scrollSnapshot = captureChatScrollState()
@@ -3693,6 +4341,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         depth: 0,
         ...optimisticMessageMetadata(slot),
       }
+      const ownerReadCanceled = cancelOwnerConversationRead(queryKey)
       queryClient.setQueryData(
         queryKey,
         (oldData: InfiniteData<ConversationResponse> | undefined) =>
@@ -3702,6 +4351,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             finalizedMessage
           )
       )
+      reconcileOtherConversationViews(queryKey, pendingID, {
+        ...finalizedMessage,
+        id: finalizedPairID,
+      })
       notifyConversationCacheMutation()
       finalizeCommandMessage(
         sessionId,
@@ -3723,6 +4376,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         notifyConversationCacheMutation()
         restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
         queryClient.invalidateQueries({ queryKey, refetchType: "none" })
+        refreshReceiptConversationViews(queryKey, ownerReadCanceled)
       })
       return
     }
@@ -3770,10 +4424,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     const key = getConversationStreamKey(sessionId, graphID)
     const slot = streamingStore.bySession[key]
-    const queryKey = conversationKeys.list(
-      user()?.uid ?? "",
-      graphID,
-      getConversationSessionId(sessionId)
+    const queryKey = streamConversationKey(
+      slot,
+      getConversationSessionId(sessionId),
+      graphID
     )
     // A Router turn answering this queue row streams under its own ids.
     const answersQueueRow =
@@ -3792,12 +4446,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
-    const baseline = queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0
     const pendingMessageID = slot.pendingMessageId
     const recoveryID = ++durableCompletionRecoverySequence
     setStreamingStore("bySession", key, (current) => ({
       ...current,
-      durableCompletionBaselineDataUpdatedAt: baseline,
+      durableCompletionReadSequence: conversationReadSequence,
+      durableCompletionStartedViews: {},
+      durableCompletionHydratedViews: [],
       durableCompletionRecoveryID: recoveryID,
     }))
 
@@ -3805,10 +4460,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!uid) return
     void (async () => {
       try {
-        // `invalidateQueries` refetches only active observers by default. Mark
-        // this exact key stale without starting a competing request, then fetch
-        // it explicitly so a completed BACKGROUND thread retires too.
-        await queryClient.cancelQueries({ queryKey, exact: true })
+        // A pre-completion read in either projection must not be admitted as
+        // recovery. Abort both before starting the explicit owner head read;
+        // inactive/background threads need that explicit fetch too.
+        await queryClient.cancelQueries({
+          queryKey: queryKey.slice(0, 4),
+          predicate: (entry) =>
+            entry.queryKey.length === 4 ||
+            (entry.queryKey.length === 5 &&
+              entry.queryKey[4] === "connector-private"),
+        })
         await queryClient.invalidateQueries({
           queryKey,
           exact: true,
@@ -3822,7 +4483,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
               graphID,
               getConversationSessionId(sessionId),
               pageParam,
-              signal
+              signal,
+              queryKey[4] === "connector-private"
             ),
           initialPageParam: "" as ConversationPageParam,
           getNextPageParam: (
@@ -3835,7 +4497,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
               queryClient.getQueryData(queryKey)
             ),
         })
-        retireDurablyHydratedStream(key, pendingMessageID, recoveryID)
+        retireDurablyHydratedStream(key, pendingMessageID, recoveryID, true)
       } catch (error) {
         // Keep the recovery placeholder for a later focus/reconnect or for
         // when the user opens this thread. It no longer counts as streaming,
@@ -3933,6 +4595,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Use accessor functions for query properties to maintain SolidJS reactivity.
   // Getters lose reactivity when destructured; accessors are safe in all contexts.
   const value = {
+    setConnectorPrivateHistory,
+    resolveConversationFeedKey,
     messages,
     streamingAssistant,
     hasActivePendingMessage,
@@ -3991,6 +4655,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     appendRemoteStream,
     appendRemoteReasoning,
     addRemoteSeedMemories,
+    setRemoteAutoDecision,
+    setAutoDecision,
     flagRemoteInputForAndroidModeration,
     setRemoteTokenUsage,
     completeRemoteReasoning,

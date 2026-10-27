@@ -254,3 +254,206 @@
 .v2-product-shell .chat-message-row.is-user .chat-message-card {
   box-shadow: none !important;
 }
+
+/* Auto's choice heads the reply, above Details: it is made before any of the
+   reply's work. One quiet line in the Details row's type, so it reads as the
+   turn's provenance rather than as content. */
+/* Ditto tuning the request. A brief line at the head of a reply: the
+   Settings sliders dial in, then the model and reasoning meter appear, then
+   the whole row collapses once the agent starts. Timings follow the motion
+   table in DESIGN.md (State 190ms quart, Surface 240ms expo). */
+.chat-auto-decision {
+  display: grid;
+  grid-template-rows: 1fr;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  /* Height lives in the line box, not padding, so the fold reaches 0. */
+  line-height: 21px;
+  white-space: nowrap;
+  transition:
+    grid-template-rows 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    margin 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 190ms cubic-bezier(0.25, 1, 0.5, 1);
+}
+.chat-auto-decision-row {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+}
+/* Collapsing: the row folds to nothing, taking the gap below it along, so
+   the reply's text rises into place instead of jumping. */
+.chat-auto-decision[data-leaving] {
+  grid-template-rows: 0fr;
+  margin-block: 0 !important;
+  opacity: 0;
+}
+.chat-auto-decision-glyph {
+  flex: none;
+  overflow: visible;
+}
+.chat-auto-decision-track {
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-opacity: 0.4;
+  stroke-width: 1.2;
+}
+.chat-auto-decision-knob {
+  fill: currentColor;
+  transform: translateX(var(--knob-x));
+}
+.chat-auto-decision-label {
+  flex: none;
+}
+/* The rung Auto chose, as a chip that gains weight with capability: a plain
+   word for Fast, an outline for Capable, a tint for Strong, solid ink for
+   Strongest. The more capable the model, the harder it reads at a glance.
+   The fill sits on its own layer so it can charge in from the left. */
+.chat-auto-decision-tier {
+  --tier-fill: transparent;
+  --tier-rule: transparent;
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 17px;
+  padding-inline: 6px;
+  border-radius: 5px;
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+}
+.chat-auto-decision-tier::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--tier-fill);
+  box-shadow: inset 0 0 0 1px var(--tier-rule);
+  content: "";
+}
+.chat-auto-decision-tier[data-tier="0"] {
+  padding-inline: 0;
+  color: inherit;
+  font-weight: 400;
+}
+.chat-auto-decision-tier[data-tier="1"] {
+  --tier-rule: color-mix(in oklab, var(--foreground) 24%, transparent);
+}
+.chat-auto-decision-tier[data-tier="2"] {
+  --tier-fill: color-mix(in oklab, var(--foreground) 20%, transparent);
+}
+/* Strongest inverts: its fill layer carries the label again in paper, so
+   as the fill charges in, each letter flips exactly where the fill reaches. */
+.chat-auto-decision-tier[data-tier="3"]::after {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding-inline: inherit;
+  border-radius: inherit;
+  background: var(--foreground);
+  color: var(--background);
+  content: attr(data-label);
+}
+.chat-auto-decision-model {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--foreground);
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+/* The reasoning meter: equal segments, filled up to the effort. */
+.chat-auto-decision-effort {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.chat-auto-decision-bar {
+  width: 3px;
+  height: 10px;
+  border-radius: 1px;
+  background: color-mix(in oklab, currentColor 22%, transparent);
+}
+.chat-auto-decision-bar[data-filled] {
+  background: currentColor;
+}
+/* The tune. Knobs start at rest on the left and slide to Auto's settings,
+   one after another; the label settles from Tuning to Tuned; the model and
+   meter come in after. */
+.chat-auto-decision[data-animate] .chat-auto-decision-knob {
+  animation: chat-auto-decision-dial 240ms cubic-bezier(0.16, 1, 0.3, 1)
+    calc(var(--knob-index) * 60ms) both;
+}
+.chat-auto-decision[data-animate]:not([data-tuned]) .chat-auto-decision-label {
+  animation: chat-auto-decision-breathe 900ms ease-in-out infinite alternate;
+}
+.chat-auto-decision[data-animate] .chat-auto-decision-label-tuned {
+  animation: chat-auto-decision-in 190ms cubic-bezier(0.25, 1, 0.5, 1) both;
+}
+.chat-auto-decision[data-animate] .chat-auto-decision-tier {
+  animation: chat-auto-decision-in 190ms 60ms cubic-bezier(0.25, 1, 0.5, 1) both;
+}
+.chat-auto-decision[data-animate] .chat-auto-decision-model {
+  animation: chat-auto-decision-in 190ms 120ms cubic-bezier(0.25, 1, 0.5, 1)
+    both;
+}
+.chat-auto-decision[data-animate] .chat-auto-decision-effort {
+  animation: chat-auto-decision-in 190ms 180ms cubic-bezier(0.25, 1, 0.5, 1)
+    both;
+}
+.chat-auto-decision[data-animate] .chat-auto-decision-bar[data-filled] {
+  animation: chat-auto-decision-fill 150ms calc(240ms + var(--bar-index) * 40ms)
+    ease-out both;
+}
+/* The charge: the chip's fill sweeps in from the left, taking longer the
+   higher the rung, so a stronger model visibly powers up. */
+.chat-auto-decision[data-animate] .chat-auto-decision-tier::before,
+.chat-auto-decision[data-animate] .chat-auto-decision-tier::after {
+  animation: chat-auto-decision-charge calc(140ms + var(--tier-index, 0) * 80ms)
+    90ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes chat-auto-decision-dial {
+  from {
+    transform: translateX(1.5px);
+  }
+}
+@keyframes chat-auto-decision-breathe {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.55;
+  }
+}
+@keyframes chat-auto-decision-in {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+@keyframes chat-auto-decision-charge {
+  from {
+    clip-path: inset(0 100% 0 0 round 5px);
+  }
+  to {
+    clip-path: inset(0 0 0 0 round 5px);
+  }
+}
+@keyframes chat-auto-decision-fill {
+  from {
+    background: color-mix(in oklab, currentColor 22%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-auto-decision,
+  .chat-auto-decision * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

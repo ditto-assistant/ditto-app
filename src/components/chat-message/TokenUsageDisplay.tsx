@@ -2,12 +2,30 @@ import { ChevronDown } from "@/components/v2/V2AppIcons"
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
 
 import type { TokenUsage } from "@/api/LLM"
-import { msg, T, useT, Var } from "@/i18n"
+import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
 import { formatCompactTokens, formatMessageCost } from "@/lib/billingFormat"
+import { autoEffortName, autoTierLevel, autoTierName } from "@/lib/autoDecision"
 import { cn } from "@/lib/utils"
 
 interface TokenUsageDisplayProps {
   usage: TokenUsage
+  /** Only the breakdown, always open: for a dialog that is its own surface. */
+  detailsOnly?: boolean
+}
+
+/**
+ * The one-line price of a reply: its cost, or why there is none to show.
+ * Shared by the inline line and the reply's ⋯ menu.
+ */
+export function usageCostLabel(usage: TokenUsage, t: TranslateFn): string {
+  if (usage.byok) return t(msg("Billed by your provider"))
+  if (usage.coveredByDitto)
+    return t(msg("{{cost}} covered by Ditto"), {
+      cost: formatMessageCost(usage.coveredCostCredits),
+    })
+  if (!usage.billed) return t(msg("No Ditto charge"))
+  if (!usage.costAvailable) return t(msg("Cost unavailable"))
+  return formatMessageCost(usage.costCredits)
 }
 
 const exactCountFormatter = new Intl.NumberFormat("en-US", {
@@ -36,16 +54,7 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
     )
   })
 
-  const costLabel = createMemo(() => {
-    if (props.usage.byok) return t(msg("Billed by your provider"))
-    if (props.usage.coveredByDitto)
-      return t(msg("{{cost}} covered by Ditto"), {
-        cost: formatMessageCost(props.usage.coveredCostCredits),
-      })
-    if (!props.usage.billed) return t(msg("No Ditto charge"))
-    if (!props.usage.costAvailable) return t(msg("Cost unavailable"))
-    return formatMessageCost(props.usage.costCredits)
-  })
+  const costLabel = createMemo(() => usageCostLabel(props.usage, t))
 
   const breakdown = () => props.usage.estimatedInputBreakdown
   const execution = () => props.usage.execution
@@ -145,41 +154,55 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
 
   return (
     <div
-      class="chat-token-usage mt-1.5 min-w-0 text-[11px] text-muted-foreground/70"
+      class={cn(
+        "min-w-0",
+        props.detailsOnly
+          ? "chat-token-usage-details text-sm text-muted-foreground"
+          : "chat-token-usage mt-1.5 text-[11px] text-muted-foreground/70"
+      )}
       data-expanded={expanded() ? "" : undefined}
     >
-      <button
-        type="button"
-        aria-expanded={expanded()}
-        onClick={() => setExpanded((v) => !v)}
-        class="chat-token-usage-trigger relative -mx-1 flex max-w-[calc(100%+0.5rem)] min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left whitespace-nowrap transition-colors before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] hover:bg-muted/40 hover:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
-        title={t(msg("Token usage and billing for this message"))}
-      >
-        <span class="chat-token-usage-summary min-w-0 truncate font-medium tabular-nums text-muted-foreground">
-          {costLabel()}
-        </span>
-        <Show when={routing()}>
-          {/* Only the model's name: the composer already says Auto is on,
+      <Show when={!props.detailsOnly}>
+        <button
+          type="button"
+          aria-expanded={expanded()}
+          onClick={() => setExpanded((v) => !v)}
+          class="chat-token-usage-trigger relative -mx-1 flex max-w-[calc(100%+0.5rem)] min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left whitespace-nowrap transition-colors before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] hover:bg-muted/40 hover:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+          title={t(msg("Token usage and billing for this message"))}
+        >
+          <span class="chat-token-usage-summary min-w-0 truncate font-medium tabular-nums text-muted-foreground">
+            {costLabel()}
+          </span>
+          <Show when={routing()}>
+            {/* Only the model's name: the composer already says Auto is on,
               and the details say why it chose. It gives way first on a
               narrow rail so the cost stays whole. */}
-          <span
-            class="chat-token-usage-auto min-w-0 shrink-[999] truncate"
-            data-testid="token-usage-auto-summary"
-            title={t(msg("Chosen by Auto"))}
-          >
-            {"· "}
-            {autoPickedModel() || t(msg("Auto"))}
-          </span>
-        </Show>
-        <ChevronDown
+            <span
+              class="chat-token-usage-auto min-w-0 shrink-[999] truncate"
+              data-testid="token-usage-auto-summary"
+              title={t(msg("Chosen by Auto"))}
+            >
+              {"· "}
+              {autoPickedModel() || t(msg("Auto"))}
+            </span>
+          </Show>
+          <ChevronDown
+            class={cn(
+              "chat-token-usage-chevron h-3 w-3 flex-none transition-transform",
+              expanded() && "rotate-180"
+            )}
+          />
+        </button>
+      </Show>
+      <Show when={props.detailsOnly || expanded()}>
+        <div
           class={cn(
-            "chat-token-usage-chevron h-3 w-3 flex-none transition-transform",
-            expanded() && "rotate-180"
+            "chat-token-usage-panel w-full divide-y divide-border/40",
+            props.detailsOnly
+              ? "[&>*]:py-2.5"
+              : "mt-1.5 max-w-[34rem] rounded-md border border-border/50 bg-muted/30 px-3 text-xs dark:bg-muted/20 [&>*]:py-2"
           )}
-        />
-      </button>
-      <Show when={expanded()}>
-        <div class="chat-token-usage-panel mt-1.5 w-full max-w-[34rem] divide-y divide-border/40 rounded-md border border-border/50 bg-muted/30 px-3 text-xs dark:bg-muted/20 [&>*]:py-2">
+        >
           <section
             aria-label={t(msg("Model execution attempts"))}
             class="space-y-1.5"
@@ -221,11 +244,36 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
               <div data-testid="token-usage-auto">
                 <div class="font-medium text-muted-foreground">
                   {autoLevelLabel()
-                    ? t(msg("Auto · {{level}}"), { level: autoLevelLabel() })
-                    : t(msg("Auto"))}
+                    ? t(msg("Tuned by Auto · {{level}}"), {
+                        level: autoLevelLabel(),
+                      })
+                    : t(msg("Tuned by Auto"))}
                 </div>
                 <div class="text-muted-foreground/70">{autoReasonLabel()}</div>
               </div>
+            </Show>
+            <Show when={autoTierName(routing()?.tier, t)}>
+              {(tier) => (
+                <DetailRow label={t(msg("Capability"))}>
+                  <span
+                    class="chat-auto-decision-tier"
+                    data-testid="token-usage-tier"
+                    data-tier={autoTierLevel(routing()?.tier)}
+                    data-label={tier()}
+                  >
+                    {tier()}
+                  </span>
+                </DetailRow>
+              )}
+            </Show>
+            <Show when={autoEffortName(routing()?.effort, t)}>
+              {(effort) => (
+                <DetailRow label={t(msg("Reasoning"))}>
+                  <span class="font-medium text-muted-foreground">
+                    {effort()}
+                  </span>
+                </DetailRow>
+              )}
             </Show>
             <Show when={showAttempts() && execution()}>
               {(provenance) => (

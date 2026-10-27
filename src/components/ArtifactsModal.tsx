@@ -719,6 +719,7 @@ export function groupArtifactsByProject(
   options: { namespaceByAgent?: boolean } = {}
 ): ProjectGroup[] {
   const groups = new Map<string, ProjectGroup>()
+  const managedRepositories = new Set<string>()
   for (const artifact of artifacts) {
     const meta = artifact.metadata as Record<string, unknown> | undefined
 
@@ -756,6 +757,8 @@ export function groupArtifactsByProject(
     const groupKey = groupAgentId
       ? scopedArtifactGroupKey(groupAgentId, dir)
       : dir
+    if (meta?.isRepoArchive === true || meta?.isRepoPlaceholder === true)
+      managedRepositories.add(groupKey)
     let group = groups.get(groupKey)
     if (!group) {
       group = {
@@ -806,8 +809,11 @@ export function groupArtifactsByProject(
     }
   }
 
-  // Filter out single-file "folders" like "notes/" — only show 2+ file projects
-  const result = Array.from(groups.values()).filter((g) => g.fileCount >= 2)
+  // A managed repository intentionally has one resource. Keep ordinary
+  // single-file folders out of Projects while retaining those repositories.
+  const result = Array.from(groups.values()).filter(
+    (g) => g.fileCount >= 2 || managedRepositories.has(g.key)
+  )
   return result.sort((a, b) => b.created.localeCompare(a.created))
 }
 
@@ -3220,7 +3226,7 @@ const HippiusBucketArtifactViewer: Component<{
                     </p>
                   </div>
                   <span class="hidden shrink-0 rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground md:inline">
-                    {getArtifactKindLabel(artifact())}
+                    {getArtifactKindLabel(artifact(), props.read?.attachment)}
                   </span>
                 </div>
                 <Show when={canEdit() && isDirty()}>
@@ -7809,10 +7815,25 @@ ${instruction}`
   }
 
   const openFileDetails = (artifact: AgentArtifact) => {
+    const read = selectedRead()
+    const kgID = activeKgID()
+    // The read query is scoped to the current principal and graph. Reuse its
+    // attachment only for the exact row revision it describes.
+    const attachment =
+      read &&
+      read.artifact.id === artifact.id &&
+      read.revision === artifact.revision &&
+      read.artifact.userId === artifact.userId &&
+      read.artifact.agentId === artifact.agentId &&
+      (read.artifact.kgId ?? "") === (artifact.kgId ?? "") &&
+      kgID !== undefined &&
+      (read.artifact.kgId ?? "") === kgID
+        ? read.attachment
+        : undefined
     const fields: ArtifactDetailsData["fields"] = [
       {
         label: t(msg("Type")),
-        value: getArtifactKindLabel(artifact) || t(msg("File")),
+        value: getArtifactKindLabel(artifact, attachment) || t(msg("File")),
       },
       { label: t(msg("Path")), value: artifact.path, mono: true },
     ]
@@ -8730,7 +8751,10 @@ ${instruction}`
                             artifact.path}
                         </h3>
                         <span class="hidden shrink-0 rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground md:inline">
-                          {getArtifactKindLabel(artifact)}
+                          {getArtifactKindLabel(
+                            artifact,
+                            selectedRead()?.attachment
+                          )}
                         </span>
                       </Show>
                       <Show
@@ -12436,7 +12460,7 @@ export const ArtifactBody: Component<{
               <Show
                 when={props.artifact.metadata?.source === "hippius"}
                 fallback={t(msg("{{kind}} stored from this agent."), {
-                  kind: getArtifactKindLabel(props.artifact),
+                  kind: getArtifactKindLabel(props.artifact, props.attachment),
                 })}
               >
                 <T>Stored in your Hippius bucket.</T>

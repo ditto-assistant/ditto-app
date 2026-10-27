@@ -29,6 +29,7 @@ import {
 import { createSignal, type JSX, splitProps, Suspense } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { QueryClient } from "@tanstack/solid-query"
 import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import type { LiveCompaction } from "@/hooks/useThreadCompaction"
 import type { GitHubRepo } from "@/api/github"
@@ -81,6 +82,14 @@ vi.mock("@/api/chatAgents", async (importOriginal) => ({
 }))
 
 const localCards = vi.hoisted(() => ({ enabled: false, codeFollowups: false }))
+const mockPromptAutocomplete = createSignal(false)
+vi.mock("@/hooks/usePromptAutocompletePreference", () => ({
+  usePromptAutocomplete: () => mockPromptAutocomplete[0],
+}))
+const mockPromptSuggestionStream = vi.hoisted(() => vi.fn())
+vi.mock("@/api/promptSuggestions", () => ({
+  streamPromptSuggestion: mockPromptSuggestionStream,
+}))
 const homePlacement = vi.hoisted(() => ({
   enabled: false,
   resolve: vi.fn(),
@@ -317,12 +326,24 @@ const mockCancelPrompt = vi.fn(async () => true)
 const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
 const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockAIDataConsentAccepted = vi.fn(() => true)
+const mockCacheClient = new QueryClient({
+  defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+})
 const mockQueryClient = {
   fetchQuery: vi.fn((options: { queryFn: () => unknown }) =>
     Promise.resolve().then(options.queryFn)
   ),
-  invalidateQueries: vi.fn(),
-  getQueryData: vi.fn(),
+  invalidateQueries: vi.fn(
+    (...args: Parameters<QueryClient["invalidateQueries"]>) =>
+      mockCacheClient.invalidateQueries(...args)
+  ),
+  getQueryCache: () => mockCacheClient.getQueryCache(),
+  cancelQueries: vi.fn((...args: Parameters<QueryClient["cancelQueries"]>) =>
+    mockCacheClient.cancelQueries(...args)
+  ),
+  getQueryData: vi.fn((key: readonly unknown[]) =>
+    mockCacheClient.getQueryData(key)
+  ),
   setQueryData: vi.fn(),
 }
 
@@ -1116,7 +1137,8 @@ let mockMentionDataAbsent = false
 // Mock @tanstack/solid-query — useQuery is called for stream status polling,
 // useMutation by useFusionModels (via the composer's Fusion indicator).
 // Option thunks are captured so tests can evaluate reactive options (enabled).
-vi.mock("@tanstack/solid-query", () => ({
+vi.mock("@tanstack/solid-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
   keepPreviousData: (previousData: unknown) => previousData,
   useInfiniteQuery: () => ({
     status: "success",
@@ -1362,6 +1384,10 @@ vi.mock("@/components/ui/textarea", () => ({
   Textarea: (props: {
     ref?: HTMLTextAreaElement
     onKeyDown?: (e: KeyboardEvent) => void
+    onKeyUp?: (e: KeyboardEvent) => void
+    onSelect?: (e: Event) => void
+    onCompositionStart?: (e: CompositionEvent) => void
+    onCompositionEnd?: (e: CompositionEvent) => void
     value?: string
     onInput?: (e: Event) => void
     onFocus?: (e: FocusEvent) => void
@@ -1389,6 +1415,10 @@ vi.mock("@/components/ui/textarea", () => ({
         ref={setRef}
         data-testid="chat-composer-textarea"
         onKeyDown={props.onKeyDown}
+        onKeyUp={props.onKeyUp}
+        onSelect={props.onSelect}
+        onCompositionStart={props.onCompositionStart}
+        onCompositionEnd={props.onCompositionEnd}
         value={props.value}
         onInput={props.onInput}
         onFocus={props.onFocus}
@@ -1600,6 +1630,8 @@ function filedErrors() {
 }
 
 beforeEach(() => {
+  mockPromptAutocomplete[1](false)
+  mockPromptSuggestionStream.mockReset().mockResolvedValue(true)
   resetV2NotificationsForTest()
   resetErrorInboxForTest()
   composerBilling.read = undefined
@@ -1672,8 +1704,12 @@ beforeEach(() => {
   realComposerHooks.clear()
   realComposerQueryClient = undefined
   mockChatQueueState = undefined
+  mockCacheClient.clear()
+  mockQueryClient.getQueryData
+    .mockReset()
+    .mockImplementation((key) => mockCacheClient.getQueryData(key))
   mockQueryClient.setQueryData.mockImplementation(
-    (key: unknown, updater: unknown) => {
+    (key: readonly unknown[], updater: unknown) => {
       if (
         Array.isArray(key) &&
         key[0] === "chatQueue" &&
@@ -1682,7 +1718,9 @@ beforeEach(() => {
         mockChatQueueState = (updater as (old: unknown) => unknown)(
           mockChatQueueState
         )
+        return mockCacheClient.setQueryData(key, mockChatQueueState)
       }
+      return mockCacheClient.setQueryData(key, updater)
     }
   )
   mockThreadWaiting[1]({})
@@ -1854,6 +1892,234 @@ afterEach(() => {
 // ============================================================================
 // Tests
 // ============================================================================
+
+describe("prompt autocomplete in the real composer", () => {
+  const begin = async (
+    prefix = "Make a",
+    completion = " checklist of the decisions."
+  ) => {
+    mockPromptAutocomplete[1](true)
+    const finished = createDeferred<boolean>()
+    let delta!: (text: string) => void
+    mockPromptSuggestionStream.mockImplementation(
+      (_user, _request, _signal, onDelta) => {
+        delta = onDelta
+        return finished.promise
+      }
+    )
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    textarea.focus()
+    fireEvent.input(textarea, { target: { value: prefix } })
+    await waitFor(() =>
+      expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
+    )
+    delta(completion)
+    return { textarea, delta, finished }
+  }
+
+  it("streams ghost text without changing the durable input; Tab accepts only a completed candidate", async () => {
+    const h = await begin()
+    expect(h.textarea.value).toBe("Make a")
+    expect(
+      screen
+        .getByTestId("prompt-suggestion-ghost")
+        .getAttribute("data-streaming")
+    ).toBe("true")
+    fireEvent.keyDown(h.textarea, { key: "Tab" })
+    expect(h.textarea.value).toBe("Make a")
+    expect(mockPrompt).not.toHaveBeenCalled()
+    h.finished.resolve(true)
+    await waitFor(() =>
+      expect(
+        screen
+          .getByTestId("prompt-suggestion-ghost")
+          .getAttribute("data-streaming")
+      ).toBe("false")
+    )
+    fireEvent.keyDown(h.textarea, { key: "Tab" })
+    expect(h.textarea.value).toBe("Make a checklist of the decisions.")
+    expect(screen.queryByTestId("prompt-suggestion-ghost")).toBeNull()
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
+
+  it.each(["prompt-suggestion-text", "prompt-suggestion-accept"])(
+    "clicking %s fills the same draft and retains keyboard focus",
+    async (target) => {
+      const h = await begin()
+      h.finished.resolve(true)
+      await waitFor(() =>
+        expect(
+          screen
+            .getByTestId("prompt-suggestion-ghost")
+            .getAttribute("data-streaming")
+        ).toBe("false")
+      )
+      fireEvent.pointerDown(screen.getByTestId(target))
+      fireEvent.click(screen.getByTestId(target))
+      expect(h.textarea.value).toBe("Make a checklist of the decisions.")
+      expect(document.activeElement).toBe(h.textarea)
+      expect(h.textarea.selectionStart).toBe(h.textarea.value.length)
+      expect(mockPrompt).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    [
+      "Turn that into a timed checklist with",
+      " estimated durations for each step.",
+      "Turn that into a timed checklist with estimated durations for each step.",
+    ],
+    ["Help me orga", "nize the files.", "Help me organize the files."],
+    [
+      "Make a checklist",
+      ": first, confirm the scope.",
+      "Make a checklist: first, confirm the scope.",
+    ],
+    [
+      "Make a checklist ",
+      "with estimated durations.",
+      "Make a checklist with estimated durations.",
+    ],
+  ])(
+    "click acceptance preserves the server's exact word boundary for %s",
+    async (prefix, completion, expected) => {
+      const h = await begin(prefix, completion)
+      h.finished.resolve(true)
+      await waitFor(() =>
+        expect(
+          screen
+            .getByTestId("prompt-suggestion-ghost")
+            .getAttribute("data-streaming")
+        ).toBe("false")
+      )
+      fireEvent.pointerDown(screen.getByTestId("prompt-suggestion-text"))
+      fireEvent.click(screen.getByTestId("prompt-suggestion-text"))
+      expect(h.textarea.value).toBe(expected)
+      expect(h.textarea.selectionStart).toBe(expected.length)
+      expect(mockPrompt).not.toHaveBeenCalled()
+    }
+  )
+
+  it("does not accept on Shift+Tab or while an IME composition owns the input", async () => {
+    const h = await begin()
+    h.finished.resolve(true)
+    await waitFor(() =>
+      expect(
+        screen
+          .getByTestId("prompt-suggestion-ghost")
+          .getAttribute("data-streaming")
+      ).toBe("false")
+    )
+    fireEvent.keyDown(h.textarea, { key: "Tab", shiftKey: true })
+    expect(h.textarea.value).toBe("Make a")
+    fireEvent.compositionStart(h.textarea)
+    fireEvent.keyDown(h.textarea, { key: "Tab", isComposing: true })
+    expect(h.textarea.value).toBe("Make a")
+    expect(screen.queryByTestId("prompt-suggestion-ghost")).toBeNull()
+  })
+
+  it("turning the preference off removes the ghost and aborts its request", async () => {
+    const h = await begin()
+    mockPromptAutocomplete[1](false)
+    expect(mockPromptSuggestionStream.mock.calls[0][2].aborted).toBe(true)
+    h.delta(" stale data")
+    h.finished.resolve(true)
+    await Promise.resolve()
+    expect(h.textarea.value).toBe("Make a")
+    expect(screen.queryByTestId("prompt-suggestion-ghost")).toBeNull()
+  })
+
+  it("a successful real send unlocks a full followup while an untouched session offers no starter", async () => {
+    mockPromptAutocomplete[1](true)
+    mockPromptSuggestionStream.mockImplementation(
+      async (_user, _request, _signal, delta) => {
+        delta("Turn those decisions into a checklist.")
+        return true
+      }
+    )
+    mockActiveThreadId[1]("existing-thread")
+    renderSendMessage()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(mockPromptSuggestionStream).not.toHaveBeenCalled()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    fireEvent.input(textarea, { target: { value: "Summarize the decisions." } })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
+    )
+    expect(mockPromptSuggestionStream.mock.calls[0][1]).toMatchObject({
+      mode: "followup",
+      agentId: "existing-thread",
+      prefix: "",
+    })
+    expect(textarea.value).toBe("")
+    expect(screen.getByTestId("prompt-suggestion-text")).toHaveTextContent(
+      "Turn those decisions into a checklist."
+    )
+  })
+
+  it("a queued first send also unlocks full followups after the thread becomes idle", async () => {
+    mockPromptAutocomplete[1](true)
+    mockPromptSuggestionStream.mockImplementation(
+      async (_user, _request, _signal, delta) => {
+        delta("Turn those decisions into a checklist.")
+        return true
+      }
+    )
+    mockThreadWaiting[1]({ main: true })
+    mockMessage[1]("Summarize the decisions.")
+    renderSendMessage()
+    fireEvent.click(screen.getByLabelText("Queue message"))
+    await waitFor(() => expect(mockSocketEnqueue).toHaveBeenCalledOnce())
+    await waitFor(() => expect(mockMessage[0]()).toBe(""))
+    expect(mockPromptSuggestionStream).not.toHaveBeenCalled()
+    mockThreadWaiting[1]({})
+    await waitFor(() =>
+      expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
+    )
+    expect(mockPromptSuggestionStream.mock.calls[0][1]).toMatchObject({
+      mode: "followup",
+      agentId: "main",
+      prefix: "",
+    })
+  })
+
+  it("offers typed autocomplete in a pending Home draft without treating Main history as this conversation", async () => {
+    mockPromptAutocomplete[1](true)
+    mockPromptSuggestionStream.mockImplementation(
+      async (_user, _request, _signal, delta) => {
+        delta(" with clear next steps.")
+        return true
+      }
+    )
+    startNewAgentThread({ agentId: "main", agentName: "Ditto", main: true })
+    renderSendMessage()
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    textarea.focus()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(mockPromptSuggestionStream).not.toHaveBeenCalled()
+    fireEvent.input(textarea, { target: { value: "Draft a plan" } })
+    await waitFor(() =>
+      expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
+    )
+    expect(mockPromptSuggestionStream.mock.calls[0][1]).toMatchObject({
+      newThread: true,
+      mode: "autocomplete",
+      agentId: "main",
+      prefix: "Draft a plan",
+    })
+    expect(textarea.value).toBe("Draft a plan")
+    expect(agentThreads.create).not.toHaveBeenCalled()
+  })
+})
 
 describe("SendMessage", () => {
   it("hides skills and retries a failed policy in an existing chat", async () => {
@@ -6628,21 +6894,23 @@ describe("SendMessage", () => {
           )
         )
         const scopeCall = mockQueryClient.invalidateQueries.mock.calls.find(
-          ([options]) => typeof options.predicate === "function"
+          ([options]) => typeof options?.predicate === "function"
         )
         expect(scopeCall).toBeDefined()
-        const matches = scopeCall![0].predicate
+        const matches = scopeCall![0]!.predicate!
+        const query = (queryKey: readonly unknown[]) =>
+          mockCacheClient.getQueryCache().build(mockCacheClient, { queryKey })
         expect(
-          matches({ queryKey: ["agent-jobs", "code", "", "test-user-123"] })
+          matches(query(["agent-jobs", "code", "", "test-user-123"]))
         ).toBe(true)
         expect(
-          matches({
-            queryKey: ["agent-jobs", "code", "another-graph", "test-user-123"],
-          })
+          matches(
+            query(["agent-jobs", "code", "another-graph", "test-user-123"])
+          )
         ).toBe(false)
-        expect(
-          matches({ queryKey: ["agent-jobs", "code", "", "another-user"] })
-        ).toBe(false)
+        expect(matches(query(["agent-jobs", "code", "", "another-user"]))).toBe(
+          false
+        )
         expect(mockQueryClient.invalidateQueries).toHaveBeenCalledWith({
           queryKey: ["agent-job", "newest-active", "", "test-user-123"],
           exact: true,
