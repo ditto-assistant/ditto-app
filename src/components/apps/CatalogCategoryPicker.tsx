@@ -136,11 +136,17 @@ export default function CatalogCategoryPicker(props: {
                 </button>
               )}
             </For>
-            <Show when={!matches().length}>
-              <p role="status" class="p-3 text-sm text-muted-foreground">
-                <T>No categories match. Try another word.</T>
-              </p>
-            </Show>
+            <p
+              role="status"
+              aria-atomic="true"
+              class="p-3 text-sm text-muted-foreground"
+            >
+              {matches().length
+                ? t(msg("Matching categories: {{count}}"), {
+                    count: matches().length,
+                  })
+                : t(msg("No categories match. Try another word."))}
+            </p>
           </div>
         </PopoverContent>
       </PopoverPortal>

@@ -2,13 +2,36 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderSolid,
   screen,
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import AppCatalog from "./AppCatalog"
+import { Route, Router } from "@solidjs/router"
+import type { JSX } from "solid-js"
+
+function render(view: () => JSX.Element) {
+  return renderSolid(() => (
+    <Router>
+      <Route path="*" component={view} />
+    </Router>
+  ))
+}
+vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
+vi.mock("@/hooks/useNativeApps", () => ({
+  useNativeApps: () => ({ data: { apps: [] }, isSuccess: true }),
+  useConnectNativeApp: () => ({
+    connect: vi.fn(),
+    busyApp: () => "",
+    checkApp: () => "",
+    isChecking: () => false,
+    isConnecting: () => false,
+  }),
+  useRefreshNativeApps: () => vi.fn(),
+  completeNativeAppCallback: vi.fn(),
+}))
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
 function deferred<T>(): Deferred<T> {

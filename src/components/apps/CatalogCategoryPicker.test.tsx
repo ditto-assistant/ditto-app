@@ -50,7 +50,13 @@ describe("full catalog category picker", () => {
     expect(
       screen.getAllByRole("button", { name: /^Category \d+$/ })
     ).toHaveLength(100)
+    const status = screen.getByRole("status")
+    expect(status).toHaveTextContent("Matching categories: 102")
+    fireEvent.input(search, { target: { value: "no such category" } })
+    expect(status).toHaveTextContent("No categories match. Try another word.")
     fireEvent.input(search, { target: { value: "Sales" } })
+    expect(screen.getByRole("status")).toBe(status)
+    expect(status).toHaveTextContent("Matching categories: 1")
     fireEvent.keyDown(search, { key: "ArrowDown" })
     const choice = screen.getByRole("button", { name: "Sales & CRM" })
     expect(choice).toHaveFocus()

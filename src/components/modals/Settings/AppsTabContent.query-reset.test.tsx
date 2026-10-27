@@ -48,20 +48,22 @@ vi.mock("@/components/apps/AppCatalog", () => ({
     }[]
   }) => (
     <>
-      <button onClick={() => props.onRetryNative?.()}>Retry linked connector</button>
-    <For each={props.nativeApps}>
-      {(app) => (
-        <button
-          type="button"
-          data-status={app.status}
-          data-connected={String(app.connected)}
-          data-recommendation-slugs={app.recommendationSlugs?.join(",") ?? ""}
-          onClick={app.onManage}
-        >
-          Open {app.name}
-        </button>
-      )}
-    </For>
+      <button onClick={() => props.onRetryNative?.()}>
+        Retry linked connector
+      </button>
+      <For each={props.nativeApps}>
+        {(app) => (
+          <button
+            type="button"
+            data-status={app.status}
+            data-connected={String(app.connected)}
+            data-recommendation-slugs={app.recommendationSlugs?.join(",") ?? ""}
+            onClick={app.onManage}
+          >
+            Open {app.name}
+          </button>
+        )}
+      </For>
     </>
   ),
 }))
