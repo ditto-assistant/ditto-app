@@ -81,6 +81,7 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { FLAG_APPS, FLAG_NOTIFICATIONS } from "@/api/features"
 import V2StudioSidebar from "./V2StudioSidebar"
+vi.mock("@/components/v2/V2RemoteSessions", () => ({ default: () => null }))
 import {
   clearPendingAgentThread,
   pendingAgentThread,

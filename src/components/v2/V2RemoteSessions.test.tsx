@@ -1,0 +1,91 @@
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { expect, it, vi } from "vitest"
+import V2RemoteSessions from "./V2RemoteSessions"
+
+const mocks = vi.hoisted(() => ({
+  open: vi.fn(),
+  register: vi.fn(),
+  kg: "",
+  sessions: [] as any[],
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => mocks.kg,
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId: () => null,
+    registerThreadMetadata: mocks.register,
+  }),
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openThread: mocks.open }),
+}))
+vi.mock("@/lib/useDittoQuery", () => ({
+  useDittoQuery: () => ({
+    dataUpdatedAt: 1,
+    data: { sessions: mocks.sessions },
+    isError: false,
+    refetch: vi.fn(),
+  }),
+}))
+vi.mock("@/components/connectors/ConnectorLogo", () => ({
+  default: () => null,
+}))
+
+it("finds remote launches outside recents, distinguishes Router and MCP only, and isolates the selected graph", () => {
+  mocks.sessions = [
+    {
+      threadId: "router-thread",
+      sessionId: "launch-1",
+      title: "Router task",
+      kgID: "",
+      harness: "claude-code",
+      host: "Mac",
+      online: true,
+      metadata: { inference: { session: "launch-1" } },
+    },
+    {
+      threadId: "native-thread",
+      sessionId: "launch-2",
+      title: "Native task",
+      kgID: "",
+      harness: "claude-code",
+      host: "Mac",
+      online: true,
+      metadata: {
+        remoteControl: {
+          sessionId: "launch-2",
+          inference: "native",
+          transport: "channels",
+        },
+      },
+    },
+    {
+      threadId: "other-space",
+      sessionId: "launch-3",
+      title: "Team task",
+      kgID: "team",
+      harness: "codex",
+      host: "Mac",
+      online: false,
+      metadata: { inference: { session: "launch-3" } },
+    },
+  ]
+  render(() => <V2RemoteSessions />)
+  expect(
+    screen.getByRole("region", { name: "Claude Code remote sessions" })
+  ).toBeTruthy()
+  expect(screen.getByText(/MCP only · Channels/)).toBeTruthy()
+  expect(screen.getByText(/Router · Online/)).toBeTruthy()
+  expect(screen.queryByText("Team task")).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: /Native task/ }))
+  expect(mocks.register).toHaveBeenCalledWith(
+    expect.objectContaining({
+      id: "native-thread",
+      metadata: expect.objectContaining({
+        remoteControl: expect.objectContaining({ sessionId: "launch-2" }),
+      }),
+    })
+  )
+  expect(mocks.open).toHaveBeenCalledWith("native-thread")
+})

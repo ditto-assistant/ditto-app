@@ -1,0 +1,145 @@
+import { cleanup, render, screen } from "@solidjs/testing-library"
+import { TranslationProvider } from "solid-translate"
+import { afterEach, expect, it, vi } from "vitest"
+import HomeScreen from "./HomeScreen"
+
+const mocks = vi.hoisted(() => ({
+  tosLoading: () => true,
+  tosAccepted: () => false,
+  tosOpen: () => false,
+  aiLoading: () => true,
+  aiAccepted: () => false,
+  aiOpen: () => false,
+  check: vi.fn(),
+  control: undefined as any,
+  row: undefined as any,
+  lookup: vi.fn(),
+}))
+vi.mock("@capacitor/app", () => ({
+  App: {
+    getState: async () => ({ isActive: true }),
+    addListener: async () => ({ remove: vi.fn() }),
+  },
+}))
+vi.mock("@capacitor-firebase/messaging", () => ({
+  FirebaseMessaging: { checkPermissions: mocks.check },
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "qa" }) }),
+}))
+vi.mock("@/hooks/useTOSCheck", () => ({
+  useTOSCheck: () => ({
+    showTOS: () => mocks.tosOpen(),
+    setShowTOS: vi.fn(),
+    get loading() {
+      return mocks.tosLoading()
+    },
+    get hasAccepted() {
+      return mocks.tosAccepted()
+    },
+  }),
+}))
+vi.mock("@/hooks/useAIDataConsent", () => ({
+  useAIDataConsent: () => ({
+    isLoading: () => mocks.aiLoading(),
+    hasAccepted: () => mocks.aiAccepted(),
+    isPromptOpen: () => mocks.aiOpen(),
+    ensureAIDataConsent: vi.fn(),
+  }),
+}))
+// Keep HomeScreen and the real notification dialog; isolate the unrelated shell.
+vi.mock("@solidjs/router", () => ({ useLocation: () => ({ pathname: "/" }) }))
+vi.mock("@tanstack/solid-query", () => ({ useQueryClient: () => ({}) }))
+vi.mock("@/hooks/useModal", () => ({ ModalId: {}, useModal: () => ({}) }))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({}),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ ready: true, canWrite: true }),
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    sessions: () => (mocks.row ? [mocks.row] : []),
+    activeThreadId: () => mocks.row?.id ?? "main",
+  }),
+}))
+vi.mock("@/hooks/useSessionControl", () => ({
+  useSessionControl: (id: () => string) => {
+    mocks.lookup(id())
+    return { control: () => mocks.control, query: { refetch: vi.fn() } }
+  },
+  isRemoteControlled: (control: any) => control?.placement?.kind === "local",
+}))
+vi.mock("@/hooks/useWhatsNew", () => ({
+  default: () => ({ openWhatsNew: vi.fn() }),
+}))
+vi.mock("@/lib/platform", () => ({ isNativePlatform: () => true }))
+vi.mock("@/lib/prefetchModals", () => ({ prefetchModals: vi.fn() }))
+vi.mock("@/lib/updateService", () => ({ getUpdateState: () => ({}) }))
+vi.mock("@/components/v2/V2FilesDirectory", () => ({
+  V2FilesDirectoryProvider: (props: any) => props.children,
+}))
+vi.mock("@/components/v2/V2Shell", () => ({
+  default: (props: any) => props.chatFeed,
+}))
+vi.mock("@/components/PendingOnboardingSetups", () => ({ default: () => null }))
+vi.mock("@/components/ChatFeed", () => ({
+  default: (props: any) => props.sendMessage,
+}))
+vi.mock("@/components/ChatFeedErrorBoundary", () => ({
+  ChatFeedErrorBoundary: (props: any) => props.children,
+}))
+vi.mock("@/components/SendMessage", () => ({
+  default: () => <div data-testid="ditto-composer" />,
+}))
+vi.mock("@/components/RemoteControlComposer", () => ({
+  default: (props: any) => (
+    <div data-testid="remote-composer">{props.controlId}</div>
+  ),
+}))
+vi.mock("@/components/modals/CameraModal", () => ({ default: () => null }))
+vi.mock("@/components/onboarding/OnboardingGate", () => ({
+  default: () => null,
+}))
+
+afterEach(cleanup)
+const row = {
+  id: "external:inference-hash",
+  metadata: {
+    kind: "inference_endpoint",
+    inference: { session: "host-launch" },
+  },
+}
+it("uses the host launch id for lookup and turn delivery", () => {
+  mocks.row = row
+  mocks.control = { placement: { kind: "local" } }
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <HomeScreen />
+    </TranslationProvider>
+  ))
+  expect(mocks.lookup).toHaveBeenLastCalledWith("host-launch")
+  expect(screen.getByTestId("remote-composer").textContent).toBe("host-launch")
+  expect(screen.queryByTestId("ditto-composer")).toBeNull()
+})
+it("never falls through to Ditto chat while remote control is unavailable", () => {
+  mocks.row = row
+  mocks.control = undefined
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <HomeScreen />
+    </TranslationProvider>
+  ))
+  expect(screen.getByTestId("remote-control-unavailable")).toBeTruthy()
+  expect(screen.queryByTestId("ditto-composer")).toBeNull()
+})
+it("keeps ordinary chats writable", () => {
+  mocks.row = { id: "ordinary", metadata: {} }
+  mocks.control = undefined
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <HomeScreen />
+    </TranslationProvider>
+  ))
+  expect(screen.getByTestId("ditto-composer")).toBeTruthy()
+})

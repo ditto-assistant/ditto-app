@@ -36,6 +36,7 @@ import { V2DestinationButton } from "./V2MobileNavigation"
 import { V2ThreadTitle } from "./V2ThreadTitle"
 import V2ThreadRowMenu from "./V2ThreadRowMenu"
 import V2TemporaryChatsSidebar from "./V2TemporaryChatsSidebar"
+import V2RemoteSessions from "./V2RemoteSessions"
 import { V2WhatsAppConversationAvatar } from "./V2WhatsAppConversationAvatar"
 import { useV2ProfileIdentity } from "./V2ProfileMenu"
 import { V2TelegramAvatar } from "./V2TelegramAvatar"
@@ -86,6 +87,7 @@ import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./V2StudioSettingsLayout"
 import V2StudioSettingsNav from "./V2StudioSettingsNav"
 import { getSettingsTabSpace } from "@/lib/navigationSpaces"
+import { sessionConnectionLabel } from "@/lib/remoteSessions"
 import { V2FilesSidebarDirectory } from "./V2FilesSurface"
 import "./V2StudioSidebar.css"
 
@@ -1352,6 +1354,13 @@ function V2StudioRecentChats(props: {
               streaming={isThreadStreaming(row.session().id)}
             />
           </span>
+          <Show when={sessionConnectionLabel(row.session())}>
+            {(label) => (
+              <small class="shrink-0 text-xs text-muted-foreground">
+                {label()}
+              </small>
+            )}
+          </Show>
           <Show when={threads.isThreadUnread(row.session())}>
             <i class="v2-studio-unread">
               <span class="sr-only">Unread</span>
@@ -1850,6 +1859,7 @@ function V2StudioRecentChats(props: {
             <V2ChatContactsSidebar onNavigate={props.onNavigate} />
           </Match>
           <Match when={view() === "apps"}>
+            <V2RemoteSessions onNavigate={props.onNavigate} />
             <Key each={appGroups()} by="id">
               {(group) => (
                 <>

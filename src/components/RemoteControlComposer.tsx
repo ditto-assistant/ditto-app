@@ -25,6 +25,7 @@ import {
 } from "@/hooks/useSessionControl"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
+import { sessionConnectionLabel } from "@/lib/remoteSessions"
 
 type PendingAttachment = {
   key: string
@@ -33,6 +34,8 @@ type PendingAttachment = {
 
 export type RemoteControlComposerProps = {
   threadId: string
+  /** Host launch id; the visible thread id remains the history/draft key. */
+  controlId?: string
   session: Session | undefined
   control: SessionControl
 }
@@ -56,10 +59,11 @@ export default function RemoteControlComposer(
   const [hostOffline, setHostOffline] = createSignal(false)
   const [continuing, setContinuing] = createSignal(false)
   const tierName = usePlanTierName(REMOTE_CONTROL_TIER)
-  const submit = useSubmitSessionTurn(() => props.threadId)
-  const interrupt = useInterruptSessionTurn(() => props.threadId)
-  const commands = useSessionCommands(() => props.threadId)
-  const answer = useAnswerSessionPrompt(() => props.threadId)
+  const controlId = () => props.controlId ?? props.threadId
+  const submit = useSubmitSessionTurn(controlId)
+  const interrupt = useInterruptSessionTurn(controlId)
+  const commands = useSessionCommands(controlId)
+  const answer = useAnswerSessionPrompt(controlId)
   let fileInput: HTMLInputElement | undefined
   let textarea: HTMLTextAreaElement | undefined
 
@@ -139,11 +143,11 @@ export default function RemoteControlComposer(
       ) || t(msg("harness"))
   )
   const isLocal = () => props.control.placement.kind === "local"
+  const channels = () =>
+    props.session?.metadata?.remoteControl?.transport === "channels"
   const online = () => (isLocal() ? props.control.host?.online === true : true)
   const turnRunning = () =>
-    props.control.lastTurn?.status === "running" ||
-    props.control.lastTurn?.status === "delivered" ||
-    submit.isPending
+    props.control.lastTurn?.status === "running" || submit.isPending
   const capsuleId = () =>
     props.session?.metadata?.inference?.teleport?.capsuleId
   const canSend = () =>
@@ -372,6 +376,26 @@ export default function RemoteControlComposer(
           </span>
         </Show>
       </div>
+
+      <Show when={props.session && sessionConnectionLabel(props.session)}>
+        {(label) => <p class="mb-2 text-xs text-muted-foreground">{label()}</p>}
+      </Show>
+      <Show when={channels() && props.control.lastTurn?.status === "delivered"}>
+        <p class="mb-2 text-xs text-muted-foreground" role="status">
+          <T>Sent to Channels. Waiting for Claude to acknowledge receipt.</T>
+        </p>
+      </Show>
+      <Show when={props.control.lastTurn?.response}>
+        {(response) => (
+          <div
+            class="mb-3 whitespace-pre-wrap text-sm"
+            data-testid="remote-session-response"
+            aria-live="polite"
+          >
+            {response()}
+          </div>
+        )}
+      </Show>
 
       <Show when={tierLocked()}>
         <div
@@ -662,7 +686,7 @@ export default function RemoteControlComposer(
           onPaste={onPaste}
         />
         <Show
-          when={turnRunning() && !submit.isPending}
+          when={turnRunning() && !submit.isPending && !channels()}
           fallback={
             <button
               type="button"

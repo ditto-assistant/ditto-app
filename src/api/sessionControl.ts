@@ -66,6 +66,7 @@ export const SessionControlSchema = z.object({
       status: SessionTurnStatusSchema.catch("finished"),
       startedAt: z.string().optional(),
       reason: z.string().optional(),
+      response: z.string().optional(),
     })
     .optional(),
   pendingPrompt: PendingPromptSchema.nullish(),
