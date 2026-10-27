@@ -70,18 +70,21 @@ const WebCryptoTopUpCard: Component = () => {
   }>()
   const selectedNetuid = () =>
     asset() === "alpha" ? cryptoNetuid(netuid()) : undefined
+  // TAO has no netuid. Invalid alpha is a separate, disabled query identity.
+  const selectionKey = () =>
+    selectedNetuid() === null ? "invalid-alpha" : selectedNetuid()
   const query = useQuery(() => {
     const account = user()
-    const subnet = selectedNetuid() ?? undefined
+    const subnet = selectedNetuid()
     return {
-      queryKey: ["cryptoDeposit", account?.uid, subnet],
+      queryKey: ["cryptoDeposit", account?.uid, selectionKey()],
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         getCryptoDeposit(account!, subnet ?? undefined, signal),
-      enabled: !!account,
+      enabled: !!account && subnet !== null,
       staleTime: 10_000,
       retry: false,
       refetchInterval: (current) =>
-        current.state.data?.enabled ? 15_000 : false,
+        subnet !== null && current.state.data?.enabled ? 15_000 : false,
     }
   })
   const currentStatus = createMemo(() => {
@@ -92,11 +95,13 @@ const WebCryptoTopUpCard: Component = () => {
     const cached = queryClient.getQueryData<CryptoDepositStatus>([
       "cryptoDeposit",
       uid,
-      selectedNetuid() ?? undefined,
+      selectionKey(),
     ])
     return cached
   })
   const status = () =>
+    // Receipt history and feature availability are account-wide; only quote
+    // selection and submission readiness belong to a particular subnet key.
     currentStatus() ??
     (previousStatus()?.uid === user()?.uid ? previousStatus()?.data : undefined)
   createEffect(() => {
@@ -107,7 +112,7 @@ const WebCryptoTopUpCard: Component = () => {
     const data = queryClient.getQueryData<CryptoDepositStatus>([
       "cryptoDeposit",
       uid,
-      selectedNetuid() ?? undefined,
+      selectionKey(),
     ])
     if (uid && data) setPreviousStatus({ uid, data })
   })
@@ -121,11 +126,10 @@ const WebCryptoTopUpCard: Component = () => {
   const ready = () =>
     !!user() &&
     !busy() &&
-    !query.isFetching &&
     !query.isPending &&
     !query.isError &&
-    !!status()?.enabled &&
-    isPreview() &&
+    !!currentStatus()?.enabled &&
+    currentStatus()?.mode === "preview-fixture" &&
     selectedNetuid() !== null &&
     !!selectedQuote() &&
     validCryptoAmount(amount())

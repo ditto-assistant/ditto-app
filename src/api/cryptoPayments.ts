@@ -43,6 +43,7 @@ export const CryptoDepositStatusSchema = z.object({
   enabled: z.boolean(),
   mode: z.enum(["disabled", "preview-fixture", "live"]),
   address: z.string().nullable(),
+  balanceCredits: integer.optional(),
   quote: z
     .object({
       taoUsd: z.number().finite().positive(),

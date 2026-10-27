@@ -43,6 +43,54 @@ function status(netuid = 118): CryptoDepositStatus {
   }
 }
 
+function accountStatus(netuid = 118): CryptoDepositStatus {
+  const result = status(netuid)
+  result.balanceCredits = 3_030_000_000
+  result.deposits = [
+    {
+      id: "account-tao",
+      asset: "tao",
+      netuid: null,
+      amount: "0.01",
+      usdCents: 300,
+      credits: 3_000_000_000,
+      status: "credited",
+      txHash: "fixture:tao",
+      createdAt: "2026-10-27T00:00:00Z",
+      buy: {
+        id: "buy-tao",
+        status: "simulated",
+        targetNetuid: 118,
+        treasuryAddress: null,
+        validatorHotkey: null,
+      },
+    },
+    {
+      id: "account-alpha",
+      asset: "alpha",
+      netuid: 22,
+      amount: "0.01",
+      usdCents: 3,
+      credits: 30_000_000,
+      status: "credited",
+      txHash: "fixture:alpha",
+      createdAt: "2026-10-27T00:00:00Z",
+      buy: {
+        id: "buy-alpha",
+        status: "simulated",
+        targetNetuid: 118,
+        treasuryAddress: null,
+        validatorHotkey: null,
+      },
+    },
+  ]
+  return result
+}
+
+// Cache events precede Solid Query's subscriber update; observe the next task.
+const settleQueryObserver = () =>
+  new Promise<void>((resolve) => setTimeout(resolve, 0))
+
 describe("crypto top-up", () => {
   let client: QueryClient
   beforeEach(() => {
@@ -133,6 +181,159 @@ describe("crypto top-up", () => {
         screen.getByRole("button", { name: "Simulate finalized deposit" })
       ).toBeDisabled()
     )
+    expect(screen.getByLabelText("Source subnet number")).toBeVisible()
+  })
+
+  it("keeps account-wide history while a new subnet quote loads without allowing submission", async () => {
+    let finishQuote!: (value: CryptoDepositStatus) => void
+    mocks.getDeposit.mockImplementation(async (_account, subnet) => {
+      if (subnet === undefined) return accountStatus()
+      return new Promise<CryptoDepositStatus>((resolve) => {
+        finishQuote = resolve
+      })
+    })
+    mount()
+    expect(await screen.findByText("Receipt: account-tao")).toBeVisible()
+    expect(screen.getByText("Receipt: account-alpha")).toBeVisible()
+    fireEvent.change(screen.getByLabelText("Pay with"), {
+      target: { value: "alpha" },
+    })
+    await waitFor(() =>
+      expect(mocks.getDeposit).toHaveBeenCalledWith(
+        expect.anything(),
+        118,
+        expect.anything()
+      )
+    )
+    expect(screen.getByText("Receipt: account-tao")).toBeVisible()
+    expect(screen.getByText("Receipt: account-alpha")).toBeVisible()
+    expect(screen.queryByTestId("crypto-quote")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Simulate finalized deposit" })
+    ).toBeDisabled()
+    finishQuote(accountStatus())
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Simulate finalized deposit" })
+      ).toBeEnabled()
+    )
+    expect(screen.getByTestId("crypto-quote")).toHaveTextContent("SN118")
+    expect(screen.getByText("Receipt: account-tao")).toBeVisible()
+  })
+
+  it("keeps a known current quote usable during a delayed background status poll", async () => {
+    mocks.getDeposit.mockResolvedValue(accountStatus())
+    mount()
+    const button = await screen.findByRole("button", {
+      name: "Simulate finalized deposit",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    let finishPoll!: (value: CryptoDepositStatus) => void
+    mocks.getDeposit.mockImplementationOnce(
+      () =>
+        new Promise<CryptoDepositStatus>((resolve) => {
+          finishPoll = resolve
+        })
+    )
+    const poll = client.refetchQueries({
+      queryKey: ["cryptoDeposit", "account-a", undefined],
+    })
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["cryptoDeposit", "account-a", undefined])
+          ?.fetchStatus
+      ).toBe("fetching")
+    )
+    await settleQueryObserver()
+    expect(button).toBeEnabled()
+    expect(screen.getByTestId("crypto-quote")).toHaveTextContent("TAO")
+    finishPoll(accountStatus())
+    await poll
+  })
+
+  it("does not let a pre-payment poll replace a newer posted receipt and wallet snapshot", async () => {
+    const before = status()
+    before.balanceCredits = 0
+    const after = accountStatus()
+    mocks.getDeposit.mockResolvedValue(before)
+    mocks.simulate.mockResolvedValue(after)
+    mount()
+    const button = await screen.findByRole("button", {
+      name: "Simulate finalized deposit",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    let finishOldPoll!: (value: CryptoDepositStatus) => void
+    mocks.getDeposit
+      .mockImplementationOnce(
+        () =>
+          new Promise<CryptoDepositStatus>((resolve) => {
+            finishOldPoll = resolve
+          })
+      )
+      .mockResolvedValue(after)
+    const poll = client.refetchQueries({
+      queryKey: ["cryptoDeposit", "account-a", undefined],
+    })
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["cryptoDeposit", "account-a", undefined])
+          ?.fetchStatus
+      ).toBe("fetching")
+    )
+    await settleQueryObserver()
+    expect(button).toBeEnabled()
+    fireEvent.click(button)
+    expect(await screen.findByText("Receipt: account-tao")).toBeVisible()
+    await screen.findByText(/Simulated deposit credited/)
+    finishOldPoll(before)
+    await poll
+    await waitFor(() =>
+      expect(
+        client.getQueryData<CryptoDepositStatus>([
+          "cryptoDeposit",
+          "account-a",
+          undefined,
+        ])?.balanceCredits
+      ).toBe(3_030_000_000)
+    )
+    expect(screen.getByText("Receipt: account-tao")).toBeVisible()
+    expect(screen.getByText("Receipt: account-alpha")).toBeVisible()
+    expect(mocks.simulate).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps invalid alpha distinct from TAO without fetching or displaying a quote", async () => {
+    mocks.getDeposit.mockImplementation(async (_account, subnet) =>
+      accountStatus(subnet)
+    )
+    mount()
+    expect(await screen.findByText("Receipt: account-tao")).toBeVisible()
+    fireEvent.change(screen.getByLabelText("Pay with"), {
+      target: { value: "alpha" },
+    })
+    await waitFor(() =>
+      expect(mocks.getDeposit).toHaveBeenCalledWith(
+        expect.anything(),
+        118,
+        expect.anything()
+      )
+    )
+    const requests = mocks.getDeposit.mock.calls.length
+    fireEvent.input(screen.getByLabelText("Source subnet number"), {
+      target: { value: "0" },
+    })
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["cryptoDeposit", "account-a", "invalid-alpha"])
+          ?.fetchStatus
+      ).toBe("idle")
+    )
+    expect(mocks.getDeposit).toHaveBeenCalledTimes(requests)
+    expect(screen.queryByTestId("crypto-quote")).not.toBeInTheDocument()
+    expect(screen.getByText("Receipt: account-tao")).toBeVisible()
+    expect(screen.getByText("Receipt: account-alpha")).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Simulate finalized deposit" })
+    ).toBeDisabled()
     expect(screen.getByLabelText("Source subnet number")).toBeVisible()
   })
 
