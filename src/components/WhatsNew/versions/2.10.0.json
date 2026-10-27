@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "GroupMe conversations",
+      "features": [
+        {
+          "type": "new",
+          "title": "Manage GroupMe polls, events, albums, and pins in chat",
+          "description": "Open conversation tools to browse pinned messages, polls, events, and albums. Vote in polls, RSVP to events, create new polls and events, and create albums or add photos—all from the conversation."
+        },
+        {
+          "type": "improved",
+          "title": "Open shared GroupMe content from messages",
+          "description": "Poll, event, and album references in a conversation open their matching details in the conversation tools, making it easier to get from a message to the content it mentions."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Model selection",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See how Auto tuned a reply",
+          "description": "When Auto chooses a model, Ditto briefly shows the selected model, capability level, and reasoning setting as the reply begins, then gets out of the way. You can review the choice in the reply menu and usage details afterward."
+        }
+      ]
+    }
+  ]
+}
