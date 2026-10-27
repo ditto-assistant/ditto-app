@@ -2911,6 +2911,7 @@ describe("V2ConnectorChatSurface typing", () => {
         },
       })
       const view = render(() => <V2ConnectorChatSurface session={active} />)
+      expect(composer()).toHaveAttribute("data-mode", "thread")
       type("A real message can still be composed")
       expect(field().value).toBe("A real message can still be composed")
       type("")
