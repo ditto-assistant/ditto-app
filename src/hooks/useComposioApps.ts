@@ -9,6 +9,7 @@ import {
 } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import {
+  checkComposioConnection,
   type ComposioAppsParams,
   type ComposioAppsResponse,
   type ComposioConnectRequest,
@@ -16,7 +17,6 @@ import {
   type ComposioDisconnectResponse,
   type ComposioUpdateConnectionResponse,
   connectComposioApp,
-  checkComposioConnection,
   disconnectComposioApp,
   listComposioApps,
   setComposioDefaultConnection,

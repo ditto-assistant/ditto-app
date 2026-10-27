@@ -68,9 +68,9 @@ import type {
   ComposioConnection,
 } from "@/api/composio"
 import {
+  useCheckComposioConnection,
   useComposioApps,
   useConnectComposioApp,
-  useCheckComposioConnection,
   useDisconnectComposioApp,
   useSetComposioDefaultConnection,
   useUpdateComposioConnectionAlias,
