@@ -126,10 +126,8 @@ function DecoratedMessage(props: {
       >
         {({ attachment }) => (
           <p class="text-sm text-muted-foreground break-words">
-            {attachment.name || t(msg("GroupMe emoji"))}
-            {attachment.sourceId
-              ? ` (${attachment.sourceId})`
-              : ` · ${t(msg("Unavailable"))}`}
+            {attachment.name?.trim() || t(msg("GroupMe emoji"))} ·{" "}
+            {t(msg("Preview unavailable"))}
           </p>
         )}
       </For>
