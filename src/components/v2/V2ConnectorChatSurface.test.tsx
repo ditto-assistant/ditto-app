@@ -1,10 +1,17 @@
 /** Native connector-chat rendering, composer, and Ditto ChatFeed handoff. */
 
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
 import { createSignal, onCleanup } from "solid-js"
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import type { Memory } from "@/api/memories"
+import { DittoBackendError } from "@/types/errors"
 import type { ServerDraft } from "@/lib/composerDrafts"
 import {
   recordConnectorTyping,
@@ -23,6 +30,18 @@ const mocks = vi.hoisted(() => ({
   openModal: vi.fn(),
   threadSend: vi.fn(),
   threadReact: vi.fn(),
+  retryReactionOptions: vi.fn(),
+  reactionOptionsStatus: "success" as "pending" | "error" | "success",
+  reactionOptionsStatusAccessor: undefined as
+    | (() => "pending" | "error" | "success")
+    | undefined,
+  reactionOptionsAccessor: undefined as
+    | (() => {
+        reactions: Array<{ emoji: string; title: string }>
+        customAllowed: boolean
+      })
+    | undefined,
+  reactionOptionsError: null as Error | null,
   threadEdit: vi.fn(),
   threadRemove: vi.fn(),
   threadRefresh: vi.fn(() => Promise.resolve()),
@@ -256,7 +275,12 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
       decision: () => "native" as const,
       send: mocks.threadSend,
       react: mocks.threadReact,
-      reactionOptions: () => mocks.reactionOptions,
+      reactionOptions: () =>
+        mocks.reactionOptionsAccessor?.() ?? mocks.reactionOptions,
+      reactionOptionsStatus: () =>
+        mocks.reactionOptionsStatusAccessor?.() ?? mocks.reactionOptionsStatus,
+      reactionOptionsError: () => mocks.reactionOptionsError,
+      retryReactionOptions: mocks.retryReactionOptions,
       edit: mocks.threadEdit,
       remove: mocks.threadRemove,
       isSending: () => mocks.threadSending,
@@ -362,6 +386,11 @@ beforeEach(() => {
   mocks.messagesSource = undefined
   mocks.threadSend.mockReset()
   mocks.threadReact.mockClear()
+  mocks.retryReactionOptions.mockClear()
+  mocks.reactionOptionsStatus = "success"
+  mocks.reactionOptionsStatusAccessor = undefined
+  mocks.reactionOptionsAccessor = undefined
+  mocks.reactionOptionsError = null
   mocks.threadEdit.mockClear()
   mocks.threadRemove.mockClear()
   mocks.threadRefresh.mockClear()
@@ -2406,6 +2435,31 @@ describe("V2ConnectorChatSurface message actions", () => {
     expect(screen.queryByTestId("message-menu")).toBeNull()
   })
 
+  it("focuses full React before quick emoji when a keyboard menu has no direct action", async () => {
+    mocks.messages = [theirMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = document.querySelector<HTMLElement>('[data-message-id="500"]')!
+    row.focus()
+    fireEvent.keyDown(row, { key: "F10", shiftKey: true })
+
+    const menu = screen.getByTestId("message-menu")
+    // A future provider may allow reactions without Reply/Copy. Remove the
+    // direct actions before the queued keyboard-focus step to exercise that
+    // fallback through the rendered menu rather than a selector-only helper.
+    menu
+      .querySelectorAll(':scope > [role="menuitem"]')
+      .forEach((action) => action.remove())
+    await Promise.resolve()
+
+    const fullReact = menu.querySelector<HTMLElement>(
+      ".v2-connector-menu-reactions-more"
+    )!
+    expect(document.activeElement).toBe(fullReact)
+    fullReact.click()
+    expect(mocks.threadReact).not.toHaveBeenCalled()
+    expect(screen.getByTestId("reaction-picker")).toBeTruthy()
+  })
+
   it("repositions an open context menu and toggles the ellipsis closed", async () => {
     mocks.messages = [theirMessage]
     render(() => <V2ConnectorChatSurface session={session()} />)
@@ -2561,10 +2615,7 @@ describe("V2ConnectorChatSurface message actions", () => {
     fireEvent.contextMenu(row, { clientX: 120, clientY: 140 })
     await Promise.resolve()
     const menu = screen.getByTestId("message-menu")
-    const more = [...menu.querySelectorAll("button")].find(
-      (button) => button.textContent === "More"
-    )!
-    fireEvent.click(more)
+    fireEvent.click(menu.querySelector('[aria-label="Choose reaction"]')!)
     await Promise.resolve()
     const search = screen.getByTestId("reaction-search") as HTMLInputElement
     expect(document.activeElement).toBe(search)
@@ -3527,7 +3578,7 @@ describe("V2ConnectorChatSurface send-completion ownership", () => {
 /**
  * Telegram's touch grammar on a message bubble.
  *
- * tap → the action menu, double tap → the quick reaction, and neither may
+ * hold → the action menu, double tap → the quick reaction, and neither may
  * interfere with the other, with scrolling, or with the things inside a bubble
  * that own their own tap. The ordering rules themselves are proven without a
  * DOM in connectorMessageGestures.test.ts; these are the wiring: that the
@@ -3570,6 +3621,13 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     pointer(target, "pointerup", { x, y, pointerType })
   }
 
+  const hold = async (target: Element, x = 120, y = 140) => {
+    pointer(target, "pointerdown", { x, y })
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    pointer(target, "pointerup", { x, y })
+    return screen.findByTestId("message-menu")
+  }
+
   const rowFor = (messageId: string) =>
     document.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`)!
 
@@ -3577,21 +3635,233 @@ describe("V2ConnectorChatSurface touch gestures", () => {
   const afterDoubleTapWindow = () =>
     new Promise((resolve) => setTimeout(resolve, 340))
 
-  it("opens the message menu on a tap of the bubble", async () => {
+  it("leaves a single tap alone; only a hold opens the message tools", async () => {
     mocks.messages = [touchable]
     render(() => <V2ConnectorChatSurface session={session()} />)
     const row = rowFor("500")
 
     tap(row, 120, 140)
-    // Deliberately not yet: a menu that opened on the first tap would sit
-    // under the second tap of a double tap.
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+    await afterDoubleTapWindow()
     expect(screen.queryByTestId("message-menu")).toBeNull()
 
-    await afterDoubleTapWindow()
+    const menu = await hold(row)
+    expect(menu).toHaveClass("is-touch-context")
+    expect(menu.style.left).toBe("")
+    expect(menu.style.top).toBe("")
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("selected-message-preview").textContent
+      ).toContain("who owns the status page?")
+    )
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        menu.querySelector(':scope > [role="menuitem"]')
+      )
+    )
+  })
+
+  it("keeps the backdrop mounted until click, then restores the held row", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+    const menu = await hold(row)
+    pointer(menu, "pointerdown")
+    expect(screen.getByTestId("message-menu")).toBe(menu)
+    fireEvent.click(menu)
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+    expect(document.activeElement).toBe(row)
+  })
+
+  it("offers a touch Cancel action that restores focus", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+    const menu = await hold(row)
+    await waitFor(() =>
+      expect(menu.closest('[role="dialog"]')?.getAttribute("aria-modal")).toBe(
+        "true"
+      )
+    )
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Cancel" }))
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+    expect(document.activeElement).toBe(row)
+  })
+
+  it("keeps mixed message content current in the inert touch preview", async () => {
+    mocks.messages = [
+      {
+        ...touchable,
+        attachments: [
+          { type: "file", name: "first.pdf", url: "/api/document" },
+        ],
+      },
+    ]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const sourceRow = rowFor("500")
+    await hold(sourceRow)
+    const preview = screen.getByTestId("selected-message-preview")
+    const sourceColumn = sourceRow.querySelector<HTMLElement>(
+      ".connector-bubble-column"
+    )!
+    const clone = vi.spyOn(sourceColumn, "cloneNode")
+    expect(preview.textContent).toContain("who owns the status page?")
+    expect(preview.textContent).toContain("first.pdf")
+    expect(preview.querySelector(".v2-connector-message-actions")).toBeNull()
+
+    // Media and rendered content can settle without replacing the row.
+    sourceRow.querySelector<HTMLElement>(".connector-bubble")!.textContent =
+      "updated status page"
+    await Promise.resolve()
+    sourceRow.querySelector<HTMLElement>(
+      ".v2-connector-attachment-chip span"
+    )!.textContent = "latest.pdf"
+    await waitFor(() => {
+      expect(preview.textContent).toContain("updated status page")
+      expect(preview.textContent).toContain("latest.pdf")
+      expect(preview.textContent).not.toContain("first.pdf")
+    })
+    expect(clone).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId("message-menu")).toBeTruthy()
+  })
+
+  it("moves focus to a surviving touch action if its focused action disappears", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const menu = await hold(rowFor("500"))
+    const reply = menu.querySelector<HTMLButtonElement>(
+      ':scope > [role="menuitem"]'
+    )!
+    await waitFor(() => expect(document.activeElement).toBe(reply))
+
+    fireEvent.focusOut(reply, { relatedTarget: null })
+    reply.remove()
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        menu.querySelector(':scope > [role="menuitem"]')
+      )
+    )
+    expect(screen.getByTestId("message-menu")).toBe(menu)
+  })
+
+  it("moves focus when the focused action is removed without focusout", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const menu = await hold(rowFor("500"))
+    const reply = menu.querySelector<HTMLButtonElement>(
+      ':scope > [role="menuitem"]'
+    )!
+    await waitFor(() => expect(document.activeElement).toBe(reply))
+
+    reply.remove()
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        menu.querySelector(':scope > [role="menuitem"]')
+      )
+    )
+    expect(screen.getByTestId("message-menu")).toBe(menu)
+  })
+
+  it("keeps the touch menu when focus returns after a transient blur", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const menu = await hold(rowFor("500"))
+    const reply = menu.querySelector<HTMLButtonElement>(
+      ':scope > [role="menuitem"]'
+    )!
+    await waitFor(() => expect(document.activeElement).toBe(reply))
+
+    reply.blur()
+    reply.focus()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(screen.getByTestId("message-menu")).toBe(menu)
+  })
+
+  it("keeps the touch selection when iOS cancels the pointer before contextmenu", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(hover: none) and (pointer: coarse)",
+    }))
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+    })
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+
+    pointer(row, "pointerdown", { x: 120, y: 140 })
+    pointer(row, "pointercancel", { x: 120, y: 140 })
+    fireEvent.contextMenu(row, { clientX: 120, clientY: 140 })
+
     const menu = await screen.findByTestId("message-menu")
-    expect(menu.style.position).toBe("fixed")
-    expect(menu.style.left).toBe("120px")
-    expect(menu.style.top).toBe("140px")
+    expect(menu).toHaveClass("is-touch-context")
+    expect(
+      screen.getByTestId("selected-message-preview").textContent
+    ).toContain("who owns the status page?")
+  })
+
+  it("opens reactions and reply by touching and holding the message", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+    expect(screen.queryByTestId("touch-message-actions")).toBeNull()
+
+    pointer(row, "pointerdown", { x: 120, y: 140 })
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const menu = await screen.findByTestId("message-menu")
+    expect(menu.closest('[role="dialog"]')).toBeNull()
+    const quickReactions = menu.querySelector(
+      ".v2-connector-menu-reactions-quick"
+    )
+    const fullPicker = menu.querySelector('[aria-label="Choose reaction"]')
+    expect(
+      quickReactions?.querySelector('button[role="menuitem"]')
+    ).toBeTruthy()
+    expect(fullPicker?.parentElement).toBe(quickReactions?.parentElement)
+    expect(menu.textContent).toContain("Reply")
+    pointer(row, "pointerup", { x: 120, y: 140 })
+    await waitFor(() =>
+      expect(menu.closest('[role="dialog"]')?.getAttribute("aria-modal")).toBe(
+        "true"
+      )
+    )
+    fireEvent.click(fullPicker!)
+    expect(screen.getByTestId("reaction-picker")).toBeTruthy()
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+  })
+
+  it("does not activate a menu action with the hold's release click", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    await hold(rowFor("500"))
+    const reply = screen.getByRole("menuitem", { name: "Reply" })
+    const releaseClick = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      detail: 1,
+      clientX: 120,
+      clientY: 140,
+    })
+    reply.dispatchEvent(releaseClick)
+    expect(releaseClick.defaultPrevented).toBe(true)
+    expect(screen.getByTestId("message-menu")).toBeTruthy()
+    expect(mocks.threadReact).not.toHaveBeenCalled()
+
+    // A fresh press on Reply is deliberate and must still work.
+    pointer(reply, "pointerdown", { x: 120, y: 140 })
+    fireEvent.click(reply)
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+  })
+
+  it("does not open a hold menu when the finger scrolls", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+    pointer(row, "pointerdown", { x: 120, y: 300 })
+    pointer(row, "pointermove", { x: 122, y: 210 })
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    pointer(row, "pointerup", { x: 122, y: 210 })
+    expect(screen.queryByTestId("message-menu")).toBeNull()
   })
 
   it("sends the quick reaction on a double tap, and opens no menu", async () => {
@@ -3681,15 +3951,13 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     expect(screen.getByTestId("message-menu")).toBeTruthy()
   })
 
-  it("offers Copy in the menu a tap opened", async () => {
+  it("offers Copy below the selected message in the hold menu", async () => {
     mocks.messages = [touchable]
     render(() => <V2ConnectorChatSurface session={session()} />)
-    tap(rowFor("500"), 120, 140)
-    await afterDoubleTapWindow()
-
-    const menu = await screen.findByTestId("message-menu")
-    // Telegram's order: the reaction bar first, then the actions.
+    const menu = await hold(rowFor("500"))
+    // Google Messages' order: reactions, selected message, actions.
     expect(menu.querySelector(".v2-connector-menu-reactions")).toBeTruthy()
+    expect(menu.querySelector(".v2-connector-touch-selection")).toBeTruthy()
     expect(menu.querySelector("[data-testid=action-copy]")).toBeTruthy()
     const buttons = [...menu.querySelectorAll("button")]
     const firstAction = buttons.findIndex(
@@ -3701,26 +3969,14 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     expect(firstAction).toBe(reactionCount)
   })
 
-  /**
-   * The menu is deferred by the double-tap window, and the transcript moves
-   * inside that gap on every inbound message while the reader is pinned —
-   * `scrollToBottom()` assigns `scrollTop`, which is the normal state of an
-   * active chat. Cancelling the tap there made the primary gesture silently do
-   * nothing, with no feedback and nothing to retry against, so the menu now
-   * FOLLOWS its row instead of being abandoned.
-   *
-   * The scroll event is dispatched on the scroll CONTAINER and does not
-   * bubble, which is the realistic shape.
-   */
-  it("keeps a pending menu when the transcript scrolls", async () => {
+  it("keeps the held message menu when the transcript scrolls", async () => {
     mocks.messages = [touchable]
     render(() => <V2ConnectorChatSurface session={session()} />)
 
-    tap(rowFor("500"), 120, 140)
+    await hold(rowFor("500"))
     const scroller = document.querySelector(".v2-connector-chat-scroll")!
     scroller.dispatchEvent(new Event("scroll"))
 
-    await afterDoubleTapWindow()
     expect(screen.getByTestId("message-menu")).toBeTruthy()
     expect(mocks.threadReact).not.toHaveBeenCalled()
   })
@@ -3737,8 +3993,7 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     const row = rowFor("500")
 
-    tap(row, 120, 140)
-    await afterDoubleTapWindow()
+    await hold(row)
     expect(screen.getByTestId("message-menu")).toBeTruthy()
 
     tap(row, 120, 140)
@@ -3774,8 +4029,8 @@ describe("V2ConnectorChatSurface touch gestures", () => {
 
     expect(mocks.threadReact).not.toHaveBeenCalled()
     await afterDoubleTapWindow()
-    // The first finger is still a legitimate single tap.
-    expect(screen.getByTestId("message-menu")).toBeTruthy()
+    // The first finger is still a legitimate single tap, with no menu.
+    expect(screen.queryByTestId("message-menu")).toBeNull()
     expect(mocks.threadReact).not.toHaveBeenCalled()
   })
 
@@ -3926,8 +4181,6 @@ describe("V2ConnectorChatSurface touch gestures", () => {
       "removes its temporary listeners and timer on %s",
       async (end) => {
         const view = await renderNeighbors()
-        const add = vi.spyOn(view.scroller, "addEventListener")
-        const remove = vi.spyOn(view.scroller, "removeEventListener")
         const documentAdd = vi.spyOn(document, "addEventListener")
         const documentRemove = vi.spyOn(document, "removeEventListener")
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
@@ -3935,7 +4188,7 @@ describe("V2ConnectorChatSurface touch gestures", () => {
         const schedule = vi.spyOn(window, "setTimeout")
         try {
           view.react()
-          const clickListener = add.mock.calls.find(
+          const clickListener = documentAdd.mock.calls.find(
             ([type]) => type === "click"
           )
           const timerIndex = schedule.mock.calls.findIndex(
@@ -3956,7 +4209,7 @@ describe("V2ConnectorChatSurface touch gestures", () => {
           if (end === "keydown") fireEvent.keyDown(view.image, { key: "Enter" })
           if (end === "expire") vi.advanceTimersByTime(501)
           if (end === "unmount") view.unmount()
-          expect(remove).toHaveBeenCalledWith(...clickListener!)
+          expect(documentRemove).toHaveBeenCalledWith(...clickListener!)
           for (const args of inputListeners) {
             expect(documentRemove).toHaveBeenCalledWith(...args)
           }
@@ -3996,6 +4249,409 @@ describe("V2ConnectorChatSurface touch gestures", () => {
       expect(mocks.threadReact).not.toHaveBeenCalled()
       const menu = await screen.findByTestId("message-menu")
       expect(menu).toBeTruthy()
+      expect(menu.querySelector(".v2-connector-menu-reactions")).toBeNull()
+      expect(screen.queryByTestId("action-react")).toBeNull()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("offers a retry when reaction choices fail to load", async () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    mocks.reactionOptionsStatus = "error"
+    mocks.reactionOptionsError = new DittoBackendError({
+      status: 503,
+      message: "raw-provider-detail",
+      ref: "reaction-ref",
+    })
+    try {
+      mocks.messages = [touchable]
+      render(() => <V2ConnectorChatSurface session={session()} />)
+
+      await hold(rowFor("500"))
+      const retry = screen.getByRole("menuitem", {
+        name: "Retry loading reactions",
+      })
+      expect(screen.queryByText("raw-provider-detail")).toBeNull()
+      expect(screen.getByText("Reference: reaction-ref")).toBeTruthy()
+      fireEvent.click(retry)
+      expect(mocks.retryReactionOptions).toHaveBeenCalledOnce()
+      expect(screen.getByTestId("message-menu")).toBeTruthy()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it.each(["touch", "keyboard"])(
+    "keeps the %s menu and focus through reaction retry",
+    async (input) => {
+      const saved = mocks.reactionOptions
+      const [status, setStatus] = createSignal<"error" | "pending" | "success">(
+        "error"
+      )
+      const [choices, setChoices] = createSignal({
+        reactions: [] as Array<{ emoji: string; title: string }>,
+        customAllowed: false,
+      })
+      mocks.reactionOptions = { reactions: [], customAllowed: false }
+      mocks.reactionOptionsStatusAccessor = status
+      mocks.reactionOptionsAccessor = choices
+      mocks.reactionOptionsError = new DittoBackendError({
+        status: 503,
+        message: "opaque provider failure",
+      })
+      try {
+        mocks.messages = [touchable]
+        render(() => <V2ConnectorChatSurface session={session()} />)
+        const row = rowFor("500")
+        const menu =
+          input === "touch"
+            ? await hold(row)
+            : (fireEvent.keyDown(row, { key: "F10", shiftKey: true }),
+              await screen.findByTestId("message-menu"))
+        const retry = within(menu).getByRole("menuitem", {
+          name: "Retry loading reactions",
+        })
+        retry.focus()
+        fireEvent.click(retry)
+        expect(mocks.retryReactionOptions).toHaveBeenCalledOnce()
+
+        setStatus("pending")
+        await waitFor(() =>
+          expect(menu).toHaveTextContent("Loading reactions…")
+        )
+        await waitFor(() =>
+          expect(menu.contains(document.activeElement)).toBe(true)
+        )
+        expect(screen.getByTestId("message-menu")).toBe(menu)
+
+        setChoices({
+          reactions: [{ emoji: "👍", title: "Thumbs up" }],
+          customAllowed: false,
+        })
+        setStatus("success")
+        await waitFor(() =>
+          expect(
+            menu.querySelector(".v2-connector-menu-reactions")
+          ).toBeTruthy()
+        )
+        expect(menu.contains(document.activeElement)).toBe(true)
+        expect(screen.getByTestId("message-menu")).toBe(menu)
+      } finally {
+        mocks.reactionOptions = saved
+      }
+    }
+  )
+
+  it("closes a desktop menu when focus leaves to the document", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+    fireEvent.keyDown(row, { key: "F10", shiftKey: true })
+    const menu = await screen.findByTestId("message-menu")
+    const reply = within(menu).getByRole("menuitem", { name: "Reply" })
+    reply.focus()
+    reply.blur()
+    await waitFor(() => expect(screen.queryByTestId("message-menu")).toBeNull())
+  })
+
+  it("keeps the hover reaction action available while choices load", () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    mocks.reactionOptionsStatus = "pending"
+    try {
+      mocks.messages = [touchable]
+      render(() => <V2ConnectorChatSurface session={session()} />)
+
+      fireEvent.click(screen.getByTestId("action-react"))
+      expect(screen.getByTestId("reaction-picker")).toHaveTextContent(
+        "Loading reactions…"
+      )
+      expect(mocks.threadReact).not.toHaveBeenCalled()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("offers retry from the hover reaction action after loading fails", () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    mocks.reactionOptionsStatus = "error"
+    mocks.reactionOptionsError = new DittoBackendError({
+      status: 503,
+      message: "raw-provider-detail",
+      ref: "reaction-ref",
+    })
+    try {
+      mocks.messages = [touchable]
+      render(() => <V2ConnectorChatSurface session={session()} />)
+
+      fireEvent.click(screen.getByTestId("action-react"))
+      const picker = screen.getByTestId("reaction-picker")
+      expect(picker).toHaveTextContent("Reference: reaction-ref")
+      expect(screen.queryByText("raw-provider-detail")).toBeNull()
+      fireEvent.click(
+        within(picker).getByRole("menuitem", {
+          name: "Retry loading reactions",
+        })
+      )
+      expect(mocks.retryReactionOptions).toHaveBeenCalledOnce()
+      expect(mocks.threadReact).not.toHaveBeenCalled()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("offers connection recovery when Telegram is inactive", async () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    mocks.reactionOptionsStatus = "error"
+    mocks.reactionOptionsError = new DittoBackendError({
+      status: 422,
+      message:
+        "chatconnect: the telegram connection is not active — reconnect it first",
+      action: "fix_input",
+      code: "connector_action_required",
+      ref: "reaction-ref",
+    })
+    try {
+      mocks.messages = [touchable]
+      render(() => <V2ConnectorChatSurface session={session()} />)
+
+      await hold(rowFor("500"))
+      expect(
+        screen.getByText("Reconnect Telegram to use reactions")
+      ).toBeTruthy()
+      expect(
+        screen.queryByRole("menuitem", { name: /Retry loading reactions/ })
+      ).toBeNull()
+      expect(screen.queryByText("Couldn't load reactions")).toBeNull()
+      expect(screen.queryByText("Reference: reaction-ref")).toBeNull()
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "Manage connection" })
+      )
+      expect(
+        screen.getByRole("dialog", { name: "Manage telegram" })
+      ).toBeTruthy()
+      fireEvent.click(screen.getByRole("button", { name: "Close recovery" }))
+      expect(mocks.retryReactionOptions).toHaveBeenCalledOnce()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("uses the inactive-connector machine code without inspecting error text", async () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    mocks.reactionOptionsStatus = "error"
+    mocks.reactionOptionsError = new DittoBackendError({
+      status: 422,
+      message: "opaque detail with no provider name",
+      code: "connector_inactive",
+      action: "reconnect",
+    })
+    try {
+      mocks.messages = [touchable]
+      render(() => <V2ConnectorChatSurface session={session()} />)
+      await hold(rowFor("500"))
+      expect(
+        screen.getByText("Reconnect Telegram to use reactions")
+      ).toBeTruthy()
+      expect(
+        screen.getByRole("menuitem", { name: "Manage connection" })
+      ).toBeTruthy()
+      expect(
+        screen.queryByText("opaque detail with no provider name")
+      ).toBeNull()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("names the current provider when a Slack connection is inactive", async () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    mocks.reactionOptionsStatus = "error"
+    mocks.reactionOptionsError = new DittoBackendError({
+      status: 422,
+      message:
+        "chatconnect: the slack connection is not active — reconnect it first",
+      action: "fix_input",
+      code: "connector_action_required",
+      ref: "dbcehsgnsvods23rb0gg",
+    })
+    try {
+      mocks.messages = [touchable]
+      render(() => (
+        <V2ConnectorChatSurface
+          session={session({
+            id: "external:slack-branding",
+            metadata: { provider: "slack", source: "slack" },
+          })}
+        />
+      ))
+
+      await hold(rowFor("500"))
+      expect(screen.getByText("Reconnect Slack to use reactions")).toBeTruthy()
+      expect(
+        screen.queryByText("Reconnect Telegram to use reactions")
+      ).toBeNull()
+      expect(
+        screen.queryByRole("menuitem", { name: /Retry loading reactions/ })
+      ).toBeNull()
+      expect(screen.queryByText("Couldn't load reactions")).toBeNull()
+      expect(screen.queryByText("Reference: dbcehsgnsvods23rb0gg")).toBeNull()
+      expect(
+        screen.getByRole("menuitem", { name: "Manage connection" })
+      ).toBeTruthy()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("does not expose a Telegram connection error inside a Slack chat", async () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    mocks.reactionOptionsStatus = "error"
+    mocks.reactionOptionsError = new DittoBackendError({
+      status: 422,
+      message:
+        "chatconnect: the telegram connection is not active — reconnect it first",
+    })
+    try {
+      mocks.messages = [touchable]
+      render(() => (
+        <V2ConnectorChatSurface
+          session={session({
+            id: "external:slack-branding-mismatch",
+            metadata: { provider: "slack", source: "slack" },
+          })}
+        />
+      ))
+
+      await hold(rowFor("500"))
+      expect(
+        screen.queryByText("Reconnect Telegram to use reactions")
+      ).toBeNull()
+      expect(screen.queryByText("Reconnect Slack to use reactions")).toBeNull()
+      expect(
+        screen.queryByText(
+          "chatconnect: the telegram connection is not active — reconnect it first"
+        )
+      ).toBeNull()
+      expect(
+        screen.getByRole("menuitem", {
+          name: "Retry loading reactions",
+        })
+      ).toBeTruthy()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("distinguishes disabled reactions from a failed request", async () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    try {
+      mocks.messages = [touchable]
+      render(() => <V2ConnectorChatSurface session={session()} />)
+
+      await hold(rowFor("500"))
+      expect(
+        screen.getByText("Reactions aren't available in this chat")
+      ).toBeTruthy()
+      expect(
+        screen.queryByRole("menuitem", { name: "Retry loading reactions" })
+      ).toBeNull()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("treats unsupported provider reaction options as unavailable rather than a retry error", async () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    mocks.reactionOptionsStatus = "error"
+    mocks.reactionOptionsError = new DittoBackendError({
+      status: 422,
+      message: "chatconnect: reaction choices aren't available for slack yet",
+      action: "fix_input",
+      code: "connector_action_required",
+      ref: "slack-no-reactions-ref",
+    })
+    try {
+      mocks.messages = [touchable]
+      render(() => (
+        <V2ConnectorChatSurface
+          session={session({
+            id: "external:slack-unsupported-reactions",
+            metadata: { provider: "slack", source: "slack" },
+          })}
+        />
+      ))
+
+      await hold(rowFor("500"))
+      expect(
+        screen.getByText("Reactions aren't available in this chat")
+      ).toBeTruthy()
+      expect(
+        screen.queryByRole("menuitem", { name: "Retry loading reactions" })
+      ).toBeNull()
+      expect(
+        screen.queryByRole("menuitem", { name: "Manage connection" })
+      ).toBeNull()
+      expect(screen.queryByText("Reference: slack-no-reactions-ref")).toBeNull()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("uses the unsupported-reactions machine code without inspecting error text", async () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    mocks.reactionOptionsStatus = "error"
+    mocks.reactionOptionsError = new DittoBackendError({
+      status: 422,
+      message: "opaque detail",
+      code: "reactions_unsupported",
+      retryable: false,
+    })
+    try {
+      mocks.messages = [touchable]
+      render(() => <V2ConnectorChatSurface session={session()} />)
+      await hold(rowFor("500"))
+      expect(
+        screen.getByText("Reactions aren't available in this chat")
+      ).toBeTruthy()
+      expect(
+        screen.queryByRole("menuitem", { name: "Retry loading reactions" })
+      ).toBeNull()
+      expect(screen.queryByText("opaque detail")).toBeNull()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  it("shows the provider's allowed reactions even when none match the default quick set", async () => {
+    const saved = mocks.reactionOptions
+    mocks.reactionOptions = {
+      reactions: [
+        { emoji: "🤩", title: "Star struck" },
+        { emoji: "👀", title: "Eyes" },
+      ],
+      customAllowed: false,
+    }
+    try {
+      mocks.messages = [touchable]
+      render(() => <V2ConnectorChatSurface session={session()} />)
+
+      const menu = await hold(rowFor("500"))
+      const quick = menu.querySelector(".v2-connector-menu-reactions-quick")
+      expect(quick?.querySelectorAll("button")).toHaveLength(2)
+      expect(quick?.textContent).toBe("🤩👀")
+      fireEvent.click(screen.getByRole("menuitem", { name: "React with 🤩" }))
+      expect(mocks.threadReact).toHaveBeenCalledWith("500", "🤩")
     } finally {
       mocks.reactionOptions = saved
     }
@@ -4011,8 +4667,9 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     mocks.messages = [touchable]
     render(() => <V2ConnectorChatSurface session={session()} />)
 
-    tap(rowFor("500"), 120, 140)
-    await afterDoubleTapWindow()
+    const row = rowFor("500")
+    row.focus()
+    fireEvent.keyDown(row, { key: "F10", shiftKey: true })
     await screen.findByTestId("message-menu")
 
     const focused = document.activeElement as HTMLElement | null

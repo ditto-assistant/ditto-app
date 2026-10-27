@@ -866,7 +866,7 @@ button.v2-connector-attachment-state {
   outline-offset: 1px;
 }
 
-/* Touch has no hover, and it does not need the bar either: tapping a bubble
+/* Touch has no hover, and it does not need the bar either: holding a bubble
    opens the menu that carries the same react / reply / edit / delete actions
    (see "touch gestures" below). A permanently visible bar beside every bubble
    is what Telegram never does — it cost each row ~90px of bubble width and
@@ -1749,10 +1749,8 @@ button.v2-connector-attachment-state {
 }
 
 /* ============================================================ touch gestures
-   Telegram's mobile message grammar: tap a bubble for its menu, double tap to
-   send the quick reaction. The menu below is modelled on Telegram iOS —
-   reaction bar floating above a rounded action list — and sized for thumbs
-   rather than cursors. */
+   A hold lifts the chosen message into a focused layer with reactions above
+   it and actions below it. A plain tap leaves the transcript alone. */
 
 /* Read by connectorMenuViewport() to keep a floating menu clear of the notch
    and the home indicator. Declared here rather than inline so the value is one
@@ -1777,9 +1775,95 @@ button.v2-connector-attachment-state {
     0 2px 8px rgb(0 0 0 / 0.12);
 }
 
-/* The reaction bar Telegram floats above the action list. Its own rounded
-   container, scrollable when a chat allows more reactions than fit, so a long
-   allowed set never widens the menu past the screen. */
+/* The touch menu is a message selection surface, not a context menu parked
+   at the finger's coordinates. The selected bubble stays readable, and the
+   existing transcript never changes geometry while the tools are open. */
+.v2-connector-message-menu.is-touch-context {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 0;
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  padding: max(16px, env(safe-area-inset-top, 0px))
+    max(12px, env(safe-area-inset-right, 0px))
+    max(16px, env(safe-area-inset-bottom, 0px))
+    max(12px, env(safe-area-inset-left, 0px));
+  border: 0;
+  border-radius: 0;
+  background: rgb(0 0 0 / 0.64);
+  box-shadow: none;
+  overscroll-behavior: contain;
+}
+
+.v2-connector-message-menu.is-touch-context .v2-connector-menu-reactions {
+  flex: 0 0 auto;
+  width: min(344px, calc(100vw - 24px));
+  min-height: 52px;
+  margin: 0 0 12px;
+  padding: 4px;
+  background: var(--popover, var(--card));
+  border: 1px solid var(--border);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.24);
+}
+
+.v2-connector-touch-selection {
+  display: flex;
+  width: min(344px, calc(100vw - 24px));
+  max-height: 42dvh;
+  margin-bottom: 12px;
+  overflow: hidden auto;
+}
+
+.v2-connector-touch-selection .connector-message {
+  display: flex;
+  width: 100%;
+  padding: 0;
+  justify-content: flex-start;
+}
+
+.v2-connector-touch-selection .connector-message.is-own {
+  justify-content: flex-end;
+}
+
+.v2-connector-touch-selection .connector-bubble {
+  width: min(var(--selected-message-width, 100%), 100%);
+  max-width: 100%;
+  box-shadow: 0 12px 30px rgb(0 0 0 / 0.28);
+}
+
+.v2-connector-message-menu.is-touch-context > button {
+  flex: 0 0 auto;
+  width: min(344px, calc(100vw - 24px));
+  min-height: 48px;
+  padding: 10px 18px;
+  border-radius: 0;
+  background: var(--popover, var(--card));
+  font-size: 15px;
+  text-align: start;
+}
+
+.v2-connector-message-menu.is-touch-context > button:first-of-type {
+  border-start-start-radius: 16px;
+  border-start-end-radius: 16px;
+}
+
+.v2-connector-message-menu.is-touch-context > button:last-of-type {
+  border-end-start-radius: 16px;
+  border-end-end-radius: 16px;
+}
+
+.v2-connector-message-menu.is-touch-context > button + button {
+  border-top: 1px solid var(--border);
+}
+
+/* Keep the full-picker entry visible while the allowed quick reactions scroll. */
 .v2-connector-menu-reactions {
   display: flex;
   align-items: center;
@@ -1788,11 +1872,18 @@ button.v2-connector-attachment-state {
   padding: 2px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--muted) 70%, transparent);
+  min-width: 0;
+}
+
+.v2-connector-menu-reactions-quick {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
-.v2-connector-menu-reactions::-webkit-scrollbar {
+.v2-connector-menu-reactions-quick::-webkit-scrollbar {
   display: none;
 }
 
@@ -1814,13 +1905,64 @@ button.v2-connector-attachment-state {
   background: var(--card);
 }
 
-/* "More" is a word among emoji: give it the type treatment of the action list
-   so it does not read as a reaction. */
-.v2-connector-menu-reactions-more {
+/* Keep the full React picker anchored beside the scrolling quick choices. */
+.v2-connector-menu-reactions button.v2-connector-menu-reactions-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   font-size: 13px !important;
   font-weight: 600;
   padding-inline: 10px !important;
   color: var(--muted-foreground);
+  background: var(--muted) !important;
+}
+
+.v2-connector-reaction-status {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 4px;
+  padding: 8px 12px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+.v2-connector-reaction-status button {
+  min-height: 44px;
+  width: 100%;
+  justify-content: flex-start;
+  padding: 0;
+  color: var(--foreground);
+}
+
+/* A touch selection fills the viewport. Keep loading and recovery feedback in
+   the same centered stack as its selected message, with a readable surface. */
+.v2-connector-message-menu.is-touch-context > .v2-connector-reaction-status {
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: min(344px, calc(100vw - 24px));
+  min-height: 0;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--popover, var(--card));
+  color: var(--foreground);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.24);
+}
+
+.v2-connector-message-menu.is-touch-context
+  > .v2-connector-reaction-status
+  button {
+  align-self: flex-start;
+  width: auto;
+  min-height: 44px;
+  padding-inline: 10px;
+  border-radius: 10px;
+  background: var(--muted);
 }
 
 /* Action rows: comfortable targets, with the separator Telegram uses between
@@ -1838,13 +1980,17 @@ button.v2-connector-attachment-state {
    destructive one. The previous rule matched only a destructive button
    FOLLOWING another destructive button and set a margin nothing had set, so
    no separator was ever rendered. */
-.v2-connector-message-menu > button + button.is-destructive {
+.v2-connector-message-menu:not(.is-touch-context)
+  > button
+  + button.is-destructive {
   margin-top: 5px;
   padding-top: 13px;
   border-top: 1px solid var(--border);
 }
 
-.v2-connector-message-menu > button.is-destructive + button.is-destructive {
+.v2-connector-message-menu:not(.is-touch-context)
+  > button.is-destructive
+  + button.is-destructive {
   margin-top: 0;
   padding-top: 9px;
   border-top: none;
@@ -1926,11 +2072,8 @@ button.v2-connector-attachment-state {
   }
 }
 
-/* Double-tap-to-zoom is the browser's gesture, and on a message row it fights
-   double-tap-to-react: it also keeps the legacy ~300ms click delay alive,
-   which widens the window in which a synthesized click can land on a reaction
-   pill that was not there when the finger went down. `manipulation` keeps
-   panning and pinch-zoom, and does not affect text selection. */
+/* Keep vertical reading and pinch zoom available while the row recognizes
+   touch-and-hold actions and the existing swipe-to-reply gesture. */
 .connector-message {
   /* `manipulation` minus pan-x: a sideways drag is swipe-to-reply, and a
      browser that is allowed to pan horizontally may claim the touch
@@ -1940,6 +2083,13 @@ button.v2-connector-attachment-state {
      tell the two apart — the case this is for is a real phone, iOS Safari
      above all. */
   touch-action: pan-y pinch-zoom;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .connector-message .connector-bubble {
+    /* iOS otherwise opens its native text callout over the app's actions. */
+    -webkit-touch-callout: none;
+  }
 }
 
 /* ------------------------------------------------------------ swipe to reply

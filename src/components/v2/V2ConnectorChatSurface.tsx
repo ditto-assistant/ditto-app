@@ -32,6 +32,7 @@ import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { createStore, reconcile, unwrap } from "solid-js/store"
 import { Key } from "@solid-primitives/keyed"
 import { Dynamic, Portal } from "solid-js/web"
+import { errorPrimaryAction, toUserFacingError } from "@/lib/errors"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import {
   backfillWhatsAppThread,
@@ -134,6 +135,7 @@ import { notifyError } from "@/lib/errors"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import {
   CONNECTOR_SWIPE_COMMIT_PX,
+  CONNECTOR_TAP_SLOP_PX,
   connectorGestureTargetIsInteractive,
   connectorQuickReactionEmoji,
   type ConnectorTapPoint,
@@ -870,6 +872,7 @@ function groupConnectorAttachments(
 /** One platform message row — the ConnectorTranscript-styled bubble. */
 /** What a message row can do, wired by the surface that owns the mutations. */
 interface MessageRowActions {
+  onManageConnection: () => void
   provider?: () => string | undefined
   onReply: (message: ConnectorMessage) => void
   onReact: (message: ConnectorMessage, emoji: string) => void
@@ -881,6 +884,9 @@ interface MessageRowActions {
     reactions: { emoji: string; title: string }[]
     customAllowed: boolean
   }
+  reactionOptionsStatus: () => "pending" | "error" | "success"
+  reactionOptionsError: () => Error | null
+  retryReactionOptions: () => void
 }
 
 /**
@@ -969,8 +975,10 @@ const ReactionPills: Component<{
  */
 const MessageActions: Component<{
   message: ConnectorMessage
+  platform: ConnectorPlatform
   actions: MessageRowActions
-  contextPoint?: { x: number; y: number }
+  contextPoint?: { x: number; y: number; touch?: boolean }
+  sourceRow: () => HTMLDivElement | undefined
   onCloseContext: () => void
   restoreContextFocus: () => void
 }> = (props) => {
@@ -982,12 +990,50 @@ const MessageActions: Component<{
   const [fullPickerOpen, setFullPickerOpen] = createSignal(false)
   const [reactionSearch, setReactionSearch] = createSignal("")
   const [menuOpen, setMenuOpen] = createSignal(false)
+  const [touchMenuHasFocus, setTouchMenuHasFocus] = createSignal(false)
 
   let menu: HTMLDivElement | undefined = undefined
+  let selectedMessage: HTMLDivElement | undefined = undefined
   let picker: HTMLDivElement | undefined = undefined
   let searchInput: HTMLInputElement | undefined = undefined
   let moreButton: HTMLButtonElement | undefined = undefined
+  let deferredFocusDismiss: number | undefined
+  let touchFocusedAction: HTMLElement | undefined
+  let touchFocusMenu: HTMLDivElement | undefined
+  const firstMenuAction = (focusMenu: HTMLDivElement): HTMLElement | null =>
+    focusMenu.querySelector<HTMLElement>(':scope > [role="menuitem"]') ??
+    focusMenu.querySelector<HTMLElement>(".v2-connector-menu-reactions-more") ??
+    focusMenu.querySelector<HTMLElement>('[role="menuitem"]')
+  const scheduleMenuFocusRecovery = (
+    focusMenu: HTMLDivElement,
+    departedAction?: HTMLElement
+  ): void => {
+    window.clearTimeout(deferredFocusDismiss)
+    deferredFocusDismiss = window.setTimeout(() => {
+      deferredFocusDismiss = undefined
+      if (menu !== focusMenu || !focusMenu.isConnected) return
+      const active = document.activeElement
+      if (focusMenu.contains(active) || moreButton?.contains(active)) return
+      // A desktop focusout to the document/browser chrome is a dismissal.
+      // If the item itself disappeared, as Retry does while refetching,
+      // preserve the open menu and move focus to another action instead.
+      if (!props.contextPoint?.touch && departedAction?.isConnected) {
+        close()
+        return
+      }
+      // Retry can replace its focused button with loading text; the same
+      // happens when an action disappears after a provider permission update.
+      // Keep the open menu usable and move focus to a surviving action.
+      const next = firstMenuAction(focusMenu)
+      if (next) next.focus()
+      else close()
+    }, 0)
+  }
   const close = (): void => {
+    window.clearTimeout(deferredFocusDismiss)
+    touchFocusedAction = undefined
+    touchFocusMenu = undefined
+    setTouchMenuHasFocus(false)
     props.onCloseContext()
     setPickerOpen(false)
     setFullPickerOpen(false)
@@ -1049,8 +1095,67 @@ const MessageActions: Component<{
     // written to remove.
     let scrollBase = 0
     let placedAt: { x: number; y: number } | undefined
+    let sourceObserver: MutationObserver | undefined
+    let menuFocusObserver: MutationObserver | undefined
+    let selectionFrame: number | undefined
+    let disposed = false
     queueMicrotask(() => {
+      if (disposed) return
       const element = menu
+      if (element?.isConnected) {
+        if (touchFocusMenu !== element) {
+          touchFocusedAction = undefined
+          touchFocusMenu = element
+        }
+        menuFocusObserver = new MutationObserver(() => {
+          if (!touchFocusedAction || touchFocusedAction.isConnected) return
+          const removedAction = touchFocusedAction
+          touchFocusedAction = undefined
+          scheduleMenuFocusRecovery(element, removedAction)
+        })
+        menuFocusObserver.observe(element, { childList: true, subtree: true })
+      }
+      if (requestedPoint?.touch && element?.isConnected) {
+        const source = props.sourceRow()
+        const syncSelection = (): void => {
+          const column = source?.querySelector<HTMLElement>(
+            ".connector-bubble-column"
+          )
+          if (!selectedMessage?.isConnected || !column) return
+          // The bubble alone omits reply quotes and attachments. The action
+          // rail belongs to the live row, so leave it out of the inert copy.
+          const copy = column.cloneNode(true) as HTMLElement
+          copy.querySelector(".v2-connector-message-actions")?.remove()
+          selectedMessage.replaceChildren(copy)
+          const widthSource =
+            column.querySelector<HTMLElement>(".connector-bubble") ?? column
+          selectedMessage.style.setProperty(
+            "--selected-message-width",
+            `${Math.ceil(widthSource.getBoundingClientRect().width)}px`
+          )
+        }
+        syncSelection()
+        if (source) {
+          const scheduleSelectionSync = (): void => {
+            if (selectionFrame !== undefined) return
+            selectionFrame = requestAnimationFrame(() => {
+              selectionFrame = undefined
+              if (!disposed) syncSelection()
+            })
+          }
+          sourceObserver = new MutationObserver(scheduleSelectionSync)
+          sourceObserver.observe(source, {
+            subtree: true,
+            childList: true,
+            characterData: true,
+            attributes: true,
+          })
+        }
+        // A touch still owns focus until its finger lifts. Moving focus to an
+        // action now makes the release blur that action and immediately close
+        // the menu on real phones. Keyboard context menus focus below.
+        return
+      }
       const anchor = moreButton?.getBoundingClientRect()
       const point =
         requestedPoint ??
@@ -1066,16 +1171,14 @@ const MessageActions: Component<{
       // focused "React with 👍" and a keyboard user pressing Enter after
       // ContextMenu/Shift+F10 sent a reaction to a live chat instead of
       // opening Reply.
-      const firstAction =
-        element.querySelector<HTMLElement>(':scope > [role="menuitem"]') ??
-        element.querySelector<HTMLElement>('[role="menuitem"]')
-      firstAction?.focus()
+      firstMenuAction(element)?.focus()
     })
     const dismiss = (event: Event): void => {
       if (
         menu?.contains(event.target as Node) ||
         picker?.contains(event.target as Node) ||
-        moreButton?.contains(event.target as Node)
+        moreButton?.contains(event.target as Node) ||
+        (event.target as Element)?.closest?.(".v2-connector-touch-actions")
       )
         return
       close()
@@ -1110,6 +1213,12 @@ const MessageActions: Component<{
     document.addEventListener("scroll", onScroll, true)
     window.addEventListener("resize", close)
     onCleanup(() => {
+      disposed = true
+      sourceObserver?.disconnect()
+      menuFocusObserver?.disconnect()
+      if (selectionFrame !== undefined) cancelAnimationFrame(selectionFrame)
+      touchFocusedAction = undefined
+      touchFocusMenu = undefined
       document.removeEventListener("pointerdown", dismiss)
       document.removeEventListener("scroll", onScroll, true)
       window.removeEventListener("resize", close)
@@ -1127,12 +1236,128 @@ const MessageActions: Component<{
         )
       : choices
   })
-  const quickReactionChoices = createMemo(() =>
-    props.actions
-      .reactionOptions()
-      .reactions.filter((choice) =>
-        CONNECTOR_QUICK_REACTIONS.includes(choice.emoji as never)
-      )
+  const quickReactionChoices = createMemo(() => {
+    const allowed = props.actions.reactionOptions().reactions
+    const preferred = allowed.filter((choice) =>
+      CONNECTOR_QUICK_REACTIONS.includes(choice.emoji as never)
+    )
+    // A chat can restrict reactions to emoji outside our usual quick set.
+    // Fill from its provider-authoritative list instead of showing an empty bar.
+    return [
+      ...preferred,
+      ...allowed.filter((choice) => !preferred.includes(choice)),
+    ].slice(0, CONNECTOR_QUICK_REACTIONS.length)
+  })
+  const reactionError = createMemo(() =>
+    toUserFacingError(props.actions.reactionOptionsError(), t, {
+      operation: t(msg("Couldn't load reactions")),
+    })
+  )
+  const inactiveConnectionError = createMemo(() => {
+    if (props.platform === "unknown") return false
+    if (
+      reactionError().code === "connector_inactive" ||
+      reactionError().action === "reconnect"
+    )
+      return true
+    // TODO(DITTO-1433): Remove the legacy text fallback after chatconnect
+    // emits connector_inactive and reactions_unsupported machine fields.
+    const technical = reactionError().technical.toLocaleLowerCase()
+    const inactiveMatch = technical.match(
+      /\bthe ([a-z0-9_]+) connection is not active\b/
+    )
+    if (inactiveMatch) {
+      return inactiveMatch[1] === props.platform
+    }
+    return false
+  })
+  const unavailableReactionError = createMemo(
+    () =>
+      reactionError().code === "reactions_unsupported" ||
+      reactionError()
+        .technical.toLocaleLowerCase()
+        .includes("reaction choices aren't available")
+  )
+  const reactionErrorAction = createMemo(() =>
+    errorPrimaryAction(reactionError(), t, {
+      where: "Connected chat reactions",
+      onRetry: props.actions.retryReactionOptions,
+    })
+  )
+  const reactionStatus = () => (
+    <div class="v2-connector-reaction-status">
+      <Switch>
+        <Match when={props.actions.reactionOptionsStatus() === "pending"}>
+          {t(msg("Loading reactions…"))}
+        </Match>
+        <Match
+          when={
+            props.actions.reactionOptionsStatus() === "success" ||
+            (props.actions.reactionOptionsStatus() === "error" &&
+              unavailableReactionError())
+          }
+        >
+          {t(msg("Reactions aren't available in this chat"))}
+        </Match>
+        <Match when={props.actions.reactionOptionsStatus() === "error"}>
+          <Show
+            when={inactiveConnectionError()}
+            fallback={
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const action = reactionErrorAction()
+                    if (action) action.onClick()
+                    else props.actions.retryReactionOptions()
+                  }}
+                >
+                  {reactionError().action !== "retry" && reactionErrorAction()
+                    ? reactionErrorAction()!.label
+                    : t(msg("Retry loading reactions"))}
+                </button>
+                <Show
+                  when={
+                    reactionError().action !== "retry" && reactionErrorAction()
+                  }
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={props.actions.retryReactionOptions}
+                  >
+                    {t(msg("Retry loading reactions"))}
+                  </button>
+                </Show>
+                <Show when={reactionError().referenceId}>
+                  {(reference) => (
+                    <span>
+                      {t(msg("Reference: {{reference}}"), {
+                        reference: reference(),
+                      })}
+                    </span>
+                  )}
+                </Show>
+              </>
+            }
+          >
+            <span>
+              {t(msg("Reconnect {{provider}} to use reactions"), {
+                provider: PLATFORM_LABEL[props.platform],
+              })}
+            </span>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={props.actions.onManageConnection}
+            >
+              {t(msg("Manage connection"))}
+            </button>
+          </Show>
+        </Match>
+      </Switch>
+    </div>
   )
 
   // Copy confirms in place (Check icon), like the agent chat's copy button;
@@ -1140,7 +1365,12 @@ const MessageActions: Component<{
   const [copied, setCopied] = createSignal(false)
   let copyRun = 0
   let copiedTimer: ReturnType<typeof setTimeout> | undefined
-  onCleanup(() => clearTimeout(copiedTimer))
+  onCleanup(() => {
+    clearTimeout(copiedTimer)
+    window.clearTimeout(deferredFocusDismiss)
+    touchFocusedAction = undefined
+    touchFocusMenu = undefined
+  })
   createEffect(() => {
     props.message.text
     props.message.messageId
@@ -1181,7 +1411,15 @@ const MessageActions: Component<{
           if (!props.contextPoint) close()
         }}
       >
-        <Show when={allowed().canReact}>
+        <Show
+          when={
+            allowed().canReact &&
+            (props.actions.reactionOptions().reactions.length > 0 ||
+              props.actions.reactionOptionsStatus() === "pending" ||
+              (props.actions.reactionOptionsStatus() === "error" &&
+                !unavailableReactionError()))
+          }
+        >
           <button
             type="button"
             class="v2-connector-message-action"
@@ -1322,9 +1560,7 @@ const MessageActions: Component<{
               </button>
             </Show>
             <Show when={props.actions.reactionOptions().reactions.length === 0}>
-              <span class="v2-connector-reaction-empty">
-                {t(msg("Reactions unavailable"))}
-              </span>
+              {reactionStatus()}
             </Show>
             <Show
               when={
@@ -1346,174 +1582,279 @@ const MessageActions: Component<{
         <Show when={menuOpen() || props.contextPoint}>
           <Portal mount={getInteractiveOverlayRoot()}>
             <div
-              class="v2-connector-message-menu"
-              role="menu"
-              aria-label={t(msg("More actions"))}
-              data-testid="message-menu"
-              ref={(element) => {
-                menu = element
-              }}
-              style={{
-                position: "fixed",
-                bottom: "auto",
-                right: "auto",
-                "z-index": 50,
-              }}
-              onFocusOut={(event) => {
-                if (moreButton?.contains(event.relatedTarget as Node)) return
-                if (!event.currentTarget.contains(event.relatedTarget as Node))
-                  close()
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  const fromContext = !!props.contextPoint
-                  close()
-                  if (fromContext) props.restoreContextFocus()
-                  else moreButton?.focus()
-                } else if (
-                  ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
-                ) {
-                  event.preventDefault()
-                  const items = [
-                    ...event.currentTarget.querySelectorAll<HTMLElement>(
-                      '[role="menuitem"]'
-                    ),
-                  ]
-                  const index = items.indexOf(
-                    document.activeElement as HTMLElement
-                  )
-                  const next =
-                    event.key === "Home"
-                      ? 0
-                      : event.key === "End"
-                        ? items.length - 1
-                        : (index +
-                            (event.key === "ArrowUp" ? -1 : 1) +
-                            items.length) %
-                          items.length
-                  items[next]?.focus()
-                }
-              }}
+              role={
+                props.contextPoint?.touch && touchMenuHasFocus()
+                  ? "dialog"
+                  : undefined
+              }
+              aria-modal={
+                props.contextPoint?.touch && touchMenuHasFocus()
+                  ? "true"
+                  : undefined
+              }
+              aria-label={
+                props.contextPoint?.touch && touchMenuHasFocus()
+                  ? t(msg("More actions"))
+                  : undefined
+              }
             >
-              {/* Telegram puts the reactions ABOVE the action list, as a
+              <div
+                class="v2-connector-message-menu"
+                classList={{ "is-touch-context": !!props.contextPoint?.touch }}
+                role="menu"
+                aria-label={t(msg("More actions"))}
+                data-testid="message-menu"
+                ref={(element) => {
+                  menu = element
+                }}
+                style={
+                  props.contextPoint?.touch
+                    ? { "z-index": 50 }
+                    : {
+                        position: "fixed",
+                        bottom: "auto",
+                        right: "auto",
+                        "z-index": 50,
+                      }
+                }
+                onClick={(event) => {
+                  if (
+                    props.contextPoint?.touch &&
+                    event.target === event.currentTarget
+                  ) {
+                    close()
+                    props.restoreContextFocus()
+                  }
+                }}
+                onFocusOut={(event) => {
+                  if (
+                    props.contextPoint?.touch &&
+                    !event.currentTarget.contains(event.relatedTarget as Node)
+                  )
+                    setTouchMenuHasFocus(false)
+                  if (moreButton?.contains(event.relatedTarget as Node)) return
+                  // Chrome may clear button focus during the compatibility
+                  // click following a touch release. Wait for the next task to
+                  // distinguish that transition from an action being removed.
+                  if (
+                    !event.relatedTarget ||
+                    event.relatedTarget === document.body
+                  ) {
+                    scheduleMenuFocusRecovery(
+                      event.currentTarget,
+                      event.target instanceof HTMLElement
+                        ? event.target
+                        : undefined
+                    )
+                    return
+                  }
+                  if (
+                    !event.currentTarget.contains(event.relatedTarget as Node)
+                  )
+                    close()
+                }}
+                onFocusIn={(event) => {
+                  const target = event.target
+                  if (target instanceof HTMLElement) touchFocusedAction = target
+                  if (props.contextPoint?.touch) setTouchMenuHasFocus(true)
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    const fromContext = !!props.contextPoint
+                    close()
+                    if (fromContext) props.restoreContextFocus()
+                    else moreButton?.focus()
+                  } else if (
+                    ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
+                  ) {
+                    event.preventDefault()
+                    const items = [
+                      ...event.currentTarget.querySelectorAll<HTMLElement>(
+                        '[role="menuitem"]'
+                      ),
+                    ]
+                    const index = items.indexOf(
+                      document.activeElement as HTMLElement
+                    )
+                    const next =
+                      event.key === "Home"
+                        ? 0
+                        : event.key === "End"
+                          ? items.length - 1
+                          : (index +
+                              (event.key === "ArrowUp" ? -1 : 1) +
+                              items.length) %
+                            items.length
+                    items[next]?.focus()
+                  }
+                }}
+              >
+                {/* Telegram puts the reactions ABOVE the action list, as a
                   separate floating bar. It is the most-used thing in the menu,
                   and on a phone the top of the menu is nearest the bubble the
                   user just tapped. */}
-              <Show when={props.contextPoint && allowed().canReact}>
-                <div
-                  class="v2-connector-menu-reactions"
-                  role="group"
-                  aria-label={t(msg("Add a reaction"))}
+                <Show
+                  when={
+                    props.contextPoint &&
+                    allowed().canReact &&
+                    quickReactionChoices().length > 0
+                  }
                 >
-                  <For each={quickReactionChoices()}>
-                    {(choice) => (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        aria-label={t(msg("React with {{emoji}}"), {
-                          emoji: choice.emoji,
-                        })}
-                        onClick={() => {
-                          close()
-                          triggerGestureHaptic("reaction-added")
-                          props.actions.onReact(props.message, choice.emoji)
-                        }}
-                      >
-                        {choice.emoji}
-                      </button>
-                    )}
-                  </For>
+                  <div
+                    class="v2-connector-menu-reactions"
+                    role="group"
+                    aria-label={t(msg("Add a reaction"))}
+                  >
+                    <div class="v2-connector-menu-reactions-quick">
+                      <For each={quickReactionChoices()}>
+                        {(choice) => (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            aria-label={t(msg("React with {{emoji}}"), {
+                              emoji: choice.emoji,
+                            })}
+                            onClick={() => {
+                              close()
+                              triggerGestureHaptic("reaction-added")
+                              props.actions.onReact(props.message, choice.emoji)
+                            }}
+                          >
+                            {choice.emoji}
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="v2-connector-menu-reactions-more"
+                      aria-label={t(msg("Choose reaction"))}
+                      onClick={() => {
+                        close()
+                        setPickerOpen(true)
+                        setFullPickerOpen(true)
+                        queueMicrotask(() => searchInput?.focus())
+                      }}
+                    >
+                      <SmilePlus size={17} aria-hidden="true" />
+                      {t(msg("React"))}
+                    </button>
+                  </div>
+                </Show>
+                <Show
+                  when={
+                    props.contextPoint &&
+                    allowed().canReact &&
+                    quickReactionChoices().length === 0
+                  }
+                >
+                  {reactionStatus()}
+                </Show>
+                <Show when={props.contextPoint?.touch}>
+                  <div
+                    class="v2-connector-touch-selection connector-transcript"
+                    data-platform={props.platform}
+                    aria-hidden="true"
+                    data-testid="selected-message-preview"
+                  >
+                    <div
+                      class="connector-message"
+                      classList={{ "is-own": props.message.isFromSelf }}
+                      inert
+                      ref={(element) => {
+                        selectedMessage = element
+                      }}
+                    />
+                  </div>
+                </Show>
+                <Show when={props.contextPoint && allowed().canReply}>
                   <button
                     type="button"
                     role="menuitem"
-                    class="v2-connector-menu-reactions-more"
-                    aria-label={t(msg("More reactions"))}
                     onClick={() => {
-                      setMenuOpen(false)
-                      props.onCloseContext()
-                      setPickerOpen(true)
-                      setFullPickerOpen(true)
-                      queueMicrotask(() => searchInput?.focus())
+                      close()
+                      triggerGestureHaptic("selection")
+                      props.actions.onReply(props.message)
                     }}
                   >
-                    {t(msg("More"))}
+                    {t(msg("Reply"))}
                   </button>
-                </div>
-              </Show>
-              <Show when={props.contextPoint && allowed().canReply}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    close()
-                    triggerGestureHaptic("selection")
-                    props.actions.onReply(props.message)
-                  }}
+                </Show>
+                <Show
+                  when={
+                    props.contextPoint && connectorMessageHasText(props.message)
+                  }
                 >
-                  {t(msg("Reply"))}
-                </button>
-              </Show>
-              <Show
-                when={
-                  props.contextPoint && connectorMessageHasText(props.message)
-                }
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    close()
-                    triggerGestureHaptic("selection")
-                    props.actions.onCopy(props.message)
-                  }}
-                  data-testid="action-copy"
-                >
-                  {t(msg("Copy"))}
-                </button>
-              </Show>
-              <Show when={allowed().canEdit}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    close()
-                    props.actions.onEdit(props.message)
-                  }}
-                  data-testid="action-edit"
-                >
-                  {t(msg("Edit"))}
-                </button>
-              </Show>
-              <Show when={allowed().canDeleteForEveryone}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="is-destructive"
-                  onClick={() => {
-                    close()
-                    props.actions.onDelete(props.message, true)
-                  }}
-                  data-testid="action-delete-everyone"
-                >
-                  {t(msg("Delete for everyone"))}
-                </button>
-              </Show>
-              <Show when={allowed().canDelete}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="is-destructive"
-                  onClick={() => {
-                    close()
-                    props.actions.onDelete(props.message, false)
-                  }}
-                  data-testid="action-delete"
-                >
-                  {t(msg("Delete for me"))}
-                </button>
-              </Show>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      close()
+                      triggerGestureHaptic("selection")
+                      props.actions.onCopy(props.message)
+                    }}
+                    data-testid="action-copy"
+                  >
+                    {t(msg("Copy"))}
+                  </button>
+                </Show>
+                <Show when={allowed().canEdit}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      close()
+                      props.actions.onEdit(props.message)
+                    }}
+                    data-testid="action-edit"
+                  >
+                    {t(msg("Edit"))}
+                  </button>
+                </Show>
+                <Show when={allowed().canDeleteForEveryone}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="is-destructive"
+                    onClick={() => {
+                      close()
+                      props.actions.onDelete(props.message, true)
+                    }}
+                    data-testid="action-delete-everyone"
+                  >
+                    {t(msg("Delete for everyone"))}
+                  </button>
+                </Show>
+                <Show when={allowed().canDelete}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="is-destructive"
+                    onClick={() => {
+                      close()
+                      props.actions.onDelete(props.message, false)
+                    }}
+                    data-testid="action-delete"
+                  >
+                    {t(msg("Delete for me"))}
+                  </button>
+                </Show>
+                <Show when={props.contextPoint?.touch}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      close()
+                      props.restoreContextFocus()
+                    }}
+                  >
+                    {t(msg("Cancel"))}
+                  </button>
+                </Show>
+              </div>
             </div>
           </Portal>
         </Show>
@@ -1548,6 +1889,7 @@ const PlatformMessageRow: Component<{
   const [contextPoint, setContextPoint] = createSignal<{
     x: number
     y: number
+    touch?: boolean
   }>()
   /**
    * Stable identity, because the cross-row arbiter compares against it. An
@@ -1564,18 +1906,26 @@ const PlatformMessageRow: Component<{
   const [quickReacted, setQuickReacted] = createSignal(false)
   let row: HTMLDivElement | undefined = undefined
   let quickReactedTimer: number | undefined
+  let holdTimer: number | undefined
+  let holdStart: { x: number; y: number } | null = null
+  let holdOpened = false
+  let touchFocusTimer: number | undefined
   /** Latest touch release, including the second tap of a quick reaction. */
   let swallowClicksNear: { x: number; y: number } | null = null
   let clearClickShield: (() => void) | undefined
 
   /**
-   * Swallows the compatibility click a touch emits after a quick reaction.
+   * Swallows the compatibility click a touch emits after a quick reaction or
+   * after opening the hold menu.
    *
-   * Capture on the stable transcript: pill removal can move a DIFFERENT row's
-   * image under the release coordinates before the browser hit-tests click.
+   * Capture on the document: a held message opens its menu in a portal, so the
+   * release click can land on a menu action outside the transcript. Capturing
+   * only on the transcript lets that same touch accidentally activate Reply.
    * Arm only for this release, and abandon on new input even at the same spot
    * (some browsers omit the compatibility click). Never intercept keyboard or
-   * assistive activation, or anything outside this transcript.
+   * assistive activation or unrelated controls outside the transcript/menu.
+   * A new pointerdown immediately clears the shield so an intentional tap on
+   * the menu still works.
    */
   const armClickShield = (): void => {
     clearClickShield?.()
@@ -1586,7 +1936,11 @@ const PlatformMessageRow: Component<{
     const until = Date.now() + QUICK_REACTION_CLICK_SHIELD_MS
     const clear = (): void => {
       window.clearTimeout(timer)
-      transcript.removeEventListener("click", swallowCompatibilityClick, true)
+      ownerDocument.removeEventListener(
+        "click",
+        swallowCompatibilityClick,
+        true
+      )
       ownerDocument.removeEventListener("pointerdown", clear, true)
       ownerDocument.removeEventListener("keydown", clear, true)
       clearClickShield = undefined
@@ -1604,6 +1958,14 @@ const PlatformMessageRow: Component<{
       ) {
         return
       }
+      const target = event.target
+      if (
+        !(target instanceof Element) ||
+        (!transcript.contains(target) &&
+          !(contextPoint() && target.closest('[data-testid="message-menu"]')))
+      ) {
+        return
+      }
       clear()
       noteGesture(
         `click-swallowed target=${(event.target as Element)?.className ?? "?"}`
@@ -1612,7 +1974,7 @@ const PlatformMessageRow: Component<{
       event.stopPropagation()
     }
     const timer = window.setTimeout(clear, QUICK_REACTION_CLICK_SHIELD_MS)
-    transcript.addEventListener("click", swallowCompatibilityClick, true)
+    ownerDocument.addEventListener("click", swallowCompatibilityClick, true)
     ownerDocument.addEventListener("pointerdown", clear, true)
     ownerDocument.addEventListener("keydown", clear, true)
     clearClickShield = clear
@@ -1643,7 +2005,10 @@ const PlatformMessageRow: Component<{
     return true
   }
 
-  const openContextAt = (point: { x: number; y: number }): void => {
+  const openContextAt = (
+    point: { x: number; y: number },
+    touch = false
+  ): void => {
     if (!rowIsActionable()) return
     // One menu at a time across the transcript: a menu still open on another
     // row is acting on a message the reader has moved past, and both would
@@ -1653,8 +2018,23 @@ const PlatformMessageRow: Component<{
     }
     activeMenuDismiss = closeContext
     noteGesture("menu-open")
-    setContextPoint(point)
+    setContextPoint({ ...point, touch })
     triggerGestureHaptic("menu-open")
+  }
+
+  const focusTouchMenuAfterRelease = (): void => {
+    window.clearTimeout(touchFocusTimer)
+    touchFocusTimer = window.setTimeout(() => {
+      if (!contextPoint()?.touch) return
+      const menu = getInteractiveOverlayRoot().querySelector<HTMLElement>(
+        '.v2-connector-message-menu.is-touch-context[role="menu"]'
+      )
+      const firstAction =
+        menu?.querySelector<HTMLElement>(':scope > [role="menuitem"]') ??
+        menu?.querySelector<HTMLElement>(".v2-connector-menu-reactions-more") ??
+        menu?.querySelector<HTMLElement>('[role="menuitem"]')
+      firstAction?.focus()
+    }, 80)
   }
 
   const openContext = (event: MouseEvent | KeyboardEvent): void => {
@@ -1662,15 +2042,31 @@ const PlatformMessageRow: Component<{
     // A long press that the browser turned into `contextmenu` has already
     // decided; the deferred tap must not open a second menu behind it.
     taps.abort()
+    cancelHold()
     if (!gestureTargetsBubble(event.target)) return
     event.preventDefault()
     event.stopPropagation()
     const rect = row!.getBoundingClientRect()
+    // iOS Safari may cancel the pointer before firing its synthetic
+    // `contextmenu` for a long press. The pointer id is then gone, but this is
+    // still a touch interaction and must use the focused selection surface.
+    const touchContext =
+      event instanceof MouseEvent &&
+      (activePointerId !== null ||
+        window.matchMedia?.("(hover: none) and (pointer: coarse)").matches ===
+          true)
+    if (touchContext) {
+      holdOpened = true
+      swallowClicksNear = { x: event.clientX, y: event.clientY }
+      armClickShield()
+    }
     openContextAt(
       event instanceof MouseEvent && (event.clientX || event.clientY)
         ? { x: event.clientX, y: event.clientY }
-        : { x: rect.left + 16, y: rect.top + 24 }
+        : { x: rect.left + 16, y: rect.top + 24 },
+      touchContext
     )
+    if (touchContext && activePointerId === null) focusTouchMenuAfterRelease()
   }
 
   /**
@@ -1717,11 +2113,9 @@ const PlatformMessageRow: Component<{
       allowed,
     })
     if (!emoji) {
-      // The allow-list is empty while the reaction-options query is pending,
-      // and after it errors. Returning here gave the user NOTHING — no
-      // reaction, no menu, no message — because the first tap's deferred menu
-      // was already cancelled by the second tap. Open the menu instead: it
-      // surfaces the unavailable state honestly.
+      // The allow-list can be empty while the query is pending or after it
+      // errors. Open the touch tools rather than silently ignoring the double
+      // tap; the menu reports that reactions are unavailable.
       noteGesture(`quick-react refused no-emoji allowed=${allowed.length}`)
       // The shield armed above STAYS armed. This branch opens a menu at the
       // tap point — under the finger — and the touch's own compatibility
@@ -1730,7 +2124,7 @@ const PlatformMessageRow: Component<{
       // unshielded click, and it is reachable on every thread open because
       // reaction options are empty while the query is pending.
       const fallback = swallowClicksNear ?? rowAnchorPoint()
-      if (fallback) openContextAt(fallback)
+      if (fallback) openContextAt(fallback, true)
       return
     }
     noteGesture(`quick-react add ${emoji}`)
@@ -1773,19 +2167,9 @@ const PlatformMessageRow: Component<{
   const recognizer = createConnectorTapRecognizer({
     onMenu: (point) => {
       releasePendingClaim()
-      // Re-anchor rather than cancel. The menu is deferred by the double-tap
-      // window, and in that gap the transcript can move — `scrollToBottom()`
-      // runs on every inbound message while the reader is pinned, which is the
-      // normal state of an active chat. Cancelling there made the primary
-      // gesture do nothing at all, with no feedback and nothing to retry
-      // against; following the row keeps the menu on the message the finger
-      // actually touched.
-      const nowTop = row?.getBoundingClientRect().top
-      const shift =
-        typeof nowTop === "number" && pendingAnchorTop !== null
-          ? nowTop - pendingAnchorTop
-          : 0
-      openContextAt({ x: point.x, y: point.y + shift })
+      // A tap reads a message; Google Messages opens tools on a hold.
+      // Keep the recognizer's double-tap path, but let a single tap settle.
+      noteGesture(`single-tap x=${Math.round(point.x)}`)
     },
     onQuickReaction: () => {
       releasePendingClaim()
@@ -1793,16 +2177,7 @@ const PlatformMessageRow: Component<{
     },
   })
 
-  /** The row's position when the tap landed, for the re-anchor above. */
-  let pendingAnchorTop: number | null = null
-
   const releasePendingClaim = (): void => {
-    // Deliberately does NOT clear `pendingAnchorTop`: `onMenu` releases the
-    // claim first and reads the anchor immediately after, so clearing it here
-    // nulled the value one line before it was read and the re-anchor silently
-    // became a no-op — measured as a menu opening at exactly the stale tap
-    // point while its row had moved 240px. The anchor is rewritten every time
-    // a tap arms, and is only ever read for the tap it belongs to.
     if (activePendingTapAbort === abortTaps) activePendingTapAbort = null
   }
 
@@ -1840,7 +2215,6 @@ const PlatformMessageRow: Component<{
           activePendingTapAbort()
         }
         activePendingTapAbort = abortTaps
-        pendingAnchorTop = row?.getBoundingClientRect().top ?? null
       } else {
         releasePendingClaim()
       }
@@ -1966,6 +2340,12 @@ const PlatformMessageRow: Component<{
   const isTouchGesture = (event: PointerEvent): boolean =>
     event.pointerType === "touch" || event.pointerType === "pen"
 
+  const cancelHold = (): void => {
+    window.clearTimeout(holdTimer)
+    holdTimer = undefined
+    holdStart = null
+  }
+
   /**
    * The event's own timestamp drives the double-tap window, so the decision
    * uses when the FINGER landed rather than when the main thread got round to
@@ -1979,6 +2359,8 @@ const PlatformMessageRow: Component<{
 
   onCleanup(() => {
     taps.abort()
+    cancelHold()
+    window.clearTimeout(touchFocusTimer)
     swipe.abort()
     window.clearTimeout(swipeSettleTimer)
     clearSwipeClickGuard?.()
@@ -2049,6 +2431,7 @@ const PlatformMessageRow: Component<{
         // the machine takes down/down/up/up from a two-finger touch and fires
         // the quick reaction on the second release.
         if (activePointerId !== null && event.pointerId !== activePointerId) {
+          cancelHold()
           return
         }
         // A tap while this row's menu is open must DISMISS it. The same
@@ -2070,8 +2453,23 @@ const PlatformMessageRow: Component<{
         }
         activePointerId = event.pointerId
         swipeCaptured = false
+        holdOpened = false
         if (canSwipe) swipe.down(gesturePoint(event))
         if (!tapTracked) return
+        const point = gesturePoint(event)
+        const pointerId = event.pointerId
+        holdStart = { x: point.x, y: point.y }
+        holdTimer = window.setTimeout(() => {
+          holdTimer = undefined
+          if (!holdStart || activePointerId !== pointerId) return
+          holdOpened = true
+          holdStart = null
+          taps.abort("hold-menu")
+          swipe.abort()
+          swallowClicksNear = { x: point.x, y: point.y }
+          armClickShield()
+          openContextAt({ x: point.x, y: point.y }, true)
+        }, 450)
         noteGesture(`down accepted pending=${taps.isPending()}`)
         taps.down(gesturePoint(event))
       }}
@@ -2082,11 +2480,18 @@ const PlatformMessageRow: Component<{
         if (activePointerId === null || event.pointerId !== activePointerId) {
           return
         }
+        if (
+          holdStart &&
+          Math.hypot(event.clientX - holdStart.x, event.clientY - holdStart.y) >
+            CONNECTOR_TAP_SLOP_PX
+        )
+          cancelHold()
         if (tapTracked) taps.move(gesturePoint(event))
         if (!swipe.move(gesturePoint(event)) || swipeCaptured) return
         // The swipe owns this touch now: keep receiving it even when the
         // finger leaves the row, and make sure no tap is still waiting.
         swipeCaptured = true
+        cancelHold()
         noteGesture("swipe-locked")
         taps.abort("swipe")
         try {
@@ -2105,6 +2510,12 @@ const PlatformMessageRow: Component<{
           return
         }
         activePointerId = null
+        cancelHold()
+        if (holdOpened) {
+          holdOpened = false
+          focusTouchMenuAfterRelease()
+          return
+        }
         if (swipe.isSwiping()) {
           swipe.up()
           armSwipeClickGuard()
@@ -2112,6 +2523,7 @@ const PlatformMessageRow: Component<{
         }
         swipe.abort()
         if (tapTracked) taps.up(gesturePoint(event))
+        if (contextPoint()?.touch) focusTouchMenuAfterRelease()
       }}
       onPointerCancel={(event) => {
         // Guarded like the other three. A second finger that pointerdown
@@ -2124,6 +2536,8 @@ const PlatformMessageRow: Component<{
           return
         }
         activePointerId = null
+        cancelHold()
+        holdOpened = false
         swipe.abort()
         taps.abort("pointercancel")
       }}
@@ -2239,8 +2653,10 @@ const PlatformMessageRow: Component<{
             message (and its attachments), aligned with its bubble. */}
         <MessageActions
           message={item().message}
+          platform={props.platform}
           actions={props.actions}
           contextPoint={contextPoint()}
+          sourceRow={() => row}
           onCloseContext={closeContext}
           restoreContextFocus={() => row?.focus()}
         />
@@ -2288,6 +2704,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   let recoveryTrigger: HTMLButtonElement | undefined
   const closeRecovery = () => {
     setRecoveryOpen(false)
+    // Reconnecting can change the provider's allowed emoji set.
+    thread.retryReactionOptions()
     restoreFocusAfterModalClose(recoveryTrigger)
   }
 
@@ -3686,6 +4104,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     })
 
   const messageActions: MessageRowActions = {
+    onManageConnection: () => setRecoveryOpen(true),
     provider: () => props.session.metadata?.provider,
     onReply: beginReply,
     onReact: (message, emoji) => thread.react(message.messageId, emoji),
@@ -3694,6 +4113,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     onDelete: (message, forEveryone) =>
       thread.remove(message.messageId, forEveryone),
     reactionOptions: thread.reactionOptions,
+    reactionOptionsStatus: thread.reactionOptionsStatus,
+    reactionOptionsError: thread.reactionOptionsError,
+    retryReactionOptions: thread.retryReactionOptions,
   }
 
   // ------------------------------------------------------------- @mentions
