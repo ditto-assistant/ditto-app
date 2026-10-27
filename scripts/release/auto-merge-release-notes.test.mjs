@@ -718,3 +718,42 @@ test("immutable contents cache is scoped to commit and authenticated client", ()
   )
   assert.equal(calls, 3)
 })
+
+test("behind merge conflicts never request an update or block later PRs", async () => {
+  const dirty = fixture()
+  dirty.behind = 1
+  dirty.mergeState = "DIRTY"
+  dirty.pr.mergeable = false
+  const writes = []
+  for (const s of [dirty, fixture()])
+    await act(123, head, {
+      load: () => s,
+      attempts: 1,
+      send: (endpoint) => {
+        writes.push(endpoint)
+        return endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr
+      },
+    })
+  assert.equal(writes.filter((e) => e.endsWith("update-branch")).length, 0)
+  assert.equal(writes.filter((e) => e.endsWith("/merge")).length, 1)
+})
+
+test("a 422 update refusal is per-PR; permission and server outages stay fatal", async () => {
+  for (const status of [422, 403, 500]) {
+    const s = fixture()
+    s.behind = 1
+    const run = () =>
+      act(123, head, {
+        load: () => s,
+        attempts: 1,
+        send: (endpoint) => {
+          if (!endpoint.endsWith("update-branch")) return s.pr
+          const error = new Error("GitHub refusal")
+          error.stderr = `gh: refusal (HTTP ${status})`
+          throw error
+        },
+      })
+    if (status === 422) assert.equal((await run()).action, "ignore")
+    else await assert.rejects(run(), /GitHub refusal/)
+  }
+})

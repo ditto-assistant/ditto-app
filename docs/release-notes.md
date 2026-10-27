@@ -24,7 +24,9 @@ independently lint final new notes; an error prevents publication.
 
 The pipeline checks translation freshness without inference. Fresh catalogs
 and no missing notes are a no-op. Only stale catalogs trigger translation. If any generated combined PR is open, even for an older tag, generation defers until its merge deploy, avoiding repeated AI
-work against an unmerged catalog.
+work against an unmerged catalog. A branch older than main's package version
+is already superseded and does not block a replacement. This comparison uses the
+package version, not the latest tag: tags normally advance ahead of package.json.
 A fresh publish job recomputes the allowed targets, checks them against an immutable
 plan artifact uploaded before the agent ran, copies only missing notes, formats
 and validates every new entry, and updates only package.json's version line.

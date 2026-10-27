@@ -171,11 +171,22 @@ export function assess(snapshot) {
     !SHA.test(snapshot.baseSha)
   )
     return { action: "ignore", reason: "incomplete main comparison" }
-  if (snapshot.behind > 0)
+  if (snapshot.behind > 0) {
+    if (snapshot.mergeState === "DIRTY" || snapshot.pr.mergeable === false)
+      return {
+        action: "ignore",
+        reason: "merge conflicts require a fresh generated branch",
+      }
+    if (snapshot.mergeState === "UNKNOWN" || snapshot.pr.mergeable !== true)
+      return {
+        action: "wait",
+        reason: "awaiting branch mergeability calculation",
+      }
     return {
       action: "update",
       reason: "refresh generated content onto current main before review/CI",
     }
+  }
   const { pr, reviews, checks, statuses, unresolved, mergeState, comments } =
     snapshot
   const head = pr.head.sha
@@ -488,11 +499,22 @@ export async function act(
       const live = send(`repos/${REPOSITORY}/pulls/${number}`)
       if (!eligible(live) || live.head.sha !== expectedHead)
         return { action: "ignore", reason: "PR changed before branch update" }
-      send(`repos/${REPOSITORY}/pulls/${number}/update-branch`, {
-        method: "PUT",
-        token: writeToken,
-        body: { expected_head_sha: expectedHead },
-      })
+      try {
+        send(`repos/${REPOSITORY}/pulls/${number}/update-branch`, {
+          method: "PUT",
+          token: writeToken,
+          body: { expected_head_sha: expectedHead },
+        })
+      } catch (error) {
+        // The branch can conflict or move after our read. Do not let its
+        // 422 refusal prevent other PRs from progressing; outages stay fatal.
+        if (error.status === 422 || /\(HTTP 422\)/.test(String(error.stderr)))
+          return {
+            action: "ignore",
+            reason: "branch update refused; a fresh event must reconcile it",
+          }
+        throw error
+      }
       // App-authenticated pushes trigger title/preview events. Those must
       // validate the new head and obtain a fresh review; never reuse approval.
       return {
