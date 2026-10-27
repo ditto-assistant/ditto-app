@@ -112,7 +112,7 @@ describe("workflow-created Code tasks", () => {
     await fireEvent.click(group)
     expect(screen.getByRole("link", { name: "Open workflow" })).toHaveAttribute(
       "href",
-      "/ai/workflows?id=audit&graph=team%2Faudit"
+      "/ai/workflows?r=audit"
     )
     expect(
       screen.getAllByRole("button", { name: /Audit Backend\s*Workflow run/ })

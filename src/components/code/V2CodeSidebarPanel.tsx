@@ -453,7 +453,7 @@ export function V2CodeSidebarPanel(props: {
           <Show when={props.entry.recipeId}>
             <A
               class="v2-code-workflow-link"
-              href={`/ai/workflows?id=${encodeURIComponent(props.entry.recipeId!)}&graph=${encodeURIComponent(graph().alias)}`}
+              href={`/ai/workflows?r=${encodeURIComponent(props.entry.recipeId!)}`}
             >
               <T>Open workflow</T>
             </A>

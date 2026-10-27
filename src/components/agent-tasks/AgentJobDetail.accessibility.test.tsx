@@ -82,6 +82,28 @@ describe("AgentJobDetail mobile accessibility", () => {
     })
   })
 
+  it("uses the plain worker label when a historical workflow title is blank", () => {
+    render(() => (
+      <AgentJobDetail
+        job={{
+          ...completedAgentJob,
+          title: "",
+          prompt: "# Workflow context\nInternal context",
+          subjobLabel: "## **Audit backend**",
+        }}
+        canMutate
+        onBack={vi.fn()}
+        onApprove={vi.fn()}
+        onDelete={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+    expect(screen.getByRole("button", { name: "Audit backend" })).toBeTruthy()
+    expect(
+      screen.queryByRole("button", { name: "# Workflow context" })
+    ).toBeNull()
+  })
+
   it("uses named 44px controls and wrapping header/actions at 390x844", () => {
     render(() => (
       <AgentJobDetail

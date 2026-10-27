@@ -446,6 +446,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .v2-code-workflow-link {
   display: inline-flex;

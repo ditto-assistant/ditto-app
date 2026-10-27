@@ -10,6 +10,7 @@
  * to "what's running?" when nothing is.
  */
 
+import { codeTaskTitle } from "@/components/code/codeTasks"
 import { createEffect, createSignal, onCleanup } from "solid-js"
 import type { GenUICardValue } from "@/components/chat-message/genUIProtocol"
 import {
@@ -53,10 +54,7 @@ export function useTaskCards() {
     setTasks(
       rows.map((job) => ({
         id: job.id,
-        title:
-          job.title?.trim() ||
-          job.prompt.split("\n")[0].trim().slice(0, 60) ||
-          "Task",
+        title: codeTaskTitle(job),
         status: job.status,
         age: ago(job.createdAt),
         usage:
@@ -81,7 +79,7 @@ export function useTaskCards() {
     const text = prompt.toLowerCase()
     const raw = jobs.isPending || jobs.isLoading ? [] : (jobs.data?.jobs ?? [])
     return raw.find((job) => {
-      const title = (job.title?.trim() || job.prompt).toLowerCase()
+      const title = codeTaskTitle(job).toLowerCase()
       // Match on a distinctive chunk of the title rather than the whole
       // string, so "what happened with the billing webhook" finds it.
       const words = title.split(/\s+/).filter((w) => w.length > 4)
@@ -120,7 +118,7 @@ export function useTaskCards() {
 
     return jobDetailCard({
       id: job.id,
-      title: job.title?.trim() || job.prompt.split("\n")[0].slice(0, 60),
+      title: codeTaskTitle(job),
       status: job.status,
       pipelineLabel: job.harness ?? "Ditto Code",
       paused: false,
