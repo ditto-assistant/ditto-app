@@ -6,6 +6,7 @@ import {
   assertNoPendingComposioConnection,
   isComposioAppConnectionPending,
   isComposioConnectionPending,
+  pendingComposioAppReconnect,
   releaseComposioAuthorization,
   useComposioConnectionCompletion,
   withComposioConnectionRequest,
@@ -13,12 +14,14 @@ import {
 
 const mocks = vi.hoisted(() => ({
   complete: vi.fn(),
+  check: vi.fn(),
   info: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
 }))
 vi.mock("@/api/composio", () => ({
   completeComposioConnection: mocks.complete,
+  checkComposioConnection: mocks.check,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "completion-user" }) }),
@@ -37,6 +40,7 @@ afterEach(() => {
   cleanup()
   client.clear()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 it("reserves requests across isolated tab modules until pending state is written", async () => {
@@ -129,7 +133,7 @@ it("reserves requests across isolated tab modules until pending state is written
   expect(held.size).toBe(0)
 })
 function mount() {
-  let track!: (slug: string, id: string) => void
+  let track!: ReturnType<typeof useComposioConnectionCompletion>
   const Harness = () => {
     track = useComposioConnectionCompletion()
     return null
@@ -139,7 +143,7 @@ function mount() {
       <Harness />
     </QueryClientProvider>
   ))
-  return (slug: string, id: string) => track(slug, id)
+  return track
 }
 it("does not poll for untouched chat cards, then verifies once enabled", async () => {
   localStorage.setItem(
@@ -329,4 +333,175 @@ it("observes cross-tab pending queues while idle without polling or duplicate li
   added.mockRestore()
   removed.mockRestore()
   invalidate.mockRestore()
+})
+
+it.each(["outlook", "confluence"])(
+  "requires an exact current callback and provider confirmation for %s reconnect",
+  async (slug) => {
+    const started = Date.now()
+    localStorage.setItem(
+      key,
+      JSON.stringify([{ slug, id: "ca-reconnect", started, reconnect: true }])
+    )
+    mocks.complete.mockResolvedValue({
+      ok: {
+        status: "active",
+        reused: false,
+        connectedAccountId: "ca-reconnect",
+      },
+    })
+    mocks.check.mockResolvedValue({ ok: { status: "valid" } })
+    mount()
+    for (const callback of [
+      { connectionId: "ca-wrong", completedAt: started + 1 },
+      { connectionId: "ca-reconnect", completedAt: started - 1 },
+    ]) {
+      const newValue = JSON.stringify(callback)
+      localStorage.setItem("apps:composio-connection-complete", newValue)
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "apps:composio-connection-complete",
+          newValue,
+        })
+      )
+      window.dispatchEvent(new Event("focus"))
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    expect(mocks.complete).not.toHaveBeenCalled()
+    expect(mocks.check).not.toHaveBeenCalled()
+    expect(mocks.success).not.toHaveBeenCalled()
+    const newValue = JSON.stringify({
+      connectionId: "ca-reconnect",
+      completedAt: Date.now(),
+    })
+    localStorage.setItem("apps:composio-connection-complete", newValue)
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "apps:composio-connection-complete",
+        newValue,
+      })
+    )
+    await waitFor(() => expect(mocks.success).toHaveBeenCalledTimes(1))
+    expect(
+      slug === "confluence" ? mocks.check : mocks.complete
+    ).toHaveBeenCalledWith("completion-user", slug, "ca-reconnect")
+    expect(
+      slug === "confluence" ? mocks.complete : mocks.check
+    ).not.toHaveBeenCalled()
+  }
+)
+
+it("verifies an exact reconnect over BroadcastChannel when storage throws", async () => {
+  const channels: {
+    onmessage?: (event: { data: unknown }) => void
+    close: () => void
+  }[] = []
+  vi.stubGlobal(
+    "BroadcastChannel",
+    class {
+      onmessage?: (event: { data: unknown }) => void
+      close = vi.fn()
+      constructor() {
+        channels.push(this)
+      }
+    }
+  )
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    throw new Error("blocked")
+  })
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("blocked")
+  })
+  mocks.complete.mockResolvedValue({
+    ok: { status: "active", reused: false, connectedAccountId: "ca-broadcast" },
+  })
+  const track = mount()
+  track("outlook", "ca-broadcast", "Outlook", true)
+  expect(mocks.complete).not.toHaveBeenCalled()
+  channels[0].onmessage?.({
+    data: { connectionId: "different", completedAt: Date.now() },
+  })
+  expect(mocks.complete).not.toHaveBeenCalled()
+  channels[0].onmessage?.({
+    data: { connectionId: "ca-broadcast", completedAt: Date.now() },
+  })
+  await waitFor(() => expect(mocks.success).toHaveBeenCalledTimes(1))
+  expect(mocks.complete).toHaveBeenCalledWith(
+    "completion-user",
+    "outlook",
+    "ca-broadcast"
+  )
+})
+it("reports a failed Confluence reconnect without leaving a silent retry loop", async () => {
+  localStorage.setItem(
+    key,
+    JSON.stringify([
+      {
+        slug: "confluence",
+        id: "ca-invalid",
+        started: Date.now(),
+        reconnect: true,
+        returned: true,
+      },
+    ])
+  )
+  mocks.check.mockResolvedValue({ ok: { status: "reconnect_required" } })
+  mount()
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(1))
+  expect(mocks.success).not.toHaveBeenCalled()
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual([])
+})
+it("warns once per verification attempt when the same reconnect ID is reused", async () => {
+  mocks.complete.mockResolvedValue({ err: new Error("temporary") })
+  const started = Date.now() - 100
+  localStorage.setItem(
+    key,
+    JSON.stringify([
+      {
+        slug: "outlook",
+        id: "ca-retry",
+        started,
+        reconnect: true,
+        returned: true,
+      },
+    ])
+  )
+  mount()
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(1))
+  window.dispatchEvent(new Event("focus"))
+  await waitFor(() => expect(mocks.complete).toHaveBeenCalledTimes(2))
+  expect(mocks.error).toHaveBeenCalledTimes(1)
+  localStorage.setItem(
+    key,
+    JSON.stringify([
+      {
+        slug: "outlook",
+        id: "ca-retry",
+        started: Date.now(),
+        reconnect: true,
+        returned: true,
+      },
+    ])
+  )
+  window.dispatchEvent(new Event("focus"))
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(2))
+})
+
+it("prefers the newest live reconnect when another account's closed attempt remains", () => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(1_900_000_000_000)
+  const track = mount()
+  track("outlook", "ca-old", "Outlook", true)
+  releaseComposioAuthorization("completion-user", "ca-old")
+  now.mockReturnValue(1_900_000_000_100)
+  track("outlook", "ca-new", "Outlook", true)
+  expect(pendingComposioAppReconnect("completion-user", "outlook")).toEqual({
+    id: "ca-new",
+    verifying: true,
+  })
+  releaseComposioAuthorization("completion-user", "ca-new")
+  expect(pendingComposioAppReconnect("completion-user", "outlook")).toEqual({
+    id: "ca-new",
+    verifying: false,
+  })
+  expect(mocks.complete).not.toHaveBeenCalled()
 })

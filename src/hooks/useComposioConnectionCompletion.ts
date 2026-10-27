@@ -1,11 +1,18 @@
 import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
 import { toast } from "@/lib/toast"
-import { completeComposioConnection } from "@/api/composio"
+import {
+  checkComposioConnection,
+  completeComposioConnection,
+} from "@/api/composio"
 import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 
+import { COMPOSIO_CONNECTION_COMPLETE_KEY } from "@/lib/composioConnectFlow"
+
 type Pending = {
+  reconnect?: boolean
+  returned?: boolean
   slug: string
   id: string
   started: number
@@ -20,9 +27,52 @@ const inFlight = new Set<string>()
 const verifying = new Set<string>()
 const storageObservers = new Map<QueryClient, Map<string, number>>()
 
+let completionChannel: BroadcastChannel | undefined
+
+function reconnectReturned(value: unknown) {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    !("connectionId" in value) ||
+    !("completedAt" in value)
+  )
+    return
+  const { connectionId, completedAt } = value
+  if (
+    typeof connectionId !== "string" ||
+    typeof completedAt !== "number" ||
+    !Number.isFinite(completedAt)
+  )
+    return
+  const users = new Set(
+    [...storageObservers.values()].flatMap((rows) => [...rows.keys()])
+  )
+  for (const uid of users) {
+    const rows = read(uid)
+    const matches = (row: Pending) =>
+      row.reconnect &&
+      !row.returned &&
+      row.id === connectionId &&
+      completedAt >= row.started
+    if (rows.some(matches))
+      write(
+        uid,
+        rows.map((row) => (matches(row) ? { ...row, returned: true } : row))
+      )
+  }
+}
+
 // One listener per tab, including while its explicit-attempt queue is empty.
-// Other windows can add an attempt or finish it without this window focused.
+// BroadcastChannel also reaches the opener when localStorage is blocked.
 function pendingStorageChanged(event: StorageEvent) {
+  if (event.key === COMPOSIO_CONNECTION_COMPLETE_KEY) {
+    try {
+      reconnectReturned(JSON.parse(event.newValue ?? "null"))
+    } catch {
+      /* Ignore malformed callbacks. */
+    }
+    return
+  }
   let matched = false
   for (const [client, users] of storageObservers) {
     for (const uid of users.keys()) {
@@ -55,7 +105,9 @@ function read(uid: string): Pending[] {
   } catch {
     /* Fall back to this tab when storage is unavailable. */
   }
-  return memory.get(uid) ?? []
+  return (memory.get(uid) ?? []).filter(
+    (row) => Date.now() - row.started < lifetime
+  )
 }
 function write(uid: string, rows: Pending[]) {
   memory.set(uid, rows)
@@ -76,6 +128,22 @@ export function isComposioConnectionPending(uid: string, id: string) {
 export function isComposioAppConnectionPending(uid: string, slug: string) {
   revision()
   return read(uid).some((row) => row.slug === slug)
+}
+
+export function pendingComposioAppReconnect(uid: string, slug: string) {
+  revision()
+  const rows = read(uid)
+    .filter((row) => row.slug === slug && row.reconnect)
+    .sort((left, right) => right.started - left.started)
+  const row =
+    rows.find((row) => row.authorizing !== false || row.returned === true) ??
+    rows[0]
+  return row
+    ? {
+        id: row.id,
+        verifying: row.authorizing !== false || row.returned === true,
+      }
+    : undefined
 }
 
 export function assertNoPendingComposioConnection(uid: string, slug: string) {
@@ -154,8 +222,17 @@ export function useComposioConnectionCompletion(
     if (!uid) return
     // Watch before applying the enabled predicate: a chat tile becomes enabled
     // precisely when a matching persisted attempt appears in another window.
-    if (storageObservers.size === 0)
+    if (storageObservers.size === 0) {
       window.addEventListener("storage", pendingStorageChanged)
+      try {
+        completionChannel = new BroadcastChannel(
+          COMPOSIO_CONNECTION_COMPLETE_KEY
+        )
+        completionChannel.onmessage = (event) => reconnectReturned(event.data)
+      } catch {
+        /* The durable storage signal remains available. */
+      }
+    }
     const users = storageObservers.get(client) ?? new Map<string, number>()
     users.set(uid, (users.get(uid) ?? 0) + 1)
     storageObservers.set(client, users)
@@ -164,8 +241,11 @@ export function useComposioConnectionCompletion(
       if (count) users.set(uid, count)
       else users.delete(uid)
       if (users.size === 0) storageObservers.delete(client)
-      if (storageObservers.size === 0)
+      if (storageObservers.size === 0) {
         window.removeEventListener("storage", pendingStorageChanged)
+        completionChannel?.close()
+        completionChannel = undefined
+      }
     })
   })
   let running = false
@@ -181,11 +261,58 @@ export function useComposioConnectionCompletion(
         if (verifying.has(claim)) continue
         verifying.add(claim)
         try {
-          const result = await completeComposioConnection(
-            uid,
-            pending.slug,
-            pending.id
-          )
+          if (pending.reconnect) {
+            // Existing ACTIVE ledger state and popup closure are not OAuth success.
+            // Require this exact attempt's hosted callback before provider checks.
+            let callback: {
+              connectionId?: string
+              completedAt?: number
+            } | null = null
+            try {
+              callback = JSON.parse(
+                localStorage.getItem(COMPOSIO_CONNECTION_COMPLETE_KEY) ?? "null"
+              )
+            } catch {
+              /* Wait for a valid callback. */
+            }
+            if (
+              !pending.returned &&
+              (callback?.connectionId !== pending.id ||
+                typeof callback.completedAt !== "number" ||
+                callback.completedAt < pending.started)
+            )
+              continue
+          }
+          if (pending.reconnect && !pending.returned) {
+            try {
+              reconnectReturned(
+                JSON.parse(
+                  localStorage.getItem(COMPOSIO_CONNECTION_COMPLETE_KEY) ??
+                    "null"
+                )
+              )
+            } catch {
+              /* BroadcastChannel already records its callback. */
+            }
+          }
+          const result =
+            pending.reconnect && pending.slug === "confluence"
+              ? await checkComposioConnection(
+                  uid,
+                  pending.slug,
+                  pending.id
+                ).then((checked) => ({
+                  err: checked.err,
+                  ok: checked.ok
+                    ? {
+                        status:
+                          checked.ok.status === "valid" ? "active" : "finished",
+                        reused: false,
+                        connectedAccountId: pending.id,
+                      }
+                    : undefined,
+                }))
+              : await completeComposioConnection(uid, pending.slug, pending.id)
           if (user()?.uid !== uid) break
           if (
             !read(uid).some(
@@ -194,8 +321,9 @@ export function useComposioConnectionCompletion(
           )
             continue
           if (result.err) {
-            if (!warned.has(pending.id)) {
-              warned.add(pending.id)
+            const warnKey = JSON.stringify([uid, pending.id, pending.started])
+            if (!warned.has(warnKey)) {
+              warned.add(warnKey)
               toast.error(
                 "Couldn't verify the connected account yet. We'll retry."
               )
@@ -228,6 +356,12 @@ export function useComposioConnectionCompletion(
               }),
               { id: `composio-connected:${uid}:${pending.id}` }
             )
+          else if (pending.reconnect)
+            toast.error(
+              t(msg("Couldn't reconnect {{appName}}. Try again."), {
+                appName: pending.name ?? pending.slug,
+              })
+            )
           for (const queryKey of [
             ["composio-apps"],
             ["onboarding-journey"],
@@ -257,7 +391,7 @@ export function useComposioConnectionCompletion(
       window.removeEventListener("focus", focus)
     })
   })
-  return (slug: string, id: string, name?: string) => {
+  return (slug: string, id: string, name?: string, reconnect = false) => {
     const uid = user()?.uid
     if (!uid) return
     write(uid, [
@@ -267,6 +401,7 @@ export function useComposioConnectionCompletion(
         id,
         started: Date.now(),
         authorizing: true,
+        ...(reconnect ? { reconnect: true } : {}),
         ...(name ? { name: name.slice(0, 200) } : {}),
       },
     ])

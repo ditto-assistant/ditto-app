@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Check, Plug } from "@/components/v2/V2AppIcons"
 import { useAuth } from "@/hooks/useAuth"
 import { useComposioApps } from "@/hooks/useComposioApps"
+import { pendingComposioAppReconnect } from "@/hooks/useComposioConnectionCompletion"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"
@@ -100,7 +101,7 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
     limit: 5,
     enabled: enabled() && slugs().length > 0,
   }))
-  const liveStatuses = createMemo(() => {
+  const liveApps = createMemo(() => {
     void user()?.uid
     const selected = slugs()
     if (
@@ -109,13 +110,13 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
       catalog.isPending ||
       catalog.isPlaceholderData
     )
-      return new Map<string, string>()
+      return new Map<string, import("@/api/composio").ComposioApp>()
     const data = untrackedQueryData(catalog)
     return new Map(
       data?.pages.flatMap((page) =>
         page.apps
           .filter((app) => selected.includes(app.slug))
-          .map((app) => [app.slug, app.connectionStatus] as const)
+          .map((app) => [app.slug, app] as const)
       ) ?? []
     )
   })
@@ -150,10 +151,54 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
         <div class="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2">
           <For each={props.apps}>
             {(app) => {
-              const status = () =>
-                app.source === "composio"
-                  ? (liveStatuses().get(app.slug) ?? app.connectionStatus)
-                  : app.connectionStatus
+              const reconnectAttempt = () => {
+                const uid = user()?.uid
+                return uid
+                  ? pendingComposioAppReconnect(uid, app.slug)
+                  : undefined
+              }
+              const status = () => {
+                if (app.source !== "composio") return app.connectionStatus
+                const current =
+                  liveApps().get(app.slug)?.connectionStatus ??
+                  app.connectionStatus
+                // A reconnect can retain an old ACTIVE ledger entry. Do not
+                // turn it green before the explicit attempt is verified.
+                const attempt = reconnectAttempt()
+                return current === "connected" && attempt
+                  ? attempt.verifying
+                    ? "connecting"
+                    : "needs_attention"
+                  : current
+              }
+              const reconnectId = () => {
+                const live = liveApps().get(app.slug)
+                const attempt = reconnectAttempt()
+                // Closure can be COOP, not cancellation. Keep late callback
+                // verification queued, but let the user retry explicitly.
+                if (
+                  status() === "needs_attention" &&
+                  attempt &&
+                  live?.connections.some(
+                    (connection) => connection.id === attempt.id
+                  )
+                )
+                  return attempt.id
+                if (live?.connectionStatus !== "needs_attention")
+                  return undefined
+                const broken = live.connections.filter(
+                  (connection) =>
+                    connection.needsReconnect || connection.status !== "ACTIVE"
+                )
+                // The server also marks abandoned INITIATED/INITIALIZING and
+                // disabled ACTIVE grants as needing attention. Fresh pending
+                // grants remain non-actionable because their app is connecting.
+                const candidates = broken.length ? broken : live.connections
+                return (
+                  candidates.find((connection) => connection.isDefault) ??
+                  candidates[0]
+                )?.id
+              }
               const identity = () => (
                 <>
                   <ChatAppTileIdentity app={app} />
@@ -163,7 +208,9 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
                     <Show when={status() === "connected"}>
                       <Check class="size-3.5" aria-hidden="true" />
                     </Show>
-                    {label(status())}
+                    {status() === "needs_attention" && reconnectId()
+                      ? t(msg("Reconnect"))
+                      : label(status())}
                   </span>
                 </>
               )
@@ -216,7 +263,12 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
                     name={app.name}
                     class={connectionTileClass}
                     connectionStatus={status()}
-                    statusLabel={label(status())}
+                    reconnectId={reconnectId()}
+                    statusLabel={
+                      status() === "needs_attention" && reconnectId()
+                        ? t(msg("Reconnect"))
+                        : label(status())
+                    }
                   >
                     {identity()}
                   </ChatComposioConnectButton>

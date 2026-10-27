@@ -107,6 +107,7 @@ export function useComposioApps(
 
 export interface ConnectComposioAppVariables extends ComposioConnectRequest {
   connectionId?: string
+  verifyReconnect?: boolean
   slug: string
 }
 
@@ -149,7 +150,7 @@ export function useConnectComposioApp(
     Error,
     ConnectComposioAppVariables
   >(() => ({
-    mutationFn: async ({ slug, alias, connectionId }) => {
+    mutationFn: async ({ slug, alias, connectionId, verifyReconnect }) => {
       const uid = user()?.uid
       if (!uid) throw new Error("Sign in to connect an app.")
       const name = completionName?.()
@@ -166,7 +167,9 @@ export function useConnectComposioApp(
           throw new Error("The signed-in account changed.")
         // An existing ACTIVE ledger entry is not proof that reauthorization
         // finished. Reconnect is checked after the hosted window returns.
-        if (!connectionId) {
+        if (connectionId && verifyReconnect) {
+          trackCompletion(slug, result.connectedAccountId, name, true)
+        } else if (!connectionId) {
           if (name) trackCompletion(slug, result.connectedAccountId, name)
           else trackCompletion(slug, result.connectedAccountId)
         }

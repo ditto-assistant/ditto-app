@@ -154,13 +154,19 @@ export function signalComposioConnectionComplete(
   const connectionId = new URL(target.location.href).searchParams.get(
     "composio_reconnect_id"
   )
-  writeStorage(
-    COMPOSIO_CONNECTION_COMPLETE_KEY,
-    JSON.stringify({
-      nonce: `${new Date().toISOString()}:${Math.random().toString(36).slice(2)}`,
-      ...(connectionId ? { connectionId } : {}),
-    })
-  )
+  const completed = {
+    completedAt: Date.now(),
+    nonce: `${new Date().toISOString()}:${Math.random().toString(36).slice(2)}`,
+    ...(connectionId ? { connectionId } : {}),
+  }
+  writeStorage(COMPOSIO_CONNECTION_COMPLETE_KEY, JSON.stringify(completed))
+  try {
+    const channel = new BroadcastChannel(COMPOSIO_CONNECTION_COMPLETE_KEY)
+    channel.postMessage(completed)
+    channel.close()
+  } catch {
+    /* Storage remains the fallback on older browsers. */
+  }
 }
 
 /** Subscribes to connection completions and bundle-run progress. */
