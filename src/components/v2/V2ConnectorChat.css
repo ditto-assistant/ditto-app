@@ -1613,6 +1613,14 @@ button.v2-connector-attachment-state {
     border-color: color-mix(in srgb, var(--v2-ink) 42%, var(--v2-line));
   }
 
+  /* The inline desktop shell draws its border on the shared frame. Keep the
+     error visible through that frame's important border and focus rules. */
+  .v2-product-shell
+    .has-inline-connector
+    .v2-composer-frame:has(.v2-connector-composer-field[aria-invalid="true"]) {
+    border-color: var(--destructive) !important;
+  }
+
   .v2-connector-composer-attach,
   .v2-connector-composer-send {
     border-color: transparent;
