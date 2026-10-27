@@ -4,6 +4,12 @@ import {
   V2FilesFolderBrowser,
 } from "@/components/v2/V2FilesSurface"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import {
+  agentTasksReturnSurface,
+  returnFromAgentTasks,
+} from "@/hooks/useHomeScreen"
+import { V2Icon } from "@/components/v2/V2Brand"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { msg, T, useT } from "@/i18n"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { AgentJobsList } from "./AgentJobsList"
@@ -11,6 +17,8 @@ import { AgentJobsList } from "./AgentJobsList"
 export function AgentTasksSurface() {
   const t = useT()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const canReturnToConversation = () =>
+    ["chat", "new-chat", "temporary"].includes(agentTasksReturnSurface())
   const [createActionTarget, setCreateActionTarget] =
     createSignal<HTMLElement>()
   const [statusActionTarget, setStatusActionTarget] =
@@ -35,6 +43,16 @@ export function AgentTasksSurface() {
               <V2FilesFolderBrowser layout="carousel" tasksSelected />
             </Show>
             <div class="v2-storage-files-tray v2-tasks-files-tray">
+              <Show when={canReturnToConversation()}>
+                <button
+                  type="button"
+                  class="v2-surface-return-button"
+                  onClick={() => runAfterSurfaceLeave(returnFromAgentTasks)}
+                >
+                  <V2Icon name="back" />
+                  <T>Back to conversation</T>
+                </button>
+              </Show>
               <header
                 class="v2-storage-file-heading"
                 classList={{ "is-desktop": isDesktop() }}

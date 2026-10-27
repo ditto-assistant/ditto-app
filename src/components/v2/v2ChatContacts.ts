@@ -110,7 +110,7 @@ export interface V2ChatContact {
   threads?: V2ChatContactConversation[]
   /** Pin state of the agent's main thread; false for every other kind. */
   pinned?: boolean
-  /** Server total, never a visible chat-count badge. */
+  /** Server total with a loaded-conversation floor; includes the main chat. */
   threadCount?: number
   mainThreadId?: string
   connections?: AgentConnection[]
@@ -342,6 +342,7 @@ function buildConnectedAgentContacts(
     const conversations = group
       .map((session) => toConversation(session, activityAt))
       .sort(newestFirst)
+    const threadCount = Math.max(agent?.threadCount ?? 0, conversations.length)
     contacts.push({
       id: `agent:${key}`,
       kind: "agent",
@@ -350,11 +351,13 @@ function buildConnectedAgentContacts(
         connectorLabel ||
         latest.title ||
         "Untitled agent",
-      subtitle: countLabel(
-        Math.max(agent?.threadCount ?? 0, conversations.length)
-      ),
+      subtitle: countLabel(threadCount),
+      threadCount,
       connectorLabel,
       agentId,
+      mainThreadId:
+        agent?.mainThreadId ||
+        group.find((session) => session.threadKind === "main")?.id,
       resourceAgentId: agentId,
       folderKey: `agent:${key}`,
       status: agent?.status || latest.status,
@@ -462,6 +465,11 @@ export function buildV2ChatContacts(
       resourceAgentId: mainIdentity.agentId,
       agentId: mainIdentity.agentId,
       mainThreadId: mainIdentity.mainThreadId,
+      threadCount: Math.max(
+        chatAgents?.find((agent) => agent.id === mainIdentity.agentId)
+          ?.threadCount ?? 0,
+        ordinary.length + 1
+      ),
       virtualMain: mainIdentity.virtual,
       folderKey: `agent:${mainIdentity.agentId}`,
       status: "active",
@@ -487,6 +495,7 @@ export function buildV2ChatContacts(
     )
     const mainThread = toConversation(folder.mainThread, activityAt)
     const agent = chatAgents?.find((agent) => agent.id === folder.agentId)
+    const threadCount = Math.max(agent?.threadCount ?? 0, threads.length + 1)
     const harness = mcpBrandingEnabled
       ? mcpHarnessIdentity(agent?.metadata)
       : undefined
@@ -507,13 +516,8 @@ export function buildV2ChatContacts(
       kind: "agent",
       name: folder.label,
       logoKey: harness?.logoKey,
-      subtitle: countLabel(
-        Math.max(
-          chatAgents?.find((agent) => agent.id === folder.agentId)
-            ?.threadCount ?? 0,
-          threads.length + 1
-        )
-      ),
+      subtitle: countLabel(threadCount),
+      threadCount,
       connectorLabel,
       resourceAgentId: folder.agentId,
       agentId: folder.agentId,

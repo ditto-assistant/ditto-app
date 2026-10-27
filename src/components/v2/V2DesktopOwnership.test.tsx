@@ -10,6 +10,16 @@ vi.mock("@/hooks/useChatSections", () => ({
     unfile: async () => {},
   }),
 }))
+// Saved-section metadata fetching is covered by its hook tests. This shell
+// fixture has no saved sections or query provider.
+vi.mock("@/hooks/useChatSectionThreads", () => ({
+  useChatSectionThreads: () => ({
+    records: () => ({}),
+    failed: () => new Set<string>(),
+    loading: () => false,
+    retry: vi.fn(),
+  }),
+}))
 import {
   fireEvent,
   render,
@@ -105,6 +115,13 @@ vi.mock("@/components/QuickSearch", () => ({
 
 vi.mock("@/components/v2/V2ChatContactsSidebar", () => ({
   default: () => <section aria-label="Dittos and chats">Chat contacts</section>,
+}))
+
+// Space recovery has focused query and dialog coverage; shell ownership
+// does not require the account's accessible Space directory.
+vi.mock("@/components/v2/V2AgentLocationDialog", () => ({
+  default: () => null,
+  V2AgentSpaceContext: () => null,
 }))
 
 // The Ditto group now remains mounted for accounts without saved chats.
@@ -772,6 +789,71 @@ describe("V2 desktop content ownership", () => {
     // DittoStorage is BYOK; an unconfigured provider says nothing at all now.
     expect(within(main).queryByText("DittoStorage")).not.toBeInTheDocument()
   })
+
+  it.each(["chat", "new-chat", "temporary"])(
+    "offers the recorded %s return from Files without opening a new chat",
+    async (origin) => {
+      mocks.filesReturnSurface = origin
+      render(() => <V2FilesSurface />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Back to conversation" })
+      )
+      expect(mocks.returnFromFiles).toHaveBeenCalledOnce()
+      expect(mocks.requestNewChat).not.toHaveBeenCalled()
+      expect(mocks.requestMainAgent).not.toHaveBeenCalled()
+      expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
+    }
+  )
+  it.each(["list", "create", "editor"])(
+    "keeps the conversation return available in Files %s view",
+    (view) => {
+      mocks.filesReturnSurface = "chat"
+      mocks.directoryView = view
+      if (view === "editor")
+        mocks.previewTarget = { agentId: "main", artifactId: "artifact-1" }
+      render(() => <V2FilesSurface />)
+      expect(
+        screen.getAllByRole("button", { name: "Back to conversation" })
+      ).toHaveLength(1)
+    }
+  )
+  it("does not replace a task origin with a conversation return", () => {
+    mocks.filesReturnSurface = "agent-tasks"
+    render(() => <V2FilesSurface />)
+    expect(
+      screen.queryByRole("button", { name: "Back to conversation" })
+    ).toBeNull()
+    expect(screen.getByRole("button", { name: "Back to tasks" })).toBeVisible()
+  })
+  it.each([false, true])(
+    "defers the conversation return to a dirty editor (%s)",
+    async (allowed) => {
+      mocks.filesReturnSurface = "chat"
+      mocks.directoryView = "editor"
+      mocks.previewTarget = { agentId: "main", artifactId: "artifact-1" }
+      render(() => <V2FilesSurface />)
+      let finish!: (allowed: boolean) => void
+      const release = registerSurfaceLeaveGuard({
+        shouldBlock: () => true,
+        beforeLeave: () =>
+          new Promise<boolean>((resolve) => {
+            finish = resolve
+          }),
+      })
+      try {
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Back to conversation" })
+        )
+        expect(mocks.returnFromFiles).not.toHaveBeenCalled()
+        finish(allowed)
+        await waitFor(() =>
+          expect(mocks.returnFromFiles).toHaveBeenCalledTimes(allowed ? 1 : 0)
+        )
+      } finally {
+        release()
+      }
+    }
+  )
 
   it("returns to Tasks after opening a task project in Files at desktop and mobile widths", async () => {
     mocks.filesReturnSurface = "agent-tasks"

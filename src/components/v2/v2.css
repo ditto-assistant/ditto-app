@@ -19267,7 +19267,7 @@ html.dark
 @media (min-width: 1024px) {
   .v2-product-shell {
     grid-template-columns:
-      var(--v2-desktop-sidebar-width, clamp(360px, 32vw, 480px))
+      var(--v2-desktop-sidebar-width, 344px)
       minmax(0, 1fr);
   }
 

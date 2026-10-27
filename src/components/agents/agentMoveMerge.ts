@@ -6,6 +6,7 @@ import {
   groupGraphSwitcherGraphs,
 } from "@/components/graphSwitcherGraphs"
 import { MAIN_AGENT_ID } from "@/components/threads/agentFolders"
+import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 
 /** "" and "main" both address the caller's personal main memory. */
 export function normalizeKg(kg: string | undefined | null): string {
@@ -38,6 +39,22 @@ export function moveDestinationGroups(
 ): GraphSwitcherGroup[] {
   return groupGraphSwitcherGraphs(
     graphs.filter((g) => g.canWrite && !isCurrentGraph(g, currentKgID))
+  )
+}
+
+/** UI eligibility only; the server verifies administration rights again. */
+export function canMoveAgent(
+  agent: ChatAgent,
+  sourceGraph: AccessibleKnowledgeGraph | undefined
+): boolean {
+  return (
+    !!sourceGraph?.canWrite &&
+    agent.id !== MAIN_AGENT_ID &&
+    agent.kind !== "main" &&
+    resolveMainAgentIdentity(agent.kgId, [agent]).agentId !== agent.id &&
+    !agent.id.startsWith("template-") &&
+    agent.status !== "archived" &&
+    agent.status !== "deleted"
   )
 }
 

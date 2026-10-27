@@ -7,8 +7,9 @@
 export const V2_DESKTOP_SIDEBAR_WIDTH_STORAGE_KEY =
   "ditto.v2.desktopSidebarWidth"
 
-/** Keep the compact width available to users who choose it. The responsive
-    default is wider so headers and chat context have room without resizing. */
+/** Includes the 56px icon rail, leaving 288px for chat names and controls. */
+export const V2_DESKTOP_SIDEBAR_DEFAULT_WIDTH = 344
+/** Compact navigation and an explicitly resized chat sidebar can stay narrow. */
 export const V2_DESKTOP_SIDEBAR_MIN_WIDTH = 288
 export const V2_DESKTOP_SIDEBAR_MAX_WIDTH = 800
 export const V2_DESKTOP_SIDEBAR_KEYBOARD_STEP = 16

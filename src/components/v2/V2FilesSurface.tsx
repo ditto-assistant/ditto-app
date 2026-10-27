@@ -77,6 +77,8 @@ export default function V2FilesSurface() {
   const memoriesSelected = () => filesMemoryView() !== "closed"
   const memoryGraphOpen = () => filesMemoryView() === "graph"
   const canReturnToTasks = () => filesReturnSurface() === "agent-tasks"
+  const canReturnToConversation = () =>
+    ["chat", "new-chat", "temporary"].includes(filesReturnSurface())
 
   return (
     <section
@@ -87,6 +89,18 @@ export default function V2FilesSurface() {
         "is-memory-graph-open": memoryGraphOpen(),
       }}
     >
+      <Show when={canReturnToConversation()}>
+        <div class="v2-files-nested-task-return">
+          <button
+            type="button"
+            class="v2-surface-return-button"
+            onClick={() => runAfterSurfaceLeave(returnFromFiles)}
+          >
+            <V2Icon name="back" />
+            <span>{t(msg("Back to conversation"))}</span>
+          </button>
+        </div>
+      </Show>
       <Switch>
         <Match
           when={

@@ -3,12 +3,59 @@ import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
 const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
+const studioStyles = readFileSync(
+  resolve("src/components/v2/V2StudioShell.css"),
+  "utf8"
+)
 const revealStyles = styles.slice(
   styles.indexOf("/* Mobile sidebar reveal"),
   styles.indexOf("/* End mobile sidebar reveal. */")
 )
 
 describe("V2 mobile sidebar reveal style contract", () => {
+  it("gives Studio phone drawers more space while reserving an outside dismiss target", () => {
+    const geometry = studioStyles.match(
+      /--v2-mobile-sidebar-reveal-width: min\((\d+)px, calc\(100vw - (\d+)px\)\);/
+    )
+    expect(geometry).not.toBeNull()
+    const cap = Number(geometry![1])
+    const dismiss = Number(geometry![2])
+    for (const [viewport, width] of [
+      [320, 272],
+      [375, 327],
+      [390, 342],
+      [820, 400],
+    ]) {
+      const resolved = Math.min(cap, viewport - dismiss)
+      expect(resolved).toBe(width)
+      expect(viewport - resolved).toBeGreaterThanOrEqual(48)
+    }
+    expect(studioStyles).toMatch(
+      /\.v2-studio-mobile-overlay \.v2-mobile-sidebar\.is-app-menu \{[^}]*width: var\(--v2-mobile-sidebar-reveal-width\);/
+    )
+    expect(studioStyles).toMatch(
+      /\.v2-studio-shell \.v2-sidebar-stage-dismiss \{[^}]*left: var\(--v2-mobile-sidebar-reveal-width\);[^}]*width: calc\(100% - var\(--v2-mobile-sidebar-reveal-width\)\);/
+    )
+  })
+
+  it("keeps Studio safe-area padding and transform-only drawer motion", () => {
+    expect(studioStyles).toMatch(
+      /\.v2-studio-sidebar\.is-mobile \{[^}]*padding-top: calc\(8px \+ env\(safe-area-inset-top\)\);[^}]*padding-bottom: max\(8px, env\(safe-area-inset-bottom\)\);/
+    )
+    expect(studioStyles).toContain(
+      "transform: translateX(var(--v2-mobile-sidebar-drag-offset, 0px))"
+    )
+    expect(studioStyles).toContain(
+      "transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1)"
+    )
+    const reduced = studioStyles.slice(
+      studioStyles.indexOf("@media (prefers-reduced-motion: reduce)")
+    )
+    expect(reduced).toMatch(
+      /\.v2-studio-mobile-overlay \.v2-mobile-sidebar\.is-app-menu \{[^}]*transition: none;[^}]*animation: none;/
+    )
+  })
+
   it("visually masks only a duplicate directory while keeping page context mounted", () => {
     expect(styles).toMatch(
       /\.v2-mobile-chat-directory:has\(\.v2-chat-contacts__directory\) \{[^}]*visibility: hidden;/

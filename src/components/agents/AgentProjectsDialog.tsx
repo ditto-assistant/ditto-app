@@ -84,12 +84,12 @@ export function AgentProjectsDialog(props: {
       <DialogContent class="max-w-md" data-testid="agent-projects-dialog">
         <DialogHeader>
           <DialogTitle>
-            <T>Projects</T>
+            <T>Code projects</T>
           </DialogTitle>
           <DialogDescription>
             {t(
               msg(
-                "Choose the projects {{name}} works with. Their repositories, files and apps join its context in chat, within the tools it may use."
+                "Choose the Code projects {{name}} works with. Their repositories, files and apps join its context in chat. To organize conversations, use sidebar sections."
               ),
               { name: props.agentName }
             )}

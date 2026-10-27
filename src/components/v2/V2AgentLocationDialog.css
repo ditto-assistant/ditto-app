@@ -1,0 +1,277 @@
+.v2-agent-space-context {
+  display: flex;
+  align-items: center;
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.v2-agent-space-context button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v2-muted);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.v2-agent-space-context button:hover {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+@media (pointer: coarse) {
+  .v2-agent-space-context button {
+    min-height: 44px;
+  }
+}
+
+.v2-agent-space-context button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.v2-agent-space-context button:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+}
+
+/* The desktop top bar already names the Space. Mobile hides that label,
+   so keep location beside the agent-finding controls in the drawer. */
+.v2-studio-sidebar.is-mobile
+  .v2-studio-section-head:has(.v2-agent-space-context) {
+  position: relative;
+  padding-bottom: 22px;
+}
+
+.v2-studio-sidebar.is-mobile .v2-agent-space-label {
+  position: absolute;
+  left: 8px;
+  bottom: 2px;
+  width: calc(100% - 16px);
+  height: auto;
+  margin: 0;
+  clip: auto;
+  clip-path: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v2-studio-sidebar.is-mobile .v2-agent-space-context button {
+  min-height: 44px;
+}
+
+.v2-agent-location-dialog {
+  width: min(540px, calc(100vw - 32px));
+  max-height: min(760px, calc(100dvh - 32px));
+  overflow-y: auto;
+  color: var(--v2-ink);
+  gap: 18px;
+}
+
+.v2-agent-location-current {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding-block: 12px;
+  border-block: 1px solid var(--v2-line);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.v2-agent-location-current > svg,
+.v2-agent-location-result > svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.v2-agent-location-meta,
+.v2-agent-location-footnote {
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.v2-agent-location-search {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.v2-agent-location-search-controls {
+  display: flex;
+  gap: 8px;
+}
+
+.v2-agent-location-search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--v2-line);
+  border-radius: 8px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  caret-color: var(--v2-ink);
+  font: inherit;
+}
+
+.v2-agent-location-search input::placeholder {
+  color: var(--v2-muted);
+}
+
+.v2-agent-location-search button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--v2-line);
+  border-radius: 8px;
+  background: var(--v2-action);
+  color: var(--v2-action-ink);
+}
+
+.v2-agent-location-search button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.v2-agent-location-summary {
+  font-size: 12px;
+  color: var(--v2-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.v2-agent-location-results {
+  min-height: 0;
+  max-height: min(380px, 44dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--v2-line) transparent;
+}
+
+.v2-agent-location-space + .v2-agent-location-space {
+  padding-top: 16px;
+  margin-top: 12px;
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-agent-location-space h3 {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.v2-agent-location-result-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.v2-agent-location-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  flex: 1;
+  min-width: 0;
+  padding: 8px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 14px;
+}
+
+.v2-agent-location-move {
+  flex: none;
+  min-height: 44px;
+  padding: 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--v2-ink);
+}
+
+.v2-agent-location-move:hover {
+  background: var(--v2-raised);
+}
+
+.v2-agent-location-result-text {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.v2-agent-location-result:hover {
+  background: var(--v2-raised);
+}
+
+.v2-agent-location-note {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-block: 8px;
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+
+.v2-agent-location-text-action,
+.v2-agent-location-note button {
+  min-height: 36px;
+  color: var(--v2-ink);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-align: left;
+}
+
+.v2-agent-location-empty {
+  padding-block: 12px;
+  color: var(--v2-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.v2-agent-location-dialog :is(input, button):focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+}
+
+.v2-agent-location-dialog button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+@media (max-width: 640px) {
+  .v2-agent-location-dialog {
+    width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+    padding: 18px;
+    gap: 14px;
+  }
+}
+
+@media (pointer: coarse) {
+  .v2-agent-space-context button,
+  .v2-agent-location-dialog button,
+  .v2-agent-location-search input {
+    min-height: 44px;
+  }
+}

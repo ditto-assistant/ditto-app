@@ -56,9 +56,9 @@ describe("connected-chat destination toggle", () => {
     expect(reply).toHaveAttribute("title", label)
     expect(reply).toHaveAttribute("aria-pressed", "true")
     const privateReply = screen.getByRole("button", {
-      name: "Ask Ditto privately",
+      name: "Ask Ditto",
     })
-    expect(privateReply).toHaveTextContent("Ask Ditto privately")
+    expect(privateReply).toHaveTextContent("Ask Ditto")
     expect(privateReply).toHaveAttribute("aria-pressed", "false")
   })
 
@@ -82,18 +82,73 @@ describe("connected-chat destination toggle", () => {
     expect(
       screen.getByRole("button", { name: "Reply in Discord" })
     ).toHaveAttribute("aria-pressed", "false")
-    expect(
-      screen.getByRole("button", { name: "Ask Ditto privately" })
-    ).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "Ask Ditto" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
 
     setActiveSession(session({ provider: "unknown" }))
     setPrivateMode(false)
     expect(
       screen.getByRole("button", { name: "Reply to chat" })
     ).toHaveAttribute("aria-pressed", "true")
-    expect(
-      screen.getByRole("button", { name: "Ask Ditto privately" })
-    ).toHaveAttribute("aria-pressed", "false")
+    expect(screen.getByRole("button", { name: "Ask Ditto" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    )
+  })
+
+  it("keeps the actual recipient and audience cue in sync without replacing the control", () => {
+    const [activeSession, setActiveSession] = createSignal({
+      ...session({ provider: "telegram" }),
+      title: "Aurora Launch Crew",
+    })
+    const [privateMode, setPrivateMode] = createSignal(false)
+    render(() => (
+      <ConnectorDestinationToggle
+        session={activeSession()}
+        privateMode={privateMode()}
+        onDitto={() => setPrivateMode(true)}
+        onThread={() => setPrivateMode(false)}
+      />
+    ))
+    const cue = screen.getByRole("status")
+    const destinations = screen.getByRole("group", { name: "Send to" })
+    expect(destinations).toHaveAttribute("aria-describedby", cue.id)
+    expect(cue).toHaveTextContent("To: Aurora Launch Crew")
+    expect(cue).toHaveTextContent("Visible to participants in this chat.")
+
+    screen.getByRole("button", { name: /^Ask Ditto$/ }).click()
+    expect(screen.getByRole("status")).toBe(cue)
+    expect(cue).toHaveTextContent("Context: Aurora Launch Crew")
+    expect(cue).toHaveTextContent("Not posted to this chat.")
+    expect(cue).not.toHaveTextContent("Visible to participants")
+    // The boundary is provider posting, not who can access the active Space.
+    expect(cue).not.toHaveTextContent(/only you|private|no one else/i)
+
+    setActiveSession({
+      ...session({ provider: "slack" }),
+      title: "Release room",
+    })
+    expect(cue).toHaveTextContent("Context: Release room")
+    expect(cue).not.toHaveTextContent("Aurora Launch Crew")
+    screen.getByRole("button", { name: "Reply in Slack" }).click()
+    expect(cue).toHaveTextContent("To: Release room")
+    expect(cue).toHaveTextContent("Visible to participants in this chat.")
+    expect(cue).not.toHaveTextContent("Not posted")
+  })
+
+  it("uses a truthful fallback when the connected conversation has no title", () => {
+    render(() => (
+      <ConnectorDestinationToggle
+        session={{ ...session(), title: "   " }}
+        privateMode
+      />
+    ))
+    expect(screen.getByRole("status")).toHaveTextContent("Context: This chat")
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Not posted to this chat."
+    )
   })
 
   it("calls only the chosen destination handler and focuses provider reply", () => {
@@ -107,7 +162,7 @@ describe("connected-chat destination toggle", () => {
       />
     ))
 
-    screen.getByRole("button", { name: "Ask Ditto privately" }).click()
+    screen.getByRole("button", { name: "Ask Ditto" }).click()
     expect(onDitto).toHaveBeenCalledOnce()
     expect(onThread).not.toHaveBeenCalled()
 
@@ -140,7 +195,7 @@ describe("connected-chat destination toggle", () => {
     expect(onThread).not.toHaveBeenCalled()
 
     const privateReply = screen.getByRole("button", {
-      name: "Ask Ditto privately",
+      name: "Ask Ditto",
     })
     expect(privateReply).toBeEnabled()
     privateReply.click()

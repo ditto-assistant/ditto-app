@@ -15,17 +15,21 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { AgentProjectsDialog } from "@/components/agents/AgentProjectsDialog"
 import { AgentSkillsDialog } from "@/components/agents/AgentSkillsDialog"
+import V2AgentLocationDialog from "@/components/v2/V2AgentLocationDialog"
+import V2ExternalSaveDestinationsDialog from "@/components/v2/V2ExternalSaveDestinationsDialog"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { isCanonicalSpaceMainSession } from "@/lib/mainAgentIdentity"
+import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 
-/** Actions for one Ditto, shared by the desktop and mobile Chats sidebar. */
+/** Actions for one agent, shared by the desktop and mobile Chats sidebar. */
 export default function V2AgentRowMenu(props: {
   agentId: string
   agentName: string
   mainThreadId?: string
   onNavigate?: () => void
+  showNewAgent?: boolean
 }) {
   const t = useT()
   const { user } = useAuth()
@@ -37,6 +41,8 @@ export default function V2AgentRowMenu(props: {
   // The dialog owns the projects queries: a row menu per agent must not.
   const [projectsOpen, setProjectsOpen] = createSignal(false)
   const [skillsOpen, setSkillsOpen] = createSignal(false)
+  const [locationOpen, setLocationOpen] = createSignal(false)
+  const [destinationsOpen, setDestinationsOpen] = createSignal(false)
   let request: AbortController | undefined
 
   const cancel = () => {
@@ -46,6 +52,13 @@ export default function V2AgentRowMenu(props: {
   }
   createEffect(on([() => user()?.uid, kg], cancel, { defer: true }))
   onCleanup(cancel)
+
+  const openConnectionSetup = () => {
+    if (!destinationsOpen() || deferSurfaceLeave(openConnectionSetup)) return
+    setDestinationsOpen(false)
+    surfaces.openSettings("mcp")
+    props.onNavigate?.()
+  }
 
   const configure = async (): Promise<void> => {
     if (loading()) return
@@ -80,7 +93,7 @@ export default function V2AgentRowMenu(props: {
         !isMainThread(session) ||
         (session.agentId && session.agentId !== agentId && !resolvedMainAlias)
       ) {
-        throw new Error("The Ditto configuration could not be loaded")
+        throw new Error("The agent configuration could not be loaded")
       }
 
       threads.registerThreadMetadata(session)
@@ -107,7 +120,7 @@ export default function V2AgentRowMenu(props: {
         as="button"
         type="button"
         class="v2-agent-row-menu"
-        aria-label={t(msg("Ditto actions for {{name}}"), {
+        aria-label={t(msg("Agent actions for {{name}}"), {
           name: props.agentName,
         })}
         onClick={(event: MouseEvent) => event.stopPropagation()}
@@ -134,11 +147,22 @@ export default function V2AgentRowMenu(props: {
           </Show>
         </DropdownMenuItem>
         <DropdownMenuItem
+          onSelect={() => setLocationOpen(true)}
+          data-testid="agent-location-menu-item"
+        >
+          <V2Icon name="graph" aria-hidden="true" />
+          <T>Space &amp; location…</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setDestinationsOpen(true)}>
+          <V2Icon name="link" aria-hidden="true" />
+          <T>Save destinations…</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem
           onSelect={() => setProjectsOpen(true)}
           data-testid="agent-projects-menu-item"
         >
           <V2Icon name="folder" aria-hidden="true" />
-          <T>Projects…</T>
+          <T>Code projects…</T>
         </DropdownMenuItem>
         <DropdownMenuItem
           onSelect={() => setSkillsOpen(true)}
@@ -147,12 +171,40 @@ export default function V2AgentRowMenu(props: {
           <V2Icon name="sliders" aria-hidden="true" />
           <T>Skills…</T>
         </DropdownMenuItem>
+        <Show when={props.showNewAgent}>
+          <DropdownMenuItem
+            onSelect={() => {
+              threads.setEditingSession(null)
+              modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
+              props.onNavigate?.()
+            }}
+          >
+            <V2Icon name="plus" aria-hidden="true" />
+            <T>New agent</T>
+          </DropdownMenuItem>
+        </Show>
       </DropdownMenuContent>
+      <Show when={locationOpen()}>
+        <V2AgentLocationDialog
+          agentId={props.agentId}
+          agentName={props.agentName}
+          onClose={() => setLocationOpen(false)}
+          onNavigate={props.onNavigate}
+        />
+      </Show>
       <Show when={projectsOpen()}>
         <AgentProjectsDialog
           agentId={props.agentId}
           agentName={props.agentName}
           onClose={() => setProjectsOpen(false)}
+        />
+      </Show>
+      <Show when={destinationsOpen()}>
+        <V2ExternalSaveDestinationsDialog
+          agentId={props.agentId}
+          agentName={props.agentName}
+          onClose={() => setDestinationsOpen(false)}
+          onOpenSetup={openConnectionSetup}
         />
       </Show>
       <Show when={skillsOpen()}>

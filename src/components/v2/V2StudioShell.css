@@ -1375,7 +1375,7 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
     --v2-desktop-rail-width: 56px;
     --v2-shell-corner-radius: 16px;
     --v2-header-join-radius: var(--v2-shell-corner-radius);
-    grid-template-columns: var(--v2-desktop-sidebar-width, 248px) minmax(0, 1fr);
+    grid-template-columns: var(--v2-desktop-sidebar-width, 344px) minmax(0, 1fr);
   }
   .v2-studio-shell.v2-product-shell.is-desktop-rail-only {
     grid-template-columns: var(--v2-desktop-rail-width) minmax(0, 1fr);
@@ -1526,7 +1526,7 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
 }
 @media (max-width: 1023px) {
   .v2-studio-shell.v2-product-shell {
-    --v2-mobile-sidebar-reveal-width: min(280px, calc(100vw - 48px));
+    --v2-mobile-sidebar-reveal-width: min(400px, calc(100vw - 48px));
     --v2-mobile-sidebar-stage-scale: 1;
   }
   .v2-studio-shell.v2-product-shell .v2-shell-stage,
@@ -2115,7 +2115,7 @@ html[data-interface-input="keyboard"]
    panel beside it is what the top-bar sidebar button folds. */
 @media (min-width: 1024px) {
   .v2-studio-shell.v2-product-shell {
-    grid-template-columns: var(--v2-desktop-sidebar-width, 320px) minmax(0, 1fr);
+    grid-template-columns: var(--v2-desktop-sidebar-width, 344px) minmax(0, 1fr);
   }
   .v2-studio-sidebar.is-railed {
     display: grid;

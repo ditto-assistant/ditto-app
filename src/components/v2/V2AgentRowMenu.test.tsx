@@ -41,6 +41,16 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 vi.mock("@/lib/toast", () => ({
   toast: { error: vi.fn() },
 }))
+vi.mock("./V2AgentLocationDialog", () => ({
+  default: (props: { agentName: string; onClose: () => void }) => (
+    <button onClick={props.onClose}>Location for {props.agentName}</button>
+  ),
+}))
+vi.mock("./V2ExternalSaveDestinationsDialog", () => ({
+  default: (props: { agentId?: string; onClose: () => void }) => (
+    <button onClick={props.onClose}>Destinations for {props.agentId}</button>
+  ),
+}))
 
 import V2AgentRowMenu from "./V2AgentRowMenu"
 
@@ -62,6 +72,50 @@ afterEach(() => {
 })
 
 describe("V2AgentRowMenu", () => {
+  it("opens save destinations for the exact agent without creating or navigating", async () => {
+    const onNavigate = vi.fn()
+    render(() => (
+      <V2AgentRowMenu agentId="ops" agentName="Ops" onNavigate={onNavigate} />
+    ))
+    fireEvent.keyDown(
+      screen.getByRole("button", { name: "Agent actions for Ops" }),
+      { key: "ArrowDown" }
+    )
+    const item = await screen.findByRole("menuitem", {
+      name: "Save destinations…",
+    })
+    fireEvent.keyDown(item, { key: "Enter" })
+    expect(
+      await screen.findByRole("button", { name: "Destinations for ops" })
+    ).toBeTruthy()
+    expect(mocks.fetchSession).not.toHaveBeenCalled()
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
+    expect(onNavigate).not.toHaveBeenCalled()
+  })
+  it("opens location discovery without navigating, editing or creating a chat", async () => {
+    const onNavigate = vi.fn()
+    render(() => (
+      <V2AgentRowMenu agentId="ops" agentName="Ops" onNavigate={onNavigate} />
+    ))
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Agent actions for Ops" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    const item = await screen.findByRole("menuitem", {
+      name: "Space & location…",
+    })
+    await fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
+    await fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+    await fireEvent.click(item)
+    expect(
+      await screen.findByRole("button", { name: "Location for Ops" })
+    ).toBeTruthy()
+    expect(mocks.fetchSession).not.toHaveBeenCalled()
+    expect(mocks.openEditor).not.toHaveBeenCalled()
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
+    expect(onNavigate).not.toHaveBeenCalled()
+  })
+
   it.each(["main", "research"])(
     "starts a new thread owned by %s and closes the mobile drawer",
     async (agentId) => {
@@ -76,7 +130,7 @@ describe("V2AgentRowMenu", () => {
       ))
       fireEvent.pointerDown(
         screen.getByRole("button", {
-          name: "Ditto actions for Selected Ditto",
+          name: "Agent actions for Selected Ditto",
         }),
         { button: 0, pointerType: "mouse" }
       )
@@ -105,7 +159,7 @@ describe("V2AgentRowMenu", () => {
     ))
 
     fireEvent.pointerDown(
-      screen.getByRole("button", { name: "Ditto actions for Research" }),
+      screen.getByRole("button", { name: "Agent actions for Research" }),
       { button: 0, pointerType: "mouse" }
     )
     fireEvent.click(await screen.findByRole("menuitem", { name: "Configure" }))
