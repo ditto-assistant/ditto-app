@@ -46,6 +46,7 @@ jobs:
     # Read-only: this job runs the agent and never gets a write token.
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       run: ${{ steps.gate.outputs.run }}
       # Unique per attempt so a failed agent job can retry without replacing
@@ -270,12 +271,11 @@ jobs:
     defaults:
       run:
         shell: bash
-    # Write perms exist only for the fallback default GITHUB_TOKEN path (push
-    # branch + open PR). When the GitHub App secrets are configured, the
-    # minted App token is used instead and carries its own permissions.
+    # Only the separately minted App token can publish. No default-token
+    # writes or fallback that would suppress preview/review/deploy events.
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+      pull-requests: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -392,7 +392,7 @@ jobs:
       - name: Open combined release-content PR
         if: steps.generated.outputs.version != ''
         env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           VERSION: ${{ steps.generated.outputs.version }}
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
           REPO: ${{ github.repository }}

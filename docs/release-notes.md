@@ -41,7 +41,7 @@ inside each worker; the workflow does not repeat whole translation runs.
 `router.heyditto.ai` avoids the API hostname's proxy timeout. The final freshness
 check must pass before publication.
 
-The newer solid-translate CLI is pinned in `scripts/release/tools` with its own
+The solid-translate 2.1.0 CLI is pinned in `scripts/release/tools` with its own
 Bun lock and AI provider packages. The app runtime stays on solid-translate 1.x
 and Solid 1. Tools are installed with lifecycle scripts disabled. Run
 `bun install --cwd scripts/release/tools --frozen-lockfile --ignore-scripts`
