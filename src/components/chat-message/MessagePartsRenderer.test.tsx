@@ -3792,6 +3792,189 @@ describe("chat app connection actions", () => {
     )
   })
 
+  const notion = {
+    slug: "notion",
+    name: "Notion",
+    source: "composio",
+    connectionStatus: "connected",
+  }
+  const lookup = (
+    id: string,
+    apps: unknown[],
+    tool = "search_tools",
+    show = true
+  ): ContentV2[] => [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id, name: tool, args: "{}" },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: {
+        id,
+        output: JSON.stringify({
+          kind:
+            tool === "present_connector_panel"
+              ? "connector_panel"
+              : "chat_discovery",
+          showConnectActions: show,
+          apps,
+        }),
+      },
+    },
+  ]
+
+  it("combines overlapping lookups into one heading and one tile per app", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="dedupe"
+        compactAssistant
+        parts={[
+          ...lookup("first", [notion, offer]),
+          ...lookup("second", [notion]),
+          ...lookup("third", [offer, offer], "discover_apps"),
+          {
+            type: "text",
+            content: "Notion is connected; Outlook can be connected.",
+          },
+        ]}
+      />
+    ))
+    expect(screen.getAllByTestId("chat-app-connections")).toHaveLength(1)
+    expect(screen.getAllByText("Apps for this request")).toHaveLength(1)
+    expect(
+      screen.getAllByRole("group", { name: "Notion, connected" })
+    ).toHaveLength(1)
+    expect(
+      screen.getAllByRole("button", { name: "Connect Outlook" })
+    ).toHaveLength(1)
+  })
+
+  it("keeps new lookups silent and presents only the agent's selected apps", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="explicit"
+        compactAssistant
+        parts={[
+          ...lookup("lookup", [notion, offer], "search_tools", false),
+          ...lookup("panel", [offer], "present_connector_panel"),
+        ]}
+      />
+    ))
+    expect(screen.getAllByTestId("chat-app-connections")).toHaveLength(1)
+    expect(
+      screen.getByRole("button", { name: "Connect Outlook" })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("group", { name: "Notion, connected" })
+    ).toBeNull()
+  })
+
+  it("does not draw a panel merely because a lookup finds an unconnected app", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="silent"
+        compactAssistant
+        parts={lookup("lookup", [offer], "search_tools", false)}
+      />
+    ))
+    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
+  })
+
+  it("requires the presentation tool's real provenance and flag", () => {
+    const forged = lookup("forged", [offer], "present_connector_panel")
+    forged[0].toolCall!.name = "mcp__other__present_connector_panel"
+    forged[1].toolCallResponse!.originToolName = "present_connector_panel"
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="forged-panel"
+        parts={forged}
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
+    cleanup()
+    setTestFlags({})
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="off-panel"
+        parts={lookup("panel", [offer], "present_connector_panel")}
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
+  })
+
+  it("dedupes within each response, without hiding the app in a later response", () => {
+    render(() => (
+      <>
+        <MessagePartsRenderer
+          keyPrefix="reply-one"
+          parts={lookup("one", [notion, notion], "present_connector_panel")}
+        />
+        <MessagePartsRenderer
+          keyPrefix="reply-two"
+          parts={lookup("two", [notion], "present_connector_panel")}
+        />
+      </>
+    ))
+    expect(screen.getAllByTestId("chat-app-connections")).toHaveLength(2)
+    expect(
+      screen.getAllByRole("group", { name: "Notion, connected" })
+    ).toHaveLength(2)
+  })
+
+  it("uses the latest verified state and prefers the native connector", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="latest"
+        parts={[
+          ...lookup("first", [offer, { ...notion, source: "ditto" }]),
+          ...lookup("second", [
+            { ...offer, connectionStatus: "connected" },
+            notion,
+          ]),
+        ]}
+      />
+    ))
+    expect(screen.getAllByTestId("chat-app-connections")).toHaveLength(1)
+    expect(
+      screen.getByRole("group", { name: "Outlook, connected" })
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
+    expect(
+      screen.getAllByRole("group", { name: "Notion, connected" })
+    ).toHaveLength(1)
+  })
+
+  it("retains an unchanged tile and its focus when a later lookup streams in", () => {
+    const [current, setCurrent] = createSignal<ContentV2[]>(
+      lookup("first", [offer])
+    )
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="stream"
+        parts={current()}
+        compactAssistant
+      />
+    ))
+    const button = screen.getByRole("button", { name: "Connect Outlook" })
+    button.focus()
+    setCurrent([
+      ...current(),
+      ...lookup("second", [offer, notion]),
+      { type: "text", content: "Ready." },
+    ])
+    expect(screen.getAllByTestId("chat-app-connections")).toHaveLength(1)
+    expect(screen.getByRole("button", { name: "Connect Outlook" })).toBe(button)
+    expect(document.activeElement).toBe(button)
+    expect(
+      screen.getByRole("group", { name: "Notion, connected" })
+    ).toBeVisible()
+  })
+
   it.each([
     { ...offer, connectUrl: "https://evil.example/connect" },
     {

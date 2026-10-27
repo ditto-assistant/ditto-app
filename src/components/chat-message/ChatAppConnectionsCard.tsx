@@ -30,12 +30,25 @@ export type ChatAppDiscoveryApp = z.infer<typeof DiscoveryAppSchema>
 export function parseChatAppDiscoveryApps(
   value: unknown
 ): ChatAppDiscoveryApp[] {
+  return parseConnectorApps(value, "chat_discovery")
+}
+
+export function parseChatConnectorPanelApps(
+  value: unknown
+): ChatAppDiscoveryApp[] {
+  return parseConnectorApps(value, "connector_panel")
+}
+
+function parseConnectorApps(
+  value: unknown,
+  kind: string
+): ChatAppDiscoveryApp[] {
   const record = findStructuredOutputRecord(
     value,
-    (record) => record.kind === "chat_discovery"
+    (record) => record.kind === kind
   )
   if (
-    record?.kind !== "chat_discovery" ||
+    record?.kind !== kind ||
     record.showConnectActions !== true ||
     !Array.isArray(record.apps) ||
     record.apps.length > 5
@@ -54,6 +67,10 @@ export function parseChatAppDiscoveryApps(
 
 export function isChatAppDiscoveryTool(name: string | undefined): boolean {
   return name === "search_tools" || name === "discover_apps"
+}
+
+export function isChatConnectorPanelTool(name: string | undefined): boolean {
+  return name === "present_connector_panel"
 }
 
 /** Verified connected apps are receipts; available apps remain connection controls. */
