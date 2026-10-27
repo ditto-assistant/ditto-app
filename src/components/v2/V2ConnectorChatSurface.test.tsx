@@ -4243,9 +4243,9 @@ describe("V2ConnectorChatSurface touch gestures", () => {
   })
 })
 
-describe("GroupMe restored draft restrictions", () => {
+describe("GroupMe long messages", () => {
   it.each(["groupme", "GroupMe"])(
-    "keeps an oversized restored %s draft without posting",
+    "sends a restored long %s draft with a contextual message count",
     async (provider) => {
       mocks.connection.provider = provider
       const open = session({
@@ -4264,20 +4264,18 @@ describe("GroupMe restored draft restrictions", () => {
       render(() => <V2ConnectorChatSurface session={open} />)
       await waitFor(() => expect(field().value).toHaveLength(4001))
       expect(field().maxLength).toBe(-1)
-      submitViaEnter()
-      expect(mocks.threadSend).not.toHaveBeenCalled()
-      expect(field().value).toHaveLength(4001)
-      type("Shortened owned message")
+      expect(screen.getByText("Sends as 2 GroupMe messages")).toBeVisible()
       submitViaEnter()
       expect(mocks.threadSend).toHaveBeenCalledWith(
-        "Shortened owned message",
+        "x".repeat(4001),
         expect.anything()
       )
+      expect(field().value).toHaveLength(4001)
     }
   )
 })
 
-it("accepts 4000 GroupMe emoji and retains a draft over 4000 code points", () => {
+it("accepts long GroupMe emoji without truncation and only shows a count when needed", () => {
   mocks.connection.provider = "groupme"
   render(() => (
     <V2ConnectorChatSurface
@@ -4292,15 +4290,138 @@ it("accepts 4000 GroupMe emoji and retains a draft over 4000 code points", () =>
   ))
   expect(field().maxLength).toBe(-1)
   type("🙂".repeat(4000))
+  expect(screen.queryByText(/Sends as .* GroupMe messages/)).toBeNull()
   submitViaEnter()
   expect(mocks.threadSend).toHaveBeenCalledWith(
     "🙂".repeat(4000),
     expect.anything()
   )
   type("🙂".repeat(4001))
+  expect(screen.getByText("Sends as 2 GroupMe messages")).toBeVisible()
   submitViaEnter()
-  expect(mocks.threadSend).toHaveBeenCalledTimes(1)
+  expect(mocks.threadSend).toHaveBeenCalledTimes(2)
+  expect(mocks.threadSend.mock.calls[1][0]).toBe("🙂".repeat(4001))
   expect(field().value).toBe("🙂".repeat(4001))
+  type("Short message")
+  expect(screen.queryByText(/Sends as .* GroupMe messages/)).toBeNull()
+})
+
+it("counts the separate upload message with long GroupMe text and forwards one original intent", async () => {
+  mocks.connection.provider = "groupme"
+  const open = session({ metadata: { provider: "groupme" } })
+  render(() => <V2ConnectorChatSurface session={open} />)
+  const photo = new File(["image bytes"], "photo.png", { type: "image/png" })
+  fireEvent.paste(field(), { clipboardData: { files: [photo] } })
+  const text = "x".repeat(4001)
+  type(text)
+  expect(screen.getByText("Sends as 3 GroupMe messages")).toBeVisible()
+  submitViaEnter()
+  await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+  expect(mocks.threadSend.mock.calls[0][0]).toBe(text)
+  expect(mocks.threadSend.mock.calls[0][1].files).toEqual([photo])
+  expect(mocks.threadSend.mock.calls[0][1].retryActionId).toEqual(
+    expect.any(String)
+  )
+})
+
+it("reuses a long GroupMe send identity after an uncertain response and remount", () => {
+  mocks.connection.provider = "groupme"
+  const open = session({ metadata: { provider: "groupme" } })
+  const text = "x".repeat(8001)
+  const first = render(() => <V2ConnectorChatSurface session={open} />)
+  type(text)
+  submitViaEnter()
+  const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
+  mocks.threadOnSendError?.(text, open.id, actionId, [], new Error("uncertain"))
+  first.unmount()
+  render(() => <V2ConnectorChatSurface session={open} />)
+  expect(field()).toHaveValue(text)
+  expect(screen.getByText("Sends as 3 GroupMe messages")).toBeVisible()
+  submitViaEnter()
+  expect(mocks.threadSend.mock.calls[1][1].retryActionId).toBe(actionId)
+})
+
+it("removes passive GroupMe implementation hints", () => {
+  mocks.connection.provider = "groupme"
+  mocks.connection.capabilities = {
+    canSend: true,
+    sendMode: "user",
+    sendHint:
+      "Sends as your personal GroupMe account. Up to 4,000 characters per message.",
+  }
+  render(() => (
+    <V2ConnectorChatSurface
+      session={session({ metadata: { provider: "groupme" } })}
+    />
+  ))
+  expect(screen.queryByTestId("thread-send-disclosure")).toBeNull()
+  expect(screen.queryByText(/4,000 characters/)).toBeNull()
+})
+
+it("keeps GroupMe connection recovery feedback when sending is disabled", () => {
+  mocks.connection.provider = "groupme"
+  mocks.connection.capabilities = {
+    canSend: false,
+    sendMode: "read_only",
+    sendHint: "Reconnect GroupMe to enable sending",
+  }
+  render(() => (
+    <V2ConnectorChatSurface
+      session={session({ metadata: { provider: "groupme" } })}
+    />
+  ))
+  expect(screen.getByText("Reconnect GroupMe to enable sending")).toBeVisible()
+  fireEvent.click(screen.getByRole("button", { name: "Manage connection" }))
+  expect(screen.getByRole("dialog", { name: "Manage groupme" })).toBeVisible()
+})
+
+it("retains an overlong GroupMe draft and shows an accessible contextual error", () => {
+  mocks.connection.provider = "groupme"
+  render(() => (
+    <V2ConnectorChatSurface
+      session={session({ metadata: { provider: "groupme" } })}
+    />
+  ))
+  const text = "x".repeat(40001)
+  type(text)
+  expect(field()).toHaveAttribute("aria-invalid", "true")
+  expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled()
+  expect(
+    screen.getByText(
+      "This message is too long to send at once. Send a shorter selection."
+    )
+  ).toBeVisible()
+  submitViaEnter()
+  expect(mocks.threadSend).not.toHaveBeenCalled()
+  expect(field()).toHaveValue(text)
+})
+
+it("preserves a newer identical long GroupMe draft after the original send confirms", async () => {
+  mocks.connection.provider = "groupme"
+  const open = session({ metadata: { provider: "groupme" } })
+  render(() => <V2ConnectorChatSurface session={open} />)
+  const text = "🙂".repeat(4001)
+  type(text)
+  submitViaEnter()
+  const options = mocks.threadSend.mock.calls[0][1]
+  type("")
+  type(text)
+  mocks.threadOnSendSuccess?.({
+    ...options,
+    actionId: options.retryActionId,
+    sessionID: open.id,
+    text,
+  })
+  expect(field()).toHaveValue(text)
+  const store = await import("@/lib/composerDrafts")
+  expect(
+    store.readLocalDraft({
+      accountVersion: 0,
+      uid: draftMocks.uid,
+      agentID: open.id,
+      kgID: null,
+    })?.prompt
+  ).toBe(text)
 })
 
 it("labels GroupMe transcripts and recovery when connector metadata is empty", async () => {
@@ -4658,7 +4779,8 @@ it("keeps an emoji attachment readable when its message has no placeholder text"
       })}
     />
   ))
-  expect(screen.getByText("GroupMe emoji (groupme:emoji:99:52)")).toBeVisible()
+  expect(screen.getByText("GroupMe emoji · Preview unavailable")).toBeVisible()
+  expect(screen.queryByText(/groupme:emoji:99:52/)).toBeNull()
   expect(container.querySelector(".v2-connector-attachment-chip")).toBeNull()
 })
 
@@ -4686,6 +4808,46 @@ describe("V2ConnectorChatSurface reversible edits", () => {
     ...originalScope(active),
     agentID: `connector-edit:${active.id}`,
     localOnly: true,
+  })
+
+  it("retains an oversized GroupMe edit and explains how to send it without a permanent limit disclaimer", async () => {
+    const active = session({
+      metadata: { provider: "groupme", connectorThreadKind: "group" },
+    })
+    mocks.connection.provider = "groupme"
+    mocks.messages = [{ ...owned, sentAt: new Date().toISOString() }]
+    render(() => <V2ConnectorChatSurface session={active} />)
+    type("Original unsent draft")
+    startEdit()
+    const oversized = "🙂".repeat(4001)
+    type(oversized)
+    expect(field()).toHaveAttribute("aria-invalid", "true")
+    expect(screen.getByRole("button", { name: "Save edit" })).toBeDisabled()
+    expect(
+      screen.getByText(
+        "This edit is too long. Send it as a new message instead."
+      )
+    ).toBeVisible()
+    expect(screen.queryByText(/4,000 characters/)).toBeNull()
+    expect(screen.queryByText(/Sends as .* GroupMe messages/)).toBeNull()
+    submitViaEnter()
+    expect(mocks.threadEdit).not.toHaveBeenCalled()
+    expect(field()).toHaveValue(oversized)
+    const store = await stored()
+    expect(store.readLocalDraft(editorScope(active))?.prompt).toBe(oversized)
+    expect(store.readLocalDraft(originalScope(active))?.prompt).toBe(
+      "Original unsent draft"
+    )
+    type("🙂".repeat(4000))
+    expect(field()).not.toHaveAttribute("aria-invalid")
+    expect(screen.getByRole("button", { name: "Save edit" })).not.toBeDisabled()
+    expect(
+      screen.queryByText(
+        "This edit is too long. Send it as a new message instead."
+      )
+    ).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+    expect(field()).toHaveValue("Original unsent draft")
   })
 
   it.each(["cancel", "confirmation"])(
