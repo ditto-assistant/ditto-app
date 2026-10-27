@@ -1,0 +1,54 @@
+$ oxlint && oxfmt --check
+
+  ! eslint(no-unassigned-vars): 'subjectsHeading' is always 'undefined' because it's never assigned.
+    ,-[src/components/MemoriesSurface.tsx:58:7]
+ 57 |   })
+ 58 |   let subjectsHeading: HTMLHeadingElement | undefined
+    :       ^^^^^^^^^^^^^^^
+ 59 |   const focusSubjectsHeading = () => {
+    `----
+  help: Variable declared without assignment. Either assign a value or remove the declaration.
+
+  ! eslint(no-unused-expressions): Expected expression to be used
+      ,-[src/components/v2/V2ConnectorChatSurface.tsx:1145:5]
+ 1144 |   createEffect(() => {
+ 1145 |     props.message.text
+      :     ^^^^^^^^^^^^^^^^^^
+ 1146 |     props.message.messageId
+      `----
+  help: Consider using this expression or removing it
+
+  ! eslint(no-unused-expressions): Expected expression to be used
+      ,-[src/components/v2/V2ConnectorChatSurface.tsx:1146:5]
+ 1145 |     props.message.text
+ 1146 |     props.message.messageId
+      :     ^^^^^^^^^^^^^^^^^^^^^^^
+ 1147 |     clearTimeout(copiedTimer)
+      `----
+  help: Consider using this expression or removing it
+
+  ! eslint(no-unused-expressions): Expected expression to be used
+    ,-[src/screens/CampaignReward.tsx:37:5]
+ 36 |     // after scrubbing the fragment or returning from authentication.
+ 37 |     location.hash
+    :     ^^^^^^^^^^^^^
+ 38 |     return readCampaignRewardToken()
+    `----
+  help: Consider using this expression or removing it
+
+  ! eslint(no-unused-vars): Identifier 'codeComposerFocusRequest' is imported but never used.
+     ,-[src/components/SendMessage.tsx:278:3]
+ 277 | import {
+ 278 |   codeComposerFocusRequest,
+     :   ^^^^^^^^^^^^|^^^^^^^^^^^
+     :               `-- 'codeComposerFocusRequest' is imported here
+ 279 |   codeStartViewActive,
+     `----
+  help: Consider removing this import.
+
+Found 5 warnings and 0 errors.
+Finished in 1.9s on 2374 files with 98 rules using 12 threads.
+Checking formatting...
+
+All matched files use the correct format.
+Finished in 3709ms on 2913 files using 12 threads.

@@ -1,0 +1,2468 @@
+{
+  "schema": 1,
+  "chat_id": "01a17971-d2ed-7492-ac0d-ab2e9b8643e0",
+  "scope": {
+    "app-scratch": "The task app clone .tmp directory, excluding two operational files listed below.",
+    "task-visualizations": "The Codex visualizations directory for this chat."
+  },
+  "note": "Historical captures, drafts and incomplete logs are preserved as evidence, not promoted to verification passes. Existing identical committed bytes are referenced instead of copied.",
+  "copied_files": 323,
+  "copied_bytes": 5300220,
+  "excluded": [
+    {
+      "origin": "app-scratch",
+      "path": "handoff-file-inventory.txt",
+      "reason": "Operational inventory generated during closeout; not a design asset."
+    },
+    {
+      "origin": "app-scratch",
+      "path": "stop-old-avatar-commit.py",
+      "reason": "Obsolete process-control scratch script containing task PIDs; not a design asset."
+    }
+  ],
+  "assets": [
+    {
+      "origin": "app-scratch",
+      "path": "avatar-build.log",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-build.log",
+      "bytes": 3765,
+      "sha256": "a4aa96ae50121403ae1c9537d7ab7806301c658ad65a12b3da0b213132fe585b"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-check.log",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-check.log",
+      "bytes": 2014,
+      "sha256": "9e88f64fadde4117676e8adbafd7421ded9ff5cc0814a4cf27fa5104b8dc77ee"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-design-detect.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-design-detect.json",
+      "bytes": 3,
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/ascii-heads-desktop.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/ascii-heads-desktop.png",
+      "bytes": 82267,
+      "sha256": "996128b67208a4b8b48fc42d3215115d8c96f3a7e092e4db1faa8ea9e337f319"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/ascii-heads-mobile.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/ascii-heads-mobile.png",
+      "bytes": 35585,
+      "sha256": "122e7d05f82210126434bbc0bf97afed429fb86f1bbff4c6f7617c3fc42506f0"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/desktop-full.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/desktop-full.png",
+      "bytes": 134009,
+      "sha256": "ddc8eaef148035237d3ba6ad54177298092f7c6c8ffe4f7f009327c8b83648f9"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/desktop-reload.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/desktop-reload.png",
+      "bytes": 41709,
+      "sha256": "bc7f91b30da31970f3a16b125d005aea4719baff086777cac2bf4b761aaa4191"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/desktop-review.jpg",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/desktop-review.jpg",
+      "bytes": 127545,
+      "sha256": "5c444801e27820de5f5d9040c634b2649a5c1a009e75a3081bf3eae4c2218b78"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/desktop.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/desktop.png",
+      "bytes": 120095,
+      "sha256": "5dd2455f18bb6b0dc148eaa74176bc641c4f823be7ec865523883c389ca85bd8"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/folded-notes-desktop.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/folded-notes-desktop.png",
+      "bytes": 76894,
+      "sha256": "856e2a8b6e6792308e9e9886a5d54ccc3bc70573de776226a32a4a4abcfdf5c1"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/folded-notes-mobile.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/folded-notes-mobile.png",
+      "bytes": 32425,
+      "sha256": "cba3257bd3060fe8f0078317eac5be40d3d448ce8868d0e9f2084dfbbc428ecd"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/glasses-improved.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/glasses-improved.png",
+      "bytes": 57289,
+      "sha256": "0f4b7ed9e0a393301d4bd04f0fec72234a7865289d01d0846a26ea268971c36e"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/ink-faces-desktop.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/ink-faces-desktop.png",
+      "bytes": 77251,
+      "sha256": "e1fde3248b9365f3778bd517bd5fa52321faccb7519c9c0d2088b33289c25784"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/ink-faces-mobile.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/ink-faces-mobile.png",
+      "bytes": 32727,
+      "sha256": "1bb999a397e912534d2fe3bc3600662cbe73bbf8fa11bc1d9bc8a908c5a214f1"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/mobile-review.jpg",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/mobile-review.jpg",
+      "bytes": 142496,
+      "sha256": "220ca7cff6837ff1c61ef2f973579de7a93471d27e935689521f6b8fc4f6f52f"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/monograms-desktop.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/monograms-desktop.png",
+      "bytes": 79594,
+      "sha256": "5f11a88e70aadfc5468042cdbb51dd87c9c14cfd10afdf0271aa3a85a0becd29"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/monograms-mobile.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/monograms-mobile.png",
+      "bytes": 44421,
+      "sha256": "0841fdcc45494e2796485217ddcaad1c5b0fa5fe47a2d02ef2b36375a5854018"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/orbitals-desktop.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/orbitals-desktop.png",
+      "bytes": 76582,
+      "sha256": "4cf240642135b1c7682018c6e3b1ccb8377f70024e3df7a0243c3c5bd0611b18"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/orbitals-mobile.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/orbitals-mobile.png",
+      "bytes": 32933,
+      "sha256": "21da7c18018654d67cb8c0c2e3c689d5ae24c122aa687e2cacaea58c69677537"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/paper-family-desktop.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/paper-family-desktop.png",
+      "bytes": 83003,
+      "sha256": "3580659b38d1e033175b3c1a6c5f4ddb9472c919378263fa490b18d9fef0328b"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/paper-family-mobile.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/paper-family-mobile.png",
+      "bytes": 30628,
+      "sha256": "d184f41df684b184c7ab8b14b65e7c5d14a43f9735bc051da0e6f61118f004e9"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/pebble-glasses.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/pebble-glasses.png",
+      "bytes": 58285,
+      "sha256": "a61041feb75e433c31d7109ab9ec37982cdb6e32273943da9a0c2430e8e4fd8c"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/pixel-sprites-desktop.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/pixel-sprites-desktop.png",
+      "bytes": 76280,
+      "sha256": "4b60e900acfc22b6d49dad4f9717581fdb46d181e1aa2312e76e942f16236524"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/pixel-sprites-mobile.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/pixel-sprites-mobile.png",
+      "bytes": 32508,
+      "sha256": "53f7d931d1d8567c359e80f84d1d8ff0d690eef7f6d50f94acffe5cfd8d11967"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/pocket-bot-desktop.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/pocket-bot-desktop.png",
+      "bytes": 77596,
+      "sha256": "dcf43998092fbcb9d5c8db7af3bd67cd27e7bc090589ada0d9887b9c5e96dab4"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/pocket-bot-mobile.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/pocket-bot-mobile.png",
+      "bytes": 33132,
+      "sha256": "4a9a9b391a77ef4b4c3bb225ada519982d67cb12c19eec89401e1c459436114a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/soft-pebbles-desktop.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/soft-pebbles-desktop.png",
+      "bytes": 77712,
+      "sha256": "6f5fb5b9fb1a1dbb51ada61ed6e87136c490579e526830f123801278f951a221"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/soft-pebbles-mobile.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/soft-pebbles-mobile.png",
+      "bytes": 32960,
+      "sha256": "a9b434ec9a2387e0335dc2799f9e715777c304fde6d613b399c926ed643539f0"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/today-desktop.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/today-desktop.png",
+      "bytes": 108785,
+      "sha256": "3219b6779962314e97fb290263e70a862f2a0ed731c610967828a45c9910414d"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/today-mobile.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/today-mobile.png",
+      "bytes": 38068,
+      "sha256": "5cef689e17933a18d0ad3d640e502956f12eb87004d1ab6cadefbcadbfffa369"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/totems-desktop.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/totems-desktop.png",
+      "bytes": 76077,
+      "sha256": "45c6195324574f30d60475a7de95e8e94c0b3172a5d6c99f17f902960caa3543"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-shots/totems-mobile.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-shots/totems-mobile.png",
+      "bytes": 43416,
+      "sha256": "7aeb461dfff445bdbc0b215a4604b7c9a5bbed2eef5dda989add333dae6fe677"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatar-typecheck.log",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-typecheck.log",
+      "bytes": 12,
+      "sha256": "57133ae146f0e95e7a0cd343922384fc1ca6be8f89496ccc201764a8b33f5b0a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "avatars-pr-body.md",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatars-pr-body.md",
+      "bytes": 3138,
+      "sha256": "6a34a6d04cfaaf5e25914233eaca7fed7026ac494f865cedd0b0d45c871c419e"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-app-build-final.log",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-app-build-final.log",
+      "bytes": 3560,
+      "sha256": "c3cb9cf364bceff16107e9649d420389f52fa8c26b424f2b9260ad45264e3e6d"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-app-build.log",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-app-build.log",
+      "bytes": 3766,
+      "sha256": "6300f6cd99841389fc39904fe47ac8dfdfcfabd170b58e63aa7eb85015a865c7"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-app-pr.md",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-app-pr.md",
+      "bytes": 3807,
+      "sha256": "83fbb0ce8335e1f2f94f70085ceff4b32ae9b89a49b5659e068a6fb5d8c4788d"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-app-review/motion-check.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-app-review/motion-check.json",
+      "bytes": 90,
+      "sha256": "b8b08b2091812bce22ea56cd6f0be1e471ca9c3de22b37ed378b48ce6ad24e08"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-app-review/phone-checks.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-app-review/phone-checks.json",
+      "bytes": 852,
+      "sha256": "1870a77956e1d0bce2d96bdac6dd0f55956d48cbc4cd74bbf46d8c552839ab61"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-app-review/reduced-checks.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-app-review/reduced-checks.json",
+      "bytes": 292,
+      "sha256": "8db97cf480fa8c81a610b98c29ee15ccab017d90b38a2d5b5c5c8e19e035b14e"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-app-review/save-observations.py",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-app-review/save-observations.py",
+      "bytes": 412,
+      "sha256": "aec03811b71fa4be585be32c6b3bc3e1bca26e0b9fefb610122c571163733bb9"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-app-review/size-checks.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-app-review/size-checks.json",
+      "bytes": 10506,
+      "sha256": "ee915e32381a21c8dc5690ba5379c7aa9ba3bccfbb13b7c9ad186ea4145e0c11"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-app-types-final.log",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-app-types-final.log",
+      "bytes": 93,
+      "sha256": "2544294c731f3e26a28ae58d778529cdd46194c8bb123b65c58d8a20d309e051"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-app-types.log",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-app-types.log",
+      "bytes": 144,
+      "sha256": "9255a0190ff332d2fc5343e1a73dfed128d7c9dbd40c8c381c09e30afdf1151a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-build.log",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-build.log",
+      "bytes": 3765,
+      "sha256": "02d627c1219f53f22136a41ce0f5fbca8e41f979847c1fefb39780cd483c54ce"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/delivery-checks-final.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/delivery-checks-final.json",
+      "bytes": 1361,
+      "sha256": "79001135a6d77fffb17c7870845dc65de472d996e42f980daa8dd77c8eb1de3b"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/export-review.py",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/export-review.py",
+      "bytes": 2050,
+      "sha256": "8b89e08a514a9ae15bc4cb9089c00c4e864d0c511b5b9337a7feaa90f2b3266a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-000.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-000.png",
+      "bytes": 11604,
+      "sha256": "4509c04eb2f9d48fe59eea9abb56622f0d892c5a7c9ef9a748cd8b17af66f528"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-001.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-001.png",
+      "bytes": 11525,
+      "sha256": "c3aedec4eae800071259ab9fd8dae4b81297f9e5626f41baf415c392867b6d23"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-002.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-002.png",
+      "bytes": 11508,
+      "sha256": "5c3c32246953f1c57d04040b36b7c444003a16b993dd59bd01727f12ff427ec8"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-003.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-003.png",
+      "bytes": 11329,
+      "sha256": "70c27103bddcee9c1d0b2ee0955a9dd7cbadd4156bd92d971f8b081678ff816e"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-004.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-004.png",
+      "bytes": 11229,
+      "sha256": "bb2d06817b67498d20b7918fed2df75e62b91f1932cb8ee0c040c4e368787ad7"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-005.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-005.png",
+      "bytes": 11294,
+      "sha256": "181842ea7b8509db5136decc617d12dfc14e765262f1ce910adfee369ac4261d"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-006.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-006.png",
+      "bytes": 11360,
+      "sha256": "8a0aec648269e757e52922791afb1b2953851667909c58404c250397fd3d9e9d"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-007.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-007.png",
+      "bytes": 11489,
+      "sha256": "4768705818124d232eb8b2e56e863e22f8fc3b0ca1abc91111b6e6b5ad563cb2"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-008.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-008.png",
+      "bytes": 11514,
+      "sha256": "e6eb3a9f56e1be084571d34919dd86b103865a5d48737cf6d43198a6536a0f1c"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-009.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-009.png",
+      "bytes": 11401,
+      "sha256": "ad5b874948265e7ada3c71efb532ad1b1142a930be4efed60eadd2313ec5a68f"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-010.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-010.png",
+      "bytes": 11295,
+      "sha256": "ed34d51c62e80e3d116620d4cd97649e20e07aa324f720cf3d823a6f601cd357"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-011.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-011.png",
+      "bytes": 11211,
+      "sha256": "2d191f22e73e21d7e576556ce859cdfdea7fdfd73d1cc0f2396fe2de61232dc6"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-012.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-012.png",
+      "bytes": 11322,
+      "sha256": "9e7fb454e1809954821033b7678e4b9ef12d7777ba80bc427f263f146dcdeaaf"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-013.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-013.png",
+      "bytes": 11408,
+      "sha256": "88fc54597511735921128682192d36275220ac83a9f162fc6e1819c566da02e5"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-014.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-014.png",
+      "bytes": 11179,
+      "sha256": "c1d2cb04dc12ffa3e100bf5d6b770a9f3107bd3a9c4a5c1a85b17393c16e044c"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-015.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-015.png",
+      "bytes": 11302,
+      "sha256": "68edb79daa9a7d18b7243baab0b90042cb6e6ef25d5108fc910871e0977b39d2"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-016.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-016.png",
+      "bytes": 11462,
+      "sha256": "a2d29f9f17841f40aed63f5f16fe2e856849e6125d1d267df115b83967d364a2"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-017.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-017.png",
+      "bytes": 11375,
+      "sha256": "b30b8d0546d88d4f723127f6d923469fc7d01763db4e4fdbfed2570f3938343b"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-018.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-018.png",
+      "bytes": 9567,
+      "sha256": "a21e9e5f181a736b67bb6126e34a837196d45f3de57b3f1b4bc2e86401b4919d"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-019.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-019.png",
+      "bytes": 9652,
+      "sha256": "1a12e1d61c15d9544e6c4fa5ae13292e2f6d9f7e4b2e82990c9ee361d881e32e"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-020.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-020.png",
+      "bytes": 9604,
+      "sha256": "a343f9851af0b2562cf5be289058fb92b8b7aaac9bd9a0f91daeff120729fc01"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-021.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-021.png",
+      "bytes": 9582,
+      "sha256": "ccaa92de64774f485de3c0d267121b1cfe2e77017682202a2f59857f585618db"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-022.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-022.png",
+      "bytes": 9722,
+      "sha256": "4582aa829b49ee66756dac1be28526e02e8c4695e6f2efe16c546bb43e9924b4"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-023.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-023.png",
+      "bytes": 9899,
+      "sha256": "c15ea32d742dbb363732e10ffebb8990fe6e982d096c8f16034c5ad497c5189a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-024.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-024.png",
+      "bytes": 9904,
+      "sha256": "2bd6a2a77fc08be9ced1ba19d60909d6a26e7cb5f0b83c88cd5b819a9938f13b"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-025.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-025.png",
+      "bytes": 9804,
+      "sha256": "eff9c14455edd5bbf0791cf7975905dd22f2e028fcb3ea0a472a84a232e3e003"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-026.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-026.png",
+      "bytes": 9822,
+      "sha256": "04ef30617f689b1c2c31902fbcde5f4d4fe5b9f7bdb1d377e32d7caa9d6be166"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-027.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-027.png",
+      "bytes": 9539,
+      "sha256": "08c030e4bb2e9b55a9d9fd0d49063c726cef761dc94d965e54d24d0f6007a24a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-028.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-028.png",
+      "bytes": 9413,
+      "sha256": "d2687231a67a5010fd058bd699144cae5d1217fbb79bdb3afdb885361d830c3a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-029.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-029.png",
+      "bytes": 9626,
+      "sha256": "24ba9faea07adac980a16415d1673a09a0f0203e4ccf36730a5a49fe3d61cd11"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-030.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-030.png",
+      "bytes": 9906,
+      "sha256": "392e1be9fd19437d3f935abaf263976d4e5444142d1581fc41a0163534272152"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-031.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-031.png",
+      "bytes": 9988,
+      "sha256": "29497a105204c109d078481e2dbfa2fe2b7212136c346ff2cb3aff6f12ef1fe7"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-032.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-032.png",
+      "bytes": 9671,
+      "sha256": "8f18ed0b02b54f17538e355ee474ce15f195d53a2f596c9bd594fb786d882ed0"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-033.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-033.png",
+      "bytes": 9745,
+      "sha256": "d52b2def4470a0c1e498552e8067869960af35623ec91a282b03d53ba24b7010"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-034.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-034.png",
+      "bytes": 9781,
+      "sha256": "0c3d7beb354d34da0bd7724521c800b201576ae0640b84ab32db8064dc2be1e3"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-035.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-035.png",
+      "bytes": 9732,
+      "sha256": "e4382deb23e7f30ec1dedf58afb021699dfa1f835aa6ce5496d8b6085dcb7f18"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-036.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-036.png",
+      "bytes": 9542,
+      "sha256": "6278ee5f277ce21f5f3116913ca5ff2dc0dd40d04e4bff76a76c2de0415d3012"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-037.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-037.png",
+      "bytes": 9639,
+      "sha256": "1f698d740e6d8f3222fe68c398d6431b823ad8b1a638030df1326b4c0c3e0b17"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-038.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-038.png",
+      "bytes": 9592,
+      "sha256": "69920f89768b2356b97b931f01f37459b7a6bc9069da9cee1688eb00555b3539"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-039.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-039.png",
+      "bytes": 7429,
+      "sha256": "9b20d89cb5caba8e863125f6aca33ecb04019926dbc658be48c042a5cd900808"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-040.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-040.png",
+      "bytes": 10754,
+      "sha256": "170ceb23c99fdff415e48637da472880012b569af9e04632921a7b0aa678898c"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-041.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-041.png",
+      "bytes": 10929,
+      "sha256": "39cec95f3870b4b6602ff8204478c73494be27f29e41d7a32d1822fbaa7a1cf3"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-042.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-042.png",
+      "bytes": 10968,
+      "sha256": "1e934b786ce7fb599a64912d78623f1c5dddb0e5e54dcd383e99a07f4b6258e5"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-043.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-043.png",
+      "bytes": 10903,
+      "sha256": "55d2859c27ed8b3b477d80b262edaa3a5bb3d5518cb995483e3d42a6b3a9c5e3"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-044.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-044.png",
+      "bytes": 10725,
+      "sha256": "3bae145e3392f6fcc96d6d8b85bcbda743736052a97fde0b7f6a635e125bfdc6"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-045.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-045.png",
+      "bytes": 10826,
+      "sha256": "2564dfcc7fe1d041371a824f33e144fd70d69b724e002d70ecc6c179d1874b41"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-046.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-046.png",
+      "bytes": 10898,
+      "sha256": "088db9f0512232d028699e7c708e3ee269eb46ede9cf447dd063d1d36cab1b26"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-047.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-047.png",
+      "bytes": 10972,
+      "sha256": "2b16e3b118fb76e4f83d6e52578a4f27c402c6ee73b00e5de309e1fdc7d3a3b3"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-048.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-048.png",
+      "bytes": 10838,
+      "sha256": "cb8c03ae63f8089d63213119447c0b704a37584904e77961da022972b9f6ead9"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-049.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-049.png",
+      "bytes": 10680,
+      "sha256": "de3f61100f67e693edf047ffd6bfa06b86dd90afbbf7f7f5040ae998c72fd9bc"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-050.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-050.png",
+      "bytes": 10597,
+      "sha256": "f0bc6cb6c2efd0b4da330fc734c3f6adc61eb548d7f19fcf179692d694ccba29"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-051.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-051.png",
+      "bytes": 10861,
+      "sha256": "c13975d54455e74bf2dfab6eed0a35a728eeb55af2b07e9ece7a77f4665d0088"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-052.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-052.png",
+      "bytes": 10981,
+      "sha256": "706499c1c96931ad1551aca872cb571349356fe97a0f0b5b04abfce0be2523e5"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-053.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-053.png",
+      "bytes": 10872,
+      "sha256": "ff5803e37212f40289100e19533e36c49740152be3a9522202b107cb41f2b260"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-054.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-054.png",
+      "bytes": 10713,
+      "sha256": "b20240d821f808a17eb2b96bdbcf7e1aab9edd66ad097dbcde4504fc420db957"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-055.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-055.png",
+      "bytes": 10659,
+      "sha256": "9b3bcf20656bea5756f9ee82444614a417bc51dd7a228771a9c7e8ec6f6a8a9a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-056.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-056.png",
+      "bytes": 10598,
+      "sha256": "8e93de3b69726bfae7a66ed8824454a4db3aa179edc71e05d2a7b737723da4fd"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-057.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-057.png",
+      "bytes": 10971,
+      "sha256": "85226f31d0e2831a66d6281c06c1c479973f6f56a661f8e259e02f837af3cc46"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-058.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-058.png",
+      "bytes": 10979,
+      "sha256": "877520cd238810c03a4ec832ce40ea19680f82e86810761fbb92bf3f4ff6a38d"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-059.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-059.png",
+      "bytes": 10917,
+      "sha256": "04373c6746d13d8b93f22b3445f09a2c1f7db7e92d11a521c6e241e3b5aeec17"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/final-060.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/final-060.png",
+      "bytes": 10708,
+      "sha256": "0afaf5e681a27b7efa278714814ee8d345db7735d55bbe9f85f1537e3a0ed261"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-000.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-000.png",
+      "bytes": 11548,
+      "sha256": "2aa40d3c302a1d6f1a63cea7a9c9032c636439dcea4343ff0d48d6b11b466f25"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-001.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-001.png",
+      "bytes": 11466,
+      "sha256": "7d2851aa8da31da7027d48829857aa98027e7ddd99492b4f921419b3d8e6b752"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-002.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-002.png",
+      "bytes": 11381,
+      "sha256": "2557007767de24445c5157dd75930fa3b07b5e4728ccf8e28ca3e5f4a0e185b0"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-003.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-003.png",
+      "bytes": 11382,
+      "sha256": "dd3330c14c4b79b97510c822e5a90a1ad49775d6c5f4fec2eac8436733c16f55"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-004.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-004.png",
+      "bytes": 11352,
+      "sha256": "4739ba18963110df6da84419dddddb483b316e7612247cb0ae346b77a133051e"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-005.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-005.png",
+      "bytes": 11427,
+      "sha256": "6abed40fb062916aa32a5cbe5f83deae671625068409264c76cfaa031104fefc"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-006.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-006.png",
+      "bytes": 11466,
+      "sha256": "7359257205840fb2fdcf5cc79190840871191b1ca28db7b3d446729a690e245a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-007.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-007.png",
+      "bytes": 11579,
+      "sha256": "b774dd83efbd061cfeae9b58de2b988e57883c74ee3ed9fef26f1ec8b1f00eff"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-008.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-008.png",
+      "bytes": 11534,
+      "sha256": "4334c289df054c18cbdae78c0e6d0e68a8ba7fe857912121e0335dab86070533"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-009.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-009.png",
+      "bytes": 11180,
+      "sha256": "fc2c457731bdea7ca2ed13f3e644d3f3e2745cef312411af6ceb06f06f264f40"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-010.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-010.png",
+      "bytes": 11376,
+      "sha256": "fabf0765ef7983aa06b59f88557155aef52ba151d1d684dd8edfdf33c23b5426"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-011.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-011.png",
+      "bytes": 11163,
+      "sha256": "4485b6380bb879572bbcb5b87cba1a9e82aa2cdca8b0fd7366dfe58df48eb58a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-012.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-012.png",
+      "bytes": 11266,
+      "sha256": "e5cd50f8a2c0402996814677933cb22fac09d7a4d494a9191c2acf02b956672c"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-013.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-013.png",
+      "bytes": 11116,
+      "sha256": "07984934789bdb01dd515043c3ef82a342d44ff7585997fb2004ec9379d7cb26"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-014.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-014.png",
+      "bytes": 11124,
+      "sha256": "a8d73a88a475953ff56cb561106eae9eff804f8efaa265ec61c7077cc98e00f5"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-015.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-015.png",
+      "bytes": 11513,
+      "sha256": "d2dc14f8885f6e888ad185b78d378acfccb46cc3b627e039bc115e6d6a24c564"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-016.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-016.png",
+      "bytes": 11509,
+      "sha256": "d68fcb72b6b54a659fc8901a70d27f438f3b0383b038d1af5d6891ccc5fafd68"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-017.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-017.png",
+      "bytes": 11603,
+      "sha256": "829fb1936e8a8243a6bd07211a999ad1c409bc0103800d760d43f0c7f71255cb"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-018.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-018.png",
+      "bytes": 11318,
+      "sha256": "1b088ae3737bbc592085cb872d1e5a3c6da441c4f1cc060e1810d59d6a08d4b0"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-019.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-019.png",
+      "bytes": 9644,
+      "sha256": "d549c08a2e9be8e3895b1cf816f132b505ec229bb254ddd791edfa587a5185d6"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-020.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-020.png",
+      "bytes": 9763,
+      "sha256": "4a5a8787b6c7c256c0542eb10680cb056f12fab5b8d01792b18b68757359c408"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-021.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-021.png",
+      "bytes": 9530,
+      "sha256": "bd25ac1840c64bc95ad7e12770db1ebaffa81e65066319ae3865b35dbb78aaf0"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-022.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-022.png",
+      "bytes": 9558,
+      "sha256": "72b10c2a911134e1facec315536af093cc73e3fa9a8a6c6b6beb9cd601f65d00"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-023.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-023.png",
+      "bytes": 9659,
+      "sha256": "238b32bd95c4c1280119de314cf05d281cb9d874a6e88ecd32e23b0c2b8ec570"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-024.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-024.png",
+      "bytes": 9825,
+      "sha256": "af3f4ff7f9f830262d7079b2a03a71d1d398c4a306e756e9a777fe33d0dfe6b9"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-025.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-025.png",
+      "bytes": 9947,
+      "sha256": "0ce50827d30477d367810f901b9f930308d065ab85c026e47c90dbab35619171"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-026.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-026.png",
+      "bytes": 9851,
+      "sha256": "49066f8644f43e5a46d29b6c2c71b27ecbc3a270a6f211ef119b4b0af4f1bd17"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-027.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-027.png",
+      "bytes": 9543,
+      "sha256": "3dc08cb59616782458eac047272932ff5fd2e4ce543bb0f4feb18b192abd1f82"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-028.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-028.png",
+      "bytes": 9418,
+      "sha256": "d8c6cd3fed6bec56240051c50873e8abc10ed6717cda76b88708c6ac06206721"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-029.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-029.png",
+      "bytes": 9681,
+      "sha256": "838520fa6c886393b4b734ef78b28f95ef9d7f3a556fc5b8877a9731d5eb186b"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-030.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-030.png",
+      "bytes": 9877,
+      "sha256": "092cab8a6d0cc4ffa96de3bd1d209f80053b8dc2995dbd4d8e37b75414956752"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-031.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-031.png",
+      "bytes": 9835,
+      "sha256": "2e5beafe935eed450d49555af1df2ef6e6040e30240d4b0b5a24f5eb94410b5a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-032.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-032.png",
+      "bytes": 9937,
+      "sha256": "f3defad8aac01ea6dfa7d4d8bfe1e7a13c15baf1d85be9be46d1e1bd99acdb9c"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-033.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-033.png",
+      "bytes": 9572,
+      "sha256": "ec5ec1eeeb24cafdb5987f9bbdf0a5304939ee5ac3e1baab7d7b4c1fdf1b2348"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-034.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-034.png",
+      "bytes": 9710,
+      "sha256": "301a68ce825fbfb817e650da6a2c60636506f0daa202c15d372a9ee8bc8b3266"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-035.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-035.png",
+      "bytes": 9692,
+      "sha256": "74fa2831ea7a3768b79079e9d3f8d39f6c5c5d1da71a81754c99be4a49492529"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-036.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-036.png",
+      "bytes": 9701,
+      "sha256": "064f89dabd36513ac152201f07d737941b011a8b0af954540946d553f4bfab40"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-037.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-037.png",
+      "bytes": 9630,
+      "sha256": "938a3d5eacc7e396d984a739f3a0636e457b0719f45ec715b6c6ad54baa53feb"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-038.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-038.png",
+      "bytes": 10998,
+      "sha256": "3ebfd80f3c9e5dd7bf44a3fe7831a1eeb7bb772e0caa5b055824a72ff71093aa"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-039.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-039.png",
+      "bytes": 10838,
+      "sha256": "b3729037ba990bc080ffdd4ed832af8b2aaf0ba63140fe00b3cce1ce028a23d6"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-040.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-040.png",
+      "bytes": 10725,
+      "sha256": "982f711b0e00eaf7fa2de165458fbf8256cf03af9e085710322b2b9dda4ea140"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-041.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-041.png",
+      "bytes": 10911,
+      "sha256": "76a752ae54c67ab901d030ed75f59978b0bb5d2f9ff31fc281bd8b51e1ec9ad8"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-042.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-042.png",
+      "bytes": 10947,
+      "sha256": "5c2348a3f98431214dfb57c7734f391093226e2ef8d5db84c77d7e2619b714d6"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-043.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-043.png",
+      "bytes": 10851,
+      "sha256": "4ea09fc133cdd9db5db48ec6b908c627b9a2d90f2f88169d6e0e71eb98ef5b06"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-044.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-044.png",
+      "bytes": 10740,
+      "sha256": "2419a9a874161e343b0f7e69265aeb2acc70be6044211505601fdf8bbaae018f"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-045.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-045.png",
+      "bytes": 10677,
+      "sha256": "4fbca83d3eae144e63b92a3eaa1e4e3eaf6eec343a2b1b07ccc91e9f9522a1d9"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-046.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-046.png",
+      "bytes": 10835,
+      "sha256": "be315d5a4dd4d1d3dc5113c9bba602be7e1a76b8e88a8f7633d9036732ac7466"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-047.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-047.png",
+      "bytes": 10978,
+      "sha256": "899064c8afb280028e458721b011cecfb6eaf8d44c2cec5fdf22cd5324e77363"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-048.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-048.png",
+      "bytes": 10820,
+      "sha256": "150bed64af5bf206590ac41ee03b23c434990998acdc6368c6acd13c84647e13"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-049.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-049.png",
+      "bytes": 10607,
+      "sha256": "dc5851ac6aadf57da2e925476b19782e4e0006dd773c7fd92c756065ef0ed1ff"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-050.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-050.png",
+      "bytes": 10722,
+      "sha256": "ff8ca9f5b741e5e99282390832a0d4f9b942b415ccdbe819a3d2aa9ff06ec0a1"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-051.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-051.png",
+      "bytes": 10961,
+      "sha256": "e88ff8fcb86225104117ce261934acd5a860814b52df2adcfc8bb60db63120b7"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-052.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-052.png",
+      "bytes": 11018,
+      "sha256": "3890c44a0e190c9adc8b10b013ad058f2fd65f80bb51a4cb6a4972a062109d9b"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-053.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-053.png",
+      "bytes": 10715,
+      "sha256": "aae787d195fea098ebba664ef35ce547969a017bab1b151516d5b3e108f576fd"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-054.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-054.png",
+      "bytes": 10660,
+      "sha256": "3e8c2c4cd58549ac96245e57e2efb90c1c341f3db77ae73f28a8c103a130441f"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-055.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-055.png",
+      "bytes": 10909,
+      "sha256": "5989fb46b2852634b6e02fca775984bf1bf2a4e1a848683ba6df6b6cda986ebd"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-056.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-056.png",
+      "bytes": 10941,
+      "sha256": "8eb9ff747624967d7e02ed341768f5767b8d42b8d6987ec219b915a4e0ba6d55"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/frame-057.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/frame-057.png",
+      "bytes": 10793,
+      "sha256": "b16130b4fae9efd388200ccf48aecc344bb41176428a17f8eca52aa9f33934c3"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/mobile-checks-final.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/mobile-checks-final.json",
+      "bytes": 1783,
+      "sha256": "a591470beebb4ba838b75ccb05d379ab000ebeb37b790fe06b6e5f2768d54582"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/mobile-checks.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/mobile-checks.json",
+      "bytes": 3284,
+      "sha256": "6ed8fff9eac25fb98b8090607a4fd6b31766b848fb2e126e2d009f2c07dea4a7"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/mobile-computer.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/mobile-computer.png",
+      "bytes": 10663,
+      "sha256": "91a5b8f323ea0a0c5a12c5c6510685b8e64792dab3542c1774605aa1db682fd0"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/mobile-conductor.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/mobile-conductor.png",
+      "bytes": 10265,
+      "sha256": "91977e22cdc6f9d6f8876baaa062253362a77caf9a36c7c925febd9fa9069ce0"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/mobile-mail.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/mobile-mail.png",
+      "bytes": 9947,
+      "sha256": "ecaaa2dca2065a1b01e831c4eeed765a1afbe8801a24bf4faf30dedc1bb7a1b7"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/mobile-marshaller.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/mobile-marshaller.png",
+      "bytes": 9067,
+      "sha256": "d8b8c36b7589f7956705a60392ab5a30ce60f022d2b39841e7bc6e022a3e9be4"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/mobile-notebook.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/mobile-notebook.png",
+      "bytes": 9105,
+      "sha256": "c39d7ef3861e9ffaace6b49ebda71d0a0317db27b5be656f5b635c2770d82b16"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/mobile-review.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/mobile-review.png",
+      "bytes": 421424,
+      "sha256": "78daf0015f98719f031a3c98ed7e676be5798935154695aceb60e3ac1411d107"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/mobile-scholar.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/mobile-scholar.png",
+      "bytes": 9957,
+      "sha256": "1ed6ae565fc0310edaca71f67d00c653e75b0d91a7d5d09914ce53d7c5d74004"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/mobile-surveyor.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/mobile-surveyor.png",
+      "bytes": 10304,
+      "sha256": "1e0f60ace82d4691703eb7f35458ad9c82fa651b4479a7e1b9286f8309e10a7e"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/mobile-teacher.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/mobile-teacher.png",
+      "bytes": 9134,
+      "sha256": "f58d34842df1412c4b568814a640814470d352f29fb6210825b0003457a11eae"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/pause-check.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/pause-check.json",
+      "bytes": 842,
+      "sha256": "6f555e238662932ecfbf8d4d72a9efb05e7ac74a472e1f34d8224695d537d9e9"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/recording-final.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/recording-final.json",
+      "bytes": 12928,
+      "sha256": "cc9f3a7eea34d84ec539dcfb7ac6742b43dafc41146c161a2df47312ce49ca76"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/recording.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/recording.json",
+      "bytes": 12299,
+      "sha256": "97aa007b9fdaeb1bcbaa6533e0e6f44e1fd99581003a8f6000be2c1a90271156"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/reduced-check.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/reduced-check.json",
+      "bytes": 236,
+      "sha256": "190b04f6f9710122f8088bb415346793cd7eb0727b2e601d8b88974a15e80802"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-motion/stills-final.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-motion/stills-final.json",
+      "bytes": 639,
+      "sha256": "5f6867b061f0465580cc0d0eb69ba3e8e7ff85f9252c63f343bd9cb7451fa95f"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-pr.md",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-body-pr.md",
+      "bytes": 2848,
+      "sha256": "3a63565979fb8042f309d2a083abc307ccca81b89eadca78203c7deb7a178168"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-body-types.log",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-typecheck.log",
+      "bytes": 12,
+      "sha256": "57133ae146f0e95e7a0cd343922384fc1ca6be8f89496ccc201764a8b33f5b0a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-round2-pr.md",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-round2-pr.md",
+      "bytes": 2952,
+      "sha256": "847391dba7fe3ef5d3c6c295b11be2ec8233b3c0a6948a58eff62713eb30fcd9"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/At-the-computer.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/At-the-computer.png",
+      "bytes": 13585,
+      "sha256": "e2d065f676c40e103b42afd1bcf632a548cadeab6dd53a5485340ca113b9816f"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/Conductor.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/Conductor.png",
+      "bytes": 14018,
+      "sha256": "69016aaa43a40082000da5dd520447369a66f71c9dc255a47a2123adb37d021c"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/Ground-crew.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/Ground-crew.png",
+      "bytes": 12206,
+      "sha256": "c30b5af80683794f8d9a32fbcd1fbeb23293da83ce467c0840bbf97a178bc0b6"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/Mail-run.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/Mail-run.png",
+      "bytes": 11901,
+      "sha256": "d769704f97cf15db0b9a043931571835fd4a1d7080e0eb2c591e066534299943"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/Pen-and-paper.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/Pen-and-paper.png",
+      "bytes": 13281,
+      "sha256": "3dc5049df5674a41f4a3877c724e432ee59a1017d5b99d90dfd0db4544ff0722"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/Scholar.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/Scholar.png",
+      "bytes": 14003,
+      "sha256": "f37bd7fb879854bc22a974bab2fecb099a41cfc2bb165fd2b0efeab714999e31"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/Surveyor.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/Surveyor.png",
+      "bytes": 14084,
+      "sha256": "89f0e7f1614178a914578af81e494046e72e7f2ae79c81861ad6fd7486acf05b"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/Teacher.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/Teacher.png",
+      "bytes": 11554,
+      "sha256": "d666596deaf556cc06b393e0de2b9ae6ba4d0e1d6b0a4f32d227b286bb2ba8c2"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/contact-final.py",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/contact-final.py",
+      "bytes": 1056,
+      "sha256": "37d4b415857e446bd3d12a3b08263510e991854208d30df5c4f655d50a9a30ee"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/final-At-the-computer.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/final-At-the-computer.png",
+      "bytes": 13491,
+      "sha256": "e5cb66e583891c68798e5c1f3b8c166cdbdac5166d42499ba8b9debbcb6a50d5"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/final-Conductor.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/final-Conductor.png",
+      "bytes": 13532,
+      "sha256": "c36f73fc89e0ac0c589e4b11a21e5ee67840a1efb7ca5c7ffe01f33e38cf4650"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/final-Ground-crew.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/final-Ground-crew.png",
+      "bytes": 12173,
+      "sha256": "43db864f8f2c1c3c5af943057cae89392068748101c9aa31da83fcea478fe779"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/final-Mail-run.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/final-Mail-run.png",
+      "bytes": 10802,
+      "sha256": "0607a5b473a913ffc057da569be8441c709b3c96f3eb0518ecf3f395fce7fb1e"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/final-Pen-paper.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/final-Pen-paper.png",
+      "bytes": 12640,
+      "sha256": "ae1b82aa65845949acb407be2a8e50541860f226c43d1adc84f13059c9ae2d43"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/final-Scholar.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/final-Scholar.png",
+      "bytes": 12783,
+      "sha256": "237bf9b10cc56ffd52c7239926d29e7a2b070ddcca8941cc70307e5918549654"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/final-Surveyor.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/final-Surveyor.png",
+      "bytes": 13712,
+      "sha256": "4b74c2343fbd2282ae48a5143689a0f92d1720d26cfa409b33c154c0890342f7"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/final-Teacher.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/final-Teacher.png",
+      "bytes": 11285,
+      "sha256": "e30abd4f6692fe3dc3e2c748248784fde6bb1834f2310c5c0b23623bb1c4b1d5"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/final-captures.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/final-captures.json",
+      "bytes": 1568,
+      "sha256": "d05bf8bc002724215c647b51517dd8bd640a798b9e781572dc39e93b95c253c9"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/gif-frame30.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/gif-frame30.png",
+      "bytes": 47794,
+      "sha256": "c94c0e61e5fd79422c6c0fab399d89bab0f281ed63e5317f8777a29952f0acf0"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/mobile-checks.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/mobile-checks.json",
+      "bytes": 735,
+      "sha256": "521f1f3125558141eb619c9a21fa0533d8bc4fa71b420bf0880ec75d90bf4bdd"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/mobile-playback-done.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/mobile-playback-done.png",
+      "bytes": 59169,
+      "sha256": "bf350182f032f29e96537b32d3cac8ed7ddebe0cac76857513250186623badfd"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/paper-at-work.gif",
+      "stored": "src/mockups/sets/agent-avatars/review/paper-at-work.gif",
+      "bytes": 3332317,
+      "sha256": "0530e7968c5653f7f483358277474877336dc7df1083762a7bfdd51ede81c77e"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/paper-work-scenes.png",
+      "stored": "src/mockups/sets/agent-avatars/review/paper-work-scenes.png",
+      "bytes": 261875,
+      "sha256": "1e65e0e245cec65455bccda9062b99f263870aa94be740e0c51f9a3c313a3f3d"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/receipt-checks.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/receipt-checks.json",
+      "bytes": 747,
+      "sha256": "3c6dea7e7f6a85fea4a5fdc83d90227ed84c28d8b991c829527064f7f530aeab"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-000.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-000.png",
+      "bytes": 11700,
+      "sha256": "6d7ab6653bb67add6d7665963cdd11656805a61184139fde0f12715e885a8b3f"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-001.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-001.png",
+      "bytes": 11370,
+      "sha256": "d409116412b87ff1f33b35fd96af4781f03bcaf8613919ff537012d64c294f64"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-002.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-002.png",
+      "bytes": 10599,
+      "sha256": "10a637de04d25c45aa9790f089f81dcd72f7db5a681da6a8b9535f74d972f934"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-003.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-003.png",
+      "bytes": 11422,
+      "sha256": "fef1c51510840dc7e27a6e089db877280906f28a5a6f38c4f6609766f0df4357"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-004.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-004.png",
+      "bytes": 11521,
+      "sha256": "82fe3e895461d56a19a9d7797915b16eee11b4404252dcfd4430479bd7aafa23"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-005.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-005.png",
+      "bytes": 11524,
+      "sha256": "0ab9496b045266ab0d9a26fe000100f643555821300bf8b46637037bb2115e5b"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-006.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-006.png",
+      "bytes": 11522,
+      "sha256": "f4afac89c25e8a8ff9a5a180fb10c93f4cfe930b54d19d74fd7197ede5a20d80"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-007.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-007.png",
+      "bytes": 11591,
+      "sha256": "730e4f803791a58725d2a3c47bd62a710854784e566ba77ebcea20110e068bce"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-008.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-008.png",
+      "bytes": 11588,
+      "sha256": "41f61248dc0d201f519994655c9033ac41019d4042572b108a209ea6bdafe2a2"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-009.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-009.png",
+      "bytes": 11663,
+      "sha256": "16cbb4e9026f70febc365510adc7a387e8c6a12ce0c04e0293d5fec4ad3174ff"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-010.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-010.png",
+      "bytes": 11686,
+      "sha256": "c139462f5d2d7841c15b3d6effcd193c0ebcf3bbc7b468ed966d66d003b487ca"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-011.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-011.png",
+      "bytes": 11694,
+      "sha256": "aeeed7d499acce5a6b6761b1770f6ef91a587c87e163e5e18a3283b2d5ee4f3a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-012.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-012.png",
+      "bytes": 11715,
+      "sha256": "f7acd06913b411e12bd5fd932fa67078c34ca9f4445ad17975864581c23b40dd"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-013.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-013.png",
+      "bytes": 11708,
+      "sha256": "f2428e647e0ad9c1615b299d273f1ad31604111f2c81b50e65f53a16ab9f991c"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-014.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-014.png",
+      "bytes": 11776,
+      "sha256": "16262bdd8bec5ac099bf0a5d7c672f91b6d1ce93653b3bf6b85ad169e93967d9"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-015.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-015.png",
+      "bytes": 11666,
+      "sha256": "c0f00fafc0269c3458737c57679b933890c110df54b67e7c403f93c973743651"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-016.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-016.png",
+      "bytes": 11520,
+      "sha256": "abd391afc6bbbd47dadfcaf8a4b88b25062cdf720577ea3de3c2b69df580e7de"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-017.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-017.png",
+      "bytes": 11488,
+      "sha256": "b4d96dfe7a8247406575ced2c4bed0bcea75316702d006edc809e34d7b88136e"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-018.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-018.png",
+      "bytes": 11515,
+      "sha256": "7081df142ad045bdf1bcaaf13dd8f0d7b2b54fbaab520e7542f259a8c04d3114"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-019.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-019.png",
+      "bytes": 11460,
+      "sha256": "d49707dca550c7886fb3fcd33bcef4064a6c960e02f656cb8d3d578e000b3efc"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-020.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-020.png",
+      "bytes": 8913,
+      "sha256": "b33246f8615611e2cae594ec525d87dd830638cfbe9ba88938a4e3f7af0dc569"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-021.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-021.png",
+      "bytes": 9067,
+      "sha256": "d517d18c670cccc8ab4ce66463f1afc413af103f4815c325cf42392adf0a5a9b"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-022.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-022.png",
+      "bytes": 9210,
+      "sha256": "de6f15fe3a6ce5d9838f2e198f9c71f8677d4636dd80ea6ab9b77a2134f61158"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-023.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-023.png",
+      "bytes": 9318,
+      "sha256": "648f17ff1e3357e8334a611e259059b9ada999f694d7638747ba967bf611307a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-024.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-024.png",
+      "bytes": 9303,
+      "sha256": "d1cf2f8d33f541879b25f056cb06bcab1471585a27bcfbd5903d7bf54a97b4ca"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-025.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-025.png",
+      "bytes": 9341,
+      "sha256": "8387dbbe4ab5a57b5171881ab0bce619a37bd3dd59b1a5e8585e9c0eacb574f0"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-026.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-026.png",
+      "bytes": 9335,
+      "sha256": "ebd12a932a88f6dc7226001cb99c195ab0f7ff9cb885f257cfc8f82c48bfc005"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-027.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-027.png",
+      "bytes": 9435,
+      "sha256": "62bd35764c0be1dfabe07e46cd0017fda3718dd1b030783154195a88bdfca7eb"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-028.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-028.png",
+      "bytes": 9390,
+      "sha256": "036defe2b69142661729a85c86b792e86405d8f0194cac4b34dbc6b484555fd7"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-029.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-029.png",
+      "bytes": 9429,
+      "sha256": "4e3cdaec6e83c861ee52ec34d375efe53f7b1eaf80d17178156c91763d4f82ff"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-030.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-030.png",
+      "bytes": 9442,
+      "sha256": "6b9a518c79317d4a2a819cce930c7f406038da20d33f0c2c79ecea06f179f901"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-031.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-031.png",
+      "bytes": 9448,
+      "sha256": "05c26fcd503cefa44a79745e37c007b79157c4d858e271bc0e6957216b13342e"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-032.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-032.png",
+      "bytes": 9420,
+      "sha256": "8973e834ab90cce094d3da5a4608a625768cb50cc6a84abe9df7763a3c143113"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-033.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-033.png",
+      "bytes": 9442,
+      "sha256": "7f8b7f1301cedf238964d2d9e8faec1654e96b903d3fe65a6c9d172a98aa1d89"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-034.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-034.png",
+      "bytes": 9514,
+      "sha256": "46e5750cda057a449c3048bb8ce8020a104c385af560bebb8122fe5e85b46593"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-035.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-035.png",
+      "bytes": 9535,
+      "sha256": "d18e9a30cae58559b16d360382d7e3283bc45d3148d3e956034e7d7c08edce6e"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-036.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-036.png",
+      "bytes": 9450,
+      "sha256": "b080c8784d95e8577407f282eaf3323ed971d75020284b9773ea0b38f4a625cf"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-037.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-037.png",
+      "bytes": 9621,
+      "sha256": "a312ba3a29f2507e055a1d285a8f5048b3e0351adfaf9bf15da4515c1047ec95"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-038.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-038.png",
+      "bytes": 9703,
+      "sha256": "5010a1d0bd8f01d480aa1e378987a03d4c255f7733bd01e7fbd103af143142d4"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-039.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-039.png",
+      "bytes": 9687,
+      "sha256": "54c09eec08d1307e11c656d9e6eb026290c28432b61f629d1c6a02495ff5d6e5"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-040.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-040.png",
+      "bytes": 9700,
+      "sha256": "9199a83a574c4bc478f67db05914a69c70b4f1f64febe1173db9c06e1b88c8c3"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-041.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-041.png",
+      "bytes": 9668,
+      "sha256": "4b6446fdc3fa6e457591a76ceda5dd0e24b1bd1d25705dfe148399696e91e6c9"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-042.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-042.png",
+      "bytes": 9693,
+      "sha256": "29067b3ba36352897e7e407ffb958ef9d595486d20e1f516dc9e4d31d0c89d83"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-043.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-043.png",
+      "bytes": 9685,
+      "sha256": "1f561b16dd3ad6a9bf0e221f8e69786792f18f097ba2810908ac70c06bb0617c"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-044.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-044.png",
+      "bytes": 9688,
+      "sha256": "356679da3c0d969667f5853ca0367137e9458c22df370f4afb768ee651f37318"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-045.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-045.png",
+      "bytes": 9707,
+      "sha256": "0fe4d6ef8f9b4607f2273de76f9737f2c7089033676c7ca48cb472fa9e132cda"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-046.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-046.png",
+      "bytes": 9727,
+      "sha256": "9476e55646399e7cd8d4a2171165dcc12d8e07465d9a372237aff822ed06b930"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-047.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-047.png",
+      "bytes": 11090,
+      "sha256": "cc950f636e3c710f29c7103b0fd3e952ef1091abf101ad319b094dccff1b28e4"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-048.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-048.png",
+      "bytes": 11332,
+      "sha256": "17bb4fabeb35710e299467d5ff661c68c1fd0da6ee0c0bfa73348a188e81b003"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-049.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-049.png",
+      "bytes": 11597,
+      "sha256": "2f3faed3d8475e4d467faadcbad41b890e81bdf711cd600ee5ff77684031b1e1"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-050.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-050.png",
+      "bytes": 11642,
+      "sha256": "7f16b7197f2e9f3f9dc0be93f1be74877d82c8f66a71d996d51dbb99a5903544"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-051.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-051.png",
+      "bytes": 11672,
+      "sha256": "eebdfb4b3c3df58399804da3a25ef611e62a100849538cb3d7f0d6e3927173be"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-052.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-052.png",
+      "bytes": 10991,
+      "sha256": "d09cef75872a89c9cb87d323394565d4f120743d80923e5723efb49a2e5b72cf"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-053.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-053.png",
+      "bytes": 11720,
+      "sha256": "58746b61879fd18b9180c99fe0939290f21f9a9f0d4777acc7e62a3bdebabb61"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-054.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-054.png",
+      "bytes": 11612,
+      "sha256": "3e794f7ec56645e07034d726aede10eaa19c9ca64d02d441597bec97e0b77846"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-055.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-055.png",
+      "bytes": 10822,
+      "sha256": "6b8079000c12d8e2d34846973500aea3705ab9e8b7aec9d6158b55a411c9e500"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-056.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-056.png",
+      "bytes": 11388,
+      "sha256": "6c379c425369c7fa2b9bd8bc6b9ae45d58cba3546ccbd0428493abdf0ee61c92"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-057.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-057.png",
+      "bytes": 11295,
+      "sha256": "f0df966eaa5e0ba2261b9970b868eb237a6fd6d1f6e66c00c56e94ab12cbbf7c"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-058.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-058.png",
+      "bytes": 11363,
+      "sha256": "86bf6854824b4182eadab8b901c61bd1011c6288c2c621e5a3b08e33c91fb02b"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-059.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-059.png",
+      "bytes": 11514,
+      "sha256": "03dafbb324583e812520cab090f75e49c38c18e131bf8642acfba73e52588f03"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-060.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-060.png",
+      "bytes": 11625,
+      "sha256": "fa59d469349f7a352ad27478d44805e591209023c6528400b269c0c990daca49"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-061.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-061.png",
+      "bytes": 11654,
+      "sha256": "80f7763a393760dbc8ce22d95beb8f7d3670ca744fd65c3d28da9284673237b0"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-062.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-062.png",
+      "bytes": 11540,
+      "sha256": "c5d31697f5e1e5ae52e2f59a4724872cd961714d25ca66c3df6ecf8e3a25ec4d"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-063.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-063.png",
+      "bytes": 11520,
+      "sha256": "f061b145f6a58671a8294166bc5e5955d8b1b3bfb648c4ad568ca0c8577b463b"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-064.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-064.png",
+      "bytes": 11540,
+      "sha256": "612e4338e484a96be9baf161fce5898e6c6cb6a5d6fbfd041cd96bb10c576df5"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-065.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-065.png",
+      "bytes": 11729,
+      "sha256": "0fb914381506fa6476d31bd1055f7efb99471a768092ac37837275e6b9494bd1"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-066.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-066.png",
+      "bytes": 11676,
+      "sha256": "4ad1230410ba26208f32fdb230a92bc28bb89fcd00dcc4f7db4f6b108885a960"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-067.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-067.png",
+      "bytes": 10552,
+      "sha256": "4b5122e7ded54f84b7852bf33427a33a9621a781c834c8812acba8cafa5c3b07"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-068.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-068.png",
+      "bytes": 10594,
+      "sha256": "f744b355387de9cdfc8d998da394b89d535772c23b68c803278e985f5c64dd28"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-069.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-069.png",
+      "bytes": 10713,
+      "sha256": "be1a64d46f83aee7f81c107ef48673d222f8e6c5143492eb1dd657bb7b6c7e28"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-070.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-070.png",
+      "bytes": 10684,
+      "sha256": "7330e1027045a0c18e91c634c55f9f1841fc67bcc164d475251b4fa800f98984"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-071.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-071.png",
+      "bytes": 10705,
+      "sha256": "f42afae6627c627024431b267059c28a159064fec2447fbaef1ca0bb4d0ec741"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-072.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-072.png",
+      "bytes": 10662,
+      "sha256": "d41f85e0b06b3b3a3cdd9c8b55d6a742215aae81a95c0aa451f8298b6163b554"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-073.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-073.png",
+      "bytes": 10652,
+      "sha256": "1dc07e3bad0d76cd987f9c6e1e19c3be00998699145d77ad3034e0d65b160462"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-074.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-074.png",
+      "bytes": 10689,
+      "sha256": "74144633e3a0077a8b04be3ece6fa204cfa7db325e938114022ea9974273ae82"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-075.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-075.png",
+      "bytes": 10698,
+      "sha256": "8013e022d90a5576cf46f7ecf12c042917f279855c8b5c2ace6613a2a3c735ef"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-076.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-076.png",
+      "bytes": 10715,
+      "sha256": "0db45bd78fa4cb57e8988e36f338635b64e627583550b64adae583afc6e62726"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-077.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-077.png",
+      "bytes": 10684,
+      "sha256": "1c55127e6a00b77bf05c10cc8038af7ad0b805ed8892cf4bc2ae8c819e4cf12d"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-078.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-078.png",
+      "bytes": 10705,
+      "sha256": "f60489762cff608dfaf56c866f5d8f3f39b5618e5112f1308e22d4a457369f36"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-079.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-079.png",
+      "bytes": 10679,
+      "sha256": "06925b0e946db49409cc7cbc28ccdb058d39e34fa49d68971672fc7dd62582f2"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-080.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-080.png",
+      "bytes": 10648,
+      "sha256": "e9a68c22a7cbeaab68d3851b72bef8f3139b8c1c9fc463da7655e2c95b899a73"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-081.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-081.png",
+      "bytes": 10646,
+      "sha256": "d71db95629652d9043b61f2f6c74fa306af6664d935f6d4908c956b2e1100444"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-082.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-082.png",
+      "bytes": 10631,
+      "sha256": "2f3595ae6a76cad52e2d220d00a0527414b68492b95d90f8db4d23ef54262eac"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-083.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-083.png",
+      "bytes": 10639,
+      "sha256": "560f9338a9e8811f6e472663603d6229f4a42b2e295abfccbfb32b375626b4a8"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-084.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-084.png",
+      "bytes": 8073,
+      "sha256": "d3449aa0cacad962e976a96cd27f142f4b6d81795af67258095fa490c91e04b1"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-085.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-085.png",
+      "bytes": 8110,
+      "sha256": "41f51b397cb6cb3e7383496eda0761da845add40f0f33f84b60fd993cad1a3a0"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-086.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-086.png",
+      "bytes": 7870,
+      "sha256": "9981cc2bc21f8acfbce216403c9e4e6ceaf464d6493c8e1eec2196ec8a16097c"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-087.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-087.png",
+      "bytes": 7838,
+      "sha256": "f752a22fe285dd2ea171c305ad8cf1d1425d0c64c63278339413f29c5da9502b"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-088.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-088.png",
+      "bytes": 7871,
+      "sha256": "3204f379ac398ee87601ab63bd2cc03f1d9dad1d171c217d8c74cce238f14a35"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-089.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-089.png",
+      "bytes": 7814,
+      "sha256": "af9e185b1240893536b7fd69a9b7ea4134dd101beaa6e296a8cc6c9e6f57806c"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-090.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-090.png",
+      "bytes": 7746,
+      "sha256": "272e0cd00819a7fcd9a1d7ea28a8a46eafa84c1f78aa0b707e5abb096f785c44"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-091.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-091.png",
+      "bytes": 7793,
+      "sha256": "dc74d42a09e637a138fd1b92df191e59a81d0aeeaa75ca3ebf384fceebdd8310"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-092.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-092.png",
+      "bytes": 7764,
+      "sha256": "8c75f8a7b5bc3fbd342534b9443654b87a5f05d26ff0b8c1101f3144dbe1f7cd"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-093.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-093.png",
+      "bytes": 7835,
+      "sha256": "3ad83edc7edcc1fb23a4ec46a4b7420254f55a9f7bc6f94243938f0e1fdc986d"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-094.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-094.png",
+      "bytes": 7781,
+      "sha256": "5fc061d765b2f5f508a90f4ba1cd75094f7818648b86f33ad69a09db0c4e223b"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-095.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-095.png",
+      "bytes": 7759,
+      "sha256": "3cc9c8ca70c9d87cffca999720f9a0950225769d861ef9c9a109468e2fe70594"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-096.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-096.png",
+      "bytes": 7758,
+      "sha256": "73b5200cd2fdb464b09f474649be28451c482f6862c499b69cf964d9cb6ce6fe"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-097.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-097.png",
+      "bytes": 7759,
+      "sha256": "94fb1b55111ace2020a9e25446c7a3d2f5b0b785e83da88b92e0c1de5425bbdc"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-098.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-098.png",
+      "bytes": 7749,
+      "sha256": "ebfd6b026978d866f1e888a0755e099399a5d030a8db4e83e8839c49ccf1243a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-099.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-099.png",
+      "bytes": 7749,
+      "sha256": "3a6a5a78ebe3dbb32ed6799965dbfa80d6600b40d3602649bb1e9c8b3322d3d5"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-100.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-100.png",
+      "bytes": 7762,
+      "sha256": "b2ce2190b4f46c328c76d4e07ea4ab74c19a9393e16e8b4100adb08d63fb465a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-101.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-101.png",
+      "bytes": 7751,
+      "sha256": "e89f38c557f499b4f4b056e9bcfc00a15950807e589250799d977f7f4a76bc1e"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-102.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-102.png",
+      "bytes": 7760,
+      "sha256": "4821b4a1d705001bf1368912d0a9729bd12459d610c55ca37d170935b5b7ee21"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-103.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-103.png",
+      "bytes": 7761,
+      "sha256": "0bae1d5b99818db3538a477f377e64418e25a102e8c9b08a069a3bcf104945cd"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-104.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-104.png",
+      "bytes": 7745,
+      "sha256": "60e5774c60b62f945e6e88c8402f9a860c1ecf0b2fe6079d725030f719bf349f"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-105.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-105.png",
+      "bytes": 7750,
+      "sha256": "144e3da238c3441b5748d44d34c52cdf99379eafdec20b95ac28ca817f89a8de"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-106.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-106.png",
+      "bytes": 7740,
+      "sha256": "186b775ee0999ac39b13638f9014a2777f8ec036d5c59ddf83caec98100e27da"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-107.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-107.png",
+      "bytes": 7740,
+      "sha256": "89ab7e8e972b6a0dffc96c079a20f2110930e4088ec9ae093e51634eededb08f"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/record-108.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/record-108.png",
+      "bytes": 7740,
+      "sha256": "b1662c720c12f5468a8e4354d31ebec4ee165adb02dcc0536ad986c507e70034"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/recording.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/recording.json",
+      "bytes": 12621,
+      "sha256": "06ae665066d580d036d53e7809a6516b34b1d35e992212a863b366bc982b0579"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-scenes/scene-checks.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-scenes/scene-checks.json",
+      "bytes": 2232,
+      "sha256": "fb0e88bc0f1816f3c51963b15e8e29b040e5c71035052aac20de098d3187803f"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-studio-build.log",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-studio-build.log",
+      "bytes": 3766,
+      "sha256": "832250bea72980ad6b6bb54737f3821a21584f431ab31bd54bb1dece5aaa42d3"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-studio-design.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-design-detect.json",
+      "bytes": 3,
+      "sha256": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-studio-request.md",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/paper-studio-request.md",
+      "bytes": 546,
+      "sha256": "43f372a2070fb3247b0f50b7edb462519b27ef9423f2daf067af3987bf8b2d0e"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "paper-studio-types.log",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/avatar-typecheck.log",
+      "bytes": 12,
+      "sha256": "57133ae146f0e95e7a0cd343922384fc1ca6be8f89496ccc201764a8b33f5b0a"
+    },
+    {
+      "origin": "app-scratch",
+      "path": "pr-frontend.md",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/app-scratch/pr-frontend.md",
+      "bytes": 2168,
+      "sha256": "c63d2ceca2da4ca1223a5949ff3a897ba95971ef6fb4e57f02706400771e393f"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "agent-avatar-directions.png",
+      "stored": "src/mockups/sets/agent-avatars/review/contact-sheet.png",
+      "bytes": 37451,
+      "sha256": "351e6a7c32c744d227e34e69a4caa53255e402606c962d359920df8ed7ad4a9d"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "glasses-improved.png",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/task-visualizations/glasses-improved.png",
+      "bytes": 58184,
+      "sha256": "4c067e5bdcbea4e37caded1cd72853d8632355b5a68ddef81318bf6b39176129"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/01-official-explorations.png",
+      "stored": "src/mockups/sets/agent-avatars/review/01-official-explorations.png",
+      "bytes": 139014,
+      "sha256": "45d7ed09541c5b6b58559ff065afe2ddfc6a0b06dd5442c855275b40500533dc"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/02-official-final-family.png",
+      "stored": "src/mockups/sets/agent-avatars/review/02-official-final-family.png",
+      "bytes": 97106,
+      "sha256": "a671090c09577ff904b9d52250782e094481e4c65ca971f2b04d6b71e5321086"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/03-official-working.png",
+      "stored": "src/mockups/sets/agent-avatars/review/03-official-working.png",
+      "bytes": 63447,
+      "sha256": "a7ecbd9ef446aa34865b6faa885e13c94486cbb9ba2edd5469c13e4ec8f1d378"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/04-official-thinking.png",
+      "stored": "src/mockups/sets/agent-avatars/review/04-official-thinking.png",
+      "bytes": 62533,
+      "sha256": "dc7a38a9a0b4ae490d4f16d5e94c9429f3531ea16d9dcce1241644a26387987b"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/05-community-shape-catalog.png",
+      "stored": "src/mockups/sets/agent-avatars/review/05-community-shape-catalog.png",
+      "bytes": 84984,
+      "sha256": "a02ba20fa43856749a0a354e353c27c3b80b3bd08a0fb559929d125d2e5158a5"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/06-official-current-changelog.png",
+      "stored": "src/mockups/sets/agent-avatars/review/06-official-current-changelog.png",
+      "bytes": 103856,
+      "sha256": "13ea430215127b36d9c2ebb0f5bf802fc63b9648b5083158e811c8a1e0bcd9be"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/07-official-refreshed-avatar-shapes.png",
+      "stored": "src/mockups/sets/agent-avatars/review/07-official-refreshed-avatar-shapes.png",
+      "bytes": 96358,
+      "sha256": "974e47d21f6c0f7ca55fa0b8f57804705910a26326993381390b700def8e5a52"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/08-revised-ditto-paper-bodies.png",
+      "stored": "src/mockups/sets/agent-avatars/review/08-revised-ditto-paper-bodies.png",
+      "bytes": 79478,
+      "sha256": "3ff28debdf878a043b9e2cbf513afc7b0eb8e9918836a9ef3289a26bf3ea6edf"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/09-revised-ticket-fit.png",
+      "stored": "src/mockups/sets/agent-avatars/review/09-revised-ticket-fit.png",
+      "bytes": 80063,
+      "sha256": "701a5ab23b0858a38d6b9382f7120b313065da4c27afa4cc496724883b36f4b4"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/10-revised-stack-mail-scene.png",
+      "stored": "src/mockups/sets/agent-avatars/review/10-revised-stack-mail-scene.png",
+      "bytes": 78451,
+      "sha256": "b8d12eba2b7da3fba06708a847c3512e9029106098f07d2b2662d32dd46f7c31"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/RESEARCH.md",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/task-visualizations/grok-research/RESEARCH.md",
+      "bytes": 9741,
+      "sha256": "8f6c6c5b013706f2ab2bbd775ce7760328ff20d489d62f51c5cbc42ee994d992"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/motion-blocked.png",
+      "stored": "src/mockups/sets/agent-avatars/review/motion-blocked.png",
+      "bytes": 61466,
+      "sha256": "af2c1203616e7427b81312dc8eb354856160dbc7999c811e1528aefe6125e30b"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/motion-done.png",
+      "stored": "src/mockups/sets/agent-avatars/review/motion-done.png",
+      "bytes": 63199,
+      "sha256": "4fcac67beab11c4d5a617d70e17116fae322790ef76b5ea7096858928ecdd62a"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/motion-idle.png",
+      "stored": "src/mockups/sets/agent-avatars/review/motion-idle.png",
+      "bytes": 62799,
+      "sha256": "15b2c29120fc9e43d8128a8f7796318ecba0d148ece9aee8a2937ff66691b3c6"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/motion-thinking.png",
+      "stored": "src/mockups/sets/agent-avatars/review/motion-thinking.png",
+      "bytes": 61954,
+      "sha256": "735a15204757cd32de9e7bd5200a53a7d537089c935c6ac4ddd68a92c09ce986"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/motion-waiting.png",
+      "stored": "src/mockups/sets/agent-avatars/review/motion-waiting.png",
+      "bytes": 63205,
+      "sha256": "863472941053c1470253e05cff962b21a5cdee212791346cae695cab44a7a94c"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/motion-working.png",
+      "stored": "src/mockups/sets/agent-avatars/review/motion-working.png",
+      "bytes": 62780,
+      "sha256": "ed51b51b96b57778db4a767ed79e98d1357bc62adb45383887e8af7c40b91444"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "grok-research/official-state-dom.json",
+      "stored": "src/mockups/sets/agent-avatars/review/archive/task-visualizations/grok-research/official-state-dom.json",
+      "bytes": 2392,
+      "sha256": "7ad5c7396503d8ab479fffcc2f396fc2a8ed43c5571efb3d3f0cfd8f84d3fb17"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "paper-at-work.gif",
+      "stored": "src/mockups/sets/agent-avatars/review/paper-at-work.gif",
+      "bytes": 3332317,
+      "sha256": "0530e7968c5653f7f483358277474877336dc7df1083762a7bfdd51ede81c77e"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "paper-body-motion.gif",
+      "stored": "src/mockups/sets/agent-avatars/review/paper-body-motion.gif",
+      "bytes": 1278762,
+      "sha256": "6ed9ef2d44220887473e377ab42a20b246bb45e3075d666ffb68d62b467842f4"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "paper-body-poses.png",
+      "stored": "src/mockups/sets/agent-avatars/review/paper-body-poses.png",
+      "bytes": 103905,
+      "sha256": "6b9cbeb6647373870d552a80eee350cba163f3893ef310a4589e7208dc6fc742"
+    },
+    {
+      "origin": "task-visualizations",
+      "path": "paper-work-scenes.png",
+      "stored": "src/mockups/sets/agent-avatars/review/paper-work-scenes.png",
+      "bytes": 261875,
+      "sha256": "1e65e0e245cec65455bccda9062b99f263870aa94be740e0c51f9a3c313a3f3d"
+    }
+  ]
+}

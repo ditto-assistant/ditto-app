@@ -1,5 +1,30 @@
 # Agent avatar studies
 
+## Selected direction and delivery handoff
+
+Peyton selected **Paper family** as the direction for Ditto agent identities.
+[DITTO-1491](https://omniaura-team.atlassian.net/browse/DITTO-1491) is Done for
+design selection. [DITTO-1527](https://omniaura-team.atlassian.net/browse/DITTO-1527)
+tracks production implementation, assigned to Alan Gothard and Ready. It is
+blocked by the first-priority sidebar reorganization in
+[DITTO-203](https://omniaura-team.atlassian.net/browse/DITTO-203), which remains
+In Progress at Highest priority. Avatar implementation is the second priority.
+
+Agent creation through the Ditto MCP must choose a persona automatically from
+the agent's description, with no required visual inputs from the caller. A fast
+selector may choose curated Paper bodies, tints and accessories. Persist the
+identity, support existing agents safely, and animate that identity from real
+activity. Generation, storage, production integration and rollout remain work
+for DITTO-1527. The exact small-size rendering is still an implementation
+decision; both compact action and full scene are available for comparison.
+
+All study source and visual references are preserved in
+[draft PR #3482](https://github.com/ditto-assistant/ditto-app/pull/3482).
+[The asset archive](review/archive/README.md) maps 349 original scratch and
+visualization files to committed bytes, with size and SHA-256 checks. Historical
+drafts, incomplete logs and recording limitations are retained without implying
+a completed validation. This is a design handoff; do not merge the mockup set.
+
 ## Avatars in the app layout
 
 Paper family now opens **In the app**: a sidebar and illustrative conversation
@@ -236,9 +261,12 @@ Task workspace:
 `/Users/peyton/.codex/worktrees/0d00/heyditto-stack/workspaces/agent-avatars-20261026-142131-7be5b8`.
 Clones: ditto-app, landing-astro, brand-kit. Shared task branch:
 `mockup/agent-avatars`. Only ditto-app changed; the other clones were read only.
-Scratch screenshots and check logs are under the app clone's ignored `.tmp/`.
-The comparison sheet is committed here for durable review.
+Original scratch screenshots and check logs remain in the app clone's ignored
+`.tmp/`. Their useful bytes, the chat-owned visualizations and supporting
+metadata are committed under `review/`, with a recovery manifest in
+`review/archive/manifest.json`. The workspace is retained; no cleanup or source
+deletion is part of this handoff.
 
-Next step belongs to Peyton: choose or combine directions. Record the choice
-on DITTO-1491 and create a separate implementation issue with identity storage,
-defaults, duplicate-name behavior, small-size simplification and state mapping.
+Next step belongs to Alan: finish DITTO-203, then implement the selected Paper
+direction through DITTO-1527. The draft mockup PR remains the design reference;
+production work needs its own implementation PRs and real app/MCP validation.

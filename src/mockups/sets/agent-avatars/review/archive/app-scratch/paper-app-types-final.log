@@ -1,0 +1,2 @@
+$ tsgo -p .
+error: script "typecheck" was terminated by signal SIGTERM (Polite quit request)
