@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   complete: vi.fn(),
   info: vi.fn(),
   error: vi.fn(),
+  success: vi.fn(),
 }))
 vi.mock("@/api/composio", () => ({
   completeComposioConnection: mocks.complete,
@@ -22,7 +23,7 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "completion-user" }) }),
 }))
 vi.mock("@/lib/toast", () => ({
-  toast: { info: mocks.info, error: mocks.error },
+  toast: { info: mocks.info, error: mocks.error, success: mocks.success },
 }))
 const key = "apps:pending-composio:completion-user"
 let client: QueryClient

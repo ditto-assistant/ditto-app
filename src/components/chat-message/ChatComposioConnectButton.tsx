@@ -1,9 +1,10 @@
-import { createSignal, type JSX, onCleanup } from "solid-js"
+import { createSignal, type JSX, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
 import {
   assertNoPendingComposioConnection,
+  isComposioAppConnectionPending,
   releaseComposioAuthorization,
 } from "@/hooks/useComposioConnectionCompletion"
 import { msg, useT } from "@/i18n"
@@ -17,13 +18,22 @@ export function ChatComposioConnectButton(props: {
   name: string
   children?: JSX.Element
   class?: string
+  connectionStatus?: string
+  statusLabel?: string
 }) {
   const t = useT()
   const { user } = useAuth()
   const [started, setStarted] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
   // Historical cards must not each start completion polling just by rendering.
-  const connect = useConnectComposioApp(started)
+  const connect = useConnectComposioApp(
+    () =>
+      started() ||
+      Boolean(
+        user()?.uid && isComposioAppConnectionPending(user()!.uid, props.slug)
+      ),
+    () => props.name
+  )
   let mounted = true
   onCleanup(() => {
     mounted = false
@@ -34,7 +44,11 @@ export function ChatComposioConnectButton(props: {
 
   const start = async () => {
     const uid = user()?.uid
-    if (busy()) return
+    if (
+      busy() ||
+      (props.connectionStatus && props.connectionStatus !== "available")
+    )
+      return
     if (!uid) {
       toast.error(t(msg("Sign in to connect {{name}}."), { name: props.name }))
       return
@@ -94,15 +108,40 @@ export function ChatComposioConnectButton(props: {
     }
   }
 
+  // Keep this lifecycle owner mounted while the tile turns into a receipt;
+  // otherwise a catalog's connecting update would stop OAuth verification.
   return (
-    <Button
-      variant="outline"
-      class={cn("min-h-11 shrink-0", props.class)}
-      aria-label={t(msg("Connect {{appName}}"), { appName: props.name })}
-      disabled={busy()}
-      onClick={start}
+    <Show
+      when={!props.connectionStatus || props.connectionStatus === "available"}
+      fallback={
+        <div
+          role="group"
+          data-connection-status={props.connectionStatus}
+          class={cn("flex items-center border", props.class)}
+          aria-label={
+            props.connectionStatus === "connected"
+              ? t(msg("{{appName}}, connected"), { appName: props.name })
+              : t(msg("{{appName}}: {{status}}"), {
+                  appName: props.name,
+                  status: props.statusLabel ?? props.connectionStatus ?? "",
+                })
+          }
+        >
+          {props.children}
+        </div>
+      }
     >
-      {props.children ?? t(msg("Connect {{appName}}"), { appName: props.name })}
-    </Button>
+      <Button
+        variant="outline"
+        class={cn("min-h-11 shrink-0", props.class)}
+        aria-label={t(msg("Connect {{appName}}"), { appName: props.name })}
+        disabled={busy()}
+        aria-busy={busy() || undefined}
+        onClick={start}
+      >
+        {props.children ??
+          t(msg("Connect {{appName}}"), { appName: props.name })}
+      </Button>
+    </Show>
   )
 }

@@ -22,6 +22,7 @@ vi.mock("@/hooks/useComposioApps", () => ({
 }))
 vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
   releaseComposioAuthorization: mocks.release,
+  isComposioAppConnectionPending: () => false,
   assertNoPendingComposioConnection: mocks.assertPending,
 }))
 vi.mock("@/lib/composioConnectFlow", () => ({

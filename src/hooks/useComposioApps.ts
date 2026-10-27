@@ -129,7 +129,10 @@ function useInvalidateComposioCaches() {
   }
 }
 
-export function useConnectComposioApp(completionEnabled?: Accessor<boolean>) {
+export function useConnectComposioApp(
+  completionEnabled?: Accessor<boolean>,
+  completionName?: Accessor<string>
+) {
   const trackCompletion = useComposioConnectionCompletion(completionEnabled)
   const { user } = useAuth()
   const invalidateCaches = useInvalidateComposioCaches()
@@ -142,6 +145,7 @@ export function useConnectComposioApp(completionEnabled?: Accessor<boolean>) {
     mutationFn: async ({ slug, alias }) => {
       const uid = user()?.uid
       if (!uid) throw new Error("Sign in to connect an app.")
+      const name = completionName?.()
       return withComposioConnectionRequest(uid, slug, async () => {
         const result = unwrap(
           await connectComposioApp(uid, slug, {
@@ -151,7 +155,8 @@ export function useConnectComposioApp(completionEnabled?: Accessor<boolean>) {
         // Do not enqueue the previous account's authorization under a new user.
         if (user()?.uid !== uid)
           throw new Error("The signed-in account changed.")
-        trackCompletion(slug, result.connectedAccountId)
+        if (name) trackCompletion(slug, result.connectedAccountId, name)
+        else trackCompletion(slug, result.connectedAccountId)
         return result
       })
     },

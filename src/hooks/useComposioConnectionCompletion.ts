@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
 import { toast } from "@/lib/toast"
 import { completeComposioConnection } from "@/api/composio"
+import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 
 type Pending = {
@@ -9,25 +10,33 @@ type Pending = {
   id: string
   started: number
   authorizing?: boolean
+  name?: string
 }
 const prefix = "apps:pending-composio:"
 const lifetime = 15 * 60_000
 const [revision, setRevision] = createSignal(0)
 const memory = new Map<string, Pending[]>()
 const inFlight = new Set<string>()
+const verifying = new Set<string>()
 
 function read(uid: string): Pending[] {
   try {
     const rows: unknown = JSON.parse(localStorage.getItem(prefix + uid) ?? "[]")
     if (Array.isArray(rows))
-      return rows.filter(
-        (r): r is Pending =>
-          r &&
-          typeof r.slug === "string" &&
-          typeof r.id === "string" &&
-          typeof r.started === "number" &&
-          Date.now() - r.started < lifetime
-      )
+      return rows
+        .filter(
+          (r): r is Pending =>
+            r &&
+            typeof r.slug === "string" &&
+            typeof r.id === "string" &&
+            typeof r.started === "number" &&
+            Date.now() - r.started < lifetime
+        )
+        .map((row) => ({
+          ...row,
+          name:
+            typeof row.name === "string" ? row.name.slice(0, 200) : undefined,
+        }))
   } catch {
     /* Fall back to this tab when storage is unavailable. */
   }
@@ -35,17 +44,23 @@ function read(uid: string): Pending[] {
 }
 function write(uid: string, rows: Pending[]) {
   memory.set(uid, rows)
-  setRevision((n) => n + 1)
   try {
     localStorage.setItem(prefix + uid, JSON.stringify(rows))
   } catch {
     /* Best effort. */
   }
+  // Observers must see the newly persisted queue when this revision fires.
+  setRevision((n) => n + 1)
 }
 
 export function isComposioConnectionPending(uid: string, id: string) {
   revision()
   return read(uid).some((row) => row.id === id)
+}
+
+export function isComposioAppConnectionPending(uid: string, slug: string) {
+  revision()
+  return read(uid).some((row) => row.slug === slug)
 }
 
 export function assertNoPendingComposioConnection(uid: string, slug: string) {
@@ -118,6 +133,7 @@ export function useComposioConnectionCompletion(
 ) {
   const { user } = useAuth()
   const client = useQueryClient()
+  const t = useT()
   let running = false
   const warned = new Set<string>()
   const refresh = async () => {
@@ -127,37 +143,67 @@ export function useComposioConnectionCompletion(
     try {
       for (const pending of read(uid)) {
         if (user()?.uid !== uid) break
-        const result = await completeComposioConnection(
-          uid,
-          pending.slug,
-          pending.id
-        )
-        if (user()?.uid !== uid) break
-        if (result.err) {
-          if (!warned.has(pending.id)) {
-            warned.add(pending.id)
-            toast.error(
-              "Couldn't verify the connected account yet. We'll retry."
-            )
-          }
-          continue
-        }
-        if (!result.ok || result.ok.status === "pending") continue
-        write(
-          uid,
-          read(uid).filter((row) => row.id !== pending.id)
-        )
-        if (result.ok.reused)
-          toast.info(
-            "This account is already connected. Use the existing account."
+        const claim = JSON.stringify([uid, pending.id])
+        if (verifying.has(claim)) continue
+        verifying.add(claim)
+        try {
+          const result = await completeComposioConnection(
+            uid,
+            pending.slug,
+            pending.id
           )
-        for (const queryKey of [
-          ["composio-apps"],
-          ["onboarding-journey"],
-          ["automation-tools"],
-          ["agent-tools"],
-        ]) {
-          void client.invalidateQueries({ queryKey })
+          if (user()?.uid !== uid) break
+          if (
+            !read(uid).some(
+              (row) => row.id === pending.id && row.started === pending.started
+            )
+          )
+            continue
+          if (result.err) {
+            if (!warned.has(pending.id)) {
+              warned.add(pending.id)
+              toast.error(
+                "Couldn't verify the connected account yet. We'll retry."
+              )
+            }
+            continue
+          }
+          if (!result.ok || result.ok.status === "pending") continue
+          // A cold catalog request can predate this verification. Cancel that
+          // read before invalidating so its stale response cannot win the race.
+          await client.cancelQueries({ queryKey: ["composio-apps", uid] })
+          if (user()?.uid !== uid) break
+          if (
+            !read(uid).some(
+              (row) => row.id === pending.id && row.started === pending.started
+            )
+          )
+            continue
+          write(
+            uid,
+            read(uid).filter((row) => row.id !== pending.id)
+          )
+          if (result.ok.reused)
+            toast.info(
+              "This account is already connected. Use the existing account."
+            )
+          else if (result.ok.status === "active")
+            toast.success(
+              t(msg("{{appName}} connected."), {
+                appName: pending.name ?? pending.slug,
+              }),
+              { id: `composio-connected:${uid}:${pending.id}` }
+            )
+          for (const queryKey of [
+            ["composio-apps"],
+            ["onboarding-journey"],
+            ["automation-tools"],
+            ["agent-tools"],
+          ]) {
+            void client.invalidateQueries({ queryKey })
+          }
+        } finally {
+          verifying.delete(claim)
         }
       }
     } finally {
@@ -165,7 +211,9 @@ export function useComposioConnectionCompletion(
     }
   }
   createEffect(() => {
-    if (!enabled() || !user()?.uid) return
+    revision()
+    const uid = user()?.uid
+    if (!enabled() || !uid || read(uid).length === 0) return
     void refresh()
     const timer = window.setInterval(() => void refresh(), 3000)
     const focus = () => void refresh()
@@ -175,12 +223,18 @@ export function useComposioConnectionCompletion(
       window.removeEventListener("focus", focus)
     })
   })
-  return (slug: string, id: string) => {
+  return (slug: string, id: string, name?: string) => {
     const uid = user()?.uid
     if (!uid) return
     write(uid, [
       ...read(uid).filter((row) => row.id !== id),
-      { slug, id, started: Date.now(), authorizing: true },
+      {
+        slug,
+        id,
+        started: Date.now(),
+        authorizing: true,
+        ...(name ? { name: name.slice(0, 200) } : {}),
+      },
     ])
     void refresh()
   }

@@ -26,7 +26,9 @@ vi.mock("@/lib/composioConnectFlow", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/composioConnectFlow")>()),
   openComposioConnectPopup: mocks.open,
 }))
-vi.mock("@/lib/toast", () => ({ toast: { error: vi.fn(), info: vi.fn() } }))
+vi.mock("@/lib/toast", () => ({
+  toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() },
+}))
 
 const key = "apps:pending-composio:chat-lifecycle-user"
 let client: QueryClient
