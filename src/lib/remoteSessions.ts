@@ -14,20 +14,17 @@ export function remoteSessionId(
     codeThreadJobId(session.id)
   )
     return undefined
-  const remote = session.metadata?.remoteControl as
-    | { sessionId?: string }
-    | undefined
+  const remote = session.metadata?.remoteControl
   return remote?.sessionId || session.metadata?.inference?.session || undefined
 }
 
 export function sessionConnectionLabel(session: Session): string | undefined {
-  const remote = session.metadata?.remoteControl as
-    | { inference?: string; transport?: string }
-    | undefined
+  const remote = session.metadata?.remoteControl
   if (remote?.inference === "native")
     return remote.transport === "channels"
       ? "MCP only · Channels"
       : "MCP only · CLI"
+  if (remote?.inference === "router") return "Router · CLI"
   if (session.metadata?.inference?.session) return "Router"
   if (session.threadKind === "mcp_session") return "MCP session"
   return undefined

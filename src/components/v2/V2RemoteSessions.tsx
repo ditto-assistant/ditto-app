@@ -1,7 +1,13 @@
-import { createMemo, For, Show, untrack } from "solid-js"
+import { createMemo, Show, untrack } from "solid-js"
 import { z } from "zod"
+import { Key } from "@solid-primitives/keyed"
+import { ChatAgentSchema } from "@/api/chatAgents"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import { type Session, SessionMetadataSchema } from "@/api/sessions"
+import {
+  SessionMetadataSchema,
+  SessionSchema,
+  ThreadKindSchema,
+} from "@/api/sessions"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useThreads } from "@/hooks/useThreads"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -13,6 +19,11 @@ const schema = z.object({
   sessions: z.array(
     z.object({
       threadId: z.string(),
+      agentId: z.string().optional(),
+      agent: ChatAgentSchema.optional(),
+      threadKind: ThreadKindSchema.optional(),
+      createdAt: z.string().optional(),
+      updatedAt: z.string().optional(),
       sessionId: z.string(),
       title: z.string(),
       kgID: z.string(),
@@ -25,7 +36,12 @@ const schema = z.object({
 })
 
 /** Live launches are discoverable independently of paginated chat recents. */
-export default function V2RemoteSessions(props: { onNavigate?: () => void }) {
+export default function V2RemoteSessions(props: {
+  onNavigate?: () => void
+  harness?: string
+  excludeHarnesses?: string[]
+  compact?: boolean
+}) {
   const threads = useThreads()
   const surfaces = useSurfaceCoordinator()
   const kg = useActiveGraphKgID()
@@ -54,7 +70,12 @@ export default function V2RemoteSessions(props: { onNavigate?: () => void }) {
         ...group,
         rows: rows().filter((row) => row.harness === group.id),
       }))
-      .filter((group) => group.rows.length)
+      .filter(
+        (group) =>
+          group.rows.length &&
+          (!props.harness || group.id === props.harness) &&
+          !props.excludeHarnesses?.includes(group.id)
+      )
   )
   return (
     <div data-testid="remote-session-directory">
@@ -70,59 +91,66 @@ export default function V2RemoteSessions(props: { onNavigate?: () => void }) {
           </button>
         </p>
       </Show>
-      <For each={groups()}>
+      <Key each={groups()} by="id">
         {(group) => (
           <section
             class="v2-studio-chat-group"
-            aria-label={`${group.name} remote sessions`}
+            aria-label={`${group().name} remote sessions`}
           >
-            <div class="v2-studio-group-label">
-              <span class="v2-studio-group-name">
-                <ConnectorLogo logoKey={group.logo} size={18} decorative />
-                <span class="v2-studio-group-title">{group.name}</span>
-              </span>
-            </div>
-            <For each={group.rows}>
+            <Show when={!props.compact}>
+              <div class="v2-studio-group-label">
+                <span class="v2-studio-group-name">
+                  <ConnectorLogo logoKey={group().logo} size={18} decorative />
+                  <span class="v2-studio-group-title">{group().name}</span>
+                </span>
+              </div>
+            </Show>
+            <Key each={group().rows} by="threadId">
               {(row) => {
-                const session = (): Session =>
-                  ({
-                    id: row.threadId,
-                    title: row.title,
-                    metadata: row.metadata,
-                    type: row.metadata.inference ? "external" : "chat",
+                const session = () =>
+                  SessionSchema.parse({
+                    id: row().threadId,
+                    title: row().title,
+                    metadata: row().metadata,
+                    type: row().metadata.inference ? "external" : "chat",
                     status: "active",
                     pinned: false,
-                    createdAt: "",
-                    updatedAt: "",
-                  }) as Session
+                    agentId: row().agentId,
+                    threadKind: row().threadKind,
+                    createdAt: row().createdAt ?? new Date(0).toISOString(),
+                    updatedAt: row().updatedAt ?? new Date(0).toISOString(),
+                  })
                 return (
                   <button
                     type="button"
                     class="flex min-h-11 w-full flex-col items-start gap-0.5 rounded-md px-3 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-                    data-remote-session-id={row.sessionId}
+                    data-remote-session-id={row().sessionId}
                     aria-current={
-                      threads.activeThreadId() === row.threadId
+                      threads.activeThreadId() === row().threadId
                         ? "page"
                         : undefined
                     }
                     onClick={() => {
-                      threads.registerThreadMetadata(session())
-                      surfaces.openThread(row.threadId)
+                      threads.registerThreadMetadata(
+                        session(),
+                        row().agent ? [row().agent!] : []
+                      )
+                      surfaces.openThread(row().threadId)
                       props.onNavigate?.()
                     }}
                   >
-                    <span class="w-full truncate text-sm">{row.title}</span>
+                    <span class="w-full truncate text-sm">{row().title}</span>
                     <span class="w-full truncate text-xs text-muted-foreground">
                       {sessionConnectionLabel(session())} ·{" "}
-                      {row.online ? "Online" : "Offline"} · {row.host}
+                      {row().online ? "Online" : "Offline"} · {row().host}
                     </span>
                   </button>
                 )
               }}
-            </For>
+            </Key>
           </section>
         )}
-      </For>
+      </Key>
     </div>
   )
 }

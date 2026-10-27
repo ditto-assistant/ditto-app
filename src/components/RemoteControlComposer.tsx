@@ -368,7 +368,7 @@ export default function RemoteControlComposer(
         </Show>
         <span aria-hidden="true">·</span>
         <span>{online() ? t(msg("online")) : t(msg("offline"))}</span>
-        <Show when={turnRunning()}>
+        <Show when={props.control.lastTurn?.status === "running"}>
           <span aria-hidden="true">·</span>
           <span class="inline-flex items-center gap-1">
             <Loader2 class="h-3 w-3 animate-spin" />
@@ -675,7 +675,9 @@ export default function RemoteControlComposer(
           class="max-h-40 min-h-[40px] min-w-0 flex-1 resize-none rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           rows={1}
           placeholder={t(
-            msg("Tell {{harness}} what to do next, or / for commands…"),
+            channels()
+              ? msg("Tell {{harness}} what to do next…")
+              : msg("Tell {{harness}} what to do next, or / for commands…"),
             {
               harness: harness(),
             }

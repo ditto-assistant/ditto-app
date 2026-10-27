@@ -46,6 +46,12 @@ it("finds remote launches outside recents, distinguishes Router and MCP only, an
     },
     {
       threadId: "native-thread",
+      agentId: "native-agent",
+      agent: {
+        id: "native-agent",
+        metadata: { mcpHarness: { id: "claude-code", evidence: "initialize" } },
+      },
+      threadKind: "mcp_session",
       sessionId: "launch-2",
       title: "Native task",
       kgID: "",
@@ -82,10 +88,13 @@ it("finds remote launches outside recents, distinguishes Router and MCP only, an
   expect(mocks.register).toHaveBeenCalledWith(
     expect.objectContaining({
       id: "native-thread",
+      agentId: "native-agent",
+      threadKind: "mcp_session",
       metadata: expect.objectContaining({
         remoteControl: expect.objectContaining({ sessionId: "launch-2" }),
       }),
-    })
+    }),
+    [expect.objectContaining({ id: "native-agent" })]
   )
   expect(mocks.open).toHaveBeenCalledWith("native-thread")
 })

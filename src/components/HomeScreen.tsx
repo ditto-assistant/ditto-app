@@ -337,21 +337,32 @@ export default function HomeScreen() {
                             role="status"
                             data-testid="remote-control-unavailable"
                           >
-                            <span>
-                              <T>
-                                Remote control is unavailable. Keep the CLI
-                                session open and reconnect.
-                              </T>
-                            </span>
-                            <button
-                              type="button"
-                              class="min-h-11 underline"
-                              onClick={() =>
-                                void sessionControl.query.refetch()
+                            <Show
+                              when={sessionControl.query.isPending}
+                              fallback={
+                                <>
+                                  <span>
+                                    <T>
+                                      Remote control is unavailable. Keep the
+                                      CLI session open and reconnect.
+                                    </T>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    class="min-h-11 underline"
+                                    onClick={() =>
+                                      void sessionControl.query.refetch()
+                                    }
+                                  >
+                                    <T>Retry connection</T>
+                                  </button>
+                                </>
                               }
                             >
-                              <T>Retry connection</T>
-                            </button>
+                              <span>
+                                <T>Connecting to the remote session…</T>
+                              </span>
+                            </Show>
                           </div>
                         </Match>
                         <Match when={activeGraph().canWrite}>
