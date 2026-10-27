@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "App updates",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Install updates without interrupting your session",
+          "description": "A new app version waits for you to apply it instead of replacing the version already running. This makes updates more predictable for installed apps and gives your current session time to finish."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "App connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find and manage connected apps more easily",
+          "description": "The connections directory now makes it easier to browse apps, search by category, and see which connections are ready or need attention. Browse popular apps by default, or sort by recently updated or name."
+        },
+        {
+          "type": "new",
+          "title": "Get app suggestions from your memories",
+          "description": "Accounts with access to app suggestions can use the Suggested view to find apps relevant to their memories. Suggestions update to reflect apps you already have connected."
+        }
+      ]
+    }
+  ]
+}

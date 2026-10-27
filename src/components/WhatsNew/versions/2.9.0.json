@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Auto model selection",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See how Auto tuned your reply",
+          "description": "When Auto chooses the setup for a reply, a brief indicator shows the model, capability level, and reasoning effort it selected. You can find the same details in the reply menu and usage information after the indicator disappears."
+        }
+      ]
+    }
+  ]
+}

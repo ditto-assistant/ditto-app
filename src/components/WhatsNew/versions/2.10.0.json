@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "GroupMe conversations",
+      "features": [
+        {
+          "type": "new",
+          "title": "Do more with GroupMe chats",
+          "description": "Work with GroupMe pins, polls, events, and albums from a conversation. Depending on the item, you can review details, vote, RSVP, create new items, and add media to albums."
+        },
+        {
+          "type": "improved",
+          "title": "See richer GroupMe messages",
+          "description": "GroupMe conversations can display rich attachments and custom emoji alongside message text, with controls to open supported polls, events, and albums."
+        }
+      ]
+    },
+    {
+      "title": "Your drafts",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep drafts when switching chats or updating",
+          "description": "Unsent conversation drafts are saved so you can return to them later. Drafts are also flushed before an app update when possible, helping your text stay available across a reload."
+        }
+      ]
+    }
+  ]
+}
