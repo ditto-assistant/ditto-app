@@ -130,9 +130,15 @@ export function isComposioAppConnectionPending(uid: string, slug: string) {
   return read(uid).some((row) => row.slug === slug)
 }
 
-export function isComposioAppReconnectPending(uid: string, slug: string) {
+export function pendingComposioAppReconnect(uid: string, slug: string) {
   revision()
-  return read(uid).some((row) => row.slug === slug && row.reconnect)
+  const row = read(uid).find((row) => row.slug === slug && row.reconnect)
+  return row
+    ? {
+        id: row.id,
+        verifying: row.authorizing !== false || row.returned === true,
+      }
+    : undefined
 }
 
 export function assertNoPendingComposioConnection(uid: string, slug: string) {
@@ -271,6 +277,18 @@ export function useComposioConnectionCompletion(
                 callback.completedAt < pending.started)
             )
               continue
+          }
+          if (pending.reconnect && !pending.returned) {
+            try {
+              reconnectReturned(
+                JSON.parse(
+                  localStorage.getItem(COMPOSIO_CONNECTION_COMPLETE_KEY) ??
+                    "null"
+                )
+              )
+            } catch {
+              /* BroadcastChannel already records its callback. */
+            }
           }
           const result =
             pending.reconnect && pending.slug === "confluence"

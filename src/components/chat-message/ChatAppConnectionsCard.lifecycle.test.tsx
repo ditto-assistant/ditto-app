@@ -339,6 +339,13 @@ it("reconnects the live owned account in one gesture and verifies only after its
   expect(
     screen.queryByRole("group", { name: "Airtable, connected" })
   ).toBeNull()
+  // Closure or COOP must recover a retry action without claiming success.
+  popup.closed = true
+  await screen.findByRole("button", { name: "Reconnect Airtable" })
+  expect(
+    screen.queryByRole("group", { name: "Airtable, connected" })
+  ).toBeNull()
+  expect(mocks.success).not.toHaveBeenCalled()
   const callback = JSON.stringify({
     connectionId: "ca-outlook-old",
     completedAt: Date.now(),

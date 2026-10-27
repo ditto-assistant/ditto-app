@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Check, Plug } from "@/components/v2/V2AppIcons"
 import { useAuth } from "@/hooks/useAuth"
 import { useComposioApps } from "@/hooks/useComposioApps"
-import { isComposioAppReconnectPending } from "@/hooks/useComposioConnectionCompletion"
+import { pendingComposioAppReconnect } from "@/hooks/useComposioConnectionCompletion"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"
@@ -151,6 +151,12 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
         <div class="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2">
           <For each={props.apps}>
             {(app) => {
+              const reconnectAttempt = () => {
+                const uid = user()?.uid
+                return uid
+                  ? pendingComposioAppReconnect(uid, app.slug)
+                  : undefined
+              }
               const status = () => {
                 if (app.source !== "composio") return app.connectionStatus
                 const current =
@@ -158,14 +164,26 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
                   app.connectionStatus
                 // A reconnect can retain an old ACTIVE ledger entry. Do not
                 // turn it green before the explicit attempt is verified.
-                return current === "connected" &&
-                  user()?.uid &&
-                  isComposioAppReconnectPending(user()!.uid, app.slug)
-                  ? "connecting"
+                const attempt = reconnectAttempt()
+                return current === "connected" && attempt
+                  ? attempt.verifying
+                    ? "connecting"
+                    : "needs_attention"
                   : current
               }
               const reconnectId = () => {
                 const live = liveApps().get(app.slug)
+                const attempt = reconnectAttempt()
+                // Closure can be COOP, not cancellation. Keep late callback
+                // verification queued, but let the user retry explicitly.
+                if (
+                  status() === "needs_attention" &&
+                  attempt &&
+                  live?.connections.some(
+                    (connection) => connection.id === attempt.id
+                  )
+                )
+                  return attempt.id
                 if (live?.connectionStatus !== "needs_attention")
                   return undefined
                 const broken = live.connections.filter(
