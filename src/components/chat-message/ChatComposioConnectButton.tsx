@@ -108,30 +108,34 @@ export function ChatComposioConnectButton(props: {
     }
   }
 
-  // Keep this lifecycle owner mounted while the tile turns into a receipt;
-  // otherwise a catalog's connecting update would stop OAuth verification.
-  return (
-    <Show
-      when={!props.connectionStatus || props.connectionStatus === "available"}
-      fallback={
-        <div
-          role="group"
-          data-connection-status={props.connectionStatus}
-          class={cn("flex items-center border", props.class)}
-          aria-label={
-            props.connectionStatus === "connected"
-              ? t(msg("{{appName}}, connected"), { appName: props.name })
-              : t(msg("{{appName}}: {{status}}"), {
-                  appName: props.name,
-                  status: props.statusLabel ?? props.connectionStatus ?? "",
-                })
-          }
-        >
-          {props.children}
-        </div>
-      }
-    >
+  let button: HTMLButtonElement | undefined
+  let receipt: HTMLDivElement | undefined
+  const preserveTileFocus = (
+    previous: () => HTMLElement | undefined,
+    next: () => HTMLElement | undefined
+  ) => {
+    onCleanup(() => {
+      const element = previous()
+      if (!element || document.activeElement !== element) return
+      queueMicrotask(() => {
+        const target = next()
+        if (
+          mounted &&
+          target?.isConnected &&
+          document.activeElement === document.body
+        )
+          target.focus({ preventScroll: true })
+      })
+    })
+  }
+  const ActionTile = () => {
+    preserveTileFocus(
+      () => button,
+      () => receipt
+    )
+    return (
       <Button
+        ref={button}
         variant="outline"
         class={cn("min-h-11 shrink-0", props.class)}
         aria-label={t(msg("Connect {{appName}}"), { appName: props.name })}
@@ -142,6 +146,45 @@ export function ChatComposioConnectButton(props: {
         {props.children ??
           t(msg("Connect {{appName}}"), { appName: props.name })}
       </Button>
+    )
+  }
+  const StatusTile = () => {
+    preserveTileFocus(
+      () => receipt,
+      () => button
+    )
+    return (
+      <div
+        ref={receipt}
+        tabIndex={-1}
+        role="group"
+        data-connection-status={props.connectionStatus}
+        class={cn(
+          "flex items-center border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          props.class
+        )}
+        aria-label={
+          props.connectionStatus === "connected"
+            ? t(msg("{{appName}}, connected"), { appName: props.name })
+            : t(msg("{{appName}}: {{status}}"), {
+                appName: props.name,
+                status: props.statusLabel ?? props.connectionStatus ?? "",
+              })
+        }
+      >
+        {props.children}
+      </div>
+    )
+  }
+
+  // Keep this lifecycle owner mounted while the tile turns into a receipt;
+  // otherwise a catalog's connecting update would stop OAuth verification.
+  return (
+    <Show
+      when={!props.connectionStatus || props.connectionStatus === "available"}
+      fallback={<StatusTile />}
+    >
+      <ActionTile />
     </Show>
   )
 }

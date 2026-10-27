@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/solid-query"
+import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
 import { toast } from "@/lib/toast"
 import { completeComposioConnection } from "@/api/composio"
@@ -18,6 +18,21 @@ const [revision, setRevision] = createSignal(0)
 const memory = new Map<string, Pending[]>()
 const inFlight = new Set<string>()
 const verifying = new Set<string>()
+const storageObservers = new Map<QueryClient, Map<string, number>>()
+
+// One listener per tab, including while its explicit-attempt queue is empty.
+// Other windows can add an attempt or finish it without this window focused.
+function pendingStorageChanged(event: StorageEvent) {
+  let matched = false
+  for (const [client, users] of storageObservers) {
+    for (const uid of users.keys()) {
+      if (event.key !== null && event.key !== prefix + uid) continue
+      matched = true
+      void client.invalidateQueries({ queryKey: ["composio-apps", uid] })
+    }
+  }
+  if (matched) setRevision((n) => n + 1)
+}
 
 function read(uid: string): Pending[] {
   try {
@@ -134,6 +149,25 @@ export function useComposioConnectionCompletion(
   const { user } = useAuth()
   const client = useQueryClient()
   const t = useT()
+  createEffect(() => {
+    const uid = user()?.uid
+    if (!uid) return
+    // Watch before applying the enabled predicate: a chat tile becomes enabled
+    // precisely when a matching persisted attempt appears in another window.
+    if (storageObservers.size === 0)
+      window.addEventListener("storage", pendingStorageChanged)
+    const users = storageObservers.get(client) ?? new Map<string, number>()
+    users.set(uid, (users.get(uid) ?? 0) + 1)
+    storageObservers.set(client, users)
+    onCleanup(() => {
+      const count = (users.get(uid) ?? 1) - 1
+      if (count) users.set(uid, count)
+      else users.delete(uid)
+      if (users.size === 0) storageObservers.delete(client)
+      if (storageObservers.size === 0)
+        window.removeEventListener("storage", pendingStorageChanged)
+    })
+  })
   let running = false
   const warned = new Set<string>()
   const refresh = async () => {
