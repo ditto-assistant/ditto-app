@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Confluence connections",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Reconnect the Confluence account you selected",
+          "description": "When a Confluence connection needs attention, reconnecting now renews the selected account instead of adding another connection."
+        }
+      ]
+    }
+  ]
+}

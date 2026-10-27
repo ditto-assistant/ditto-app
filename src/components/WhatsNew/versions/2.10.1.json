@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "App updates",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "More reliable updates for installed apps",
+          "description": "Installed app updates now preserve the current version’s cached files while the new version is prepared, helping the app stay available and switch versions cleanly."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "GroupMe chats",
+      "features": [
+        {
+          "type": "new",
+          "title": "Work with more GroupMe conversation content",
+          "description": "Connected GroupMe chats can display richer messages and attachments, including polls, events, albums, and custom emoji. Open supported items from the conversation to view their details."
+        },
+        {
+          "type": "new",
+          "title": "Manage GroupMe pins, polls, events, and albums",
+          "description": "Use the conversation tools to browse pinned messages and existing polls, events, and albums, or create new ones. You can also take available actions such as voting, responding to an event, and managing pins."
+        }
+      ]
+    }
+  ]
+}
