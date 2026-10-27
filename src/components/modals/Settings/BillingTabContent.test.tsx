@@ -97,6 +97,9 @@ vi.mock("./CreditTopUpCard", () => ({
 vi.mock("./AutoTopUpCard", () => ({
   default: () => <div>Automatic credit top-ups</div>,
 }))
+vi.mock("./CryptoTopUpCard", () => ({
+  default: () => <div>Crypto credit top-up</div>,
+}))
 vi.mock("./ResourceUsageCard", () => ({
   default: () => <div>Resource usage</div>,
 }))
