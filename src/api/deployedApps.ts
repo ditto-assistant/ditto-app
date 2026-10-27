@@ -49,13 +49,24 @@ async function call<T>(
   return schema.parse(await resp.json())
 }
 
+/**
+ * How long opening an app may take. Every preview of the app shares one open
+ * request (src/lib/deployedAppUrl.ts), so a request that never settled would
+ * leave them all waiting, with no retry; past this it fails and they fall
+ * back to the stored URL.
+ */
+export const OPEN_DEPLOYED_APP_TIMEOUT_MS = 20_000
+
 /** The URL to open an app at: a fresh session for a space app. */
 export function openDeployedApp(
   serviceName: string
 ): Promise<DeployedAppSession> {
   return call(
     `/api/v5/deployed-apps/${encodeURIComponent(serviceName)}/open`,
-    { method: "POST" },
+    {
+      method: "POST",
+      signal: AbortSignal.timeout(OPEN_DEPLOYED_APP_TIMEOUT_MS),
+    },
     DeployedAppSessionSchema
   )
 }

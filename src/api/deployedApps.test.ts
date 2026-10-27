@@ -16,13 +16,18 @@ vi.mock("@/lib/firebase", () => ({
 vi.mock("@/lib/apiBase", () => ({ getAPIBaseURL: () => "https://api.test" }))
 const fetchAs = vi.fn()
 vi.mock("@/lib/fetch", () => ({
-  fetchWithDittoHeadersForUser: (user: { uid: string }, url: string) =>
-    fetchAs(user, url),
+  fetchWithDittoHeadersForUser: (
+    user: { uid: string },
+    url: string,
+    init?: RequestInit
+  ) => fetchAs(user, url, init),
 }))
 
-const { openDeployedApp, setDeployedAppAccess } = await import("./deployedApps")
+const { OPEN_DEPLOYED_APP_TIMEOUT_MS, openDeployedApp, setDeployedAppAccess } =
+  await import("./deployedApps")
 
 afterEach(() => {
+  vi.useRealTimers()
   fetchAs.mockReset()
   accounts.activeUser = { uid: "member-b" }
 })
@@ -48,6 +53,25 @@ describe("deployed apps API", () => {
       "member-b",
       "member-b",
     ])
+  })
+
+  it("gives up on an open request that never answers", async () => {
+    vi.useFakeTimers()
+    // A request that only ends when its signal aborts it.
+    fetchAs.mockImplementation(
+      (_user: unknown, _url: string, init?: RequestInit) =>
+        new Promise((_, reject) =>
+          init?.signal?.addEventListener("abort", () =>
+            reject(init.signal?.reason)
+          )
+        )
+    )
+    const opened = openDeployedApp("ditto-app-0123456789ab").then(
+      () => "answered",
+      () => "gave up"
+    )
+    await vi.advanceTimersByTimeAsync(OPEN_DEPLOYED_APP_TIMEOUT_MS + 1)
+    await expect(opened).resolves.toBe("gave up")
   })
 
   it("reports a signed-out selected account as a 401", async () => {
