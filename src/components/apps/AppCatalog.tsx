@@ -60,6 +60,7 @@ import {
 } from "solid-js"
 import { createMutable, modifyMutable, reconcile } from "solid-js/store"
 import { toast } from "@/lib/toast"
+import { notifyError } from "@/lib/errors"
 import type {
   ComposioApp,
   ComposioAppConnectionStatus,
@@ -69,6 +70,7 @@ import type {
 import {
   useComposioApps,
   useConnectComposioApp,
+  useCheckComposioConnection,
   useDisconnectComposioApp,
   useSetComposioDefaultConnection,
   useUpdateComposioConnectionAlias,
@@ -651,6 +653,23 @@ export const AppCatalog: Component<{
   })
   const connect = useConnectComposioApp()
   const disconnect = useDisconnectComposioApp()
+  const checkConnection = useCheckComposioConnection()
+  function handleCheckConnection(
+    app: ComposioApp,
+    connection: ComposioConnection
+  ) {
+    checkConnection.mutate(
+      { slug: app.slug, connectionId: connection.id },
+      {
+        onError: (error) =>
+          notifyError(error, t, {
+            operation: t(msg("Couldn't check the connection")),
+            where: "Apps & services",
+            onRetry: () => handleCheckConnection(app, connection),
+          }),
+      }
+    )
+  }
   const updateAlias = useUpdateComposioConnectionAlias()
   const setDefault = useSetComposioDefaultConnection()
   let activeConnectionPopup: ActiveConnectionPopup | undefined
@@ -1823,6 +1842,22 @@ export const AppCatalog: Component<{
             }
             onOpenChange={(open) => !open && setManagedAppSlug(undefined)}
             onAddAccount={() => handleConnect(app)}
+            checkingId={
+              checkConnection.isPending &&
+              checkConnection.variables?.slug === app.slug
+                ? checkConnection.variables.connectionId
+                : undefined
+            }
+            checkResult={
+              checkConnection.isSuccess &&
+              checkConnection.variables?.slug === app.slug
+                ? {
+                    connectionId: checkConnection.variables.connectionId,
+                    status: checkConnection.data.status,
+                  }
+                : undefined
+            }
+            onCheck={(connection) => handleCheckConnection(app, connection)}
             onDisconnect={(connection) => handleDisconnect(app, connection)}
             onUpdateAlias={(connection, alias) =>
               updateAlias.mutate(
@@ -2201,6 +2236,9 @@ const AccountManagerDialog: Component<{
   settingDefaultId?: string
   onOpenChange: (open: boolean) => void
   onAddAccount: () => void
+  checkingId?: string
+  checkResult?: { connectionId: string; status: "valid" | "reconnect_required" }
+  onCheck: (connection: ComposioConnection) => void
   onDisconnect: (connection: ComposioConnection) => void
   onUpdateAlias: (connection: ComposioConnection, alias: string) => void
   onMakeDefault: (connection: ComposioConnection) => void
@@ -2209,7 +2247,11 @@ const AccountManagerDialog: Component<{
   const activeConnections = () =>
     props.app.connections.filter((connection) => connection.status === "ACTIVE")
   // A default only matters once there is a choice to make.
-  const choosesDefault = () => activeConnections().length > 1
+  const choosesDefault = () =>
+    activeConnections().length > 1 ||
+    props.app.connections.some(
+      (connection) => connection.isDefault && connection.needsReconnect
+    )
   const atAccountLimit = () =>
     activeConnections().length >= props.app.maxConnections
 
@@ -2251,6 +2293,16 @@ const AccountManagerDialog: Component<{
             {(connection, index) => (
               <ConnectionAccountRow
                 appName={props.app.name}
+                canCheck={props.app.slug === "confluence"}
+                checking={props.checkingId === connection.id}
+                checkStatus={
+                  props.checkResult?.connectionId === connection.id
+                    ? props.checkResult.status
+                    : undefined
+                }
+                onCheck={() => props.onCheck(connection)}
+                onReconnect={props.onAddAccount}
+                reconnecting={props.connecting}
                 connection={connection}
                 fallbackLabel={
                   index() === 0
@@ -2331,6 +2383,12 @@ const AccountManagerDialog: Component<{
 
 const ConnectionAccountRow: Component<{
   appName: string
+  canCheck: boolean
+  checking: boolean
+  checkStatus?: "valid" | "reconnect_required"
+  onCheck: () => void
+  onReconnect: () => void
+  reconnecting: boolean
   connection: ComposioConnection
   fallbackLabel: string
   updating: boolean
@@ -2379,9 +2437,12 @@ const ConnectionAccountRow: Component<{
         </Show>
       </ConnectionAccountIdentity>
       <Show
-        when={["EXPIRED", "FAILED", "INACTIVE", "REVOKED"].includes(
-          props.connection.status
-        )}
+        when={
+          !props.connection.needsReconnect &&
+          ["EXPIRED", "FAILED", "INACTIVE", "REVOKED"].includes(
+            props.connection.status
+          )
+        }
       >
         <p class="text-xs leading-5 text-muted-foreground" role="status">
           <T>
@@ -2391,7 +2452,55 @@ const ConnectionAccountRow: Component<{
           </T>
         </p>
       </Show>
+      <Show
+        when={
+          props.connection.needsReconnect ||
+          props.checkStatus === "reconnect_required"
+        }
+      >
+        <p class="text-sm text-destructive" role="status">
+          <T>
+            This sign-in was rejected. Sign in again, then choose the new
+            account for any agents or workflows that use this one.
+          </T>
+        </p>
+      </Show>
+      <Show
+        when={props.checkStatus === "valid" && !props.connection.needsReconnect}
+      >
+        <p class="text-sm text-muted-foreground" role="status">
+          <T>Connection checked: ready to use.</T>
+        </p>
+      </Show>
       <div class="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
+        <Show when={props.canCheck}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={props.checking || props.disconnecting}
+            onClick={props.onCheck}
+          >
+            <Show when={props.checking} fallback={<T>Check connection</T>}>
+              <T>Checking connection</T>
+            </Show>
+          </Button>
+        </Show>
+        <Show
+          when={
+            props.connection.needsReconnect ||
+            props.checkStatus === "reconnect_required"
+          }
+        >
+          <Button
+            type="button"
+            disabled={props.reconnecting || props.disconnecting}
+            onClick={props.onReconnect}
+          >
+            <T>
+              Reconnect <Var>{props.appName}</Var>
+            </T>
+          </Button>
+        </Show>
         <Show when={props.canMakeDefault && !editing()}>
           <Button
             type="button"

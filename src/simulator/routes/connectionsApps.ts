@@ -34,6 +34,7 @@ import {
   setSimulatorGitHubConnected,
 } from "../simulatorGitHub"
 import {
+  checkSimulatorConfluenceConnection,
   setSimulatorComposioAlias,
   setSimulatorComposioDefault,
 } from "./connectionsAppsState"
@@ -200,6 +201,15 @@ export const appConnectionRoutes: SimulatorRoute[] = [
   ),
 
   // --- Composio ---------------------------------------------------------------
+  route(
+    "POST",
+    "/api/v2/users/:userId/composio/apps/:slug/connections/:connectionId/check",
+    ({ params }) =>
+      params.slug === "confluence" &&
+      checkSimulatorConfluenceConnection(params.connectionId)
+        ? { status: "reconnect_required" }
+        : failure(404, "The app or connection was not found.")
+  ),
   route(
     "PATCH",
     "/api/v2/users/:userId/composio/apps/:slug/connections/:connectionId",

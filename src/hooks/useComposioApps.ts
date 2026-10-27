@@ -16,6 +16,7 @@ import {
   type ComposioDisconnectResponse,
   type ComposioUpdateConnectionResponse,
   connectComposioApp,
+  checkComposioConnection,
   disconnectComposioApp,
   listComposioApps,
   setComposioDefaultConnection,
@@ -172,6 +173,27 @@ export function useDisconnectComposioApp() {
   >(() => ({
     mutationFn: async ({ slug, connectionId }) =>
       unwrap(await disconnectComposioApp(user()!.uid, slug, connectionId)),
+    onSuccess: invalidateCaches,
+  }))
+}
+
+export function useCheckComposioConnection() {
+  const { user } = useAuth()
+  const invalidateCaches = useInvalidateComposioCaches()
+  return useMutation<
+    { status: "valid" | "reconnect_required" },
+    Error,
+    DisconnectComposioAppVariables
+  >(() => ({
+    mutationFn: async ({ slug, connectionId }) => {
+      const uid = user()?.uid
+      if (!uid) throw new Error("Sign in to check a connection.")
+      const result = unwrap(
+        await checkComposioConnection(uid, slug, connectionId)
+      )
+      if (user()?.uid !== uid) throw new Error("The signed-in account changed.")
+      return result
+    },
     onSuccess: invalidateCaches,
   }))
 }

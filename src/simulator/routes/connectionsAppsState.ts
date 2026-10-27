@@ -5,6 +5,15 @@
  * No imports on purpose: the legacy module imports this one.
  */
 const composioAliases = new Map<string, string>()
+const composioReconnect = new Set<string>()
+
+export function checkSimulatorConfluenceConnection(
+  connectionId: string
+): boolean {
+  if (connectionId !== "sim-confluence") return false
+  composioReconnect.add(connectionId)
+  return true
+}
 
 export function setSimulatorComposioAlias(
   connectionId: string,
@@ -52,8 +61,16 @@ export function withSimulatorComposioAliases<
     : active[0]?.id
   return {
     ...app,
+    ...(app.connections.some((connection) =>
+      composioReconnect.has(connection.id)
+    )
+      ? { connectionStatus: "needs_attention" }
+      : {}),
     connections: app.connections.map((connection) => ({
       ...connection,
+      ...(composioReconnect.has(connection.id)
+        ? { status: "EXPIRED", needsReconnect: true }
+        : {}),
       ...(composioAliases.has(connection.id)
         ? { alias: composioAliases.get(connection.id)! }
         : {}),

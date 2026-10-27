@@ -51,8 +51,10 @@ export default function ConnectionAccountIdentity(props: {
   const identityName = () => props.connection.identity?.name.trim() ?? ""
   const accountName = () =>
     connectionAccountName(props.connection, props.fallbackLabel)
-  const active = () => props.connection.status === "ACTIVE"
+  const active = () =>
+    props.connection.status === "ACTIVE" && !props.connection.needsReconnect
   const statusLabel = () => {
+    if (props.connection.needsReconnect) return t(msg("Reconnect required"))
     switch (props.connection.status) {
       case "ACTIVE":
         return t(msg("Ready to use"))

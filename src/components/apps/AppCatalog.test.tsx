@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   nativeConnect: vi.fn(),
   connect: vi.fn(),
   disconnect: vi.fn(),
+  checkConnection: vi.fn(),
   updateAlias: vi.fn(),
   setDefault: vi.fn(),
   setDefaultPending: undefined as
@@ -264,6 +265,12 @@ vi.mock("@/hooks/useComposioApps", () => ({
     variables: undefined,
     mutate: mocks.disconnect,
   }),
+  useCheckComposioConnection: () => ({
+    isPending: false,
+    isSuccess: false,
+    variables: undefined,
+    mutate: mocks.checkConnection,
+  }),
   useUpdateComposioConnectionAlias: () => ({
     isPending: false,
     variables: undefined,
@@ -302,6 +309,7 @@ describe("AppCatalog", () => {
     localStorage.clear()
     mocks.connect.mockReset()
     mocks.disconnect.mockReset()
+    mocks.checkConnection.mockReset()
     mocks.updateAlias.mockReset()
     mocks.setDefault.mockReset()
     mocks.setDefaultPending = undefined
@@ -801,6 +809,45 @@ describe("AppCatalog", () => {
       })
     )
     open.mockRestore()
+  })
+
+  it("checks the exact rejected Confluence account and offers explicit replacement sign-in", () => {
+    const gmailIndex = apps.findIndex((app) => app.slug === "gmail")
+    const previous = apps[gmailIndex]
+    apps[gmailIndex] = {
+      ...previous,
+      slug: "confluence",
+      name: "Confluence",
+      connectionStatus: "needs_attention",
+      connections: [
+        {
+          ...previous.connections[0],
+          status: "EXPIRED",
+          needsReconnect: true,
+          isDefault: true,
+        },
+      ],
+    }
+    try {
+      render(() => <AppCatalog />)
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      expect(screen.getByText("Reconnect required")).toBeInTheDocument()
+      expect(screen.queryByText("Ready to use")).not.toBeInTheDocument()
+      expect(
+        screen.getByText(/Sign in again, then choose the new account/)
+      ).toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: "Check connection" }))
+      expect(mocks.checkConnection).toHaveBeenCalledWith(
+        { slug: "confluence", connectionId: previous.connections[0].id },
+        expect.any(Object)
+      )
+      expect(
+        screen.getByRole("button", { name: "Reconnect Confluence" })
+      ).toBeInTheDocument()
+      expect(mocks.disconnect).not.toHaveBeenCalled()
+    } finally {
+      apps[gmailIndex] = previous
+    }
   })
 
   it("explains expired account access without disguising a new connection as renewal", () => {
