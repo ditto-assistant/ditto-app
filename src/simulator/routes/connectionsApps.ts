@@ -201,6 +201,11 @@ export const appConnectionRoutes: SimulatorRoute[] = [
 
   // --- Composio ---------------------------------------------------------------
   route(
+    "POST",
+    "/api/v2/users/:userId/composio/apps/:slug/connections/:connectionId/check",
+    () => failure(404, "The app or connection was not found.")
+  ),
+  route(
     "PATCH",
     "/api/v2/users/:userId/composio/apps/:slug/connections/:connectionId",
     ({ params, body }) => {

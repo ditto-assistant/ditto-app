@@ -7,6 +7,21 @@ import ConnectionAccountIdentity from "./ConnectionAccountIdentity"
 afterEach(cleanup)
 
 describe("shared connection identity", () => {
+  it("does not trust ACTIVE after credentials have been rejected", () => {
+    render(() => (
+      <ConnectionAccountIdentity
+        connection={{
+          id: "ca_a",
+          alias: "Work",
+          status: "ACTIVE",
+          needsReconnect: true,
+        }}
+        fallbackLabel="Account"
+      />
+    ))
+    expect(screen.getByText("Reconnect required")).toBeInTheDocument()
+    expect(screen.queryByText("Ready to use")).not.toBeInTheDocument()
+  })
   it.each([
     ["EXPIRED", "Access expired"],
     ["REVOKED", "Access revoked"],
