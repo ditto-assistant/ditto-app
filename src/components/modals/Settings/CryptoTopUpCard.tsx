@@ -265,8 +265,8 @@ const WebCryptoTopUpCard: Component = () => {
                   class="text-sm text-muted-foreground"
                 >
                   <T>
-                    Enter a subnet from 1 to 4095. Preview quotes do not confirm
-                    a subnet exists or has liquidity.
+                    Enter a subnet from 1 to 65535. Preview quotes do not
+                    confirm a subnet exists or has liquidity.
                   </T>
                 </p>
               </div>

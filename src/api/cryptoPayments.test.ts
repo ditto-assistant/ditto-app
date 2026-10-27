@@ -40,8 +40,8 @@ describe("crypto payment inputs", () => {
   it("accepts any bounded subnet number rather than a hardcoded list", () => {
     expect(cryptoNetuid("1")).toBe(1)
     expect(cryptoNetuid("22")).toBe(22)
-    expect(cryptoNetuid("4095")).toBe(4095)
-    for (const value of ["", "0", "4096", "1e2", "1.0", "-1", "1x"])
+    expect(cryptoNetuid("65535")).toBe(65535)
+    for (const value of ["", "0", "65536", "1e2", "1.0", "-1", "1x"])
       expect(cryptoNetuid(value)).toBeNull()
   })
   it("rejects ambiguous and overprecision token amounts", () => {

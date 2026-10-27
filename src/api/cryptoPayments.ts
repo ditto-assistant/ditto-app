@@ -89,9 +89,9 @@ export function simulateCryptoDeposit(
 }
 
 export function cryptoNetuid(value: string): number | null {
-  if (!/^[1-9]\d{0,3}$/.test(value)) return null
+  if (!/^[1-9]\d{0,4}$/.test(value)) return null
   const netuid = Number(value)
-  return netuid <= 4095 ? netuid : null
+  return netuid <= 65535 ? netuid : null
 }
 
 export function validCryptoAmount(value: string): boolean {
