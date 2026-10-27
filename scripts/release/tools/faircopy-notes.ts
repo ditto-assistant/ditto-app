@@ -82,5 +82,5 @@ export function faircopyNotes(files: string[]): {
 if (import.meta.main) {
   const result = faircopyNotes(process.argv.slice(2))
   console.log(result.output)
-  process.exit(result.status)
+  process.exitCode = result.status
 }

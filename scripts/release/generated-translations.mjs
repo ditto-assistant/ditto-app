@@ -1,10 +1,23 @@
 /** Data-only scope shared by publication and the trusted auto-merge controller. */
 import { createHash } from "node:crypto"
-export const isTranslationFile = (file, config) =>
-  file === "src/locales/.solid-translate.lock" ||
-  [config.sourceLocale, ...config.targetLocales].some(
-    (locale) => file === `src/locales/${locale}.json`
+export function isTranslationFile(file, config) {
+  // This controller is intentionally scoped to the app's current layout.
+  // A directory migration needs an explicit scope/publisher update; it must
+  // never turn an unrecognized catalog into an unchecked generated file.
+  if (
+    config.localesDir !== undefined &&
+    !["src/locales", "./src/locales"].includes(config.localesDir)
   )
+    throw new Error(
+      "Release automation requires localesDir src/locales; update the publisher and merge scope together"
+    )
+  return (
+    file === "src/locales/.solid-translate.lock" ||
+    [config.sourceLocale, ...config.targetLocales].some(
+      (locale) => file === `src/locales/${locale}.json`
+    )
+  )
+}
 const dictionary = (value) =>
   value &&
   !Array.isArray(value) &&

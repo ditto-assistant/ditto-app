@@ -21,8 +21,7 @@ const run = (command: string, capture = false) => {
   if (result.error) throw result.error
   return result
 }
-try {
-  prepareReleaseI18n()
+const checkReport = () => {
   const check = run("check", true)
   if (![0, 1].includes(check.status ?? -1))
     throw new Error(`Translation check failed: ${check.stderr}`)
@@ -36,6 +35,11 @@ try {
   }
   if (!report || typeof report.fresh !== "boolean")
     throw new Error("Invalid translation freshness report")
+  return { fresh: report.fresh as boolean, status: check.status }
+}
+try {
+  prepareReleaseI18n()
+  const report = checkReport()
   if (!report.fresh) {
     if (process.env.DITTO_TRANSLATE_KEY) {
       writeFileSync(
@@ -54,8 +58,8 @@ try {
     // four times, which retranslates successful locales for failed keys.
     if (run("translate").status !== 0)
       throw new Error("Translation incomplete; refusing to publish")
-    const final = run("check", true)
-    if (final.status !== 0 || JSON.parse(final.stdout).fresh !== true)
+    const final = checkReport()
+    if (final.status !== 0 || !final.fresh)
       throw new Error("Generated translations are stale")
   }
 } finally {

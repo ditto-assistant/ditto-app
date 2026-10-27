@@ -64,3 +64,20 @@ test("partial, blank, removed, forged-lock and executable-shaped data cannot aut
     /status/
   )
 })
+
+test("locale-directory migrations fail closed until publisher and merge scopes are updated", () => {
+  const moved = { ...config, localesDir: "translations" }
+  assert.throws(
+    () => isTranslationFile("translations/es.json", moved),
+    /update the publisher and merge scope/
+  )
+  assert.throws(
+    () =>
+      translationProblem(
+        [{ filename: "translations/es.json", status: "modified" }],
+        {},
+        moved
+      ),
+    /update the publisher and merge scope/
+  )
+})
