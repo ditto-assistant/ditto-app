@@ -778,9 +778,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       result.parts.add(part.toolCallResponse.id)
       for (const app of matches) {
         const old = apps.get(app.slug)
-        // Prefer the canonical native connector over a redundant provider
-        // connection. Otherwise the latest verified state wins in this reply.
-        if (!old || old.source !== "ditto" || app.source === "ditto")
+        // A verified connection wins across sources. Within one source use
+        // its latest state; when states match prefer the native connector.
+        if (
+          !old ||
+          old.source === app.source ||
+          (app.connectionStatus === "connected" &&
+            old.connectionStatus !== "connected") ||
+          (app.connectionStatus === old.connectionStatus &&
+            app.source === "ditto")
+        )
           apps.set(app.slug, app)
       }
     }

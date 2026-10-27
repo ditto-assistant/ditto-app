@@ -3949,6 +3949,33 @@ describe("chat app connection actions", () => {
     ).toHaveLength(1)
   })
 
+  it.each([false, true])(
+    "preserves a connection across duplicate sources (reverse=%s)",
+    (reverse) => {
+      const entries = [
+        {
+          ...offer,
+          source: "ditto",
+          connectUrl: "/connections/apps?connect=outlook&connectSource=ditto",
+        },
+        { ...offer, connectionStatus: "connected" },
+      ]
+      if (reverse) entries.reverse()
+      render(() => (
+        <MessagePartsRenderer
+          keyPrefix="sources"
+          parts={entries.flatMap((app, i) => lookup(`source-${i}`, [app]))}
+        />
+      ))
+      expect(
+        screen.getAllByRole("group", { name: "Outlook, connected" })
+      ).toHaveLength(1)
+      expect(
+        screen.queryByRole("button", { name: "Connect Outlook" })
+      ).toBeNull()
+    }
+  )
+
   it("retains an unchanged tile and its focus when a later lookup streams in", () => {
     const [current, setCurrent] = createSignal<ContentV2[]>(
       lookup("first", [offer])
