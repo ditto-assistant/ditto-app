@@ -132,7 +132,12 @@ export function isComposioAppConnectionPending(uid: string, slug: string) {
 
 export function pendingComposioAppReconnect(uid: string, slug: string) {
   revision()
-  const row = read(uid).find((row) => row.slug === slug && row.reconnect)
+  const rows = read(uid)
+    .filter((row) => row.slug === slug && row.reconnect)
+    .sort((left, right) => right.started - left.started)
+  const row =
+    rows.find((row) => row.authorizing !== false || row.returned === true) ??
+    rows[0]
   return row
     ? {
         id: row.id,

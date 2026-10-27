@@ -188,13 +188,15 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
                   return undefined
                 const broken = live.connections.filter(
                   (connection) =>
-                    connection.needsReconnect ||
-                    ["EXPIRED", "FAILED", "INACTIVE", "REVOKED"].includes(
-                      connection.status
-                    )
+                    connection.needsReconnect || connection.status !== "ACTIVE"
                 )
+                // The server also marks abandoned INITIATED/INITIALIZING and
+                // disabled ACTIVE grants as needing attention. Fresh pending
+                // grants remain non-actionable because their app is connecting.
+                const candidates = broken.length ? broken : live.connections
                 return (
-                  broken.find((connection) => connection.isDefault) ?? broken[0]
+                  candidates.find((connection) => connection.isDefault) ??
+                  candidates[0]
                 )?.id
               }
               const identity = () => (

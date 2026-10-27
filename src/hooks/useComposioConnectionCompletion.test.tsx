@@ -6,6 +6,7 @@ import {
   assertNoPendingComposioConnection,
   isComposioAppConnectionPending,
   isComposioConnectionPending,
+  pendingComposioAppReconnect,
   releaseComposioAuthorization,
   useComposioConnectionCompletion,
   withComposioConnectionRequest,
@@ -484,4 +485,23 @@ it("warns once per verification attempt when the same reconnect ID is reused", a
   )
   window.dispatchEvent(new Event("focus"))
   await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(2))
+})
+
+it("prefers the newest live reconnect when another account's closed attempt remains", () => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(1_900_000_000_000)
+  const track = mount()
+  track("outlook", "ca-old", "Outlook", true)
+  releaseComposioAuthorization("completion-user", "ca-old")
+  now.mockReturnValue(1_900_000_000_100)
+  track("outlook", "ca-new", "Outlook", true)
+  expect(pendingComposioAppReconnect("completion-user", "outlook")).toEqual({
+    id: "ca-new",
+    verifying: true,
+  })
+  releaseComposioAuthorization("completion-user", "ca-new")
+  expect(pendingComposioAppReconnect("completion-user", "outlook")).toEqual({
+    id: "ca-new",
+    verifying: false,
+  })
+  expect(mocks.complete).not.toHaveBeenCalled()
 })
