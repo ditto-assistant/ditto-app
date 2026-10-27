@@ -7798,10 +7798,25 @@ ${instruction}`
   }
 
   const openFileDetails = (artifact: AgentArtifact) => {
+    const read = selectedRead()
+    const kgID = activeKgID()
+    // The read query is scoped to the current principal and graph. Reuse its
+    // attachment only for the exact row revision it describes.
+    const attachment =
+      read &&
+      read.artifact.id === artifact.id &&
+      read.revision === artifact.revision &&
+      read.artifact.userId === artifact.userId &&
+      read.artifact.agentId === artifact.agentId &&
+      (read.artifact.kgId ?? "") === (artifact.kgId ?? "") &&
+      kgID !== undefined &&
+      (read.artifact.kgId ?? "") === kgID
+        ? read.attachment
+        : undefined
     const fields: ArtifactDetailsData["fields"] = [
       {
         label: t(msg("Type")),
-        value: getArtifactKindLabel(artifact) || t(msg("File")),
+        value: getArtifactKindLabel(artifact, attachment) || t(msg("File")),
       },
       { label: t(msg("Path")), value: artifact.path, mono: true },
     ]
