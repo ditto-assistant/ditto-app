@@ -220,6 +220,7 @@ type ActiveConnectionPopup = {
   connectionId: string
   slug: string
   pollTimer: number
+  verifyReconnect?: () => void
 }
 
 const CatalogFilterMenu: Component<{
@@ -683,6 +684,7 @@ export const AppCatalog: Component<{
           authUser()?.uid ?? "",
           activeConnectionPopup.connectionId
         )
+        activeConnectionPopup.verifyReconnect?.()
         activeConnectionPopup = undefined
       }
       refreshCatalogs()
@@ -1054,7 +1056,11 @@ export const AppCatalog: Component<{
     }
   }
 
-  const handleConnect = (app: ComposioApp, alias = "") => {
+  const handleConnect = (
+    app: ComposioApp,
+    alias = "",
+    connection?: ComposioConnection
+  ) => {
     // No-auth toolkits are already usable and must never enter Composio's
     // connected-account flow.
     if (app.noAuth || app.connectionStatus === "setup_required") return
@@ -1062,6 +1068,7 @@ export const AppCatalog: Component<{
     // The window is created inside the click's own call stack so popup blockers
     // recognize it as user-initiated; the async mutation only decides where
     // that already-open window navigates.
+    const initiatingUID = authUser()?.uid
     const popup = openComposioConnectPopup(app.slug)
     if (!popup) {
       toast.error(
@@ -1071,7 +1078,11 @@ export const AppCatalog: Component<{
     }
 
     connect.mutate(
-      { slug: app.slug, ...(alias.trim() ? { alias: alias.trim() } : {}) },
+      {
+        slug: app.slug,
+        ...(connection ? { connectionId: connection.id } : {}),
+        ...(alias.trim() ? { alias: alias.trim() } : {}),
+      },
       {
         onSuccess: ({ redirectUrl, connectedAccountId }) => {
           popup.location.href = redirectUrl
@@ -1080,6 +1091,12 @@ export const AppCatalog: Component<{
             connectionId: connectedAccountId,
             slug: app.slug,
             pollTimer: 0,
+            verifyReconnect: connection
+              ? () => {
+                  if (authUser()?.uid === initiatingUID)
+                    handleCheckConnection(app, connection)
+                }
+              : undefined,
           }
           flow.pollTimer = window.setInterval(() => {
             if (!popup.closed) return
@@ -1098,6 +1115,9 @@ export const AppCatalog: Component<{
             // completed connection. Refresh status instead; the backend hides
             // genuinely abandoned pending accounts after its bounded timeout.
             refreshCatalogs()
+            // Closing a cancelled window is not success. Only the exact-account
+            // validator can clear its reconnect warning and notification.
+            flow.verifyReconnect?.()
           }, 250)
           activeConnectionPopup = flow
         },
@@ -1847,6 +1867,7 @@ export const AppCatalog: Component<{
               }
             }}
             onAddAccount={() => handleConnect(app)}
+            onReconnect={(connection) => handleConnect(app, "", connection)}
             checkingId={
               checkConnection.isPending &&
               checkConnection.variables?.slug === app.slug
@@ -2241,6 +2262,7 @@ const AccountManagerDialog: Component<{
   settingDefaultId?: string
   onOpenChange: (open: boolean) => void
   onAddAccount: () => void
+  onReconnect: (connection: ComposioConnection) => void
   checkingId?: string
   checkResult?: { connectionId: string; status: "valid" | "reconnect_required" }
   onCheck: (connection: ComposioConnection) => void
@@ -2306,9 +2328,8 @@ const AccountManagerDialog: Component<{
                     : undefined
                 }
                 onCheck={() => props.onCheck(connection)}
-                onReconnect={props.onAddAccount}
+                onReconnect={() => props.onReconnect(connection)}
                 reconnecting={props.connecting}
-                reconnectBlocked={atAccountLimit()}
                 connection={connection}
                 fallbackLabel={
                   index() === 0
@@ -2396,7 +2417,6 @@ const ConnectionAccountRow: Component<{
   onCheck: () => void
   onReconnect: () => void
   reconnecting: boolean
-  reconnectBlocked: boolean
   connection: ComposioConnection
   fallbackLabel: string
   updating: boolean
@@ -2463,8 +2483,8 @@ const ConnectionAccountRow: Component<{
       <Show when={props.connection.needsReconnect}>
         <p class="text-sm text-destructive" role="status">
           <T>
-            This sign-in was rejected. Sign in again, then choose the new
-            account for any agents or workflows that use this one.
+            This sign-in was rejected. Reconnect this account to restore access
+            for the agents and workflows that use it.
           </T>
         </p>
       </Show>
@@ -2491,11 +2511,7 @@ const ConnectionAccountRow: Component<{
         <Show when={props.connection.needsReconnect}>
           <Button
             type="button"
-            disabled={
-              props.reconnecting ||
-              props.disconnecting ||
-              props.reconnectBlocked
-            }
+            disabled={props.reconnecting || props.disconnecting}
             onClick={props.onReconnect}
           >
             <T>

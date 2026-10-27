@@ -813,7 +813,7 @@ describe("AppCatalog", () => {
   })
 
   it.each([false, true])(
-    "checks the exact rejected Confluence account and respects capacity (%s)",
+    "reconnects the exact rejected Confluence account even at capacity (%s)",
     (atLimit) => {
       const gmailIndex = apps.findIndex((app) => app.slug === "gmail")
       const previous = apps[gmailIndex]
@@ -838,7 +838,7 @@ describe("AppCatalog", () => {
         expect(screen.getByText("Reconnect required")).toBeInTheDocument()
         expect(screen.queryByText("Ready to use")).not.toBeInTheDocument()
         expect(
-          screen.getByText(/Sign in again, then choose the new account/)
+          screen.getByText(/Reconnect this account to restore access/)
         ).toBeInTheDocument()
         fireEvent.click(
           screen.getByRole("button", { name: "Check connection" })
@@ -853,8 +853,18 @@ describe("AppCatalog", () => {
         const reconnect = screen.getByRole("button", {
           name: "Reconnect Confluence",
         })
-        if (atLimit) expect(reconnect).toBeDisabled()
-        else expect(reconnect).not.toBeDisabled()
+        expect(reconnect).not.toBeDisabled()
+        const open = vi.spyOn(window, "open").mockReturnValue({
+          closed: false,
+          close: vi.fn(),
+          location: { href: "about:blank" },
+        } as unknown as Window)
+        fireEvent.click(reconnect)
+        expect(mocks.connect).toHaveBeenCalledWith(
+          { slug: "confluence", connectionId: previous.connections[0].id },
+          expect.any(Object)
+        )
+        open.mockRestore()
         expect(mocks.disconnect).not.toHaveBeenCalled()
       } finally {
         apps[gmailIndex] = previous
