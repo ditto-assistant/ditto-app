@@ -676,22 +676,31 @@ export const AppCatalog: Component<{
   let activeConnectionPopup: ActiveConnectionPopup | undefined
 
   onMount(() => {
-    const unsubscribe = onComposioConnectionComplete(() => {
-      const completedSlug = activeConnectionPopup?.slug
-      if (activeConnectionPopup) {
-        window.clearInterval(activeConnectionPopup.pollTimer)
-        releaseComposioAuthorization(
-          authUser()?.uid ?? "",
-          activeConnectionPopup.connectionId
-        )
-        activeConnectionPopup.verifyReconnect?.()
-        activeConnectionPopup = undefined
+    const unsubscribe = onComposioConnectionComplete(
+      (completedConnectionId) => {
+        if (
+          activeConnectionPopup?.verifyReconnect &&
+          completedConnectionId !== activeConnectionPopup.connectionId
+        ) {
+          refreshCatalogs()
+          return
+        }
+        const completedSlug = activeConnectionPopup?.slug
+        if (activeConnectionPopup) {
+          window.clearInterval(activeConnectionPopup.pollTimer)
+          releaseComposioAuthorization(
+            authUser()?.uid ?? "",
+            activeConnectionPopup.connectionId
+          )
+          activeConnectionPopup.verifyReconnect?.()
+          activeConnectionPopup = undefined
+        }
+        refreshCatalogs()
+        if (completedSlug && isGoogleWorkspaceSlug(completedSlug)) {
+          props.onComposioGoogleConnected?.()
+        }
       }
-      refreshCatalogs()
-      if (completedSlug && isGoogleWorkspaceSlug(completedSlug)) {
-        props.onComposioGoogleConnected?.()
-      }
-    })
+    )
     onCleanup(() => {
       unsubscribe()
       if (!activeConnectionPopup) return
@@ -1063,7 +1072,12 @@ export const AppCatalog: Component<{
   ) => {
     // No-auth toolkits are already usable and must never enter Composio's
     // connected-account flow.
-    if (app.noAuth || app.connectionStatus === "setup_required") return
+    if (
+      app.noAuth ||
+      app.connectionStatus === "setup_required" ||
+      (connection && app.slug !== "confluence")
+    )
+      return
 
     // The window is created inside the click's own call stack so popup blockers
     // recognize it as user-initiated; the async mutation only decides where
@@ -1091,12 +1105,13 @@ export const AppCatalog: Component<{
             connectionId: connectedAccountId,
             slug: app.slug,
             pollTimer: 0,
-            verifyReconnect: connection
-              ? () => {
-                  if (authUser()?.uid === initiatingUID)
-                    handleCheckConnection(app, connection)
-                }
-              : undefined,
+            verifyReconnect:
+              connection && app.slug === "confluence"
+                ? () => {
+                    if (authUser()?.uid === initiatingUID)
+                      handleCheckConnection(app, connection)
+                  }
+                : undefined,
           }
           flow.pollTimer = window.setInterval(() => {
             if (!popup.closed) return
@@ -1106,7 +1121,9 @@ export const AppCatalog: Component<{
               authUser()?.uid ?? "",
               connectedAccountId
             )
-            if (activeConnectionPopup === flow) {
+            // COOP can make a still-authorizing popup appear closed. Retain
+            // reconnect correlation for its later same-origin callback.
+            if (activeConnectionPopup === flow && !connection) {
               activeConnectionPopup = undefined
             }
             // A successful provider callback can close the hosted window before
@@ -2508,7 +2525,7 @@ const ConnectionAccountRow: Component<{
             </Show>
           </Button>
         </Show>
-        <Show when={props.connection.needsReconnect}>
+        <Show when={props.connection.needsReconnect && props.canCheck}>
           <Button
             type="button"
             disabled={props.reconnecting || props.disconnecting}

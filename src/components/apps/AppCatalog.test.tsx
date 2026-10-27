@@ -872,6 +872,65 @@ describe("AppCatalog", () => {
     }
   )
 
+  it("retains reconnect tracking after apparent popup closure and ignores another account's completion", async () => {
+    const index = apps.findIndex((app) => app.slug === "gmail")
+    const previous = apps[index]
+    apps[index] = {
+      ...previous,
+      slug: "confluence",
+      name: "Confluence",
+      connectionStatus: "needs_attention",
+      connections: [{ ...previous.connections[0], needsReconnect: true }],
+    }
+    const id = previous.connections[0].id
+    const popup = {
+      closed: false,
+      close: vi.fn(),
+      location: { href: "about:blank" },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    mocks.connect.mockImplementation((_variables, callbacks) =>
+      callbacks.onSuccess({
+        redirectUrl: "https://connect.composio.dev/link",
+        connectedAccountId: id,
+      })
+    )
+    const complete = (connectionId?: string) =>
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "apps:composio-connection-complete",
+          newValue: JSON.stringify({ connectionId }),
+        })
+      )
+    try {
+      render(() => <AppCatalog />)
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reconnect Confluence" })
+      )
+      complete("ca-other")
+      complete()
+      expect(mocks.checkConnection).not.toHaveBeenCalled()
+      popup.closed = true
+      await waitFor(() =>
+        expect(mocks.checkConnection).toHaveBeenCalledTimes(1)
+      )
+      mocks.checkConnection.mockClear()
+      complete("ca-other")
+      expect(mocks.checkConnection).not.toHaveBeenCalled()
+      complete(id)
+      expect(mocks.checkConnection).toHaveBeenCalledWith(
+        { slug: "confluence", connectionId: id },
+        expect.any(Object)
+      )
+    } finally {
+      apps[index] = previous
+      open.mockRestore()
+    }
+  })
+
   it("explains expired account access without disguising a new connection as renewal", () => {
     const gmailIndex = apps.findIndex((app) => app.slug === "gmail")
     const previous = apps[gmailIndex]
