@@ -104,9 +104,15 @@ jobs:
             echo "::error::No tagged release to synchronize"
             exit 1
           fi
-          open="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&head=ditto-assistant:release-notes/v${VERSION}" --jq length)"
+          # Wait across versions too: a newer tag must reuse the catalogs in
+          # the pending combined PR after its merge, rather than translate
+          # that same backlog again from an older main checkout.
+          package_version="$(jq -r '.version' package.json)"
+          if [[ ! "$package_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 1; fi
+          open="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&per_page=100" \
+            | jq --arg package_version "$package_version" '[.[][] | select(.user.id == 316714704 and .head.repo.id == .base.repo.id and (.head.ref | test("^release-notes/v[0-9]+\\.[0-9]+\\.[0-9]+$")) and ((.head.ref | sub("^release-notes/v"; "") | split(".") | map(tonumber)) >= ($package_version | split(".") | map(tonumber))))] | length')"
           if [ "$open" -gt 0 ]; then
-            echo "A combined PR for v${VERSION} is already in flight; deferring newer source changes until its merge deploy."
+            echo "A combined PR is already in flight; deferring generation across all release versions until its merge deploy."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
             echo "run=$([ "$NOTES" = true ] || [ "$STALE" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"

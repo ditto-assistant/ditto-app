@@ -26,21 +26,23 @@ permissions:
   checks: read
   statuses: read
 
-concurrency:
-  group: release-notes-auto-merge
-  cancel-in-progress: false
-
 jobs:
   auto-merge:
     name: Release notes auto-merge
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       github.event.issue.user.id == 316714704 &&
        ((github.event.comment.user.id == 288481362 && contains(github.event.comment.body, 'Ditto reviewed')) ||
         (github.event.comment.user.id == 109253809 && contains(github.event.comment.body, '<!-- preview-test-accounts -->')))) ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
        (github.event.workflow_run.name == 'Release Notes' ||
         startsWith(github.event.workflow_run.head_branch, 'release-notes/')))
+    # Apply serialization only after this job's event filter. Unrelated PR
+    # comments/title runs must not displace a pending generated-PR reconcile.
+    concurrency:
+      group: release-notes-auto-merge
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

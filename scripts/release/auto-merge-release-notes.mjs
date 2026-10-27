@@ -165,6 +165,28 @@ export function scopeProblem(snapshot) {
 export function assess(snapshot) {
   const problem = scopeProblem(snapshot)
   if (problem) return { action: "ignore", reason: problem }
+  if (
+    !Number.isSafeInteger(snapshot.behind) ||
+    snapshot.behind < 0 ||
+    !SHA.test(snapshot.baseSha)
+  )
+    return { action: "ignore", reason: "incomplete main comparison" }
+  if (snapshot.behind > 0) {
+    if (snapshot.mergeState === "DIRTY" || snapshot.pr.mergeable === false)
+      return {
+        action: "ignore",
+        reason: "merge conflicts require a fresh generated branch",
+      }
+    if (snapshot.mergeState === "UNKNOWN" || snapshot.pr.mergeable !== true)
+      return {
+        action: "wait",
+        reason: "awaiting branch mergeability calculation",
+      }
+    return {
+      action: "update",
+      reason: "refresh generated content onto current main before review/CI",
+    }
+  }
   const { pr, reviews, checks, statuses, unresolved, mergeState, comments } =
     snapshot
   const head = pr.head.sha
@@ -195,11 +217,9 @@ export function assess(snapshot) {
     (comment) =>
       comment.user?.id === RELEASE_BOT && comment.body.includes(marker)
   )
-  const reviewRunning =
-    latest.has("3889634:Ditto Review") ||
-    reviews.some(
-      (review) => review.commit_id === head && review.user?.id === REVIEW_BOT
-    )
+  // GitHub may carry an APPROVED review to a base-only merge's new commit_id
+  // without changing its old signed marker. That is not a new review run.
+  const reviewRunning = latest.has("3889634:Ditto Review")
   if (!approved && !requested && !reviewRunning)
     return { action: "review", reason: "request current-head Ditto Review" }
   if (!approved)
@@ -275,7 +295,17 @@ function tagRef(version, request) {
     throw error
   }
 }
+// Only immutable commit contents are cached; live heads, reviews and checks
+// are fetched on every poll. Avoid downloading every locale again every 15s.
+const contentCaches = new WeakMap()
 function content(ref, filename, request = api) {
+  let cache = contentCaches.get(request)
+  if (!cache) {
+    cache = new Map()
+    contentCaches.set(request, cache)
+  }
+  const key = SHA.test(ref) ? `${ref}:${filename}` : null
+  if (key && cache.has(key)) return cache.get(key)
   let data = request(`repos/${REPOSITORY}/contents/${filename}?ref=${ref}`)
   // GitHub Contents omits the base64 body above 1 MiB. Locale catalogs can
   // exceed that; the immutable blob API still supplies their full contents.
@@ -283,7 +313,9 @@ function content(ref, filename, request = api) {
     data = request(`repos/${REPOSITORY}/git/blobs/${data.sha}`)
   if (data.encoding !== "base64" || typeof data.content !== "string")
     throw new Error("Incomplete file content")
-  return Buffer.from(data.content, "base64").toString("utf8")
+  const value = Buffer.from(data.content, "base64").toString("utf8")
+  if (key) cache.set(key, value)
+  return value
 }
 export function untrustedJSON(ref, filename, request = api) {
   try {
@@ -306,14 +338,18 @@ export function loadSnapshot(number, request = api) {
   const pr = request(`repos/${REPOSITORY}/pulls/${number}`)
   if (!eligible(pr)) return { pr, files: [] }
   const files = list(`repos/${REPOSITORY}/pulls/${number}/files?per_page=100`)
-  const comparison = request(
-    `repos/${REPOSITORY}/compare/${pr.base.sha}...${pr.head.sha}`
-  )
-  const ancestor = comparison.merge_base_commit.sha
   const main = request(`repos/${REPOSITORY}/git/ref/heads/main`).object.sha
+  const comparison = request(
+    `repos/${REPOSITORY}/compare/${main}...${pr.head.sha}`
+  )
+  if (!Number.isSafeInteger(comparison.behind_by) || comparison.behind_by < 0)
+    throw new Error("Incomplete main comparison")
+  const ancestor = comparison.merge_base_commit.sha
   const snapshot = {
     pr,
     files,
+    baseSha: main,
+    behind: comparison.behind_by,
     basePackage: content(ancestor, "package.json", request),
     headPackage: content(pr.head.sha, "package.json", request),
     mainPackage: content(main, "package.json", request),
@@ -457,6 +493,33 @@ export async function act(
     const decision = assess(snapshot)
     console.log(`#${number} ${expectedHead.slice(0, 7)}: ${decision.reason}`)
     if (decision.action === "ignore") return decision
+    if (decision.action === "update") {
+      const live = send(`repos/${REPOSITORY}/pulls/${number}`)
+      if (!eligible(live) || live.head.sha !== expectedHead)
+        return { action: "ignore", reason: "PR changed before branch update" }
+      try {
+        send(`repos/${REPOSITORY}/pulls/${number}/update-branch`, {
+          method: "PUT",
+          token: writeToken,
+          body: { expected_head_sha: expectedHead },
+        })
+      } catch (error) {
+        // The branch can conflict or move after our read. Do not let its
+        // 422 refusal prevent other PRs from progressing; outages stay fatal.
+        if (error.status === 422 || /\(HTTP 422\)/.test(String(error.stderr)))
+          return {
+            action: "ignore",
+            reason: "branch update refused; a fresh event must reconcile it",
+          }
+        throw error
+      }
+      // App-authenticated pushes trigger title/preview events. Those must
+      // validate the new head and obtain a fresh review; never reuse approval.
+      return {
+        action: "update-requested",
+        reason: "fresh head must pass CI and review",
+      }
+    }
     if (decision.action === "review") {
       send(`repos/${REPOSITORY}/issues/${number}/comments`, {
         method: "POST",
@@ -469,8 +532,12 @@ export async function act(
     if (decision.action === "merge") {
       // Refresh the head immediately before the server-side SHA guard.
       const live = send(`repos/${REPOSITORY}/pulls/${number}`)
-      if (!eligible(live) || live.head.sha !== expectedHead)
-        return { action: "ignore", reason: "PR changed before merge" }
+      if (
+        !eligible(live) ||
+        live.head.sha !== expectedHead ||
+        live.base.sha !== snapshot.baseSha
+      )
+        return { action: "ignore", reason: "PR or main changed before merge" }
       const result = send(`repos/${REPOSITORY}/pulls/${number}/merge`, {
         method: "PUT",
         token: writeToken,
