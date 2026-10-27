@@ -24,6 +24,33 @@ export interface ConversationPage {
 
 export type ConversationInfiniteData = InfiniteData<ConversationPage>
 
+/** Place only the missing row; existing selected-view order stays authoritative. */
+export function knownMemoryInsertionIndex(
+  items: readonly Pick<Memory, "id">[],
+  identities: readonly string[],
+  sourceOrder: readonly string[],
+  newerIDs: ReadonlySet<string>
+): number {
+  const indices = new Map(items.map((item, index) => [item.id, index]))
+  const sourceIndex = sourceOrder.findIndex((id) => identities.includes(id))
+  if (sourceIndex >= 0) {
+    for (let index = sourceIndex - 1; index >= 0; index--) {
+      const preceding = indices.get(sourceOrder[index])
+      if (preceding !== undefined) return preceding + 1
+    }
+    for (let index = sourceIndex + 1; index < sourceOrder.length; index++) {
+      const following = indices.get(sourceOrder[index])
+      if (following !== undefined) return following
+    }
+  }
+  // A successor may have completed in the other projection, so it need not
+  // appear in the old owner's cache. These are exact locally observed IDs.
+  let afterNewer = 0
+  for (const [id, index] of indices)
+    if (newerIDs.has(id)) afterNewer = Math.max(afterNewer, index + 1)
+  return afterNewer
+}
+
 /**
  * Prepend a freshly-created pending pair to page 0 (creating the first page if
  * the cache is empty). Mirrors addOptimisticMessage's setQueryData updater.
@@ -178,6 +205,97 @@ export function finalizePendingPairOutput(
       },
       ...nextData.pages.slice(1),
     ],
+  }
+}
+
+/** Adopt one receipt-proven pair without sharing another view's pages/cursors. */
+export function reconcileConfirmedPair(
+  oldData: ConversationInfiniteData | undefined,
+  pendingId: string,
+  confirmed: Memory,
+  options: {
+    preserveCanonical?: boolean
+    canonicalBody?: Pick<Memory, "output">
+    insertion?: {
+      sourceOrder: readonly string[]
+      newerIDs: ReadonlySet<string>
+    }
+  } = {}
+): ConversationInfiniteData {
+  if (!oldData) return insertPendingPair(undefined, confirmed)
+  // A retired stream snapshot stops receiving content when its successor
+  // takes over. An already hydrated canonical row is therefore authoritative,
+  // even when its pending duplicate appears earlier on a different page.
+  const canonicalRows = oldData.pages
+    .flatMap((page) => page.items)
+    .filter((item) => item.id === confirmed.id)
+  const canonical = options.preserveCanonical ? canonicalRows[0] : undefined
+  const canonicalContext = canonicalRows.find(
+    (item) => item.sourceContext
+  )?.sourceContext
+  let adopted = false
+  const pages = oldData.pages.map((page) => ({
+    ...page,
+    items: page.items.flatMap((item) => {
+      if (item.id !== pendingId && item.id !== confirmed.id) return [item]
+      if (adopted) return []
+      adopted = true
+      if (canonical) {
+        const preserved =
+          canonical.sourceContext || !canonicalContext
+            ? canonical
+            : { ...canonical, sourceContext: canonicalContext }
+        return [
+          options.canonicalBody
+            ? { ...preserved, ...options.canonicalBody }
+            : preserved,
+        ]
+      }
+      return [
+        {
+          ...item,
+          ...confirmed,
+          // Preserve provenance from an exact canonical ID, including when a
+          // pending duplicate comes first. Pending-only context is not proof.
+          timestamp: item.timestamp,
+          sourceContext:
+            canonicalContext || confirmed.sourceContext || item.sourceContext,
+          metadata:
+            item.metadata || confirmed.metadata
+              ? { ...item.metadata, ...confirmed.metadata }
+              : undefined,
+        },
+      ]
+    }),
+  }))
+  if (adopted) return { ...oldData, pages }
+  if (!options.insertion || oldData.pages.length === 0)
+    return insertPendingPair(oldData, confirmed)
+  let offset = knownMemoryInsertionIndex(
+    oldData.pages.flatMap((page) => page.items),
+    [pendingId, confirmed.id],
+    options.insertion.sourceOrder,
+    options.insertion.newerIDs
+  )
+  let inserted = false
+  return {
+    ...oldData,
+    pages: oldData.pages.map((page) => {
+      if (inserted) return page
+      if (offset <= page.items.length) {
+        inserted = true
+        return {
+          ...page,
+          items: [
+            ...page.items.slice(0, offset),
+            confirmed,
+            ...page.items.slice(offset),
+          ],
+        }
+      }
+      offset -= page.items.length
+      return page
+    }),
   }
 }
 

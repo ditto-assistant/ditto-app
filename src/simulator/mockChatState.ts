@@ -1785,7 +1785,8 @@ export const addSimulatorConversation = (
 // ---------------------------------------------------------------------------
 
 export type SimulatorConnectorAttachment = {
-  type: "image" | "video" | "audio" | "file"
+  type: "image" | "video" | "audio" | "file" | "poll" | "event" | "album"
+  sourceId?: string
   name?: string
   url?: string
 }
@@ -2253,6 +2254,20 @@ if (
       text: "Synthetic availability context from GroupMe",
       sentAt: simulatorTimestamp,
       isFromSelf: false,
+      attachments: [
+        { type: "poll", sourceId: "101", name: "Synthetic lunch poll" },
+        { type: "event", sourceId: "201", name: "Synthetic planning event" },
+        { type: "album", sourceId: "301", name: "Synthetic photos" },
+      ],
+    },
+    {
+      id: "groupme-own-row-1",
+      messageId: "groupme-own-message-1",
+      senderId: "U-self",
+      senderName: "You",
+      text: "Your synthetic message for reply, pin and edit checks",
+      sentAt: new Date().toISOString(),
+      isFromSelf: true,
     },
   ])
 }
@@ -2335,6 +2350,15 @@ export const listSimulatorConnectorMessages = (
       : {}),
   }
 }
+
+/** Resolve selected rows in one loaded thread, independently of history pages. */
+export const selectSimulatorConnectorMessages = (
+  sessionId: string,
+  messageIds: ReadonlySet<string>
+): SimulatorConnectorMessage[] =>
+  (simulatorConnectorThreadMessages.get(sessionId) ?? [])
+    .filter((message) => messageIds.has(message.messageId))
+    .sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt))
 
 // Opt-in GroupMe fixture: listing exposes metadata, and only an explicit page
 // action populates the normal connector-message store.
