@@ -3107,7 +3107,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       if (typeof ResizeObserver === "undefined") return
       const observer = new ResizeObserver(() => {
         if (followTail && props.isMessageStreaming) {
-          box.scrollTop = box.scrollHeight
+          box.scrollTop = box.scrollHeight - box.clientHeight
         }
       })
       observer.observe(content)
@@ -3394,6 +3394,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             <div class="min-h-0 overflow-hidden">
               <div
                 ref={setDetailsScroll}
+                // Focusable so a keyboard can scroll the bounded box.
+                tabindex={props.compactAssistant ? 0 : undefined}
                 classList={{ "chat-details-scroll": props.compactAssistant }}
                 data-testid={
                   props.compactAssistant ? "details-scroll" : undefined

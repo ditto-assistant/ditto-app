@@ -567,6 +567,10 @@
     transparent;
   scrollbar-width: thin;
 }
+.chat-details-scroll:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
 .chat-details-scroll pre {
   max-height: none;
 }

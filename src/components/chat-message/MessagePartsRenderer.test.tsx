@@ -3000,6 +3000,10 @@ describe("compact assistant transcript", () => {
     expect(screen.getByTestId("details-scroll")).toHaveClass(
       "chat-details-scroll"
     )
+    expect(screen.getByTestId("details-scroll")).toHaveAttribute(
+      "tabindex",
+      "0"
+    )
   })
 
   it("follows the newest step while streaming, until the reader scrolls up", async () => {
@@ -3030,12 +3034,24 @@ describe("compact assistant transcript", () => {
       Object.defineProperty(box, "scrollHeight", { get: () => height })
       Object.defineProperty(box, "clientHeight", { get: () => 300 })
       resized?.()
-      expect(box.scrollTop).toBe(900)
+      expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
 
       // The reader scrolls up to an earlier step: new steps leave them there.
       box.scrollTop = 100
       await fireEvent.scroll(box)
       height = 1200
+      resized?.()
+      expect(box.scrollTop).toBe(100)
+
+      // Once opened, Details stays mounted: closing and reopening it keeps
+      // the same box, so the reader comes back to the step they were on.
+      const trigger = container.querySelector<HTMLElement>(
+        ".chat-activity-group-trigger"
+      )!
+      await fireEvent.click(trigger)
+      await fireEvent.click(trigger)
+      expect(screen.getByTestId("details-scroll")).toBe(box)
+      height = 1500
       resized?.()
       expect(box.scrollTop).toBe(100)
     } finally {
