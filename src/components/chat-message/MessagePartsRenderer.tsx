@@ -38,8 +38,11 @@ import {
 import { ExternalLink } from "lucide-solid"
 import {
   ChatAppConnectionsCard,
+  type ChatAppDiscoveryApp,
   isChatAppDiscoveryTool,
+  isChatConnectorPanelTool,
   parseChatAppDiscoveryApps,
+  parseChatConnectorPanelApps,
 } from "./ChatAppConnectionsCard"
 import {
   Accessor,
@@ -150,6 +153,11 @@ const TOOL_META: Record<
   string,
   { icon: DittoAppIcon; activeLabel: string; doneLabel: string }
 > = {
+  present_connector_panel: {
+    icon: Plug,
+    activeLabel: msg("Preparing app connections..."),
+    doneLabel: msg("Presented app connections"),
+  },
   discover_capabilities: {
     icon: FileText,
     activeLabel: msg("Looking up Ditto features..."),
@@ -741,22 +749,70 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   })
 
   const chatDiscoveryEnabled = useFeature("chat_app_discovery")
-  const getConnectionOffers = (part: ContentV2) => {
-    if (
-      !chatDiscoveryEnabled() ||
-      part.type !== "tool_result" ||
-      !part.toolCallResponse
-    )
-      return []
-    const origin =
-      toolCallNames().get(part.toolCallResponse.id) ??
-      part.toolCallResponse.originToolName
-    return isChatAppDiscoveryTool(origin)
-      ? parseChatAppDiscoveryApps(part.toolCallResponse.output)
-      : []
-  }
+  const connectionResults = createMemo<{
+    first: number
+    parts: Set<string>
+    apps: ChatAppDiscoveryApp[]
+  }>((previous) => {
+    const result = {
+      first: -1,
+      parts: new Set<string>(),
+      apps: [] as ChatAppDiscoveryApp[],
+    }
+    if (!chatDiscoveryEnabled()) return result
+    const apps = new Map<string, ChatAppDiscoveryApp>()
+    for (const [index, part] of props.parts
+      .filter((part) => part.type !== "image")
+      .entries()) {
+      if (part.type !== "tool_result" || !part.toolCallResponse) continue
+      const origin =
+        toolCallNames().get(part.toolCallResponse.id) ??
+        part.toolCallResponse.originToolName
+      const matches = isChatConnectorPanelTool(origin)
+        ? parseChatConnectorPanelApps(part.toolCallResponse.output)
+        : isChatAppDiscoveryTool(origin)
+          ? parseChatAppDiscoveryApps(part.toolCallResponse.output)
+          : []
+      if (!matches.length) continue
+      if (result.first < 0) result.first = index
+      result.parts.add(part.toolCallResponse.id)
+      for (const app of matches) {
+        const old = apps.get(app.slug)
+        // A verified connection wins across sources. Within one source use
+        // its latest state; when states match prefer the native connector.
+        if (
+          !old ||
+          old.source === app.source ||
+          (app.connectionStatus === "connected" &&
+            old.connectionStatus !== "connected") ||
+          (app.connectionStatus === old.connectionStatus &&
+            app.source === "ditto")
+        )
+          apps.set(app.slug, app)
+      }
+    }
+    result.apps = [...apps.values()]
+      .slice(0, 5)
+      .map(
+        (app) =>
+          previous?.apps.find(
+            (old) =>
+              old.slug === app.slug &&
+              old.source === app.source &&
+              old.name === app.name &&
+              old.connectionStatus === app.connectionStatus &&
+              (old.connectionStatus !== "available" ||
+                (app.connectionStatus === "available" &&
+                  old.connectUrl === app.connectUrl))
+          ) ?? app
+      )
+    return result
+  })
+  const hasConnectionOffers = (part: ContentV2) =>
+    part.type === "tool_result" &&
+    connectionResults().parts.has(part.toolCallResponse?.id ?? "")
   const isGenerativeToolResult = (part: ContentV2) =>
-    isOtherGenerativeToolResult(part) || getConnectionOffers(part).length > 0
+    isOtherGenerativeToolResult(part) || hasConnectionOffers(part)
 
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
@@ -1925,9 +1981,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const { rawOutput, output, parsedOutput, isStringFallback } =
           parseToolResultOutput(part)
 
-        const connectionOffers = getConnectionOffers(part)
-        if (connectionOffers.length > 0) {
-          return <ChatAppConnectionsCard apps={connectionOffers} />
+        if (hasConnectionOffers(part)) {
+          return (
+            <Show when={connectionResults().first === index}>
+              <ChatAppConnectionsCard apps={connectionResults().apps} />
+            </Show>
+          )
         }
 
         // Huge generic payloads are deferred until asked for; rendering them
