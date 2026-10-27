@@ -465,7 +465,9 @@
   min-width: 0;
   align-items: center;
   gap: 6px;
-  overflow: hidden;
+  /* Clip sideways only, so the 44px hit areas can reach past the line. */
+  overflow-x: clip;
+  overflow-y: visible;
   color: var(--muted-foreground);
   font-size: 13px;
   line-height: 21px;
@@ -504,7 +506,8 @@
   max-width: 16ch;
   height: 19px;
   padding-inline: 7px;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
   background: color-mix(in oklab, var(--foreground) 7%, transparent);
   color: var(--foreground);
   font-size: 12px;
