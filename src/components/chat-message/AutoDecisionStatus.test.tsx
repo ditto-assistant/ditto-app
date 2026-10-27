@@ -70,6 +70,28 @@ describe("AutoDecisionStatus", () => {
     })
   })
 
+  it.each([
+    ["level", { level: "" }],
+    ["tier", { tier: "galaxy-brain" }],
+    ["effort", { effort: undefined }],
+  ])("draws no sliders when the %s is unknown", (_, change) => {
+    setReducedMotion(true)
+    render(() => (
+      <AutoDecisionStatus
+        decision={{ ...decision, ...change }}
+        started={false}
+      />
+    ))
+    expect(status()!.querySelector(".chat-auto-decision-glyph")).toBeNull()
+    expect(status()).toHaveTextContent("Tuned")
+  })
+
+  it("draws the sliders when every setting is known", () => {
+    setReducedMotion(true)
+    render(() => <AutoDecisionStatus decision={decision} started={false} />)
+    expect(status()!.querySelector(".chat-auto-decision-glyph")).not.toBeNull()
+  })
+
   it("leaves out the chip for a rung it does not know", () => {
     setReducedMotion(true)
     render(() => (

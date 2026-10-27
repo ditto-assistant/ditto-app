@@ -172,11 +172,21 @@ export default function AutoDecisionStatus(props: AutoDecisionStatusProps) {
         data-leaving={phase() === "leaving" ? "" : undefined}
       >
         <div class="chat-auto-decision-row">
-          <TuneGlyph
-            level={autoLevelStep(props.decision.level) ?? 1}
-            tier={tier() ?? 0}
-            effort={level() ?? 0}
-          />
+          {/* The sliders show where Auto set each one, so they appear only
+              when all three are known; a guessed knob would invent a choice. */}
+          <Show
+            when={
+              autoLevelStep(props.decision.level) !== undefined &&
+              tier() !== undefined &&
+              level() !== undefined
+            }
+          >
+            <TuneGlyph
+              level={autoLevelStep(props.decision.level)!}
+              tier={tier()!}
+              effort={level()!}
+            />
+          </Show>
           <span class="chat-auto-decision-label" aria-hidden="true">
             <Show when={tuned()} fallback={t(msg("Tuning"))}>
               <span class="chat-auto-decision-label-tuned">
