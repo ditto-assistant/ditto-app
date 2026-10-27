@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "GroupMe chats",
+      "features": [
+        {
+          "type": "new",
+          "title": "Do more in connected GroupMe chats",
+          "description": "Read and reply in GroupMe conversations with richer message content, attachments, and conversation controls. Depending on the chat and your access, you can also manage pins, polls, events, and albums alongside the conversation."
+        },
+        {
+          "type": "improved",
+          "title": "Pick up where you left off",
+          "description": "Ditto keeps your message drafts available as you move between conversations, and sending and connection states give clearer feedback while a chat updates."
+        }
+      ]
+    }
+  ]
+}

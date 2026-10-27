@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Confluence connections",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Reconnect the Confluence account you selected",
+          "description": "When Confluence asks you to reconnect, Ditto now renews the selected account instead of adding another one."
+        }
+      ]
+    }
+  ]
+}

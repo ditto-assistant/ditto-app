@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "App updates",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the installed app available during updates",
+          "description": "Installed app updates now wait for activation to finish before switching to the new version, helping preserve the app you already have open while an update is applied."
+        }
+      ]
+    }
+  ]
+}

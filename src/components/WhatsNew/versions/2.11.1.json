@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "App connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reconnect apps directly from chat",
+          "description": "Reconnect an app from its chat connection tile in one click. Ditto now waits for the connection to be verified before showing it as connected and gives clearer feedback if sign-in needs another try."
+        }
+      ]
+    }
+  ]
+}

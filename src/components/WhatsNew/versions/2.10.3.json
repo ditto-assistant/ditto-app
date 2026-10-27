@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connected chats",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show typing status only when supported",
+          "description": "Ditto now checks whether a connected chat supports typing indicators before announcing that you’re typing, so unsupported chats won’t show a misleading status."
+        }
+      ]
+    }
+  ]
+}
