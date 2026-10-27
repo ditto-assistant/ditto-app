@@ -1,11 +1,18 @@
 import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
 import { toast } from "@/lib/toast"
-import { completeComposioConnection } from "@/api/composio"
+import {
+  checkComposioConnection,
+  completeComposioConnection,
+} from "@/api/composio"
 import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 
+import { COMPOSIO_CONNECTION_COMPLETE_KEY } from "@/lib/composioConnectFlow"
+
 type Pending = {
+  reconnect?: boolean
+  returned?: boolean
   slug: string
   id: string
   started: number
@@ -23,6 +30,46 @@ const storageObservers = new Map<QueryClient, Map<string, number>>()
 // One listener per tab, including while its explicit-attempt queue is empty.
 // Other windows can add an attempt or finish it without this window focused.
 function pendingStorageChanged(event: StorageEvent) {
+  if (event.key === COMPOSIO_CONNECTION_COMPLETE_KEY) {
+    let callback: { connectionId?: unknown; completedAt?: unknown } | null =
+      null
+    try {
+      callback = JSON.parse(event.newValue ?? "null")
+    } catch {
+      return
+    }
+    if (
+      typeof callback?.connectionId !== "string" ||
+      typeof callback.completedAt !== "number"
+    )
+      return
+    const users = new Set(
+      [...storageObservers.values()].flatMap((rows) => [...rows.keys()])
+    )
+    for (const uid of users) {
+      const rows = read(uid)
+      if (
+        rows.some(
+          (row) =>
+            row.reconnect &&
+            row.id === callback.connectionId &&
+            (callback.completedAt as number) >= row.started
+        )
+      ) {
+        write(
+          uid,
+          rows.map((row) =>
+            row.reconnect &&
+            row.id === callback.connectionId &&
+            (callback.completedAt as number) >= row.started
+              ? { ...row, returned: true }
+              : row
+          )
+        )
+      }
+    }
+    return
+  }
   let matched = false
   for (const [client, users] of storageObservers) {
     for (const uid of users.keys()) {
@@ -181,11 +228,46 @@ export function useComposioConnectionCompletion(
         if (verifying.has(claim)) continue
         verifying.add(claim)
         try {
-          const result = await completeComposioConnection(
-            uid,
-            pending.slug,
-            pending.id
-          )
+          if (pending.reconnect) {
+            // Existing ACTIVE ledger state and popup closure are not OAuth success.
+            // Require this exact attempt's hosted callback before provider checks.
+            let callback: {
+              connectionId?: string
+              completedAt?: number
+            } | null = null
+            try {
+              callback = JSON.parse(
+                localStorage.getItem(COMPOSIO_CONNECTION_COMPLETE_KEY) ?? "null"
+              )
+            } catch {
+              /* Wait for a valid callback. */
+            }
+            if (
+              !pending.returned &&
+              (callback?.connectionId !== pending.id ||
+                typeof callback.completedAt !== "number" ||
+                callback.completedAt < pending.started)
+            )
+              continue
+          }
+          const result =
+            pending.reconnect && pending.slug === "confluence"
+              ? await checkComposioConnection(
+                  uid,
+                  pending.slug,
+                  pending.id
+                ).then((checked) => ({
+                  err: checked.err,
+                  ok: checked.ok
+                    ? {
+                        status:
+                          checked.ok.status === "valid" ? "active" : "pending",
+                        reused: false,
+                        connectedAccountId: pending.id,
+                      }
+                    : undefined,
+                }))
+              : await completeComposioConnection(uid, pending.slug, pending.id)
           if (user()?.uid !== uid) break
           if (
             !read(uid).some(
@@ -257,7 +339,7 @@ export function useComposioConnectionCompletion(
       window.removeEventListener("focus", focus)
     })
   })
-  return (slug: string, id: string, name?: string) => {
+  return (slug: string, id: string, name?: string, reconnect = false) => {
     const uid = user()?.uid
     if (!uid) return
     write(uid, [
@@ -267,6 +349,7 @@ export function useComposioConnectionCompletion(
         id,
         started: Date.now(),
         authorizing: true,
+        ...(reconnect ? { reconnect: true } : {}),
         ...(name ? { name: name.slice(0, 200) } : {}),
       },
     ])

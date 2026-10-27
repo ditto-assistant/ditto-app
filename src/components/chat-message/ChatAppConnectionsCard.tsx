@@ -100,7 +100,7 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
     limit: 5,
     enabled: enabled() && slugs().length > 0,
   }))
-  const liveStatuses = createMemo(() => {
+  const liveApps = createMemo(() => {
     void user()?.uid
     const selected = slugs()
     if (
@@ -109,13 +109,13 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
       catalog.isPending ||
       catalog.isPlaceholderData
     )
-      return new Map<string, string>()
+      return new Map<string, import("@/api/composio").ComposioApp>()
     const data = untrackedQueryData(catalog)
     return new Map(
       data?.pages.flatMap((page) =>
         page.apps
           .filter((app) => selected.includes(app.slug))
-          .map((app) => [app.slug, app.connectionStatus] as const)
+          .map((app) => [app.slug, app] as const)
       ) ?? []
     )
   })
@@ -152,8 +152,24 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
             {(app) => {
               const status = () =>
                 app.source === "composio"
-                  ? (liveStatuses().get(app.slug) ?? app.connectionStatus)
+                  ? (liveApps().get(app.slug)?.connectionStatus ??
+                    app.connectionStatus)
                   : app.connectionStatus
+              const reconnectId = () => {
+                const live = liveApps().get(app.slug)
+                if (live?.connectionStatus !== "needs_attention")
+                  return undefined
+                const broken = live.connections.filter(
+                  (connection) =>
+                    connection.needsReconnect ||
+                    ["EXPIRED", "FAILED", "INACTIVE", "REVOKED"].includes(
+                      connection.status
+                    )
+                )
+                return (
+                  broken.find((connection) => connection.isDefault) ?? broken[0]
+                )?.id
+              }
               const identity = () => (
                 <>
                   <ChatAppTileIdentity app={app} />
@@ -163,7 +179,9 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
                     <Show when={status() === "connected"}>
                       <Check class="size-3.5" aria-hidden="true" />
                     </Show>
-                    {label(status())}
+                    {status() === "needs_attention" && reconnectId()
+                      ? t(msg("Reconnect"))
+                      : label(status())}
                   </span>
                 </>
               )
@@ -216,7 +234,12 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
                     name={app.name}
                     class={connectionTileClass}
                     connectionStatus={status()}
-                    statusLabel={label(status())}
+                    reconnectId={reconnectId()}
+                    statusLabel={
+                      status() === "needs_attention" && reconnectId()
+                        ? t(msg("Reconnect"))
+                        : label(status())
+                    }
                   >
                     {identity()}
                   </ChatComposioConnectButton>

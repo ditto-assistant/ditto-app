@@ -17,6 +17,7 @@ import {
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   connect: vi.fn(),
+  reconnect: vi.fn(),
   complete: vi.fn(),
   open: vi.fn(),
   success: vi.fn(),
@@ -35,6 +36,7 @@ vi.mock("@/api/composio", async (original) => ({
   ...(await original<typeof import("@/api/composio")>()),
   listComposioApps: mocks.list,
   connectComposioApp: mocks.connect,
+  reconnectComposioConnection: mocks.reconnect,
   completeComposioConnection: mocks.complete,
 }))
 vi.mock("@/lib/composioConnectFlow", async (original) => ({
@@ -273,4 +275,81 @@ it("shares catalog reads and verifies an explicit resumed attempt once across du
   )
   expect(mocks.success).toHaveBeenCalledTimes(1)
   expect(mocks.list.mock.calls.length).toBeLessThanOrEqual(2)
+})
+
+it("reconnects the live owned account in one gesture and verifies only after its callback", async () => {
+  serverStatus = "needs_attention"
+  mocks.list.mockImplementation(async () => ({
+    ok: {
+      apps: [
+        {
+          ...catalogApp(serverStatus),
+          connections: [
+            {
+              id: "ca-outlook-old",
+              status: "EXPIRED",
+              alias: "Work",
+              isDefault: true,
+            },
+          ],
+        },
+      ],
+      total: 1,
+      categories: [],
+    },
+  }))
+  mocks.reconnect.mockResolvedValue({
+    ok: {
+      redirectUrl: "https://login.microsoftonline.com/authorize",
+      connectedAccountId: "ca-outlook-old",
+    },
+  })
+  mocks.complete.mockImplementation(async () => {
+    serverStatus = "connected"
+    return {
+      ok: {
+        status: "active",
+        reused: false,
+        connectedAccountId: "ca-outlook-old",
+      },
+    }
+  })
+  mount()
+  const tile = await screen.findByRole("button", { name: "Reconnect Airtable" })
+  tile.focus()
+  fireEvent.click(tile)
+  fireEvent.click(tile)
+  await waitFor(() =>
+    expect(popup.location.href).toBe(
+      "https://login.microsoftonline.com/authorize"
+    )
+  )
+  expect(mocks.reconnect).toHaveBeenCalledExactlyOnceWith(
+    "tile-lifecycle-user",
+    "airtable",
+    "ca-outlook-old"
+  )
+  expect(mocks.connect).not.toHaveBeenCalled()
+  expect(mocks.complete).not.toHaveBeenCalled()
+  expect(mocks.success).not.toHaveBeenCalled()
+  const callback = JSON.stringify({
+    connectionId: "ca-outlook-old",
+    completedAt: Date.now(),
+  })
+  localStorage.setItem("apps:composio-connection-complete", callback)
+  window.dispatchEvent(
+    new StorageEvent("storage", {
+      key: "apps:composio-connection-complete",
+      newValue: callback,
+    })
+  )
+  await waitFor(() =>
+    expect(
+      screen.getByRole("group", { name: "Airtable, connected" })
+    ).toBeInTheDocument()
+  )
+  expect(mocks.success).toHaveBeenCalledTimes(1)
+  expect(document.activeElement).toBe(
+    screen.getByRole("group", { name: "Airtable, connected" })
+  )
 })

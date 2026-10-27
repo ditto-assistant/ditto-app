@@ -18,6 +18,7 @@ export function ChatComposioConnectButton(props: {
   name: string
   children?: JSX.Element
   class?: string
+  reconnectId?: string
   connectionStatus?: string
   statusLabel?: string
 }) {
@@ -42,13 +43,20 @@ export function ChatComposioConnectButton(props: {
     if (mounted) setBusy(false)
   }
 
+  const reconnect = () =>
+    props.connectionStatus === "needs_attention" && Boolean(props.reconnectId)
+  const actionable = () =>
+    !props.connectionStatus ||
+    props.connectionStatus === "available" ||
+    reconnect()
+  const actionLabel = () =>
+    reconnect()
+      ? t(msg("Reconnect {{appName}}"), { appName: props.name })
+      : t(msg("Connect {{appName}}"), { appName: props.name })
+
   const start = async () => {
     const uid = user()?.uid
-    if (
-      busy() ||
-      (props.connectionStatus && props.connectionStatus !== "available")
-    )
-      return
+    if (busy() || !actionable()) return
     if (!uid) {
       toast.error(t(msg("Sign in to connect {{name}}."), { name: props.name }))
       return
@@ -77,6 +85,9 @@ export function ChatComposioConnectButton(props: {
       // their observer unmounts, which could otherwise strand a blank window.
       const { redirectUrl, connectedAccountId } = await connect.mutateAsync({
         slug: props.slug,
+        ...(reconnect()
+          ? { connectionId: props.reconnectId, verifyReconnect: true }
+          : {}),
       })
       if (popup.closed || user()?.uid !== uid) {
         popup.close()
@@ -143,13 +154,12 @@ export function ChatComposioConnectButton(props: {
           "min-h-11 shrink-0 aria-disabled:cursor-wait aria-disabled:opacity-50",
           props.class
         )}
-        aria-label={t(msg("Connect {{appName}}"), { appName: props.name })}
+        aria-label={actionLabel()}
         aria-disabled={busy() || undefined}
         aria-busy={busy() || undefined}
         onClick={start}
       >
-        {props.children ??
-          t(msg("Connect {{appName}}"), { appName: props.name })}
+        {props.children ?? actionLabel()}
       </Button>
     )
   }
@@ -187,10 +197,7 @@ export function ChatComposioConnectButton(props: {
   // Keep this lifecycle owner mounted while the tile turns into a receipt;
   // otherwise a catalog's connecting update would stop OAuth verification.
   return (
-    <Show
-      when={!props.connectionStatus || props.connectionStatus === "available"}
-      fallback={<StatusTile />}
-    >
+    <Show when={actionable()} fallback={<StatusTile />}>
       <ActionTile />
     </Show>
   )

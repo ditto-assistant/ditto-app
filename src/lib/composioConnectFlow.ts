@@ -157,6 +157,7 @@ export function signalComposioConnectionComplete(
   writeStorage(
     COMPOSIO_CONNECTION_COMPLETE_KEY,
     JSON.stringify({
+      completedAt: Date.now(),
       nonce: `${new Date().toISOString()}:${Math.random().toString(36).slice(2)}`,
       ...(connectionId ? { connectionId } : {}),
     })

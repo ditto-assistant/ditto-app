@@ -13,12 +13,14 @@ import {
 
 const mocks = vi.hoisted(() => ({
   complete: vi.fn(),
+  check: vi.fn(),
   info: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
 }))
 vi.mock("@/api/composio", () => ({
   completeComposioConnection: mocks.complete,
+  checkComposioConnection: mocks.check,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "completion-user" }) }),
@@ -330,3 +332,59 @@ it("observes cross-tab pending queues while idle without polling or duplicate li
   removed.mockRestore()
   invalidate.mockRestore()
 })
+
+it.each(["outlook", "confluence"])(
+  "requires an exact current callback and provider confirmation for %s reconnect",
+  async (slug) => {
+    const started = Date.now()
+    localStorage.setItem(
+      key,
+      JSON.stringify([{ slug, id: "ca-reconnect", started, reconnect: true }])
+    )
+    mocks.complete.mockResolvedValue({
+      ok: {
+        status: "active",
+        reused: false,
+        connectedAccountId: "ca-reconnect",
+      },
+    })
+    mocks.check.mockResolvedValue({ ok: { status: "valid" } })
+    mount()
+    for (const callback of [
+      { connectionId: "ca-wrong", completedAt: started + 1 },
+      { connectionId: "ca-reconnect", completedAt: started - 1 },
+    ]) {
+      const newValue = JSON.stringify(callback)
+      localStorage.setItem("apps:composio-connection-complete", newValue)
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "apps:composio-connection-complete",
+          newValue,
+        })
+      )
+      window.dispatchEvent(new Event("focus"))
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    expect(mocks.complete).not.toHaveBeenCalled()
+    expect(mocks.check).not.toHaveBeenCalled()
+    expect(mocks.success).not.toHaveBeenCalled()
+    const newValue = JSON.stringify({
+      connectionId: "ca-reconnect",
+      completedAt: Date.now(),
+    })
+    localStorage.setItem("apps:composio-connection-complete", newValue)
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "apps:composio-connection-complete",
+        newValue,
+      })
+    )
+    await waitFor(() => expect(mocks.success).toHaveBeenCalledTimes(1))
+    expect(
+      slug === "confluence" ? mocks.check : mocks.complete
+    ).toHaveBeenCalledWith("completion-user", slug, "ca-reconnect")
+    expect(
+      slug === "confluence" ? mocks.complete : mocks.check
+    ).not.toHaveBeenCalled()
+  }
+)
