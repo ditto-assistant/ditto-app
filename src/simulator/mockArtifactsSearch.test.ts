@@ -50,8 +50,9 @@ describe("simulator artifacts list q filter", () => {
           `/api/v5/artifacts/recent?limit=100&q=qa-video-kind&kind=${kind}`,
           z.object({ items: z.array(z.object({ id: z.string() })) })
         )
-        if (!("ok" in response)) throw new Error("simulator list failed")
-        return response.ok.items.map((row) => row.id).sort()
+        const data = "ok" in response ? response.ok : undefined
+        if (!data) throw new Error("simulator list failed")
+        return data.items.map((row) => row.id).sort()
       }
       expect(await idsFor("")).toEqual([
         "qa-video-kind-0",
