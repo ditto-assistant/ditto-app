@@ -152,8 +152,8 @@ describe("resource plans and voluntary migrations", () => {
       currency: "usd",
       depositAmountCents: 500,
       grossCents: 500,
-      feeReserveCents: 114,
-      creditUnits: 3860000000,
+      feeReserveCents: 0,
+      creditUnits: 5000000000,
       expiresAt: new Date(Date.now() + 600000).toISOString(),
     })
     mocks.assign.mockReset()
@@ -1145,9 +1145,11 @@ describe("resource plans and voluntary migrations", () => {
         name: "Continue to Flex Checkout",
       })
       expect(button).toBeDisabled()
-      expect(screen.getByText(/Payment fee reserve:/)).toHaveTextContent(
-        "Payment fee reserve: $1.14. Net usage credits: $3.86"
+      expect(screen.getByText(/Payment:/)).toHaveTextContent(
+        "Usage credits: $5.00"
       )
+      expect(screen.queryByText(/Payment fee reserve:/)).toBeNull()
+      expect(screen.queryByText(/Net usage credits:/)).toBeNull()
       fireEvent.input(
         screen.getByLabelText("Monthly automatic-charge limit (USD)"),
         { target: { value: "100" } }
@@ -1190,7 +1192,7 @@ describe("resource plans and voluntary migrations", () => {
     })
     await waitFor(() => expect(preview).toBeEnabled())
     fireEvent.click(preview)
-    await screen.findByText(/Payment fee reserve:/)
+    await screen.findByText(/Usage credits:/)
     fireEvent.input(
       screen.getByLabelText("Monthly automatic-charge limit (USD)"),
       { target: { value: "100" } }
