@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Prompt autocomplete",
+      "features": [
+        {
+          "type": "new",
+          "title": "Get help finishing a prompt",
+          "description": "For accounts with access, Ditto can stream a suggested continuation as you type or suggest a follow-up in a conversation. Press Tab or choose Insert suggestion to add it to your draft, and turn the feature on or off in Preferences. Suggestions use credits."
+        }
+      ]
+    }
+  ]
+}
