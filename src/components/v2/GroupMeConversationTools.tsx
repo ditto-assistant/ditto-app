@@ -60,6 +60,7 @@ import {
   groupMeDisplayDate,
   groupMeDisplayEventDate,
   groupMeDisplayTimeZone,
+  groupMeInclusiveAllDayEnd,
   groupMeShiftCalendarDate,
 } from "@/lib/groupMeDisplayDate"
 import type { Result } from "@/types/common"
@@ -1660,7 +1661,9 @@ export default function GroupMeConversationTools(props: {
                           ? {
                               allDayDatesSet: true,
                               allDayStartsAt: draft.startsAt.slice(0, 10),
-                              allDayEndsAt: draft.endsAt.slice(0, 10),
+                              allDayEndsAt: groupMeInclusiveAllDayEnd(
+                                draft.endsAt
+                              ),
                             }
                           : {}),
                       })

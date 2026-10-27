@@ -16,6 +16,14 @@ export function groupMeShiftCalendarDate(value: string, days: number): string {
   return date.toISOString().slice(0, 10)
 }
 
+/** A timed interval ending at midnight excludes that new calendar day. */
+export function groupMeInclusiveAllDayEnd(value: string): string {
+  const date = value.slice(0, 10)
+  return /^\d{4}-\d{2}-\d{2}T00:00(?::00(?:\.0{1,3})?)?$/.test(value)
+    ? groupMeShiftCalendarDate(date, -1)
+    : date
+}
+
 export function groupMeDisplayDate(
   value: string,
   timeZone = "",

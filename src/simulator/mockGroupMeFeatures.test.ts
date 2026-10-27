@@ -395,6 +395,66 @@ describe("opt-in synthetic GroupMe rich features", () => {
     expect(sequence.every((row) => row.attachments.length === 0)).toBe(true)
   })
 
+  it.each([undefined, "", "   "])(
+    "rejects repeated long requests with missing action identity %s before appending rows",
+    async (actionId) => {
+      const route = `${thread}/messages?limit=1000`
+      const before = (
+        await simulator.fetchDittoAPI(route, ConnectorMessagesPageSchema)
+      ).ok!.messages
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const result = await simulator.fetchDittoAPI(
+          `${thread}/messages`,
+          ConnectorMessageEnvelopeSchema,
+          {
+            method: "POST",
+            body: {
+              text: "x".repeat(4001),
+              ...(actionId === undefined ? {} : { actionId }),
+            },
+          }
+        )
+        expect(result.err).toBeDefined()
+      }
+      const after = (
+        await simulator.fetchDittoAPI(route, ConnectorMessagesPageSchema)
+      ).ok!.messages
+      expect(after.map((row) => row.messageId)).toEqual(
+        before.map((row) => row.messageId)
+      )
+    }
+  )
+
+  it("keeps identical long messages with distinct caller identities as separate sequences", async () => {
+    const text = "Identical synthetic send " + "x".repeat(4001)
+    const actions = [action(), action()]
+    const receipts = []
+    for (const actionId of actions) {
+      const sent = await simulator.fetchDittoAPI(
+        `${thread}/messages`,
+        ConnectorMessageEnvelopeSchema,
+        { method: "POST", body: { text, actionId } }
+      )
+      expect(sent.err).toBeUndefined()
+      receipts.push(sent.ok!.message)
+    }
+    expect(receipts[0].messageId).not.toBe(receipts[1].messageId)
+    const rows = (
+      await simulator.fetchDittoAPI(
+        `${thread}/messages?limit=1000`,
+        ConnectorMessagesPageSchema
+      )
+    ).ok!.messages
+    for (const actionId of actions) {
+      const parts = [`${actionId}:part:0`, actionId].map((id) => {
+        const matched = rows.filter((row) => row.clientActionId === id)
+        expect(matched).toHaveLength(1)
+        return matched[0]
+      })
+      expect(parts.map((row) => row.text).join("")).toBe(text)
+    }
+  })
+
   it("sends long synthetic files once before text, with the reply only on the first row", async () => {
     const actionId = action()
     const text = "Long upload caption " + "x".repeat(4001)

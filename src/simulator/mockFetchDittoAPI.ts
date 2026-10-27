@@ -4304,6 +4304,16 @@ const handleSimulatorRequest = (
     // Mirror the backend's connector-level refusal: a provider whose
     // connection cannot send rejects with the user-facing 422 message.
     const provider = sessionId.replace(/^external:/, "").split("-")[0]
+    if (
+      provider === "groupme" &&
+      (typeof actionId !== "string" || !actionId.trim())
+    ) {
+      return {
+        handled: true,
+        status: 422,
+        body: { error: "A stable actionId is required for GroupMe sends" },
+      }
+    }
     const connection = simulatorConnections.find(
       (entry) => entry.provider === provider
     )

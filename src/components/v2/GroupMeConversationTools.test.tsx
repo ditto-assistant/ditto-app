@@ -4219,6 +4219,60 @@ it("keeps a timed draft while switching to all-day dates and back", async () => 
   expect(screen.getByLabelText("Ends (optional)")).toHaveValue("2026-12-05")
 })
 
+it.each([
+  ["2030-01-03T00:00", "2030-01-02", "2030-01-03T00:00:00.000Z"],
+  ["2030-01-03T00:00:00", "2030-01-02", "2030-01-03T00:00:00.000Z"],
+  ["2030-01-03T00:00:00.0", "2030-01-02", "2030-01-03T00:00:00.000Z"],
+  ["2030-01-03T00:00:00.00", "2030-01-02", "2030-01-03T00:00:00.000Z"],
+  ["2030-01-03T00:00:00.000", "2030-01-02", "2030-01-03T00:00:00.000Z"],
+  ["2030-01-03T00:00:00.001", "2030-01-03", "2030-01-04T00:00:00.000Z"],
+  ["2030-01-03T00:01", "2030-01-03", "2030-01-04T00:00:00.000Z"],
+])(
+  "converts a timed draft end %s to its inclusive all-day date",
+  async (timedEnd, inclusiveEnd, exclusiveEnd) => {
+    const scope = {
+      accountVersion: 1,
+      uid: "tools-owner",
+      agentID: "__groupme-tools__:chat-a:create:events",
+      kgID: null,
+      localOnly: true,
+    }
+    writeLocalDraft(scope, {
+      prompt: JSON.stringify({
+        title: "Midnight boundary",
+        startsAt: "2030-01-01T10:00",
+        endsAt: timedEnd,
+        timeZone: "UTC",
+        isAllDay: false,
+      }),
+      updatedAt: Date.now(),
+      dirty: true,
+    })
+    mount()
+    await beginCreation(creationCases[1])
+    const toggle = () =>
+      fireEvent.click(screen.getByRole("checkbox", { name: "All-day event" }))
+    toggle()
+    expect(screen.getByLabelText("Starts", { exact: true })).toHaveValue(
+      "2030-01-01"
+    )
+    expect(screen.getByLabelText("Ends (optional)")).toHaveValue(inclusiveEnd)
+    toggle()
+    expect(JSON.parse(readLocalDraft(scope)!.prompt)).toMatchObject({
+      startsAt: "2030-01-01T10:00",
+      endsAt: timedEnd,
+    })
+    toggle()
+    submit("Create event")
+    await waitFor(() => expect(mocks.createEvent).toHaveBeenCalledOnce())
+    expect(mocks.createEvent.mock.calls[0][1]).toMatchObject({
+      startsAt: "2030-01-01T00:00:00.000Z",
+      endsAt: exclusiveEnd,
+      isAllDay: true,
+    })
+  }
+)
+
 it("restores a legacy all-day draft with its original exclusive provider end", async () => {
   vi.stubEnv("TZ", "America/Los_Angeles")
   writeLocalDraft(
