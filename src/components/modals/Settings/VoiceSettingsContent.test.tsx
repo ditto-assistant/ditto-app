@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import VoiceSettingsContent from "./VoiceSettingsContent"
 
@@ -9,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   requestVoicePreview: vi.fn(),
   audio: vi.fn(),
   supported: true,
+  voiceRevision: (() => 0) as () => number,
   refetch: vi.fn(),
 }))
 
@@ -18,23 +20,26 @@ vi.mock("@/hooks/useVoices", () => ({
     isLoading: false,
     isPending: false,
     isError: false,
-    data: {
-      voices: mocks.supported
-        ? [
-            {
-              name: "en-US-Chirp3-HD-Charon",
-              ssmlGender: "MALE",
-              languageCodes: ["en-US"],
-              naturalSampleRateHertz: 24000,
-            },
-            {
-              name: "en-US-Chirp3-HD-Leda",
-              ssmlGender: "FEMALE",
-              languageCodes: ["en-US"],
-              naturalSampleRateHertz: 24000,
-            },
-          ]
-        : [],
+    get data() {
+      mocks.voiceRevision()
+      return {
+        voices: mocks.supported
+          ? [
+              {
+                name: "en-US-Chirp3-HD-Charon",
+                ssmlGender: "MALE",
+                languageCodes: ["en-US"],
+                naturalSampleRateHertz: 24000,
+              },
+              {
+                name: "en-US-Chirp3-HD-Leda",
+                ssmlGender: "FEMALE",
+                languageCodes: ["en-US"],
+                naturalSampleRateHertz: 24000,
+              },
+            ]
+          : [],
+      }
     },
     refetch: mocks.refetch,
   }),
@@ -71,7 +76,11 @@ vi.mock("@/api/voicePreview", () => ({
 
 describe("VoiceSettingsContent", () => {
   beforeEach(() => {
+    vi.unstubAllGlobals()
     mocks.supported = true
+    mocks.voiceRevision = () => 0
+    mocks.requestVoicePreview.mockReset()
+    mocks.audio.mockReset()
   })
   it("keeps the current voice visible and filters the grouped voice list", () => {
     render(() => <VoiceSettingsContent />)
@@ -148,6 +157,38 @@ describe("VoiceSettingsContent", () => {
     view.unmount()
     vi.unstubAllGlobals()
     mocks.requestVoicePreview.mockReset()
+  })
+
+  it("keeps a playing preview through a successful empty voice refresh", async () => {
+    const [revision, setRevision] = createSignal(0)
+    mocks.voiceRevision = revision
+    mocks.requestVoicePreview.mockResolvedValue({
+      audioUrl: "https://example.test/preview",
+    })
+    const pause = vi.fn()
+    mocks.audio.mockImplementation(function () {
+      return {
+        addEventListener: vi.fn(),
+        pause,
+        play: vi.fn().mockResolvedValue(undefined),
+        src: "https://example.test/preview",
+      }
+    })
+    vi.stubGlobal("Audio", mocks.audio)
+    const view = render(() => <VoiceSettingsContent />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview Leda voice" }))
+    await waitFor(() => expect(mocks.audio).toHaveBeenCalledOnce())
+
+    mocks.supported = false
+    setRevision(1)
+    expect(
+      screen.getByText("No supported voices are available")
+    ).toBeInTheDocument()
+    expect(pause).not.toHaveBeenCalled()
+
+    view.unmount()
+    expect(pause).toHaveBeenCalledOnce()
   })
 })
 
