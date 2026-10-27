@@ -143,7 +143,9 @@ Real security is enforced server-side, not by hiding client-side API keys.
 
 1. **Firebase Security Rules** are the primary enforcement layer for data access.
 2. **Firebase Auth** gates sign-in and identity.
-3. **API key restrictions** separate development (localhost-only) from production (`*.heyditto.ai`) keys.
+3. **API key restrictions** separate a development key (localhost referrers only) from the production key.
+   The production web key ships in every web build, including PWAs cached in the field, so it has
+   no referrer allowlist; it is restricted to the Firebase Auth, token and messaging APIs instead.
 4. **Domain / referrer checks** add friction but are bypassable, so they are treated as defense-in-depth only.
 
 Team members can refresh local env files from GCP Secret Manager:
