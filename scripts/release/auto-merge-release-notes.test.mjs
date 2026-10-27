@@ -757,3 +757,12 @@ test("a 422 update refusal is per-PR; permission and server outages stay fatal",
     else await assert.rejects(run(), /GitHub refusal/)
   }
 })
+
+test("a GitHub-carried approval with an old signed marker needs a fresh review", () => {
+  const s = fixture()
+  // GitHub retargets an APPROVED review's commit_id after a base-only merge,
+  // while its body still names the commit Ditto actually reviewed.
+  s.reviews[0].body = `<!-- ditto-review-verdict:v1:APPROVE:${base} -->`
+  s.checks = s.checks.filter((c) => c.name !== "Ditto Review")
+  assert.equal(assess(s).action, "review")
+})

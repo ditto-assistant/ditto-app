@@ -217,11 +217,9 @@ export function assess(snapshot) {
     (comment) =>
       comment.user?.id === RELEASE_BOT && comment.body.includes(marker)
   )
-  const reviewRunning =
-    latest.has("3889634:Ditto Review") ||
-    reviews.some(
-      (review) => review.commit_id === head && review.user?.id === REVIEW_BOT
-    )
+  // GitHub may carry an APPROVED review to a base-only merge's new commit_id
+  // without changing its old signed marker. That is not a new review run.
+  const reviewRunning = latest.has("3889634:Ditto Review")
   if (!approved && !requested && !reviewRunning)
     return { action: "review", reason: "request current-head Ditto Review" }
   if (!approved)

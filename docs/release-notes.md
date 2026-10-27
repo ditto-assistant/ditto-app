@@ -104,6 +104,8 @@ API with an expected-head guard. That push must receive fresh CI and Review appr
 Only immutable file contents are cached while polling; heads and all live gates are
 rechecked. The final merge rechecks both the PR head and main and uses GitHub's server-side SHA guard.
 A push invalidates the earlier decision and requires current-head CI/review.
+GitHub can carry an approval onto a base-merge commit; its older signed marker
+never counts as review of the new head.
 Review requests carry a per-head marker to avoid repeatedly pinging the bot.
 Ditto Review admits this publisher's signed commands only for its own generated
 PRs in ditto-app, with the same head marker. Other bots and fix commands remain
