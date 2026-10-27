@@ -2,6 +2,7 @@ import { appendFileSync, writeFileSync } from "node:fs"
 import {
   artifactFromChecks,
   type BuildCheck,
+  loadBuildChecks,
   parseServiceSelection,
   type ServiceArtifact,
 } from "./preview-services"
@@ -73,19 +74,17 @@ for (const [key, ref] of Object.entries(selected)) {
   const commit = await github<{ sha: string }>(
     `${repo}/commits/${encodeURIComponent(ref)}`
   )
-  const checks = await github<{ check_runs: BuildCheck[] }>(
-    `${repo}/commits/${commit.sha}/check-runs?per_page=100&filter=latest`
+  const checks = await loadBuildChecks((page) =>
+    github<{ check_runs: BuildCheck[] }>(
+      `${repo}/commits/${commit.sha}/check-runs?per_page=100&filter=latest&page=${page}`
+    )
   )
   const targets =
     key === "console"
       ? (["platform", "admin"] as const)
       : [key as "landing" | "backroom"]
   for (const service of targets)
-    services[service] = artifactFromChecks(
-      service,
-      commit.sha,
-      checks.check_runs
-    )
+    services[service] = artifactFromChecks(service, commit.sha, checks)
   // A branch moving while sources are inspected could mean its Firebase channel
   // no longer serves this revision. Fail and rerun with a stable published head.
   const current = await github<{ sha: string }>(

@@ -1,4 +1,5 @@
 {
+  "Matching categories: {{count}}": "Matching categories: {{count}}",
   "Start a different upload": "Start a different upload",
   "Continue with a new upload": "Continue with a new upload",
   "The previous photos may already be in this album. Starting a new upload can add duplicates. No photos will be removed.": "The previous photos may already be in this album. Starting a new upload can add duplicates. No photos will be removed.",
@@ -8624,5 +8625,15 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "All apps": "All apps",
+  "Open Connectors": "Open Connectors",
+  "Search apps to connect…": "Search apps to connect…",
+  "Search all apps": "Search all apps",
+  "App category: {{category}}": "App category: {{category}}",
+  "Categories": "Categories",
+  "Find category": "Find category",
+  "Search categories…": "Search categories…",
+  "Category choices": "Category choices",
+  "No categories match. Try another word.": "No categories match. Try another word."
 }

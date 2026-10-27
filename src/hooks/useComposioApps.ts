@@ -24,6 +24,7 @@ import {
   updateComposioConnectionAlias,
 } from "@/api/composio"
 import { useAuth } from "@/hooks/useAuth"
+import { APP_RECOMMENDATIONS_QUERY_KEY } from "@/lib/appRecommendationKeys"
 
 export const COMPOSIO_APPS_QUERY_KEY = "composio-apps"
 
@@ -125,6 +126,9 @@ function useInvalidateComposioCaches() {
   const queryClient = useQueryClient()
 
   return () => {
+    void queryClient.invalidateQueries({
+      queryKey: [APP_RECOMMENDATIONS_QUERY_KEY],
+    })
     void queryClient.invalidateQueries({
       queryKey: [COMPOSIO_APPS_QUERY_KEY],
     })

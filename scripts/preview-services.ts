@@ -14,6 +14,19 @@ export type BuildCheck = {
   output?: { summary?: string | null; text?: string | null }
 }
 
+/** Check runs paginate independently of commit identity. Old, successful
+ * Workers builds can follow hundreds of newer GitHub workflow checks. */
+export async function loadBuildChecks(
+  readPage: (page: number) => Promise<{ check_runs: BuildCheck[] }>
+): Promise<BuildCheck[]> {
+  const all: BuildCheck[] = []
+  for (let page = 1; ; page++) {
+    const { check_runs } = await readPage(page)
+    all.push(...check_runs)
+    if (check_runs.length < 100) return all
+  }
+}
+
 export function parseServiceSelection(title: string): ServiceSelection {
   const selected: ServiceSelection = { console: "main" }
   const seen = new Set<string>()

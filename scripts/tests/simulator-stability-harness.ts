@@ -3025,14 +3025,14 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
 
 type MobileSettingsTab = {
   id: "apps" | "consoles" | "models" | "preferences"
-  label: "Apps & services" | "Admin & developer" | "Models" | "Appearance"
+  label: "Connectors" | "Admin & developer" | "Models" | "Appearance"
   section: "Advanced" | "Connections" | "Preferences" | "Agents & AI"
 }
 
 const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
   { id: "consoles", label: "Admin & developer", section: "Advanced" },
   { id: "models", label: "Models", section: "Agents & AI" },
-  { id: "apps", label: "Apps & services", section: "Connections" },
+  { id: "apps", label: "Connectors", section: "Connections" },
 ]
 
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {

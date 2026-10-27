@@ -2,13 +2,36 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderSolid,
   screen,
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import AppCatalog from "./AppCatalog"
+import { Route, Router } from "@solidjs/router"
+import type { JSX } from "solid-js"
+
+function render(view: () => JSX.Element) {
+  return renderSolid(() => (
+    <Router>
+      <Route path="*" component={view} />
+    </Router>
+  ))
+}
+vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
+vi.mock("@/hooks/useNativeApps", () => ({
+  useNativeApps: () => ({ data: { apps: [] }, isSuccess: true }),
+  useConnectNativeApp: () => ({
+    connect: vi.fn(),
+    busyApp: () => "",
+    checkApp: () => "",
+    isChecking: () => false,
+    isConnecting: () => false,
+  }),
+  useRefreshNativeApps: () => vi.fn(),
+  completeNativeAppCallback: vi.fn(),
+}))
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
 function deferred<T>(): Deferred<T> {
@@ -19,6 +42,9 @@ function deferred<T>(): Deferred<T> {
 
 const state = vi.hoisted(() => ({
   pending: undefined as Deferred<unknown> | undefined,
+  initialNextPage: false,
+  pages: undefined as Record<string, unknown> | undefined,
+  requests: [] as { sort?: string; cursor?: string; status?: string }[],
 }))
 const googleDrive = {
   slug: "googledrive",
@@ -56,10 +82,27 @@ vi.mock("@/api/composio", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/composio")>()
   return {
     ...actual,
-    listComposioApps: () =>
-      (state.pending?.promise ?? Promise.resolve(response)).then((ok) => ({
+    listComposioApps: (
+      _uid: string,
+      params: { sort?: string; cursor?: string; status?: string }
+    ) => {
+      state.requests.push(params)
+      return (
+        state.pending?.promise ??
+        Promise.resolve(
+          state.pages
+            ? params.status
+              ? { apps: [], total: 0, categories: [] }
+              : state.pages[params.cursor ?? ""]
+            : {
+                ...response,
+                ...(state.initialNextPage ? { nextCursor: "more" } : {}),
+              }
+        )
+      ).then((ok) => ({
         ok,
-      })),
+      }))
+    },
   }
 })
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -92,11 +135,72 @@ async function waitForQuery(
 
 beforeEach(() => {
   state.pending = undefined
+  state.initialNextPage = false
+  state.pages = undefined
+  state.requests = []
   localStorage.clear()
 })
 afterEach(() => cleanup())
 
 describe("AppCatalog query resets", () => {
+  it("keeps the provider popularity order when loading another directory page", async () => {
+    const app = (name: string) => ({
+      ...googleDrive,
+      name,
+      slug: name.toLowerCase(),
+      connections: [],
+      connectionStatus: "available" as const,
+    })
+    state.pages = {
+      "": {
+        apps: [app("Zoom"), app("Airtable")],
+        nextCursor: "page-two",
+        total: 3,
+        categories: ["Productivity"],
+      },
+      "page-two": {
+        apps: [app("Notion")],
+        total: 3,
+        categories: ["Productivity"],
+      },
+    }
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const { container } = render(() => (
+      <QueryClientProvider client={client}>
+        <AppCatalog
+          connectionDirectory
+          nativeApps={[
+            {
+              slug: "telegram",
+              name: "Telegram",
+              description: "Personal chats",
+              categories: ["Communication"],
+              connected: true,
+              onManage: vi.fn(),
+            },
+          ]}
+        />
+      </QueryClientProvider>
+    ))
+    await screen.findByRole("button", { name: "Connect Zoom" })
+    const names = () =>
+      [...container.querySelectorAll(".v2-settings-row-title")].map(
+        (node) => node.textContent
+      )
+    expect(names()).toEqual(["Zoom", "Airtable", "Telegram"])
+    expect(state.requests.find((request) => !request.status)).toMatchObject({
+      sort: "popular",
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }))
+    await screen.findByRole("button", { name: "Connect Notion" })
+    expect(names()).toEqual(["Zoom", "Airtable", "Notion", "Telegram"])
+    expect(state.requests).toContainEqual(
+      expect.objectContaining({ sort: "popular", cursor: "page-two" })
+    )
+  })
+
   it("retains the filtered row and account-label editor through reset and refetch", async () => {
     const client = new QueryClient({
       defaultOptions: {
@@ -167,5 +271,59 @@ describe("AppCatalog query resets", () => {
       expect(alias).toHaveValue("QA unsaved label")
       expect(document.activeElement).toBe(alias)
     }
+  })
+  it("keeps matching native rows while a new catalog search has placeholder pagination", async () => {
+    state.initialNextPage = true
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppCatalog
+          connectionDirectory
+          nativeApps={[
+            {
+              slug: "github-native",
+              name: "GitHub",
+              description: "Code access",
+              categories: ["Developer tools"],
+              connected: true,
+              onManage: vi.fn(),
+            },
+          ]}
+        />
+      </QueryClientProvider>
+    ))
+    await screen.findByRole("button", { name: "Open Google Drive" })
+    const pending = deferred<unknown>()
+    state.pending = pending
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      { target: { value: "GitHub" } }
+    )
+    const searchKey = [
+      "composio-apps",
+      "catalog-user",
+      "GitHub",
+      "",
+      "",
+      false,
+      "popular",
+      50,
+      "",
+    ]
+    await waitFor(() =>
+      expect(client.getQueryState(searchKey)?.fetchStatus).toBe("fetching")
+    )
+    expect(
+      screen.getByRole("button", { name: "Open GitHub" })
+    ).toBeInTheDocument()
+    pending.resolve({ apps: [], total: 0, categories: ["Developer tools"] })
+    await waitFor(() =>
+      expect(client.getQueryState(searchKey)?.fetchStatus).toBe("idle")
+    )
+    expect(
+      screen.getByRole("button", { name: "Open GitHub" })
+    ).toBeInTheDocument()
   })
 })

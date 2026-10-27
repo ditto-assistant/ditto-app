@@ -8348,5 +8348,16 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "All apps": "所有应用",
+  "Open Connectors": "打开连接器",
+  "Search apps to connect…": "搜索要连接的应用…",
+  "Search all apps": "搜索所有应用",
+  "App category: {{category}}": "应用类别：{{category}}",
+  "Categories": "类别",
+  "Find category": "查找类别",
+  "Search categories…": "搜索类别…",
+  "Category choices": "类别选项",
+  "Matching categories: {{count}}": "匹配的类别：{{count}}",
+  "No categories match. Try another word.": "没有匹配的类别。请尝试其他关键词。"
 }

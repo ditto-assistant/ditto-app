@@ -13,17 +13,6 @@ import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import type { Accessor } from "solid-js"
 
-const disconnectedGoogleStatus = {
-  isConnected: false,
-  gmailEnabled: false,
-  calendarEnabled: false,
-  docsEnabled: false,
-  sheetsEnabled: false,
-  driveEnabled: false,
-  gcpProjectId: null,
-  accounts: [],
-}
-
 /**
  * Fetch the user's Google Workspace connection status and settings.
  */
@@ -36,10 +25,11 @@ export function useGoogleStatus(
     queryKey: "google-status",
     url: (userId) => `/api/v4/users/${userId}/google/status`,
     schema: GoogleStatusSchema,
-    fallback: disconnectedGoogleStatus,
-    placeholderData: disconnectedGoogleStatus,
+    // Failure is not evidence of disconnection. Every observer shares this
+    // query key, so all must preserve the same authoritative error contract.
     enabled: options.enabled,
     staleTime: 0,
+    retry: false,
   })
 }
 
