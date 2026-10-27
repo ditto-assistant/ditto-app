@@ -49,7 +49,12 @@ const mocks = vi.hoisted(() => ({
     id: "conn-1",
     provider: "telegram",
     status: "active",
-    capabilities: { canSend: true, sendHint: "", sendMode: "user" },
+    capabilities: {
+      canSend: true,
+      canSendTyping: true,
+      sendHint: "",
+      sendMode: "user",
+    },
   } as Record<string, unknown>,
   messages: [] as Record<string, unknown>[],
   messagesSource: undefined as (() => Record<string, unknown>[]) | undefined,
@@ -403,6 +408,7 @@ beforeEach(() => {
   ]
   mocks.connection.capabilities = {
     canSend: true,
+    canSendTyping: true,
     sendHint: "",
     sendMode: "user",
   }
@@ -2886,6 +2892,45 @@ describe("V2ConnectorChatSurface @mentions", () => {
  * they are talking privately to Ditto, and always stop when they send or leave.
  */
 describe("V2ConnectorChatSurface typing", () => {
+  it.each([false, undefined])(
+    "does not announce GroupMe typing without advertised support (%s)",
+    (canSendTyping) => {
+      mocks.connection.provider = "groupme"
+      mocks.connection.capabilities = {
+        canSend: true,
+        sendHint: "",
+        sendMode: "user",
+        ...(canSendTyping === undefined ? {} : { canSendTyping }),
+      }
+      const active = session({
+        id: `external:groupme-typing-${++sessionSeq}`,
+        metadata: {
+          provider: "groupme",
+          source: "groupme",
+          connectorThreadKind: "group",
+        },
+      })
+      const view = render(() => <V2ConnectorChatSurface session={active} />)
+      type("A real message can still be composed")
+      expect(field().value).toBe("A real message can still be composed")
+      type("")
+      view.unmount()
+      expect(mocks.setTyping).not.toHaveBeenCalled()
+    }
+  )
+
+  it("does not infer legacy Telegram typing support from send permission", () => {
+    mocks.connection.capabilities = {
+      canSend: true,
+      sendHint: "",
+      sendMode: "user",
+    }
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+    type("hello")
+    expect(mocks.setTyping).not.toHaveBeenCalled()
+  })
+
   it("shows who is typing on the other end", () => {
     const active = session()
     render(() => <V2ConnectorChatSurface session={active} />)
@@ -2972,6 +3017,7 @@ describe("V2ConnectorChatSurface typing", () => {
   it("does not report typing on a read-only connection", () => {
     mocks.connection.capabilities = {
       canSend: false,
+      canSendTyping: true,
       sendHint: "Reconnect Telegram to send",
       sendMode: "read_only",
     }
@@ -2990,11 +3036,19 @@ describe("V2ConnectorChatSurface typing", () => {
     type("half a thought")
     mocks.setTyping.mockClear()
 
+    mocks.connection.capabilities = {
+      canSend: true,
+      canSendTyping: false,
+      sendHint: "",
+      sendMode: "user",
+    }
     setCurrent(session())
     // The cancel must name the thread that is showing the indicator. Sending
     // it to the thread just opened would leave the first person watching a
     // "typing…" that never becomes a message.
     expect(mocks.setTyping).toHaveBeenCalledWith(first.id, "cancel")
+    type("The next thread does not advertise typing")
+    expect(mocks.setTyping).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -165,6 +165,18 @@ describe("connector-thread wire schemas (backend#2270)", () => {
     ).toBeUndefined()
   })
 
+  it("preserves explicit typing support without inferring it from message sending", () => {
+    expect(
+      ConnectionCapabilitiesSchema.parse({ canSend: true }).canSendTyping
+    ).toBeUndefined()
+    for (const canSendTyping of [false, true]) {
+      expect(
+        ConnectionCapabilitiesSchema.parse({ canSend: true, canSendTyping })
+          .canSendTyping
+      ).toBe(canSendTyping)
+    }
+  })
+
   it("preserves ordered GroupMe inline emoji references with raw placeholders", () => {
     const parsed = ConnectorMessageSchema.parse({
       id: "emoji-row",

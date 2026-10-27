@@ -97,6 +97,9 @@ export const ConnectionCapabilitiesSchema = z.object({
     .nullable()
     .optional()
     .transform((v) => v ?? false),
+  // Sending messages does not imply that this provider supports typing.
+  // Older backends omit this field; callers must require an explicit true.
+  canSendTyping: z.boolean().optional(),
   sendHint: z.string().optional().default(""),
   sendMode: ConnectorSendModeSchema,
 })
