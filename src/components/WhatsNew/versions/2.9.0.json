@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Replies tuned by Auto",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See how Auto chose a response",
+          "description": "When Auto selects a model and reasoning level for a reply, a brief tuning indicator shows its choice, including the model’s capability level. Open the reply menu or usage details later to review the selection and reasoning."
+        }
+      ]
+    }
+  ]
+}

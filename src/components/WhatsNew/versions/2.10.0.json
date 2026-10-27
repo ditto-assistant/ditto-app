@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "GroupMe conversations",
+      "features": [
+        {
+          "type": "new",
+          "title": "Manage GroupMe pins, polls, events, and albums",
+          "description": "When GroupMe conversation tools are available, browse pinned messages, polls, events, and photo albums. Create polls, events, and albums; vote in polls, RSVP to events, manage pins, and add photos to albums when you have permission."
+        },
+        {
+          "type": "improved",
+          "title": "Understand and open GroupMe content",
+          "description": "GroupMe messages now present polls, events, and albums as links to their matching conversation details, and display supported inline emoji. Jump from a pinned message to its place in the conversation when that message is available."
+        }
+      ]
+    }
+  ]
+}

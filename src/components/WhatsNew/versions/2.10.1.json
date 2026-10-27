@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "App updates",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep installed app files available during updates",
+          "description": "Updating the app no longer removes the files needed by the newly installed version. The app also waits for the update to activate before reopening, helping updates complete reliably."
+        }
+      ]
+    }
+  ]
+}
