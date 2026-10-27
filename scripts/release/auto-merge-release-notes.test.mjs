@@ -1,6 +1,16 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { execFileSync } from "node:child_process"
+import { join } from "node:path"
+import { tmpdir } from "node:os"
 import { createHash } from "node:crypto"
 import {
   act,
@@ -831,4 +841,80 @@ test("a changed head aborts recovery before dispatch", async () => {
   })
   assert.equal(result.action, "ignore")
   assert.equal(sent.length, 1)
+})
+
+test("the actual workflow gate lets the newest conflicted PR recover before older pending releases", () => {
+  const workflow = readFileSync(
+    new URL("../../.github/workflows/release-notes.yml", import.meta.url),
+    "utf8"
+  )
+  const block = workflow
+    .split("      - name: Gate combined generation")[1]
+    .split("      # v4 artifacts")[0]
+  const shell = block
+    .split("        run: |\n")[1]
+    .split("\n")
+    .map((line) => line.slice(10))
+    .join("\n")
+  const cwd = mkdtempSync(join(tmpdir(), "release-gate-"))
+  try {
+    mkdirSync(join(cwd, "release-notes-input"))
+    writeFileSync(
+      join(cwd, "package.json"),
+      JSON.stringify({ version: "2.1.5" })
+    )
+    const pulls = ["2.5.2", "2.6.0"].map((version, i) => ({
+      number: 123 + i,
+      user: { id: RELEASE_BOT },
+      head: { ref: `release-notes/v${version}`, repo: { id: 433285336 } },
+      base: { repo: { id: 433285336 } },
+    }))
+    writeFileSync(join(cwd, "pulls.json"), JSON.stringify([pulls]))
+    writeFileSync(join(cwd, "gh"), '#!/bin/sh\ncat "$RUNNER_TEMP/pulls.json"\n')
+    chmodSync(join(cwd, "gh"), 0o755)
+    const run = (number, branch, recovery = "true") => {
+      const output = join(cwd, "output")
+      writeFileSync(output, "")
+      writeFileSync(
+        join(cwd, "release-notes-input/plan.json"),
+        JSON.stringify({ recovery: { number, branch } })
+      )
+      execFileSync("bash", ["-c", shell], {
+        cwd,
+        env: {
+          ...process.env,
+          PATH: `${cwd}:${process.env.PATH}`,
+          RUNNER_TEMP: cwd,
+          GITHUB_OUTPUT: output,
+          GITHUB_REPOSITORY: "fixture",
+          RECOVERY: recovery,
+          RECOVERY_PR: String(number),
+          NOTES: "true",
+          STALE: "true",
+          VERSION: "2.6.0",
+          OBSOLETE: "false",
+        },
+      })
+      return readFileSync(output, "utf8")
+    }
+    assert.match(run(124, "release-notes/v2.6.0"), /run=true/)
+    assert.match(run(123, "release-notes/v2.5.2"), /run=false/)
+    assert.match(run(0, "", "false"), /run=false/)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+test("a verified empty generated PR can regenerate or retire, but never merge", () => {
+  const s = fixture()
+  s.files = []
+  s.pr.changed_files = 0
+  s.notes = {}
+  s.basePackage = s.headPackage = s.mainPackage = pkg("2.5.2")
+  assert.equal(assess(s).action, "regenerate")
+  s.pr.changed_files = 1
+  assert.equal(assess(s).action, "ignore")
+  s.pr.changed_files = 0
+  s.releaseTag = null
+  assert.equal(assess(s).action, "ignore")
 })

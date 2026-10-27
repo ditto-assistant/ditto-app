@@ -78,12 +78,12 @@ export function eligible(pr) {
 }
 
 /** Author and branch are only the first gate: validate the actual immutable diff. */
-export function scopeProblem(snapshot) {
+export function scopeProblem(snapshot, { allowEmpty = false } = {}) {
   const { pr, files, basePackage, headPackage, mainPackage, notes } = snapshot
   const version = branchVersion(pr.head.ref)
   if (!eligible(pr))
     return "not an open, first-party generated release-notes PR"
-  if (files.length !== pr.changed_files || files.length < 1)
+  if (files.length !== pr.changed_files || (!allowEmpty && files.length < 1))
     return "incomplete changed-file inventory"
   if (snapshot.releaseTag !== `refs/tags/v${version}`)
     return "release version has no tag"
@@ -157,16 +157,21 @@ export function scopeProblem(snapshot) {
     )
     if (problem) return problem
   }
-  return count > 0 || translationFiles.length > 0
+  return count > 0 ||
+    translationFiles.length > 0 ||
+    (allowEmpty && files.length === 0)
     ? null
     : "no generated release content"
 }
 
 export function recoveryScopeProblem(snapshot) {
-  const problem = scopeProblem(snapshot)
+  const problem = scopeProblem(snapshot, { allowEmpty: true })
   // An old package version forbids merging, not regenerating on current main.
   return problem === "release has been superseded by a newer package version"
-    ? scopeProblem({ ...snapshot, mainPackage: snapshot.basePackage })
+    ? scopeProblem(
+        { ...snapshot, mainPackage: snapshot.basePackage },
+        { allowEmpty: true }
+      )
     : problem
 }
 export const recoveryTitle = (number, head) =>

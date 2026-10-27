@@ -114,10 +114,11 @@ or changed source strings go through solid-translate’s incremental scheduler.
 Recovery updates the same version’s PR with a new tree built on main, retaining
 the previous PR head as a parent. An ancestry check plus an exact Git lease
 preserves history and rejects concurrent pushes. It never executes the old PR
-tree. A newer release gets its own canonical combined PR; an obsolete PR with
+tree. A newer release gets its own canonical combined PR; an obsolete or empty PR with
 all its notes already on main is closed without provider calls. Branch history
 is retained. Fresh CI and Ditto Review approval are required before any merge.
-Active recovery runs are deduplicated. Three completed attempts at the same
+When several releases are pending, the newest recovers first; older PRs defer
+until it merges, avoiding mutual deferral. Active recovery runs are deduplicated. Three completed attempts at the same
 main revision stop automatic retries and leave the failed workflow visible;
 cancelled runs can retry, and a new main revision gets a fresh retry budget.
 Only the controller’s Actions token gains workflow-dispatch permission; all
