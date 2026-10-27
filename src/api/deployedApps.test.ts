@@ -27,6 +27,7 @@ const { OPEN_DEPLOYED_APP_TIMEOUT_MS, openDeployedApp, setDeployedAppAccess } =
   await import("./deployedApps")
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.useRealTimers()
   fetchAs.mockReset()
   accounts.activeUser = { uid: "member-b" }
@@ -55,7 +56,14 @@ describe("deployed apps API", () => {
     ])
   })
 
-  it("gives up on an open request that never answers", async () => {
+  it.each([
+    ["", false],
+    [" where AbortSignal.timeout is missing", true],
+  ])("gives up on an open request that never answers%s", async (_, old) => {
+    if (old)
+      vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+        throw new TypeError("AbortSignal.timeout is not a function")
+      })
     vi.useFakeTimers()
     // A request that only ends when its signal aborts it.
     fetchAs.mockImplementation(

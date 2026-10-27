@@ -58,17 +58,25 @@ async function call<T>(
 export const OPEN_DEPLOYED_APP_TIMEOUT_MS = 20_000
 
 /** The URL to open an app at: a fresh session for a space app. */
-export function openDeployedApp(
+export async function openDeployedApp(
   serviceName: string
 ): Promise<DeployedAppSession> {
-  return call(
-    `/api/v5/deployed-apps/${encodeURIComponent(serviceName)}/open`,
-    {
-      method: "POST",
-      signal: AbortSignal.timeout(OPEN_DEPLOYED_APP_TIMEOUT_MS),
-    },
-    DeployedAppSessionSchema
+  // A controller and a timer rather than AbortSignal.timeout, which browsers
+  // we still support lack: there the call would throw before any request.
+  const controller = new AbortController()
+  const timer = setTimeout(
+    () => controller.abort(),
+    OPEN_DEPLOYED_APP_TIMEOUT_MS
   )
+  try {
+    return await call(
+      `/api/v5/deployed-apps/${encodeURIComponent(serviceName)}/open`,
+      { method: "POST", signal: controller.signal },
+      DeployedAppSessionSchema
+    )
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export function getDeployedAppAccess(
