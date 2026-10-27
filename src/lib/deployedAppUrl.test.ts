@@ -284,6 +284,19 @@ describe("cached addresses", () => {
     expect(openDeployedApp).toHaveBeenCalledTimes(1)
   })
 
+  it("shares a lookup that takes longer than a minute", async () => {
+    vi.useFakeTimers()
+    let release: (value: unknown) => void = () => {}
+    openDeployedApp.mockReturnValue(new Promise((r) => (release = r)))
+    const first = resolveDeployedAppUrl(RUN_APP)
+    vi.advanceTimersByTime(61_000)
+    const second = resolveDeployedAppUrl(RUN_APP)
+    release(space(12))
+    await expect(first).resolves.toBe(SESSION)
+    await expect(second).resolves.toBe(SESSION)
+    expect(openDeployedApp).toHaveBeenCalledTimes(1)
+  })
+
   it("rechecks a public app after a minute", async () => {
     vi.useFakeTimers()
     openDeployedApp.mockResolvedValue({ url: "x", access: "public" })

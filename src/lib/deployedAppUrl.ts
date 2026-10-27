@@ -123,13 +123,16 @@ async function resolveDeployedAppTarget(
     return hit.target.catch(() => ({ url: serviceUrl, unverified: true }))
   }
   const target = lookup(service, serviceUrl)
-  const entry = { until: now + SETTLED_TTL_MS, target }
+  // Shared until it settles, however long the lookup takes: a caller arriving
+  // while it is in flight must join it rather than mint a second session.
+  const entry = { until: Infinity, target }
   cache.set(key, entry)
   try {
     const resolved = await target
-    if (resolved?.expiresAt !== undefined) {
-      entry.until = resolved.expiresAt - SESSION_REUSE_MARGIN_MS
-    }
+    entry.until =
+      resolved?.expiresAt !== undefined
+        ? resolved.expiresAt - SESSION_REUSE_MARGIN_MS
+        : Date.now() + SETTLED_TTL_MS
     return resolved
   } catch {
     if (cache.get(key) === entry) cache.delete(key)
