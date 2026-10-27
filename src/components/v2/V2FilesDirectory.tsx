@@ -1213,6 +1213,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         isTextFile && !file.name.toLowerCase().endsWith(`.${textSuffix}`)
           ? `${file.name}.${textSuffix}`
           : file.name
+      let createdArtifact: AgentArtifact
       if (extension?.toLowerCase() === "xlsx") {
         try {
           const { readWorkbook, workbookLibrarySnapshot } =
@@ -1225,7 +1226,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
           })
           if (uploaded instanceof Error) throw uploaded
           if (!sameScope()) return
-          await createArtifact.mutateAsync({
+          createdArtifact = await createArtifact.mutateAsync({
             kg: kgID,
             agentId: "main",
             title: file.name,
@@ -1256,7 +1257,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
           ? { content: await file.text() }
           : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }
         if (!sameScope()) return
-        await createArtifact.mutateAsync({
+        createdArtifact = await createArtifact.mutateAsync({
           kg: kgID,
           agentId: "main",
           title: file.name,
@@ -1276,16 +1277,18 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       if (uploadPath !== file.name) {
         toast.success(`Imported ${file.name} as ${uploadPath}`)
       }
+      const uploadedType = createdArtifact.contentType.trim().toLowerCase()
       if (V2_FOLDER_CATEGORIES.has(category())) {
         // Inside a folder, follow the file to the folder that shows it.
-        if (file.type.startsWith("image/")) nextCategory = "images"
-        else if (file.type.startsWith("audio/")) nextCategory = "audio"
-        else if (file.type.startsWith("video/")) nextCategory = "all"
+        // The server sniffs binary bytes; browser MIME may be empty or generic.
+        if (uploadedType.startsWith("image/")) nextCategory = "images"
+        else if (uploadedType.startsWith("audio/")) nextCategory = "audio"
+        else if (uploadedType.startsWith("video/")) nextCategory = "all"
         else nextCategory = "docs"
       } else if (
         category() === "favorites" ||
         category() === "folders" ||
-        (category() === "images" && !file.type.startsWith("image/"))
+        (category() === "images" && !uploadedType.startsWith("image/"))
       ) {
         // A Library tab that would not list the new file hands over to All.
         nextCategory = "all"
