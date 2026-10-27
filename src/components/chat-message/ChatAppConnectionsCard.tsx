@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Check, Plug } from "@/components/v2/V2AppIcons"
 import { useAuth } from "@/hooks/useAuth"
 import { useComposioApps } from "@/hooks/useComposioApps"
+import { isComposioAppReconnectPending } from "@/hooks/useComposioConnectionCompletion"
 import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"
@@ -150,11 +151,19 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
         <div class="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2">
           <For each={props.apps}>
             {(app) => {
-              const status = () =>
-                app.source === "composio"
-                  ? (liveApps().get(app.slug)?.connectionStatus ??
-                    app.connectionStatus)
-                  : app.connectionStatus
+              const status = () => {
+                if (app.source !== "composio") return app.connectionStatus
+                const current =
+                  liveApps().get(app.slug)?.connectionStatus ??
+                  app.connectionStatus
+                // A reconnect can retain an old ACTIVE ledger entry. Do not
+                // turn it green before the explicit attempt is verified.
+                return current === "connected" &&
+                  user()?.uid &&
+                  isComposioAppReconnectPending(user()!.uid, app.slug)
+                  ? "connecting"
+                  : current
+              }
               const reconnectId = () => {
                 const live = liveApps().get(app.slug)
                 if (live?.connectionStatus !== "needs_attention")

@@ -298,11 +298,14 @@ it("reconnects the live owned account in one gesture and verifies only after its
       categories: [],
     },
   }))
-  mocks.reconnect.mockResolvedValue({
-    ok: {
-      redirectUrl: "https://login.microsoftonline.com/authorize",
-      connectedAccountId: "ca-outlook-old",
-    },
+  mocks.reconnect.mockImplementation(async () => {
+    serverStatus = "connected"
+    return {
+      ok: {
+        redirectUrl: "https://login.microsoftonline.com/authorize",
+        connectedAccountId: "ca-outlook-old",
+      },
+    }
   })
   mocks.complete.mockImplementation(async () => {
     serverStatus = "connected"
@@ -332,6 +335,10 @@ it("reconnects the live owned account in one gesture and verifies only after its
   expect(mocks.connect).not.toHaveBeenCalled()
   expect(mocks.complete).not.toHaveBeenCalled()
   expect(mocks.success).not.toHaveBeenCalled()
+  await screen.findByRole("group", { name: "Airtable: Connecting" })
+  expect(
+    screen.queryByRole("group", { name: "Airtable, connected" })
+  ).toBeNull()
   const callback = JSON.stringify({
     connectionId: "ca-outlook-old",
     completedAt: Date.now(),

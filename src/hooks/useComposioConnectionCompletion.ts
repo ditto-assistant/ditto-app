@@ -130,6 +130,11 @@ export function isComposioAppConnectionPending(uid: string, slug: string) {
   return read(uid).some((row) => row.slug === slug)
 }
 
+export function isComposioAppReconnectPending(uid: string, slug: string) {
+  revision()
+  return read(uid).some((row) => row.slug === slug && row.reconnect)
+}
+
 export function assertNoPendingComposioConnection(uid: string, slug: string) {
   if (
     inFlight.has(JSON.stringify([uid, slug])) ||
