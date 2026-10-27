@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A clearer look at Auto",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See how Auto tuned a reply",
+          "description": "As a reply begins, a brief indicator shows the model, capability level, and reasoning Auto chose, then gets out of the way as the response continues. You can find the tuning summary in the reply menu and capability and reasoning details alongside usage information."
+        }
+      ]
+    }
+  ]
+}
