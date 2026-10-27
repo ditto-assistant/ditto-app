@@ -5425,28 +5425,6 @@ const handleSimulatorRequest = (
     )
     const established = [
       {
-        slug: "confluence",
-        name: "Confluence",
-        description: "Search and read workspace documentation.",
-        categories: ["Productivity"],
-        toolCount: 70,
-        triggerCount: 0,
-        authSchemes: ["OAUTH2"],
-        noAuth: false,
-        iconUrl: "https://assets.heyditto.ai/apps/confluence.png",
-        source: "composio",
-        connections: [
-          {
-            id: "sim-confluence",
-            status: "ACTIVE",
-            alias: "Work",
-            label: "Work",
-          },
-        ],
-        connectionStatus: "connected",
-        maxConnections: 10,
-      },
-      {
         slug: "gmail",
         name: "Gmail",
         description: "Read, draft, and send email from Ditto.",

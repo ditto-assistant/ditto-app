@@ -1840,7 +1840,12 @@ export const AppCatalog: Component<{
                 }
               )
             }
-            onOpenChange={(open) => !open && setManagedAppSlug(undefined)}
+            onOpenChange={(open) => {
+              if (!open) {
+                checkConnection.reset()
+                setManagedAppSlug(undefined)
+              }
+            }}
             onAddAccount={() => handleConnect(app)}
             checkingId={
               checkConnection.isPending &&
@@ -2303,6 +2308,7 @@ const AccountManagerDialog: Component<{
                 onCheck={() => props.onCheck(connection)}
                 onReconnect={props.onAddAccount}
                 reconnecting={props.connecting}
+                reconnectBlocked={atAccountLimit()}
                 connection={connection}
                 fallbackLabel={
                   index() === 0
@@ -2322,6 +2328,7 @@ const AccountManagerDialog: Component<{
                 canMakeDefault={
                   choosesDefault() &&
                   connection.status === "ACTIVE" &&
+                  !connection.needsReconnect &&
                   connection.isDefault !== true
                 }
                 settingDefault={props.settingDefaultId === connection.id}
@@ -2389,6 +2396,7 @@ const ConnectionAccountRow: Component<{
   onCheck: () => void
   onReconnect: () => void
   reconnecting: boolean
+  reconnectBlocked: boolean
   connection: ComposioConnection
   fallbackLabel: string
   updating: boolean
@@ -2452,12 +2460,7 @@ const ConnectionAccountRow: Component<{
           </T>
         </p>
       </Show>
-      <Show
-        when={
-          props.connection.needsReconnect ||
-          props.checkStatus === "reconnect_required"
-        }
-      >
+      <Show when={props.connection.needsReconnect}>
         <p class="text-sm text-destructive" role="status">
           <T>
             This sign-in was rejected. Sign in again, then choose the new
@@ -2485,15 +2488,14 @@ const ConnectionAccountRow: Component<{
             </Show>
           </Button>
         </Show>
-        <Show
-          when={
-            props.connection.needsReconnect ||
-            props.checkStatus === "reconnect_required"
-          }
-        >
+        <Show when={props.connection.needsReconnect}>
           <Button
             type="button"
-            disabled={props.reconnecting || props.disconnecting}
+            disabled={
+              props.reconnecting ||
+              props.disconnecting ||
+              props.reconnectBlocked
+            }
             onClick={props.onReconnect}
           >
             <T>
