@@ -1,4 +1,11 @@
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+  untrack,
+} from "solid-js"
 
 import { msg, useT } from "@/i18n"
 import {
@@ -138,6 +145,7 @@ function AutoChoice(props: { decision: AutoDecision; reducedMotion: boolean }) {
  * the details. A model picked by hand shows only the dots.
  */
 export default function ReplyStartLine(props: ReplyStartLineProps) {
+  const t = useT()
   const reducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
@@ -149,30 +157,39 @@ export default function ReplyStartLine(props: ReplyStartLineProps) {
   }
   onCleanup(() => timers.forEach(clearTimeout))
 
+  let leaveScheduled = false
+  // Bumped on every schedule, so a rescheduled leave voids the earlier one.
+  let leaveGeneration = 0
   // When Auto's choice first showed, so it gets its moment before leaving.
   let choiceShownAt: number | undefined
-  createEffect(() => {
-    if (props.decision && choiceShownAt === undefined) {
-      choiceShownAt = performance.now()
-    }
-  })
-
-  let leaveScheduled = false
   const scheduleLeave = () => {
-    if (leaveScheduled) return
     leaveScheduled = true
+    const generation = ++leaveGeneration
+    const current = () => generation === leaveGeneration
     const wait =
       reducedMotion || choiceShownAt === undefined
         ? 0
         : MIN_VISIBLE_MS - (performance.now() - choiceShownAt)
     later(() => {
+      if (!current()) return
       if (reducedMotion) return setPhase("gone")
       setPhase("leaving")
-      later(() => setPhase("gone"), LEAVE_MS)
+      later(() => current() && setPhase("gone"), LEAVE_MS)
     }, wait)
   }
   createEffect(() => {
-    if (props.started) scheduleLeave()
+    if (!props.decision || choiceShownAt !== undefined) return
+    choiceShownAt = performance.now()
+    // A choice that lands after the agent started still gets its moment,
+    // unless the line has already gone: bringing it back would push the
+    // reply down under the reader.
+    if (leaveScheduled && untrack(phase) !== "gone") {
+      setPhase("shown")
+      scheduleLeave()
+    }
+  })
+  createEffect(() => {
+    if (props.started && !leaveScheduled) scheduleLeave()
   })
 
   return (
@@ -185,6 +202,11 @@ export default function ReplyStartLine(props: ReplyStartLineProps) {
       >
         <div class="chat-reply-start-row">
           <TypingDots />
+          <Show when={!props.decision}>
+            <span class="sr-only" role="status">
+              {t(msg("Ditto is typing..."))}
+            </span>
+          </Show>
           <Show when={props.decision} keyed>
             {(decision) => (
               <AutoChoice decision={decision} reducedMotion={reducedMotion} />

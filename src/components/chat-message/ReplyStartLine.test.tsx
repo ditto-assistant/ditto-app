@@ -41,7 +41,8 @@ describe("ReplyStartLine", () => {
     render(() => <ReplyStartLine started={false} />)
     expect(screen.getByTestId("reply-start-dots")).toBeInTheDocument()
     expect(row()).not.toHaveTextContent("Tuning")
-    expect(screen.queryByRole("status")).toBeNull()
+    // The dots are decorative; a status tells assistive tech a reply is coming.
+    expect(screen.getByRole("status")).toHaveTextContent("Ditto is typing...")
   })
 
   it("tunes, then the dots sit beside the rung, model and meter", () => {
@@ -61,6 +62,7 @@ describe("ReplyStartLine", () => {
       line()?.querySelector(".chat-auto-decision-model")
     ).toHaveTextContent(/^GPT-6 Luna$/)
     expect(filledBars()).toBe(1)
+    expect(screen.getAllByRole("status")).toHaveLength(1)
     expect(screen.getByRole("status")).toHaveTextContent(
       "Tuned by Auto: Fast · GPT-6 Luna · Low reasoning"
     )
@@ -132,6 +134,31 @@ describe("ReplyStartLine", () => {
     vi.advanceTimersByTime(400)
     expect(line()).toHaveAttribute("data-leaving")
     vi.advanceTimersByTime(240)
+    expect(line()).toBeNull()
+  })
+
+  it("gives a choice that lands after the agent started its moment", () => {
+    setReducedMotion(false)
+    const [choice, setChoice] = createSignal<AutoDecision>()
+    render(() => <ReplyStartLine decision={choice()} started />)
+    setChoice(decision)
+    vi.advanceTimersByTime(1000)
+    expect(line()).not.toHaveAttribute("data-leaving")
+    expect(screen.getByRole("status")).toHaveTextContent("Tuned by Auto")
+    vi.advanceTimersByTime(400)
+    expect(line()).toHaveAttribute("data-leaving")
+    vi.advanceTimersByTime(240)
+    expect(line()).toBeNull()
+  })
+
+  it("does not bring the line back for a choice that lands after it went", () => {
+    setReducedMotion(false)
+    const [choice, setChoice] = createSignal<AutoDecision>()
+    render(() => <ReplyStartLine decision={choice()} started />)
+    vi.advanceTimersByTime(240)
+    expect(line()).toBeNull()
+    setChoice(decision)
+    vi.advanceTimersByTime(2000)
     expect(line()).toBeNull()
   })
 
