@@ -12,6 +12,7 @@ import {
   type CryptoDepositStatus,
   cryptoNetuid,
   formatCryptoCredit,
+  formatCryptoQuote,
   getCryptoDeposit,
   type PreviewCryptoDeposit,
   simulateCryptoDeposit,
@@ -79,10 +80,11 @@ const WebCryptoTopUpCard: Component = () => {
       enabled: !!account,
       staleTime: 10_000,
       retry: false,
-      refetchInterval: 15_000,
+      refetchInterval: (current) =>
+        current.state.data?.enabled ? 15_000 : false,
     }
   })
-  const status = createMemo(() => {
+  const currentStatus = createMemo(() => {
     void query.dataUpdatedAt
     void query.status
     void query.fetchStatus
@@ -92,9 +94,11 @@ const WebCryptoTopUpCard: Component = () => {
       uid,
       selectedNetuid() ?? undefined,
     ])
-    if (cached) return cached
-    return previousStatus()?.uid === uid ? previousStatus()?.data : undefined
+    return cached
   })
+  const status = () =>
+    currentStatus() ??
+    (previousStatus()?.uid === user()?.uid ? previousStatus()?.data : undefined)
   createEffect(() => {
     void query.dataUpdatedAt
     void query.status
@@ -108,7 +112,7 @@ const WebCryptoTopUpCard: Component = () => {
     if (uid && data) setPreviousStatus({ uid, data })
   })
   const selectedQuote = () =>
-    status()?.quote?.assets.find(
+    currentStatus()?.quote?.assets.find(
       (quote) =>
         quote.asset === asset() &&
         (asset() === "tao" || quote.netuid === selectedNetuid())
@@ -296,9 +300,7 @@ const WebCryptoTopUpCard: Component = () => {
                 <p class="text-sm" data-testid="crypto-quote">
                   <T>
                     Preview quote: 1 <Var name="symbol">{quote().symbol}</Var> ={" "}
-                    <Var name="value">
-                      {formatCryptoCredit(Math.round(quote().unitUsd * 100))}
-                    </Var>
+                    <Var name="value">{formatCryptoQuote(quote().unitUsd)}</Var>
                     .
                   </T>
                 </p>

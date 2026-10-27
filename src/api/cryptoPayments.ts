@@ -104,3 +104,13 @@ export function formatCryptoCredit(cents: number): string {
     currency: "USD",
   }).format(cents / 100)
 }
+
+export function formatCryptoQuote(unitUsd: number): string {
+  if (unitUsd < 0.000000001) return "<$0.000000001"
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 9,
+  }).format(unitUsd)
+}

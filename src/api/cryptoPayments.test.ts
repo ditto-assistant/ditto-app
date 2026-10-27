@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   CryptoDepositStatusSchema,
   cryptoNetuid,
+  formatCryptoQuote,
   getCryptoDeposit,
   simulateCryptoDeposit,
   validCryptoAmount,
@@ -37,6 +38,11 @@ describe("crypto payment account boundary", () => {
 })
 
 describe("crypto payment inputs", () => {
+  it("does not round a positive sub-cent quote to zero", () => {
+    expect(formatCryptoQuote(0.001)).toBe("$0.001")
+    expect(formatCryptoQuote(0.000000001)).toBe("$0.000000001")
+    expect(formatCryptoQuote(0.0000000001)).toBe("<$0.000000001")
+  })
   it("accepts any bounded subnet number rather than a hardcoded list", () => {
     expect(cryptoNetuid("1")).toBe(1)
     expect(cryptoNetuid("22")).toBe(22)
