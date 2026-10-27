@@ -4,6 +4,7 @@ import {
   createSignal,
   createUniqueId,
   For,
+  Index,
   type JSX,
   on,
   onCleanup,
@@ -55,6 +56,12 @@ import {
   confirmGroupMeToolIntent,
 } from "@/lib/groupMeToolIntents"
 import { groupMeDateTimeToISO } from "@/lib/groupMeDateTime"
+import {
+  groupMeDisplayDate,
+  groupMeDisplayEventDate,
+  groupMeDisplayTimeZone,
+  groupMeShiftCalendarDate,
+} from "@/lib/groupMeDisplayDate"
 import type { Result } from "@/types/common"
 import { V2Icon } from "./V2Brand"
 import {
@@ -87,6 +94,9 @@ interface FormState {
   location: string
   timeZone: string
   isAllDay: boolean
+  allDayDatesSet: boolean
+  allDayStartsAt: string
+  allDayEndsAt: string
   videoCall: boolean
   reminders: string
 }
@@ -102,6 +112,9 @@ const emptyForm = (): FormState => ({
   location: "",
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
   isAllDay: false,
+  allDayDatesSet: false,
+  allDayStartsAt: "",
+  allDayEndsAt: "",
   videoCall: false,
   reminders: "",
 })
@@ -156,6 +169,7 @@ export default function GroupMeConversationTools(props: {
   })
   let readSequence = 0
   let titleInput: HTMLInputElement | undefined
+  const pollOptionInputs: HTMLInputElement[] = []
   let toolsTrigger: HTMLButtonElement | undefined
   let albumFileInput: HTMLInputElement | undefined
   const scopeKey = createMemo(
@@ -217,22 +231,34 @@ export default function GroupMeConversationTools(props: {
         parsed && typeof parsed === "object"
           ? (parsed as Record<string, unknown>)
           : {}
-      setForm(
-        Object.fromEntries(
-          Object.entries(defaults).map(([key, value]) => [
-            key,
-            typeof fields[key] === typeof value ? fields[key] : value,
-          ])
-        ) as unknown as FormState
-      )
+      const restored = Object.fromEntries(
+        Object.entries(defaults).map(([key, value]) => [
+          key,
+          typeof fields[key] === typeof value ? fields[key] : value,
+        ])
+      ) as unknown as FormState
+      // Older drafts stored all-day values as datetimes with an exclusive end.
+      // Keep those dates, while new date inputs show the inclusive last day.
+      if (restored.isAllDay && !restored.allDayDatesSet) {
+        restored.allDayDatesSet = true
+        restored.allDayStartsAt = restored.startsAt.slice(0, 10)
+        restored.allDayEndsAt = groupMeShiftCalendarDate(
+          restored.endsAt.slice(0, 10),
+          -1
+        )
+      }
+      setForm(restored)
     } catch {
       setForm(emptyForm())
     }
     setValidation("")
   }
   function changeForm<K extends keyof FormState>(key: K, value: FormState[K]) {
+    changeFormFields({ [key]: value })
+  }
+  function changeFormFields(fields: Partial<FormState>) {
     viewGeneration++
-    const updated = { ...form(), [key]: value }
+    const updated = { ...form(), ...fields }
     setForm(updated)
     setValidation("")
     const scope = draftScope(`create:${tab()}`)
@@ -490,7 +516,7 @@ export default function GroupMeConversationTools(props: {
           setValidation(
             t(
               msg(
-                "This change was saved, but its retry state couldn't be cleared on this device. Keep this page open and retry to confirm it before starting another change."
+                "Saved. Keep this page open and try again to confirm before making another change."
               )
             )
           )
@@ -725,9 +751,13 @@ export default function GroupMeConversationTools(props: {
           .map((title) => title.trim())
           .filter(Boolean)
           .map((title) => ({ title }))
-        if (options.length < 2) {
+        if (options.length < 2 || options.length > 10) {
           setValidation(
-            t(msg("Enter at least two poll options, one per line."))
+            t(
+              options.length < 2
+                ? msg("Add at least two options.")
+                : msg("Remove an option before creating this poll.")
+            )
           )
           return
         }
@@ -757,14 +787,33 @@ export default function GroupMeConversationTools(props: {
           scope ?? undefined
         )
       } else if (kind === "events") {
-        if (!draft.startsAt) {
-          setValidation(t(msg("Choose an event start time.")))
+        const start = draft.isAllDay
+          ? draft.allDayStartsAt && `${draft.allDayStartsAt}T00:00`
+          : draft.startsAt
+        const end = draft.isAllDay
+          ? draft.allDayEndsAt &&
+            `${groupMeShiftCalendarDate(draft.allDayEndsAt, 1)}T00:00`
+          : draft.endsAt
+        if (!start) {
+          setValidation(
+            t(
+              draft.isAllDay
+                ? msg("Choose an event start date.")
+                : msg("Choose an event start time.")
+            )
+          )
           return
         }
-        const startsAt = groupMeDateTimeToISO(draft.startsAt, draft.timeZone)
-        const endsAt = groupMeDateTimeToISO(draft.endsAt, draft.timeZone)
+        const startsAt = groupMeDateTimeToISO(start, draft.timeZone)
+        const endsAt = groupMeDateTimeToISO(end, draft.timeZone)
         if (endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) {
-          setValidation(t(msg("Choose an end time after the start time.")))
+          setValidation(
+            t(
+              draft.isAllDay
+                ? msg("Choose an end date on or after the start date.")
+                : msg("Choose an end time after the start time.")
+            )
+          )
           return
         }
         const minutes = draft.reminders
@@ -780,7 +829,7 @@ export default function GroupMeConversationTools(props: {
           setValidation(
             t(
               msg(
-                "Choose up to two reminder times in minutes: 0, 5, 15, 30, 60, 120, 1440, 2880, or 10080."
+                "Choose up to two reminders. Clear the saved reminders to choose again."
               )
             )
           )
@@ -1202,10 +1251,45 @@ export default function GroupMeConversationTools(props: {
       },
     })
   }
-  const displayDate = (value: string) => {
-    const date = new Date(value)
-    return Number.isFinite(date.getTime()) ? date.toLocaleString() : value
+  const displayDate = (value: string) =>
+    groupMeDisplayDate(value) || t(msg("Date unavailable"))
+  const pollOptions = createMemo(() => {
+    const options = form().options.split(/\r?\n/)
+    return options.length < 2 ? [...options, ""] : options
+  })
+  const changePollOption = (index: number, value: string) => {
+    const options = [...pollOptions()]
+    options[index] = value
+    changeForm("options", options.join("\n"))
   }
+  const selectedReminders = createMemo(() =>
+    form()
+      .reminders.split(",")
+      .map((value) => value.trim())
+      .filter(Boolean)
+  )
+  const invalidSavedReminders = createMemo(
+    () =>
+      selectedReminders().length > 2 ||
+      selectedReminders().some((value) => !reminderMinutes.has(Number(value)))
+  )
+  const changeReminder = (index: number, value: string) => {
+    const values = [...selectedReminders()]
+    values[index] = value
+    changeForm("reminders", [...new Set(values.filter(Boolean))].join(","))
+  }
+  const reminderChoices = () => [
+    { value: "", label: t(msg("None")) },
+    { value: "0", label: t(msg("At the start")) },
+    { value: "5", label: t(msg("5 minutes before")) },
+    { value: "15", label: t(msg("15 minutes before")) },
+    { value: "30", label: t(msg("30 minutes before")) },
+    { value: "60", label: t(msg("1 hour before")) },
+    { value: "120", label: t(msg("2 hours before")) },
+    { value: "1440", label: t(msg("1 day before")) },
+    { value: "2880", label: t(msg("2 days before")) },
+    { value: "10080", label: t(msg("1 week before")) },
+  ]
   const formLabel = () =>
     tab() === "polls"
       ? t(msg("Create poll"))
@@ -1253,14 +1337,14 @@ export default function GroupMeConversationTools(props: {
             }
           }}
         >
-          <V2Icon name="sliders" size={16} aria-hidden="true" />
-          {t(msg("Conversation tools"))}
+          <V2Icon name="info" size={16} aria-hidden="true" />
+          {t(msg("Group details"))}
         </Button>
       </div>
       <Show when={open()}>
         <section
           id={panelId}
-          aria-label={t(msg("GroupMe conversation tools"))}
+          aria-label={t(msg("Group details"))}
           class="max-h-[55dvh] overflow-y-auto border-t border-border p-3 sm:p-4"
         >
           <nav
@@ -1282,7 +1366,7 @@ export default function GroupMeConversationTools(props: {
             <Button
               variant="ghost"
               class="ms-auto min-h-11"
-              aria-label={t(msg("Close conversation tools"))}
+              aria-label={t(msg("Close group details"))}
               onClick={() => {
                 viewGeneration++
                 readSequence++
@@ -1317,7 +1401,7 @@ export default function GroupMeConversationTools(props: {
           <Show when={loadFailed()}>
             <div role="status" class="py-3">
               <p class="text-sm">
-                {t(msg("Couldn't load this conversation's tools."))}
+                {t(msg("Couldn't load these group details."))}
               </p>
               <Button
                 variant="outline"
@@ -1447,17 +1531,69 @@ export default function GroupMeConversationTools(props: {
                 />
               </label>
               <Show when={tab() === "polls"}>
-                <label class="block space-y-1 text-sm">
-                  <span>{t(msg("Options, one per line"))}</span>
-                  <Textarea
-                    class="min-h-28 text-base"
-                    value={form().options}
-                    onInput={(event) =>
-                      changeForm("options", event.currentTarget.value)
-                    }
-                    required
-                  />
-                </label>
+                <div class="space-y-3">
+                  <Index each={pollOptions()}>
+                    {(option, index) => (
+                      <div class="flex items-end gap-2">
+                        <label class="min-w-0 flex-1 space-y-1 text-sm">
+                          <span>
+                            {t(msg("Option {{number}}"), { number: index + 1 })}
+                          </span>
+                          <Input
+                            ref={(element) => {
+                              pollOptionInputs[index] = element
+                            }}
+                            class={fieldClass}
+                            value={option()}
+                            onInput={(event) =>
+                              changePollOption(index, event.currentTarget.value)
+                            }
+                            required={index < 2}
+                          />
+                        </label>
+                        <Show when={pollOptions().length > 2}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            class="min-h-11 min-w-11 shrink-0"
+                            aria-label={t(msg("Remove option {{number}}"), {
+                              number: index + 1,
+                            })}
+                            onClick={() => {
+                              changeForm(
+                                "options",
+                                pollOptions()
+                                  .filter((_, position) => position !== index)
+                                  .join("\n")
+                              )
+                              queueMicrotask(() =>
+                                pollOptionInputs[
+                                  Math.min(index, pollOptions().length - 1)
+                                ]?.focus()
+                              )
+                            }}
+                          >
+                            <V2Icon name="close" size={16} aria-hidden="true" />
+                          </Button>
+                        </Show>
+                      </div>
+                    )}
+                  </Index>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    class="min-h-11"
+                    disabled={pollOptions().length >= 10}
+                    onClick={() => {
+                      const index = pollOptions().length
+                      changeForm("options", [...pollOptions(), ""].join("\n"))
+                      queueMicrotask(() => pollOptionInputs[index]?.focus())
+                    }}
+                  >
+                    <V2Icon name="plus" size={16} aria-hidden="true" />
+                    {t(msg("Add option"))}
+                  </Button>
+                </div>
                 <CheckField
                   name="multipleChoice"
                   text={t(msg("Allow multiple choices"))}
@@ -1477,7 +1613,7 @@ export default function GroupMeConversationTools(props: {
               </Show>
               <Show when={tab() === "polls" && form().expiresAt}>
                 <p class="text-xs text-muted-foreground">
-                  {t(msg("Times use this time zone."))} {form().timeZone}
+                  {groupMeDisplayTimeZone(form().timeZone)}
                 </p>
               </Show>
               <Show when={tab() === "events"}>
@@ -1491,15 +1627,45 @@ export default function GroupMeConversationTools(props: {
                     }
                   />
                 </label>
+                <label class="flex min-h-11 items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={form().isAllDay}
+                    onChange={(event) => {
+                      const checked = event.currentTarget.checked
+                      const draft = form()
+                      // Switching modes must not destroy a timed draft. The
+                      // all-day calendar values have their own durable fields.
+                      changeFormFields({
+                        isAllDay: checked,
+                        ...(checked && !draft.allDayDatesSet
+                          ? {
+                              allDayDatesSet: true,
+                              allDayStartsAt: draft.startsAt.slice(0, 10),
+                              allDayEndsAt: draft.endsAt.slice(0, 10),
+                            }
+                          : {}),
+                      })
+                    }}
+                  />
+                  {t(msg("All-day event"))}
+                </label>
                 <div class="grid gap-3 sm:grid-cols-2">
                   <label class="block space-y-1 text-sm">
                     <span>{t(msg("Starts"))}</span>
                     <Input
-                      type="datetime-local"
+                      type={form().isAllDay ? "date" : "datetime-local"}
                       class={fieldClass}
-                      value={form().startsAt}
+                      value={
+                        form().isAllDay
+                          ? form().allDayStartsAt
+                          : form().startsAt
+                      }
                       onInput={(event) =>
-                        changeForm("startsAt", event.currentTarget.value)
+                        changeForm(
+                          form().isAllDay ? "allDayStartsAt" : "startsAt",
+                          event.currentTarget.value
+                        )
                       }
                       required
                     />
@@ -1507,17 +1673,22 @@ export default function GroupMeConversationTools(props: {
                   <label class="block space-y-1 text-sm">
                     <span>{t(msg("Ends (optional)"))}</span>
                     <Input
-                      type="datetime-local"
+                      type={form().isAllDay ? "date" : "datetime-local"}
                       class={fieldClass}
-                      value={form().endsAt}
+                      value={
+                        form().isAllDay ? form().allDayEndsAt : form().endsAt
+                      }
                       onInput={(event) =>
-                        changeForm("endsAt", event.currentTarget.value)
+                        changeForm(
+                          form().isAllDay ? "allDayEndsAt" : "endsAt",
+                          event.currentTarget.value
+                        )
                       }
                     />
                   </label>
                 </div>
                 <p class="text-xs text-muted-foreground">
-                  {t(msg("Times use this time zone."))} {form().timeZone}
+                  {groupMeDisplayTimeZone(form().timeZone)}
                 </p>
                 <label class="block space-y-1 text-sm">
                   <span>{t(msg("Location"))}</span>
@@ -1529,24 +1700,50 @@ export default function GroupMeConversationTools(props: {
                     }
                   />
                 </label>
-                <CheckField name="isAllDay" text={t(msg("All-day event"))} />
                 <CheckField
                   name="videoCall"
                   text={t(msg("Add a video call"))}
                 />
-                <label class="block space-y-1 text-sm">
-                  <span>
-                    {t(msg("Reminder minutes before the event (optional)"))}
-                  </span>
-                  <Input
-                    class={fieldClass}
-                    placeholder="15, 60"
-                    value={form().reminders}
-                    onInput={(event) =>
-                      changeForm("reminders", event.currentTarget.value)
-                    }
-                  />
-                </label>
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <For each={selectedReminders().length ? [0, 1] : [0]}>
+                    {(index) => (
+                      <label class="block space-y-1 text-sm">
+                        <span>
+                          {index === 0
+                            ? t(msg("Reminder"))
+                            : t(msg("Second reminder"))}
+                        </span>
+                        <select
+                          class="min-h-11 w-full rounded-md border border-input bg-background px-3 text-base focus-visible:outline-2 focus-visible:outline-ring"
+                          value={selectedReminders()[index] ?? ""}
+                          onChange={(event) =>
+                            changeReminder(index, event.currentTarget.value)
+                          }
+                        >
+                          <For each={reminderChoices()}>
+                            {(choice) => (
+                              <option value={choice.value}>
+                                {choice.label}
+                              </option>
+                            )}
+                          </For>
+                        </select>
+                      </label>
+                    )}
+                  </For>
+                </div>
+                <Show when={invalidSavedReminders()}>
+                  <div role="status" class="space-y-1 text-sm">
+                    <p>{t(msg("Choose your reminders again."))}</p>
+                    <Button
+                      variant="outline"
+                      class="min-h-11"
+                      onClick={() => changeForm("reminders", "")}
+                    >
+                      {t(msg("Clear saved reminders"))}
+                    </Button>
+                  </div>
+                </Show>
               </Show>
               <div class="flex flex-wrap gap-2">
                 <Button
@@ -1590,9 +1787,7 @@ export default function GroupMeConversationTools(props: {
                         {t(msg("Pinned message"))}
                       </h2>
                       <p class="text-sm text-muted-foreground">
-                        {message().senderName ||
-                          message().senderId ||
-                          t(msg("GroupMe member"))}
+                        {message().senderName || t(msg("GroupMe member"))}
                         <Show when={message().sentAt}>
                           {" "}
                           · {displayDate(message().sentAt)}
@@ -1654,7 +1849,9 @@ export default function GroupMeConversationTools(props: {
                         fallback={
                           <p class="text-sm text-muted-foreground">
                             {t(
-                              msg("This message is outside the loaded history.")
+                              msg(
+                                "This message isn't currently shown in the chat."
+                              )
                             )}
                           </p>
                         }
@@ -1737,7 +1934,13 @@ export default function GroupMeConversationTools(props: {
                         )}
                         <Show when={poll().expiresAt}>
                           {" "}
-                          · {displayDate(poll().expiresAt)}
+                          ·{" "}
+                          {t(
+                            poll().closed
+                              ? msg("Closed {{date}}")
+                              : msg("Closes {{date}}"),
+                            { date: displayDate(poll().expiresAt) }
+                          )}
                         </Show>
                       </p>
                       <Button
@@ -1785,12 +1988,23 @@ export default function GroupMeConversationTools(props: {
                         {event().title}
                       </h2>
                       <p class="text-sm">
-                        {displayDate(event().startsAt)}
-                        <Show when={event().endsAt}>
-                          {" "}
-                          – {displayDate(event().endsAt)}
-                        </Show>
+                        {event().isAllDay
+                          ? t(msg("{{date}} · All day"), {
+                              date:
+                                groupMeDisplayEventDate(event()) ||
+                                t(msg("Date unavailable")),
+                            })
+                          : groupMeDisplayEventDate(event()) ||
+                            t(msg("Date unavailable"))}
                       </p>
+                      <Show when={!event().isAllDay && event().timeZone}>
+                        <p class="text-xs text-muted-foreground">
+                          {groupMeDisplayTimeZone(
+                            event().timeZone,
+                            event().startsAt
+                          )}
+                        </p>
+                      </Show>
                       <Show when={event().location}>
                         <p class="text-sm break-words">{event().location}</p>
                       </Show>

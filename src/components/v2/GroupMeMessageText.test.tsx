@@ -71,10 +71,11 @@ it("keeps unknown slots aligned and preserves unmatched or invalid references as
     "unknown\uFFFD known\uFFFD invalid\uFFFD\n"
   )
   expect(spans(container)[0].previousSibling?.textContent).toContain(" known")
-  expect(screen.getByText("GroupMe emoji (groupme:emoji:99:52)")).toBeVisible()
   expect(
-    screen.getByText("GroupMe emoji (https://example.com/evil)")
-  ).toBeVisible()
+    screen.getAllByText("GroupMe emoji · Preview unavailable")
+  ).toHaveLength(2)
+  expect(container.textContent).not.toContain("groupme:emoji:")
+  expect(container.textContent).not.toContain("https://example.com/evil")
   expect(container.querySelector("img")).toBeNull()
 })
 
@@ -87,7 +88,9 @@ it("does not guess a mapping when metadata and raw or rendered placeholders disa
     />
   ))
   await waitFor(() =>
-    expect(screen.getByText("GroupMe emoji (groupme:emoji:1:52)")).toBeVisible()
+    expect(
+      screen.getByText("GroupMe emoji · Preview unavailable")
+    ).toBeVisible()
   )
   expect(spans(container)).toHaveLength(0)
   expect(container.querySelector(".markdown-content")?.textContent).toContain(
@@ -104,7 +107,9 @@ it("does not consume a reference whose placeholder occurs only in a link destina
     />
   ))
   await waitFor(() =>
-    expect(screen.getByText("GroupMe emoji (groupme:emoji:1:52)")).toBeVisible()
+    expect(
+      screen.getByText("GroupMe emoji · Preview unavailable")
+    ).toBeVisible()
   )
   expect(spans(container)).toHaveLength(0)
   expect(

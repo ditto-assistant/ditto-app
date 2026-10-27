@@ -3,6 +3,7 @@ import { feedbackReviewResponse } from "./feedbackReviewRequests"
 import { handleMockChatSections } from "./mockChatSections"
 import { handleMockLibrary } from "./mockLibrary"
 import { handleMockGroupMeFeatures } from "./mockGroupMeFeatures"
+import { groupMeMessageParts } from "@/lib/groupMeMessageParts"
 /**
  * Simulator-mode replacement for @/lib/fetchDittoAPI.
  * Uses mockFetch directly — no Firebase, no BASE_URL from firebaseConfig.
@@ -4317,11 +4318,13 @@ const handleSimulatorRequest = (
         },
       }
     }
-    if (provider === "groupme" && Array.from(text).length > 4000) {
+    const groupMeParts =
+      provider === "groupme" ? groupMeMessageParts(text) : null
+    if (provider === "groupme" && groupMeParts === null) {
       return {
         handled: true,
         status: 422,
-        body: { error: "GroupMe messages support up to 4,000 characters" },
+        body: { error: "This GroupMe message cannot be split safely" },
       }
     }
     // Deterministic failure hook for toast testing: "[fail]" anywhere in the
@@ -4332,6 +4335,43 @@ const handleSimulatorRequest = (
         status: 422,
         body: { error: "The platform rejected this message (simulated)" },
       }
+    }
+    if (groupMeParts && groupMeParts.length > 1) {
+      // Synthetic contract only: long sends share one intent, with files in
+      // an attachment-only first row. The final row carries the root identity
+      // that replaces the client's optimistic message; prior rows keep their
+      // own stable identities so a retry cannot append them a second time.
+      const parts = uploads.length ? ["", ...groupMeParts] : groupMeParts
+      let message:
+        | ReturnType<typeof appendSimulatorConnectorMessage>
+        | undefined
+      for (let index = 0; index < parts.length; index++) {
+        const last = index === parts.length - 1
+        message = appendSimulatorConnectorMessage(
+          sessionId,
+          parts[index],
+          actionId
+            ? last
+              ? actionId
+              : `${actionId}:part:${index}`
+            : undefined,
+          index === 0 && uploads.length > 0
+            ? uploads.map((file) => ({
+                type: file.type.startsWith("image/")
+                  ? ("image" as const)
+                  : file.type.startsWith("video/")
+                    ? ("video" as const)
+                    : file.type.startsWith("audio/")
+                      ? ("audio" as const)
+                      : ("file" as const),
+                name: file.name,
+                url: "",
+              }))
+            : undefined,
+          index === 0 ? replyToMessageId : undefined
+        )
+      }
+      return { handled: true, status: 200, body: { message } }
     }
     return {
       handled: true,

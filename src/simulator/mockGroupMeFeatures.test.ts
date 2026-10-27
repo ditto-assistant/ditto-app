@@ -354,10 +354,115 @@ describe("opt-in synthetic GroupMe rich features", () => {
           ConnectorMessageEnvelopeSchema,
           {
             method: "POST",
-            body: { text: "x".repeat(4001), actionId: action() },
+            body: { text: "x".repeat(40001), actionId: action() },
           }
         )
       ).err
     ).toBeDefined()
+  })
+
+  it("splits long synthetic text into shared rows and replays the same intent without duplicates", async () => {
+    const actionId = action()
+    const text = "🙂".repeat(4001)
+    const body = { text, actionId }
+    const first = await simulator.fetchDittoAPI(
+      `${thread}/messages`,
+      ConnectorMessageEnvelopeSchema,
+      { method: "POST", body }
+    )
+    expect(first.err).toBeUndefined()
+    expect(first.ok?.message.clientActionId).toBe(actionId)
+    expect(first.ok?.message.text).toBe("🙂")
+    const again = await simulator.fetchDittoAPI(
+      `${thread}/messages`,
+      ConnectorMessageEnvelopeSchema,
+      { method: "POST", body }
+    )
+    expect(again.ok?.message.messageId).toBe(first.ok?.message.messageId)
+    const rows = (
+      await simulator.fetchDittoAPI(
+        `${thread}/messages?limit=1000`,
+        ConnectorMessagesPageSchema
+      )
+    ).ok!.messages
+    const sequence = [`${actionId}:part:0`, actionId].map((id) => {
+      const matched = rows.filter((row) => row.clientActionId === id)
+      expect(matched).toHaveLength(1)
+      return matched[0]
+    })
+    expect(sequence.map((row) => row.text).join("")).toBe(text)
+    expect(Array.from(sequence[0].text)).toHaveLength(4000)
+    expect(sequence.every((row) => row.attachments.length === 0)).toBe(true)
+  })
+
+  it("sends long synthetic files once before text, with the reply only on the first row", async () => {
+    const actionId = action()
+    const text = "Long upload caption " + "x".repeat(4001)
+    const form = new FormData()
+    form.append("actionId", actionId)
+    form.append("text", text)
+    form.append("replyToMessageId", "synthetic-parent")
+    form.append(
+      "file",
+      new File(["fixture bytes"], "sequence.txt", { type: "text/plain" })
+    )
+    const send = () =>
+      simulator.fetchDittoAPI(
+        `${thread}/messages`,
+        ConnectorMessageEnvelopeSchema,
+        { method: "POST", body: form }
+      )
+    const first = await send()
+    expect(first.err).toBeUndefined()
+    expect(first.ok?.message.clientActionId).toBe(actionId)
+    expect((await send()).ok?.message.messageId).toBe(
+      first.ok?.message.messageId
+    )
+    const rows = (
+      await simulator.fetchDittoAPI(
+        `${thread}/messages?limit=1000`,
+        ConnectorMessagesPageSchema
+      )
+    ).ok!.messages
+    const sequence = [`${actionId}:part:0`, `${actionId}:part:1`, actionId].map(
+      (id) => {
+        const matched = rows.filter((row) => row.clientActionId === id)
+        expect(matched).toHaveLength(1)
+        return matched[0]
+      }
+    )
+    expect(sequence.map((row) => row.text).join("")).toBe(text)
+    expect(sequence.map((row) => row.attachments.length)).toEqual([1, 0, 0])
+    expect(sequence[0]).toMatchObject({
+      text: "",
+      replyToMessageId: "synthetic-parent",
+      attachments: [{ type: "file", name: "sequence.txt" }],
+    })
+    expect(sequence.slice(1).every((row) => !row.replyToMessageId)).toBe(true)
+  })
+
+  it("rejects the synthetic failure hook before adding any long-send rows", async () => {
+    const actionId = action()
+    expect(
+      (
+        await simulator.fetchDittoAPI(
+          `${thread}/messages`,
+          ConnectorMessageEnvelopeSchema,
+          {
+            method: "POST",
+            body: { actionId, text: "x".repeat(4001) + "[fail]" },
+          }
+        )
+      ).err
+    ).toBeDefined()
+    const rows = (
+      await simulator.fetchDittoAPI(
+        `${thread}/messages?limit=1000`,
+        ConnectorMessagesPageSchema
+      )
+    ).ok!.messages
+    expect(rows.some((row) => row.clientActionId.startsWith(actionId))).toBe(
+      false
+    )
   })
 })

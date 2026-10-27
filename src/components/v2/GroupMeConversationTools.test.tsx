@@ -212,8 +212,14 @@ const input = (name: string, value: string) =>
   fireEvent.input(screen.getByLabelText(name, { exact: true }), {
     target: { value },
   })
+const fillPollOptions = (...values: string[]) => {
+  for (const [index, value] of values.entries()) {
+    if (!screen.queryByLabelText(`Option ${index + 1}`)) click("Add option")
+    input(`Option ${index + 1}`, value)
+  }
+}
 const beginPoll = async () => {
-  click("Conversation tools")
+  click("Group details")
   click("Polls")
   await screen.findByText("Synthetic lunch")
   click("Create poll")
@@ -235,7 +241,7 @@ it("loads only the explicitly opened collection and cursor", async () => {
   expect(mocks.polls).not.toHaveBeenCalled()
   expect(mocks.events).not.toHaveBeenCalled()
   expect(mocks.albums).not.toHaveBeenCalled()
-  click("Conversation tools")
+  click("Group details")
   await screen.findByText(
     "Pin a message from its message menu to keep it here."
   )
@@ -255,9 +261,9 @@ it("keeps unsent poll fields through close and remount, isolated from another co
   const view = mount()
   await beginPoll()
   input("Title", "Unsent synthetic poll")
-  input("Options, one per line", "A\nB")
-  click("Close conversation tools")
-  click("Conversation tools")
+  fillPollOptions("A", "B")
+  click("Close group details")
+  click("Group details")
   expect(screen.getByLabelText("Title")).toHaveValue("Unsent synthetic poll")
   view.unmount()
   const other = mount({ sessionId: "chat-b" })
@@ -267,7 +273,60 @@ it("keeps unsent poll fields through close and remount, isolated from another co
   mount()
   await beginPoll()
   expect(screen.getByLabelText("Title")).toHaveValue("Unsent synthetic poll")
-  expect(screen.getByLabelText("Options, one per line")).toHaveValue("A\nB")
+  expect(screen.getByLabelText("Option 1")).toHaveValue("A")
+  expect(screen.getByLabelText("Option 2")).toHaveValue("B")
+})
+
+it("adds, edits and removes poll options without losing focus or the restored draft", async () => {
+  let view = mount()
+  await beginPoll()
+  input("Title", "A normal poll")
+  fillPollOptions("First", "Second")
+  expect(screen.queryByRole("button", { name: "Remove option 1" })).toBeNull()
+  const first = screen.getByLabelText("Option 1")
+  first.focus()
+  input("Option 1", "Edited first")
+  expect(screen.getByLabelText("Option 1")).toBe(first)
+  expect(document.activeElement).toBe(first)
+  click("Add option")
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByLabelText("Option 3"))
+  )
+  input("Option 3", "Third")
+  view.unmount()
+  view = mount()
+  await beginPoll()
+  expect(screen.getByLabelText("Option 3")).toHaveValue("Third")
+  click("Remove option 2")
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByLabelText("Option 2"))
+  )
+  expect(screen.getByLabelText("Option 1")).toHaveValue("Edited first")
+  expect(screen.getByLabelText("Option 2")).toHaveValue("Third")
+  expect(screen.queryByLabelText("Options, one per line")).toBeNull()
+  submit("Create poll")
+  await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
+  expect(mocks.createPoll.mock.calls[0][1].options).toEqual([
+    { title: "Edited first" },
+    { title: "Third" },
+  ])
+  view.unmount()
+})
+
+it("keeps poll options within GroupMe's supported count", async () => {
+  mount()
+  await beginPoll()
+  input("Title", "Poll choices")
+  fillPollOptions(
+    ...Array.from({ length: 10 }, (_, index) => `Choice ${index + 1}`)
+  )
+  expect(screen.getByRole("button", { name: "Add option" })).toBeDisabled()
+  click("Remove option 5")
+  expect(screen.getByRole("button", { name: "Add option" })).toBeEnabled()
+  expect(screen.getByLabelText("Option 5")).toHaveValue("Choice 6")
+  submit("Create poll")
+  await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
+  expect(mocks.createPoll.mock.calls[0][1].options).toHaveLength(9)
 })
 it("reuses an uncertain creation's action identity after remount and changes it after an edit", async () => {
   mocks.createPoll.mockResolvedValue({
@@ -276,7 +335,7 @@ it("reuses an uncertain creation's action identity after remount and changes it 
   let view = mount()
   await beginPoll()
   input("Title", "Synthetic question")
-  input("Options, one per line", "A\nB")
+  fillPollOptions("A", "B")
   submit("Create poll")
   await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
   const first = mocks.createPoll.mock.calls[0][1]
@@ -327,14 +386,14 @@ const creationCases = [
   },
 ] as const
 const beginCreation = async (entry: (typeof creationCases)[number]) => {
-  click("Conversation tools")
+  click("Group details")
   click(entry.kind[0].toUpperCase() + entry.kind.slice(1))
   await screen.findByText(entry.item)
   click(`Create ${entry.label}`)
 }
 const fillCreation = (kind: string) => {
   input("Title", "Uncertain synthetic creation")
-  if (kind === "polls") input("Options, one per line", "A\nB")
+  if (kind === "polls") fillPollOptions("A", "B")
   if (kind === "events") input("Starts", "2026-12-01T12:00")
 }
 const creationAction = (entry: (typeof creationCases)[number], index: number) =>
@@ -368,7 +427,7 @@ for (const entry of creationCases) {
       expect(creationAction(entry, 2)).toBe(first)
       // Change a non-title field where supported, so identity compares the
       // entire canonical request rather than just the resource title.
-      if (entry.kind === "polls") input("Options, one per line", "A\nC")
+      if (entry.kind === "polls") fillPollOptions("A", "C")
       else if (entry.kind === "events") input("Starts", "2026-12-02T12:00")
       else input("Title", "Different album")
       submit(`Create ${entry.label}`)
@@ -423,7 +482,7 @@ it("preserves newer edits when an earlier creation succeeds", async () => {
   const view = mount()
   await beginPoll()
   input("Title", "First intent")
-  input("Options, one per line", "A\nB")
+  fillPollOptions("A", "B")
   submit("Create poll")
   await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
   input("Title", "Newer question")
@@ -451,7 +510,7 @@ it("clears a confirmed originating form after navigating to another conversation
   render(() => <GroupMeConversationTools sessionId={chat()} canWrite />)
   await beginPoll()
   input("Title", "Confirmed intent")
-  input("Options, one per line", "A\nB")
+  fillPollOptions("A", "B")
   submit("Create poll")
   await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
   setChat("chat-b")
@@ -496,7 +555,7 @@ it("retires a tool mutation after its principal object changes within the same U
   mount()
   await beginPoll()
   input("Title", "Confirmed synthetic creation")
-  input("Options, one per line", "A\nB")
+  fillPollOptions("A", "B")
   submit("Create poll")
   await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
   expect(mocks.createPoll.mock.calls[0][0].user).toBe(principal)
@@ -636,20 +695,20 @@ it.each(["different polls", "the same poll"])(
       second.getByRole("radio", { name: /^First choice/ })
     ).not.toBeChecked()
     const firstTrigger = first.getByRole("button", {
-      name: "Conversation tools",
+      name: "Group details",
     })
     const secondTrigger = second.getByRole("button", {
-      name: "Conversation tools",
+      name: "Group details",
     })
     expect(firstTrigger.getAttribute("aria-controls")).not.toBe(
       secondTrigger.getAttribute("aria-controls")
     )
     expect(
       document.getElementById(firstTrigger.getAttribute("aria-controls")!)
-    ).toBe(first.getByRole("region", { name: "GroupMe conversation tools" }))
+    ).toBe(first.getByRole("region", { name: "Group details" }))
     expect(
       document.getElementById(secondTrigger.getAttribute("aria-controls")!)
-    ).toBe(second.getByRole("region", { name: "GroupMe conversation tools" }))
+    ).toBe(second.getByRole("region", { name: "Group details" }))
     fireEvent.click(first.getByRole("button", { name: "Vote" }))
     await waitFor(() => expect(mocks.vote).toHaveBeenCalledTimes(1))
     fireEvent.click(second.getByRole("button", { name: "Vote" }))
@@ -669,7 +728,7 @@ it.each(["different polls", "the same poll"])(
 
 it("validates events, sends normalized dates and a supported RSVP", async () => {
   mount()
-  click("Conversation tools")
+  click("Group details")
   click("Events")
   await screen.findByText("Synthetic meeting")
   click("Create event")
@@ -680,7 +739,12 @@ it("validates events, sends normalized dates and a supported RSVP", async () => 
   )
   input("Starts", "2026-12-01T12:00")
   input("Ends (optional)", "2026-12-01T13:00")
-  input("Reminder minutes before the event (optional)", "5, 60")
+  fireEvent.change(screen.getByRole("combobox", { name: "Reminder" }), {
+    target: { value: "5" },
+  })
+  fireEvent.change(screen.getByRole("combobox", { name: "Second reminder" }), {
+    target: { value: "60" },
+  })
   submit("Create event")
   await waitFor(() => expect(mocks.createEvent).toHaveBeenCalledOnce())
   expect(mocks.createEvent.mock.calls[0][1]).toMatchObject({
@@ -702,7 +766,7 @@ it("validates events, sends normalized dates and a supported RSVP", async () => 
 })
 it("creates an empty album, opens its canonical detail, and keeps uploads explicit", async () => {
   mount()
-  click("Conversation tools")
+  click("Group details")
   click("Albums")
   await screen.findByText("Synthetic photos")
   click("Create album")
@@ -750,11 +814,11 @@ it("preserves a usable catalog during a failed next page", async () => {
     .mockResolvedValueOnce({ ok: { items: [poll], nextCursor: "more" } })
     .mockResolvedValueOnce({ err: new Error("private failure") })
   mount()
-  click("Conversation tools")
+  click("Group details")
   click("Polls")
   await screen.findByText("Synthetic lunch")
   click("Load more")
-  await screen.findByText("Couldn't load this conversation's tools.")
+  await screen.findByText("Couldn't load these group details.")
   expect(screen.getByText("Synthetic lunch")).toBeVisible()
   expect(screen.queryByText("private failure")).toBeNull()
 })
@@ -1013,11 +1077,11 @@ it.each([false, true])(
     stagePhoto(imageFile())
     click("Add photos")
     await waitFor(() => expect(mocks.addMedia).toHaveBeenCalledOnce())
-    click("Close conversation tools")
-    if (reopenBeforeReceipt) click("Conversation tools")
+    click("Close group details")
+    if (reopenBeforeReceipt) click("Group details")
     finish({ ok: album })
     await new Promise((resolve) => setTimeout(resolve, 0))
-    if (!reopenBeforeReceipt) click("Conversation tools")
+    if (!reopenBeforeReceipt) click("Group details")
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Add photos" })).toBeDisabled()
     )
@@ -1076,7 +1140,7 @@ it("retries the exact referenced detail after a read failure", async () => {
     .mockResolvedValueOnce({ err: new Error("private diagnostic") })
     .mockResolvedValueOnce({ ok: event })
   mount({ request: request("event", "event-one") })
-  await screen.findByText("Couldn't load this conversation's tools.")
+  await screen.findByText("Couldn't load these group details.")
   click("Try again")
   await screen.findByText("Bring notes")
   expect(mocks.event).toHaveBeenCalledTimes(2)
@@ -1107,7 +1171,7 @@ it("keeps the viewed event when an earlier poll creation succeeds, while clearin
   mount()
   await beginPoll()
   input("Title", "Submitted poll")
-  input("Options, one per line", "A\nB")
+  fillPollOptions("A", "B")
   submit("Create poll")
   await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
   click("Events")
@@ -1225,14 +1289,14 @@ it("shows a readable pinned message outside loaded history without a dead jump o
       renderMedia={() => <span>Generic media renderer</span>}
     />
   ))
-  click("Conversation tools")
+  click("Group details")
   await screen.findByText("Complete pinned message body")
   click("Complete pinned message body")
   expect(screen.getByRole("heading", { name: "Pinned message" })).toBeVisible()
   expect(screen.getByText("Complete pinned message body")).toBeVisible()
   expect(screen.getByText(/Synthetic sender/)).toBeVisible()
   expect(
-    screen.getByText("This message is outside the loaded history.")
+    screen.getByText("This message isn't currently shown in the chat.")
   ).toBeVisible()
   expect(screen.queryByRole("button", { name: "Go to message" })).toBeNull()
   expect(mocks.pins).toHaveBeenCalledOnce()
@@ -1344,7 +1408,7 @@ it("renders pinned legacy emoji inline without invoking generic media or crawlin
   render(() => (
     <GroupMeConversationTools sessionId="chat-a" canWrite renderMedia={media} />
   ))
-  click("Conversation tools")
+  click("Group details")
   await screen.findByText("Synthetic\uFFFDpin")
   click("Synthetic\uFFFDpin")
   expect(
@@ -1366,33 +1430,56 @@ it("refreshes an open collection explicitly and again on reopening, without star
     })
   mount()
   expect(mocks.polls).not.toHaveBeenCalled()
-  click("Conversation tools")
+  click("Group details")
   click("Polls")
   await screen.findByText("Synthetic lunch")
   click("Refresh Polls")
   await screen.findByText("Updated poll")
-  click("Close conversation tools")
-  click("Conversation tools")
+  click("Close group details")
+  click("Group details")
   await screen.findByText("Reopened poll")
   expect(mocks.polls.mock.calls.map((args) => args[1])).toEqual(["", "", ""])
   expect(mocks.events).not.toHaveBeenCalled()
 })
 it.each(["1", "5, 15, 30"])(
-  "rejects unsupported reminder minutes %s before dispatch",
+  "lets a user replace unsupported saved reminders %s before dispatch",
   async (reminders) => {
+    writeLocalDraft(
+      {
+        accountVersion: 1,
+        uid: "tools-owner",
+        agentID: "__groupme-tools__:chat-a:create:events",
+        kgID: null,
+        localOnly: true,
+      },
+      {
+        prompt: JSON.stringify({
+          title: "Synthetic reminder event",
+          startsAt: "2026-12-01T12:00",
+          reminders,
+        }),
+        updatedAt: Date.now(),
+        dirty: true,
+      }
+    )
     mount()
-    click("Conversation tools")
+    click("Group details")
     click("Events")
     await screen.findByText("Synthetic meeting")
     click("Create event")
-    input("Title", "Synthetic reminder event")
-    input("Starts", "2026-12-01T12:00")
-    input("Reminder minutes before the event (optional)", reminders)
+    expect(screen.getByText("Choose your reminders again.")).toBeVisible()
     submit("Create event")
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Choose up to two reminder times in minutes"
+      "Choose up to two reminders. Clear the saved reminders to choose again."
     )
     expect(mocks.createEvent).not.toHaveBeenCalled()
+    click("Clear saved reminders")
+    fireEvent.change(screen.getByRole("combobox", { name: "Reminder" }), {
+      target: { value: "15" },
+    })
+    submit("Create event")
+    await waitFor(() => expect(mocks.createEvent).toHaveBeenCalledOnce())
+    expect(mocks.createEvent.mock.calls[0][1].reminders).toEqual([900])
   }
 )
 
@@ -1698,7 +1785,7 @@ it("resets a failed draft durability warning on conversation switch", async () =
     vi.unstubAllGlobals()
   }
   setChat("chat-b")
-  click("Conversation tools")
+  click("Group details")
   await screen.findByText("Synthetic lunch")
   expect(
     screen.queryByText(
@@ -1719,12 +1806,12 @@ it("does not carry an inactive form's failed receipt-retirement warning into the
   render(() => <GroupMeConversationTools sessionId={chat()} canWrite />)
   await beginPoll()
   input("Title", "Sent in A")
-  input("Options, one per line", "A\nB")
+  fillPollOptions("A", "B")
   submit("Create poll")
   await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
   input("Title", "Newer A form")
   setChat("chat-b")
-  click("Conversation tools")
+  click("Group details")
   await screen.findByText("Synthetic lunch")
   const backing = localStorage
   vi.stubGlobal("localStorage", {
@@ -1765,7 +1852,7 @@ it.each(["cold", "loaded", "stale"])(
       />
     ))
     if (state !== "cold") {
-      click("Conversation tools")
+      click("Group details")
       await screen.findByText(
         "Pin a message from its message menu to keep it here."
       )
@@ -2207,7 +2294,7 @@ const createCatalogResource = (
         : "Create album"
   click(action)
   input("Title", title)
-  if (kind === "polls") input("Options, one per line", "A\nB")
+  if (kind === "polls") fillPollOptions("A", "B")
   if (kind === "events") input("Starts", "2026-12-01T12:00")
   submit(action)
 }
@@ -2251,7 +2338,7 @@ it.each(
       ok: kind === "albums" ? { ...album, album: item } : item,
     })
     mount()
-    click("Conversation tools")
+    click("Group details")
     await screen.findByText(
       "Pin a message from its message menu to keep it here."
     )
@@ -2314,7 +2401,7 @@ it("keeps a catalog dirty across multiple writes and an already-dirty in-flight 
     .mockResolvedValueOnce({ ok: first })
     .mockResolvedValueOnce({ ok: second })
   mount()
-  click("Conversation tools")
+  click("Group details")
   await screen.findByText(
     "Pin a message from its message menu to keep it here."
   )
@@ -2557,7 +2644,7 @@ it.each(
         })
     )
     mount()
-    click("Conversation tools")
+    click("Group details")
     await screen.findByText(
       "Pin a message from its message menu to keep it here."
     )
@@ -2627,7 +2714,7 @@ it.each(["vote", "rsvp", "media"] as const)(
         })
     )
     mount()
-    click("Conversation tools")
+    click("Group details")
     await screen.findByText(
       "Pin a message from its message menu to keep it here."
     )
@@ -2687,7 +2774,7 @@ it.each(
     })
     if (unpin) {
       mount()
-      click("Conversation tools")
+      click("Group details")
       await screen.findByText(pinned.text)
       click("Unpin")
     } else mount({ request: request("pin", pinned.messageId) })
@@ -2721,7 +2808,7 @@ it("leaves a hidden catalog dirty without hijacking another visible catalog", as
       })
   )
   mount()
-  click("Conversation tools")
+  click("Group details")
   await screen.findByText(
     "Pin a message from its message menu to keep it here."
   )
@@ -2768,7 +2855,7 @@ it("does not replace a pending detail intent with a catalog refresh after a late
       })
   )
   mount()
-  click("Conversation tools")
+  click("Group details")
   await screen.findByText(
     "Pin a message from its message menu to keep it here."
   )
@@ -2839,7 +2926,7 @@ it.each(
         : { ...value, id: `new-${kind}`, title: newTitle }
     creator.mockResolvedValue({ ok: created })
     mount()
-    click("Conversation tools")
+    click("Group details")
     await screen.findByText(
       "Pin a message from its message menu to keep it here."
     )
@@ -2850,7 +2937,7 @@ it.each(
     click(action)
     input("Title", newTitle)
     if (outcome === "receipt") {
-      if (kind === "poll") input("Options, one per line", "A\nB")
+      if (kind === "poll") fillPollOptions("A", "B")
       if (kind === "event") input("Starts", "2026-12-01T12:00")
       submit(action)
       await screen.findByRole("heading", { name: newTitle })
@@ -2862,9 +2949,7 @@ it.each(
     )
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(screen.queryByRole("heading", { name: title })).toBeNull()
-    expect(
-      screen.queryByText("Couldn't load this conversation's tools.")
-    ).toBeNull()
+    expect(screen.queryByText("Couldn't load these group details.")).toBeNull()
     expect(mocks.error).not.toHaveBeenCalled()
     if (outcome === "receipt") {
       expect(screen.getByRole("heading", { name: newTitle })).toBeVisible()
@@ -2906,11 +2991,11 @@ it.each(["poll", "event", "album"] as const)(
     )
     mount({ request: request(kind, id) })
     await screen.findByText("Loading…")
-    click("Close conversation tools")
+    click("Close group details")
     finish({ err: new Error("closed synthetic read") })
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(mocks.error).not.toHaveBeenCalled()
-    click("Conversation tools")
+    click("Group details")
     await screen.findByRole("heading", { name: title })
     expect(getter).toHaveBeenCalledTimes(2)
     expect(mocks.pins).not.toHaveBeenCalled()
@@ -2944,7 +3029,7 @@ it.each(["polls", "events", "albums"] as const)(
         })
     )
     mount()
-    click("Conversation tools")
+    click("Group details")
     await screen.findByText(
       "Pin a message from its message menu to keep it here."
     )
@@ -2955,9 +3040,7 @@ it.each(["polls", "events", "albums"] as const)(
     finish({ err: new Error("superseded catalog") })
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(screen.queryByText("Loading…")).toBeNull()
-    expect(
-      screen.queryByText("Couldn't load this conversation's tools.")
-    ).toBeNull()
+    expect(screen.queryByText("Couldn't load these group details.")).toBeNull()
     expect(mocks.error).not.toHaveBeenCalled()
     expect(screen.getByLabelText("Title", { exact: true })).toHaveValue(
       "Retained new draft"
@@ -2990,7 +3073,7 @@ it.each(["poll", "event", "album"] as const)(
           : album.album.title
     getter.mockResolvedValueOnce({ err: new Error("current synthetic read") })
     mount({ request: request(kind, id) })
-    await screen.findByText("Couldn't load this conversation's tools.")
+    await screen.findByText("Couldn't load these group details.")
     expect(mocks.error).toHaveBeenCalledOnce()
     click("Try again")
     await screen.findByRole("heading", { name: title })
@@ -3013,8 +3096,8 @@ it("releases a closed album page read without adopting its stale page on reopen"
   await screen.findByRole("heading", { name: album.album.title })
   click("Load more photos")
   await waitFor(() => expect(mocks.album).toHaveBeenCalledTimes(2))
-  click("Close conversation tools")
-  click("Conversation tools")
+  click("Close group details")
+  click("Group details")
   expect(screen.queryByText("Loading…")).toBeNull()
   expect(
     screen.getByRole("button", { name: "Load more photos" })
@@ -3118,8 +3201,8 @@ it.each(
     }
     await waitFor(() => expect(mutation).toHaveBeenCalledOnce())
     if (timing === "reopened" || timing === "closed") {
-      click("Close conversation tools")
-      if (timing === "reopened") click("Conversation tools")
+      click("Close group details")
+      if (timing === "reopened") click("Group details")
     } else if (timing === "pending read") {
       getter.mockImplementationOnce(
         () =>
@@ -3148,7 +3231,7 @@ it.each(
     if (timing === "closed") {
       await new Promise((resolve) => setTimeout(resolve, 0))
       expect(getter).toHaveBeenCalledOnce()
-      click("Conversation tools")
+      click("Group details")
     }
     await screen.findByRole("heading", { name: updatedTitle })
     expect(
@@ -3317,15 +3400,15 @@ it("refreshes a reopened newly-created detail without needing its original refer
   mount()
   await beginPoll()
   input("Title", "Synthetic lunch")
-  input("Options, one per line", "A\nB")
+  fillPollOptions("A", "B")
   submit("Create poll")
   await screen.findByRole("heading", { name: poll.title })
   expect(mocks.poll).not.toHaveBeenCalled()
   fireEvent.click(screen.getAllByRole("radio")[0])
   click("Vote")
   await waitFor(() => expect(mocks.vote).toHaveBeenCalledOnce())
-  click("Close conversation tools")
-  click("Conversation tools")
+  click("Close group details")
+  click("Group details")
   mocks.poll.mockResolvedValue({ ok: { ...poll, totalVotes: 4 } })
   finish({ ok: poll })
   await screen.findByText("4 votes")
@@ -3643,7 +3726,7 @@ it("keeps a known accepted creation fenced when durable receipt confirmation fai
   await waitFor(() => expect(mocks.createPoll).toHaveBeenCalledOnce())
   const first = mocks.createPoll.mock.calls[0][1].actionId
   await screen.findByText(
-    "This change was saved, but its retry state couldn't be cleared on this device. Keep this page open and retry to confirm it before starting another change."
+    "Saved. Keep this page open and try again to confirm before making another change."
   )
   expect(screen.getByRole("form", { name: "Create poll" })).toBeVisible()
   blocked.mockRestore()
@@ -3884,7 +3967,7 @@ it.each([
     let view = mount()
     await beginPoll()
     input("Title", "Clicked poll A")
-    input("Options, one per line", "A\nB")
+    fillPollOptions("A", "B")
     submit("Create poll")
     await waitFor(() => expect(pause).toHaveBeenCalledOnce())
     const scope = {
@@ -3953,9 +4036,8 @@ it("preserves a restored event's displayed timezone after traveling to another d
   )
   view = mount()
   await beginCreation(creationCases[1])
-  expect(screen.getByText(/America\/New_York/)).toHaveTextContent(
-    "America/New_York"
-  )
+  expect(screen.getByText("Eastern Time")).toBeVisible()
+  expect(screen.queryByText(/America\/New_York/)).toBeNull()
   submit("Create event")
   await waitFor(() => expect(mocks.createEvent).toHaveBeenCalledOnce())
   expect(mocks.createEvent.mock.calls[0][1]).toMatchObject({
@@ -3963,4 +4045,209 @@ it("preserves a restored event's displayed timezone after traveling to another d
     endsAt: "2026-12-01T18:00:00.000Z",
     timeZone: "America/New_York",
   })
+})
+
+it("restores both reminder choices and sends their original durations", async () => {
+  let view = mount()
+  await beginCreation(creationCases[1])
+  input("Title", "Reminder choices")
+  input("Starts", "2026-12-01T12:00")
+  fireEvent.change(screen.getByRole("combobox", { name: "Reminder" }), {
+    target: { value: "0" },
+  })
+  fireEvent.change(screen.getByRole("combobox", { name: "Second reminder" }), {
+    target: { value: "10080" },
+  })
+  view.unmount()
+  view = mount()
+  await beginCreation(creationCases[1])
+  expect(screen.getByRole("combobox", { name: "Reminder" })).toHaveValue("0")
+  expect(screen.getByRole("combobox", { name: "Second reminder" })).toHaveValue(
+    "10080"
+  )
+  expect(screen.queryByPlaceholderText("15, 60")).toBeNull()
+  submit("Create event")
+  await waitFor(() => expect(mocks.createEvent).toHaveBeenCalledOnce())
+  expect(mocks.createEvent.mock.calls[0][1].reminders).toEqual([0, 604800])
+  view.unmount()
+})
+
+it("describes an all-day event by its local date without exposing midnight endpoints", async () => {
+  mocks.event.mockResolvedValue({
+    ok: {
+      ...event,
+      startsAt: "2026-11-01T00:00:00-04:00",
+      endsAt: "2026-11-02T00:00:00-05:00",
+      timeZone: "America/New_York",
+      isAllDay: true,
+    },
+  })
+  mount({ request: request("event", event.id) })
+  await screen.findByText("Synthetic meeting")
+  const date = screen.getByText(/All day/)
+  expect(date).toHaveTextContent("Nov 1, 2026 · All day")
+  expect(date).not.toHaveTextContent(/Nov 2|12:00|00:00/)
+})
+
+it.each([false, true])(
+  "labels a poll's closing date (closed=%s)",
+  async (closed) => {
+    mocks.poll.mockResolvedValue({
+      ok: { ...poll, closed, expiresAt: "2026-12-01T12:34:56Z" },
+    })
+    mount({ request: request("poll", poll.id) })
+    await screen.findByRole("heading", { name: "Synthetic lunch" })
+    const metadata = screen.getByText(closed ? /Closed / : /Closes /)
+    expect(metadata).toHaveTextContent("2026")
+    expect(metadata).not.toHaveTextContent(":56")
+  }
+)
+
+it("uses a member label instead of showing a raw sender ID on a pin", async () => {
+  mocks.pins.mockResolvedValue({
+    ok: {
+      items: [
+        {
+          id: "id-only-pin",
+          messageId: "outside",
+          senderName: "",
+          senderId: "21392859",
+          text: "A pinned message",
+          sentAt: "2026-10-23T12:00:00Z",
+          attachments: [],
+        },
+      ],
+      nextCursor: "",
+    },
+  })
+  mount()
+  click("Group details")
+  await screen.findByText("A pinned message")
+  click("A pinned message")
+  expect(screen.getByText(/GroupMe member/)).toBeVisible()
+  expect(screen.queryByText(/21392859/)).toBeNull()
+})
+
+it.each([
+  [
+    "2026-11-01",
+    "2026-11-01",
+    "2026-11-01T04:00:00.000Z",
+    "2026-11-02T05:00:00.000Z",
+  ],
+  [
+    "2026-03-08",
+    "2026-03-10",
+    "2026-03-08T05:00:00.000Z",
+    "2026-03-11T04:00:00.000Z",
+  ],
+])(
+  "sends an inclusive all-day date range across DST",
+  async (start, end, startsAt, endsAt) => {
+    vi.stubEnv("TZ", "America/New_York")
+    mount()
+    await beginCreation(creationCases[1])
+    input("Title", "All-day calendar dates")
+    fireEvent.click(screen.getByRole("checkbox", { name: "All-day event" }))
+    expect(screen.getByLabelText("Starts", { exact: true })).toHaveAttribute(
+      "type",
+      "date"
+    )
+    input("Starts", start)
+    input("Ends (optional)", end)
+    submit("Create event")
+    await waitFor(() => expect(mocks.createEvent).toHaveBeenCalledOnce())
+    expect(mocks.createEvent.mock.calls[0][1]).toMatchObject({
+      startsAt,
+      endsAt,
+      isAllDay: true,
+      timeZone: "America/New_York",
+    })
+  }
+)
+
+it("keeps a timed draft while switching to all-day dates and back", async () => {
+  mount()
+  await beginCreation(creationCases[1])
+  input("Title", "Preserved timed draft")
+  input("Starts", "2026-12-01T12:45")
+  input("Ends (optional)", "2026-12-01T13:45")
+  const toggle = () =>
+    fireEvent.click(screen.getByRole("checkbox", { name: "All-day event" }))
+  toggle()
+  expect(screen.getByLabelText("Starts", { exact: true })).toHaveValue(
+    "2026-12-01"
+  )
+  expect(screen.getByLabelText("Ends (optional)")).toHaveValue("2026-12-01")
+  input("Starts", "2026-12-04")
+  input("Ends (optional)", "2026-12-05")
+  toggle()
+  expect(screen.getByLabelText("Starts", { exact: true })).toHaveValue(
+    "2026-12-01T12:45"
+  )
+  expect(screen.getByLabelText("Ends (optional)")).toHaveValue(
+    "2026-12-01T13:45"
+  )
+  toggle()
+  expect(screen.getByLabelText("Starts", { exact: true })).toHaveValue(
+    "2026-12-04"
+  )
+  expect(screen.getByLabelText("Ends (optional)")).toHaveValue("2026-12-05")
+})
+
+it("restores a legacy all-day draft with its original exclusive provider end", async () => {
+  vi.stubEnv("TZ", "America/Los_Angeles")
+  writeLocalDraft(
+    {
+      accountVersion: 1,
+      uid: "tools-owner",
+      agentID: "__groupme-tools__:chat-a:create:events",
+      kgID: null,
+      localOnly: true,
+    },
+    {
+      prompt: JSON.stringify({
+        title: "Restored all-day draft",
+        startsAt: "2026-11-01T00:00",
+        endsAt: "2026-11-02T00:00",
+        timeZone: "America/New_York",
+        isAllDay: true,
+      }),
+      updatedAt: Date.now(),
+      dirty: true,
+    }
+  )
+  mount()
+  await beginCreation(creationCases[1])
+  expect(screen.getByLabelText("Starts", { exact: true })).toHaveValue(
+    "2026-11-01"
+  )
+  expect(screen.getByLabelText("Ends (optional)")).toHaveValue("2026-11-01")
+  expect(screen.getByText("Eastern Time")).toBeVisible()
+  submit("Create event")
+  await waitFor(() => expect(mocks.createEvent).toHaveBeenCalledOnce())
+  expect(mocks.createEvent.mock.calls[0][1]).toMatchObject({
+    startsAt: "2026-11-01T04:00:00.000Z",
+    endsAt: "2026-11-02T05:00:00.000Z",
+    isAllDay: true,
+    timeZone: "America/New_York",
+  })
+})
+
+it("leaves an all-day end optional and rejects an earlier last day", async () => {
+  mount()
+  await beginCreation(creationCases[1])
+  input("Title", "One-day event")
+  fireEvent.click(screen.getByRole("checkbox", { name: "All-day event" }))
+  input("Starts", "2026-12-02")
+  input("Ends (optional)", "2026-12-01")
+  submit("Create event")
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Choose an end date on or after the start date."
+  )
+  expect(mocks.createEvent).not.toHaveBeenCalled()
+  input("Ends (optional)", "")
+  submit("Create event")
+  await waitFor(() => expect(mocks.createEvent).toHaveBeenCalledOnce())
+  expect(mocks.createEvent.mock.calls[0][1]).not.toHaveProperty("endsAt")
 })

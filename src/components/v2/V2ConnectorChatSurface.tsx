@@ -18,6 +18,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   type JSX,
   Match,
@@ -146,6 +147,10 @@ import {
 } from "@/lib/connectorTranscript"
 import { notifyError } from "@/lib/errors"
 import { isConnectorSendRejected } from "@/types/errors"
+import {
+  GROUPME_MESSAGE_CHARACTERS,
+  groupMeMessageParts,
+} from "@/lib/groupMeMessageParts"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import {
   CONNECTOR_SWIPE_COMMIT_PX,
@@ -3157,7 +3162,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     })
   )
   const threadSendDisclosure = createMemo(() => {
-    if (!composer().enabled) return ""
+    if (!composer().enabled || platform() === "groupme") return ""
     return connection()?.capabilities?.sendHint.trim() ?? ""
   })
   const discordInviteLink = createMemo(() =>
@@ -3984,10 +3989,47 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       return false
     // An edit must have text: saving an empty message would be a delete, and
     // deleting is a different, deliberate action.
-    if (editing()) return editAllowed() && editText().trim().length > 0
+    if (editing())
+      return (
+        editAllowed() && editText().trim().length > 0 && !groupMeEditTooLong()
+      )
     if (pendingReattach().length > 0) return false
+    if (platform() === "groupme" && groupMeParts() === null) return false
     return draft().trim().length > 0 || files().length > 0
   }
+
+  const groupMeFeedbackID = createUniqueId()
+  const groupMeEditTooLong = createMemo(
+    () =>
+      platform() === "groupme" &&
+      !!editing() &&
+      Array.from(editText().trim()).length > GROUPME_MESSAGE_CHARACTERS
+  )
+  const groupMeParts = createMemo(() => {
+    if (platform() !== "groupme" || editing()) return []
+    const text = draft().trim()
+    return groupMeMessageParts(text, activeConnectorMentions(text, mentions()))
+  })
+  const groupMeFeedback = createMemo(() => {
+    if (platform() !== "groupme") return ""
+    if (groupMeEditTooLong())
+      return t(msg("This edit is too long. Send it as a new message instead."))
+    const parts = groupMeParts()
+    if (parts === null)
+      return t(
+        msg(
+          "This message is too long to send at once. Send a shorter selection."
+        )
+      )
+    return parts.length > 1
+      ? t(msg("Sends as {{count}} GroupMe messages"), {
+          count: parts.length + (files().length > 0 ? 1 : 0),
+        })
+      : ""
+  })
+  const groupMeTextInvalid = () =>
+    groupMeEditTooLong() ||
+    (platform() === "groupme" && !editing() && groupMeParts() === null)
 
   // ------------------------------------------------------- message actions
 
@@ -4173,12 +4215,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const submit = async (): Promise<void> => {
     if (props.privateMode || !canSubmit()) return
     const text = (editing() ? editText() : draft()).trim()
-    if (platform() === "groupme" && Array.from(text).length > 4000) {
-      toast.error(
-        t(msg("Shorten your GroupMe message to 4,000 characters or fewer."))
-      )
-      return
-    }
     const target = editing()
     if (target) {
       // An edit is not a send: it rewrites a message that already exists,
@@ -4608,6 +4644,17 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           classList={{ "is-dropping": dragging() }}
         >
           <div class="v2-connector-composer-meta">
+            <Show when={groupMeFeedback()}>
+              <p
+                id={groupMeFeedbackID}
+                role="status"
+                aria-live="polite"
+                class="v2-connector-composer-hint"
+                classList={{ "text-destructive": groupMeTextInvalid() }}
+              >
+                {groupMeFeedback()}
+              </p>
+            </Show>
             <Show when={!composer().enabled}>
               <p class="v2-connector-composer-hint" role="status">
                 {composer().hint}
@@ -4917,7 +4964,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 </Show>
               </ComposerAttachMenu>
               {camera.surface()}
-              <div class="v2-connector-composer-fieldwrap">
+              <div
+                class="v2-connector-composer-fieldwrap"
+                style={
+                  groupMeTextInvalid()
+                    ? { "border-color": "var(--destructive)" }
+                    : undefined
+                }
+              >
                 <DestinationToggle />
                 <textarea
                   ref={setFieldRef}
@@ -4925,6 +4979,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                   rows="1"
                   placeholder={connectorComposerPlaceholder(chatLabel())}
                   aria-label={connectorComposerPlaceholder(chatLabel())}
+                  aria-invalid={groupMeTextInvalid() || undefined}
+                  aria-describedby={
+                    groupMeFeedback() ? groupMeFeedbackID : undefined
+                  }
                   value={editing() ? editText() : draft()}
                   onInput={(event) => {
                     // The ONLY signal of user intent for the text. Bumped here
