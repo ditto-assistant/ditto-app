@@ -217,6 +217,43 @@ describe("MessageActions - Report menu", () => {
     expect(within(dialog).getByText("Total tokens")).toBeInTheDocument()
   })
 
+  it("says in More how Ditto tuned an Auto reply", async () => {
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        usage={{
+          model: "openai/gpt-6-luna",
+          agentTurns: 1,
+          inputTokens: 1_000,
+          outputTokens: 200,
+          costCredits: 300_000,
+          billed: true,
+          costAvailable: true,
+          execution: {
+            routing: {
+              mode: "auto",
+              model: "openai/gpt-6-luna",
+              effort: "low",
+              level: "quick",
+              tier: "fast",
+              reason: "simple",
+              decisionMs: 120,
+            },
+            requestedModel: "ditto/auto",
+            finalModel: "openai/gpt-6-luna",
+            totalAttempts: 1,
+            attempts: [],
+          },
+        }}
+      />
+    ))
+    const menu = await openMoreMenu()
+    expect(within(menu).getByTestId("message-usage-tuned")).toHaveTextContent(
+      "Tuned by Auto · Fast · Low reasoning"
+    )
+  })
+
   it("keeps primary actions inline and moves keyboard focus from Report into its dialog", async () => {
     render(() => <MessageActions {...baseProps} isUser={false} />)
     for (const name of ["Copy message", "Like response", "Dislike response"]) {

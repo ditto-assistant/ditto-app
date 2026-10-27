@@ -46,7 +46,13 @@ import FeedbackFlagDialog from "./FeedbackFlagDialog"
 import { useResponseDocument } from "./useResponseDocument"
 import { usageCostLabel } from "./TokenUsageDisplay"
 import UsageDetailsDialog from "./UsageDetailsDialog"
-import { modelNameReader, useOptionalQueryClient } from "@/lib/autoDecision"
+import {
+  autoEffortLabel,
+  autoTierName,
+  modelNameReader,
+  savedAutoDecision,
+  useOptionalQueryClient,
+} from "@/lib/autoDecision"
 import type { TokenUsage } from "@/api/LLM"
 
 interface MessageActionsProps {
@@ -179,6 +185,18 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     if (!usage) return ""
     const model = usage.execution?.finalModel ?? usage.model
     return `${readModelName(model)} · ${usageCostLabel(usage, t)}`
+  }
+  // How Ditto tuned the request, when Auto did: the reply no longer carries it.
+  const tunedSummary = () => {
+    const decision = savedAutoDecision(props.usage)
+    if (!decision) return ""
+    const parts = [
+      autoTierName(decision.tier, t),
+      autoEffortLabel(decision.effort, t),
+    ].filter(Boolean)
+    return parts.length
+      ? t(msg("Tuned by Auto · {{choice}}"), { choice: parts.join(" · ") })
+      : t(msg("Tuned by Auto"))
   }
   const [linkPending, setLinkPending] = createSignal(false)
   const { user } = useAuth()
@@ -534,6 +552,14 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                   <span class="block wrap-anywhere tabular-nums text-foreground/80">
                     {usageSummary()}
                   </span>
+                  <Show when={tunedSummary()}>
+                    <span
+                      class="block wrap-anywhere"
+                      data-testid="message-usage-tuned"
+                    >
+                      {tunedSummary()}
+                    </span>
+                  </Show>
                   <span class="sr-only">
                     <T>Usage details</T>
                   </span>

@@ -203,6 +203,89 @@ export function autoEffortLabel(
   return undefined
 }
 
+/**
+ * The effort on its own, for a "Reasoning" row that already names it:
+ * "Low", not "Low reasoning". Undefined for an effort this app does not know.
+ */
+export function autoEffortName(
+  effort: string | undefined,
+  t: TranslateFn
+): string | undefined {
+  switch (effort) {
+    case "none":
+      return t(msg("None"))
+    case "minimal":
+    case "low":
+      return t(msg("Low"))
+    case "medium":
+      return t(msg("Medium"))
+    case "high":
+      return t(msg("High"))
+    case "xhigh":
+    case "max":
+      return t(msg("Extra high"))
+  }
+  return undefined
+}
+
+/** How many steps above Quick the Auto level slider has. */
+export const AUTO_LEVELS = 2
+
+/** Where the user's Auto level sits: 0 quick, 1 balanced, 2 thorough. */
+export function autoLevelStep(level: string | undefined): number | undefined {
+  switch (level) {
+    case "quick":
+      return 0
+    case "balanced":
+      return 1
+    case "thorough":
+      return 2
+  }
+  return undefined
+}
+
+/** How many steps above the fastest rung the model slider has. */
+export const AUTO_TIER_LEVELS = 3
+
+/**
+ * Where Auto's rung sits on the model slider, 0 (fast) to AUTO_TIER_LEVELS
+ * (strongest); undefined for a rung this app does not know.
+ */
+export function autoTierLevel(tier: string | undefined): number | undefined {
+  switch (tier) {
+    case "fast":
+      return 0
+    case "capable":
+      return 1
+    case "strong":
+      return 2
+    case "strongest":
+      return 3
+  }
+  return undefined
+}
+
+/**
+ * The name of the model rung Auto chose: how capable a model the message
+ * called for. Undefined for a rung this app does not know.
+ */
+export function autoTierName(
+  tier: string | undefined,
+  t: TranslateFn
+): string | undefined {
+  switch (tier) {
+    case "fast":
+      return t(msg("Fast"))
+    case "capable":
+      return t(msg("Capable"))
+    case "strong":
+      return t(msg("Strong"))
+    case "strongest":
+      return t(msg("Strongest"))
+  }
+  return undefined
+}
+
 /** How many steps the reasoning meter has. */
 export const AUTO_EFFORT_LEVELS = 4
 

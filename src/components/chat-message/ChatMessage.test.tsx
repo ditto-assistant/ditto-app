@@ -476,7 +476,7 @@ describe("ChatMessage", () => {
     expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
   })
 
-  it("heads the reply with Auto's choice, above Details, animating only while it streams", () => {
+  it("heads a starting reply with Ditto tuning it, and not a finished one", () => {
     const decision = {
       model: "openai/gpt-6-luna",
       effort: "low",
@@ -496,8 +496,6 @@ describe("ChatMessage", () => {
       />
     ))
     const status = screen.getByTestId("auto-decision-status")
-    expect(status).toHaveTextContent("GPT-6 Luna")
-    expect(status).toHaveAttribute("data-animate")
     // Passed as the renderer's header, which it draws above Details and the
     // answer (covered in MessagePartsRenderer.test).
     expect(
@@ -506,8 +504,7 @@ describe("ChatMessage", () => {
     ).toBeTruthy()
     unmount()
 
-    // The finished reply is a new instance: it shows the same choice settled
-    // and draws no motion, so the stream ending does not flash the header.
+    // A finished reply keeps the details in its ⋯ menu, not on the reply.
     render(() => (
       <ChatMessage
         timestamp={new Date("2026-05-31T12:00:00Z")}
@@ -517,13 +514,7 @@ describe("ChatMessage", () => {
         menuProps={{ id: "message-1" }}
       />
     ))
-    const settled = screen.getByTestId("auto-decision-status")
-    expect(settled).not.toHaveAttribute("data-animate")
-    expect(settled).toHaveTextContent("GPT-6 Luna")
-    expect(screen.getByTestId("auto-decision-effort")).toHaveAttribute(
-      "title",
-      "Low reasoning"
-    )
+    expect(screen.queryByTestId("auto-decision-status")).toBeNull()
   })
 
   it("shows Auto's choice before the reply's first part", () => {
