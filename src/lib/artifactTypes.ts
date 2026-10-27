@@ -543,15 +543,19 @@ export const artifactCapabilities = (
 /**
  * Human label for an artifact's kind, shared by the production artifacts modal
  * and the V2 file details dialog so both name a file the same way.
+ * Pass attachment context only when it is the read result for this artifact.
  */
-export const getArtifactKindLabel = (artifact: AgentArtifact): string => {
+export const getArtifactKindLabel = (
+  artifact: AgentArtifact,
+  attachment?: AgentArtifactAttachment | null
+): string => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
     return "Bookmark"
   if (artifact.artifactType === "image_generation") return "Generated image"
   if (isImageArtifact(artifact)) return "Image"
   if (isPdfArtifact(artifact)) return "PDF"
   if (isDocxArtifact(artifact)) return "Word document"
-  if (isVideoArtifact(artifact)) return "Video"
+  if (isVideoArtifact(artifact, attachment)) return "Video"
   if (isAudioArtifact(artifact)) return "Audio"
   if (isCsvArtifact(artifact)) return "CSV"
   if (artifact.artifactType === "attachment") {

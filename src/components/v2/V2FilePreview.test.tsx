@@ -156,6 +156,11 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 
+// Details fields render normally; subject extraction is unrelated network work.
+vi.mock("@/components/artifacts/ArtifactSubjectsSection", () => ({
+  ArtifactSubjectsSection: () => <div data-testid="artifact-subjects" />,
+}))
+
 vi.mock("@/components/MarkdownRenderer", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/MarkdownRenderer")>()),
   default: (props: { children: string }) => <div>{props.children}</div>,
@@ -324,6 +329,56 @@ describe("V2FilePreview", () => {
       document.querySelector(tag === "video" ? "audio" : "video")
     ).toBeNull()
     if (tag === "video") expect(media).toHaveAttribute("playsinline")
+  })
+
+  it("labels read-MIME-only generic video as Video in actual file details", async () => {
+    const file = {
+      ...artifact,
+      title: "Generic clip",
+      path: "generic.bin",
+      artifactType: "attachment",
+      fileType: "attachment",
+      contentType: "application/octet-stream",
+      content: "",
+      editable: false,
+    }
+    mocks.read.data = {
+      artifact: file,
+      content: "",
+      revision: 1,
+      attachment: {
+        kind: "file",
+        contentType: "video/mp4",
+        fileType: "mp4",
+        filename: "generic.bin",
+        url: "https://cdn.example.com/generic.bin",
+        fileURL: "",
+        previewURL: "",
+        modelReadable: false,
+        hint: "",
+      },
+    }
+    render(() => (
+      <V2FilePreview
+        target={{ artifactId: file.id, agentId: file.agentId, artifact: file }}
+        onBack={vi.fn()}
+      />
+    ))
+    await waitFor(() => expect(document.querySelector("video")).not.toBeNull())
+    expect(document.querySelector("audio")).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Details", exact: true })
+    )
+    const dialog = await screen.findByRole("dialog")
+    const typeField = within(dialog).getByText("Type", {
+      exact: true,
+    }).parentElement!
+    expect(
+      within(typeField).getByText("Video", { exact: true })
+    ).toBeInTheDocument()
+    expect(
+      within(typeField).queryByText("Attachment", { exact: true })
+    ).toBeNull()
   })
 
   // The point of the redesign: chrome is one bar, not header + segmented

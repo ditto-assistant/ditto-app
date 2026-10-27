@@ -14,6 +14,7 @@ import {
   crossOriginFrameURL,
   deployedAppFrameURL,
   htmlFrameSandbox,
+  getArtifactKindLabel,
   isAudioArtifact,
   isDocxArtifact,
   isHtmlWrappedArtifact,
@@ -68,6 +69,24 @@ const attachment = (
   modelReadable: false,
   hint: "",
   ...overrides,
+})
+
+describe("getArtifactKindLabel", () => {
+  it.each([
+    ["generic.bin", "attachment", "Attachment"],
+    ["legacy.mp4", "mp4", "Audio"],
+  ])("uses owned read video MIME to label %s", (path, fileType, fallback) => {
+    const file = artifact("generic-label", {
+      artifactType: "attachment",
+      fileType,
+      path,
+      contentType: "application/octet-stream",
+    })
+    expect(
+      getArtifactKindLabel(file, attachment({ contentType: "video/mp4" }))
+    ).toBe("Video")
+    expect(getArtifactKindLabel(file)).toBe(fallback)
+  })
 })
 
 describe("artifactDisplayKind", () => {

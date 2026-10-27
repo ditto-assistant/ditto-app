@@ -1225,7 +1225,10 @@ export default function V2FilePreview(props: {
     const file = artifact()
     if (!file) return
     const fields: ArtifactDetailsData["fields"] = [
-      { label: "Type", value: getArtifactKindLabel(file) || "File" },
+      {
+        label: "Type",
+        value: getArtifactKindLabel(file, attachment()) || "File",
+      },
       { label: "Path", value: file.path, mono: true },
     ]
     if (file.totalLines)

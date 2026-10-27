@@ -3209,7 +3209,7 @@ const HippiusBucketArtifactViewer: Component<{
                     </p>
                   </div>
                   <span class="hidden shrink-0 rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground md:inline">
-                    {getArtifactKindLabel(artifact())}
+                    {getArtifactKindLabel(artifact(), props.read?.attachment)}
                   </span>
                 </div>
                 <Show when={canEdit() && isDirty()}>
@@ -8719,7 +8719,10 @@ ${instruction}`
                             artifact.path}
                         </h3>
                         <span class="hidden shrink-0 rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground md:inline">
-                          {getArtifactKindLabel(artifact)}
+                          {getArtifactKindLabel(
+                            artifact,
+                            selectedRead()?.attachment
+                          )}
                         </span>
                       </Show>
                       <Show
@@ -12381,7 +12384,7 @@ export const ArtifactBody: Component<{
               <Show
                 when={props.artifact.metadata?.source === "hippius"}
                 fallback={t(msg("{{kind}} stored from this agent."), {
-                  kind: getArtifactKindLabel(props.artifact),
+                  kind: getArtifactKindLabel(props.artifact, props.attachment),
                 })}
               >
                 <T>Stored in your Hippius bucket.</T>
