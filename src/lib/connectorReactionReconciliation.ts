@@ -1,4 +1,8 @@
 import type { ConnectorMessage, ConnectorReaction } from "@/api/connectors"
+import {
+  connectorReactionIdentity,
+  parseGroupMeReactionKey,
+} from "./connectorReactionIdentity"
 
 export const CONNECTOR_REACTION_INTENT_TTL_MS = 15_000
 
@@ -25,8 +29,10 @@ const latestSequences = new Map<string, number>()
 const scopeKey = (scope: ConnectorReactionScope) =>
   `${scope.uid}\u0000${scope.sessionID}\u0000${scope.messageID}`
 
-const ownEmoji = (reactions: readonly ConnectorReaction[]) =>
-  reactions.find((reaction) => reaction.byMe)?.emoji ?? ""
+const ownEmoji = (reactions: readonly ConnectorReaction[]) => {
+  const own = reactions.find((reaction) => reaction.byMe)
+  return own ? connectorReactionIdentity(own) : ""
+}
 
 const log = (
   scope: ConnectorReactionScope,
@@ -60,13 +66,19 @@ export function optimisticConnectorReactions(
   }
   if (!emoji) return next
   const existing = next.find(
-    (reaction) => reaction.emoji === emoji && !reaction.customEmojiId
+    (reaction) => connectorReactionIdentity(reaction) === emoji
   )
   if (existing) {
     existing.count += 1
     existing.byMe = true
   } else {
-    next.push({ emoji, customEmojiId: "", count: 1, byMe: true })
+    const custom = !!parseGroupMeReactionKey(emoji)
+    next.push({
+      emoji: custom ? "" : emoji,
+      customEmojiId: custom ? emoji : "",
+      count: 1,
+      byMe: true,
+    })
   }
   return next
 }

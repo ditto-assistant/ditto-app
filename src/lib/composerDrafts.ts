@@ -223,10 +223,16 @@ const evictOldestDrafts = (store: Storage, keepKey: string): boolean => {
   for (let index = 0; index < store.length; index += 1) {
     const key = store.key(index)
     if (!key || !key.startsWith(DRAFT_KEY_PREFIX) || key === keepKey) continue
-    entries.push({
-      key,
-      updatedAt: parseDraftRecord(store.getItem(key))?.updatedAt ?? 0,
-    })
+    const record = parseDraftRecord(store.getItem(key))
+    // These markers may be the only proof of an uncertain provider operation.
+    // Even malformed marker values are not evidence that it is safe to resend.
+    if (
+      record?.meta &&
+      (Object.hasOwn(record.meta, "connectorSend") ||
+        Object.hasOwn(record.meta, "connectorRetry"))
+    )
+      continue
+    entries.push({ key, updatedAt: record?.updatedAt ?? 0 })
   }
   if (entries.length === 0) return false
   entries.sort((a, b) => a.updatedAt - b.updatedAt)
@@ -500,6 +506,7 @@ export const reconcileConfirmedConnectorDraft = <
       ) {
         prompt = ""
         delete meta.editingMessageId
+        delete meta.editingMessage
       }
     } else if (
       meta.composerMode !== "ditto" &&
@@ -644,6 +651,8 @@ interface PendingWrite {
   scope: DraftScope
   record: DraftRecord
   saver: DebouncedReturn<[], void>
+  onSynced?: (record: DraftRecord) => void
+  canSync?: () => boolean
 }
 
 /**
@@ -712,7 +721,12 @@ const runWrite = (key: string): Promise<void> => {
   })
 }
 
-const sendWrite = async ({ scope, record }: PendingWrite): Promise<void> => {
+const sendWrite = async ({
+  scope,
+  record,
+  onSynced,
+  canSync,
+}: PendingWrite): Promise<void> => {
   // A debounced write belongs to the account that typed it. If auth moved on
   // before the timer fired, drop it rather than writing A's text as B.
   if (writeGuard && !writeGuard(scope)) return
@@ -750,6 +764,7 @@ const sendWrite = async ({ scope, record }: PendingWrite): Promise<void> => {
   // Only if the mirror still holds exactly what was sent. A keystroke that
   // landed while this request was in flight is newer than the response, and
   // overwriting it here would be the very race this file exists to prevent.
+  if (canSync && !canSync()) return
   const current = readLocalDraft(scope)
   if (!current || current.prompt !== record.prompt) return
   if (
@@ -757,12 +772,15 @@ const sendWrite = async ({ scope, record }: PendingWrite): Promise<void> => {
   ) {
     return
   }
-  writeLocalDraft(scope, {
+  const synced = {
     prompt: record.prompt,
     ...(record.meta ? { meta: record.meta } : {}),
     updatedAt: serverAt,
     dirty: false,
-  })
+  }
+  // Only a persisted, still-owned acknowledgement may release the dirty
+  // mirror fence and replace reads captured before this write landed.
+  if (writeLocalDraft(scope, synced)) onSynced?.(synced)
 }
 
 /**
@@ -771,20 +789,37 @@ const sendWrite = async ({ scope, record }: PendingWrite): Promise<void> => {
  * Returns false when the local mirror could not be written, which is the only
  * case where the text is genuinely at risk.
  */
-export const saveDraft = (scope: DraftScope, record: DraftRecord): boolean => {
+export const saveDraft = (
+  scope: DraftScope,
+  record: DraftRecord,
+  options: {
+    requireLocalMirror?: boolean
+    onSynced?: (record: DraftRecord) => void
+    canSync?: () => boolean
+  } = {}
+): boolean => {
   // Every local write is unsynced until a server write confirms it. Set here
   // rather than at each call site so no caller can forget.
   const mirrored = writeLocalDraft(scope, { ...record, dirty: true })
+  if (!mirrored && options.requireLocalMirror) return false
   if (scope.localOnly) return mirrored
   const key = draftStorageKey(scope)
   const existing = pending.get(key)
   if (existing) {
     existing.record = record
+    existing.onSynced = options.onSynced
+    existing.canSync = options.canSync
     void existing.saver()
     return mirrored
   }
   const saver = debounce(() => runWrite(key), DRAFT_SYNC_DEBOUNCE_MS)
-  pending.set(key, { scope, record, saver })
+  pending.set(key, {
+    scope,
+    record,
+    saver,
+    onSynced: options.onSynced,
+    canSync: options.canSync,
+  })
   void saver()
   return mirrored
 }
@@ -803,16 +838,26 @@ export const saveDraft = (scope: DraftScope, record: DraftRecord): boolean => {
  * clear. A local-only draft has no server copy to outlive, so it is simply
  * removed.
  */
-export const discardDraft = (scope: DraftScope): void => {
+export const discardDraft = (scope: DraftScope): boolean => {
   const key = draftStorageKey(scope)
   pending.get(key)?.saver.cancel()
   pending.delete(key)
   if (scope.localOnly) {
-    clearLocalDraft(scope)
-    return
+    const store = storage()
+    if (!store) return false
+    try {
+      store.removeItem(key)
+      return store.getItem(key) === null
+    } catch {
+      return false
+    }
   }
   discardGenerations.set(key, (discardGenerations.get(key) ?? 0) + 1)
-  writeLocalDraft(scope, { prompt: "", updatedAt: Date.now(), dirty: true })
+  const mirrored = writeLocalDraft(scope, {
+    prompt: "",
+    updatedAt: Date.now(),
+    dirty: true,
+  })
   // Behind any write already in flight, so the DELETE is the last thing the
   // server applies for this key.
   void enqueueNetworkWrite(key, async () => {
@@ -820,6 +865,7 @@ export const discardDraft = (scope: DraftScope): void => {
     const result = await deleteAgentDraft(scope.agentID, scope.kgID)
     if (result.err) console.error("Error clearing draft:", result.err)
   })
+  return mirrored
 }
 
 /** Cancels pending writes for an account that is going away. */

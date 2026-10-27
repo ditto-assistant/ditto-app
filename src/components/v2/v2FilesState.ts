@@ -9,6 +9,7 @@ import {
   isAudioArtifact,
   isBookmarkArtifact,
   isImageArtifact,
+  isVideoArtifact,
 } from "@/lib/artifactTypes"
 
 export type V2FilesView = "list" | "create" | "editor"
@@ -277,7 +278,8 @@ export function v2ArtifactMatchesCategory(
   return (
     !isBookmarkArtifact(artifact) &&
     !isImageArtifact(artifact) &&
-    !isAudioArtifact(artifact)
+    !isAudioArtifact(artifact) &&
+    !isVideoArtifact(artifact)
   )
 }
 

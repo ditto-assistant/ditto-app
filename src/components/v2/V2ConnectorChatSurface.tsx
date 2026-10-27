@@ -41,6 +41,7 @@ import {
   type ConnectorMention,
   type ConnectorMessage,
   type ConnectorParticipant,
+  type ConnectorReaction,
   fetchConnectorAttachment,
   setConnectorTyping,
 } from "@/api/connectors"
@@ -64,6 +65,12 @@ import {
 } from "@/components/v2/V2AppIcons"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import ConnectorRecoveryDialog from "./ConnectorRecoveryDialog"
+import GroupMeConversationTools, {
+  type GroupMeToolRequest,
+} from "./GroupMeConversationTools"
+import GroupMeRichContent from "./GroupMeRichContent"
+import GroupMeMessageText from "./GroupMeMessageText"
+import type { GroupMeRichReference } from "@/api/groupme"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { useComposerCamera } from "@/components/composer/useComposerCamera"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
@@ -109,6 +116,7 @@ import {
   connectorAttachmentTypeForFile,
   connectorComposerPlaceholder,
   connectorComposerState,
+  connectorFileRejectionMessage,
   connectorMentionQuery,
   connectorMessageActions,
   connectorMessageAttachments,
@@ -125,12 +133,19 @@ import {
   filterConnectorParticipants,
 } from "@/lib/connectorChat"
 import {
+  connectorReactionCanAdd,
+  connectorReactionIdentity,
+  groupMeReactionSprite,
+  parseGroupMeReactionKey,
+} from "@/lib/connectorReactionIdentity"
+import {
   type ConnectorPlatform,
   normalizePlatformMarkup,
   speakerAccent,
   speakerInitials,
 } from "@/lib/connectorTranscript"
 import { notifyError } from "@/lib/errors"
+import { isConnectorSendRejected } from "@/types/errors"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import {
   CONNECTOR_SWIPE_COMMIT_PX,
@@ -871,12 +886,15 @@ function groupConnectorAttachments(
 /** What a message row can do, wired by the surface that owns the mutations. */
 interface MessageRowActions {
   provider?: () => string | undefined
+  threadKind?: () => string | undefined
   onReply: (message: ConnectorMessage) => void
   onReact: (message: ConnectorMessage, emoji: string) => void
   /** Resolves true once the text is on the clipboard (a toast reports either way). */
   onCopy: (message: ConnectorMessage) => Promise<boolean>
   onEdit: (message: ConnectorMessage) => void
   onDelete: (message: ConnectorMessage, forEveryone: boolean) => void
+  onPin?: (message: ConnectorMessage) => void
+  onOpenGroupMe?: (reference: GroupMeRichReference) => void
   reactionOptions: () => {
     reactions: { emoji: string; title: string }[]
     customAllowed: boolean
@@ -920,11 +938,23 @@ const ReplyQuote: Component<{
 const ReactionPills: Component<{
   message: ConnectorMessage
   onReact: (emoji: string) => void
+  reactionOptions: MessageRowActions["reactionOptions"]
 }> = (props) => {
   const t = useT()
   const pills = createMemo(() =>
     connectorVisibleReactions(props.message.reactions)
   )
+  const label = (reaction: ConnectorReaction) => {
+    if (parseGroupMeReactionKey(reaction.customEmojiId)) {
+      const title = props
+        .reactionOptions()
+        .reactions.find((choice) => choice.emoji === reaction.customEmojiId)
+        ?.title.trim()
+      if (title && title !== reaction.customEmojiId) return title
+      if (reaction.customEmojiId === "groupme:emoji:1:52") return t(msg("Beer"))
+    }
+    return connectorReactionLabel(reaction, t)
+  }
   return (
     <Show when={pills().length > 0}>
       <div class="v2-connector-reactions" data-testid="message-reactions">
@@ -935,22 +965,49 @@ const ReactionPills: Component<{
               class="v2-connector-reaction"
               classList={{ "is-mine": reaction.byMe }}
               aria-pressed={reaction.byMe}
+              aria-disabled={
+                !reaction.byMe && !connectorReactionCanAdd(reaction)
+              }
               // The emoji alone is meaningless to a screen reader; the label
               // says what it is and what pressing it does.
               aria-label={
                 reaction.byMe
                   ? t(msg("Remove your {{emoji}} reaction ({{count}})"), {
-                      emoji: connectorReactionLabel(reaction),
+                      emoji: label(reaction),
                       count: String(reaction.count),
                     })
                   : t(msg("React with {{emoji}} ({{count}})"), {
-                      emoji: connectorReactionLabel(reaction),
+                      emoji: label(reaction),
                       count: String(reaction.count),
                     })
               }
-              onClick={() => props.onReact(reaction.byMe ? "" : reaction.emoji)}
+              onClick={() => {
+                if (reaction.byMe || connectorReactionCanAdd(reaction))
+                  props.onReact(
+                    reaction.byMe ? "" : connectorReactionIdentity(reaction)
+                  )
+              }}
             >
-              <span aria-hidden="true">{connectorReactionLabel(reaction)}</span>
+              <Show
+                when={groupMeReactionSprite(reaction)}
+                fallback={<span aria-hidden="true">{label(reaction)}</span>}
+              >
+                {(sprite) => (
+                  <span
+                    aria-hidden="true"
+                    data-testid="groupme-reaction-sprite"
+                    style={{
+                      display: "inline-block",
+                      width: "16px",
+                      height: "16px",
+                      "background-image": `url("${sprite().url}")`,
+                      "background-size": "16px auto",
+                      "background-position": `0 ${sprite().offset}px`,
+                      "background-repeat": "no-repeat",
+                    }}
+                  />
+                )}
+              </Show>
               <span class="v2-connector-reaction-count">{reaction.count}</span>
             </button>
           )}
@@ -975,9 +1032,37 @@ const MessageActions: Component<{
   restoreContextFocus: () => void
 }> = (props) => {
   const t = useT()
-  const allowed = createMemo(() =>
-    connectorMessageActions(props.message, props.actions.provider?.())
-  )
+  const [editNow, setEditNow] = createSignal(Date.now())
+  createEffect(() => {
+    const message = props.message
+    const provider = props.actions.provider?.()
+    const now = Date.now()
+    setEditNow(now)
+    // Only eligible recent GroupMe rows need a deadline; historical rows
+    // allocate no timer and no row polls a clock on an interval.
+    if (
+      provider?.trim().toLowerCase() !== "groupme" ||
+      !connectorMessageActions(
+        message,
+        provider,
+        now,
+        props.actions.threadKind?.()
+      ).canEdit
+    )
+      return
+    const timer = window.setTimeout(
+      () => setEditNow(Date.now()),
+      Math.max(0, Date.parse(message.sentAt) + 15 * 60 * 1000 - now)
+    )
+    onCleanup(() => window.clearTimeout(timer))
+  })
+  const allowed = () =>
+    connectorMessageActions(
+      props.message,
+      props.actions.provider?.(),
+      editNow(),
+      props.actions.threadKind?.()
+    )
   const [pickerOpen, setPickerOpen] = createSignal(false)
   const [fullPickerOpen, setFullPickerOpen] = createSignal(false)
   const [reactionSearch, setReactionSearch] = createSignal("")
@@ -987,12 +1072,27 @@ const MessageActions: Component<{
   let picker: HTMLDivElement | undefined = undefined
   let searchInput: HTMLInputElement | undefined = undefined
   let moreButton: HTMLButtonElement | undefined = undefined
+  let movingToSearch = false
   const close = (): void => {
+    movingToSearch = false
     props.onCloseContext()
     setPickerOpen(false)
     setFullPickerOpen(false)
     setReactionSearch("")
     setMenuOpen(false)
+  }
+  const openFullPicker = (): void => {
+    // Removing More removes the focused node. Its focusout is an internal
+    // handoff, not an outside dismissal; keep the picker until search owns focus.
+    movingToSearch = true
+    setMenuOpen(false)
+    props.onCloseContext()
+    setPickerOpen(true)
+    setFullPickerOpen(true)
+    queueMicrotask(() => {
+      searchInput?.focus()
+      movingToSearch = false
+    })
   }
 
   createEffect(() => {
@@ -1134,6 +1234,10 @@ const MessageActions: Component<{
         CONNECTOR_QUICK_REACTIONS.includes(choice.emoji as never)
       )
   )
+  const isGroupMe = () =>
+    props.actions.provider?.()?.trim().toLowerCase() === "groupme"
+  const customChoice = (value: string) =>
+    isGroupMe() && !!parseGroupMeReactionKey(value)
 
   // Copy confirms in place (Check icon), like the agent chat's copy button;
   // the toast from `onCopy` still reports success or failure.
@@ -1142,8 +1246,8 @@ const MessageActions: Component<{
   let copiedTimer: ReturnType<typeof setTimeout> | undefined
   onCleanup(() => clearTimeout(copiedTimer))
   createEffect(() => {
-    props.message.text
-    props.message.messageId
+    void props.message.text
+    void props.message.messageId
     clearTimeout(copiedTimer)
     setCopied(false)
   })
@@ -1174,6 +1278,7 @@ const MessageActions: Component<{
         class="v2-connector-message-actions"
         data-testid="message-actions"
         onFocusOut={(event) => {
+          if (movingToSearch) return
           // Closing on focus leaving the whole bar (not on moving between its
           // own buttons) is what lets Tab walk the menu without it vanishing.
           if (event.currentTarget.contains(event.relatedTarget as Node)) return
@@ -1227,7 +1332,14 @@ const MessageActions: Component<{
             </Show>
           </button>
         </Show>
-        <Show when={allowed().canEdit || allowed().canDelete}>
+        <Show
+          when={
+            allowed().canEdit ||
+            allowed().canDelete ||
+            allowed().canDeleteForEveryone ||
+            (!!props.actions.onPin && !!props.message.messageId)
+          }
+        >
           <button
             type="button"
             class="v2-connector-message-action"
@@ -1290,7 +1402,9 @@ const MessageActions: Component<{
                     role="menuitem"
                     class="v2-connector-reaction-choice"
                     aria-label={t(msg("React with {{emoji}}"), {
-                      emoji: choice.emoji,
+                      emoji: customChoice(choice.emoji)
+                        ? choice.title || t(msg("GroupMe emoji"))
+                        : choice.emoji,
                     })}
                     title={choice.title}
                     onClick={() => {
@@ -1298,7 +1412,39 @@ const MessageActions: Component<{
                       props.actions.onReact(props.message, choice.emoji)
                     }}
                   >
-                    <span aria-hidden="true">{choice.emoji}</span>
+                    <Show
+                      when={customChoice(choice.emoji)}
+                      fallback={<span aria-hidden="true">{choice.emoji}</span>}
+                    >
+                      <Show
+                        when={groupMeReactionSprite({
+                          customEmojiId: choice.emoji,
+                        })}
+                        fallback={
+                          <span
+                            aria-hidden="true"
+                            class="max-w-full truncate text-xs"
+                          >
+                            {choice.title || t(msg("GroupMe emoji"))}
+                          </span>
+                        }
+                      >
+                        {(sprite) => (
+                          <span
+                            aria-hidden="true"
+                            style={{
+                              display: "inline-block",
+                              width: "16px",
+                              height: "16px",
+                              "background-image": `url("${sprite().url}")`,
+                              "background-size": "16px auto",
+                              "background-position": `0 ${sprite().offset}px`,
+                              "background-repeat": "no-repeat",
+                            }}
+                          />
+                        )}
+                      </Show>
+                    </Show>
                   </button>
                 )}
               </For>
@@ -1313,10 +1459,7 @@ const MessageActions: Component<{
                 type="button"
                 role="menuitem"
                 class="v2-connector-reaction-more"
-                onClick={() => {
-                  setFullPickerOpen(true)
-                  queueMicrotask(() => searchInput?.focus())
-                }}
+                onClick={openFullPicker}
               >
                 {t(msg("More"))}
               </button>
@@ -1329,7 +1472,8 @@ const MessageActions: Component<{
             <Show
               when={
                 fullPickerOpen() &&
-                props.actions.reactionOptions().customAllowed
+                props.actions.reactionOptions().customAllowed &&
+                !isGroupMe()
               }
             >
               <span class="v2-connector-reaction-note">
@@ -1360,6 +1504,7 @@ const MessageActions: Component<{
                 "z-index": 50,
               }}
               onFocusOut={(event) => {
+                if (movingToSearch) return
                 if (moreButton?.contains(event.relatedTarget as Node)) return
                 if (!event.currentTarget.contains(event.relatedTarget as Node))
                   close()
@@ -1430,13 +1575,7 @@ const MessageActions: Component<{
                     role="menuitem"
                     class="v2-connector-menu-reactions-more"
                     aria-label={t(msg("More reactions"))}
-                    onClick={() => {
-                      setMenuOpen(false)
-                      props.onCloseContext()
-                      setPickerOpen(true)
-                      setFullPickerOpen(true)
-                      queueMicrotask(() => searchInput?.focus())
-                    }}
+                    onClick={openFullPicker}
                   >
                     {t(msg("More"))}
                   </button>
@@ -1486,6 +1625,18 @@ const MessageActions: Component<{
                   {t(msg("Edit"))}
                 </button>
               </Show>
+              <Show when={props.actions.onPin && props.message.messageId}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close()
+                    props.actions.onPin?.(props.message)
+                  }}
+                >
+                  {t(msg("Pin message"))}
+                </button>
+              </Show>
               <Show when={allowed().canDeleteForEveryone}>
                 <button
                   type="button"
@@ -1530,9 +1681,15 @@ const PlatformMessageRow: Component<{
   parent: ConnectorMessage | undefined
   actions: MessageRowActions
   onJumpToParent: (messageID: string) => void
+  scopeKey: string
 }> = (props) => {
   const t = useT()
   const item = () => props.item
+  const hasGroupMeEmoji = () =>
+    props.platform === "groupme" &&
+    connectorMessageAttachments(item().message).some(
+      (attachment) => attachment.type === "emoji"
+    )
   const senderName = () => item().message.senderName || item().message.senderId
   const authorName = () =>
     item().message.isFromSelf ? t(msg("You")) : senderName()
@@ -1702,10 +1859,9 @@ const PlatformMessageRow: Component<{
     // was added for in the add direction; arming it only there left the
     // remove direction wide open.
     armClickShield()
-    const mine =
-      connectorVisibleReactions(message.reactions).find(
-        (reaction) => reaction.byMe
-      )?.emoji ?? ""
+    const mine = connectorVisibleReactions(message.reactions).some(
+      (reaction) => reaction.byMe
+    )
     if (mine) {
       noteGesture("quick-react remove")
       props.actions.onReact(message, "")
@@ -1992,7 +2148,10 @@ const PlatformMessageRow: Component<{
   const renderAttachments = () => (
     <Key
       each={groupConnectorAttachments(
-        connectorMessageAttachments(item().message)
+        connectorMessageAttachments(item().message).filter(
+          (attachment) =>
+            props.platform !== "groupme" || attachment.type !== "emoji"
+        )
       )}
       by={(group) =>
         `${group.kind}-${group.start}-${group.kind === "images" && group.attachments.length > 1 ? "collage" : "single"}`
@@ -2007,7 +2166,22 @@ const PlatformMessageRow: Component<{
               ? value.attachment
               : current.attachment
           }
-          return <ConnectorAttachmentView attachment={attachment()} />
+          return (
+            <Show
+              when={
+                props.platform === "groupme" &&
+                ["poll", "event", "album", "unsupported"].includes(
+                  attachment().type
+                )
+              }
+              fallback={<ConnectorAttachmentView attachment={attachment()} />}
+            >
+              <GroupMeRichContent
+                attachment={attachment()}
+                onOpen={props.actions.onOpenGroupMe}
+              />
+            </Show>
+          )
         }
         const images = () => {
           const value = group()
@@ -2191,17 +2365,29 @@ const PlatformMessageRow: Component<{
             onJump={() => props.onJumpToParent(item().message.replyToMessageId)}
           />
         </Show>
-        {/* Attachment-only messages (text "") skip the bubble entirely —
-            their attachments stand alone. */}
-        <Show when={connectorMessageHasText(item().message)}>
+        {/* Inline emoji metadata stays with its text or readable fallback. */}
+        <Show
+          when={connectorMessageHasText(item().message) || hasGroupMeEmoji()}
+        >
           <div class="connector-bubble">
             <span class="sr-only">
               {item().message.isFromSelf ? t(msg("You")) : senderName()}
               {": "}
             </span>
-            <MarkdownRenderer>
-              {normalizePlatformMarkup(item().message.text, props.platform)}
-            </MarkdownRenderer>
+            <Show
+              when={hasGroupMeEmoji()}
+              fallback={
+                <MarkdownRenderer>
+                  {normalizePlatformMarkup(item().message.text, props.platform)}
+                </MarkdownRenderer>
+              }
+            >
+              <GroupMeMessageText
+                text={item().message.text}
+                attachments={connectorMessageAttachments(item().message)}
+                identity={`${props.scopeKey}\u0000${item().message.id}\u0000${item().message.messageId}`}
+              />
+            </Show>
             <Show when={connectorMessageWasEdited(item().message)}>
               <span class="v2-connector-edited" data-testid="edited-marker">
                 {t(msg("edited"))}
@@ -2213,6 +2399,7 @@ const PlatformMessageRow: Component<{
             {/* Telegram keeps reactions inside the bubble they belong to. */}
             <ReactionPills
               message={item().message}
+              reactionOptions={props.actions.reactionOptions}
               onReact={(emoji) => props.actions.onReact(item().message, emoji)}
             />
           </div>
@@ -2220,9 +2407,12 @@ const PlatformMessageRow: Component<{
         {renderAttachments()}
         {/* No bubble to hold them: an attachment-only message keeps its
             reactions underneath. */}
-        <Show when={!connectorMessageHasText(item().message)}>
+        <Show
+          when={!connectorMessageHasText(item().message) && !hasGroupMeEmoji()}
+        >
           <ReactionPills
             message={item().message}
+            reactionOptions={props.actions.reactionOptions}
             onReact={(emoji) => props.actions.onReact(item().message, emoji)}
           />
         </Show>
@@ -2374,13 +2564,20 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // recorder stops media tracks when this signal unmounts it.
     if (props.privateMode) setRecording(false)
   })
-  // The message the next send replies to, and the one being rewritten. They
-  // are mutually exclusive: an edit replaces a message, a reply answers one.
+  // Edit and reply have separate submission paths. The original send's reply
+  // context stays intact underneath the editor and returns on cancel or save.
   const [replyTo, setReplyTo] = createSignal<ConnectorMessage | null>(null)
   const [editing, setEditing] = createSignal<ConnectorMessage | null>(null)
+  // Editing has its own text. The original composer remains intact underneath,
+  // including live File objects and any original send still awaiting receipt.
+  const [editText, setEditText] = createSignal("")
+  const [editIntent, setEditIntent] = createSignal<DraftMeta["connectorSend"]>()
+  const [savingEdit, setSavingEdit] = createSignal(false)
+  let editFlight: object | null = null
   let disposed = false
   onCleanup(() => {
     disposed = true
+    editFlight = null
   })
   // @mentions inserted from the picker. Kept as inserted, then filtered at
   // send time against what is still in the text.
@@ -2449,6 +2646,33 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // graph the app has active, so let the server derive it from the thread.
     kgID: () => null,
   })
+  const editorDraft = useComposerDraft({
+    agentID: () => `connector-edit:${props.session.id}`,
+    kgID: () => null,
+    localOnly: true,
+  })
+  const persistEditText = (text: string): void => {
+    const target = editing()
+    if (target)
+      editorDraft.save(text, {
+        composerMode: "thread",
+        editingMessageId: target.messageId,
+        ...(target.isFromSelf
+          ? {
+              editingMessage: {
+                id: target.id,
+                messageId: target.messageId,
+                isFromSelf: true as const,
+                sentAt: target.sentAt,
+                senderId: target.senderId,
+                senderName: target.senderName,
+                editedAt: target.editedAt ?? "",
+              },
+            }
+          : {}),
+        ...(editIntent() ? { connectorSend: editIntent() } : {}),
+      })
+  }
   /** Identity of the draft last applied, so each is restored at most once. */
   let lastAppliedDraft: string | null = null
   // Completion owns the captured draft, even if this surface now shows another
@@ -2504,14 +2728,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   /**
    * Mirrors the composer into the draft store.
    *
-   * An edit is transactional UI state rather than the thread's draft — the
-   * same rule the Ditto composer applies — so a rewrite in progress is never
-   * stored, and abandoning it cannot resurface as a draft later. An emptied
+   * The separate editor never replaces this original thread draft. An emptied
    * composer DISCARDS, which also cancels any keystroke still waiting on the
    * debounce so it cannot re-create the row just after a send cleared it.
    */
   const persistDraft = (text: string): void => {
-    if (editing() || props.privateMode) return
+    if (props.privateMode) return
     const meta = draftMeta()
     // An empty composer is only truly empty if there is nothing to come back
     // to. A chosen reply target is content the user selected, and losing that
@@ -2531,7 +2753,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     on(
       () => [files().length, replyTo()?.messageId ?? "", mentions().length],
       () => {
-        if (editing() || props.privateMode) return
+        if (props.privateMode) return
         const text = draft()
         const meta = draftMeta()
         // Persist a reply target even with an empty textarea: picking a
@@ -2558,14 +2780,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * `setDraftSignal`, NOT `setDraft`: persisting here would DISCARD the draft
    * saved for the thread being opened.
    */
-  const resetComposerForSession = (): void => {
+  const resetComposerForSession = (resetEditor = true): void => {
     cancelTyping()
     setDraftSignal("")
     lastAppliedDraft = null
     pendingReplyToMessageId = ""
     setFiles([])
     setReplyTo(null)
-    setEditing(null)
+    if (resetEditor) {
+      setEditing(null)
+      setEditText("")
+      setEditIntent(undefined)
+      setSavingEdit(false)
+      editFlight = null
+      lastAppliedEditDraft = null
+    }
     setMentions([])
     setSendIntent(undefined)
     setRetryIntent(undefined)
@@ -2582,23 +2811,79 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // overwrites text already in the box: whatever the user has typed since is
   // newer than anything being restored.
   let previousComposerScope: string | null = null
+  let lastAppliedEditDraft: string | null = null
   createEffect(() => {
     const scopeKey = composerDraft.scopeKey()
     const resolved = composerDraft.hydration()
+    const resolvedEdit = editorDraft.hydration()
     if (previousComposerScope !== null && previousComposerScope !== scopeKey) {
       untrack(resetComposerForSession)
     }
     previousComposerScope = scopeKey
+    if (resolvedEdit) {
+      const identity = JSON.stringify([
+        scopeKey,
+        resolvedEdit.updatedAt,
+        resolvedEdit.prompt,
+        resolvedEdit.meta,
+      ])
+      const messageId = resolvedEdit.meta?.editingMessageId
+      // Track canonical hydration even when the local editor draft arrives first.
+      const canonical = messageId
+        ? thread.messages().find((message) => message.messageId === messageId)
+        : undefined
+      const snapshot = resolvedEdit.meta?.editingMessage
+      const restored =
+        canonical ??
+        (snapshot &&
+        snapshot.messageId === messageId &&
+        snapshot.isFromSelf === true &&
+        typeof snapshot.id === "string" &&
+        typeof snapshot.sentAt === "string" &&
+        Number.isFinite(Date.parse(snapshot.sentAt))
+          ? {
+              ...snapshot,
+              text: resolvedEdit.prompt,
+              clientActionId: "",
+              senderAvatarUrl: "",
+              replyToMessageId: "",
+              reactions: [],
+              attachments: [],
+            }
+          : undefined)
+      if (identity !== lastAppliedEditDraft && (!messageId || restored))
+        untrack(() => {
+          const previouslyApplied = lastAppliedEditDraft
+          lastAppliedEditDraft = identity
+          if (!messageId) {
+            if (previouslyApplied && editorDraft.isDurable()) {
+              setEditing(null)
+              setEditText("")
+              setEditIntent(undefined)
+              setSavingEdit(false)
+              editFlight = null
+            }
+          } else if (!editing() && restored) {
+            setEditing(restored)
+            setEditText(resolvedEdit.prompt)
+            setEditIntent(resolvedEdit.meta?.connectorSend)
+          }
+        })
+    }
     if (!resolved) return
     // The provider composer and private Ditto ChatFeed share a durable draft
     // endpoint. Never restore a private prompt into the box that posts to the
     // real external conversation.
     if (resolved.meta?.composerMode === "ditto") return
-    const identity = `${scopeKey}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
+    const identity = JSON.stringify([
+      scopeKey,
+      resolved.updatedAt,
+      resolved.prompt,
+      resolved.meta,
+    ])
     if (identity === lastAppliedDraft) return
     lastAppliedDraft = identity
     untrack(() => {
-      if (editing()) return
       if (draft() !== "" && draft() !== resolved.prompt) return
       const meta = resolved.meta
       setSendIntent(meta?.connectorSend)
@@ -2607,7 +2892,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // text-equality shortcut must not skip its metadata.
       if (draft() === resolved.prompt && !hasRestorableMeta(meta)) return
       setDraftSignal(resolved.prompt)
-      if (meta?.mentions?.length) setMentions([...meta.mentions])
+      if (
+        meta?.mentions?.length &&
+        JSON.stringify(mentions()) !== JSON.stringify(meta.mentions)
+      )
+        setMentions([...meta.mentions])
       // Only NEW attachment refs earn the re-attach banner. Every ordinary
       // save mirrors the attachment the user just staged, and its echo arrives
       // here with the same name/size/type — re-listing it claimed the file the
@@ -2697,6 +2986,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     )
       return
     if (
+      captured &&
+      captured.scope.agentID === forSessionID &&
+      captured.scope.accountVersion === accountScopedStateVersion() &&
+      isConnectorSendRejected(error, actionId, forSessionID)
+    ) {
+      if (composerDraft.retireRejected(captured.scope, actionId)) {
+        sentDrafts.delete(forSessionID)
+        if (forSessionID === props.session.id) {
+          if (sendIntent()?.actionId === actionId) setSendIntent(undefined)
+          if (retryIntent()?.actionId === actionId) setRetryIntent(undefined)
+        }
+      }
+      return
+    }
+    if (
       (!captured ||
         captured.scope.accountVersion === accountScopedStateVersion()) &&
       forSessionID === props.session.id &&
@@ -2738,7 +3042,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       if (props.privateMode) {
         // The private composer shares the draft endpoint and may now hold a
         // newer question. Clear only this hidden provider composer's signals.
-        untrack(resetComposerForSession)
+        untrack(() => resetComposerForSession(false))
         return
       }
       // The provider has now acknowledged this operation. Newer text still
@@ -2757,7 +3061,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // one (the 2026-09-15 live report — banner still visible after the
       // message had delivered).
       setRestoredAttachments([])
-      if (editing()) return
       persistDraft(draft())
       // Everything else is the composer's CURRENT intent, and is cleared only
       // if the composer has not moved on since this send was launched.
@@ -2776,7 +3079,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
             )
         )
       )
-      if (fieldRef && !draft()) fieldRef.style.height = ""
+      if (fieldRef && !draft() && !editing()) fieldRef.style.height = ""
     },
   })
   const connections = useConnectorConnections()
@@ -3527,16 +3830,17 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   /** Stages files for the next message sent to the connector thread. */
   const attachFiles = (incoming: readonly File[]): void => {
+    if (editing()) {
+      if (incoming.length)
+        toast.error(t(msg("Finish editing before attaching files.")))
+      return
+    }
     // Re-attaching lost bytes after reload is still the original intent; the
     // complete content fingerprint below decides whether the files match.
     bumpComposerRevision(pendingReattach().length === 0)
     if (incoming.length === 0) return
     if (!composer().enabled) {
       toast.error(composer().hint)
-      return
-    }
-    if (platform() === "groupme") {
-      toast.error(t(msg("GroupMe currently supports text messages only.")))
       return
     }
     const named = incoming.map((file) => {
@@ -3571,7 +3875,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       .catch(() => {
         /* submit reports a preparation failure and allows retry */
       })
-    if (selection.rejection) toast.error(selection.rejection)
+    if (selection.rejection)
+      toast.error(connectorFileRejectionMessage(selection, t))
   }
 
   const removeFile = (index: number): void => {
@@ -3612,23 +3917,71 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   /** Why attaching is unavailable right now, or "" when it is fine. */
   const attachDisabledReason = (): string => {
+    if (editing()) return t(msg("Editing your message"))
     if (!composer().enabled) return composer().hint
-    if (platform() === "groupme")
-      return t(msg("GroupMe currently supports text messages only."))
     return thread.isSending() ? t(msg("Sending…")) : ""
   }
 
+  const pendingEditDraft = createMemo(() => {
+    const saved = editorDraft.hydration()
+    return !editing() && saved?.meta?.editingMessageId ? saved : null
+  })
+  const [editClock, setEditClock] = createSignal(Date.now())
+  createEffect(() => {
+    const target = editing()
+    if (!target) return
+    const canonical = thread
+      .messages()
+      .find((message) => message.messageId === target.messageId)
+    // A newly loaded provider row supersedes the retained snapshot, including
+    // its ownership and send time; never replace the user's edit text.
+    if (canonical && canonical !== target) setEditing(canonical)
+    const current = canonical ?? target
+    const now = Date.now()
+    setEditClock(now)
+    if (
+      platform() !== "groupme" ||
+      !connectorMessageActions(
+        current,
+        platform(),
+        now,
+        props.session.metadata?.connectorThreadKind ??
+          props.session.metadata?.threadKind
+      ).canEdit
+    )
+      return
+    const timer = window.setTimeout(
+      () => setEditClock(Date.now()),
+      Math.max(0, Date.parse(current.sentAt) + 15 * 60 * 1000 - now)
+    )
+    onCleanup(() => window.clearTimeout(timer))
+  })
+  const editAllowed = (now = editClock()): boolean => {
+    const target = editing()
+    if (!target) return false
+    const canonical = thread
+      .messages()
+      .find((message) => message.messageId === target.messageId)
+    return connectorMessageActions(
+      canonical ?? target,
+      platform(),
+      now,
+      props.session.metadata?.connectorThreadKind ??
+        props.session.metadata?.threadKind
+    ).canEdit
+  }
   const canSubmit = (): boolean => {
     if (
       !composer().enabled ||
       thread.isSending() ||
       preparingSend() ||
-      pendingReattach().length > 0
+      savingEdit()
     )
       return false
     // An edit must have text: saving an empty message would be a delete, and
     // deleting is a different, deliberate action.
-    if (editing()) return draft().trim().length > 0
+    if (editing()) return editAllowed() && editText().trim().length > 0
+    if (pendingReattach().length > 0) return false
     return draft().trim().length > 0 || files().length > 0
   }
 
@@ -3650,6 +4003,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const beginReply = (message: ConnectorMessage): void => {
+    if (editing()) cancelEdit()
     bumpComposerRevision()
     setEditing(null)
     setReplyTo(message)
@@ -3657,14 +4011,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const beginEdit = (message: ConnectorMessage): void => {
-    bumpComposerRevision()
-    setReplyTo(null)
+    bumpComposerRevision(false)
     setEditing(message)
-    // The draft becomes the message being rewritten; its attachments stay
-    // where they are, because an edit changes text only.
-    setDraft(message.text)
-    setFiles([])
-    setMentions([])
+    setEditText(message.text)
+    setEditIntent(undefined)
+    editFlight = null
+    setSavingEdit(false)
+    setRecording(false)
+    persistEditText(message.text)
     requestAnimationFrame(() => {
       fieldRef?.focus()
       fieldRef?.setSelectionRange(message.text.length, message.text.length)
@@ -3673,9 +4027,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const cancelEdit = (): void => {
+    editorDraft.discard()
     setEditing(null)
-    setDraft("")
-    if (fieldRef) fieldRef.style.height = ""
+    setEditText("")
+    setEditIntent(undefined)
+    editFlight = null
+    setSavingEdit(false)
+    queueMicrotask(() => {
+      if (!disposed && fieldRef) autoGrow(fieldRef)
+    })
   }
 
   const copyMessage = (message: ConnectorMessage): Promise<boolean> =>
@@ -3685,14 +4045,50 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       return copied
     })
 
+  const [groupMeRequest, setGroupMeRequest] =
+    createSignal<GroupMeToolRequest | null>(null)
+  const groupMeToolsAvailable = () =>
+    platform() === "groupme" &&
+    (
+      props.session.metadata?.connectorThreadKind ||
+      props.session.metadata?.threadKind ||
+      ""
+    )
+      .trim()
+      .toLowerCase() !== "dm" &&
+    !props.privateMode
+  const openGroupMeTool = (
+    request: GroupMeRichReference | { kind: "pin"; id: string }
+  ) => {
+    const uid = user()?.uid
+    if (!uid || props.privateMode) return
+    setGroupMeRequest({
+      ...request,
+      sessionId: props.session.id,
+      uid,
+      accountVersion: accountScopedStateVersion(),
+    })
+  }
   const messageActions: MessageRowActions = {
     provider: () => props.session.metadata?.provider,
+    threadKind: () =>
+      props.session.metadata?.connectorThreadKind ||
+      props.session.metadata?.threadKind,
     onReply: beginReply,
     onReact: (message, emoji) => thread.react(message.messageId, emoji),
     onCopy: copyMessage,
     onEdit: beginEdit,
     onDelete: (message, forEveryone) =>
       thread.remove(message.messageId, forEveryone),
+    get onPin() {
+      return groupMeToolsAvailable() && composer().enabled
+        ? (message: ConnectorMessage) =>
+            openGroupMeTool({ kind: "pin", id: message.messageId })
+        : undefined
+    },
+    get onOpenGroupMe() {
+      return groupMeToolsAvailable() ? openGroupMeTool : undefined
+    },
     reactionOptions: thread.reactionOptions,
   }
 
@@ -3705,7 +4101,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   /** The @mention token the caret sits in, when the composer can mention. */
   const activeMention = createMemo(() => {
-    if (!composer().enabled) return null
+    if (!composer().enabled || editing()) return null
     return connectorMentionQuery(draft(), mentionCaret())
   })
 
@@ -3772,7 +4168,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   const submit = async (): Promise<void> => {
     if (props.privateMode || !canSubmit()) return
-    const text = draft().trim()
+    const text = (editing() ? editText() : draft()).trim()
     if (platform() === "groupme" && Array.from(text).length > 4000) {
       toast.error(
         t(msg("Shorten your GroupMe message to 4,000 characters or fewer."))
@@ -3782,12 +4178,69 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     const target = editing()
     if (target) {
       // An edit is not a send: it rewrites a message that already exists,
-      // and carries no attachments, reply target, or idempotency key.
-      if (!text) return
-      setEditing(null)
-      thread.edit(target.messageId, text)
-      setDraft("")
-      if (fieldRef) fieldRef.style.height = ""
+      // and carries no attachments or reply target. Its local intent identity
+      // ensures a receipt cannot retire a newer edit draft.
+      if (!text || !editAllowed(Date.now())) return
+      const scope = editorDraft.scope()
+      const principal = user()
+      if (!scope || !principal) return
+      const captured = { ...scope }
+      const capturedKey = editorDraft.scopeKey()
+      const payload = JSON.stringify([target.messageId, text])
+      const actionId =
+        editIntent()?.payload === payload
+          ? editIntent()!.actionId
+          : crypto.randomUUID()
+      setEditIntent({ actionId, payload })
+      persistEditText(editText())
+      if (platform() === "groupme" && !editorDraft.isDurable()) {
+        toast.error(
+          t(
+            msg(
+              "Your changes couldn't be saved on this device. Try again before submitting."
+            )
+          )
+        )
+        return
+      }
+      const flight = {}
+      editFlight = flight
+      setSavingEdit(true)
+      try {
+        const message = await thread.edit(target.messageId, text, actionId)
+        if (!message || message.messageId !== target.messageId) return
+        // Record the captured receipt even after an account change. The draft
+        // hook fences its mirror/network writes against the active principal.
+        editorDraft.discardSent(captured, actionId)
+        if (
+          captured.uid !== user()?.uid ||
+          captured.accountVersion !== accountScopedStateVersion()
+        )
+          return
+        if (
+          !disposed &&
+          editFlight === flight &&
+          editorDraft.scopeKey() === capturedKey &&
+          captured.uid === user()?.uid &&
+          captured.accountVersion === accountScopedStateVersion() &&
+          editIntent()?.actionId === actionId
+        ) {
+          setEditing(null)
+          setEditText("")
+          setEditIntent(undefined)
+          queueMicrotask(() => {
+            if (!disposed && fieldRef) autoGrow(fieldRef)
+          })
+        }
+      } catch {
+        // The hook reports the error. Keep the editor text and its original
+        // draft so an explicit retry or cancel remains possible.
+      } finally {
+        if (!disposed && editFlight === flight) {
+          editFlight = null
+          setSavingEdit(false)
+        }
+      }
       return
     }
     const attached = files()
@@ -3843,6 +4296,16 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // Persist synchronously BEFORE dispatch: a reload during the request is an
     // uncertain delivery, and must keep the same operation ID too.
     persistDraft(draft())
+    if (platform() === "groupme" && !composerDraft.isDurable()) {
+      toast.error(
+        t(
+          msg(
+            "Your changes couldn't be saved on this device. Try again before submitting."
+          )
+        )
+      )
+      return
+    }
     sentDrafts.set(scope.agentID, { scope, actionId, principal: user() })
     thread.send(text, {
       files: attached,
@@ -3892,6 +4355,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       data-testid="v2-connector-chat"
       data-conversation-layout={compactConversation() ? "channel" : "bubble"}
     >
+      <Show when={groupMeToolsAvailable()}>
+        <GroupMeConversationTools
+          sessionId={props.session.id}
+          canWrite={composer().enabled}
+          request={groupMeRequest()}
+          onRequestHandled={() => setGroupMeRequest(null)}
+          renderMedia={(attachment) => (
+            <ConnectorAttachmentView attachment={attachment} />
+          )}
+          onJumpToMessage={(messageId) => jumpToMessage(messageId)}
+          canJumpToMessage={(messageId) =>
+            thread.messages().some((message) => message.messageId === messageId)
+          }
+        />
+      </Show>
       <div
         ref={setScrollRef}
         class="v2-connector-chat-scroll"
@@ -4049,6 +4527,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                         )}
                         actions={messageActions}
                         onJumpToParent={jumpToMessage}
+                        scopeKey={`${user()?.uid ?? ""}\u0000${accountScopedStateVersion()}\u0000${props.session.id}`}
                       />
                     </>
                   )}
@@ -4190,6 +4669,27 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               )}
             </Show>
           </div>
+          <Show when={pendingEditDraft()}>
+            {(saved) => (
+              <div
+                role="status"
+                data-testid="pending-edit-draft"
+                class="px-3 py-2 text-sm"
+              >
+                <span>
+                  {t(msg("Editing your message"))} · {t(msg("Loading…"))}
+                </span>
+                <p class="break-words">{saved().prompt}</p>
+                <button
+                  type="button"
+                  class="min-h-11 underline"
+                  onClick={cancelEdit}
+                >
+                  {t(msg("Cancel edit"))}
+                </button>
+              </div>
+            )}
+          </Show>
           <Show when={replyTo() || editing()}>
             {(_present) => (
               <div
@@ -4225,9 +4725,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                   type="button"
                   class="v2-connector-compose-context-cancel"
                   onClick={() => {
-                    bumpComposerRevision()
+                    bumpComposerRevision(!editing())
                     if (editing()) cancelEdit()
-                    setReplyTo(null)
+                    else setReplyTo(null)
                     fieldRef?.focus()
                   }}
                   aria-label={
@@ -4250,7 +4750,16 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           silently. Only what is STILL missing shows: a ref whose file is
           staged in the tray needs no re-attach, so an in-flight send or a
           re-staged file never reads as a lost draft. */}
-          <Show when={pendingReattach().length > 0}>
+          <Show when={editing() && !editorDraft.isDurable()}>
+            <p role="status" class="px-3 text-sm text-muted-foreground">
+              {t(
+                msg(
+                  "Your changes couldn't be saved on this device. Try again before submitting."
+                )
+              )}
+            </p>
+          </Show>
+          <Show when={!editing() && pendingReattach().length > 0}>
             <div
               class="v2-connector-draft-restored-note"
               role="status"
@@ -4280,7 +4789,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               </button>
             </div>
           </Show>
-          <Show when={files().length > 0}>
+          <Show when={!editing() && files().length > 0}>
             <ul
               class="v2-connector-attach-tray"
               aria-label={t(msg("Files to send"))}
@@ -4364,6 +4873,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                   }}
                   onTranscribe={(text) => {
                     setRecording(false)
+                    if (editing()) return
                     bumpComposerRevision()
                     // Transcription joins the draft rather than replacing it: the
                     // user may have typed half the question already.
@@ -4411,14 +4921,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                   rows="1"
                   placeholder={connectorComposerPlaceholder(chatLabel())}
                   aria-label={connectorComposerPlaceholder(chatLabel())}
-                  value={draft()}
+                  value={editing() ? editText() : draft()}
                   onInput={(event) => {
                     // The ONLY signal of user intent for the text. Bumped here
                     // rather than in setDraft, because the surface itself calls
                     // setDraft during a send's own cleanup and a send must be
                     // able to own its own completion.
-                    bumpComposerRevision()
+                    bumpComposerRevision(!editing())
                     const next = event.currentTarget.value
+                    if (editing()) {
+                      setEditIntent(undefined)
+                      setEditText(next)
+                      persistEditText(next)
+                      autoGrow(event.currentTarget)
+                      return
+                    }
                     setDraft(next)
                     // Typing is what the user is doing right now; an emptied
                     // composer means they stopped.
@@ -4431,18 +4948,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                     // The roster is only worth fetching once the user reaches for
                     // a mention; before that this thread costs nothing extra.
                     if (
+                      !editing() &&
                       !mentionsRequested() &&
                       next.includes("@") &&
-                      platform() !== "groupme"
+                      (platform() !== "groupme" || groupMeToolsAvailable())
                     ) {
                       setMentionsRequested(true)
                     }
                     autoGrow(event.currentTarget)
                   }}
                   onClick={(event) =>
+                    !editing() &&
                     setMentionCaret(event.currentTarget.selectionStart ?? 0)
                   }
                   onKeyUp={(event) =>
+                    !editing() &&
                     setMentionCaret(event.currentTarget.selectionStart ?? 0)
                   }
                   onPaste={(event) => {
@@ -4461,9 +4981,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                     if (handleMentionKey(event)) return
                     if (event.key === "Escape" && (replyTo() || editing())) {
                       event.preventDefault()
-                      bumpComposerRevision()
+                      bumpComposerRevision(!editing())
                       if (editing()) cancelEdit()
-                      setReplyTo(null)
+                      else setReplyTo(null)
                       return
                     }
                     // isComposing: Enter during CJK IME composition confirms the
@@ -4490,7 +5010,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 }
               >
                 <Show
-                  when={thread.isSending()}
+                  when={thread.isSending() || savingEdit()}
                   fallback={
                     <Show when={editing()} fallback={<V2Icon name="send" />}>
                       <Check size={18} aria-hidden="true" />
