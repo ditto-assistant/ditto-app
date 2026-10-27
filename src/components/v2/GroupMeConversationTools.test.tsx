@@ -4089,6 +4089,30 @@ it("describes an all-day event by its local date without exposing midnight endpo
   expect(date).not.toHaveTextContent(/Nov 2|12:00|00:00/)
 })
 
+it.each(["America/Los_Angeles", "America/New_York"])(
+  "labels a timed event's zone only when it differs from the viewer in %s",
+  async (viewerZone) => {
+    vi.stubEnv("TZ", viewerZone)
+    expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(viewerZone)
+    mocks.event.mockResolvedValue({
+      ok: {
+        ...event,
+        startsAt: "2026-12-01T14:00:00Z",
+        endsAt: "2026-12-01T15:00:00Z",
+        timeZone: "America/New_York",
+      },
+    })
+    mount({ request: request("event", event.id) })
+    await screen.findByRole("heading", { name: "Synthetic meeting" })
+    const date = screen.getByText(/9:00/)
+    expect(date).toHaveTextContent("10:00")
+    if (viewerZone === "America/Los_Angeles")
+      expect(date).toHaveTextContent("· Eastern Time")
+    else expect(date).not.toHaveTextContent("Eastern Time")
+    expect(screen.queryByText(/America\/New_York/)).toBeNull()
+  }
+)
+
 it.each([false, true])(
   "labels a poll's closing date (closed=%s)",
   async (closed) => {

@@ -1253,6 +1253,24 @@ export default function GroupMeConversationTools(props: {
   }
   const displayDate = (value: string) =>
     groupMeDisplayDate(value) || t(msg("Date unavailable"))
+  const displayEventDate = (event: GroupMeEvent) => {
+    const date = groupMeDisplayEventDate(event) || t(msg("Date unavailable"))
+    if (event.isAllDay) return t(msg("{{date}} · All day"), { date })
+    if (event.timeZone) {
+      try {
+        const eventZone = new Intl.DateTimeFormat(undefined, {
+          timeZone: event.timeZone,
+        }).resolvedOptions().timeZone
+        const viewerZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+        const timeZone = groupMeDisplayTimeZone(event.timeZone, event.startsAt)
+        if (eventZone !== viewerZone && timeZone)
+          return t(msg("{{date}} · {{timeZone}}"), { date, timeZone })
+      } catch {
+        // An invalid provider zone must not expose its raw identifier.
+      }
+    }
+    return date
+  }
   const pollOptions = createMemo(() => {
     const options = form().options.split(/\r?\n/)
     return options.length < 2 ? [...options, ""] : options
@@ -1987,24 +2005,7 @@ export default function GroupMeConversationTools(props: {
                       <h2 class="text-base font-semibold break-words [overflow-wrap:anywhere]">
                         {event().title}
                       </h2>
-                      <p class="text-sm">
-                        {event().isAllDay
-                          ? t(msg("{{date}} · All day"), {
-                              date:
-                                groupMeDisplayEventDate(event()) ||
-                                t(msg("Date unavailable")),
-                            })
-                          : groupMeDisplayEventDate(event()) ||
-                            t(msg("Date unavailable"))}
-                      </p>
-                      <Show when={!event().isAllDay && event().timeZone}>
-                        <p class="text-xs text-muted-foreground">
-                          {groupMeDisplayTimeZone(
-                            event().timeZone,
-                            event().startsAt
-                          )}
-                        </p>
-                      </Show>
+                      <p class="text-sm">{displayEventDate(event())}</p>
                       <Show when={event().location}>
                         <p class="text-sm break-words">{event().location}</p>
                       </Show>
