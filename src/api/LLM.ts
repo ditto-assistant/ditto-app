@@ -17,6 +17,7 @@ import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
 import { addSimulatorConversation } from "@/simulator/mockChatState"
+import { simulatorScenario } from "@/simulator/simulatorScenario"
 import {
   isWorkflowFromChatPrompt,
   runWorkflowFromChatTurn,
@@ -860,6 +861,20 @@ export async function prompt(opts: {
       await new Promise((resolve) => setTimeout(resolve, 120))
       const text = `Got it, noted: ${inputText.slice(0, 120)}`
       opts.textCallback?.(text)
+      const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+      opts.onPairID?.(memory.id)
+      return text
+    }
+
+    // This scenario tests the actual send -> empty composer -> followup
+    // lifecycle. Keep its reply bounded instead of the long scroll fixture.
+    if (simulatorScenario() === "prompt-autocomplete") {
+      const text =
+        "The plan has three decisions: freeze the scope today, ask Maya to confirm the checklist, and have Sam verify the release build. The remaining question is who owns the final review."
+      for (const chunk of text.match(/[\s\S]{1,32}/g) ?? [text]) {
+        await new Promise((resolve) => setTimeout(resolve, 35))
+        opts.textCallback?.(chunk)
+      }
       const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
       opts.onPairID?.(memory.id)
       return text

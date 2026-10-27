@@ -266,6 +266,9 @@ import {
 } from "@/lib/genUIProvenance"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
+import { usePromptAutocomplete } from "@/hooks/usePromptAutocompletePreference"
+import { usePromptSuggestions } from "@/hooks/usePromptSuggestions"
+import { PromptSuggestionGhost } from "@/components/composer/PromptSuggestionGhost"
 import {
   CODE_NEW_TASK_DRAFT_AGENT,
   codeTaskDraft,
@@ -4502,6 +4505,8 @@ export default function SendMessage(props: SendMessageProps) {
       if (!sameQueueAccount())
         return { status: "queued", turnID: result.command?.turnID }
       applyQueueCommandEvent(result.event)
+      if (!a2uiAction && !codeChromeActive() && !codeThreadComposerActive())
+        promptSuggestions.markSent(targetAgentID, target.kgID)
       toast.success(t(msg("Queued for this agent")))
       return {
         status: "queued",
@@ -6232,6 +6237,8 @@ export default function SendMessage(props: SendMessageProps) {
           setRollbackData(null)
           dispatchMemoryUpdated({ action: "created" })
           if (!user.isLoading) user.refetch()
+          if (!submittedGenUIAction && !messageEdit && !submittedCodeThreadID)
+            promptSuggestions.markSent(targetAgentID, target.kgID)
           return {
             status:
               result.command.disposition === "starting" ? "started" : "queued",
@@ -6358,6 +6365,8 @@ export default function SendMessage(props: SendMessageProps) {
         }
         // Invalidate conversation count so frontend stays in sync
         dispatchMemoryUpdated({ action: "created" })
+        if (!submittedGenUIAction && !messageEdit && !submittedCodeThreadID)
+          promptSuggestions.markSent(targetAgentID, target.kgID)
         receipt = { status: "completed" }
       } catch (error) {
         if (!sameSubmissionAccount())
@@ -6908,6 +6917,28 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.isComposing || promptComposing()) return
+    if (
+      !mentionActive() &&
+      e.key === "Tab" &&
+      !e.shiftKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      acceptPromptSuggestion()
+    ) {
+      e.preventDefault()
+      return
+    }
+    if (
+      !mentionActive() &&
+      e.key === "Escape" &&
+      promptSuggestions.suggestion()
+    ) {
+      e.preventDefault()
+      promptSuggestions.dismiss()
+      return
+    }
     // Escape also dismisses an empty or loading skill picker.
     if (mentionActive() && e.key === "Escape") {
       e.preventDefault()
@@ -7046,6 +7077,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
     const val = e.currentTarget.value
     setComposerText(val)
+    updatePromptSelection(e.currentTarget)
     setComposerMentions((current) =>
       activeComposerContextMentions(val, current)
     )
@@ -7432,6 +7464,64 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   // Memoize expensive class computation
+  const promptAutocompleteEnabled = usePromptAutocomplete()
+  const [promptSelection, setPromptSelection] = createSignal<
+    readonly [number, number]
+  >([0, 0])
+  const [promptComposing, setPromptComposing] = createSignal(false)
+  const [promptGhostHeight, setPromptGhostHeight] = createSignal(0)
+  const updatePromptSelection = (textarea: HTMLTextAreaElement) => {
+    const start = textarea.selectionStart ?? 0
+    const end = textarea.selectionEnd ?? start
+    setPromptSelection((previous) =>
+      previous[0] === start && previous[1] === end ? previous : [start, end]
+    )
+  }
+  const promptSuggestions = usePromptSuggestions({
+    user: authUser,
+    accountVersion: accountScopedStateVersion,
+    agentId: () => pendingAgentThread()?.agentId ?? activeAgentId(),
+    kgId: activeKgID,
+    enabled: promptAutocompleteEnabled,
+    blocked: () =>
+      !aiDataConsentAccepted() ||
+      !!composerWriteBlockedReason() ||
+      temporaryComposerActive() ||
+      codeChromeActive() ||
+      codeThreadComposerActive() ||
+      !!editingMessage() ||
+      mentionActive() ||
+      isVoiceRecording() ||
+      images().length > 0 ||
+      documents().length > 0 ||
+      audios().length > 0 ||
+      visibleComposerMentions(composerText()).length > 0,
+    busy: () =>
+      isUploading() ||
+      (!pendingAgentThread() &&
+        (isVisibleAgentStreaming() ||
+          isThreadWaiting(activeAgentId()) ||
+          activeQueuedCount() > 0)),
+    focused: isTextareaFocused,
+    text: composerText,
+    selection: promptSelection,
+    composing: promptComposing,
+    newThread: () => !!pendingAgentThread(),
+    skipMemories: () => !memoryRecallEnabled(),
+    memorySourceProviders,
+  })
+  const acceptPromptSuggestion = () => {
+    const accepted = promptSuggestions.accept()
+    if (accepted === null) return false
+    setComposerText(accepted)
+    const textarea = textAreaRef
+    if (canFocusTextareaNode(textarea)) {
+      textarea.focus({ preventScroll: true })
+      textarea.setSelectionRange(accepted.length, accepted.length)
+      updatePromptSelection(textarea)
+    }
+    return true
+  }
   const textareaClass = createMemo(() =>
     cn(
       "resize-none w-full px-3 py-2.5 pr-12 rounded-lg transition-all", // Added pr-12 for button space
@@ -8832,6 +8922,17 @@ export default function SendMessage(props: SendMessageProps) {
                     isMac
                   )}
                   onKeyDown={handleKeyDown}
+                  onKeyUp={(event) =>
+                    updatePromptSelection(event.currentTarget)
+                  }
+                  onSelect={(event) =>
+                    updatePromptSelection(event.currentTarget)
+                  }
+                  onCompositionStart={() => setPromptComposing(true)}
+                  onCompositionEnd={(event) => {
+                    setPromptComposing(false)
+                    updatePromptSelection(event.currentTarget)
+                  }}
                   on:pointerdown={{
                     handleEvent: focusNativeComposerOnPointerDown,
                     capture: true,
@@ -8840,6 +8941,7 @@ export default function SendMessage(props: SendMessageProps) {
                   data-has-composer-mentions={
                     visibleComposerMentions(composerText()).length > 0
                   }
+                  data-has-prompt-suggestion={!!promptSuggestions.suggestion()}
                   aria-autocomplete="list"
                   aria-controls={
                     mentionActive() ? "composer-mention-listbox" : undefined
@@ -8859,8 +8961,9 @@ export default function SendMessage(props: SendMessageProps) {
                   onScroll={(event) =>
                     setComposerScrollTop(event.currentTarget.scrollTop)
                   }
-                  onFocus={() => {
+                  onFocus={(event) => {
                     setIsTextareaFocused(true)
+                    updatePromptSelection(event.currentTarget)
                     requestAnimationFrame(scrollTextareaIntoView)
                   }}
                   onBlur={(event) => {
@@ -8889,19 +8992,21 @@ export default function SendMessage(props: SendMessageProps) {
                     scheduleMentionTextareaFocus({ force: true })
                   }}
                   placeholder={
-                    shouldQueueSubmit()
-                      ? composerHasText()
-                        ? t(msg("Queue a follow-up..."))
-                        : activeQueuedCount() > 0
-                          ? t(msg("{{count}} queued"), {
-                              count: activeQueuedCount(),
-                            })
-                          : isVisibleAgentStreaming()
-                            ? t(msg("Ditto is typing..."))
-                            : defaultComposerPlaceholder()
-                      : isVisibleAgentStreaming() && !composerHasText()
-                        ? t(msg("Ditto is typing..."))
-                        : defaultComposerPlaceholder()
+                    promptSuggestions.suggestion()
+                      ? ""
+                      : shouldQueueSubmit()
+                        ? composerHasText()
+                          ? t(msg("Queue a follow-up..."))
+                          : activeQueuedCount() > 0
+                            ? t(msg("{{count}} queued"), {
+                                count: activeQueuedCount(),
+                              })
+                            : isVisibleAgentStreaming()
+                              ? t(msg("Ditto is typing..."))
+                              : defaultComposerPlaceholder()
+                        : isVisibleAgentStreaming() && !composerHasText()
+                          ? t(msg("Ditto is typing..."))
+                          : defaultComposerPlaceholder()
                   }
                   disabled={isUploading()}
                   class={cn(
@@ -8910,6 +9015,12 @@ export default function SendMessage(props: SendMessageProps) {
                       "relative z-10 bg-transparent text-transparent caret-primary selection:bg-primary/25"
                   )}
                   style={{
+                    "--prompt-suggestion-height": promptGhostHeight()
+                      ? `${promptGhostHeight()}px`
+                      : undefined,
+                    "min-height": promptGhostHeight()
+                      ? `${promptGhostHeight()}px`
+                      : undefined,
                     "background-color":
                       visibleComposerMentions(composerText()).length > 0
                         ? "transparent"
@@ -8923,6 +9034,14 @@ export default function SendMessage(props: SendMessageProps) {
                         : 1,
                     cursor: isUploading() ? "not-allowed" : "text",
                   }}
+                />
+                <PromptSuggestionGhost
+                  suggestion={promptSuggestions.suggestion()}
+                  textarea={textAreaRef}
+                  scrollTop={composerScrollTop()}
+                  onHeight={setPromptGhostHeight}
+                  onAccept={acceptPromptSuggestion}
+                  onDismiss={promptSuggestions.dismiss}
                 />
               </div>
 

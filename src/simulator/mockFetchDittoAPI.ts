@@ -77,7 +77,11 @@ import {
   simulatorAgentWorkflowList,
 } from "./simulatorAgentData"
 import { getSimulatorGoogleStatus } from "./mockGoogleState"
-import { isEmptyAccountScenario, isNewUserScenario } from "./simulatorScenario"
+import {
+  isEmptyAccountScenario,
+  isNewUserScenario,
+  simulatorScenario,
+} from "./simulatorScenario"
 import {
   isSimulatorComposioConnected,
   recordSimulatorConnection,
@@ -791,6 +795,7 @@ const resolvedSimulatorFeatures = () => ({
       }
     : {}),
   ...simulatorCodeRouterFeatures(),
+  prompt_autocomplete: simulatorScenario() === "prompt-autocomplete",
   ...simulatorFlagOverrides(),
 })
 

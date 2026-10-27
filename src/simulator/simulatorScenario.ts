@@ -50,6 +50,7 @@ export type SimulatorScenario =
   | "workflow-recommendations"
   | "workflows-docs"
   | "workflows-docs-interactive"
+  | "prompt-autocomplete"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -59,6 +60,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "workflow-recommendations",
   "workflows-docs",
   "workflows-docs-interactive",
+  "prompt-autocomplete",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>

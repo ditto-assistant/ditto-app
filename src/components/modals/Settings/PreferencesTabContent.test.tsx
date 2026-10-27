@@ -18,6 +18,11 @@ const mocks = vi.hoisted(() => ({
   locale: "en",
   reducedMotion: false,
   enterKeyPending: false,
+  promptAutocompleteAvailable: false,
+  promptAutocompleteEnabled: true,
+  promptAutocompleteReady: true,
+  promptAutocompletePending: false,
+  setPromptAutocomplete: vi.fn(),
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
   onTabChange: vi.fn(),
@@ -86,6 +91,19 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
 }))
 
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => mocks.promptAutocompleteAvailable,
+}))
+
+vi.mock("@/hooks/usePromptAutocompletePreference", () => ({
+  usePromptAutocompletePreference: () => ({
+    enabled: () => mocks.promptAutocompleteEnabled,
+    ready: () => mocks.promptAutocompleteReady,
+    isPending: () => mocks.promptAutocompletePending,
+    setEnabled: mocks.setPromptAutocomplete,
+  }),
+}))
+
 vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => () => false,
   useReducedMotion: () => () => mocks.reducedMotion,
@@ -111,6 +129,12 @@ describe("PreferencesTabContent", () => {
     mocks.locale = "en"
     mocks.reducedMotion = false
     mocks.enterKeyPending = false
+    mocks.promptAutocompleteAvailable = false
+    mocks.promptAutocompleteEnabled = true
+    mocks.promptAutocompleteReady = true
+    mocks.promptAutocompletePending = false
+    mocks.setPromptAutocomplete.mockReset()
+    mocks.setPromptAutocomplete.mockResolvedValue(undefined)
     mocks.requestSettings.mockClear()
     mocks.setSettingsSurfaceTab.mockClear()
     mocks.onTabChange.mockClear()
@@ -124,6 +148,35 @@ describe("PreferencesTabContent", () => {
 
   afterEach(() => {
     cleanup()
+  })
+
+  it("hides prompt autocomplete before rollout access is granted", () => {
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    expect(
+      screen.queryByRole("switch", { name: "Prompt autocomplete" })
+    ).toBeNull()
+  })
+
+  it("explains credit use and persists an autocomplete opt-out", async () => {
+    mocks.promptAutocompleteAvailable = true
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+
+    const toggle = screen.getByRole("switch", { name: "Prompt autocomplete" })
+    expect(toggle).toHaveAttribute("aria-checked", "true")
+    expect(screen.getByText(/Suggestions use credits/)).toBeInTheDocument()
+    fireEvent.click(toggle)
+    await waitFor(() =>
+      expect(mocks.setPromptAutocomplete).toHaveBeenCalledExactlyOnceWith(false)
+    )
+  })
+
+  it("disables autocomplete changes until the account preference is loaded", () => {
+    mocks.promptAutocompleteAvailable = true
+    mocks.promptAutocompleteReady = false
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    expect(
+      screen.getByRole("switch", { name: "Prompt autocomplete" })
+    ).toBeDisabled()
   })
 
   it("keeps System, Light, and Dark as the primary visual theme choices", async () => {

@@ -4,6 +4,10 @@ import {
   fetchWithDittoHeadersForUser,
   MOCK_FETCH_LEGACY_PATHS,
 } from "./mockFetch"
+import {
+  clearSimulatorOverrides,
+  setSimulatorOverride,
+} from "./simulatorOverrides"
 
 describe("simulator account-pinned fetch", () => {
   afterEach(() => {
@@ -127,5 +131,45 @@ describe("legacy mockFetch paths", () => {
         )
       ).toBe(true)
     }
+  })
+})
+
+describe("prompt-suggestion simulator overrides", () => {
+  afterEach(() => {
+    clearSimulatorOverrides()
+    vi.useRealTimers()
+  })
+
+  it("honors a successful custom response and its delay instead of consuming it into the canned stream", async () => {
+    vi.useFakeTimers()
+    const body = { testResponse: "custom successful override" }
+    setSimulatorOverride("/api/v5/prompt-suggestions", {
+      status: 200,
+      body,
+      method: "POST",
+      delayMs: 120,
+    })
+    let settled = false
+    const response = fetchWithDittoHeadersForUser(
+      { uid: "u", email: "u@example.com", getIdToken: async () => "token" },
+      "/api/v5/prompt-suggestions",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "autocomplete",
+          agentId: "main",
+          prefix: "Draft",
+        }),
+      }
+    ).then((value) => {
+      settled = true
+      return value
+    })
+    await vi.advanceTimersByTimeAsync(119)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    const result = await response
+    expect(result.status).toBe(200)
+    expect(await result.json()).toEqual(body)
   })
 })
