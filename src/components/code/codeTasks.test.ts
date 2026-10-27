@@ -133,6 +133,21 @@ describe("workflow task organization", () => {
       groups.map((entry) => entry.kind === "workflow" && entry.key)
     ).toEqual(["run:one", "run:two"])
   })
+  it("uses the prompt when a worker label is only whitespace", () => {
+    expect(
+      codeTaskTitle(
+        job({ subjobLabel: " \n \t", prompt: "## Audit repositories" })
+      )
+    ).toBe("Audit repositories")
+  })
+  it("accepts a translated empty-title fallback without changing custom titles", () => {
+    expect(codeTaskTitle(job({ prompt: " ", subjobLabel: " " }), "Tâche")).toBe(
+      "Tâche"
+    )
+    expect(codeTaskTitle(job({ title: "Task", prompt: " " }), "Tâche")).toBe(
+      "Task"
+    )
+  })
   it("shows plain worker and prompt fallbacks but leaves custom titles intact", () => {
     expect(
       codeTaskTitle(job({ prompt: "## **Audit backend**\nFull instructions" }))

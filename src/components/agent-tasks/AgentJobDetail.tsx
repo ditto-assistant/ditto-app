@@ -133,7 +133,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const [askMode, setAskMode] = createSignal(false)
   const [sending, setSending] = createSignal(false)
   const [showTask, setShowTask] = createSignal(false)
-  const taskTitle = () => codeTaskTitle(props.job)
+  const taskTitle = () => codeTaskTitle(props.job, t(msg("Task")))
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
   const isDocx = () => props.job.executionKind === "docx"

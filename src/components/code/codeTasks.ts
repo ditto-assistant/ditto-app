@@ -1,10 +1,13 @@
 import type { AgentJob, AgentJobStatus } from "@/api/agentJobs"
 
 /** Preserve custom titles; make legacy prompt/worker-label fallbacks plain. */
-export function codeTaskTitle(job: AgentJob): string {
+export function codeTaskTitle(
+  job: AgentJob,
+  fallback = "Untitled task"
+): string {
   if (job.title?.trim()) return job.title.trim()
   const first =
-    (job.subjobLabel || job.prompt)
+    (job.subjobLabel?.trim() || job.prompt)
       .split(/\r?\n/)
       .find((line) => line.trim()) ?? ""
   return (
@@ -14,7 +17,7 @@ export function codeTaskTitle(job: AgentJob): string {
       .replace(/^[-*+]\s+/, "")
       .replace(/\*\*([^*]+)\*\*/g, "$1")
       .replace(/`([^`]+)`/g, "$1")
-      .slice(0, 80) || "Untitled task"
+      .slice(0, 80) || fallback
   )
 }
 

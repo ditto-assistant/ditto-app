@@ -376,7 +376,7 @@ export function V2CodeSidebarPanel(props: {
             aria-label={t(STATUS_LABEL[row.job.status])}
           />
           <span class="v2-code-task-title">
-            {codeTaskTitle(row.job)}
+            {codeTaskTitle(row.job, t(msg("Task")))}
             <Show when={row.job.workflowId || row.job.workflowSource}>
               <span class="v2-code-task-origin">
                 <T>Workflow run</T>
