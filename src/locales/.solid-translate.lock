@@ -33441,6 +33441,1374 @@
     "No categories match. Try another word.": {
       "hash": "e243acdefabd7912",
       "source": "No categories match. Try another word."
+    },
+    ", plus once for each item it goes through": {
+      "hash": "1941dd3093fb997e",
+      "source": ", plus once for each item it goes through"
+    },
+    "{{appName}} connected.": {
+      "hash": "75462c85df83da04",
+      "source": "{{appName}} connected."
+    },
+    "{{appName}}, connected": {
+      "hash": "d30749075e6866af",
+      "source": "{{appName}}, connected"
+    },
+    "{{appName}}: {{status}}": {
+      "hash": "7019718cb3b9e7be",
+      "source": "{{appName}}: {{status}}"
+    },
+    "{{count}} going": {
+      "hash": "5a3d17d9c66adad6",
+      "source": "{{count}} going"
+    },
+    "{{count}} tasks": {
+      "hash": "5fcbd88c033a3649",
+      "source": "{{count}} tasks"
+    },
+    "{{count}} vote": {
+      "hash": "4c672249fb178c05",
+      "source": "{{count}} vote"
+    },
+    "{{count}} votes": {
+      "hash": "8ce57030b104a6f2",
+      "source": "{{count}} votes"
+    },
+    "{0} memories remaining.": {
+      "hash": "42b3dce2039ab561",
+      "source": "{0} memories remaining."
+    },
+    "About encryption": {
+      "hash": "fab931243abb4f02",
+      "source": "About encryption"
+    },
+    "Action interrupted — result not confirmed": {
+      "hash": "f6484a3fbd9c8f4e",
+      "source": "Action interrupted — result not confirmed"
+    },
+    "Add a video call": {
+      "hash": "7389a739e33e8ea6",
+      "source": "Add a video call"
+    },
+    "Add photos": {
+      "hash": "7b0a3d74494a4f50",
+      "source": "Add photos"
+    },
+    "After the initial $5 payment, automatically add $25 of credits when your balance falls below $2. Applicable tax counts toward your monthly automatic-charge limit. You can change the limit or turn refills off in Plans & usage.": {
+      "hash": "89c50adea9f7e0a9",
+      "source": "After the initial $5 payment, automatically add $25 of credits when your balance falls below $2. Applicable tax counts toward your monthly automatic-charge limit. You can change the limit or turn refills off in Plans & usage."
+    },
+    "AI is not used in a run": {
+      "hash": "e686f3a0e38f0737",
+      "source": "AI is not used in a run"
+    },
+    "AI is used {{n}} times per run": {
+      "hash": "ea1717ba50ca0bb7",
+      "source": "AI is used {{n}} times per run"
+    },
+    "AI is used once per run": {
+      "hash": "0e564438930227ec",
+      "source": "AI is used once per run"
+    },
+    "Album": {
+      "hash": "f05e840e0069d662",
+      "source": "Album"
+    },
+    "Album photo": {
+      "hash": "5bea4e240262df03",
+      "source": "Album photo"
+    },
+    "Albums": {
+      "hash": "57bca6e1c6d4f3c1",
+      "source": "Albums"
+    },
+    "All-day event": {
+      "hash": "bdb972a6429db462",
+      "source": "All-day event"
+    },
+    "Allow camera access and try again, or upload your recovery PDF, use a QR image or paste your code.": {
+      "hash": "6119a20c8761faa2",
+      "source": "Allow camera access and try again, or upload your recovery PDF, use a QR image or paste your code."
+    },
+    "Allow multiple choices": {
+      "hash": "3c1cc071d396515c",
+      "source": "Allow multiple choices"
+    },
+    "Approval canceled — feedback wasn’t sent": {
+      "hash": "45b4f54c18f50de1",
+      "source": "Approval canceled — feedback wasn’t sent"
+    },
+    "Apps for this request": {
+      "hash": "29c5853819790081",
+      "source": "Apps for this request"
+    },
+    "Attach these photos again to finish your upload:": {
+      "hash": "c6e7962bb4774789",
+      "source": "Attach these photos again to finish your upload:"
+    },
+    "Attachment message": {
+      "hash": "16fb1d5193929e0f",
+      "source": "Attachment message"
+    },
+    "Automatic refills require your consent.": {
+      "hash": "27eac11eda05806d",
+      "source": "Automatic refills require your consent."
+    },
+    "Background access needs to be restored before you can encrypt this Memory.": {
+      "hash": "c9410838761e515f",
+      "source": "Background access needs to be restored before you can encrypt this Memory."
+    },
+    "Based on your memories and work with Ditto.": {
+      "hash": "8526b00df7b1bd76",
+      "source": "Based on your memories and work with Ditto."
+    },
+    "Beer": {
+      "hash": "2758060bedd99ddd",
+      "source": "Beer"
+    },
+    "Cancel import": {
+      "hash": "6dd6cafb0d3f5ef8",
+      "source": "Cancel import"
+    },
+    "Cancel scan": {
+      "hash": "298360e0b166f75d",
+      "source": "Cancel scan"
+    },
+    "Capability": {
+      "hash": "5faf58a69db59058",
+      "source": "Capability"
+    },
+    "Capable": {
+      "hash": "293803fa63323380",
+      "source": "Capable"
+    },
+    "Check the credit amount and tax before paying.": {
+      "hash": "fb6244e44ac32efd",
+      "source": "Check the credit amount and tax before paying."
+    },
+    "Check the dates and try again.": {
+      "hash": "7d8faf6ca0b79758",
+      "source": "Check the dates and try again."
+    },
+    "Checking connection": {
+      "hash": "537585d95f4ecfc0",
+      "source": "Checking connection"
+    },
+    "Checking whether encrypted memories need this vault…": {
+      "hash": "22db19934055349b",
+      "source": "Checking whether encrypted memories need this vault…"
+    },
+    "Choose a clear PNG, JPEG or WebP image of your Ditto recovery QR, under 8 MB. You can also paste your code.": {
+      "hash": "c0aa9891239f7338",
+      "source": "Choose a clear PNG, JPEG or WebP image of your Ditto recovery QR, under 8 MB. You can also paste your code."
+    },
+    "Choose a Ditto recovery PDF with one recovery code, up to 8 MB and 3 pages. You can also scan the QR or paste your code.": {
+      "hash": "1a4df5ca8cf45e90",
+      "source": "Choose a Ditto recovery PDF with one recovery code, up to 8 MB and 3 pages. You can also scan the QR or paste your code."
+    },
+    "Choose a Memory to manage its privacy and access.": {
+      "hash": "d5780713d74635a7",
+      "source": "Choose a Memory to manage its privacy and access."
+    },
+    "Choose a separate passphrase for your vault. Save it in your password manager. You'll also get a recovery kit in case you forget it.": {
+      "hash": "6c451d402d399369",
+      "source": "Choose a separate passphrase for your vault. Save it in your password manager. You'll also get a recovery kit in case you forget it."
+    },
+    "Choose an end time after the start time.": {
+      "hash": "2679cca368e21e13",
+      "source": "Choose an end time after the start time."
+    },
+    "Choose an event start time.": {
+      "hash": "2d68a631693313ce",
+      "source": "Choose an event start time."
+    },
+    "Choose image files for this album.": {
+      "hash": "f361b51fc4483989",
+      "source": "Choose image files for this album."
+    },
+    "Choose one option.": {
+      "hash": "c3cba52d169d5f36",
+      "source": "Choose one option."
+    },
+    "Choose one or more options.": {
+      "hash": "53122cebed40d78d",
+      "source": "Choose one or more options."
+    },
+    "Choose recovery PDF": {
+      "hash": "784e0e1c16e7bb12",
+      "source": "Choose recovery PDF"
+    },
+    "Choose recovery QR image": {
+      "hash": "1a4ec50788f6219c",
+      "source": "Choose recovery QR image"
+    },
+    "Choose up to two reminder times in minutes: 0, 5, 15, 30, 60, 120, 1440, 2880, or 10080.": {
+      "hash": "be1de2111f503e8a",
+      "source": "Choose up to two reminder times in minutes: 0, 5, 15, 30, 60, 120, 1440, 2880, or 10080."
+    },
+    "Chosen by Auto": {
+      "hash": "baca1ca0ec2ecc6e",
+      "source": "Chosen by Auto"
+    },
+    "Close conversation tools": {
+      "hash": "d52cd64f048e4252",
+      "source": "Close conversation tools"
+    },
+    "Close voting at (optional)": {
+      "hash": "de34af5d399a8e84",
+      "source": "Close voting at (optional)"
+    },
+    "Company graphs can't be encrypted yet. Only your own personal graphs can be encrypted.": {
+      "hash": "ba460de4f21a003c",
+      "source": "Company graphs can't be encrypted yet. Only your own personal graphs can be encrypted."
+    },
+    "Company Memories can't be encrypted yet. Choose a personal Memory you own.": {
+      "hash": "78e5a2af02aa79c5",
+      "source": "Company Memories can't be encrypted yet. Choose a personal Memory you own."
+    },
+    "Complete encryption": {
+      "hash": "4b9d486fd8f1b6da",
+      "source": "Complete encryption"
+    },
+    "Concept names": {
+      "hash": "03128d16a4f554f7",
+      "source": "Concept names"
+    },
+    "Concept names are encrypted": {
+      "hash": "074087c69d5cec7d",
+      "source": "Concept names are encrypted"
+    },
+    "Concept names are encrypted for this graph": {
+      "hash": "40eb0ab03db552e7",
+      "source": "Concept names are encrypted for this graph"
+    },
+    "Confirm encryption": {
+      "hash": "800f595889929f86",
+      "source": "Confirm encryption"
+    },
+    "Connect {{appName}}": {
+      "hash": "5b75a73d00984207",
+      "source": "Connect {{appName}}"
+    },
+    "Connection checked: ready to use.": {
+      "hash": "066234b2d4b559a6",
+      "source": "Connection checked: ready to use."
+    },
+    "Continue with a new upload": {
+      "hash": "22927889d680bdf5",
+      "source": "Continue with a new upload"
+    },
+    "Conversation tools": {
+      "hash": "ce8cfbb518115445",
+      "source": "Conversation tools"
+    },
+    "Conversion detail:": {
+      "hash": "28cd1bcd9e0fa133",
+      "source": "Conversion detail:"
+    },
+    "Could not load this graph's encryption state.": {
+      "hash": "f0d22a85cb30e8fd",
+      "source": "Could not load this graph's encryption state."
+    },
+    "Couldn't check the connection": {
+      "hash": "f282dc93224c7429",
+      "source": "Couldn't check the connection"
+    },
+    "Couldn't check whether encrypted memories need this vault. Try again before continuing.": {
+      "hash": "7e2bd1fadb57debb",
+      "source": "Couldn't check whether encrypted memories need this vault. Try again before continuing."
+    },
+    "Couldn't create the QR code. You can still copy the recovery code below.": {
+      "hash": "a9022059df9e58e0",
+      "source": "Couldn't create the QR code. You can still copy the recovery code below."
+    },
+    "Couldn't download the recovery kit. Try again, or copy the code below.": {
+      "hash": "5b543febd1fec00a",
+      "source": "Couldn't download the recovery kit. Try again, or copy the code below."
+    },
+    "Couldn't load encryption status.": {
+      "hash": "1f7af7231f982f8c",
+      "source": "Couldn't load encryption status."
+    },
+    "Couldn't load this conversation's tools.": {
+      "hash": "c513b0d7a0ad669e",
+      "source": "Couldn't load this conversation's tools."
+    },
+    "Couldn't prepare attachments": {
+      "hash": "4f64694296df82f4",
+      "source": "Couldn't prepare attachments"
+    },
+    "Couldn't reconnect {{appName}}. Try again.": {
+      "hash": "7e6136f34121536e",
+      "source": "Couldn't reconnect {{appName}}. Try again."
+    },
+    "Couldn't save prompt autocomplete setting. Try again.": {
+      "hash": "e4b254e072a8895f",
+      "source": "Couldn't save prompt autocomplete setting. Try again."
+    },
+    "Couldn't update GroupMe": {
+      "hash": "bc6772a1f0130de2",
+      "source": "Couldn't update GroupMe"
+    },
+    "Create a passphrase first to protect your memories.": {
+      "hash": "c9c7700005f175e5",
+      "source": "Create a passphrase first to protect your memories."
+    },
+    "Create album": {
+      "hash": "c227256365ff03de",
+      "source": "Create album"
+    },
+    "Create event": {
+      "hash": "946cbe2dbbe3c1db",
+      "source": "Create event"
+    },
+    "Create poll": {
+      "hash": "92f4f3f2211cd742",
+      "source": "Create poll"
+    },
+    "Create your passphrase": {
+      "hash": "9dbb9df482d3c02c",
+      "source": "Create your passphrase"
+    },
+    "Created by workflow": {
+      "hash": "9c6388286e25895b",
+      "source": "Created by workflow"
+    },
+    "Decrypting…": {
+      "hash": "aae578c4ac8810c8",
+      "source": "Decrypting…"
+    },
+    "Deletes every secret. Unavailable while encrypted memories depend on this vault.": {
+      "hash": "031d288c1ab750b5",
+      "source": "Deletes every secret. Unavailable while encrypted memories depend on this vault."
+    },
+    "Ditto answered in a way this version of the app doesn't understand. Reload the app and try again.": {
+      "hash": "de9b721ccb1131e3",
+      "source": "Ditto answered in a way this version of the app doesn't understand. Reload the app and try again."
+    },
+    "Ditto couldn't change this graph's encryption. Try again in a moment.": {
+      "hash": "5163f02bd41c97b1",
+      "source": "Ditto couldn't change this graph's encryption. Try again in a moment."
+    },
+    "Ditto couldn't change this Memory's encryption. Try again in a moment.": {
+      "hash": "7b915b183e9df9e6",
+      "source": "Ditto couldn't change this Memory's encryption. Try again in a moment."
+    },
+    "Ditto didn't record why the conversion stopped.": {
+      "hash": "b3b3ad1b711e5484",
+      "source": "Ditto didn't record why the conversion stopped."
+    },
+    "Ditto is busy checking passphrases. Wait a few seconds and try again.": {
+      "hash": "62c377e9d9736a85",
+      "source": "Ditto is busy checking passphrases. Wait a few seconds and try again."
+    },
+    "Ditto support is removing encryption from this graph. Keyword search comes back when it finishes.": {
+      "hash": "e822901a03e7b4e7",
+      "source": "Ditto support is removing encryption from this graph. Keyword search comes back when it finishes."
+    },
+    "Ditto tokens": {
+      "hash": "a45d0d6446745e98",
+      "source": "Ditto tokens"
+    },
+    "Ditto won't read this graph unless you are signed in and have unlocked your vault, so features that run in the background for it are stopped. This is a rule Ditto's servers follow, not a lock they can't open.": {
+      "hash": "3474b8522d2794cb",
+      "source": "Ditto won't read this graph unless you are signed in and have unlocked your vault, so features that run in the background for it are stopped. This is a rule Ditto's servers follow, not a lock they can't open."
+    },
+    "Ditto's background jobs will be able to read this Memory again. Sealing can't be re-enabled from the app.": {
+      "hash": "7b8399f70ea5629d",
+      "source": "Ditto's background jobs will be able to read this Memory again. Sealing can't be re-enabled from the app."
+    },
+    "Download recovery kit (PDF)": {
+      "hash": "3228c941cf0f0d2d",
+      "source": "Download recovery kit (PDF)"
+    },
+    "Earlier encryption didn't include all search data. Complete it using your existing vault passphrase.": {
+      "hash": "8031330d5439d2e6",
+      "source": "Earlier encryption didn't include all search data. Complete it using your existing vault passphrase."
+    },
+    "Email me the welcome and getting-started sequence.": {
+      "hash": "7248928b75ec3fcd",
+      "source": "Email me the welcome and getting-started sequence."
+    },
+    "Embeddings": {
+      "hash": "f3bcb899f0082dd7",
+      "source": "Embeddings"
+    },
+    "Embeddings are encrypted": {
+      "hash": "79ce22319975b9a0",
+      "source": "Embeddings are encrypted"
+    },
+    "Embeddings are encrypted for this graph": {
+      "hash": "a55775f0fd26751c",
+      "source": "Embeddings are encrypted for this graph"
+    },
+    "Encrypt": {
+      "hash": "4f03bf1cdf8e7d18",
+      "source": "Encrypt"
+    },
+    "Encrypt concept names": {
+      "hash": "1c2c1b7145c516c1",
+      "source": "Encrypt concept names"
+    },
+    "Encrypt concept names?": {
+      "hash": "693a281c76c6ded4",
+      "source": "Encrypt concept names?"
+    },
+    "Encrypt embeddings": {
+      "hash": "42c68702f1aad0de",
+      "source": "Encrypt embeddings"
+    },
+    "Encrypt embeddings?": {
+      "hash": "5a187c7561afa1c8",
+      "source": "Encrypt embeddings?"
+    },
+    "Encrypt my memories": {
+      "hash": "152494683ba282ac",
+      "source": "Encrypt my memories"
+    },
+    "Encrypt this graph": {
+      "hash": "198f215763e08e8a",
+      "source": "Encrypt this graph"
+    },
+    "Encrypt this graph?": {
+      "hash": "b66bacaf7085c2de",
+      "source": "Encrypt this graph?"
+    },
+    "Encrypt this graph's memories so a copy of Ditto's database doesn't contain them in readable form. Ditto's servers still decrypt them to answer you, so this protects against a leaked copy, not against Ditto itself.": {
+      "hash": "17fd97d1ddf213a3",
+      "source": "Encrypt this graph's memories so a copy of Ditto's database doesn't contain them in readable form. Ditto's servers still decrypt them to answer you, so this protects against a leaked copy, not against Ditto itself."
+    },
+    "Encrypt this graph's memories so a copy of Ditto's database doesn't contain them in readable form. Ditto's servers still decrypt them to answer you, so this protects against a leaked copy, not against Ditto itself. Each option below costs a way of searching.": {
+      "hash": "0bf4d9e6afa6e06e",
+      "source": "Encrypt this graph's memories so a copy of Ditto's database doesn't contain them in readable form. Ditto's servers still decrypt them to answer you, so this protects against a leaked copy, not against Ditto itself. Each option below costs a way of searching."
+    },
+    "Encrypt this Memory and its search data. Keyword search will be unavailable; search by meaning and topics stays available. Encryption can't be turned off from the app.": {
+      "hash": "d71842f2ed63f148",
+      "source": "Encrypt this Memory and its search data. Keyword search will be unavailable; search by meaning and topics stays available. Encryption can't be turned off from the app."
+    },
+    "Encrypted": {
+      "hash": "f45aef6e0f7eca1b",
+      "source": "Encrypted"
+    },
+    "Encrypting a graph needs a secrets vault: its passphrase is what unlocks the graph's key. Set one up here, then come back to turn encryption on.": {
+      "hash": "0b384906f67dc024",
+      "source": "Encrypting a graph needs a secrets vault: its passphrase is what unlocks the graph's key. Set one up here, then come back to turn encryption on."
+    },
+    "Encrypting…": {
+      "hash": "4a495dcc6210f913",
+      "source": "Encrypting…"
+    },
+    "Encrypting… {0} remaining": {
+      "hash": "4a5f28c884830403",
+      "source": "Encrypting… {0} remaining"
+    },
+    "Encryption": {
+      "hash": "82f4e719a19ce7e5",
+      "source": "Encryption"
+    },
+    "Encryption can't be turned on for this graph right now.": {
+      "hash": "7451e5ef63b86068",
+      "source": "Encryption can't be turned on for this graph right now."
+    },
+    "Encryption can't be turned on for this Memory right now.": {
+      "hash": "7bcc2b9cb985087d",
+      "source": "Encryption can't be turned on for this Memory right now."
+    },
+    "Encryption failed": {
+      "hash": "f09410d12a578703",
+      "source": "Encryption failed"
+    },
+    "Encryption incomplete": {
+      "hash": "ccc9ca256db97010",
+      "source": "Encryption incomplete"
+    },
+    "Encryption is on for this graph": {
+      "hash": "45bd054ea8e85821",
+      "source": "Encryption is on for this graph"
+    },
+    "Encryption needs another try. Enter your passphrase to continue, or contact support if it stops again.": {
+      "hash": "6b5916542fb29639",
+      "source": "Encryption needs another try. Enter your passphrase to continue, or contact support if it stops again."
+    },
+    "Encryption started. You can keep using this Memory.": {
+      "hash": "6a8d6791411148ae",
+      "source": "Encryption started. You can keep using this Memory."
+    },
+    "Ends (optional)": {
+      "hash": "3ac93975e970e3f3",
+      "source": "Ends (optional)"
+    },
+    "Enter a title.": {
+      "hash": "8b33880c49b7c754",
+      "source": "Enter a title."
+    },
+    "Enter at least two poll options, one per line.": {
+      "hash": "91fc16ad3a52bd5a",
+      "source": "Enter at least two poll options, one per line."
+    },
+    "Enter your passphrase": {
+      "hash": "4bbc5ca7f5597a70",
+      "source": "Enter your passphrase"
+    },
+    "Event": {
+      "hash": "4e1f49a9c8ae8a15",
+      "source": "Event"
+    },
+    "Events": {
+      "hash": "8d14f6e72de8f18a",
+      "source": "Events"
+    },
+    "Every secret is deleted and cannot be recovered, not even with your recovery code. If encrypted memories or AI request history depend on this vault, Ditto will refuse destruction.": {
+      "hash": "d5c340472e8cdd5b",
+      "source": "Every secret is deleted and cannot be recovered, not even with your recovery code. If encrypted memories or AI request history depend on this vault, Ditto will refuse destruction."
+    },
+    "Everything that runs in the background for this graph starts reading it again without you signed in.": {
+      "hash": "bb3b69f7daac4aab",
+      "source": "Everything that runs in the background for this graph starts reading it again without you signed in."
+    },
+    "Expand live mode": {
+      "hash": "93e7b7067042f60c",
+      "source": "Expand live mode"
+    },
+    "Extra high": {
+      "hash": "70eb321d8c393f2c",
+      "source": "Extra high"
+    },
+    "Extra high reasoning": {
+      "hash": "caa2276261d3099a",
+      "source": "Extra high reasoning"
+    },
+    "Extra privacy is on": {
+      "hash": "3b8d6d8d1149e7aa",
+      "source": "Extra privacy is on"
+    },
+    "Extra privacy: search data is included in your encryption settings.": {
+      "hash": "2e38bb6b4dd18bda",
+      "source": "Extra privacy: search data is included in your encryption settings."
+    },
+    "Finding apps for you…": {
+      "hash": "8dc5b245f5cc25f5",
+      "source": "Finding apps for you…"
+    },
+    "Finish protecting your memories with your existing passphrase.": {
+      "hash": "8dc1e5a241dd0752",
+      "source": "Finish protecting your memories with your existing passphrase."
+    },
+    "Finish the current account connection before adding another.": {
+      "hash": "944f9b421fe34f71",
+      "source": "Finish the current account connection before adding another."
+    },
+    "Fits the work you do with Ditto.": {
+      "hash": "48b8b33694d7ee8a",
+      "source": "Fits the work you do with Ditto."
+    },
+    "Go to message": {
+      "hash": "c595bf2f06c940c5",
+      "source": "Go to message"
+    },
+    "Going": {
+      "hash": "7bd49cdc7d424b3c",
+      "source": "Going"
+    },
+    "GroupMe attachment": {
+      "hash": "c808eabedfc11c8f",
+      "source": "GroupMe attachment"
+    },
+    "GroupMe conversation tools": {
+      "hash": "9eaebb97747d0a8a",
+      "source": "GroupMe conversation tools"
+    },
+    "GroupMe member": {
+      "hash": "cee75d0dd940ef04",
+      "source": "GroupMe member"
+    },
+    "GroupMe tools": {
+      "hash": "14f633772a38ba7b",
+      "source": "GroupMe tools"
+    },
+    "Have a skill written for Claude or another AI agent? Ditto turns it into a workflow that does the same job.": {
+      "hash": "45136dff609d1cc7",
+      "source": "Have a skill written for Claude or another AI agent? Ditto turns it into a workflow that does the same job."
+    },
+    "Hide search data too": {
+      "hash": "35384693ffc71c8e",
+      "source": "Hide search data too"
+    },
+    "Hide search data too?": {
+      "hash": "bf61aa6a85d75f68",
+      "source": "Hide search data too?"
+    },
+    "High": {
+      "hash": "c4ebc6d4a5832cd9",
+      "source": "High"
+    },
+    "High reasoning": {
+      "hash": "28f1d16b05b4bd0e",
+      "source": "High reasoning"
+    },
+    "I authorize the initial payment and saving my card for $25 automatic refills below a $2 balance, within my monthly limit.": {
+      "hash": "5f01d6379331151b",
+      "source": "I authorize the initial payment and saving my card for $25 automatic refills below a $2 balance, within my monthly limit."
+    },
+    "I understand that if I lose both my passphrase and this recovery code, I can't unlock my vault again. Encrypted memories stay readable in Ditto, but anything I sealed in my vault is gone for good.": {
+      "hash": "8817c09d3749eb42",
+      "source": "I understand that if I lose both my passphrase and this recovery code, I can't unlock my vault again. Encrypted memories stay readable in Ditto, but anything I sealed in my vault is gone for good."
+    },
+    "If you lose both your vault passphrase and your recovery code, you can't unlock your vault again. This graph stays readable in Ditto, but anything you sealed in your vault is gone for good.": {
+      "hash": "f16022a42b907b10",
+      "source": "If you lose both your vault passphrase and your recovery code, you can't unlock your vault again. This graph stays readable in Ditto, but anything you sealed in your vault is gone for good."
+    },
+    "If you lose both your vault passphrase and your recovery code, you can't unlock your vault again. This graph's memories stay readable in Ditto, but you can't do anything that needs your passphrase, like encrypting another graph, and anything you sealed in your vault is gone for good.": {
+      "hash": "c2cadcc71565137e",
+      "source": "If you lose both your vault passphrase and your recovery code, you can't unlock your vault again. This graph's memories stay readable in Ditto, but you can't do anything that needs your passphrase, like encrypting another graph, and anything you sealed in your vault is gone for good."
+    },
+    "Includes this Memory's stored content, topic names and search vectors, plus graph-scoped chat and tool records supported by Ditto. Search by meaning and topics remains available without a memory-count cutoff, but may take longer as your Memory grows.": {
+      "hash": "ab939e1c6a1eb3a2",
+      "source": "Includes this Memory's stored content, topic names and search vectors, plus graph-scoped chat and tool records supported by Ditto. Search by meaning and topics remains available without a memory-count cutoff, but may take longer as your Memory grows."
+    },
+    "Insert suggested prompt": {
+      "hash": "bcb79db3ad3352b0",
+      "source": "Insert suggested prompt"
+    },
+    "Insert suggestion": {
+      "hash": "0b6f812267423ffc",
+      "source": "Insert suggestion"
+    },
+    "Keep fast search: your memories are encrypted, but search data can still reveal topics and meaning. For extra privacy, encrypt that data too.": {
+      "hash": "e4c03615ae5e7dc2",
+      "source": "Keep fast search: your memories are encrypted, but search data can still reveal topics and meaning. For extra privacy, encrypt that data too."
+    },
+    "Keep this private. Anyone with this code or QR image can unlock your vault. Downloads are created on your device.": {
+      "hash": "ee64bd526abc3f37",
+      "source": "Keep this private. Anyone with this code or QR image can unlock your vault. Downloads are created on your device."
+    },
+    "Keep your saved memories protected with a passphrase.": {
+      "hash": "742e4ef598461e42",
+      "source": "Keep your saved memories protected with a passphrase."
+    },
+    "Keyword search": {
+      "hash": "519f510f5650afa4",
+      "source": "Keyword search"
+    },
+    "Keyword search is unavailable after encryption. AI providers still process plaintext to answer you. Encrypting one Memory does not enroll account-wide retained AI traffic.": {
+      "hash": "1eacbf9b48c02899",
+      "source": "Keyword search is unavailable after encryption. AI providers still process plaintext to answer you. Encrypting one Memory does not enroll account-wide retained AI traffic."
+    },
+    "Keyword search over this graph stops working. Search by meaning is unaffected.": {
+      "hash": "01082a2b906ff1d5",
+      "source": "Keyword search over this graph stops working. Search by meaning is unaffected."
+    },
+    "Keyword search over this graph stops working. Search by meaning is unaffected. Encryption can't be turned off from the app once it's on.": {
+      "hash": "a95aea5167078202",
+      "source": "Keyword search over this graph stops working. Search by meaning is unaffected. Encryption can't be turned off from the app once it's on."
+    },
+    "Load more apps": {
+      "hash": "1d4820ce6c1e1469",
+      "source": "Load more apps"
+    },
+    "Load more photos": {
+      "hash": "0026d57262de1ca4",
+      "source": "Load more photos"
+    },
+    "Loading bookmark": {
+      "hash": "bc65536f4da0ca11",
+      "source": "Loading bookmark"
+    },
+    "Low": {
+      "hash": "f793de205ead5ac3",
+      "source": "Low"
+    },
+    "Low reasoning": {
+      "hash": "771495c4cc38e190",
+      "source": "Low reasoning"
+    },
+    "Matching categories: {{count}}": {
+      "hash": "008b6e040be928c6",
+      "source": "Matching categories: {{count}}"
+    },
+    "Maybe going": {
+      "hash": "9b195ba54fca2283",
+      "source": "Maybe going"
+    },
+    "Medium reasoning": {
+      "hash": "78f12475970589ed",
+      "source": "Medium reasoning"
+    },
+    "Memory encryption isn't available on your account yet.": {
+      "hash": "c33a7bdcda931416",
+      "source": "Memory encryption isn't available on your account yet."
+    },
+    "Memory encryption with private search isn't available on your account yet.": {
+      "hash": "869401018a3598e7",
+      "source": "Memory encryption with private search isn't available on your account yet."
+    },
+    "Minimize live mode": {
+      "hash": "395610c01f1fc40e",
+      "source": "Minimize live mode"
+    },
+    "Minimum monthly limit: {0}, so one refill has room for applicable tax.": {
+      "hash": "d040df071ccc7e68",
+      "source": "Minimum monthly limit: {0}, so one refill has room for applicable tax."
+    },
+    "Monthly automatic-charge limit (USD)": {
+      "hash": "42ff14d581bf9a27",
+      "source": "Monthly automatic-charge limit (USD)"
+    },
+    "New memories are encrypted. The {0} this graph already had are not yet. Contact Ditto support to restart the conversion.": {
+      "hash": "484466f335329d0c",
+      "source": "New memories are encrypted. The {0} this graph already had are not yet. Contact Ditto support to restart the conversion."
+    },
+    "No albums in this conversation yet.": {
+      "hash": "df72f115886f5394",
+      "source": "No albums in this conversation yet."
+    },
+    "No events in this conversation yet.": {
+      "hash": "f46b924d5564c7f3",
+      "source": "No events in this conversation yet."
+    },
+    "No monthly fee. Add credits before you use them.": {
+      "hash": "e81b290dbfdc622e",
+      "source": "No monthly fee. Add credits before you use them."
+    },
+    "No photos in this album yet.": {
+      "hash": "5428b15b8cb24139",
+      "source": "No photos in this album yet."
+    },
+    "No polls in this conversation yet.": {
+      "hash": "ffc698606eb2b6c5",
+      "source": "No polls in this conversation yet."
+    },
+    "No reasoning": {
+      "hash": "8fdf4b4c4184f19e",
+      "source": "No reasoning"
+    },
+    "No suggestions match these filters. Try All apps.": {
+      "hash": "ec9f0b7ff8028995",
+      "source": "No suggestions match these filters. Try All apps."
+    },
+    "Not covered yet": {
+      "hash": "aa5a4a02e4ff3449",
+      "source": "Not covered yet"
+    },
+    "Not encrypted": {
+      "hash": "9ba1b2d1d68ed960",
+      "source": "Not encrypted"
+    },
+    "Not fully encrypted": {
+      "hash": "891179baed3f76ba",
+      "source": "Not fully encrypted"
+    },
+    "Not going": {
+      "hash": "f4d6c490500e5821",
+      "source": "Not going"
+    },
+    "Only this graph's owner can change how it is stored.": {
+      "hash": "c99d82d34efca169",
+      "source": "Only this graph's owner can change how it is stored."
+    },
+    "Only this graph's owner can unseal it.": {
+      "hash": "56eebe8f0dbeb17a",
+      "source": "Only this graph's owner can unseal it."
+    },
+    "Only this Memory's owner can encrypt it.": {
+      "hash": "da181078adcff35c",
+      "source": "Only this Memory's owner can encrypt it."
+    },
+    "Options, one per line": {
+      "hash": "2f28b191d743f0fa",
+      "source": "Options, one per line"
+    },
+    "Other copies not covered": {
+      "hash": "c24e75d65c8b0ea8",
+      "source": "Other copies not covered"
+    },
+    "Payment total including tax:": {
+      "hash": "bb9347ed78e160d1",
+      "source": "Payment total including tax:"
+    },
+    "Payment: {0}. {1} {2} {3}. Quote expires {4}.": {
+      "hash": "5b679ced1823a01a",
+      "source": "Payment: {0}. {1} {2} {3}. Quote expires {4}."
+    },
+    "PDFs and QR images are read on your device. You can always paste or type your code.": {
+      "hash": "e3301ca3ddd3ec69",
+      "source": "PDFs and QR images are read on your device. You can always paste or type your code."
+    },
+    "Photos to add": {
+      "hash": "1dad468ae4da9e6a",
+      "source": "Photos to add"
+    },
+    "Pin a message from its message menu to keep it here.": {
+      "hash": "8bfd44b7f1f5e53e",
+      "source": "Pin a message from its message menu to keep it here."
+    },
+    "Pin message": {
+      "hash": "b936d7787033d2d4",
+      "source": "Pin message"
+    },
+    "Pinned message": {
+      "hash": "4cc53a56ef7f914d",
+      "source": "Pinned message"
+    },
+    "Pins": {
+      "hash": "64baafaacb1a6c1a",
+      "source": "Pins"
+    },
+    "Point your camera at the QR in your recovery kit.": {
+      "hash": "01b0fb623b5be286",
+      "source": "Point your camera at the QR in your recovery kit."
+    },
+    "Poll": {
+      "hash": "d54f7d124c7d588e",
+      "source": "Poll"
+    },
+    "Polls": {
+      "hash": "996729458535904a",
+      "source": "Polls"
+    },
+    "Popular apps to try. Connect apps you use to give Ditto more context.": {
+      "hash": "5631b3936b952c99",
+      "source": "Popular apps to try. Connect apps you use to give Ditto more context."
+    },
+    "Preparing app connections...": {
+      "hash": "1b6047eb97901417",
+      "source": "Preparing app connections..."
+    },
+    "Preparing scanner…": {
+      "hash": "46dc8e9dd329883b",
+      "source": "Preparing scanner…"
+    },
+    "Presented app connections": {
+      "hash": "6f128909abeb79b9",
+      "source": "Presented app connections"
+    },
+    "Prompt autocomplete": {
+      "hash": "738a0845f68c972a",
+      "source": "Prompt autocomplete"
+    },
+    "Protect this Memory and its search data from a database leak. Ditto still decrypts them to help you; this isn't end-to-end encryption.": {
+      "hash": "ba08c63bb8159f17",
+      "source": "Protect this Memory and its search data from a database leak. Ditto still decrypts them to help you; this isn't end-to-end encryption."
+    },
+    "Protect your memories": {
+      "hash": "c843a7d9102edc0d",
+      "source": "Protect your memories"
+    },
+    "Protects saved memories and the information used to find them. Ditto can still read them to answer you. This protects against a database leak; it isn't end-to-end encryption.": {
+      "hash": "76f90f420e914651",
+      "source": "Protects saved memories and the information used to find them. Ditto can still read them to answer you. This protects against a database leak; it isn't end-to-end encryption."
+    },
+    "Reconnect {{appName}}": {
+      "hash": "aab24524b51f8e54",
+      "source": "Reconnect {{appName}}"
+    },
+    "Reconnect {0}": {
+      "hash": "711fd21319896791",
+      "source": "Reconnect {0}"
+    },
+    "Recovery code added. Choose and confirm your new passphrase to continue.": {
+      "hash": "a0627c92833f6467",
+      "source": "Recovery code added. Choose and confirm your new passphrase to continue."
+    },
+    "Recovery QR camera preview": {
+      "hash": "4232d2a0e17cda29",
+      "source": "Recovery QR camera preview"
+    },
+    "Release notes are ready": {
+      "hash": "f95aad955687c150",
+      "source": "Release notes are ready"
+    },
+    "Reminder minutes before the event (optional)": {
+      "hash": "11cd48b780dc5cd8",
+      "source": "Reminder minutes before the event (optional)"
+    },
+    "Remove selected photos": {
+      "hash": "8eaf19559f52a226",
+      "source": "Remove selected photos"
+    },
+    "Restore access": {
+      "hash": "4ba2fb207cfbad73",
+      "source": "Restore access"
+    },
+    "Restore background access": {
+      "hash": "992feffee4de6469",
+      "source": "Restore background access"
+    },
+    "Restore background access to finish protecting this Memory.": {
+      "hash": "345e5c21b918eb7d",
+      "source": "Restore background access to finish protecting this Memory."
+    },
+    "Restore background access?": {
+      "hash": "67a9be869ebc0f34",
+      "source": "Restore background access?"
+    },
+    "Retry encryption": {
+      "hash": "a29047cb1b17819f",
+      "source": "Retry encryption"
+    },
+    "Retry loading apps": {
+      "hash": "cd9a80740639d8aa",
+      "source": "Retry loading apps"
+    },
+    "Retry the original photos before adding more. If needed, remove the selection and attach the same photos again.": {
+      "hash": "314bdd2211cc4fec",
+      "source": "Retry the original photos before adding more. If needed, remove the selection and attach the same photos again."
+    },
+    "Save it in your password manager. You'll get a recovery kit next.": {
+      "hash": "0219ec7a370970d8",
+      "source": "Save it in your password manager. You'll get a recovery kit next."
+    },
+    "Save QR image": {
+      "hash": "4f1a8fb78985c377",
+      "source": "Save QR image"
+    },
+    "Save your recovery kit": {
+      "hash": "eb9ba24a76a8ee0c",
+      "source": "Save your recovery kit"
+    },
+    "Scan QR code": {
+      "hash": "e5c7478bbce26eb7",
+      "source": "Scan QR code"
+    },
+    "Sealing a graph isn't available. This graph stays on the standard tier.": {
+      "hash": "458c5f9fece2d79c",
+      "source": "Sealing a graph isn't available. This graph stays on the standard tier."
+    },
+    "Sealing is no longer offered, so you can't seal this graph again from the app.": {
+      "hash": "5d4eab67e6cd94b4",
+      "source": "Sealing is no longer offered, so you can't seal this graph again from the app."
+    },
+    "Search by meaning over this graph stops using an index and gets slower. If the graph grows past {{cap}} memories it turns off entirely; it has {{count}} now.": {
+      "hash": "db080c8c09f4bec1",
+      "source": "Search by meaning over this graph stops using an index and gets slower. If the graph grows past {{cap}} memories it turns off entirely; it has {{count}} now."
+    },
+    "Search by meaning still works, but may take longer for large Memories. Keyword search is unavailable. AI providers still receive readable text to answer you.": {
+      "hash": "4aa0c2a01eab1963",
+      "source": "Search by meaning still works, but may take longer for large Memories. Keyword search is unavailable. AI providers still receive readable text to answer you."
+    },
+    "Search by meaning still works. Keyword search will be unavailable. Encryption can't be turned off from the app.": {
+      "hash": "e7d7248e58199a9a",
+      "source": "Search by meaning still works. Keyword search will be unavailable. Encryption can't be turned off from the app."
+    },
+    "Search by meaning stops using an index and gets slower. Above {0} memories it turns off entirely, leaving concepts and recency. This can't be turned off from the app once it's on.": {
+      "hash": "8454d5a926bfc206",
+      "source": "Search by meaning stops using an index and gets slower. Above {0} memories it turns off entirely, leaving concepts and recency. This can't be turned off from the app once it's on."
+    },
+    "Search by meaning stops using an index and gets slower. Above {0} memories it turns off entirely. Partial-word topic search is also limited. This can't be turned off from the app once it's on.": {
+      "hash": "df680d61fcdef8b8",
+      "source": "Search by meaning stops using an index and gets slower. Above {0} memories it turns off entirely. Partial-word topic search is also limited. This can't be turned off from the app once it's on."
+    },
+    "Search privacy": {
+      "hash": "d2dfce58a659fe59",
+      "source": "Search privacy"
+    },
+    "Search privacy is partly enabled. Finish the update to protect the remaining search data. You can retry if an earlier update stopped.": {
+      "hash": "28a07da473a340ed",
+      "source": "Search privacy is partly enabled. Finish the update to protect the remaining search data. You can retry if an earlier update stopped."
+    },
+    "Search privacy update started. Check its status below.": {
+      "hash": "17c3c48670ac7494",
+      "source": "Search privacy update started. Check its status below."
+    },
+    "Searching concepts for part of a word stops using an index. On a large graph that search is turned off rather than made slow. This can't be turned off from the app once it's on.": {
+      "hash": "1a1e1a7aae791ffe",
+      "source": "Searching concepts for part of a word stops using an index. On a large graph that search is turned off rather than made slow. This can't be turned off from the app once it's on."
+    },
+    "Searching this graph's concepts for part of a word stops using an index. On a large graph that search is turned off rather than made slow.": {
+      "hash": "9f591ab070a72e7b",
+      "source": "Searching this graph's concepts for part of a word stops using an index. On a large graph that search is turned off rather than made slow."
+    },
+    "See what's not covered": {
+      "hash": "02f2cb2bb774130c",
+      "source": "See what's not covered"
+    },
+    "Separate context for each team or project.": {
+      "hash": "b60a7fdcbef61ee5",
+      "source": "Separate context for each team or project."
+    },
+    "Set up your secrets vault first. Its passphrase is what unlocks this graph's key.": {
+      "hash": "630bb9e347b3e0ad",
+      "source": "Set up your secrets vault first. Its passphrase is what unlocks this graph's key."
+    },
+    "Setup required": {
+      "hash": "1a367c79441e13b7",
+      "source": "Setup required"
+    },
+    "Shared graphs can't be encrypted yet. Only your own personal graphs can be encrypted.": {
+      "hash": "d75236014aa397cf",
+      "source": "Shared graphs can't be encrypted yet. Only your own personal graphs can be encrypted."
+    },
+    "Shared Memories can't be encrypted yet. Choose a personal Memory you own.": {
+      "hash": "72a930dd3d3c2238",
+      "source": "Shared Memories can't be encrypted yet. Choose a personal Memory you own."
+    },
+    "Show fewer apps": {
+      "hash": "2e416d183d3a52a6",
+      "source": "Show fewer apps"
+    },
+    "Show live mode": {
+      "hash": "13bc358f644c76cb",
+      "source": "Show live mode"
+    },
+    "Show who voted": {
+      "hash": "2c1b07e51057d30a",
+      "source": "Show who voted"
+    },
+    "Sign in again to change this graph's encryption.": {
+      "hash": "9f6149f5f0e4fd26",
+      "source": "Sign in again to change this graph's encryption."
+    },
+    "Sign in again to change this Memory's encryption.": {
+      "hash": "1626e45f0c1242ef",
+      "source": "Sign in again to change this Memory's encryption."
+    },
+    "Sign in to connect {{name}}.": {
+      "hash": "0830a861409ed771",
+      "source": "Sign in to connect {{name}}."
+    },
+    "Some existing content has not finished converting. New writes use your selected encryption settings. Contact Ditto support to restart the conversion.": {
+      "hash": "604cc7dc384c3500",
+      "source": "Some existing content has not finished converting. New writes use your selected encryption settings. Contact Ditto support to restart the conversion."
+    },
+    "Some existing content hasn't finished converting. Retry with your vault passphrase, or contact support if it stops again.": {
+      "hash": "06af2465a2e19d1b",
+      "source": "Some existing content hasn't finished converting. Retry with your vault passphrase, or contact support if it stops again."
+    },
+    "Start a different upload": {
+      "hash": "2f3e08566880132a",
+      "source": "Start a different upload"
+    },
+    "Start live mode": {
+      "hash": "aa59b56d495d26b5",
+      "source": "Start live mode"
+    },
+    "Start or end live mode": {
+      "hash": "f80e5fe13c3889e6",
+      "source": "Start or end live mode"
+    },
+    "Strong": {
+      "hash": "30a04fdcb6bb10b0",
+      "source": "Strong"
+    },
+    "Strongest": {
+      "hash": "2854534405d74d61",
+      "source": "Strongest"
+    },
+    "Suggest follow-up prompts and complete text as you type. Suggestions use credits. Saved to your account.": {
+      "hash": "faa2cdcf767af920",
+      "source": "Suggest follow-up prompts and complete text as you type. Suggestions use credits. Saved to your account."
+    },
+    "Suggested prompt": {
+      "hash": "970c6211a5d756cc",
+      "source": "Suggested prompt"
+    },
+    "Suggesting…": {
+      "hash": "9612c60d4d2af14e",
+      "source": "Suggesting…"
+    },
+    "Suggestions couldn't load. Try All apps.": {
+      "hash": "3046d0e9a111aad9",
+      "source": "Suggestions couldn't load. Try All apps."
+    },
+    "Talk to Ditto by voice": {
+      "hash": "47979a10f56c36da",
+      "source": "Talk to Ditto by voice"
+    },
+    "Talk to Ditto by voice from anywhere in the app.": {
+      "hash": "525c8daf7682df7e",
+      "source": "Talk to Ditto by voice from anywhere in the app."
+    },
+    "Tax is calculated on the Stripe checkout page.": {
+      "hash": "8f6f58e9fbe13a38",
+      "source": "Tax is calculated on the Stripe checkout page."
+    },
+    "That isn't your passphrase. Check it and try again.": {
+      "hash": "7e35ae4cedd94334",
+      "source": "That isn't your passphrase. Check it and try again."
+    },
+    "That isn't your vault passphrase. Check it and try again.": {
+      "hash": "c428d266d268665a",
+      "source": "That isn't your vault passphrase. Check it and try again."
+    },
+    "The connection changed after this action started. Its result has not been confirmed.": {
+      "hash": "6a6884c63430c82f",
+      "source": "The connection changed after this action started. Its result has not been confirmed."
+    },
+    "The connection changed before this request was approved.": {
+      "hash": "7306fdc00c534a9d",
+      "source": "The connection changed before this request was approved."
+    },
+    "The knowledge graph's subjects and their descriptions — the concepts Ditto has learned from this graph.": {
+      "hash": "4255b6899a45d5ad",
+      "source": "The knowledge graph's subjects and their descriptions — the concepts Ditto has learned from this graph."
+    },
+    "The model, tokens and cost behind this reply.": {
+      "hash": "d0c52f5c0436b813",
+      "source": "The model, tokens and cost behind this reply."
+    },
+    "The previous photos may already be in this album. Starting a new upload can add duplicates. No photos will be removed.": {
+      "hash": "c51cc188dd14e77b",
+      "source": "The previous photos may already be in this album. Starting a new upload can add duplicates. No photos will be removed."
+    },
+    "The vectors Ditto searches by meaning. Left readable, a copy of the database is an approximate reconstruction of what this graph contains.": {
+      "hash": "2564dd423a38a680",
+      "source": "The vectors Ditto searches by meaning. Left readable, a copy of the database is an approximate reconstruction of what this graph contains."
+    },
+    "This app can't save files. Copy the code below into your password manager, or open Ditto in a web browser to download the kit.": {
+      "hash": "6aa6a3da9001beee",
+      "source": "This app can't save files. Copy the code below into your password manager, or open Ditto in a web browser to download the kit."
+    },
+    "This can't be turned off from the app once it's on.": {
+      "hash": "f628d6f1daa782ef",
+      "source": "This can't be turned off from the app once it's on."
+    },
+    "This change was saved, but its retry state couldn't be cleared on this device. Keep this page open and retry to confirm it before starting another change.": {
+      "hash": "4bba131e6fbb5971",
+      "source": "This change was saved, but its retry state couldn't be cleared on this device. Keep this page open and retry to confirm it before starting another change."
+    },
+    "This does not encrypt every copy of your data, and Ditto and its AI providers still process your messages in readable form.": {
+      "hash": "1feb9991332f2dbb",
+      "source": "This does not encrypt every copy of your data, and Ditto and its AI providers still process your messages in readable form."
+    },
+    "This encryption option is no longer available.": {
+      "hash": "e3c66b7f2accf740",
+      "source": "This encryption option is no longer available."
+    },
+    "This graph has {0} memories, more than the {1} that encrypted embeddings can search. Encrypting them would turn search by meaning off for this graph entirely, so it isn't offered.": {
+      "hash": "e99d4ea4524c7413",
+      "source": "This graph has {0} memories, more than the {1} that encrypted embeddings can search. Encrypting them would turn search by meaning off for this graph entirely, so it isn't offered."
+    },
+    "This graph has {0} memories, more than the {1} that extra-private search supports. Continuing would turn search by meaning off for this graph entirely, so it isn't offered.": {
+      "hash": "eb785eb21107358a",
+      "source": "This graph has {0} memories, more than the {1} that extra-private search supports. Continuing would turn search by meaning off for this graph entirely, so it isn't offered."
+    },
+    "This graph is already encrypted.": {
+      "hash": "f782352f5f29c1a3",
+      "source": "This graph is already encrypted."
+    },
+    "This graph is back on the standard tier": {
+      "hash": "42925d418e68bb27",
+      "source": "This graph is back on the standard tier"
+    },
+    "This graph is sealed": {
+      "hash": "8836c8728d17921d",
+      "source": "This graph is sealed"
+    },
+    "This graph is still encrypting the memories it already had. Try again once that finishes.": {
+      "hash": "7453141a75a34879",
+      "source": "This graph is still encrypting the memories it already had. Try again once that finishes."
+    },
+    "This GroupMe attachment is unavailable.": {
+      "hash": "3d021214dc1cee3b",
+      "source": "This GroupMe attachment is unavailable."
+    },
+    "This is shown only once. Download the PDF to print or store in your password manager. It contains a QR code and readable backup text so you can recover your vault if you forget your passphrase.": {
+      "hash": "638cf89bb55fda4b",
+      "source": "This is shown only once. Download the PDF to print or store in your password manager. It contains a QR code and readable backup text so you can recover your vault if you forget your passphrase."
+    },
+    "This legacy Memory is sealed. Background access must be restored before completing encryption.": {
+      "hash": "15fb479817b98a46",
+      "source": "This legacy Memory is sealed. Background access must be restored before completing encryption."
+    },
+    "This Memory is already encrypted.": {
+      "hash": "88b8c051cdd1df4c",
+      "source": "This Memory is already encrypted."
+    },
+    "This Memory is sealed. Its owner can restore background access under About encryption.": {
+      "hash": "877c9c7de54d6c63",
+      "source": "This Memory is sealed. Its owner can restore background access under About encryption."
+    },
+    "This Memory needs private search indexes before its search data can be encrypted. Choose a smaller Memory or contact support.": {
+      "hash": "6d419ffcc1fbe354",
+      "source": "This Memory needs private search indexes before its search data can be encrypted. Choose a smaller Memory or contact support."
+    },
+    "This message is outside the loaded history.": {
+      "hash": "3dfd9bdc2a2351f1",
+      "source": "This message is outside the loaded history."
+    },
+    "This preview needs the updated encryption backend. Nothing has been changed.": {
+      "hash": "5baaf16c5b18e79b",
+      "source": "This preview needs the updated encryption backend. Nothing has been changed."
+    },
+    "This protects the selected Memory, not every copy of your chats or files. Account-wide AI request storage is managed separately.": {
+      "hash": "7315c6ae7fe497e8",
+      "source": "This protects the selected Memory, not every copy of your chats or files. Account-wide AI request storage is managed separately."
+    },
+    "This sign-in was rejected. Reconnect this account to restore access for the agents and workflows that use it.": {
+      "hash": "fb0617a1e698b72c",
+      "source": "This sign-in was rejected. Reconnect this account to restore access for the agents and workflows that use it."
+    },
+    "This vault protects encrypted AI request history. Destroying it would remove the keys needed to read that history, so Ditto blocks destruction. Change your passphrase or use your recovery code instead. Contact Ditto support if you need to remove encryption first.": {
+      "hash": "f67abc307271dd51",
+      "source": "This vault protects encrypted AI request history. Destroying it would remove the keys needed to read that history, so Ditto blocks destruction. Change your passphrase or use your recovery code instead. Contact Ditto support if you need to remove encryption first."
+    },
+    "This vault protects encrypted memories. Destroying it would remove the keys needed to read them, so Ditto blocks destruction while any Memory is encrypted. Your recovery code cannot restore a deleted vault. Change your passphrase or use your recovery code instead. Contact Ditto support if you need to remove encryption first.": {
+      "hash": "e3a4ed2a2f3d5f21",
+      "source": "This vault protects encrypted memories. Destroying it would remove the keys needed to read them, so Ditto blocks destruction while any Memory is encrypted. Your recovery code cannot restore a deleted vault. Change your passphrase or use your recovery code instead. Contact Ditto support if you need to remove encryption first."
+    },
+    "Tier": {
+      "hash": "cb9e8664edea8cf5",
+      "source": "Tier"
+    },
+    "Times use this time zone.": {
+      "hash": "229ac246a52e60da",
+      "source": "Times use this time zone."
+    },
+    "Times use your device's time zone.": {
+      "hash": "d9360a108c411236",
+      "source": "Times use your device's time zone."
+    },
+    "Try a saved QR image or paste your recovery code instead.": {
+      "hash": "7c43642348e01d50",
+      "source": "Try a saved QR image or paste your recovery code instead."
+    },
+    "Try an unlocked, readable recovery PDF, scan its QR or paste your code instead.": {
+      "hash": "cccfc3deb7a0f5e6",
+      "source": "Try an unlocked, readable recovery PDF, scan its QR or paste your code instead."
+    },
+    "Try another QR image or paste your recovery code instead.": {
+      "hash": "8dc50cad0cafeb57",
+      "source": "Try another QR image or paste your recovery code instead."
+    },
+    "Try QR again": {
+      "hash": "b0828ad9de4fcfa3",
+      "source": "Try QR again"
+    },
+    "Tuned": {
+      "hash": "443b09466f0f62c5",
+      "source": "Tuned"
+    },
+    "Tuned by Auto": {
+      "hash": "d5a9080e300797f6",
+      "source": "Tuned by Auto"
+    },
+    "Tuned by Auto · {{choice}}": {
+      "hash": "a7ecc965945b077f",
+      "source": "Tuned by Auto · {{choice}}"
+    },
+    "Tuned by Auto · {{level}}": {
+      "hash": "d35e74c6d4028fe9",
+      "source": "Tuned by Auto · {{level}}"
+    },
+    "Tuned by Auto: {{summary}}": {
+      "hash": "1dab667b65ca3867",
+      "source": "Tuned by Auto: {{summary}}"
+    },
+    "Tuning": {
+      "hash": "2abeefba61df0677",
+      "source": "Tuning"
+    },
+    "Turn on encryption": {
+      "hash": "9eff34dffd4561f7",
+      "source": "Turn on encryption"
+    },
+    "Unseal": {
+      "hash": "8268b0801a174309",
+      "source": "Unseal"
+    },
+    "Unseal this graph": {
+      "hash": "e65e8ebfd69fe1eb",
+      "source": "Unseal this graph"
+    },
+    "Unseal this graph?": {
+      "hash": "11d65e8988cc95fe",
+      "source": "Unseal this graph?"
+    },
+    "Upload recovery PDF": {
+      "hash": "7af0e311983fe809",
+      "source": "Upload recovery PDF"
+    },
+    "Upload your recovery PDF, use a QR image or paste your code. Camera scanning needs camera access in this app.": {
+      "hash": "b76286421d4df056",
+      "source": "Upload your recovery PDF, use a QR image or paste your code. Camera scanning needs camera access in this app."
+    },
+    "Usage credits:": {
+      "hash": "8a4180447e9004c2",
+      "source": "Usage credits:"
+    },
+    "Usage details": {
+      "hash": "ac29a2ab9d2e2cb8",
+      "source": "Usage details"
+    },
+    "Use QR image": {
+      "hash": "6fb357f0d3c79052",
+      "source": "Use QR image"
+    },
+    "Using {{name}}…": {
+      "hash": "d4f6618aed836972",
+      "source": "Using {{name}}…"
+    },
+    "Vault recovery QR code": {
+      "hash": "17015173b6e693d3",
+      "source": "Vault recovery QR code"
+    },
+    "View all apps": {
+      "hash": "a17d5a1fbc922ad9",
+      "source": "View all apps"
+    },
+    "Vote": {
+      "hash": "cd5588db6fc6fb44",
+      "source": "Vote"
+    },
+    "Voting closed": {
+      "hash": "e4f4b8b9eb97b68d",
+      "source": "Voting closed"
+    },
+    "Wait for the current change to finish, then try again.": {
+      "hash": "698543376cecd520",
+      "source": "Wait for the current change to finish, then try again."
+    },
+    "What this covers": {
+      "hash": "c336724c369640be",
+      "source": "What this covers"
+    },
+    "with {{agent}}": {
+      "hash": "adfe7a8d37cdb69e",
+      "source": "with {{agent}}"
+    },
+    "You can keep using Ditto while we encrypt your memories.": {
+      "hash": "920000d3041998b0",
+      "source": "You can keep using Ditto while we encrypt your memories."
+    },
+    "You can keep using this Memory while existing content is encrypted.": {
+      "hash": "de12b64dbea4b5c2",
+      "source": "You can keep using this Memory while existing content is encrypted."
+    },
+    "You can't destroy this vault": {
+      "hash": "beb903ee0a64e1c1",
+      "source": "You can't destroy this vault"
+    },
+    "You mentioned this app in your memories.": {
+      "hash": "b4452032976ed14d",
+      "source": "You mentioned this app in your memories."
+    },
+    "You’re on version {{version}}.": {
+      "hash": "601d8964294be3a2",
+      "source": "You’re on version {{version}}."
+    },
+    "Your changes couldn't be saved on this device. Keep this page open.": {
+      "hash": "3c9738b08fad09b3",
+      "source": "Your changes couldn't be saved on this device. Keep this page open."
+    },
+    "Your changes couldn't be saved on this device. Try again before submitting.": {
+      "hash": "b8d939e3645fbfbe",
+      "source": "Your changes couldn't be saved on this device. Try again before submitting."
+    },
+    "Your memories are still being encrypted. Wait for that to finish.": {
+      "hash": "a993e4cce7121437",
+      "source": "Your memories are still being encrypted. Wait for that to finish."
+    },
+    "Your passphrase": {
+      "hash": "2e4fbbd1a13608fe",
+      "source": "Your passphrase"
+    },
+    "Your secrets vault can't be used while you're away, and an encrypted graph needs that for the features that run in the background.": {
+      "hash": "be8a489dfeb85bc0",
+      "source": "Your secrets vault can't be used while you're away, and an encrypted graph needs that for the features that run in the background."
+    },
+    "Your vault passphrase unlocks the key this graph is encrypted with.": {
+      "hash": "9730bff9c28a51a9",
+      "source": "Your vault passphrase unlocks the key this graph is encrypted with."
     }
   }
 }
