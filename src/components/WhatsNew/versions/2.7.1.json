@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Billing",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Clearer pay-as-you-go credit totals",
+          "description": "Pay-as-you-go checkout now shows the full credit amount you receive, without deducting a fee. We also removed outdated explanations about a credit reserve."
+        }
+      ]
+    }
+  ]
+}
