@@ -5,7 +5,7 @@ import type {
 } from "@/api/groupme"
 import {
   appendSimulatorConnectorMessage,
-  listSimulatorConnectorMessages,
+  selectSimulatorConnectorMessages,
 } from "./mockChatState"
 
 type Response =
@@ -116,14 +116,9 @@ export function handleMockGroupMeFeatures(
   const state = fixture(session)
   if (url.searchParams.get("cursor"))
     return problem(422, "Synthetic fixture has one bounded page")
-  const messages = () =>
-    listSimulatorConnectorMessages(
-      session,
-      new URLSearchParams({ limit: "100" })
-    ).messages
   if (method === "GET") {
     if (route === "pins")
-      return ok(page(messages().filter((row) => state.pins.has(row.messageId))))
+      return ok(page(selectSimulatorConnectorMessages(session, state.pins)))
     if (route === "polls") return ok(page(state.polls))
     if (route === "events") return ok(page(state.events))
     if (route === "albums")
@@ -313,7 +308,7 @@ export function handleMockGroupMeFeatures(
   }
   const pin = route.match(/^pins\/([^/]+)$/)
   if ((method === "POST" || method === "DELETE") && pin) {
-    if (!messages().some((row) => row.messageId === pin[1]))
+    if (!selectSimulatorConnectorMessages(session, new Set([pin[1]])).length)
       return problem(404, "Synthetic message not found")
     if (method === "POST") state.pins.add(pin[1])
     else state.pins.delete(pin[1])

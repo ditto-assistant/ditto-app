@@ -2351,6 +2351,15 @@ export const listSimulatorConnectorMessages = (
   }
 }
 
+/** Resolve selected rows in one loaded thread, independently of history pages. */
+export const selectSimulatorConnectorMessages = (
+  sessionId: string,
+  messageIds: ReadonlySet<string>
+): SimulatorConnectorMessage[] =>
+  (simulatorConnectorThreadMessages.get(sessionId) ?? [])
+    .filter((message) => messageIds.has(message.messageId))
+    .sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt))
+
 // Opt-in GroupMe fixture: listing exposes metadata, and only an explicit page
 // action populates the normal connector-message store.
 const groupMePages = new Map<

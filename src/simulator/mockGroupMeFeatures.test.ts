@@ -24,6 +24,7 @@ import {
 } from "@/api/connectors"
 let simulator: typeof import("./mockFetchDittoAPI")
 let features: typeof import("./mockGroupMeFeatures")
+let chatState: typeof import("./mockChatState")
 const originalURL = window.location.href
 const network = vi.fn(() => {
   throw new Error(
@@ -39,6 +40,7 @@ beforeAll(async () => {
   vi.stubGlobal("fetch", network)
   simulator = await import("./mockFetchDittoAPI")
   features = await import("./mockGroupMeFeatures")
+  chatState = await import("./mockChatState")
 })
 beforeEach(() => {
   window.history.replaceState({}, "", "/?groupmeQA=1")
@@ -210,6 +212,74 @@ describe("opt-in synthetic GroupMe rich features", () => {
     )
     expect(removed.ok?.pinned).toBe(false)
     expect((await get("pins", GroupMePinsSchema)).ok?.items).toEqual([])
+  })
+  const withOlderMessage = async (
+    check: (id: string, addNewerMessages: () => void) => Promise<void>
+  ) => {
+    const original = chatState.simulatorConnectorThreadMessages.get(session)
+    const old = chatState.appendSimulatorConnectorMessage(session, "Older pin")
+    old.sentAt = "2000-01-01T00:00:00.000Z"
+    try {
+      await check(old.messageId, () => {
+        for (let index = 0; index < 101; index++)
+          chatState.appendSimulatorConnectorMessage(session, `Newer ${index}`)
+        const recent = chatState.listSimulatorConnectorMessages(
+          session,
+          new URLSearchParams({ limit: "100" })
+        )
+        expect(recent.hasMore).toBe(true)
+        expect(
+          recent.messages.some((row) => row.messageId === old.messageId)
+        ).toBe(false)
+      })
+    } finally {
+      if (original)
+        chatState.simulatorConnectorThreadMessages.set(session, original)
+      else chatState.simulatorConnectorThreadMessages.delete(session)
+    }
+  }
+  it("retains an existing pin after more than 100 newer messages", async () => {
+    await withOlderMessage(async (id, addNewerMessages) => {
+      const schema = z.object({ messageId: z.string(), pinned: z.boolean() })
+      expect(
+        (await post(`pins/${id}`, schema, { actionId: action() })).ok?.pinned
+      ).toBe(true)
+      addNewerMessages()
+      expect((await get("pins", GroupMePinsSchema)).ok?.items).toEqual([
+        expect.objectContaining({ messageId: id }),
+      ])
+      const removed = await simulator.fetchDittoAPI(
+        `${base}/pins/${id}`,
+        schema,
+        { method: "DELETE", body: { actionId: action() } }
+      )
+      expect(removed.ok?.pinned).toBe(false)
+      expect((await get("pins", GroupMePinsSchema)).ok?.items).toEqual([])
+    })
+  })
+  it("pins an older selected row without crossing the simulated thread", async () => {
+    await withOlderMessage(async (id, addNewerMessages) => {
+      addNewerMessages()
+      const schema = z.object({ messageId: z.string(), pinned: z.boolean() })
+      const otherThread = base.replace(
+        encodeURIComponent(session),
+        encodeURIComponent("external:groupme-qa-old")
+      )
+      const wrongThread = await simulator.fetchDittoAPI(
+        `${otherThread}/pins/${id}`,
+        schema,
+        { method: "POST", body: { actionId: action() } }
+      )
+      expect(wrongThread.err).toBeDefined()
+      expect(
+        (await post(`pins/${id}`, schema, { actionId: action() })).ok?.pinned
+      ).toBe(true)
+      const catalog = await get("pins", GroupMePinsSchema)
+      expect(catalog.ok?.items).toEqual([
+        expect.objectContaining({ messageId: id }),
+      ])
+      expect(catalog.ok?.nextCursor).toBe("")
+    })
   })
   it("returns a visible synthetic failure without adding a resource", async () => {
     const failed = await post("albums", GroupMeAlbumDetailSchema, {
