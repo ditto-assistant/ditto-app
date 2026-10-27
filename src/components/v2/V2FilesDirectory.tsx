@@ -1280,6 +1280,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         // Inside a folder, follow the file to the folder that shows it.
         if (file.type.startsWith("image/")) nextCategory = "images"
         else if (file.type.startsWith("audio/")) nextCategory = "audio"
+        else if (file.type.startsWith("video/")) nextCategory = "all"
         else nextCategory = "docs"
       } else if (
         category() === "favorites" ||

@@ -11,6 +11,7 @@ export type ArtifactDisplayKind =
   | "pdf"
   | "document"
   | "image"
+  | "video"
   | "audio"
   | "external"
   | "unknown"
@@ -22,6 +23,7 @@ export type ArtifactSourceKind =
   | "pdf"
   | "document"
   | "image"
+  | "video"
   | "audio"
   | "external"
   | "unknown"
@@ -134,7 +136,18 @@ export const isGeneratedPdfArtifact = (artifact: AgentArtifact) => {
   )
 }
 
+export const isVideoArtifact = (
+  artifact: AgentArtifact,
+  attachment?: AgentArtifactAttachment | null
+) =>
+  [artifact.contentType, attachment?.contentType].some((type) =>
+    type?.trim().toLowerCase().startsWith("video/")
+  )
+
 export const isAudioArtifact = (artifact: AgentArtifact) => {
+  // MP4/WebM can contain audio or video. A declared video MIME wins over the
+  // legacy extension fallback; audio and old untyped MP4 rows keep that route.
+  if (isVideoArtifact(artifact)) return false
   const contentType = artifact.contentType.toLowerCase()
   const fileType = artifact.fileType.toLowerCase()
   return (
@@ -398,6 +411,7 @@ export const artifactDisplayKind = (
   if (isHtmlArtifact(artifact)) return "html"
   if (isPdfArtifact(artifact)) return "pdf"
   if (isDocxArtifact(artifact)) return "document"
+  if (isVideoArtifact(artifact, options.attachment)) return "video"
   if (isImageArtifact(artifact, options.attachment)) return "image"
   if (isAudioArtifact(artifact)) return "audio"
   // CSV outranks markdown so legacy `.csv`-as-markdown rows display as tables.
@@ -421,6 +435,7 @@ export const artifactSourceKind = (
   if (isHtmlArtifact(artifact)) return "html"
   if (isPdfArtifact(artifact)) return "pdf"
   if (isDocxArtifact(artifact)) return "document"
+  if (isVideoArtifact(artifact, options.attachment)) return "video"
   if (isImageArtifact(artifact, options.attachment)) return "image"
   if (isAudioArtifact(artifact)) return "audio"
   if (isCsvArtifact(artifact)) return "csv"
@@ -536,6 +551,7 @@ export const getArtifactKindLabel = (artifact: AgentArtifact): string => {
   if (isImageArtifact(artifact)) return "Image"
   if (isPdfArtifact(artifact)) return "PDF"
   if (isDocxArtifact(artifact)) return "Word document"
+  if (isVideoArtifact(artifact)) return "Video"
   if (isAudioArtifact(artifact)) return "Audio"
   if (isCsvArtifact(artifact)) return "CSV"
   if (artifact.artifactType === "attachment") {

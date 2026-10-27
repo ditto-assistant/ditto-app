@@ -415,6 +415,38 @@ function DirectoryHarness() {
 }
 
 describe("V2FilesDirectory", () => {
+  it("keeps an uploaded video visible in All instead of the Docs folder", async () => {
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Probe = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Probe />
+      </V2FilesDirectoryProvider>
+    ))
+    directory.selectCategory("docs")
+    const bytes = new Uint8Array([0, 1, 2])
+    const file = new File([bytes], "synthetic.mp4", { type: "video/mp4" })
+    Object.defineProperty(file, "arrayBuffer", { value: async () => bytes.buffer })
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: { files: [file] },
+    })
+    await waitFor(() => expect(directory.category()).toBe("all"))
+    expect(mocks.createArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: "main",
+        path: "synthetic.mp4",
+        originalFilename: "synthetic.mp4",
+        artifactType: "attachment",
+        fileType: "mp4",
+        contentType: "video/mp4",
+        contentBase64: "AAEC",
+      })
+    )
+  })
+
   it.each([
     ["notes.txt", "text/plain", "markdown", "notes.txt.md"],
     ["data.json", "application/json", "markdown", "data.json.md"],

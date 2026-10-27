@@ -292,6 +292,38 @@ describe("V2FilePreview", () => {
     vi.restoreAllMocks()
   })
 
+  it.each([
+    ["video/mp4", "video"],
+    ["audio/mp4", "audio"],
+    ["application/octet-stream", "audio"],
+  ])("renders %s MP4 with the correct media controls", async (mime, tag) => {
+    const file = {
+      ...artifact,
+      title: "Synthetic clip",
+      path: "synthetic.mp4",
+      artifactType: "attachment",
+      fileType: "mp4",
+      contentType: mime,
+      editable: false,
+      downloadURL: "https://cdn.example.com/synthetic.mp4",
+    }
+    mocks.read.data = { artifact: file, content: "", revision: 1 }
+    render(() => (
+      <V2FilePreview
+        target={{ artifactId: file.id, agentId: file.agentId, artifact: file }}
+        onBack={vi.fn()}
+      />
+    ))
+    await waitFor(() => expect(document.querySelector(tag)).not.toBeNull())
+    const media = document.querySelector(tag)!
+    expect(media).toHaveAttribute("src", file.downloadURL)
+    expect(media).toHaveAttribute("controls")
+    expect(media).toHaveAttribute("preload", "metadata")
+    expect(media).not.toHaveAttribute("autoplay")
+    expect(document.querySelector(tag === "video" ? "audio" : "video")).toBeNull()
+    if (tag === "video") expect(media).toHaveAttribute("playsinline")
+  })
+
   // The point of the redesign: chrome is one bar, not header + segmented
   // control + footer.
   it("retains preview actions for legacy XLSX without workbook metadata or a source URL", async () => {

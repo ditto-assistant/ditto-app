@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 import { z } from "zod"
-import { fetchDittoAPI } from "./mockFetchDittoAPI"
+import {
+  fetchDittoAPI,
+  simulatorArtifactsSnapshot,
+  updateSimulatorArtifacts,
+} from "./mockFetchDittoAPI"
 
 const PageSchema = z.looseObject({
   items: z.array(z.unknown()),
@@ -25,6 +29,45 @@ const list = async (query: string) => {
 // corpus and matching in the browser, so if the mock stops honoring q the
 // Files group in Search silently shows everything (or nothing) again.
 describe("simulator artifacts list q filter", () => {
+  it("keeps video in All while Audio and Docs retain only their MP4 kinds", async () => {
+    const original = simulatorArtifactsSnapshot()
+    const mimes = ["video/mp4", "audio/mp4", "application/octet-stream"]
+    updateSimulatorArtifacts(() => [
+      ...original,
+      ...mimes.map((contentType, index) => ({
+        ...original[0],
+        id: `qa-video-kind-${index}`,
+        title: `qa-video-kind-${index}`,
+        path: `qa-video-kind-${index}.mp4`,
+        artifactType: "attachment",
+        fileType: "mp4",
+        contentType,
+      })),
+    ])
+    try {
+      const idsFor = async (kind: string) => {
+        const response = await fetchDittoAPI(
+          `/api/v5/artifacts/recent?limit=100&q=qa-video-kind&kind=${kind}`,
+          z.object({ items: z.array(z.object({ id: z.string() })) })
+        )
+        if (!("ok" in response)) throw new Error("simulator list failed")
+        return response.ok.items.map((row) => row.id).sort()
+      }
+      expect(await idsFor("")).toEqual([
+        "qa-video-kind-0",
+        "qa-video-kind-1",
+        "qa-video-kind-2",
+      ])
+      expect(await idsFor("audio")).toEqual([
+        "qa-video-kind-1",
+        "qa-video-kind-2",
+      ])
+      expect(await idsFor("doc")).toEqual([])
+    } finally {
+      updateSimulatorArtifacts(() => [...original])
+    }
+  })
+
   it("filters the page and the total by the term", async () => {
     const all = await list("")
     const filtered = await list("&q=rollout")

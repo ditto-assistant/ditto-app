@@ -32,6 +32,7 @@ import {
   isAudioArtifact,
   isBookmarkArtifact,
   isImageArtifact,
+  isVideoArtifact,
 } from "@/lib/artifactTypes"
 import { z, ZodType } from "zod"
 import { Result } from "@/types/common"
@@ -487,8 +488,7 @@ function simulatorArtifactProjectDir(artifact: SimulatorArtifact): string {
 
 /**
  * The server's `kind` narrowing, mirroring v2ArtifactMatchesCategory exactly —
- * "doc" is that function's default branch: not an image, not audio, not a
- * bookmark.
+ * "doc" is that function's default branch: not media or a bookmark.
  */
 function simulatorArtifactMatchesKind(
   artifact: SimulatorArtifact,
@@ -499,7 +499,10 @@ function simulatorArtifactMatchesKind(
   if (kind === "audio") return isAudioArtifact(row)
   if (kind === "doc") {
     return (
-      !isBookmarkArtifact(row) && !isImageArtifact(row) && !isAudioArtifact(row)
+      !isBookmarkArtifact(row) &&
+      !isImageArtifact(row) &&
+      !isAudioArtifact(row) &&
+      !isVideoArtifact(row)
     )
   }
   return true

@@ -14,6 +14,7 @@ import {
   crossOriginFrameURL,
   deployedAppFrameURL,
   htmlFrameSandbox,
+  isAudioArtifact,
   isDocxArtifact,
   isHtmlWrappedArtifact,
   legacyHtmlFrameSandbox,
@@ -70,6 +71,57 @@ const attachment = (
 })
 
 describe("artifactDisplayKind", () => {
+  it.each(["video/mp4", "VIDEO/MP4; codecs=avc1", "video/webm"])(
+    "routes %s ahead of the legacy MP4 audio fallback",
+    (contentType) => {
+      const video = artifact("video", {
+        artifactType: "attachment",
+        fileType: "mp4",
+        path: "clip.mp4",
+        contentType,
+        editable: false,
+      })
+      expect(isAudioArtifact(video)).toBe(false)
+      expect(artifactDisplayKind(video)).toBe("video")
+      expect(artifactSourceKind(video)).toBe("video")
+      expect(artifactCapabilities(video)).toMatchObject({
+        canReadContent: false,
+        canEdit: false,
+        canUseArtifactAssistant: false,
+        canDownloadFile: true,
+      })
+    }
+  )
+
+  it.each(["audio/mp4", "application/octet-stream", ""])(
+    "preserves audio/legacy MP4 routing for %s",
+    (contentType) => {
+      const audio = artifact("audio", {
+        artifactType: "attachment",
+        fileType: "mp4",
+        path: "recording.mp4",
+        contentType,
+      })
+      expect(isAudioArtifact(audio)).toBe(true)
+      expect(artifactDisplayKind(audio)).toBe("audio")
+      expect(artifactSourceKind(audio)).toBe("audio")
+    }
+  )
+
+  it("uses the read attachment's video MIME for a generic artifact", () => {
+    const file = artifact("generic", {
+      artifactType: "attachment",
+      fileType: "attachment",
+      path: "clip.bin",
+      contentType: "application/octet-stream",
+    })
+    const options = {
+      attachment: attachment({ contentType: "video/mp4", fileType: "mp4" }),
+    }
+    expect(artifactDisplayKind(file, options)).toBe("video")
+    expect(artifactSourceKind(file, options)).toBe("video")
+  })
+
   it("routes editable Markdown artifacts to the Markdown viewer", () => {
     expect(artifactDisplayKind(artifact("doc"))).toBe("markdown")
   })
