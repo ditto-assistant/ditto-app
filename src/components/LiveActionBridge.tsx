@@ -304,20 +304,24 @@ export default function LiveActionBridge() {
     // The graph and feed the send landed in, captured now: the user may move
     // to another thread, surface or graph before the reply finishes.
     const graphID = activeKgID()
-    const feedKey = [
-      "conversations",
-      auth.user()?.uid ?? "",
+    const feedScope = {
+      uid: auth.user()?.uid ?? "",
+      accountVersion: auth.accountScopedStateVersion(),
       // The scope the conversation store keys feeds by while unresolved.
-      graphID ?? UNRESOLVED_GRAPH_SCOPE,
-      sessionId,
-    ]
+      graphID: graphID ?? UNRESOLVED_GRAPH_SCOPE,
+      sessionID: sessionId,
+    }
     return createReplyWatcher({
       threadId: target.threadId,
       prompt: target.text,
       subscribe: (listener) => followClientEvents(chatSocket.client, listener),
       isStreaming: () => conversation.isSessionStreaming(sessionId, graphID),
-      readFinalReply: () =>
-        replyFromFeed(queryClient.getQueryData(feedKey), target.text),
+      readFinalReply: () => {
+        const key = conversation.resolveConversationFeedKey(feedScope)
+        return key
+          ? replyFromFeed(queryClient.getQueryData(key), target.text)
+          : null
+      },
     })
   }
 
