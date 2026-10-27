@@ -372,6 +372,7 @@ export const initUpdateService = () => {
       logger.error("Invalid app version", appVersion)
     }
 
+    const runningWorker = navigator.serviceWorker?.controller
     let workerRegistration: ServiceWorkerRegistration | undefined
     // Register service worker with update detection
     const updateSW = registerSW({
@@ -452,7 +453,7 @@ export const initUpdateService = () => {
           // Another client may already have activated the offered worker.
           if (
             workerRegistration.active &&
-            workerRegistration.active !== navigator.serviceWorker.controller
+            workerRegistration.active !== runningWorker
           ) {
             await activateWorker(workerRegistration.active, async () => {})
             if (attempt === activationAttempt) window.location.reload()

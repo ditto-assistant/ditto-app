@@ -1,10 +1,10 @@
 import {
-  initUpdateService,
-  markAppBooted,
   applyUpdate,
   getUpdateState,
-  updateApplying,
+  initUpdateService,
+  markAppBooted,
   updateApplyError,
+  updateApplying,
 } from "../../../../src/lib/updateService"
 document.querySelector("#build")!.textContent =
   import.meta.env.VITE_PROBE_BUILD ?? "unnamed"

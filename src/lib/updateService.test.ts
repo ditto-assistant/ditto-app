@@ -737,6 +737,10 @@ describe("updateService", () => {
         markAppBooted()
         swCallbacks.onRegistered?.(registration)
         swCallbacks.onNeedRefresh?.()
+        Object.defineProperty(navigator.serviceWorker, "controller", {
+          value: active,
+          configurable: true,
+        })
         swCallbacks.onNeedReload?.()
         expect(window.location.reload).not.toHaveBeenCalled()
         applyUpdate()
