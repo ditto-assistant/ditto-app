@@ -8358,5 +8358,6 @@
   "Find category": "Trova categoria",
   "Search categories…": "Cerca categorie…",
   "Category choices": "Opzioni di categoria",
+  "Matching categories: {{count}}": "Categorie corrispondenti: {{count}}",
   "No categories match. Try another word.": "Nessuna categoria corrispondente. Prova un’altra parola."
 }

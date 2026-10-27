@@ -8358,5 +8358,6 @@
   "Find category": "カテゴリを探す",
   "Search categories…": "カテゴリを検索…",
   "Category choices": "カテゴリの選択肢",
+  "Matching categories: {{count}}": "一致するカテゴリ: {{count}}",
   "No categories match. Try another word.": "一致するカテゴリがありません。別の語句をお試しください。"
 }

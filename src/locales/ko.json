@@ -8358,5 +8358,6 @@
   "Find category": "카테고리 찾기",
   "Search categories…": "카테고리 검색…",
   "Category choices": "카테고리 선택 항목",
+  "Matching categories: {{count}}": "일치하는 카테고리: {{count}}",
   "No categories match. Try another word.": "일치하는 카테고리가 없습니다. 다른 단어로 검색해 보세요."
 }

@@ -8358,5 +8358,6 @@
   "Find category": "查找类别",
   "Search categories…": "搜索类别…",
   "Category choices": "类别选项",
+  "Matching categories: {{count}}": "匹配的类别：{{count}}",
   "No categories match. Try another word.": "没有匹配的类别。请尝试其他关键词。"
 }
