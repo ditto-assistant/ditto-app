@@ -1,7 +1,8 @@
 /** Trusted publish-job runner. No agent code or GitHub write token here. */
 import { spawnSync } from "node:child_process"
-import { readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { reuseReleaseTranslations } from "./reuse-release-translations"
 import { prepareReleaseI18n } from "./prepare-release-i18n"
 
 const tools = resolve(process.argv[2])
@@ -57,9 +58,17 @@ try {
       )
     }
     if (run("extract").status !== 0) throw new Error("Source extraction failed")
+    const cache = process.env.RELEASE_TRANSLATION_CACHE
+    if (cache && existsSync(cache))
+      console.log(
+        `Reused ${reuseReleaseTranslations(JSON.parse(readFileSync(cache, "utf8")))} verified translation values`
+      )
+    // A complete cache needs no provider. Partial caches leave real gaps for
+    // solid-translate's per-locale incremental scheduler.
+    const cached = checkReport()
     // The library owns bounded retries/splits. Never repeat the entire run
     // four times, which retranslates successful locales for failed keys.
-    if (run("translate").status !== 0)
+    if (!cached.fresh && run("translate").status !== 0)
       throw new Error("Translation incomplete; refusing to publish")
     const final = checkReport()
     if (final.status !== 0 || !final.fresh)

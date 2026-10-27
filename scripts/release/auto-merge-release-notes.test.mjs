@@ -8,6 +8,7 @@ import {
   candidates,
   eligible,
   loadSnapshot,
+  recoveryTitle,
   RELEASE_BOT,
   REQUIRED_CHECKS,
   REVIEW_BOT,
@@ -134,7 +135,7 @@ test("the controller's own running check cannot deadlock the merge", () => {
     status: "in_progress",
   })
   assert.equal(assess(s).action, "merge")
-  for (const state of ["UNKNOWN", "BLOCKED", "DIRTY", "DRAFT"]) {
+  for (const state of ["UNKNOWN", "BLOCKED", "DRAFT"]) {
     s.mergeState = state
     assert.equal(assess(s).action, "wait")
   }
@@ -221,9 +222,6 @@ test("all scope boundaries are checked even for the trusted author", () => {
     },
     (s) => {
       s.pr.changed_files++
-    },
-    (s) => {
-      s.mainPackage = pkg("2.6.0")
     },
     (s) => {
       s.releaseTag = "refs/tags/v2.5.1"
@@ -765,4 +763,72 @@ test("a GitHub-carried approval with an old signed marker needs a fresh review",
   s.reviews[0].body = `<!-- ditto-review-verdict:v1:APPROVE:${base} -->`
   s.checks = s.checks.filter((c) => c.name !== "Ditto Review")
   assert.equal(assess(s).action, "review")
+})
+
+test("conflicts and superseded versions regenerate instead of merging stale data", async () => {
+  for (const superseded of [false, true]) {
+    const s = fixture(),
+      sent = []
+    if (superseded) s.mainPackage = pkg("2.6.0")
+    else {
+      s.mergeState = "DIRTY"
+      s.pr.mergeable = false
+    }
+    assert.equal(assess(s).action, "regenerate")
+    const result = await act(123, head, {
+      load: () => s,
+      attempts: 1,
+      send: (endpoint, options) => {
+        sent.push({ endpoint, options })
+        return s.pr
+      },
+    })
+    assert.equal(result.action, "regeneration-requested")
+    assert.equal(sent.length, 2)
+    assert.match(sent[1].endpoint, /release-notes.yml\/dispatches$/)
+    assert.deepEqual(sent[1].options.body, {
+      ref: "main",
+      inputs: { regenerate_pr: "123", regenerate_head: head },
+    })
+    s.files.push({ filename: "src/evil.ts", status: "added" })
+    s.pr.changed_files++
+    assert.equal(assess(s).action, "ignore")
+  }
+})
+
+test("recovery deduplicates active jobs and bounds failures on each main revision", () => {
+  const s = fixture()
+  s.pr.mergeable = false
+  const run = {
+    head_branch: "main",
+    head_sha: base,
+    display_title: recoveryTitle(123, head),
+    status: "in_progress",
+  }
+  s.recoveryRuns = [run]
+  assert.equal(assess(s).action, "recovering")
+  run.status = "completed"
+  run.conclusion = "cancelled"
+  s.recoveryRuns = [run, { ...run }, { ...run }]
+  assert.equal(assess(s).action, "regenerate")
+  s.recoveryRuns = s.recoveryRuns.map((r) => ({ ...r, conclusion: "failure" }))
+  assert.equal(assess(s).action, "ignore")
+  s.baseSha = main
+  assert.equal(assess(s).action, "regenerate")
+})
+
+test("a changed head aborts recovery before dispatch", async () => {
+  const s = fixture(),
+    sent = []
+  s.pr.mergeable = false
+  const result = await act(123, head, {
+    load: () => s,
+    attempts: 1,
+    send: (endpoint) => {
+      sent.push(endpoint)
+      return { ...s.pr, head: { ...s.pr.head, sha: main } }
+    },
+  })
+  assert.equal(result.action, "ignore")
+  assert.equal(sent.length, 1)
 })

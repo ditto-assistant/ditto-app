@@ -162,21 +162,61 @@ export function scopeProblem(snapshot) {
     : "no generated release content"
 }
 
+export function recoveryScopeProblem(snapshot) {
+  const problem = scopeProblem(snapshot)
+  // An old package version forbids merging, not regenerating on current main.
+  return problem === "release has been superseded by a newer package version"
+    ? scopeProblem({ ...snapshot, mainPackage: snapshot.basePackage })
+    : problem
+}
+export const recoveryTitle = (number, head) =>
+  `Release content recovery #${number} ${head}`
+export function recoveryDecision(snapshot) {
+  const runs = (snapshot.recoveryRuns ?? []).filter(
+    (run) =>
+      run.head_branch === "main" &&
+      run.display_title ===
+        recoveryTitle(snapshot.pr.number, snapshot.pr.head.sha)
+  )
+  if (runs.some((run) => run.status !== "completed"))
+    return {
+      action: "recovering",
+      reason: "regeneration is already queued or running",
+    }
+  if (
+    runs.filter(
+      (run) =>
+        run.head_sha === snapshot.baseSha && run.conclusion !== "cancelled"
+    ).length >= 3
+  )
+    return {
+      action: "ignore",
+      reason:
+        "three recovery attempts failed to advance this head; repair the failed workflow",
+    }
+  return {
+    action: "regenerate",
+    reason: "regenerate verified release content from latest main",
+  }
+}
+
 export function assess(snapshot) {
   const problem = scopeProblem(snapshot)
-  if (problem) return { action: "ignore", reason: problem }
+  if (problem && recoveryScopeProblem(snapshot))
+    return { action: "ignore", reason: problem }
   if (
     !Number.isSafeInteger(snapshot.behind) ||
     snapshot.behind < 0 ||
     !SHA.test(snapshot.baseSha)
   )
     return { action: "ignore", reason: "incomplete main comparison" }
+  if (
+    problem ||
+    snapshot.mergeState === "DIRTY" ||
+    snapshot.pr.mergeable === false
+  )
+    return recoveryDecision(snapshot)
   if (snapshot.behind > 0) {
-    if (snapshot.mergeState === "DIRTY" || snapshot.pr.mergeable === false)
-      return {
-        action: "ignore",
-        reason: "merge conflicts require a fresh generated branch",
-      }
     if (snapshot.mergeState === "UNKNOWN" || snapshot.pr.mergeable !== true)
       return {
         action: "wait",
@@ -269,10 +309,17 @@ export function assess(snapshot) {
   }
 }
 
-function api(
-  endpoint,
-  { token = process.env.GH_TOKEN, method, body, paginate = false } = {}
-) {
+/**
+ * @param {string} endpoint
+ * @param {{token?: string, method?: string, body?: unknown, paginate?: boolean}} [options]
+ */
+export function api(endpoint, options = {}) {
+  const {
+    token = process.env.GH_TOKEN,
+    method,
+    body,
+    paginate = false,
+  } = options
   const args = ["api", endpoint, "-H", "X-GitHub-Api-Version: 2026-03-10"]
   if (method) args.push("--method", method)
   if (body) args.push("--input", "-")
@@ -333,7 +380,7 @@ export function untrustedJSON(ref, filename, request = api) {
   }
 }
 
-export function loadSnapshot(number, request = api) {
+export function loadSnapshot(number, request = api, { gates = true } = {}) {
   const list = (endpoint) => request(endpoint, { paginate: true }).flat()
   const pr = request(`repos/${REPOSITORY}/pulls/${number}`)
   if (!eligible(pr)) return { pr, files: [] }
@@ -405,7 +452,7 @@ export function loadSnapshot(number, request = api) {
       )
     }
   }
-  if (scopeProblem(snapshot)) return snapshot
+  if (recoveryScopeProblem(snapshot) || !gates) return snapshot
   snapshot.reviews = list(
     `repos/${REPOSITORY}/pulls/${number}/reviews?per_page=100`
   )
@@ -443,6 +490,19 @@ export function loadSnapshot(number, request = api) {
       throw new Error("Review-thread pagination did not advance")
     cursor = page.hasNextPage ? page.endCursor : null
   } while (cursor)
+  if (
+    scopeProblem(snapshot) ||
+    snapshot.mergeState === "DIRTY" ||
+    pr.mergeable === false
+  ) {
+    const since = new Date(Date.now() - 7 * 86400_000)
+      .toISOString()
+      .slice(0, 10)
+    snapshot.recoveryRuns = request(
+      `repos/${REPOSITORY}/actions/workflows/release-notes.yml/runs?event=workflow_dispatch&created=${encodeURIComponent(">=" + since)}&per_page=100`,
+      { paginate: true }
+    ).flatMap((page) => page.workflow_runs)
+  }
   return snapshot
 }
 
@@ -492,7 +552,32 @@ export async function act(
       }
     const decision = assess(snapshot)
     console.log(`#${number} ${expectedHead.slice(0, 7)}: ${decision.reason}`)
-    if (decision.action === "ignore") return decision
+    if (["ignore", "recovering"].includes(decision.action)) return decision
+    if (decision.action === "regenerate") {
+      const live = send(`repos/${REPOSITORY}/pulls/${number}`)
+      if (!eligible(live) || live.head.sha !== expectedHead)
+        return { action: "ignore", reason: "PR changed before regeneration" }
+      send(
+        `repos/${REPOSITORY}/actions/workflows/release-notes.yml/dispatches`,
+        {
+          method: "POST",
+          // Only workflow dispatch uses the Actions token. Repo writes remain
+          // on the publisher App so all normal PR/deploy events are preserved.
+          token: process.env.GH_TOKEN,
+          body: {
+            ref: "main",
+            inputs: {
+              regenerate_pr: String(number),
+              regenerate_head: expectedHead,
+            },
+          },
+        }
+      )
+      return {
+        action: "regeneration-requested",
+        reason: "fresh main generation dispatched",
+      }
+    }
     if (decision.action === "update") {
       const live = send(`repos/${REPOSITORY}/pulls/${number}`)
       if (!eligible(live) || live.head.sha !== expectedHead)
@@ -591,7 +676,7 @@ if (
       const snapshot = loadSnapshot(number)
       const decision = assess(snapshot)
       console.log(`#${number}: ${decision.action}: ${decision.reason}`)
-      if (decision.action !== "ignore")
+      if (!["ignore", "recovering"].includes(decision.action))
         plan.push({ number, head: snapshot.pr.head.sha })
     }
     writeFileSync(planFile, JSON.stringify(plan))

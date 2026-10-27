@@ -101,6 +101,28 @@ the PR number. Both credentials already used by the publisher must stay set.
 
 A generated branch that falls behind main is updated through GitHub's branch-update
 API with an expected-head guard. That push must receive fresh CI and Review approval.
+If a generated PR conflicts, or its package version has been superseded, the
+controller dispatches the combined generator on latest main. It validates the
+old PR identity, exact head and entire data scope again in both draft and publish
+jobs. Current notes and valid main translations win. Pending notes may seed the
+draft when their tagged history still matches; Faircopy still checks every draft.
+Cached translations are reused only for matching source hashes and context. A
+new lock entry requires complete translations for every configured target; a
+missing value for a current entry is repaired only in that locale. Remaining new
+or changed source strings go through solid-translate’s incremental scheduler.
+
+Recovery updates the same version’s PR with a new tree built on main, retaining
+the previous PR head as a parent. An ancestry check plus an exact Git lease
+preserves history and rejects concurrent pushes. It never executes the old PR
+tree. A newer release gets its own canonical combined PR; an obsolete PR with
+all its notes already on main is closed without provider calls. Branch history
+is retained. Fresh CI and Ditto Review approval are required before any merge.
+Active recovery runs are deduplicated. Three completed attempts at the same
+main revision stop automatic retries and leave the failed workflow visible;
+cancelled runs can retry, and a new main revision gets a fresh retry budget.
+Only the controller’s Actions token gains workflow-dispatch permission; all
+repository writes still use the existing publisher App.
+
 Only immutable file contents are cached while polling; heads and all live gates are
 rechecked. The final merge rechecks both the PR head and main and uses GitHub's server-side SHA guard.
 A push invalidates the earlier decision and requires current-head CI/review.
