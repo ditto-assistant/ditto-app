@@ -567,7 +567,9 @@
     transparent;
   scrollbar-width: thin;
 }
+/* The edge fade would also fade the ring's top and bottom strokes. */
 .chat-details-scroll:focus-visible {
+  mask-image: none;
   outline: 2px solid var(--ring);
   outline-offset: -2px;
 }

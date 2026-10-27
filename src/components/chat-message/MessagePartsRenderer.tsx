@@ -3093,12 +3093,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     // The box mounts when Details first opens, so follow it from its ref.
     const [detailsScroll, setDetailsScroll] = createSignal<HTMLDivElement>()
     let followTail = true
+    // Where the follower last put the box. A reader's scroll can land after
+    // a resize but before its scroll event, so the follower checks the box
+    // itself has not moved up from there before pulling it down again.
+    let followedTop: number | undefined
     const DETAILS_TAIL_SLOP = 24
+    const atTail = (box: HTMLDivElement) =>
+      box.scrollHeight - box.scrollTop - box.clientHeight <= DETAILS_TAIL_SLOP
     const onDetailsScroll = () => {
       const box = detailsScroll()
       if (!box) return
-      followTail =
-        box.scrollHeight - box.scrollTop - box.clientHeight <= DETAILS_TAIL_SLOP
+      followTail = atTail(box)
     }
     createEffect(() => {
       const box = detailsScroll()
@@ -3106,9 +3111,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       if (!props.compactAssistant || !box || !content) return
       if (typeof ResizeObserver === "undefined") return
       const observer = new ResizeObserver(() => {
-        if (followTail && props.isMessageStreaming) {
-          box.scrollTop = box.scrollHeight - box.clientHeight
+        if (!followTail || !props.isMessageStreaming) return
+        const movedUp =
+          followedTop !== undefined &&
+          box.scrollTop < followedTop - DETAILS_TAIL_SLOP &&
+          !atTail(box)
+        if (movedUp) {
+          followTail = false
+          return
         }
+        box.scrollTop = box.scrollHeight - box.clientHeight
+        followedTop = box.scrollTop
       })
       observer.observe(content)
       onCleanup(() => observer.disconnect())

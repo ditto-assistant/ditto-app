@@ -3036,6 +3036,18 @@ describe("compact assistant transcript", () => {
       resized?.()
       expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
 
+      // A reader scroll that lands before its scroll event still wins.
+      box.scrollTop = 200
+      height = 1000
+      resized?.()
+      expect(box.scrollTop).toBe(200)
+      // Back at the tail, the box follows again.
+      box.scrollTop = 700
+      await fireEvent.scroll(box)
+      height = 1100
+      resized?.()
+      expect(box.scrollTop).toBe(800)
+
       // The reader scrolls up to an earlier step: new steps leave them there.
       box.scrollTop = 100
       await fireEvent.scroll(box)
