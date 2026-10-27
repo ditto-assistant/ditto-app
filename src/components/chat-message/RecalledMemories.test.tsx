@@ -74,4 +74,16 @@ describe("RecalledMemories", () => {
     ).toBeUndefined()
     expect(recalledMemories([seed(2)])?.memories).toHaveLength(2)
   })
+
+  it("drops entries that have no pair ID to open", () => {
+    const part = (memories: unknown[]): ContentV2 => ({
+      type: "seed_memories",
+      content: JSON.stringify({ memories }),
+    })
+    expect(recalledMemories([part([{}, null])])).toBeUndefined()
+    expect(
+      recalledMemories([part([{}, { pairID: "kept", preview: "User: hi" }])])
+        ?.memories
+    ).toEqual([{ pairID: "kept", preview: "User: hi" }])
+  })
 })

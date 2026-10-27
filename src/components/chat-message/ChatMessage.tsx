@@ -943,6 +943,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     genUIEnabled={props.genUIEnabled}
                     isMessageStreaming={props.isOptimistic}
                     compactAssistant
+                    header={
+                      <RecalledMemories
+                        parts={props.outputParts}
+                        starting={!!props.isOptimistic}
+                      />
+                    }
                   />
                 </Show>
                 <Show

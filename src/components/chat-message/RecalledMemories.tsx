@@ -42,7 +42,12 @@ export function recalledMemories(
     if (!Array.isArray(parsed?.memories) || parsed.memories.length === 0) {
       return undefined
     }
-    return { memories: parsed.memories, retrieval: parsed.retrieval }
+    // An entry without a pair ID has nothing to open.
+    const memories = parsed.memories.filter(
+      (memory): memory is SeedMemory => typeof memory?.pairID === "string"
+    )
+    if (memories.length === 0) return undefined
+    return { memories, retrieval: parsed.retrieval }
   } catch {
     return undefined
   }

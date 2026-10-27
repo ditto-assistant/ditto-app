@@ -21,17 +21,17 @@ export const simulatorSeedMemories = [
   {
     pairID: "sim-memory-garden",
     preview: "User: Planning a raised-bed garden this spring",
-    timestamp: "2026-10-12T15:04:00Z",
+    timestamp: "2026-04-12T15:04:00Z",
   },
   {
     pairID: "sim-memory-allergy",
     preview: "User: I'm allergic to tomato leaves",
-    timestamp: "2026-09-30T09:12:00Z",
+    timestamp: "2026-03-30T09:12:00Z",
   },
   {
     pairID: "sim-memory-recipes",
     preview: "User: Save my favorite pasta sauce recipes",
-    timestamp: "2026-08-02T18:40:00Z",
+    timestamp: "2026-02-02T18:40:00Z",
   },
 ]
 

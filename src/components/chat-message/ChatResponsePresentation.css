@@ -525,12 +525,14 @@
 .chat-recalled-memories[data-starting] .chat-recalled-memories-pill {
   animation: chat-auto-decision-in 190ms cubic-bezier(0.25, 1, 0.5, 1) both;
 }
+/* The popover trigger is the first sibling button, so the pills are
+   nth-of-type 2 onward: the first memory, the second, then "+N". */
 .chat-recalled-memories[data-starting]
-  .chat-recalled-memories-pill:nth-of-type(2) {
+  .chat-recalled-memories-pill:nth-of-type(3) {
   animation-delay: 50ms;
 }
 .chat-recalled-memories[data-starting]
-  .chat-recalled-memories-pill:nth-of-type(3) {
+  .chat-recalled-memories-pill:nth-of-type(4) {
   animation-delay: 100ms;
 }
 @media (prefers-reduced-motion: reduce) {
