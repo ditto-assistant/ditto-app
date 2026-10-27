@@ -447,8 +447,8 @@ reach real people.
 - **src/components/ui/**: Low-level, generic UI components (buttons, modals, etc.)
 - **src/control/**: Core application logic, agent functionality, and flow controllers
 - **src/control/templates/**: Templates used for different agent capabilities
-- **src/hooks/**: Custom React hooks for shared functionality
-  - Data fetching hooks with React Query
+- **src/hooks/**: Custom Solid hooks for shared functionality
+  - Data fetching hooks with TanStack Solid Query
   - Pagination hooks (e.g., `useServices.tsx`)
 - **src/screens/**: Top-level page components
 - **src/styles/**: Global CSS, variables, and platform-specific styling
@@ -468,7 +468,7 @@ reach real people.
 - **src/firebaseConfig.js**: Firebase configuration and initialization
 - **src/styles/variables.css**: Global CSS variables for consistent theming
 
-## React Patterns
+## Solid Patterns
 
 - **Context Providers**: Used for global state (e.g., ComposeProvider, AuthProvider)
 - **Custom Hooks**: Encapsulate complex logic and state management
@@ -536,336 +536,72 @@ enabled: !!authUser()?.uid && !isLocalStreamActive()
 
 ## Solid Query
 
-### Background refresh stability
+### Solid 2 contracts
 
-Follow [the UI stability CI contracts](docs/ui-stability-ci.md) when changing
-query-backed UI. A pending guard alone does not prove reset stability: a
-successful render-time resource read can register an ancestor Suspense owner
-before a later reset. Preserve same-scope settled DOM/drafts through refreshes,
-but clear retained state on identity/access changes and adopt authoritative
-empty results. Test the real pending and settled transitions. CI also runs
-mutation checks against these contracts; refactors must update their exact
-source anchors and detectors rather than skipping them.
+Canonical guidance: [.agents/skills/solidjs-patterns/SKILL.md](.agents/skills/solidjs-patterns/SKILL.md),
+especially [the Ditto conventions](.agents/skills/solidjs-patterns/rules/ditto.md).
+The app uses Solid 2.0 RC and TanStack Solid Query v6 RC, not Solid 1 resources.
 
-- **Suspense by default**: Unlike React Query, Solid Query suspends automatically when `.data` is read while the query is pending, inside any reactive render-tracking scope (component body, `createMemo`, JSX expression, or a derived accessor called from one). The throw propagates to the **nearest enclosing `<Suspense>`** and replaces that whole subtree with its fallback. Our nearest boundary for almost every surface (TopBar, sidebar, ChatFeed, SendMessage, modals, settings) is the high-level `FullApp` `AppSkeleton` — so one unguarded read blanks the entire app. Always guard:
+- **Optional data:** use `queryData(query)` from `@/lib/queryData` wherever
+  missing data is normal. It returns undefined on initial pending/error and
+  retains stale data on refetch errors. Show explicit error UI when needed.
+  Fix hidden accessors in their defining hook, not at every consumer.
+- **Required data:** raw `.data` reads belong under intentional local `Loading`
+  and `Errored` boundaries. Disabled/no-cache queries can suspend indefinitely;
+  optional chaining and `??` do not prevent suspension. `isPending`,
+  `isSuccess`, `status`, and `error` are safe status reads. `isFetching`,
+  `isLoading`, `isRefetching`, and `isFetchingNextPage` are safe only because
+  `patches/@tanstack%2Fsolid-query@6.0.0-rc.5.patch` stops them suspending on
+  never-resolved queries; they are still not no-data guards. `untrack` is not an opt-out from Solid 2 async reads.
+- **Boundary ownership:** keep route/panel boundaries in `ChatFeed` and
+  `LazyShow`, with focused chrome, composer, and scroll containers outside
+  unrelated loading regions. `FullApp.tsx` has an outer `Loading`, but it must
+  not be the only boundary for independent surfaces. Synchronous wireframe
+  skeletons should match the surface layout. `Loading` retains settled content
+  on refetch; do not hide it behind manual background-loading branches.
+- **Gate lifetime:** a `Show`/`Switch` can still remove a shell independently of
+  `Loading`. Retain the last authoritative gate answer for the same uid/access
+  scope during a reset; clear it on identity/access changes. Adopt authoritative
+  empty results rather than retaining old data indefinitely.
+- **Proxy identity:** `.data` objects/arrays reconcile in place, even across key
+  changes. Compare scope/key or `snapshot()` content, not references. Snapshot
+  retained previous values. `dataUpdatedAt` is not exposed on the v6 result.
+- **Cache subscriptions:** direct cache reads remain useful for cache-specific
+  semantics, but are not a blanket substitute for `queryData`. Version signals
+  bumped by query/mutation-cache subscriptions need `{ ownedWrite: true }`:
+  notifications can fire synchronously inside owned computes. A normal signal
+  write there throws and can cause a retry loop. This is a narrow internal
+  bridge exception, not permission for general writes in computes.
+- **Reactivity:** keep query properties lazy (no result destructuring), use
+  function-form keys/URLs for changing inputs, and keep prefetch/live keys in
+  sync. Stores use draft setters; lists use stable IDs with
+  `For keyed={row => row.id}` (both callback arguments are accessors in this
+  mode). Compute runs immediately, so declare its dependencies first.
+- **Mutations:** use `useMutation`; `mutate(vars)` returns a promise. For shared
+  cache optimism use `optimisticMutate(apply, run)` from `@/lib/optimisticMutate`
+  in an event/async handler: write → flush → mutate, with a closure rollback.
+  Snapshot proxies and cancel competing fetches before applying. No per-call
+  callbacks or old rollback context. Keep per-row pending/error reconciliation
+  around the awaited call when mutations overlap; await config `onSuccess`
+  invalidation when refreshed data is part of success.
 
-  ```typescript
-  // ❌ Reads query.data while pending → suspends → whole app shows AppSkeleton
-  const value = createMemo(() => query.data?.property ?? fallback)
+### Stability evidence
 
-  // ✅ Guard with success/pending state before touching .data
-  const value = createMemo(() =>
-    query.isSuccess ? (query.data?.property ?? fallback) : fallback
-  )
-  ```
+Preserve same-scope DOM, drafts, focus, and scroll through pending, settled,
+refetch/reset, and authoritative-empty transitions; also test account/access
+changes. See [the UI stability contracts](docs/ui-stability-ci.md).
+`src/lib/devMainContentGuard.ts` is installed in dev/simulator builds from
+`FullApp`'s `onSettled`. A `[REGRESSION] #main-content remounted` message without
+an intended route change is a blocker: inspect boundary ownership, gates, and
+row keys rather than assuming every removal is caused by loading.
 
-- **`fallback` does NOT prevent suspense.** `useDittoQuery`'s `fallback` only substitutes on fetch/validation error or HTTP 204 — during the initial pending state `.data` is still `undefined` and the read still suspends. Optional chaining (`data?.x`) does not help either; the suspense fires on the `.data` read itself. The only things that prevent suspension are: an `isPending` guard that returns before `.data`, an `isSuccess` / `status === "success"` branch, `placeholderData`/`initialData` (data is defined from first render), or an intentional inner `<Suspense>` that isolates the region.
-- **`fallback` also masks errors.** Because `fallback` makes the query resolve _successfully_ with the fallback value on error, `query.isError` never fires — a failed fetch is indistinguishable from an empty result. Keep `fallback` for trivial/scalar surfaces where empty-on-error is acceptable (badge counts, avatars). **Omit it on content surfaces that should show an error state**, then render an explicit `<Switch>` (`error → loading → empty → content`) or an inner `<Suspense>` + `<ErrorBoundary>`. Gate the error branch on "nothing to show" (`isError && empty`) so a failed _background_ poll doesn't blow away an already-rendered list. Example: `src/components/agent-tasks/AgentJobsList.tsx` (`CombinedListView`).
-- **`isLoading` alone is NOT a data-availability guard — use `isPending` or `isSuccess`.** We use `PersistQueryClientProvider`, so a query rehydrated from the persist cache (or one just after a re-key) is `status:"pending"` with `fetchStatus:"idle"`: `isLoading` is **false** because TanStack defines it as `isFetching && isPending`, but `.data` is still `undefined`, so reading it **still suspends**. A guard like `query.isLoading ? fallback : query.data` therefore leaks the idle-pending case straight to the nearest boundary. Guard no-data reads with `isPending`, or read `.data` only inside `isSuccess` / `status === "success"`. `isLoading || isPending` is safe but redundant; do not use it as the documented pattern. This was the root cause of the #1845 app-wide remount cascade: many always-mounted shell readers (RegionGate via `useRegionStatus`, `useActiveGraphKgID`, `useWhatsNew`, the avatar/greeting/staff/Hero memos) guarded only on `isLoading`, so on a fresh surface transition their idle-pending reads each suspended the app-root `AppSkeleton` and remounted the whole shell.
-- **Reads in event handlers / `createEffect` / `onMount` never suspend** — suspense only triggers during render tracking. Don't add guards there.
-- **No destructuring**: Query results are proxies. Access properties directly on the query object (`query.data`, not `const { data } = query`).
-- See `.claude/skills/solidjs-patterns/solid-query.md` for full patterns.
-
-### A guard fixes reading undefined data — it does NOT fix ancestor suspension
-
-These are two different failure modes and the fix for one does not address the
-other. Conflating them is a documented trap: an afternoon was spent applying
-guards and `untrack` to memos that were never the problem.
-
-**Mode 1 — reading undefined data.** An unguarded `.data` read on a pending
-query. This is the #1845 cascade described above, and an `isPending` /
-`isSuccess` guard genuinely fixes it.
-
-**Mode 2 — ancestor suspension by subscription.** Two independent reasons the
-guarded read is not enough here, the first of which needs no argument because
-it is already documented in the code:
-
-1. **The flag can be stale.** `useThreads.tsx (settledLane)`: _"Query reset clears data
-   before Solid Query publishes its pending flag."_ On a reset the query's own
-   `isPending` is still `false` while `.data` is already gone, so the guard is
-   not merely insufficient — it is **wrong about availability** at exactly the
-   moment it matters. That is why the reference implementation reads the status
-   from the cache too, not from the query.
-2. **The derivation is subscribed to the resource.** A transition re-runs it and
-   registers the nearest `<Suspense>` **whichever branch the guard takes**. The
-   guard is not the problem; touching the resource at all is.
-
-Symptom: a query reset or an `invalidateQueries` detaches a whole subtree —
-Solid's `insertExpression` replaces the boundary's child with the fallback — so
-scroll position, focus and unsaved drafts are lost, with every captured node
-re-attached by the time a `MutationObserver` callback runs.
-
-For Mode 2, read the cache directly and never touch the query proxy:
-
-```ts
-// ✅ Cannot suspend: getQueryData/getQueryState never touch the resource.
-const cached = queryClient.getQueryData<InfiniteData<SessionList>>([
-  "sessions",
-  kgID,
-  uid,
-])
-if (!cached) {
-  // A reset clears data BEFORE Solid Query publishes its pending flag, so the
-  // query's own isPending is stale here — read the status from the cache too.
-  const state = queryClient.getQueryState(["sessions", kgID, uid])
-  if (state?.status === "pending") return settledSessions
-}
-```
-
-`useThreads.tsx (listLane / settledLane)` is the reference implementation, and the invariant is
-enforced: the `ancestor-suspense-subscription` mutation in
-`scripts/tests/ui-stability-mutations.ts` rewrites that `getQueryData` call
-into `recentQuery.isPending ? undefined : recentQuery.data` — the exact
-form this file prescribes above — and
-`useThreads.test.tsx` then fails with the parent rendering "Suspended". So the
-guarded read is _proven_ insufficient for Mode 2 by a test in this repo.
-
-**`untrack` DOES prevent the registration — read the source, not the symptom.**
-`createResource`'s `read()` (`solid-js/dist/dev.js:337`) registers with a
-boundary only under three conditions:
-
-```js
-const c = SuspenseContext && useContext(SuspenseContext),
-  v = value()
-if (Listener && !Listener.user && c) {
-  createComputed(() => {
-    track()
-    if (pr) {
-      c.increment()
-      contexts.add(c)
-    }
-  })
-}
-return v
-```
-
-`untrack` sets `Listener = null` for the duration of its callback, so
-`untrack(() => query.data)` returns the identical `v` **and** takes that branch
-false: no `increment()`, no entry in the resource's `contexts` set, no
-suspension — whether or not the resource is resolved. It is therefore a genuine
-remedy, not a partial one, and it is what a6d18d35 relied on.
-
-Two consequences worth knowing. `!Listener.user` means a registration can never
-originate in a `createEffect` (`createComputation` sets `user = true` for those,
-`:246`), which is the mechanism behind the effects-never-suspend rule above.
-And the registration lives in `contexts`, a closure `Set` on the _resource_ —
-nothing is written to the owner, so owner-walking (`getOwner`, `owner.suspense`)
-cannot attribute a registration to a boundary. `owner.suspense` is assigned only
-in `createEffect` (`:241`) and `createReaction` (`:249`), never in `createMemo`,
-so it is empty for exactly the scopes that register.
-
-Its one real cost is that `untrack` also drops the reactive dependency, so the
-scope stops re-running when that data changes — which is why `dataUpdatedAt` is
-read alongside it in the pattern above.
-
-An earlier revision of this section claimed `untrack` "does not prevent a
-suspend if the memo re-runs while the resource is unresolved". That was wrong.
-Two `untrack`-based fixes were measured as no-ops for an unrelated reason — the
-sites they changed were not the registrant, which later cache-read conversions
-confirmed independently — and the no-op result was mistakenly attributed to the
-mechanism rather than to the choice of site.
-
-**Do not let this distinction distract you from the unguarded form.** The two
-modes above are both about _guarded_ reads, and an investigation that internalises
-"guards are insufficient" can spend a long time auditing guards while the actual
-registrant has no guard at all. `(query.data ?? [])` and `query.data?.x` are the
-same hazard as an unguarded read — the coalesce or the optional chain runs
-_after_ the `.data` access has already suspended, exactly as the `fallback` note
-above says. A real instance: `SendMessage`'s `chatApps` memo read
-`(connections.data ?? [])` on the render path, and because `SendMessage` is
-created as JSX in a prop its owner is the **creating** scope, so the composer's
-own `<Suspense>` was not its nearest boundary and the suspension reached the
-shell. When hunting a suspension, grep for `.data` first and only then ask what
-guards it.
-
-**Prefer seeding the query over fixing each call site.** `initialData` with
-`initialDataUpdatedAt: 0` makes `state.data` never-undefined, so **no** consumer
-— present or future — can reach the suspending branch, and `updatedAt: 0` keeps
-a real fetch mandatory. `useCompanyMembers` and `useConnectorConnections` both do
-this. A call-site `getQueryData` fix also works, but it only protects that one
-reader and it couples the fix to whatever a test suite mocks.
-
-**`getQueryData` is equivalent to `.data` across this codebase**, which is what
-makes it safe to substitute: `useDittoQuery` applies `transform` _inside_
-`queryFn` (`useDittoQuery.ts:220`), so the cache stores the transformed value,
-and the file uses no `select`. If either ever changes, cache reads and `.data`
-diverge silently — the value shape differs while the key stays correct, so no
-key-mismatch check would catch it.
-
-**Never "check, then conditionally track". It cannot be made sound on this
-proxy.** The tempting shape — probe whether data is present, and take a tracked
-read only when it is — fails because the proxy's branch condition and its return
-value come from two different objects (`@tanstack/solid-query/build/dev.js`):
-
-```js
-get(target, prop) {
-  if (prop === "data") {
-    if (state.data !== void 0) {        // the reconciled STORE
-      return queryResource.latest?.data // the RESOURCE
-    }
-    return queryResource()?.data        // the RESOURCE — suspends
-  }
-  return Reflect.get(target, prop)
-}
-```
-
-The store is written by `setStateWithReconciliation(obs.getOptimisticResult(…))`
-and the resource by `refetch()` → `loadEnd` → `setValue`. Separate paths, no
-ordering guarantee. So when the store has been cleared while the resource still
-holds the old value, a probe reports "present" and the very next read takes
-`queryResource()` anyway. **No probe of `.data` can predict which branch a
-subsequent `.data` read will take** — including a probe on `data` itself, since
-the two reads are separate proxy gets with a window between them.
-
-Two revisions of a real fix were written this way (`state.data !== undefined`,
-then `fetchStatus === "idle"`) and both re-broke the scenario they were meant to
-fix. The remedies below work because none of them takes a tracked `.data` read
-at all, so the branch is irrelevant.
-
-**Why a status guard is exposed, mechanically.** The suspending branch is taken
-exactly when `state.data === undefined`, and `status` is _also_ a store
-property. So the hazard window is `state.status === "success"` while
-`state.data === undefined` — two properties of one store transiently
-disagreeing while `reconcile` propagates per property and dependent
-computations run between the writes. The guard and the branch condition are
-different store properties updated in sequence, not one atomic state. That
-gives the audit criterion a mechanical form: **a tracked `.data` read guarded by
-any store property other than the data it is guarding is exposed.** It covers
-`isSuccess`, `status === "success"`, `isLoading`, `isPending` and `isFetching`
-alike, and it explains why searching for an offending read _inside_ the observed
-window keeps coming up empty — the read that registers ran earlier, in the
-window where the two properties disagreed.
-
-**Rule of thumb:** inside a component whose nearest boundary wraps
-always-mounted chrome — the shell `<Suspense>` at `V2Shell.tsx:740`, or the
-app-wide one — a guarded `.data` read is not enough. Any of three remedies
-works, in rough order of blast radius:
-
-1. **Seed the query** (`initialData` + `initialDataUpdatedAt: 0`) — protects
-   every consumer, present and future, and cannot be undone by a later reader.
-2. **`untrack(() => query.data)`** — protects that one read, preserves the
-   exact value, and is the least invasive. Pair it with a subscription, and
-   pick the subscription deliberately: `void query.dataUpdatedAt` is enough for
-   absent→present transitions (an empty query reports `0`), but it is
-   `Date.now()` on success, so two writes inside one millisecond share a value
-   and `setQueryData` accepts an explicit `updatedAt` that can repeat. Where a
-   flag must reflect _every_ write, subscribe to the query cache and read the
-   value from the cache too — notification and value must come from the same
-   source, or the notification arrives before the store settles and the read
-   returns the previous value.
-3. **`getQueryData`/`getQueryState`** — also protects one read, but substitutes
-   the _value_, so it diverges wherever `placeholderData` is used (never
-   written to the cache) or where a reactive key changes before an observer
-   writes `initialData`. Prefer (2) unless you specifically want the cache.
-
-Reserve plain guards for reads whose blast radius is a single surface.
-
-### Guard at the source: derived accessors are the worst landmine
-
-A hook that returns a **derived accessor reading `.data`** (e.g. `const status = () => q.data ?? EMPTY`, or `syncedAt: () => q.data?.syncedAt ?? 0`) suspends at the **consumer's** call site, inheriting whatever boundary the consumer sits under. The consumer can't see the hazard. **Fix it once, inside the hook**, so every consumer is safe:
-
-```typescript
-// ❌ Hidden landmine — suspends wherever a consumer calls status() during render
-const status = () => statusQuery.data ?? EMPTY
-
-// ✅ Guard inside the hook; consumers stay simple and safe
-const status = () =>
-  statusQuery.isPending ? EMPTY : (statusQuery.data ?? EMPTY)
-```
-
-Any hook exposing `data`, a derived accessor over `.data`, or a `get`-property over `.data` must guard internally with `isPending` or read only in an `isSuccess` branch. Hooks already hardened this way (use as reference): `useAIDataConsent`, `useUserAvatar`, `useModelsSync`, `useTermsOfService`, `useRunningJobCount` (in `useAgentJobs`), plus `useSubjectGraph`, `useTopSubjects`, `useMemorySearch`. When you guard a derived accessor, return the **same** value the accessor already yields for the empty case (`[]`, `0`, `""`, `null`, `EMPTY_*`) — that keeps behavior identical, swapping only "suspend" for "show the empty state briefly."
-
-### Gate hooks above the shell must UNTRACK their `.data` reads (persisted-cache flash)
-
-An `isSuccess`/`isPending` guard is **not sufficient** for a hook whose tracked
-`.data` read sits between the app-wide `<Suspense>` and the shell — today that
-is `useRegionStatus` (RegionGate). After a boot
-with a **persisted query cache**, `data` is hydrated before the solid-query
-resource behind the `.data` proxy resolves its first promise, so the guard
-passes and the first-render read goes `resource.latest` → `read()`, permanently
-registering that scope with the boundary that wraps the entire shell. Every
-later observer emission on that query (the 30s `staleTime` timer, an
-invalidate) re-runs the resource fetcher, whose promise is unresolved for one
-microtask — long enough to flip the boundary to its fallback and back,
-detaching and re-attaching `#main-content` (the "cold boot remounts the shell
-~20s after load" report). The fix is to keep reactivity on plain store props
-and read `.data` untracked:
-
-```typescript
-// ✅ Track isSuccess + dataUpdatedAt (plain store props); read data untracked
-if (!q.isSuccess) return "resolving"
-void q.dataUpdatedAt
-return untrack(() => q.data)?.features?.[FLAG] === true
-```
-
-Regression coverage: the stability-harness scenario
-`v2-persisted-reload-features-refetch-keeps-main-content` reproduces the flash
-deterministically (persisted reload + `__dittoSimulator.refetchFeatures()`);
-it was written against the since-removed V2 access gate, which read the
-features query, and now guards against any new gate doing the same.
-This applies only to reads whose nearest boundary contains `#main-content`;
-surface-level consumers under their own inner `<Suspense>` keep using the
-normal `isPending`/`isSuccess` guards above.
-
-### Gate hooks above the shell must also LATCH their answer (mid-session reset)
-
-Untracking fixes the Suspense half of the problem. It does nothing for the
-other half, which is not a Suspense flip at all: a gate renders the shell from
-a plain `<Show>`/`<Switch>`, so if its accessor ever returns its _loading_ value
-again after having resolved, the shell is swapped for the fallback and rebuilt
-— `#main-content` detached, scroll, focus and any open panel gone. The
-`isSuccess` guard that makes untracking safe is exactly what causes this:
-`isSuccess` goes false again on a `resetQueries`, a re-key, or a gc eviction,
-so a straightforward `if (!q.isSuccess) return "resolving"` re-enters the
-loading arm mid-session.
-
-So for a gate above the shell, "loading" must mean **never known**, not
-**temporarily unknown**. Latch the last authoritative answer, keyed by whatever
-identity makes it valid (uid), so a different account still resolves from
-scratch:
-
-```typescript
-let latched: { uid: string | undefined; state: State } | null = null
-return () => {
-  const uid = user()?.uid
-  if (!q.isSuccess) {
-    return latched && latched.uid === uid ? latched.state : "loading"
-  }
-  void q.dataUpdatedAt
-  latched = { uid, state: derive(untrack(() => q.data)) }
-  return latched.state
-}
-```
-
-The since-removed V2 access gate latched this way; any new gate above the
-shell must too. Regression coverage: the stability-harness scenario
-`settings-ditto-code-reset-preserves-draft-focus-scroll` (which resets `user`,
-`keyStorage` and `features` under an open settings panel with a dirty draft).
-When you see the
-`[REGRESSION] #main-content remounted` log, check the gates before hunting for
-an unguarded `.data` read: the pending query keys in that report name the query
-that reset, not necessarily anything that suspended.
-
-### Every top-level surface MUST own its `<Suspense>` boundary (defense-in-depth)
-
-"Guard at the source" is necessary but **not sufficient by itself** — it demands perfect discipline across every shared hook forever, and a single unguarded `.data` read on a hot path silently regresses the **whole app**. This is not hypothetical: the app-wide scroll-reset + focus-loss bug was fixed and then **reintroduced 17 minutes later** by an unrelated "QA remediations" commit. The durable defense is structural, not vigilance.
-
-- The authenticated app has ONE app-wide `<Suspense fallback={<AppSkeleton/>}>` at `FullApp.tsx`. If that boundary is the **nearest** one when any descendant suspends, the entire shell — **including `#main-content`** — is detached and remounted. A remount is the _only_ thing that loses **scroll position AND input focus simultaneously, across every surface at once**. Symptom: scroll jumps to top and the focused `<input>`/textarea blurs — on Files, Settings, Memories, and chat — and it's **intermittent** because only a _cold_ query (first load / gc eviction / invalidate-to-pending) suspends; warm queries don't. That intermittency is why it's so hard to repro and keeps "coming back."
-- Therefore **every top-level surface in `ChatFeed`'s `<Switch>` must be wrapped in its own inner `<Suspense fallback={<…Skeleton/>}>`** (`FilesSkeleton`/`AgentTasksSkeleton`/`MemoriesSkeleton` in `src/components/skeletons/SurfaceSkeletons.tsx`; Settings gets its boundary via `LazyShow`). This bounds the blast radius: a cold read can blank at most that one surface, never the shell. **The app-wide boundary must never be the nearest boundary for surface content.**
-- Keep **always-visible chrome that holds focus or scroll OUTSIDE the inner boundary.** The chat composer (`SendMessage`) lives outside the message-list `<Suspense>`, so a conversation re-suspend repaints only the messages and never tears down the focused textarea.
-- Fallbacks must be **real wireframe skeletons that reuse the surface's layout classes** (`main-surface-*`), not blank `<div>`s — same pattern as `AppSkeleton`/`ConversationSkeleton`, so the loading→loaded transition has no layout shift.
-
-**Pre-merge invariant check (do this for any change to a Suspense boundary, how a surface mounts, or a query key on a shared/always-mounted path):** confirm `#main-content` is **never removed** while navigating between surfaces, switching graphs (`?graph=`), or typing into a settings input on a cold cache. This is automated in two layers — you should rarely need a manual observer:
-
-- **Dev/simulator builds install the observer for you**: `src/lib/devMainContentGuard.ts` (wired in `FullApp.tsx` `onMount`, dev/simulator only, tree-shaken from production) logs `[REGRESSION] #main-content remounted` with the pending query keys that suspended. If you see that log without a route change, a descendant is suspending the app-wide boundary: find the unguarded `.data` read (or the query that re-keyed/reset into `pending`) and either guard it at the source or add the missing inner `<Suspense>`.
-- **CI enforces it**: `bun run test:simulator-stability` includes `mobile-drawer-cold-settings-keeps-main-content` (cold cache + mobile drawer + Settings tabs — the exact iOS regression path from #2078's follow-up) plus desktop scroll/focus scenarios, all asserting zero `#main-content` removals.
-
-**Lint enforces the read-level guards** (`scripts/lint/ditto-solid-query-plugin.mjs`, all `"error"` in `.oxlintrc.json`):
-
-- `ditto-solid-query/require-guarded-query-data` — derived accessors reading `.data` need `isPending`/`isSuccess` guards.
-- `ditto-solid-query/require-guarded-jsx-query-data` — `.data` reads in JSX need a guard in the same component; flags `isLoading`-as-guard with a dedicated message (the #1845 landmine).
-- `ditto-solid-query/no-static-accessor-query-key` — accessor-parameterized hooks must use function-form `queryKey`/`url` so keys track the accessor (the useGraphShares class of bug).
-- `ditto-solid-query/no-query-result-destructure` — query proxies must not be destructured.
+Run `bun run test:simulator-stability:ci` for shell/focus changes and
+`bun run test:simulator-scroll:ci` for ChatFeed-adjacent changes. Add simulator
+mocks for new queries; backend fallthrough/retries invalidate the evidence.
+Automatic CI validation is paused as noted above; do not claim it ran.
+Existing query lint remains a conservative detector, not a proof of v6 runtime
+safety; retain its key/destructuring checks and verify helper/boundary cases
+against the current runtime. Run `bun run test:lint-rules` if detectors change.
 
 ### useDittoQuery - Preferred Pattern for Data Fetching
 
@@ -912,7 +648,7 @@ export function useSubscriptionTiers() {
 ```typescript
 export function useMemorySearch(searchTerm: Accessor<string>) {
   return useDittoQuery({
-    queryKey: ["memory-search", searchTerm()],
+    queryKey: () => ["memory-search", searchTerm()],
     url: (userId) =>
       `/api/v2/users/${userId}/memories/search?q=${encodeURIComponent(searchTerm())}`,
     schema: MemorySearchResultSchema,
@@ -924,15 +660,15 @@ export function useMemorySearch(searchTerm: Accessor<string>) {
 
 **Options Reference:**
 
-| Option                      | Type                           | Default  | Description                                          |
-| --------------------------- | ------------------------------ | -------- | ---------------------------------------------------- |
-| `queryKey`                  | `string \| unknown[]`          | required | Cache key (userId auto-appended if auth required)    |
-| `url`                       | `string \| (userId) => string` | required | API endpoint (relative paths prefixed with BASE_URL) |
-| `schema`                    | `ZodSchema`                    | required | Response validation schema                           |
-| `requiresAuth`              | `boolean`                      | `true`   | Whether to require authentication                    |
-| `enabled`                   | `boolean \| Accessor<boolean>` | auto     | Additional enable condition                          |
-| `fallback`                  | `TData`                        | -        | Value to return on validation failure                |
-| `staleTime`, `gcTime`, etc. | -                              | -        | Standard solid-query options                         |
+| Option                      | Type                                                         | Default  | Description                                          |
+| --------------------------- | ------------------------------------------------------------ | -------- | ---------------------------------------------------- |
+| `queryKey`                  | `string \| readonly unknown[] \| (() => readonly unknown[])` | required | Cache key (userId auto-appended if auth required)    |
+| `url`                       | `string \| (userId) => string`                               | required | API endpoint (relative paths prefixed with BASE_URL) |
+| `schema`                    | `ZodSchema`                                                  | required | Response validation schema                           |
+| `requiresAuth`              | `boolean`                                                    | `true`   | Whether to require authentication                    |
+| `enabled`                   | `boolean \| Accessor<boolean>`                               | auto     | Additional enable condition                          |
+| `fallback`                  | `TData`                                                      | -        | Error/204 substitute, not initial data               |
+| `staleTime`, `gcTime`, etc. | -                                                            | -        | Standard solid-query options                         |
 
 ### Query Hook Decision Tree
 
@@ -940,20 +676,17 @@ Use this to pick the right hook for any data-fetching need:
 
 ```
 Is the data paginated / infinite scroll?
-├── Yes → createPaginatedQuery() from @/hooks/utils/queryHelpers
-│          (handles cursor-based pagination automatically)
+├── Yes → useInfiniteQuery() from @tanstack/solid-query
+│          (see src/hooks/useThreads.tsx for cursor pagination)
 └── No → Is data from a Ditto API endpoint?
          ├── Yes → useDittoQuery() — handles auth, Zod validation, userId in key
-         │         Does the data have a safe "empty" fallback?
-         │         ├── Yes → Add fallback: [] / fallback: null
-         │         │         (data is T[], never undefined — no null-check needed)
-         │         └── No  → Omit fallback
-         │                   (data is T | undefined — guard with isLoading)
+         │         Optional data → queryData(query) + explicit error UI
+         │         Required data → local Loading + Errored boundaries
          └── No  → useQuery() directly from @tanstack/solid-query
                    (e.g., browser APIs, third-party endpoints, custom fetchers)
 ```
 
-**Mutation (write operations):** always use `createMutation()` — never use `useQuery` with POST/PUT.
+**Mutation (write operations):** use `useMutation()` — never use `useQuery` with POST/PUT.
 
 **Quick reference:**
 
@@ -962,34 +695,29 @@ Is the data paginated / infinite scroll?
 | Authenticated GET with Zod schema  | `useDittoQuery({ requiresAuth: true })`                |
 | Public GET with Zod schema         | `useDittoQuery({ requiresAuth: false })`               |
 | Conditional query (search, filter) | `useDittoQuery({ enabled: () => term().length >= 3 })` |
-| Paginated list (load more)         | `createPaginatedQuery()`                               |
+| Paginated list (load more)         | `useInfiniteQuery()`                                   |
 | Custom fetch / browser API         | `useQuery()` directly                                  |
-| POST / PUT / DELETE                | `createMutation()`                                     |
+| POST / PUT / DELETE                | `useMutation()`                                        |
 
-**Fallback guidance:**
-
-```typescript
-// ✅ Use fallback for list/collection endpoints — prevents undefined juggling
-const bookmarks = useDittoQuery({ ..., schema: BookmarkArraySchema, fallback: [] })
-bookmarks.data // Bookmark[] — always an array
-
-// ✅ Omit fallback for single-entity endpoints — undefined signals "not loaded yet"
-const profile = useDittoQuery({ ..., schema: ProfileSchema })
-profile.data // Profile | undefined — check isLoading before use
-```
+**Fallback guidance:** `fallback` resolves fetch/validation failures (or a 204)
+as a successful substitute value. It neither seeds the initial cache nor
+prevents suspension, and it masks `isError`. Use only when empty-on-error is
+intentional (e.g. a badge); omit it on content surfaces that need error UI.
+Read optional collection/entity data via `queryData(query) ?? []` or
+`queryData(query)?.name`, respectively, whether or not a fallback is configured.
 
 ## Code Style Guidelines
 
 - **Formatting**: 2 spaces, double quotes, ES5 trailing commas
 - **TypeScript**: Strict mode enabled, use explicit types for function params and returns
-- **React**: Functional components with hooks, avoid class components
+- **Solid 2**: Setup runs once; keep reactive reads in JSX/memos and use split effects with returned cleanup
 - **Naming**: PascalCase for components/types, camelCase for variables/functions
 - **UI Components**: Use shadcn/ui components (install with `bun shadcn add <component>`)
 - **CSS**: Utility classes with Tailwind, avoid component-specific CSS files
 - **Error Handling**: Use try/catch for async operations, and show errors through `src/lib/errors` — see "User-facing errors" below
 - **Imports**: Group imports by external libs first, then internal modules
 - **Components**: Keep components focused on a single responsibility
-- **Icons**: Use Lucide React for icons (`import { Icon } from "lucide-react"`)
+- **Icons**: Use patched `lucide-solid` for icons (`import { Icon } from "lucide-solid"`)
 - **Notifications and prompts**: Import `toast` from `@/lib/toast` for action feedback. It routes into the V2 notification store and header drawer; do not add Sonner imports or a separate toast renderer. Use the shared `Dialog`/`DialogContent` or `useConfirmationDialog` for app prompts so they share drawer geometry, queuing, and focus behavior. Use plain category labels without decorative emoji in release notes. Run `bun run check:notification-surfaces` after adding feedback surfaces.
 
 ## User-facing errors
@@ -1079,9 +807,9 @@ and one toast, `notifyError(error, t, { operation, where, onRetry })`, both in
   - Treat `src/components/ChatFeed.tsx`, `src/components/CustomScrollToBottom.tsx`, `src/hooks/useConversationHistory.tsx`, `src/lib/chat-scroll.ts`, `src/lib/scroll-preservation.ts`, and `scripts/tests/simulator-scroll-harness.ts` as one regression surface.
   - Do not rely on browser `overflow-anchor` alone for ChatFeed streaming, sidebar, image, or query-invalidation changes. Preserve anchors explicitly for mid-history readers and pin bottom-pinned readers during animated buffer collapse.
   - Keep message row identity keyed by stable message IDs, not `Memory` object references. Background refetches create fresh objects and can otherwise recreate the whole DOM list.
-  - The single app-wide `<Suspense>` at `FullApp.tsx`, the per-surface inner `<Suspense>` boundaries in `ChatFeed`'s `<Switch>`, and any query key on a shared/always-mounted path are part of this regression surface too — a cold read that suspends the app-wide boundary remounts `#main-content` and loses scroll + focus everywhere. See "Every top-level surface MUST own its `<Suspense>` boundary" above for the rule and the pre-merge `#main-content` invariant check.
+  - The outer `Loading` in `FullApp.tsx`, local route/panel boundaries in `ChatFeed`, and shared query keys are part of this regression surface. `Loading` retains stale content; separate gate branches and unstable row keys can still remove DOM. Verify zero unintended `#main-content` removals; see "Stability evidence" above.
   - When adding any new query used by ChatFeed-adjacent surfaces, add simulator mock coverage so the scroll harness does not fall through to a real backend or retry unrelated failures.
-  - Run `bun run test:simulator-scroll` against `bun run simulator --host 127.0.0.1 --port 3001` after touching this surface. CI runs the same harness via `bun run test:simulator-scroll:ci`.
+  - Run `bun run test:simulator-scroll` against `bun run simulator --host 127.0.0.1 --port 3001` after touching this surface. Run the self-contained harness via `bun run test:simulator-scroll:ci` while automatic validation is paused.
 - **CSS Transition Strategy**:
   - Replace component-specific CSS files with Tailwind utility classes when possible
   - Use `cn()` utility from `lib/utils.ts` for conditional class names
