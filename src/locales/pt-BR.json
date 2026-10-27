@@ -8348,5 +8348,16 @@
   "Zoom In": "Aumentar Zoom",
   "Zoom level": "Nível de zoom",
   "Zoom out": "Diminuir zoom",
-  "Zoom Out": "Diminuir Zoom"
+  "Zoom Out": "Diminuir Zoom",
+  "All apps": "Todos os aplicativos",
+  "Open Connectors": "Abrir conectores",
+  "Search apps to connect…": "Buscar aplicativos para conectar…",
+  "Search all apps": "Buscar em todos os aplicativos",
+  "App category: {{category}}": "Categoria do aplicativo: {{category}}",
+  "Categories": "Categorias",
+  "Find category": "Encontrar categoria",
+  "Search categories…": "Buscar categorias…",
+  "Category choices": "Opções de categoria",
+  "Matching categories: {{count}}": "Categorias correspondentes: {{count}}",
+  "No categories match. Try another word.": "Nenhuma categoria corresponde. Tente outra palavra."
 }

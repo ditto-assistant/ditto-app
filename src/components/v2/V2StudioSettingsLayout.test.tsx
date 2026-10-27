@@ -145,7 +145,7 @@ describe("Studio Settings keyboard navigation", () => {
 
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     await press(
-      await screen.findByRole("menuitemradio", { name: "Apps & services" })
+      await screen.findByRole("menuitemradio", { name: "Connectors" })
     )
     expect(surfaces.openConnections).toHaveBeenCalledWith("apps")
     expect(select).toHaveBeenCalledOnce()

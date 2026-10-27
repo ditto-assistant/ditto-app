@@ -33401,6 +33401,46 @@
     "Your Ditto tool approval settings still apply.": {
       "hash": "2e12de9ecd9423ac",
       "source": "Your Ditto tool approval settings still apply."
+    },
+    "All apps": {
+      "hash": "01bed311e7d0c963",
+      "source": "All apps"
+    },
+    "Open Connectors": {
+      "hash": "d985974b1d0546ec",
+      "source": "Open Connectors"
+    },
+    "Search apps to connect…": {
+      "hash": "d1b9c423de4569f9",
+      "source": "Search apps to connect…"
+    },
+    "Search all apps": {
+      "hash": "273a9a8737870c81",
+      "source": "Search all apps"
+    },
+    "App category: {{category}}": {
+      "hash": "f15eb09fd4b84fbe",
+      "source": "App category: {{category}}"
+    },
+    "Categories": {
+      "hash": "b8b1d894c6837252",
+      "source": "Categories"
+    },
+    "Find category": {
+      "hash": "9243a95c5b1eca2f",
+      "source": "Find category"
+    },
+    "Search categories…": {
+      "hash": "46c99f9fa49e245e",
+      "source": "Search categories…"
+    },
+    "Category choices": {
+      "hash": "2bdf3e7945b0b34d",
+      "source": "Category choices"
+    },
+    "No categories match. Try another word.": {
+      "hash": "e243acdefabd7912",
+      "source": "No categories match. Try another word."
     }
   }
 }

@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   retryChatLists: vi.fn(),
   githubNeedsAuth: false,
   googleStatusError: false,
+  workspaceConnected: [] as string[],
   reconnectGitHub: vi.fn(),
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
 }))
@@ -41,6 +42,8 @@ vi.mock("@/components/apps/AppCatalog", () => ({
       slug: string
       name: string
       status?: string
+      connected?: boolean
+      recommendationSlugs?: string[]
       onManage: () => void
     }[]
   }) => (
@@ -50,7 +53,13 @@ vi.mock("@/components/apps/AppCatalog", () => ({
       </button>
       <For each={props.nativeApps}>
         {(app) => (
-          <button type="button" data-status={app.status} onClick={app.onManage}>
+          <button
+            type="button"
+            data-status={app.status}
+            data-connected={String(app.connected)}
+            data-recommendation-slugs={app.recommendationSlugs?.join(",") ?? ""}
+            onClick={app.onManage}
+          >
             Open {app.name}
           </button>
         )}
@@ -77,7 +86,7 @@ vi.mock("@/hooks/useGoogleApps", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/useGoogleApps")>()
   return {
     ...actual,
-    useGoogleStatus: () =>
+    useGoogleStatus: (options: Parameters<typeof actual.useGoogleStatus>[0]) =>
       state.googleStatusError
         ? {
             data: undefined,
@@ -87,7 +96,7 @@ vi.mock("@/hooks/useGoogleApps", async (importOriginal) => {
             error: new Error("Google status unavailable"),
             refetch: vi.fn(),
           }
-        : actual.useGoogleStatus(),
+        : actual.useGoogleStatus(options),
   }
 })
 vi.mock("@/hooks/useGoogleOAuth", () => ({
@@ -186,8 +195,9 @@ vi.mock("@/components/apps/GoogleWorkspaceBundle", () => ({
   GoogleWorkspaceBundleDialog: () => null,
   useGoogleWorkspaceBundle: () => ({
     summary: () => ({
+      apps: state.workspaceConnected.map((slug) => ({ slug })),
       accounts: [],
-      connectedSlugs: [],
+      connectedSlugs: state.workspaceConnected,
       needsAttention: false,
     }),
     isError: () => false,
@@ -231,6 +241,7 @@ beforeEach(() => {
   state.pending = undefined
   state.githubNeedsAuth = false
   state.googleStatusError = false
+  state.workspaceConnected = []
   state.reconnectGitHub.mockClear()
   state.fetch.mockReset()
   state.fetch.mockImplementation((url) =>
@@ -284,6 +295,37 @@ describe("GitHub access recovery", () => {
 })
 
 describe("Apps native Google manager query reset", () => {
+  it("excludes only the catalog services actually covered by native accounts", async () => {
+    state.workspaceConnected = ["googledocs", "googlesheets"]
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    const legacy = await screen.findByRole("button", {
+      name: "Open Google Workspace (legacy)",
+    })
+    expect(legacy).toHaveAttribute("data-recommendation-slugs", "gmail")
+    expect(
+      screen.getByRole("button", { name: "Open Google Workspace" })
+    ).toHaveAttribute("data-recommendation-slugs", "googledocs,googlesheets")
+    expect(screen.getByRole("button", { name: "Open GitHub" })).toHaveAttribute(
+      "data-recommendation-slugs",
+      "github"
+    )
+    state.fetch.mockRejectedValue(new Error("background Google status outage"))
+    await client.invalidateQueries({ queryKey: ["google-status", "apps-user"] })
+    await waitFor(() =>
+      expect(client.getQueryState(["google-status", "apps-user"])?.status).toBe(
+        "error"
+      )
+    )
+    expect(legacy).toHaveAttribute("data-connected", "true")
+    expect(legacy).toHaveAttribute("data-recommendation-slugs", "gmail")
+  })
   it("keeps legacy Google management reachable when its initial status fails", async () => {
     state.googleStatusError = true
     const client = new QueryClient({
@@ -298,6 +340,9 @@ describe("Apps native Google manager query reset", () => {
       name: "Open Google Workspace (legacy)",
     })
     expect(openGoogle).toHaveAttribute("data-status", "attention")
+    // An initial failure has never supplied accounts to the retained store.
+    expect(openGoogle).toHaveAttribute("data-connected", "false")
+    expect(openGoogle).toHaveAttribute("data-recommendation-slugs", "")
     fireEvent.click(openGoogle)
     expect(
       await screen.findByRole("dialog", {

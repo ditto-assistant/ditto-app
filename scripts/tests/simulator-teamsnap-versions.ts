@@ -14,9 +14,9 @@ try {
     { timeout: 120000 }
   )
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("apps"))
-  await page.getByRole("button", { name: "Connected", exact: true }).waitFor()
+  await page.getByRole("button", { name: "Connected", exact: true }).click()
   assert.equal(await page.getByText("TeamSnap ONE", { exact: true }).count(), 0)
-  await page.getByRole("button", { name: "Browse", exact: true }).click()
+  await page.getByRole("button", { name: "All apps", exact: true }).click()
   await page
     .getByRole("searchbox", { name: "Search connections", exact: true })
     .fill("TeamSnap")
@@ -82,7 +82,7 @@ try {
   await control.goto(`${process.env.SIMULATOR_URL ?? "http://127.0.0.1:3840/"}`)
   await control.waitForFunction(() => !!window.__dittoSimulator)
   await control.evaluate(() => window.__dittoSimulator!.openSettingsTab("apps"))
-  await control.getByRole("button", { name: "Browse", exact: true }).click()
+  await control.getByRole("button", { name: "All apps", exact: true }).click()
   await control
     .getByRole("searchbox", { name: "Search connections", exact: true })
     .fill("TeamSnap")

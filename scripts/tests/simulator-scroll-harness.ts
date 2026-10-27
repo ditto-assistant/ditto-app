@@ -789,12 +789,12 @@ async function clickStudioDestination(
       const panelNav = page.locator(".v2-studio-customize-nav")
       if (await panelNav.isVisible().catch(() => false))
         await panelNav
-          .getByRole("tab", { name: "Apps & services", exact: true })
+          .getByRole("tab", { name: "Connectors", exact: true })
           .click()
       else
         await selectMobileSettingsSection(
           page,
-          "Apps & services",
+          "Connectors",
           "Agents & AI section"
         )
     }
@@ -1883,7 +1883,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       label: "Connections",
       sectionLabel: "Connections section",
       tabs: [
-        ["apps", "Apps & services"],
+        ["apps", "Connectors"],
         ["mcp", "MCP servers & tools"],
         ["ditto-code", "Ditto Code"],
         ["teleport", "Teleport"],

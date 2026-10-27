@@ -476,7 +476,7 @@ describe("V2SidebarContext", () => {
     expect(screen.queryByRole("button", { name: "App development" })).toBeNull()
     unmount()
     render(() => <V2SettingsSidebarContext space="connections" />)
-    expect(screen.queryByRole("button", { name: "Apps & services" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Connectors" })).toBeNull()
   })
 
   it("restores the active tab without moving the outer workspace", async () => {
