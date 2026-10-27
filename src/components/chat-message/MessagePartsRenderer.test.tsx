@@ -3977,13 +3977,17 @@ describe("chat app connection actions", () => {
     }
   )
 
-  it.each([false, true])(
-    "keeps verified availability over an unknown duplicate source (reverse=%s)",
-    (reverse) => {
-      const entries = [
-        { ...offer, source: "ditto", connectionStatus: "unknown" },
-        offer,
-      ]
+  it.each([
+    ["unknown", false],
+    ["unknown", true],
+    ["connecting", false],
+    ["connecting", true],
+    ["needs_attention", false],
+    ["needs_attention", true],
+  ] as const)(
+    "keeps verified availability over a non-actionable duplicate (%s, reverse=%s)",
+    (connectionStatus, reverse) => {
+      const entries = [{ ...offer, source: "ditto", connectionStatus }, offer]
       if (reverse) entries.reverse()
       render(() => (
         <MessagePartsRenderer

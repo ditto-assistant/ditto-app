@@ -787,6 +787,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             app.connectionStatus !== "unknown") ||
           (app.connectionStatus === "connected" &&
             old.connectionStatus !== "connected") ||
+          (app.connectionStatus === "available" &&
+            old.connectionStatus !== "connected" &&
+            old.connectionStatus !== "available") ||
           (app.connectionStatus === old.connectionStatus &&
             app.source === "ditto")
         )
