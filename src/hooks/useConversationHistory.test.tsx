@@ -33,17 +33,19 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 
 const authMocks = vi.hoisted(() => ({
+  version: (() => 0) as () => number,
   user: (() => ({ uid: "user-1" })) as () => { uid: string } | null,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => authMocks.user(),
-    accountScopedStateVersion: () => 0,
+    accountScopedStateVersion: () => authMocks.version(),
   }),
 }))
 
+const graphMocks = vi.hoisted(() => ({ graph: (() => "") as () => string }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useActiveGraphKgID: () => () => graphMocks.graph(),
 }))
 
 type SelectedReadState = {
@@ -124,6 +126,8 @@ function renderProvider() {
 }
 
 beforeEach(() => {
+  authMocks.version = () => 0
+  graphMocks.graph = () => ""
   authMocks.user = () => ({ uid: "user-1" })
   resetPendingCommandMessagesForTesting()
   activeThreadIdAccessor = () => null
@@ -150,6 +154,1738 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+})
+
+describe("native connector private history", () => {
+  it.each([
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true],
+  ])(
+    "keeps a retired known pair offline (native origin=%s, pair-created=%s)",
+    async (nativeOrigin, pairCreated) => {
+      activeThreadIdAccessor = () => connector
+      fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+      const get = renderProvider()
+      if (nativeOrigin) get().setConnectorPrivateHistory(connector, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const first = {
+        streamID: "retired-first-stream",
+        turnID: "retired-first-turn",
+      }
+      const second = {
+        streamID: "newer-second-stream",
+        turnID: "newer-second-turn",
+      }
+      get().startRemoteStream(connector, "First prompt", "", first)
+      get().appendRemoteStream(connector, "First completed answer", "", first)
+      get().setConnectorPrivateHistory(connector, !nativeOrigin)
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(nativeOrigin ? key() : privateKey())
+        ).toBeDefined()
+      )
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      get().startRemoteStream(connector, "Second prompt", "", second)
+      get().appendRemoteStream(connector, "Second live answer", "", second)
+      expect(
+        get()
+          .messages()
+          .map((message) => message.id)
+          .slice(0, 2)
+      ).toEqual(["remote-newer-second-turn", "remote-retired-first-turn"])
+      const prior = get()
+        .messages()
+        .find((message) => message.id === "remote-retired-first-turn")
+      expect(prior?.input).toEqual([{ type: "text", content: "First prompt" }])
+      expect(prior?.output).toEqual([
+        { type: "text", content: "First completed answer" },
+      ])
+      let failRefresh!: (error: Error) => void
+      fetchMock.mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            failRefresh = reject
+          })
+      )
+      if (pairCreated)
+        get().setRemotePairID(connector, "confirmed-first-pair", "", first)
+      get().finishRemoteStream(
+        connector,
+        pairCreated ? "" : "confirmed-first-pair",
+        "",
+        first
+      )
+      const receipt = () =>
+        get()
+          .messages()
+          .find((message) => message.id === "confirmed-first-pair")
+      expect(receipt()?.output).toEqual([
+        { type: "text", content: "First completed answer" },
+      ])
+      expect(get().streamingAssistant()?.pendingMessageId).toBe(
+        "remote-newer-second-turn"
+      )
+      await waitFor(() => expect(failRefresh).toBeTypeOf("function"))
+      failRefresh(new Error("Synthetic offline retired refresh"))
+      await waitFor(() => expect(get().isError()).toBe(true))
+      expect(receipt()?.output).toEqual([
+        { type: "text", content: "First completed answer" },
+      ])
+      expect(
+        get()
+          .messages()
+          .filter((message) => message.id === "confirmed-first-pair")
+      ).toHaveLength(1)
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "remote-retired-first-turn")
+      ).toBe(false)
+      expect(get().streamingAssistant()?.pendingMessageId).toBe(
+        "remote-newer-second-turn"
+      )
+      get().setConnectorPrivateHistory(connector, nativeOrigin)
+      expect(
+        get()
+          .messages()
+          .filter((message) => message.id === "confirmed-first-pair")
+      ).toHaveLength(1)
+      expect(receipt()?.output).toEqual([
+        { type: "text", content: "First completed answer" },
+      ])
+    }
+  )
+
+  it.each([false, true])(
+    "keeps unknown-ID completion visible until its selected view hydrates (native origin=%s)",
+    async (nativeOrigin) => {
+      activeThreadIdAccessor = () => connector
+      const get = renderProvider()
+      if (nativeOrigin) get().setConnectorPrivateHistory(connector, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const identity = {
+        streamID: "hydration-stream",
+        turnID: "hydration-turn",
+      }
+      get().startRemoteStream(connector, "Question", "", identity)
+      get().appendRemoteStream(connector, "Known streamed answer", "", identity)
+      get().setConnectorPrivateHistory(connector, !nativeOrigin)
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(nativeOrigin ? key() : privateKey())
+        ).toBeDefined()
+      )
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      let resolveOwner!: (data: unknown) => void
+      let rejectSelected!: (error: Error) => void
+      fetchMock.mockImplementation((url) =>
+        requestURL(url).searchParams.has("excludeConnectorBatches") ===
+        nativeOrigin
+          ? new Promise((resolve) => {
+              resolveOwner = resolve
+            })
+          : new Promise((_resolve, reject) => {
+              rejectSelected = reject
+            })
+      )
+      get().confirmRemoteStreamCompletion(connector, "", identity)
+      await waitFor(() => expect(resolveOwner).toBeTypeOf("function"))
+      const canonical = {
+        ...memory("actual-server-pair"),
+        output: [{ type: "text", content: "Actual durable answer" }],
+      }
+      resolveOwner({ items: [canonical], nextCursor: "" })
+      await waitFor(() => expect(rejectSelected).toBeTypeOf("function"))
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Known streamed answer" },
+      ])
+      rejectSelected(new Error("Synthetic selected view offline"))
+      await waitFor(() => expect(get().isError()).toBe(true))
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Known streamed answer" },
+      ])
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "remote-hydration-turn")
+      ).toBe(true)
+      // No guessed ID or imported owner page is copied. The selected view must
+      // receive the canonical body from its own independent authoritative read.
+      const selected = nativeOrigin ? key() : privateKey()
+      expect(
+        queryClient
+          .getQueryData<{ pages: { items: { id: string }[] }[] }>(selected)
+          ?.pages.flatMap((page) => page.items)
+          .some((message) => message.id === canonical.id)
+      ).toBe(false)
+      fetchMock.mockResolvedValue({ items: [canonical], nextCursor: "" })
+      await queryClient.invalidateQueries({ queryKey: selected, exact: true })
+      await waitFor(() => expect(get().streamingAssistant()).toBeNull())
+      expect(
+        get()
+          .messages()
+          .filter((message) => message.id === canonical.id)
+      ).toHaveLength(1)
+      expect(
+        get()
+          .messages()
+          .find((message) => message.id === canonical.id)?.output
+      ).toEqual(canonical.output)
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "remote-hydration-turn")
+      ).toBe(false)
+    }
+  )
+
+  it.each([
+    [false, "both"],
+    [true, "both"],
+    [false, "owner"],
+    [true, "owner"],
+    [false, "alternate"],
+    [true, "alternate"],
+  ] as const)(
+    "preserves canonical REST output on a delayed retired receipt (native origin=%s, hydrated=%s)",
+    async (nativeOrigin, hydrated) => {
+      activeThreadIdAccessor = () => connector
+      const get = renderProvider()
+      if (nativeOrigin) get().setConnectorPrivateHistory(connector, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const first = { streamID: "delayed-A-stream", turnID: "delayed-A-turn" }
+      const second = { streamID: "current-B-stream", turnID: "current-B-turn" }
+      get().startRemoteStream(connector, "Question A", "", first)
+      get().appendRemoteStream(connector, "Beginning", "", first)
+      get().setConnectorPrivateHistory(connector, !nativeOrigin)
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(nativeOrigin ? key() : privateKey())
+        ).toBeDefined()
+      )
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      get().startRemoteStream(connector, "Question B", "", second)
+      get().appendRemoteStream(connector, "Current B progress", "", second)
+      // Late A frames no longer own B's live slot. REST has nevertheless saved
+      // A's complete body before its delayed terminal frame reaches this client.
+      get().appendRemoteStream(connector, " and complete answer", "", first)
+      const canonical = {
+        ...memory("canonical-A"),
+        input: [{ type: "text", content: "Question A" }],
+        output: [{ type: "text", content: "Beginning and complete answer" }],
+        metadata: { serverProof: "canonical-A" },
+      }
+      fetchMock.mockResolvedValue({
+        items: [canonical],
+        nextCursor: "own-view-cursor",
+      })
+      const owner = nativeOrigin ? privateKey() : key()
+      const alternate = nativeOrigin ? key() : privateKey()
+      const hydratedKeys =
+        hydrated === "both"
+          ? [owner, alternate]
+          : [hydrated === "owner" ? owner : alternate]
+      for (const queryKey of hydratedKeys) {
+        await queryClient.refetchQueries({ queryKey, exact: true, type: "all" })
+        expect(
+          queryClient
+            .getQueryData<{
+              pages: { items: { id: string; output: unknown }[] }[]
+            }>(queryKey)
+            ?.pages.flatMap((page) => page.items)
+            .find((message) => message.id === canonical.id)?.output
+        ).toEqual(canonical.output)
+      }
+      let failRefresh!: (error: Error) => void
+      fetchMock.mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            failRefresh = reject
+          })
+      )
+      get().finishRemoteStream(connector, canonical.id, "", first)
+      const assertCanonical = () => {
+        for (const queryKey of [owner, alternate]) {
+          const rows =
+            queryClient
+              .getQueryData<{
+                pages: {
+                  items: { id: string; output: unknown; metadata?: unknown }[]
+                }[]
+              }>(queryKey)
+              ?.pages.flatMap((page) => page.items) ?? []
+          expect(
+            rows.filter((message) => message.id === canonical.id)
+          ).toHaveLength(1)
+          expect(
+            rows.find((message) => message.id === canonical.id)?.output
+          ).toEqual(canonical.output)
+          expect(
+            rows.find((message) => message.id === canonical.id)?.metadata
+          ).toEqual(canonical.metadata)
+          expect(
+            rows.some((message) => message.id === "remote-delayed-A-turn")
+          ).toBe(false)
+        }
+        expect(get().streamingAssistant()?.pendingMessageId).toBe(
+          "remote-current-B-turn"
+        )
+        expect(get().streamingAssistant()?.output).toEqual([
+          { type: "text", content: "Current B progress" },
+        ])
+      }
+      assertCanonical()
+      await waitFor(() => expect(failRefresh).toBeTypeOf("function"))
+      failRefresh(new Error("Synthetic refresh unavailable"))
+      await waitFor(() => expect(get().isError()).toBe(true))
+      assertCanonical()
+    }
+  )
+
+  it.each([false, true])(
+    "rejects a pre-completion alternate read as recovery proof (native origin=%s)",
+    async (nativeOrigin) => {
+      activeThreadIdAccessor = () => connector
+      const get = renderProvider()
+      if (nativeOrigin) get().setConnectorPrivateHistory(connector, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const identity = {
+        streamID: "stale-read-stream",
+        turnID: "stale-read-turn",
+      }
+      get().startRemoteStream(connector, "Question", "", identity)
+      get().appendRemoteStream(connector, "Answer must remain", "", identity)
+      let resolveOld!: (data: unknown) => void
+      let ownerStarted = false
+      fetchMock.mockImplementation((url) =>
+        requestURL(url).searchParams.has("excludeConnectorBatches") !==
+        nativeOrigin
+          ? new Promise((resolve) => {
+              resolveOld = resolve
+            })
+          : new Promise(() => {
+              ownerStarted = true
+            })
+      )
+      get().setConnectorPrivateHistory(connector, !nativeOrigin)
+      await waitFor(() => expect(resolveOld).toBeTypeOf("function"))
+      get().confirmRemoteStreamCompletion(connector, "", identity)
+      await waitFor(() => expect(ownerStarted).toBe(true))
+      resolveOld({ items: [], nextCursor: "" })
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Answer must remain" },
+      ])
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "remote-stale-read-turn")
+      ).toBe(true)
+    }
+  )
+
+  it.each([false, true])(
+    "retires unknown-ID recovery after a fresh read with a fixed clock (native origin=%s)",
+    async (nativeOrigin) => {
+      const clock = vi.spyOn(Date, "now").mockReturnValue(1792780000000)
+      try {
+        activeThreadIdAccessor = () => connector
+        const get = renderProvider()
+        if (nativeOrigin) get().setConnectorPrivateHistory(connector, true)
+        await waitFor(() =>
+          expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+        )
+        const identity = {
+          streamID: "fixed-clock-stream",
+          turnID: "fixed-clock-turn",
+        }
+        get().startRemoteStream(connector, "Question", "", identity)
+        get().appendRemoteStream(connector, "Streamed answer", "", identity)
+        get().setConnectorPrivateHistory(connector, !nativeOrigin)
+        await waitFor(() =>
+          expect(
+            queryClient.getQueryData(nativeOrigin ? key() : privateKey())
+          ).toBeDefined()
+        )
+        await waitFor(() => expect(get().isLoading()).toBe(false))
+        const canonical = {
+          ...memory("fixed-clock-canonical"),
+          output: [{ type: "text", content: "Actual saved answer" }],
+        }
+        fetchMock.mockResolvedValue({ items: [canonical], nextCursor: "" })
+        get().confirmRemoteStreamCompletion(connector, "", identity)
+        await waitFor(() => expect(get().streamingAssistant()).toBeNull())
+        expect(
+          get()
+            .messages()
+            .find((message) => message.id === canonical.id)?.output
+        ).toEqual(canonical.output)
+        expect(
+          get()
+            .messages()
+            .some((message) => message.id === "remote-fixed-clock-turn")
+        ).toBe(false)
+      } finally {
+        clock.mockRestore()
+      }
+    }
+  )
+
+  it.each([false, true])(
+    "does not mistake a local cache write for recovery hydration (native origin=%s)",
+    async (nativeOrigin) => {
+      activeThreadIdAccessor = () => connector
+      const get = renderProvider()
+      if (nativeOrigin) get().setConnectorPrivateHistory(connector, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const identity = {
+        streamID: "cache-write-stream",
+        turnID: "cache-write-turn",
+      }
+      get().startRemoteStream(connector, "Question", "", identity)
+      get().appendRemoteStream(connector, "Owned streamed answer", "", identity)
+      get().setConnectorPrivateHistory(connector, !nativeOrigin)
+      const selected = nativeOrigin ? key() : privateKey()
+      await waitFor(() =>
+        expect(queryClient.getQueryData(selected)).toBeDefined()
+      )
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      let resolveOwner!: (data: unknown) => void
+      let resolveSelected!: (data: unknown) => void
+      fetchMock.mockImplementation((url) =>
+        requestURL(url).searchParams.has("excludeConnectorBatches") ===
+        nativeOrigin
+          ? new Promise((resolve) => {
+              resolveOwner = resolve
+            })
+          : new Promise((resolve) => {
+              resolveSelected = resolve
+            })
+      )
+      get().confirmRemoteStreamCompletion(connector, "", identity)
+      await waitFor(() => expect(resolveOwner).toBeTypeOf("function"))
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      queryClient.setQueryData(selected, {
+        pages: [{ items: [], nextCursor: "" }],
+        pageParams: [""],
+      })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Owned streamed answer" },
+      ])
+      const canonical = {
+        ...memory("cache-write-canonical"),
+        output: [{ type: "text", content: "Actual saved answer" }],
+      }
+      resolveOwner({ items: [canonical], nextCursor: "" })
+      await waitFor(() => expect(resolveSelected).toBeTypeOf("function"))
+      expect(get().streamingAssistant()).not.toBeNull()
+      resolveSelected({ items: [canonical], nextCursor: "" })
+      await waitFor(() => expect(get().streamingAssistant()).toBeNull())
+      expect(
+        get()
+          .messages()
+          .find((message) => message.id === canonical.id)?.output
+      ).toEqual(canonical.output)
+    }
+  )
+
+  it.each([false, true])(
+    "shows a hydrated retired canonical pair before its delayed terminal (native origin=%s)",
+    async (nativeOrigin) => {
+      activeThreadIdAccessor = () => connector
+      const get = renderProvider()
+      if (nativeOrigin) get().setConnectorPrivateHistory(connector, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const first = { streamID: "early-A-stream", turnID: "early-A-turn" }
+      const second = { streamID: "current-B-stream", turnID: "current-B-turn" }
+      get().startRemoteStream(connector, "Question A", "", first)
+      get().appendRemoteStream(connector, "Earlier partial answer", "", first)
+      get().startRemoteStream(connector, "Question B", "", second)
+      get().appendRemoteStream(connector, "Current B answer", "", second)
+      get().setRemotePairID(connector, "early-canonical-A", "", first)
+      const canonical = {
+        ...memory("early-canonical-A"),
+        output: [{ type: "text", content: "Full durable A answer" }],
+      }
+      fetchMock.mockResolvedValue({ items: [canonical], nextCursor: "" })
+      get().setConnectorPrivateHistory(connector, !nativeOrigin)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const rows = get().messages()
+      expect(
+        rows.find((message) => message.id === canonical.id)?.output
+      ).toEqual(canonical.output)
+      expect(
+        rows.filter((message) => message.id === canonical.id)
+      ).toHaveLength(1)
+      expect(rows.some((message) => message.id === "remote-early-A-turn")).toBe(
+        false
+      )
+      expect(get().streamingAssistant()?.pendingMessageId).toBe(
+        "remote-current-B-turn"
+      )
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Current B answer" },
+      ])
+    }
+  )
+
+  it.each([false, true])(
+    "does not accept an older-page success after a failed recovery head (native=%s)",
+    async (native) => {
+      activeThreadIdAccessor = () => connector
+      fetchMock.mockResolvedValue({
+        items: [memory("existing-head")],
+        nextCursor: "older-cursor",
+      })
+      const get = renderProvider()
+      if (native) get().setConnectorPrivateHistory(connector, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const identity = {
+        streamID: "failed-head-stream",
+        turnID: "failed-head-turn",
+      }
+      get().startRemoteStream(connector, "Question", "", identity)
+      get().appendRemoteStream(
+        connector,
+        "Owned answer must remain",
+        "",
+        identity
+      )
+      fetchMock.mockRejectedValue(new Error("Synthetic recovery head failure"))
+      get().confirmRemoteStreamCompletion(connector, "", identity)
+      await waitFor(() => expect(get().isError()).toBe(true))
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Owned answer must remain" },
+      ])
+      expect(get().hasNextPage()).toBe(true)
+      const before = fetchMock.mock.calls.length
+      fetchMock.mockResolvedValue({
+        items: [memory("older-only")],
+        nextCursor: "",
+      })
+      await get().fetchNextPage()
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(before)
+      expect(
+        requestURL(fetchMock.mock.calls.at(-1)![0]).searchParams.get("cursor")
+      ).toBe("older-cursor")
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "older-only")
+      ).toBe(true)
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Owned answer must remain" },
+      ])
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "remote-failed-head-turn")
+      ).toBe(true)
+      const canonical = {
+        ...memory("actual-recovered-head"),
+        output: [{ type: "text", content: "Actual saved answer" }],
+      }
+      fetchMock.mockResolvedValue({
+        items: [canonical, memory("existing-head"), memory("older-only")],
+        nextCursor: "",
+      })
+      await get().refetch()
+      await waitFor(() => expect(get().streamingAssistant()).toBeNull())
+      expect(
+        get()
+          .messages()
+          .find((message) => message.id === canonical.id)?.output
+      ).toEqual(canonical.output)
+    }
+  )
+
+  const connector = "external:groupme-owned"
+  const key = (uid = "user-1", graph = "", sessionID = connector) =>
+    ["conversations", uid, graph, sessionID] as const
+  const privateKey = (uid = "user-1", graph = "", sessionID = connector) =>
+    [...key(uid, graph, sessionID), "connector-private"] as const
+  const memory = (id: string, source = "connector_private") => ({
+    id,
+    source,
+    input: [{ type: "text", content: id }],
+    output: [],
+    timestamp: new Date("2026-10-23T12:00:00Z"),
+    score: 0,
+    vector_distance: 0,
+    depth: 0,
+  })
+  const requestURL = (arg: () => string) =>
+    new URL(arg(), "https://example.test")
+
+  it("resolves a captured feed using its current native classification after navigation", async () => {
+    const [thread, setThread] = createSignal<string | null>(connector)
+    const [graph, setGraph] = createSignal("")
+    activeThreadIdAccessor = thread
+    graphMocks.graph = graph
+    const get = renderProvider()
+    const scope = {
+      uid: "user-1",
+      accountVersion: 0,
+      graphID: "",
+      sessionID: connector,
+    }
+    expect(get().resolveConversationFeedKey(scope)).toEqual(key())
+    get().setConnectorPrivateHistory(connector, true)
+    expect(get().resolveConversationFeedKey(scope)).toEqual(privateKey())
+    const privateData = {
+      pages: [{ items: [memory("retained-private")] }],
+      pageParams: [""],
+    }
+    queryClient.setQueryData(privateKey(), privateData)
+    setThread("different-thread")
+    setGraph("different-graph")
+    expect(get().resolveConversationFeedKey(scope)).toEqual(privateKey())
+    setThread(connector)
+    setGraph("")
+    get().setConnectorPrivateHistory(connector, false)
+    expect(get().resolveConversationFeedKey(scope)).toEqual(key())
+    expect(queryClient.getQueryData(privateKey())).toEqual(privateData)
+  })
+
+  it("rejects a captured feed for a replaced account principal or generation", () => {
+    const [principal, setPrincipal] = createSignal<{ uid: string } | null>({
+      uid: "user-1",
+    })
+    const [version, setVersion] = createSignal(0)
+    authMocks.user = principal
+    authMocks.version = version
+    const get = renderProvider()
+    const scope = {
+      uid: "user-1",
+      accountVersion: 0,
+      graphID: "",
+      sessionID: connector,
+    }
+    expect(get().resolveConversationFeedKey(scope)).toEqual(key())
+    setPrincipal({ uid: "user-2" })
+    expect(get().resolveConversationFeedKey(scope)).toBeNull()
+    setPrincipal({ uid: "user-1" })
+    setVersion(1)
+    expect(get().resolveConversationFeedKey(scope)).toBeNull()
+    setPrincipal(null)
+    expect(get().resolveConversationFeedKey(scope)).toBeNull()
+  })
+
+  it("rekeys a resolved native feed away from cached import-only pagination", async () => {
+    activeThreadIdAccessor = () => connector
+    const imported = memory("imported", "chat:groupme:group")
+    queryClient.setQueryData(key(), {
+      pages: [{ items: [imported], nextCursor: "import-cursor" }],
+      pageParams: [""],
+    })
+    fetchMock.mockImplementation(async (url) =>
+      requestURL(url).searchParams.has("excludeConnectorBatches")
+        ? { items: [], nextCursor: "" }
+        : { items: [imported], nextCursor: "import-cursor" }
+    )
+    const get = renderProvider()
+    await waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((item) => item.id)
+      ).toEqual(["imported"])
+    )
+    expect(get().hasNextPage()).toBe(true)
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() =>
+      expect(queryClient.getQueryData(privateKey())).toBeDefined()
+    )
+    await waitFor(() => expect(get().hasNextPage()).toBe(false))
+    expect(get().messages()).toEqual([])
+    expect(
+      fetchMock.mock.calls.some(
+        ([url]) =>
+          requestURL(url).searchParams.get("excludeConnectorBatches") === "true"
+      )
+    ).toBe(true)
+    expect(queryClient.getQueryData(key())).toMatchObject({
+      pages: [{ items: [{ id: "imported" }], nextCursor: "import-cursor" }],
+    })
+    // A later legacy decision returns to its own unchanged, unfiltered cache.
+    get().setConnectorPrivateHistory(connector, false)
+    await waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((item) => item.id)
+      ).toEqual(["imported"])
+    )
+    expect(get().hasNextPage()).toBe(true)
+  })
+
+  it("switches a pending ordinary read to native without adopting its late import page", async () => {
+    activeThreadIdAccessor = () => connector
+    let finishOrdinary!: (value: unknown) => void
+    let finishPrivate!: (value: unknown) => void
+    fetchMock.mockImplementation(
+      (url) =>
+        new Promise((resolve) => {
+          if (
+            requestURL(url).searchParams.get("excludeConnectorBatches") ===
+            "true"
+          )
+            finishPrivate = resolve
+          else finishOrdinary = resolve
+        })
+    )
+    const get = renderProvider()
+    await waitFor(() => expect(finishOrdinary).toBeTypeOf("function"))
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() => expect(finishPrivate).toBeTypeOf("function"))
+    expect(get().messages()).toEqual([])
+    finishPrivate({ items: [memory("private-after-decision")], nextCursor: "" })
+    await waitFor(() =>
+      expect(get().messages()[0]?.id).toBe("private-after-decision")
+    )
+    finishOrdinary({
+      items: [memory("late-import", "chat:groupme:group")],
+      nextCursor: "import-cursor",
+    })
+    await Promise.resolve()
+    expect(
+      get()
+        .messages()
+        .map((item) => item.id)
+    ).toEqual(["private-after-decision"])
+    expect(get().hasNextPage()).toBe(false)
+    expect(queryClient.getQueryData(privateKey())).toMatchObject({
+      pages: [{ items: [{ id: "private-after-decision" }], nextCursor: "" }],
+    })
+  })
+
+  it("keeps Main's existing key and request unchanged even if offered native mode", async () => {
+    const get = renderProvider()
+    get().setConnectorPrivateHistory("main", true)
+    await waitFor(() => expect(get().hasCachedFeed()).toBe(true))
+    expect(
+      queryClient.getQueryData(["conversations", "user-1", "", "main"])
+    ).toBeDefined()
+    expect(
+      queryClient.getQueryData([
+        "conversations",
+        "user-1",
+        "",
+        "main",
+        "connector-private",
+      ])
+    ).toBeUndefined()
+    expect(
+      fetchMock.mock.calls.every(
+        ([url]) => !requestURL(url).searchParams.has("excludeConnectorBatches")
+      )
+    ).toBe(true)
+  })
+
+  it("paginates genuine older private, agent, quoted-text and attachment turns", async () => {
+    activeThreadIdAccessor = () => connector
+    const privateTurn = memory("private-turn")
+    const agentTurn = {
+      ...memory("agent-turn", "agent"),
+      output: [{ type: "text", content: "Agent reply" }],
+    }
+    const quoted = {
+      ...memory("quoted-turn", ""),
+      input: [
+        {
+          type: "text",
+          content: 'GroupMe Conversation="quoted prose" 2026-10-23',
+        },
+      ],
+    }
+    const attachment = {
+      ...memory("attachment-turn"),
+      input: [{ type: "image", content: "private-image.png" }],
+    }
+    fetchMock.mockImplementation(async (url) => {
+      const params = requestURL(url).searchParams
+      if (params.get("excludeConnectorBatches") !== "true")
+        return { items: [], nextCursor: "" }
+      return params.has("cursor")
+        ? { items: [agentTurn, quoted, attachment], nextCursor: "" }
+        : { items: [privateTurn], nextCursor: "private-cursor" }
+    })
+    const get = renderProvider()
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() => expect(get().messages()).toHaveLength(1))
+    expect(get().hasNextPage()).toBe(true)
+    await get().fetchNextPage()
+    await waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .map((item) => item.id)
+      ).toEqual([
+        "private-turn",
+        "agent-turn",
+        "quoted-turn",
+        "attachment-turn",
+      ])
+    )
+    expect(get().hasNextPage()).toBe(false)
+    const older = fetchMock.mock.calls
+      .map(([url]) => requestURL(url))
+      .find((url) => url.searchParams.has("cursor"))!
+    expect(older.searchParams.get("excludeConnectorBatches")).toBe("true")
+    expect(older.searchParams.get("cursor")).toBe("private-cursor")
+  })
+
+  it("scopes native classification by account version, UID, graph and exact session", async () => {
+    const [thread, setThread] = createSignal<string | null>(connector)
+    const [principal, setPrincipal] = createSignal<{ uid: string }>({
+      uid: "user-1",
+    })
+    const [graph, setGraph] = createSignal("")
+    const [version, setVersion] = createSignal(0)
+    activeThreadIdAccessor = thread
+    authMocks.user = principal
+    graphMocks.graph = graph
+    authMocks.version = version
+    fetchMock.mockImplementation(async (url) => ({
+      items: [
+        memory(
+          requestURL(url).searchParams.get("excludeConnectorBatches") === "true"
+            ? "filtered"
+            : "ordinary"
+        ),
+      ],
+      nextCursor: "",
+    }))
+    const get = renderProvider()
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("filtered"))
+    for (const change of [
+      () => setThread("other-thread"),
+      () => {
+        setThread(connector)
+        setGraph("other-graph")
+      },
+      () => {
+        setGraph("")
+        setPrincipal({ uid: "user-2" })
+      },
+      () => {
+        setPrincipal({ uid: "user-1" })
+        setVersion(1)
+      },
+    ]) {
+      change()
+      await waitFor(() => expect(get().messages()[0]?.id).toBe("ordinary"))
+      expect(
+        requestURL(fetchMock.mock.calls.at(-1)![0]).searchParams.has(
+          "excludeConnectorBatches"
+        )
+      ).toBe(false)
+    }
+    // A stale component cannot register an inactive session.
+    setThread("other-thread")
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() => expect(get().hasCachedFeed()).toBe(true))
+    expect(
+      queryClient.getQueryData(privateKey("user-1", "", "other-thread"))
+    ).toBeUndefined()
+  })
+
+  it("retires prior principal classifications while preserving current graphs and sessions", async () => {
+    const [thread, setThread] = createSignal<string | null>(connector)
+    const [principal, setPrincipal] = createSignal({ uid: "user-1" })
+    const [graph, setGraph] = createSignal("")
+    const [version, setVersion] = createSignal(0)
+    activeThreadIdAccessor = thread
+    authMocks.user = principal
+    graphMocks.graph = graph
+    authMocks.version = version
+    fetchMock.mockImplementation(async (url) => ({
+      items: [
+        memory(
+          requestURL(url).searchParams.has("excludeConnectorBatches")
+            ? "filtered"
+            : "ordinary"
+        ),
+      ],
+      nextCursor: "",
+    }))
+    const get = renderProvider()
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("filtered"))
+    setPrincipal({ uid: "user-2" })
+    // A no-op false registration must still retire the previous principal.
+    get().setConnectorPrivateHistory(connector, false)
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("ordinary"))
+    setPrincipal({ uid: "user-1" })
+    // Revisit the same UID/version to expose stale registry membership. Cached
+    // private data alone must not resurrect a retired classification.
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("ordinary"))
+    get().setConnectorPrivateHistory(connector, true)
+    setThread("another-connector")
+    get().setConnectorPrivateHistory("another-connector", true)
+    setGraph("other-graph")
+    get().setConnectorPrivateHistory("another-connector", true)
+    setThread(connector)
+    setGraph("")
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("filtered"))
+    setThread("another-connector")
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("filtered"))
+    setGraph("other-graph")
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("filtered"))
+    const before = fetchMock.mock.calls.length
+    get().setConnectorPrivateHistory("another-connector", true)
+    await Promise.resolve()
+    expect(fetchMock).toHaveBeenCalledTimes(before)
+    // A new version of the same principal also retires old registrations.
+    setVersion(1)
+    get().setConnectorPrivateHistory("another-connector", false)
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("ordinary"))
+    setVersion(0)
+    await waitFor(() => expect(get().messages()[0]?.id).toBe("ordinary"))
+  })
+
+  it.each(
+    ["native", "legacy"].flatMap((origin) =>
+      ["sse", "rollback", "remote", "durable-remote"].map((outcome) => [
+        origin,
+        outcome,
+      ])
+    )
+  )(
+    "%s source keeps a settled %s lifecycle correct through projection switches",
+    async (origin, outcome) => {
+      activeThreadIdAccessor = () => connector
+      const imported = memory("imported-context", "chat:whatsapp:group")
+      const reply = {
+        ...memory("confirmed-private-pair"),
+        input: [{ type: "text", content: "Private question" }],
+        output: [{ type: "text", content: "Confirmed private answer" }],
+      }
+      fetchMock.mockImplementation(async (url) =>
+        requestURL(url).searchParams.get("excludeConnectorBatches") === "true"
+          ? { items: [], nextCursor: "" }
+          : { items: [imported], nextCursor: "import-cursor" }
+      )
+      const get = renderProvider()
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const native = origin === "native"
+      get().setConnectorPrivateHistory(connector, native)
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(native ? privateKey() : key())
+        ).toBeDefined()
+      )
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      let pending: string
+      const identity = {
+        streamID: "mode-flip-stream",
+        turnID: "mode-flip-turn",
+      }
+      if (outcome === "remote" || outcome === "durable-remote") {
+        get().startRemoteStream(connector, "Private question", "", identity)
+        get().appendRemoteStream(
+          connector,
+          "Confirmed private answer",
+          "",
+          identity
+        )
+        pending = "remote-mode-flip-turn"
+      } else {
+        pending = get().addOptimisticMessage(
+          [{ type: "text", content: "Private question" }],
+          connector
+        )
+        get().updateOptimisticResponse("Confirmed private answer")
+      }
+      get().setConnectorPrivateHistory(connector, !native)
+      const visibleKey = native ? key() : privateKey()
+      await waitFor(() =>
+        expect(queryClient.getQueryData(visibleKey)).toBeDefined()
+      )
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      expect(
+        get()
+          .messages()
+          .find((message) => message.id === pending)?.input
+      ).toEqual([{ type: "text", content: "Private question" }])
+      expect(get().streamingAssistant()?.output).toEqual(reply.output)
+      if (outcome === "remote" || outcome === "durable-remote")
+        get().appendRemoteStream(connector, " after switching", "", identity)
+      else get().updateOptimisticResponse(" after switching")
+      reply.output[0].content += " after switching"
+      expect(get().streamingAssistant()?.output).toEqual(reply.output)
+      if (outcome !== "rollback") {
+        // This view may have loaded the canonical user pair before its
+        // answer finished. Completion must replace that stale partial row.
+        queryClient.setQueryData(visibleKey, {
+          pages: [
+            {
+              items: [{ ...reply, output: [] }, ...(!native ? [] : [imported])],
+              nextCursor: native ? "import-cursor" : "",
+            },
+          ],
+          pageParams: [""],
+        })
+      }
+      fetchMock.mockImplementation(async (url) => ({
+        items: [
+          ...(outcome === "rollback" ? [] : [reply]),
+          ...(requestURL(url).searchParams.get("excludeConnectorBatches") ===
+          "true"
+            ? []
+            : [imported]),
+        ],
+        nextCursor:
+          requestURL(url).searchParams.get("excludeConnectorBatches") === "true"
+            ? ""
+            : "import-cursor",
+      }))
+      if (outcome === "rollback") get().rollbackOptimisticMessage()
+      else if (outcome === "sse") get().finalizeOptimisticMessage(reply.id)
+      else if (outcome === "remote")
+        get().finishRemoteStream(connector, reply.id, "", identity)
+      else get().confirmRemoteStreamCompletion(connector, "", identity)
+      const checkSettled = async () => {
+        await waitFor(() => {
+          const messages = get().messages()
+          expect(messages.some((message) => message.id === pending)).toBe(false)
+          const confirmed = messages.filter(
+            (message) => message.id === reply.id
+          )
+          expect(confirmed.length).toBe(outcome === "rollback" ? 0 : 1)
+          if (outcome !== "rollback")
+            expect(JSON.stringify(confirmed[0].output)).toBe(
+              JSON.stringify(reply.output)
+            )
+        })
+      }
+      await checkSettled()
+      get().setConnectorPrivateHistory(connector, native)
+      await checkSettled()
+      for (const cacheKey of [key(), privateKey()]) {
+        const data = queryClient.getQueryData<{
+          pages: Array<{ items: Array<{ id: string }> }>
+        }>(cacheKey)
+        expect(
+          data?.pages
+            .flatMap((page) => page.items)
+            .some((item) => item.id === pending)
+        ).toBe(false)
+      }
+      // A filtered view's rows and cursor never inherit the imported page.
+      expect(queryClient.getQueryData(privateKey())).toMatchObject({
+        pages: [{ nextCursor: "" }],
+      })
+      expect(
+        JSON.stringify(queryClient.getQueryData(privateKey()))
+      ).not.toContain("imported-context")
+    }
+  )
+
+  it.each(
+    ["native", "legacy"].flatMap((origin) =>
+      ["sse", "remote"].flatMap((outcome) =>
+        ["empty", "partial"].map((view) => [origin, outcome, view])
+      )
+    )
+  )(
+    "%s-origin %s preserves the confirmed pair through an offline view refresh with %s cached history",
+    async (origin, outcome, view) => {
+      activeThreadIdAccessor = () => connector
+      const imported = memory("view-import", "chat:whatsapp:group")
+      const reply = {
+        ...memory("offline-confirmed"),
+        input: [{ type: "text" as const, content: "Private question" }],
+        output: [{ type: "text", content: "Known confirmed answer" }],
+      }
+      fetchMock.mockImplementation(async (url) => ({
+        items: requestURL(url).searchParams.has("excludeConnectorBatches")
+          ? []
+          : [imported],
+        nextCursor: requestURL(url).searchParams.has("excludeConnectorBatches")
+          ? ""
+          : "imports-more",
+      }))
+      const get = renderProvider()
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      const native = origin === "native"
+      get().setConnectorPrivateHistory(connector, native)
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData(native ? privateKey() : key())
+        ).toBeDefined()
+      )
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      const identity = { streamID: "offline-stream", turnID: "offline-turn" }
+      let pending: string
+      if (outcome === "sse") {
+        pending = get().addOptimisticMessage(reply.input, connector)
+        get().updateOptimisticResponse("Known confirmed answer")
+      } else {
+        get().startRemoteStream(connector, "Private question", "", identity)
+        get().appendRemoteStream(
+          connector,
+          "Known confirmed answer",
+          "",
+          identity
+        )
+        pending = "remote-offline-turn"
+      }
+      get().setConnectorPrivateHistory(connector, !native)
+      const visibleKey = native ? key() : privateKey()
+      await waitFor(() =>
+        expect(queryClient.getQueryData(visibleKey)).toBeDefined()
+      )
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      const cursor = native ? "imports-more" : ""
+      queryClient.setQueryData(visibleKey, {
+        pages: [
+          {
+            items: [
+              ...(view === "partial" ? [{ ...reply, output: [] }] : []),
+              ...(native ? [imported] : []),
+            ],
+            nextCursor: cursor,
+          },
+        ],
+        pageParams: [""],
+      })
+      const unrelatedKeys = [
+        privateKey("other-user"),
+        privateKey("user-1", "other-graph"),
+        privateKey("user-1", "", "other-session"),
+      ]
+      for (const foreign of unrelatedKeys)
+        queryClient.setQueryData(foreign, {
+          pages: [{ items: [memory("foreign")], nextCursor: "foreign-cursor" }],
+          pageParams: [""],
+        })
+      const foreignBefore = unrelatedKeys.map((cacheKey) =>
+        JSON.stringify(queryClient.getQueryData(cacheKey))
+      )
+      let failRefresh!: (error: Error) => void
+      fetchMock.mockImplementation(
+        () =>
+          new Promise((_resolve, reject) => {
+            failRefresh = reject
+          })
+      )
+      if (outcome === "sse") get().finalizeOptimisticMessage(reply.id)
+      else get().finishRemoteStream(connector, reply.id, "", identity)
+      const checkReceipt = () => {
+        const confirmed = get()
+          .messages()
+          .filter((message) => message.id === reply.id)
+        expect(confirmed.length).toBe(1)
+        expect(JSON.stringify(confirmed[0].output)).toBe(
+          JSON.stringify(reply.output)
+        )
+        expect(
+          get()
+            .messages()
+            .some((message) => message.id === pending)
+        ).toBe(false)
+      }
+      // No waitFor: the known receipt must outlive synchronous stream cleanup.
+      checkReceipt()
+      await waitFor(() => expect(failRefresh).toBeTypeOf("function"))
+      checkReceipt()
+      failRefresh(new Error("Synthetic offline view refresh"))
+      await waitFor(() => expect(get().isError()).toBe(true))
+      checkReceipt()
+      expect(queryClient.getQueryData(visibleKey)).toMatchObject({
+        pages: [{ nextCursor: cursor }],
+      })
+      expect(
+        JSON.stringify(queryClient.getQueryData(privateKey()))
+      ).not.toContain("view-import")
+      expect(
+        unrelatedKeys.map((cacheKey) =>
+          JSON.stringify(queryClient.getQueryData(cacheKey))
+        )
+      ).toEqual(foreignBefore)
+      get().setConnectorPrivateHistory(connector, native)
+      await waitFor(() =>
+        expect(
+          get()
+            .messages()
+            .filter((message) => message.id === reply.id).length
+        ).toBe(1)
+      )
+      checkReceipt()
+    }
+  )
+
+  it("keeps a receipt visible while a pre-completion view read is canceled and its later refresh fails", async () => {
+    activeThreadIdAccessor = () => connector
+    fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+    const get = renderProvider()
+    await waitFor(() =>
+      expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+    )
+    get().addOptimisticMessage(
+      [{ type: "text", content: "Private question" }],
+      connector
+    )
+    get().updateOptimisticResponse("Known confirmed answer")
+    const requests: Array<{
+      resolve: (value: unknown) => void
+      reject: (error: Error) => void
+    }> = []
+    fetchMock.mockImplementation(
+      () => new Promise((resolve, reject) => requests.push({ resolve, reject }))
+    )
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() => expect(requests.length).toBe(1))
+    get().finalizeOptimisticMessage("confirmed-during-read")
+    const known = () =>
+      get()
+        .messages()
+        .filter((message) => message.id === "confirmed-during-read")
+    expect(known().length).toBe(1)
+    expect(JSON.stringify(known()[0].output)).toBe(
+      JSON.stringify([{ type: "text", content: "Known confirmed answer" }])
+    )
+    requests[0].resolve({ items: [], nextCursor: "" })
+    await waitFor(() => expect(requests.length).toBe(2))
+    expect(known().length).toBe(1)
+    requests[1].reject(new Error("Synthetic offline refresh"))
+    await waitFor(() => expect(get().isError()).toBe(true))
+    expect(known().length).toBe(1)
+    expect(JSON.stringify(known()[0].output)).toBe(
+      JSON.stringify([{ type: "text", content: "Known confirmed answer" }])
+    )
+  })
+
+  it.each([false, true])(
+    "refreshes a canceled cold view after receipt and recovers its pagination after offline (native origin=%s)",
+    async (native) => {
+      activeThreadIdAccessor = () => connector
+      const get = renderProvider()
+      if (native) get().setConnectorPrivateHistory(connector, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      get().addOptimisticMessage(
+        [{ type: "text", content: "Private question" }],
+        connector
+      )
+      get().updateOptimisticResponse("Known answer")
+      const requests: Array<{
+        resolve: (value: unknown) => void
+        reject: (error: Error) => void
+      }> = []
+      fetchMock.mockImplementation(
+        () =>
+          new Promise((resolve, reject) => requests.push({ resolve, reject }))
+      )
+      get().setConnectorPrivateHistory(connector, !native)
+      const selected = native ? key() : privateKey()
+      await waitFor(() => expect(requests).toHaveLength(1))
+      expect(queryClient.getQueryData(selected)).toBeUndefined()
+      get().finalizeOptimisticMessage("cold-view-confirmed")
+      const receipt = () =>
+        get()
+          .messages()
+          .find((message) => message.id === "cold-view-confirmed")
+      expect(receipt()?.output).toEqual([
+        { type: "text", content: "Known answer" },
+      ])
+      // The canceled pre-receipt request cannot erase the receipt. A distinct
+      // replacement head GET must start without navigation or manual refetch.
+      requests[0].resolve({ items: [], nextCursor: "" })
+      await waitFor(() => expect(requests).toHaveLength(2))
+      requests[1].reject(new Error("Synthetic replacement read offline"))
+      await waitFor(() => expect(get().isError()).toBe(true))
+      expect(receipt()?.output).toEqual([
+        { type: "text", content: "Known answer" },
+      ])
+      const canonical = {
+        ...memory("cold-view-confirmed"),
+        output: [{ type: "text", content: "Known answer" }],
+      }
+      fetchMock.mockImplementation(async (url) =>
+        requestURL(url).searchParams.has("cursor")
+          ? { items: [memory("older-private")], nextCursor: "" }
+          : { items: [canonical], nextCursor: "private-older-cursor" }
+      )
+      await get().refetch()
+      await waitFor(() => expect(get().hasNextPage()).toBe(true))
+      await get().fetchNextPage()
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "older-private")
+      ).toBe(true)
+      expect(
+        get()
+          .messages()
+          .filter((message) => message.id === canonical.id)
+      ).toHaveLength(1)
+      expect(
+        requestURL(fetchMock.mock.calls.at(-1)![0]).searchParams.get("cursor")
+      ).toBe("private-older-cursor")
+    }
+  )
+
+  it.each(
+    [false, true].flatMap((native) =>
+      (["sse", "remote", "retired"] as const).map((terminal) => ({
+        native,
+        terminal,
+      }))
+    )
+  )(
+    "keeps newer manual cache writes when canceling a receipt's owner read (native=$native, terminal=$terminal)",
+    async ({ native, terminal }) => {
+      activeThreadIdAccessor = () => connector
+      fetchMock.mockResolvedValue({
+        items: [memory("existing-head")],
+        nextCursor: "existing-cursor",
+      })
+      const get = renderProvider()
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      if (native) {
+        get().setConnectorPrivateHistory(connector, true)
+        await waitFor(() =>
+          expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+        )
+      }
+      const owner = native ? privateKey() : key()
+      const identity = {
+        streamID: "manual-write-stream",
+        turnID: "manual-write-turn",
+      }
+      if (terminal === "sse") {
+        get().addOptimisticMessage(
+          [{ type: "text", content: "Owned question" }],
+          connector
+        )
+        get().updateOptimisticResponse("Owned completed answer")
+      } else {
+        get().startRemoteStream(connector, "Owned question", "", identity)
+        get().appendRemoteStream(
+          connector,
+          "Owned completed answer",
+          "",
+          identity
+        )
+        if (terminal === "retired")
+          get().startRemoteStream(connector, "Next question", "", {
+            streamID: "newer-live",
+            turnID: "newer-live",
+          })
+      }
+      const reads: {
+        signal: AbortSignal
+        reject: (error: Error) => void
+        resolve: (value: unknown) => void
+      }[] = []
+      fetchMock.mockImplementation(
+        (_url, _schema, options) =>
+          new Promise((resolve, reject) => {
+            reads.push({ signal: options.signal, resolve, reject })
+          })
+      )
+      void get().refetch()
+      await waitFor(() => expect(reads).toHaveLength(1))
+      // An independent optimistic/WebSocket cache projection arrives AFTER the
+      // GET starts. This uses TanStack's actual public manual-write API.
+      type Cache = {
+        pages: { items: ReturnType<typeof memory>[]; nextCursor: string }[]
+        pageParams: string[]
+      }
+      queryClient.setQueryData<Cache>(owner, (data) => ({
+        ...data!,
+        pages: data!.pages.map((page, index) =>
+          index === 0
+            ? {
+                ...page,
+                items: [memory("newer-independent-write"), ...page.items],
+              }
+            : page
+        ),
+      }))
+      const cachedIDs = () =>
+        queryClient
+          .getQueryData<Cache>(owner)
+          ?.pages.flatMap((page) => page.items.map((item) => item.id))
+      expect(cachedIDs()).toContain("newer-independent-write")
+      expect(reads[0].signal.aborted).toBe(false)
+      if (terminal === "sse")
+        get().finalizeOptimisticMessage("confirmed-owned-pair")
+      else
+        get().finishRemoteStream(
+          connector,
+          "confirmed-owned-pair",
+          "",
+          identity
+        )
+      expect(reads[0].signal.aborted).toBe(true)
+      expect(cachedIDs()).toContain("newer-independent-write")
+      await waitFor(() => expect(reads).toHaveLength(2))
+      expect(get().isError()).toBe(false)
+      reads[0].resolve({ items: [], nextCursor: "" })
+      reads[1].reject(new Error("Synthetic post-cancellation offline read"))
+      await waitFor(() => expect(get().isError()).toBe(true))
+      expect(cachedIDs()).toContain("newer-independent-write")
+      expect(cachedIDs()).toContain("confirmed-owned-pair")
+      expect(queryClient.getQueryData<Cache>(owner)?.pages[0].nextCursor).toBe(
+        "existing-cursor"
+      )
+      expect(
+        get()
+          .messages()
+          .find((item) => item.id === "newer-independent-write")?.input
+      ).toEqual([{ type: "text", content: "newer-independent-write" }])
+    }
+  )
+
+  it.each(
+    [false, true].flatMap((native) =>
+      [false, true].flatMap((hydrated) =>
+        (["remote", "sse", "retired"] as const).map((terminal) => ({
+          native,
+          hydrated,
+          terminal,
+        }))
+      )
+    )
+  )(
+    "preserves a receipt against its own stale GET and recovers pagination after offline (native=$native, hydrated=$hydrated, terminal=$terminal)",
+    async ({ native, hydrated, terminal }) => {
+      activeThreadIdAccessor = () => connector
+      const owner = native ? privateKey() : key()
+      const requests: Array<{
+        url: URL
+        signal: AbortSignal | undefined
+        resolve: (value: unknown) => void
+        reject: (error: Error) => void
+      }> = []
+      const holdReads = () =>
+        fetchMock.mockImplementation(
+          (url, _schema, options) =>
+            new Promise((resolve, reject) =>
+              requests.push({
+                url: requestURL(url),
+                signal: options?.signal,
+                resolve,
+                reject,
+              })
+            )
+        )
+      if (!native && !hydrated) holdReads()
+      const get = renderProvider()
+      if (!native && !hydrated) {
+        // The reverse classification can reopen an ordinary cache whose first
+        // GET was aborted while the native view was selected.
+        queryClient.setQueryData(privateKey(), {
+          pages: [{ items: [memory("previous-private-head")], nextCursor: "" }],
+          pageParams: [""],
+        })
+        get().setConnectorPrivateHistory(connector, true)
+        await waitFor(() => expect(get().hasCachedFeed()).toBe(true))
+        get().setConnectorPrivateHistory(connector, false)
+        expect(queryClient.getQueryData(owner)).toBeUndefined()
+      }
+      if (native || hydrated) {
+        await waitFor(() =>
+          expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+        )
+        if (native) {
+          // Opening a native projection from the cached imported feed starts
+          // a new head GET whose result does not yet include the coming turn.
+          queryClient.setQueryData(key(), {
+            pages: [
+              {
+                items: [memory("ordinary-import", "chat:groupme")],
+                nextCursor: "ordinary-import-cursor",
+              },
+            ],
+            pageParams: [""],
+          })
+          if (!hydrated) holdReads()
+          get().setConnectorPrivateHistory(connector, true)
+          if (hydrated)
+            await waitFor(() =>
+              expect(queryClient.getQueryState(owner)?.fetchStatus).toBe("idle")
+            )
+        }
+      }
+      if (hydrated)
+        queryClient.setQueryData(owner, {
+          pages: [
+            { items: [memory("existing-head")], nextCursor: "existing-older" },
+          ],
+          pageParams: [""],
+        })
+      else
+        await waitFor(() =>
+          expect(requests.some((request) => !request.signal?.aborted)).toBe(
+            true
+          )
+        )
+
+      const identity = { streamID: "owner-stream", turnID: "owner-turn" }
+      if (terminal === "sse") {
+        get().addOptimisticMessage(
+          [{ type: "text", content: "Owner question" }],
+          connector
+        )
+        get().updateOptimisticResponse("Receipt-proven answer")
+      } else {
+        get().startRemoteStream(connector, "Owner question", "", identity)
+        get().appendRemoteStream(
+          connector,
+          "Receipt-proven answer",
+          "",
+          identity
+        )
+        if (terminal === "retired") {
+          const successor = { streamID: "successor", turnID: "successor" }
+          get().startRemoteStream(connector, "Newer question", "", successor)
+          get().appendRemoteStream(connector, "Newer answer", "", successor)
+        }
+      }
+      // Local sends cancel their creation-time read. Start another real head
+      // read through the public hook, also exercising warm owner refetches.
+      if (hydrated || terminal === "sse") {
+        holdReads()
+        void get().refetch()
+      }
+      await waitFor(() =>
+        expect(requests.some((request) => !request.signal?.aborted)).toBe(true)
+      )
+      const stale = requests.findLast((request) => !request.signal?.aborted)!
+      const requestCount = requests.length
+      const canonical = {
+        ...memory("owner-confirmed"),
+        output: [{ type: "text", content: "Receipt-proven answer" }],
+      }
+      if (terminal === "sse") get().finalizeOptimisticMessage(canonical.id)
+      else get().finishRemoteStream(connector, canonical.id, "", identity)
+      const receipt = () =>
+        get()
+          .messages()
+          .filter((message) => message.id === canonical.id)
+      await waitFor(() => expect(receipt()).toHaveLength(1))
+      expect(receipt()[0].output).toEqual(canonical.output)
+      // Even a transport which resolves after abort cannot commit the old head.
+      stale.resolve({ items: [], nextCursor: "" })
+      await waitFor(() =>
+        expect(
+          stale.signal?.aborted ||
+            queryClient.getQueryState(owner)?.fetchStatus === "idle"
+        ).toBe(true)
+      )
+      expect(
+        queryClient
+          .getQueryData<{ pages: Array<{ items: Array<{ id: string }> }> }>(
+            owner
+          )
+          ?.pages.flatMap((page) => page.items.map((message) => message.id))
+      ).toContain(canonical.id)
+      expect(stale.signal?.aborted).toBe(true)
+      await waitFor(() => expect(requests).toHaveLength(requestCount + 1))
+      const replacement = requests.at(-1)!
+      expect(replacement.url.searchParams.has("cursor")).toBe(false)
+      expect(replacement.url.searchParams.has("excludeConnectorBatches")).toBe(
+        native
+      )
+      replacement.reject(new Error("Synthetic owner replacement offline"))
+      await waitFor(() => expect(get().isError()).toBe(true))
+      expect(receipt()).toHaveLength(1)
+      expect(receipt()[0].output).toEqual(canonical.output)
+      expect(queryClient.getQueryData(owner)).toMatchObject({
+        pages: [{ nextCursor: hydrated ? "existing-older" : "" }],
+      })
+      if (terminal === "retired") {
+        expect(get().messages()[0].id).toBe("remote-successor")
+        expect(get().streamingAssistant()?.output).toEqual([
+          { type: "text", content: "Newer answer" },
+        ])
+      }
+      fetchMock.mockImplementation(async (url) =>
+        requestURL(url).searchParams.has("cursor")
+          ? { items: [memory("recovered-older")], nextCursor: "" }
+          : {
+              items: [
+                canonical,
+                ...(hydrated ? [memory("existing-head")] : []),
+              ],
+              nextCursor: "recovered-older-cursor",
+            }
+      )
+      await get().refetch()
+      await waitFor(() => expect(get().hasNextPage()).toBe(true))
+      await get().fetchNextPage()
+      expect(receipt()).toHaveLength(1)
+      expect(receipt()[0].output).toEqual(canonical.output)
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === "recovered-older")
+      ).toBe(true)
+      expect(
+        requestURL(fetchMock.mock.calls.at(-1)![0]).searchParams.get("cursor")
+      ).toBe("recovered-older-cursor")
+      if (native)
+        expect(JSON.stringify(queryClient.getQueryData(owner))).not.toContain(
+          "ordinary-import"
+        )
+    }
+  )
+
+  it("cancels only the receipt owner's in-flight scope", async () => {
+    activeThreadIdAccessor = () => connector
+    const get = renderProvider()
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() => expect(get().isLoading()).toBe(false))
+    const foreignKeys = [
+      privateKey("foreign-user"),
+      privateKey("user-1", "foreign-graph"),
+      privateKey("user-1", "", "foreign-thread"),
+    ]
+    const foreignReads: Array<{
+      signal: AbortSignal
+      resolve: (value: unknown) => void
+    }> = []
+    const foreignFetches = foreignKeys.map((foreignKey) => {
+      queryClient.setQueryData(foreignKey, {
+        pages: [
+          { items: [memory("foreign-row")], nextCursor: "foreign-cursor" },
+        ],
+        pageParams: [""],
+      })
+      return queryClient.fetchInfiniteQuery({
+        queryKey: foreignKey,
+        initialPageParam: "",
+        getNextPageParam: () => undefined,
+        queryFn: ({ signal }) =>
+          new Promise((resolve) => foreignReads.push({ signal, resolve })),
+        staleTime: 0,
+      })
+    })
+    const before = foreignKeys.map((cacheKey) =>
+      JSON.stringify(queryClient.getQueryData(cacheKey))
+    )
+    const ownerRequests: Array<{
+      signal: AbortSignal
+      resolve: (value: unknown) => void
+    }> = []
+    fetchMock.mockImplementation(
+      (_url, _schema, options) =>
+        new Promise((resolve) =>
+          ownerRequests.push({
+            signal: options.signal,
+            resolve,
+          })
+        )
+    )
+    void get().refetch()
+    await waitFor(() => expect(ownerRequests).toHaveLength(1))
+    const identity = { streamID: "scoped", turnID: "scoped" }
+    get().startRemoteStream(connector, "Scoped question", "", identity)
+    get().appendRemoteStream(connector, "Scoped answer", "", identity)
+    get().finishRemoteStream(connector, "scoped-confirmed", "", identity)
+    await waitFor(() => expect(ownerRequests).toHaveLength(2))
+    expect(ownerRequests[0].signal.aborted).toBe(true)
+    expect(foreignReads).toHaveLength(3)
+    expect(foreignReads.map((read) => read.signal.aborted)).toEqual([
+      false,
+      false,
+      false,
+    ])
+    expect(
+      foreignKeys.map((cacheKey) =>
+        JSON.stringify(queryClient.getQueryData(cacheKey))
+      )
+    ).toEqual(before)
+    for (const read of foreignReads) read.resolve({ items: [], nextCursor: "" })
+    await Promise.all(foreignFetches)
+  })
+
+  it("keeps background optimistic finalization and completion hydration in the captured native cache", async () => {
+    const [thread, setThread] = createSignal<string | null>(connector)
+    activeThreadIdAccessor = thread
+    const durable = memory("canonical-reply")
+    fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+    const get = renderProvider()
+    get().setConnectorPrivateHistory(connector, true)
+    await waitFor(() =>
+      expect(queryClient.getQueryData(privateKey())).toBeDefined()
+    )
+    const pending = get().addOptimisticMessage(
+      [{ type: "text", content: "Private question" }],
+      connector
+    )
+    setThread("ordinary-agent")
+    get().updateOptimisticResponse("Private answer")
+    get().finalizeOptimisticMessage("final-private")
+    await waitFor(() =>
+      expect(queryClient.getQueryData(privateKey())).toMatchObject({
+        pages: [{ items: [{ id: "final-private" }] }],
+      })
+    )
+    // Both projections are the same private turn; the unrelated thread below
+    // must stay isolated even when a completed pair is adopted across views.
+    expect(queryClient.getQueryData(key())).toMatchObject({
+      pages: [{ items: [{ id: "final-private" }] }],
+    })
+    expect(
+      JSON.stringify(
+        queryClient.getQueryData(key("user-1", "", "ordinary-agent")) ?? {}
+      )
+    ).not.toContain(pending)
+    get().startRemoteStream(connector, "Background private question", "", {
+      streamID: "background-stream",
+      turnID: "background-turn",
+    })
+    fetchMock.mockImplementation(async () => ({
+      items: [durable],
+      nextCursor: "",
+    }))
+    get().confirmRemoteStreamCompletion(connector, "", {
+      streamID: "background-stream",
+      turnID: "background-turn",
+    })
+    await waitFor(() =>
+      expect(queryClient.getQueryData(privateKey())).toMatchObject({
+        pages: [{ items: [{ id: "canonical-reply" }] }],
+      })
+    )
+    expect(
+      requestURL(fetchMock.mock.calls.at(-1)![0]).searchParams.get(
+        "excludeConnectorBatches"
+      )
+    ).toBe("true")
+  })
 })
 
 describe("cached conversation startup", () => {
@@ -2965,3 +4701,935 @@ it.each(["absent", "denied"])(
     }
   }
 )
+
+describe("causal retired Router body observations", () => {
+  const session = "external:inference-causal-body"
+  const first = {
+    streamID: "causal-first-stream",
+    turnID: "causal-first-turn",
+    sourceContext: JSON.stringify({ v: 1, kind: "chat", model: "test-model" }),
+  }
+  const second = {
+    streamID: "causal-second-stream",
+    turnID: "causal-second-turn",
+    sourceContext: first.sourceContext,
+  }
+  const pair = (text: string) => ({
+    id: "causal-pair",
+    source: "inference:ditto-code",
+    sourceContext: first.sourceContext,
+    authorUID: "canonical-author",
+    metadata: { serverProof: true },
+    input: [{ type: "text", content: "First question" }],
+    output: [{ type: "text", content: text }],
+    timestamp: new Date(),
+    score: 0,
+    vector_distance: 0,
+    depth: 0,
+  })
+  it.each(
+    ["stream-later", "canonical-later", "delayed-old-read"].flatMap((order) =>
+      [false, true].map((fixed) => [order, fixed] as const)
+    )
+  )(
+    "orders exact Router output observations (%s, fixed clock=%s)",
+    async (order, fixed) => {
+      const clock = fixed
+        ? vi.spyOn(Date, "now").mockReturnValue(1792780000000)
+        : undefined
+      try {
+        const [thread, setThread] = createSignal<string | null>("other-thread")
+        activeThreadIdAccessor = thread
+        const get = renderProvider()
+        await waitFor(() =>
+          expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+        )
+        get().startRemoteStream(session, "First question", "", first)
+        get().appendRemoteStream(session, "Partial", "", first)
+        get().setRemotePairID(session, "causal-pair", "", first)
+        let resolveOld!: (data: unknown) => void
+        if (order === "delayed-old-read")
+          fetchMock.mockImplementation(
+            () =>
+              new Promise((resolve) => {
+                resolveOld = resolve
+              })
+          )
+        else
+          fetchMock.mockResolvedValue({
+            items: [pair("Partial")],
+            nextCursor: "",
+          })
+        setThread(session)
+        if (order === "delayed-old-read")
+          await waitFor(() => expect(resolveOld).toBeTypeOf("function"))
+        else
+          await waitFor(() =>
+            expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+          )
+        if (order !== "canonical-later") {
+          get().appendRemoteStream(session, " plus complete answer", "", first)
+          get().addRemoteToolCallProgress(
+            session,
+            { id: "causal-tool", name: "test_tool", arguments: "{}" },
+            "",
+            first
+          )
+        }
+        get().startRemoteStream(session, "Second question", "", second)
+        get().appendRemoteStream(session, "Current B progress", "", second)
+        if (order === "delayed-old-read") {
+          resolveOld({ items: [pair("Partial")], nextCursor: "" })
+          await waitFor(() =>
+            expect(
+              queryClient
+                .getQueryData<{ pages: { items: { id: string }[] }[] }>([
+                  "conversations",
+                  "user-1",
+                  "",
+                  session,
+                ])
+                ?.pages.flatMap((page) => page.items)
+                .some((row) => row.id === "causal-pair")
+            ).toBe(true)
+          )
+        }
+        if (order === "canonical-later") {
+          // This actual later answer is SHORTER than the older stream snapshot.
+          fetchMock.mockResolvedValue({
+            items: [pair("Final")],
+            nextCursor: "",
+          })
+          await get().refetch()
+          // Metadata-only replay and pair-created must not invent new content.
+          get().startRemoteStream(session, "Second question", "", second)
+          get().setRemotePairID(session, "causal-pair", "", first)
+        }
+        const expected =
+          order === "canonical-later" ? "Final" : "Partial plus complete answer"
+        const check = () => {
+          const rows = get()
+            .messages()
+            .filter(
+              (row) =>
+                row.id === "causal-pair" ||
+                row.id === "remote-causal-first-turn"
+            )
+          expect(rows).toHaveLength(1)
+          expect(
+            rows[0].output?.find((part) => part.type === "text")?.content
+          ).toBe(expected)
+          if (order !== "canonical-later")
+            expect(
+              rows[0].output?.some(
+                (part) =>
+                  part.type === "tool_call" &&
+                  part.toolCall?.id === "causal-tool"
+              )
+            ).toBe(true)
+          expect(rows[0].sourceContext).toBe(first.sourceContext)
+          expect(rows[0].metadata).toEqual({ serverProof: true })
+          expect(rows[0].authorUID).toBe("canonical-author")
+          expect(get().streamingAssistant()?.pendingMessageId).toBe(
+            "remote-causal-second-turn"
+          )
+          expect(get().streamingAssistant()?.output).toEqual([
+            { type: "text", content: "Current B progress" },
+          ])
+        }
+        check()
+        fetchMock.mockRejectedValue(
+          new Error("Synthetic offline after observed canonical")
+        )
+        get().finishRemoteStream(session, "causal-pair", "", first)
+        check()
+      } finally {
+        clock?.mockRestore()
+      }
+    }
+  )
+  it.each(["tail-read", "manual-clone", "query-recreate"])(
+    "does not mint newer head body proof from %s",
+    async (action) => {
+      const [thread, setThread] = createSignal<string | null>("other-thread")
+      activeThreadIdAccessor = thread
+      const get = renderProvider()
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      get().startRemoteStream(session, "First question", "", first)
+      get().appendRemoteStream(session, "Partial", "", first)
+      get().setRemotePairID(session, "causal-pair", "", first)
+      fetchMock.mockResolvedValue({
+        items: [pair("Partial")],
+        nextCursor: "older-cursor",
+      })
+      setThread(session)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      get().appendRemoteStream(session, " plus complete answer", "", first)
+      get().startRemoteStream(session, "Second question", "", second)
+      const key = ["conversations", "user-1", "", session]
+      if (action === "tail-read") {
+        fetchMock.mockResolvedValue({
+          items: [{ ...pair("Older other row"), id: "other-pair" }],
+          nextCursor: "",
+        })
+        await get().fetchNextPage()
+        expect(
+          new URL(
+            (fetchMock.mock.calls.at(-1)![0] as () => string)(),
+            "https://example.test"
+          ).searchParams.get("cursor")
+        ).toBe("older-cursor")
+      } else {
+        const prior = queryClient.getQueryData<{
+          pages: { items: ReturnType<typeof pair>[]; nextCursor: string }[]
+          pageParams: unknown[]
+        }>(key)!
+        if (action === "query-recreate") {
+          fetchMock.mockImplementation(() => new Promise(() => {}))
+          queryClient.removeQueries({ queryKey: key, exact: true })
+        }
+        queryClient.setQueryData(key, {
+          ...prior,
+          pages: prior.pages.map((page) => ({
+            ...page,
+            items: page.items.map((row) => ({ ...row })),
+          })),
+        })
+      }
+      const output = () =>
+        get()
+          .messages()
+          .find(
+            (row) =>
+              row.id === "causal-pair" || row.id === "remote-causal-first-turn"
+          )?.output
+      expect(output()?.find((part) => part.type === "text")?.content).toBe(
+        "Partial plus complete answer"
+      )
+      fetchMock.mockRejectedValue(new Error("Synthetic offline"))
+      get().finishRemoteStream(session, "causal-pair", "", first)
+      expect(output()?.find((part) => part.type === "text")?.content).toBe(
+        "Partial plus complete answer"
+      )
+    }
+  )
+  it("drops retired body observations on account-state reset", async () => {
+    const [version, setVersion] = createSignal(0)
+    const [principal, setPrincipal] = createSignal({ uid: "user-1" })
+    authMocks.version = version
+    authMocks.user = principal
+    activeThreadIdAccessor = () => session
+    const get = renderProvider()
+    await waitFor(() =>
+      expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+    )
+    get().startRemoteStream(session, "First question", "", first)
+    get().appendRemoteStream(session, "Owned old answer", "", first)
+    get().startRemoteStream(session, "Second question", "", second)
+    setPrincipal({ uid: "user-2" })
+    setVersion(1)
+    await waitFor(() => expect(get().streamingAssistant()).toBeNull())
+    expect(
+      get()
+        .messages()
+        .some((row) => row.id === "remote-causal-first-turn")
+    ).toBe(false)
+    get().finishRemoteStream(session, "causal-pair", "", first)
+    expect(
+      get()
+        .messages()
+        .some((row) =>
+          row.output?.some((part) => part.content === "Owned old answer")
+        )
+    ).toBe(false)
+  })
+})
+
+describe("retired remote turn ordering", () => {
+  const session = "external:inference-retired-order"
+  const identity = (index: number) => ({
+    streamID: `order-stream-${index}`,
+    turnID: `order-turn-${index}`,
+  })
+  const ordinaryKey = ["conversations", "user-1", "", session]
+  it.each(
+    [2, 3, 4].flatMap((count) =>
+      [false, true].flatMap((native) =>
+        [false, true].map((completes) => [count, native, completes] as const)
+      )
+    )
+  )(
+    "keeps %i consecutive turns in place (native=%s, latest completes=%s)",
+    async (count, native, completes) => {
+      const clock = vi.spyOn(Date, "now").mockReturnValue(1792780000000)
+      try {
+        activeThreadIdAccessor = () => session
+        const get = renderProvider()
+        if (native) get().setConnectorPrivateHistory(session, true)
+        await waitFor(() =>
+          expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+        )
+        for (let index = 1; index <= count; index++) {
+          get().startRemoteStream(
+            session,
+            `Question ${index}`,
+            "",
+            identity(index)
+          )
+          get().appendRemoteStream(
+            session,
+            `Answer ${index}`,
+            "",
+            identity(index)
+          )
+        }
+        fetchMock.mockRejectedValue(
+          new Error("Synthetic offline after consecutive starts")
+        )
+        const expected = Array.from(
+          { length: count },
+          (_, index) => `Question ${count - index}`
+        )
+        const check = () =>
+          expect(
+            get()
+              .messages()
+              .map((row) => row.input?.[0]?.content)
+          ).toEqual(expected)
+        check()
+        if (completes) {
+          get().finishRemoteStream(
+            session,
+            `order-pair-${count}`,
+            "",
+            identity(count)
+          )
+          // Check both before and after the deferred synthetic-ID swap.
+          check()
+          await waitFor(() =>
+            expect(
+              get()
+                .messages()
+                .some((row) => row.id === `order-pair-${count}`)
+            ).toBe(true)
+          )
+          check()
+          for (let index = 1; index < count; index++) {
+            get().finishRemoteStream(
+              session,
+              `order-pair-${index}`,
+              "",
+              identity(index)
+            )
+            check()
+          }
+          await waitFor(() =>
+            expect(
+              get()
+                .messages()
+                .every((row) => row.id.startsWith("order-pair-"))
+            ).toBe(true)
+          )
+          check()
+        }
+      } finally {
+        clock.mockRestore()
+      }
+    }
+  )
+  it.each(
+    [false, true].flatMap((nativeOrigin) =>
+      [false, true].map((known) => [nativeOrigin, known] as const)
+    )
+  )(
+    "places missing older turn below its exact successor (native origin=%s, successor receipt=%s)",
+    async (nativeOrigin, known) => {
+      activeThreadIdAccessor = () => session
+      const get = renderProvider()
+      if (nativeOrigin) get().setConnectorPrivateHistory(session, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      get().startRemoteStream(session, "Question 1", "", identity(1))
+      get().appendRemoteStream(session, "Answer 1", "", identity(1))
+      get().setConnectorPrivateHistory(session, !nativeOrigin)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      get().startRemoteStream(session, "Question 2", "", identity(2))
+      get().appendRemoteStream(session, "Answer 2", "", identity(2))
+      const owner = nativeOrigin
+        ? [...ordinaryKey, "connector-private"]
+        : ordinaryKey
+      // The inactive first view can be garbage-collected. Its older snapshot
+      // still has exact identity but no cache neighbor shared with this view.
+      queryClient.removeQueries({ queryKey: owner, exact: true })
+      fetchMock.mockRejectedValue(new Error("Synthetic offline after owner GC"))
+      if (known)
+        get().finishRemoteStream(session, "order-pair-2", "", identity(2))
+      else get().confirmRemoteStreamCompletion(session, "", identity(2))
+      const check = () => {
+        const rows = get().messages()
+        expect(rows.map((row) => row.input?.[0]?.content)).toEqual([
+          "Question 2",
+          "Question 1",
+        ])
+        expect(
+          rows.find((row) => row.input?.[0]?.content === "Question 1")?.output
+        ).toEqual([{ type: "text", content: "Answer 1" }])
+      }
+      check()
+      if (known)
+        await waitFor(() => expect(get().messages()[0].id).toBe("order-pair-2"))
+      get().finishRemoteStream(session, "order-pair-1", "", identity(1))
+      check()
+      await waitFor(() => expect(get().messages()[1].id).toBe("order-pair-1"))
+      check()
+    }
+  )
+})
+
+describe("thread-wide conversation invalidation", () => {
+  const session = "external:groupme-invalidation"
+  const ordinary = ["conversations", "user-1", "", session]
+  const filtered = [...ordinary, "connector-private"]
+  const row = (id: string) => ({
+    id,
+    input: [{ type: "text", content: id }],
+    output: [],
+    timestamp: new Date(0),
+    score: 0,
+    vector_distance: 0,
+    depth: 0,
+  })
+  const cache = (id: string) => ({
+    pages: [{ items: [row(id)], nextCursor: "" }],
+    pageParams: [""],
+  })
+  it.each([false, true])(
+    "refreshes the other projection after a thread event (native selected=%s)",
+    async (native) => {
+      activeThreadIdAccessor = () => session
+      let rows = [row("old")]
+      fetchMock.mockImplementation(async () => ({
+        items: rows,
+        nextCursor: "",
+      }))
+      const get = renderProvider()
+      const ids = () =>
+        get()
+          .messages()
+          .map((message) => message.id)
+      await waitFor(() => expect(ids()).toEqual(["old"]))
+      get().setConnectorPrivateHistory(session, true)
+      await waitFor(() =>
+        expect(queryClient.getQueryState(filtered)?.fetchStatus).toBe("idle")
+      )
+      await waitFor(() => expect(ids()).toEqual(["old"]))
+      if (!native) get().setConnectorPrivateHistory(session, false)
+      await waitFor(() => expect(get().isLoading()).toBe(false))
+      const unrelated = [
+        ["conversations", "user-1-other", "", session],
+        ["conversations", "user-1", "other-graph", session],
+        ["conversations", "user-1", "", `${session}-other`],
+      ]
+      for (const key of unrelated)
+        for (const variant of [key, [...key, "connector-private"]])
+          queryClient.setQueryData(variant, cache("untouched"))
+      rows = [row("new"), row("old")]
+      const before = fetchMock.mock.calls.length
+      await get().invalidateConversation(session, "")
+      await waitFor(() => expect(ids()).toEqual(["new", "old"]))
+      expect(fetchMock.mock.calls.length).toBe(before + 1)
+      const inactive = native ? ordinary : filtered
+      expect(queryClient.getQueryState(inactive)?.isInvalidated).toBe(true)
+      for (const key of unrelated)
+        for (const variant of [key, [...key, "connector-private"]]) {
+          expect(queryClient.getQueryState(variant)?.isInvalidated).toBe(false)
+          expect(queryClient.getQueryData(variant)).toEqual(cache("untouched"))
+        }
+      get().setConnectorPrivateHistory(session, !native)
+      await waitFor(() => expect(ids()).toEqual(["new", "old"]))
+      await waitFor(() =>
+        expect(queryClient.getQueryState(inactive)?.fetchStatus).toBe("idle")
+      )
+      expect(fetchMock.mock.calls.length).toBe(before + 2)
+      const request = new URL(
+        (fetchMock.mock.calls.at(-1)![0] as () => string)(),
+        "https://example.test"
+      )
+      expect(request.searchParams.get("excludeConnectorBatches")).toBe(
+        native ? null : "true"
+      )
+    }
+  )
+  it("limits an explicit background-graph invalidation to its exact UID, graph and session", async () => {
+    activeThreadIdAccessor = () => session
+    const get = renderProvider()
+    await waitFor(() =>
+      expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+    )
+    const target = [
+      "conversations",
+      "user-1",
+      "background-graph",
+      "background-session",
+    ]
+    const unrelated = [
+      ordinary,
+      ["conversations", "user-2", "background-graph", "background-session"],
+      [
+        "conversations",
+        "user-1",
+        "background-graph-other",
+        "background-session",
+      ],
+      [
+        "conversations",
+        "user-1",
+        "background-graph",
+        "background-session-other",
+      ],
+    ]
+    for (const key of [target, ...unrelated])
+      for (const variant of [key, [...key, "connector-private"]])
+        queryClient.setQueryData(variant, cache("seed"))
+    const before = fetchMock.mock.calls.length
+    await get().invalidateConversation("background-session", "background-graph")
+    for (const key of [target, [...target, "connector-private"]])
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+    for (const key of unrelated)
+      for (const variant of [key, [...key, "connector-private"]])
+        expect(queryClient.getQueryState(variant)?.isInvalidated).toBe(false)
+    expect(fetchMock.mock.calls.length).toBe(before)
+  })
+})
+
+describe("queued command placement beside a running turn", () => {
+  const first = { turnID: "queue-order-A" }
+  const second = { turnID: "queue-order-B" }
+  it.each([
+    ["command-thread", false],
+    ["external:groupme-queue-order", false],
+    ["external:groupme-queue-order", true],
+  ] as const)(
+    "keeps later queued commands above the answering row (%s, native=%s)",
+    async (session, native) => {
+      activeThreadIdAccessor = () => session
+      const get = renderProvider()
+      if (native) get().setConnectorPrivateHistory(session, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      get().addCommandMessage(
+        [{ type: "text", content: "Question A" }],
+        session,
+        first.turnID
+      )
+      get().startRemoteStream(session, "Question A", "", first)
+      get().appendRemoteStream(session, "Answer A", "", first)
+      expect(
+        get()
+          .messages()
+          .map((row) => row.id)
+      ).toEqual(["remote-queue-order-A"])
+      get().addCommandMessage(
+        [{ type: "text", content: "Question B" }],
+        session,
+        second.turnID
+      )
+      const expectedInputs = ["Question C", "Question B", "Question A"]
+      expect(
+        get()
+          .messages()
+          .map((row) => row.id)
+      ).toEqual(["remote-queue-order-B", "remote-queue-order-A"])
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Answer A" },
+      ])
+      get().addCommandMessage(
+        [{ type: "text", content: "Question C" }],
+        session,
+        "queue-order-C"
+      )
+      const check = () =>
+        expect(
+          get()
+            .messages()
+            .map((row) => row.input?.[0]?.content)
+        ).toEqual(expectedInputs)
+      check()
+      get().startRemoteStream(session, "Question B", "", second)
+      get().appendRemoteStream(session, "Answer B", "", second)
+      check()
+      expect(
+        get()
+          .messages()
+          .find((row) => row.id === "remote-queue-order-A")?.output
+      ).toEqual([{ type: "text", content: "Answer A" }])
+      fetchMock.mockRejectedValue(
+        new Error("Synthetic offline during command settlement")
+      )
+      get().finishRemoteStream(session, "queue-pair-B", "", second)
+      await waitFor(() =>
+        expect(
+          get()
+            .messages()
+            .map((row) => row.id)
+        ).toEqual([
+          "remote-queue-order-C",
+          "queue-pair-B",
+          "remote-queue-order-A",
+        ])
+      )
+      check()
+      get().finishRemoteStream(session, "queue-pair-A", "", first)
+      await waitFor(() =>
+        expect(
+          get()
+            .messages()
+            .map((row) => row.id)
+        ).toEqual(["remote-queue-order-C", "queue-pair-B", "queue-pair-A"])
+      )
+    }
+  )
+  it.each([false, true])(
+    "keeps a lone running turn and excludes another thread's queue (native=%s)",
+    async (native) => {
+      const session = "external:groupme-isolated-queue"
+      activeThreadIdAccessor = () => session
+      const get = renderProvider()
+      if (native) get().setConnectorPrivateHistory(session, true)
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      get().addCommandMessage(
+        [{ type: "text", content: "Question A" }],
+        session,
+        first.turnID
+      )
+      get().startRemoteStream(session, "Question A", "", first)
+      get().appendRemoteStream(session, "Answer A", "", first)
+      get().addCommandMessage(
+        [{ type: "text", content: "Other question" }],
+        "other-session",
+        "other-turn"
+      )
+      expect(
+        get()
+          .messages()
+          .map((row) => row.id)
+      ).toEqual(["remote-queue-order-A"])
+      expect(get().streamingAssistant()?.output).toEqual([
+        { type: "text", content: "Answer A" },
+      ])
+    }
+  )
+})
+
+describe("owner-cache reactivity while selected projection is pending", () => {
+  it("repositions only the missing retired row after an actual owner head read", async () => {
+    const session = "external:groupme-owner-dependency"
+    activeThreadIdAccessor = () => session
+    const ordinary = ["conversations", "user-1", "", session]
+    const filtered = [...ordinary, "connector-private"]
+    const row = (id: string) => ({
+      id,
+      input: [{ type: "text", content: id }],
+      output: [],
+      timestamp: new Date(0),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    const anchor = row("known-selected-anchor")
+    let phase = "initial"
+    fetchMock.mockImplementation(async (path: () => string) => {
+      const native =
+        new URL(path(), "https://example.test").searchParams.get(
+          "excludeConnectorBatches"
+        ) === "true"
+      if (native && phase === "pending") return new Promise(() => {})
+      if (native) return { items: [anchor], nextCursor: "" }
+      if (phase === "reordered")
+        return {
+          items: [
+            anchor,
+            {
+              ...row("owner-pair-A"),
+              input: [{ type: "text", content: "Question A" }],
+              output: [{ type: "text", content: "Answer A" }],
+            },
+          ],
+          nextCursor: "",
+        }
+      return { items: [], nextCursor: "" }
+    })
+    const get = renderProvider()
+    await waitFor(() =>
+      expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+    )
+    const first = { turnID: "owner-order-A" },
+      second = { turnID: "owner-order-B" }
+    get().startRemoteStream(session, "Question A", "", first)
+    get().appendRemoteStream(session, "Answer A", "", first)
+    get().setRemotePairID(session, "owner-pair-A", "", first)
+    get().setConnectorPrivateHistory(session, true)
+    await waitFor(() =>
+      expect(
+        get()
+          .messages()
+          .some((row) => row.id === anchor.id)
+      ).toBe(true)
+    )
+    get().startRemoteStream(session, "Question B", "", second)
+    const inputs = () =>
+      get()
+        .messages()
+        .map((row) => row.input?.[0]?.content)
+    expect(inputs()).toEqual(["Question B", "Question A", anchor.id])
+    phase = "pending"
+    void queryClient.resetQueries({ queryKey: filtered, exact: true })
+    await waitFor(() =>
+      expect(queryClient.getQueryState(filtered)?.status).toBe("pending")
+    )
+    expect(inputs()).toEqual(["Question B", "Question A", anchor.id])
+    phase = "reordered"
+    await queryClient.refetchQueries({
+      queryKey: ordinary,
+      exact: true,
+      type: "all",
+    })
+    expect(
+      queryClient
+        .getQueryData<{ pages: { items: { id: string }[] }[] }>(ordinary)
+        ?.pages[0].items.map((row) => row.id)
+    ).toEqual([anchor.id, "owner-pair-A"])
+    await waitFor(() =>
+      expect(inputs()).toEqual(["Question B", anchor.id, "Question A"])
+    )
+  })
+})
+
+describe("overlapping producers of one persisted remote pair", () => {
+  const session = "external:inference-overlapping-producers"
+  const ordinary = ["conversations", "user-1", "", session]
+  const privateView = [...ordinary, "connector-private"]
+  const identity = (id: string) => ({ streamID: id, turnID: id })
+  const first = identity("overlap-first")
+  const second = identity("overlap-second")
+  const current = identity("overlap-current")
+  const start = (
+    get: () => ConversationContext,
+    id: typeof first,
+    text: string,
+    graph = ""
+  ) => {
+    get().startRemoteStream(session, "Same prompt", graph, id)
+    get().appendRemoteStream(session, text, graph, id)
+  }
+  const retiredRows = (get: () => ConversationContext) =>
+    get()
+      .messages()
+      .filter((row) => row.id !== "remote-overlap-current")
+
+  it.each(
+    [false, true].flatMap((native) =>
+      [false, true].flatMap((latePair) =>
+        [false, true].map(
+          (newestFirst) => [native, latePair, newestFirst] as const
+        )
+      )
+    )
+  )(
+    "joins exact aliases across views=%s, late pair=%s, newest terminal first=%s",
+    async (native, latePair, newestFirst) => {
+      activeThreadIdAccessor = () => session
+      const get = renderProvider()
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      start(get, first, "First process partial")
+      if (!latePair) get().setRemotePairID(session, "overlap-pair", "", first)
+      if (native) {
+        get().setConnectorPrivateHistory(session, true)
+        await waitFor(() =>
+          expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+        )
+      }
+      fetchMock.mockRejectedValue(new Error("Synthetic offline overlap"))
+      start(get, second, "Second process later")
+      get().setRemotePairID(session, "overlap-pair", "", second)
+      if (!latePair) {
+        // The separate live assistant owns this known pair while it runs.
+        expect(
+          get()
+            .messages()
+            .map((row) => row.id)
+        ).toEqual(["remote-overlap-second"])
+        expect(get().streamingAssistant()?.output?.[0]?.content).toBe(
+          "Second process later"
+        )
+      }
+      start(get, current, "Current B")
+      if (latePair) get().setRemotePairID(session, "overlap-pair", "", first)
+      const check = () => {
+        expect(retiredRows(get)).toHaveLength(1)
+        expect(retiredRows(get)[0].output?.[0]?.content).toBe(
+          "Second process later"
+        )
+        expect(get().streamingAssistant()?.pendingMessageId).toBe(
+          "remote-overlap-current"
+        )
+      }
+      check()
+      const terminals = newestFirst ? [second, first] : [first, second]
+      for (const terminal of terminals) {
+        get().finishRemoteStream(session, "overlap-pair", "", terminal)
+        check()
+        await waitFor(() => expect(retiredRows(get)[0].id).toBe("overlap-pair"))
+        check()
+      }
+      for (const key of [ordinary, privateView]) {
+        const data = queryClient.getQueryData<{
+          pages: { items: { id: string }[]; nextCursor: string }[]
+        }>(key)
+        if (!data) continue
+        const rows = data.pages.flatMap((page) => page.items)
+        expect(rows.filter((row) => row.id === "overlap-pair")).toHaveLength(1)
+        expect(
+          rows.some((row) =>
+            ["remote-overlap-first", "remote-overlap-second"].includes(row.id)
+          )
+        ).toBe(false)
+      }
+    }
+  )
+
+  it.each(["distinct", "unknown"])(
+    "keeps %s pairs separate despite the same prompt",
+    async (kind) => {
+      activeThreadIdAccessor = () => session
+      const get = renderProvider()
+      await waitFor(() =>
+        expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+      )
+      fetchMock.mockRejectedValue(
+        new Error("Synthetic offline distinct overlap")
+      )
+      start(get, first, "First process partial")
+      if (kind === "distinct")
+        get().setRemotePairID(session, "first-pair", "", first)
+      start(get, second, "Second process later")
+      if (kind === "distinct")
+        get().setRemotePairID(session, "second-pair", "", second)
+      start(get, current, "Current B")
+      expect(retiredRows(get).map((row) => row.output?.[0]?.content)).toEqual([
+        "Second process later",
+        "First process partial",
+      ])
+    }
+  )
+
+  it("retains newer canonical body and provenance when duplicate producers settle", async () => {
+    activeThreadIdAccessor = () => session
+    const get = renderProvider()
+    await waitFor(() =>
+      expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+    )
+    start(get, first, "First process partial")
+    get().setRemotePairID(session, "overlap-pair", "", first)
+    start(get, second, "Second process later")
+    get().setRemotePairID(session, "overlap-pair", "", second)
+    start(get, current, "Current B")
+    const sourceContext = JSON.stringify({
+      kind: "chat",
+      v: 1,
+      model: "server-model",
+    })
+    fetchMock.mockResolvedValue({
+      items: [
+        {
+          id: "overlap-pair",
+          input: [{ type: "text", content: "Canonical prompt" }],
+          output: [{ type: "text", content: "Later authoritative answer" }],
+          sourceContext,
+          authorUID: "canonical-author",
+          metadata: { canonical: true },
+          timestamp: new Date(),
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+        },
+      ],
+      nextCursor: "",
+    })
+    queryClient.setQueryData(privateView, {
+      pages: [{ items: [], nextCursor: "private-owned-cursor" }],
+      pageParams: [""],
+    })
+    const read = await get().refetch()
+    expect(read.status).toBe("success")
+    fetchMock.mockRejectedValue(
+      new Error("Synthetic offline canonical overlap")
+    )
+    for (const terminal of [second, first]) {
+      get().finishRemoteStream(session, "overlap-pair", "", terminal)
+      const row = retiredRows(get)[0]
+      expect(retiredRows(get)).toHaveLength(1)
+      expect(row.output?.[0]?.content).toBe("Later authoritative answer")
+      expect(row.sourceContext).toBe(sourceContext)
+      expect(row.metadata).toEqual({ canonical: true })
+      expect(row.authorUID).toBe("canonical-author")
+    }
+    expect(
+      queryClient.getQueryData<{ pages: { nextCursor: string }[] }>(ordinary)
+        ?.pages[0].nextCursor
+    ).toBe("")
+    expect(
+      queryClient.getQueryData<{ pages: { nextCursor: string }[] }>(privateView)
+        ?.pages[0].nextCursor
+    ).toBe("private-owned-cursor")
+  })
+
+  it("does not join equal pair IDs across graphs or an account reset", async () => {
+    const [graph, setGraph] = createSignal("")
+    const [version, setVersion] = createSignal(0)
+    graphMocks.graph = graph
+    authMocks.version = version
+    activeThreadIdAccessor = () => session
+    const get = renderProvider()
+    await waitFor(() =>
+      expect(get().hasCachedFeed() && !get().isLoading()).toBe(true)
+    )
+    start(get, first, "Other graph answer", "other-graph")
+    get().setRemotePairID(session, "overlap-pair", "other-graph", first)
+    start(get, current, "Other graph current", "other-graph")
+    start(get, second, "Selected graph answer")
+    get().setRemotePairID(session, "overlap-pair", "", second)
+    start(get, current, "Current B")
+    expect(retiredRows(get).map((row) => row.output?.[0]?.content)).toEqual([
+      "Selected graph answer",
+    ])
+    setGraph("other-graph")
+    await waitFor(() =>
+      expect(retiredRows(get).map((row) => row.output?.[0]?.content)).toEqual([
+        "Other graph answer",
+      ])
+    )
+    setVersion(1)
+    await waitFor(() => expect(get().streamingAssistant()).toBeNull())
+    get().finishRemoteStream(session, "overlap-pair", "other-graph", first)
+    expect(
+      get()
+        .messages()
+        .some((row) =>
+          row.output?.some((part) => part.content === "Selected graph answer")
+        )
+    ).toBe(false)
+  })
+})

@@ -1,6 +1,8 @@
 {
   " and ": " y ",
   " and more": " y más",
+  "GroupMe emoji": "Emoji de GroupMe",
+  "You can attach up to {{count}} files per message.": "Puedes adjuntar hasta {{count}} archivos por mensaje.",
   "—": "—",
   "— needs setup": "— necesita configuración",
   "— roughly {0} more turns of headroom": "— aproximadamente {0} turnos más de margen",
@@ -3384,6 +3386,7 @@
   "Finding tools...": "Buscando herramientas...",
   "Fine-tune": "Ajustar",
   "Finish each Google sign-in in the other window. Ditto moves to the next service on its own; you can leave this open.": "Completa cada inicio de sesión de Google en la otra ventana. Ditto pasa al siguiente servicio automáticamente; puedes dejar esto abierto.",
+  "Finish editing before attaching files.": "Termina de editar antes de adjuntar archivos.",
   "Finish or close the open connection window first.": "Primero, termina o cierra la ventana de conexión abierta.",
   "Finish with": "Terminar con",
   "Finished": "Listo",

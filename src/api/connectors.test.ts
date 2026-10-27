@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoBackendError, isConnectorSendRejected } from "@/types/errors"
 import {
   ChallengeSchema,
   ConnectionCapabilitiesSchema,
@@ -7,17 +8,106 @@ import {
   ConnectorMessageSchema,
   ConnectorMessagesPageSchema,
   ConnectorSchema,
+  deleteConnectorMessage,
+  editConnectorMessage,
   fetchConnectorAttachment,
   sendConnectorMessage,
 } from "./connectors"
 
 const fetchWithDittoHeadersMock = vi.hoisted(() => vi.fn())
+const fetchForUserMock = vi.hoisted(() => vi.fn())
 
 vi.mock("@/lib/fetch", () => ({
   fetchWithDittoHeaders: fetchWithDittoHeadersMock,
+  fetchWithDittoHeadersForUser: fetchForUserMock,
 }))
 
-beforeEach(() => fetchWithDittoHeadersMock.mockReset())
+beforeEach(() => {
+  fetchWithDittoHeadersMock.mockReset()
+  fetchForUserMock.mockReset()
+})
+
+it.each([false, true])(
+  "preserves rejected send params and reference through the %s multipart path",
+  async (multipart) => {
+    const principal = { uid: "send-owner" } as import("firebase/auth").User
+    fetchForUserMock.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          status: 422,
+          message: "Nothing was sent. Try again.",
+          code: "connector_send_rejected",
+          action: "fix_input",
+          params: { actionId: "exact-action", sessionId: "exact-session" },
+          ref: "body-ref",
+        }),
+        {
+          status: 422,
+          headers: {
+            "Content-Type": "application/json",
+            "Request-Id": "header-ref",
+          },
+        }
+      )
+    )
+    const result = await sendConnectorMessage(
+      "exact-session",
+      "Unsent input",
+      "exact-action",
+      { files: multipart ? [new File(["synthetic"], "test.txt")] : [] },
+      principal
+    )
+    expect(result.err).toBeInstanceOf(DittoBackendError)
+    expect(
+      isConnectorSendRejected(result.err, "exact-action", "exact-session")
+    ).toBe(true)
+    expect((result.err as DittoBackendError).referenceId).toBe("body-ref")
+    expect(fetchForUserMock.mock.calls[0][2].body instanceof FormData).toBe(
+      multipart
+    )
+  }
+)
+
+it("sends edits with the immutable principal rather than ambient account auth", async () => {
+  const principal = { uid: "edit-owner" } as import("firebase/auth").User
+  fetchForUserMock.mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        message: {
+          id: "owned-row",
+          messageId: "owned-message",
+          text: "Edited text",
+          sentAt: "2026-10-23T12:00:00Z",
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    )
+  )
+  const result = await editConnectorMessage(
+    "session-a",
+    "owned-message",
+    "Edited text",
+    principal,
+    "7f15bfed-e6b5-4b27-a311-c34ea1c2e518"
+  )
+  expect(result.err).toBeUndefined()
+  expect(result.ok?.text).toBe("Edited text")
+  expect(fetchWithDittoHeadersMock).not.toHaveBeenCalled()
+  expect(fetchForUserMock).toHaveBeenCalledWith(
+    principal,
+    expect.any(Function),
+    expect.objectContaining({
+      method: "PATCH",
+      body: JSON.stringify({
+        text: "Edited text",
+        actionId: "7f15bfed-e6b5-4b27-a311-c34ea1c2e518",
+      }),
+    })
+  )
+  expect(fetchForUserMock.mock.calls[0][1](principal.uid)).toContain(
+    "/users/edit-owner/connector-threads/session-a/messages/owned-message"
+  )
+})
 
 describe("connector-thread wire schemas (backend#2270)", () => {
   it("parses nextCursor and defaults it when absent", () => {
@@ -73,6 +163,36 @@ describe("connector-thread wire schemas (backend#2270)", () => {
         sendMode: "telepathy",
       }).sendMode
     ).toBeUndefined()
+  })
+
+  it("preserves ordered GroupMe inline emoji references with raw placeholders", () => {
+    const parsed = ConnectorMessageSchema.parse({
+      id: "emoji-row",
+      sentAt: "2026-10-23T12:00:00Z",
+      text: "A\uFFFD B\uFFFD",
+      attachments: [
+        {
+          type: "emoji",
+          sourceId: "groupme:emoji:1:52",
+          name: "GroupMe emoji",
+        },
+        {
+          type: "emoji",
+          sourceId: "groupme:emoji:1:53",
+          name: "GroupMe emoji",
+        },
+      ],
+    })
+    expect(parsed.text).toBe("A\uFFFD B\uFFFD")
+    expect(
+      parsed.attachments.map((attachment) => [
+        attachment.type,
+        attachment.sourceId,
+      ])
+    ).toEqual([
+      ["emoji", "groupme:emoji:1:52"],
+      ["emoji", "groupme:emoji:1:53"],
+    ])
   })
 
   it("parses connection diagnostics without changing older responses", () => {
@@ -232,4 +352,95 @@ describe("sending with attachments", () => {
       (options.headers as Record<string, string>)["Content-Type"]
     ).toBeUndefined()
   })
+})
+
+it.each(
+  [false, true].flatMap((forEveryone) =>
+    [false, true].map((withAction) => [forEveryone, withAction] as const)
+  )
+)(
+  "serializes delete identity without changing the captured owner or visibility (everyone=%s, action=%s)",
+  async (forEveryone, withAction) => {
+    const principal = { uid: "delete-owner" } as import("firebase/auth").User
+    fetchForUserMock.mockResolvedValue(new Response(null, { status: 204 }))
+    const actionId = "63fcb34f-9c02-4360-8e1d-c9e07414e8e9"
+    const result = await deleteConnectorMessage(
+      "external:groupme-space/chat",
+      "provider/message",
+      forEveryone,
+      principal,
+      withAction ? actionId : undefined
+    )
+    expect(result.err).toBeUndefined()
+    expect(fetchForUserMock).toHaveBeenCalledOnce()
+    expect(fetchWithDittoHeadersMock).not.toHaveBeenCalled()
+    const [, makeURL, options] = fetchForUserMock.mock.calls[0]
+    const url = new URL(makeURL(principal.uid), "https://synthetic.invalid")
+    expect(url.pathname).toBe(
+      "/api/v5/users/delete-owner/connector-threads/external%3Agroupme-space%2Fchat/messages/provider%2Fmessage"
+    )
+    expect(url.searchParams.get("forEveryone")).toBe(
+      forEveryone ? "true" : null
+    )
+    expect(url.searchParams.get("actionId")).toBe(withAction ? actionId : null)
+    expect(options.method).toBe("DELETE")
+    expect(options.body).toBeUndefined()
+  }
+)
+it("keeps a legacy non-GroupMe delete caller's wire contract unchanged", async () => {
+  fetchWithDittoHeadersMock.mockResolvedValue(
+    new Response(null, { status: 204 })
+  )
+  const result = await deleteConnectorMessage(
+    "external:telegram-private",
+    "native-message",
+    false
+  )
+  expect(result.err).toBeUndefined()
+  expect(fetchForUserMock).not.toHaveBeenCalled()
+  const [makeURL, options] = fetchWithDittoHeadersMock.mock.calls[0]
+  expect(makeURL("legacy-owner")).toBe(
+    "/api/v5/users/legacy-owner/connector-threads/external%3Atelegram-private/messages/native-message"
+  )
+  expect(options.method).toBe("DELETE")
+  expect(options.body).toBeUndefined()
+})
+
+it("preserves delete identity and visibility when URLSearchParams.size is unavailable", async () => {
+  const original = Object.getOwnPropertyDescriptor(
+    URLSearchParams.prototype,
+    "size"
+  )
+  Object.defineProperty(URLSearchParams.prototype, "size", {
+    configurable: true,
+    get: () => undefined,
+  })
+  try {
+    const principal = {
+      uid: "compat-delete-owner",
+    } as import("firebase/auth").User
+    const actionId = "d1111111-1111-4111-8111-111111111111"
+    fetchForUserMock.mockResolvedValue(new Response(null, { status: 204 }))
+    const result = await deleteConnectorMessage(
+      "external:groupme-room",
+      "provider-message",
+      true,
+      principal,
+      actionId
+    )
+    expect(result.err).toBeUndefined()
+    expect(fetchForUserMock).toHaveBeenCalledOnce()
+    expect(fetchWithDittoHeadersMock).not.toHaveBeenCalled()
+    const [owner, makeURL, options] = fetchForUserMock.mock.calls[0]
+    expect(owner).toBe(principal)
+    const url = new URL(makeURL(principal.uid), "https://synthetic.invalid")
+    expect(url.searchParams.get("actionId")).toBe(actionId)
+    expect(url.searchParams.get("forEveryone")).toBe("true")
+    expect(options.method).toBe("DELETE")
+    expect(options.body).toBeUndefined()
+  } finally {
+    if (original)
+      Object.defineProperty(URLSearchParams.prototype, "size", original)
+    else Reflect.deleteProperty(URLSearchParams.prototype, "size")
+  }
 })

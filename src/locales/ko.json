@@ -1,6 +1,8 @@
 {
   " and ": " 및 ",
   " and more": " 외 추가",
+  "GroupMe emoji": "GroupMe 이모지",
+  "You can attach up to {{count}} files per message.": "메시지당 최대 {{count}}개의 파일을 첨부할 수 있습니다.",
   "—": "—",
   "— needs setup": "— 설정 필요",
   "— roughly {0} more turns of headroom": "— 대략 {0}번 더 진행할 여유",
@@ -3384,6 +3386,7 @@
   "Finding tools...": "도구 찾는 중...",
   "Fine-tune": "미세 조정",
   "Finish each Google sign-in in the other window. Ditto moves to the next service on its own; you can leave this open.": "다른 창에서 각 Google 로그인을 완료하세요. Ditto가 자동으로 다음 서비스로 이동하므로 이 창은 열어 둬도 됩니다.",
+  "Finish editing before attaching files.": "파일을 첨부하기 전에 편집을 마치세요.",
   "Finish or close the open connection window first.": "먼저 열려 있는 연결 창을 완료하거나 닫으세요.",
   "Finish with": "다음으로 완료",
   "Finished": "완료",

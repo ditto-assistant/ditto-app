@@ -262,3 +262,31 @@ describe("deleteAgentDraft", () => {
     expect(result).toEqual({ ok: undefined })
   })
 })
+
+it("retains a minimal owned editor snapshot and rejects non-owned snapshot metadata", () => {
+  const editingMessage = {
+    id: "canonical-row",
+    messageId: "canonical-message",
+    isFromSelf: true,
+    sentAt: "2026-12-01T12:00:00Z",
+    senderId: "self",
+    senderName: "Synthetic owner",
+    editedAt: "",
+  }
+  const metadata = {
+    editingMessageId: editingMessage.messageId,
+    editingMessage,
+  }
+  expect(
+    AgentDraftSchema.parse({ prompt: "Saved edit", metadata }).metadata
+  ).toEqual(metadata)
+  expect(
+    AgentDraftSchema.safeParse({
+      prompt: "Saved edit",
+      metadata: {
+        ...metadata,
+        editingMessage: { ...editingMessage, isFromSelf: false },
+      },
+    }).success
+  ).toBe(false)
+})
