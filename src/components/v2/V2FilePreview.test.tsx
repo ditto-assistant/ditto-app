@@ -366,9 +366,7 @@ describe("V2FilePreview", () => {
     ))
     await waitFor(() => expect(document.querySelector("video")).not.toBeNull())
     expect(document.querySelector("audio")).toBeNull()
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Details", exact: true })
-    )
+    await fireEvent.click(screen.getByRole("button", { name: "Details" }))
     const dialog = await screen.findByRole("dialog")
     const typeField = within(dialog).getByText("Type", {
       exact: true,
