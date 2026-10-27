@@ -1,6 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
+import { createHash } from "node:crypto"
 import {
   act,
   assess,
@@ -86,6 +87,38 @@ function fixture() {
     comments: [],
   }
 }
+
+test("complete generated translations merge with notes or on their own; malformed data stays blocked", () => {
+  const s = fixture()
+  s.translationConfig = { sourceLocale: "en", targetLocales: ["es"] }
+  s.translations = {
+    "src/locales/en.json": { Hello: "Hello" },
+    "src/locales/es.json": { Hello: "Hola" },
+    "src/locales/.solid-translate.lock": {
+      version: 1,
+      sourceLocale: "en",
+      keys: {
+        Hello: {
+          source: "Hello",
+          hash: createHash("sha256").update("Hello").digest("hex").slice(0, 16),
+        },
+      },
+    },
+  }
+  s.files.push({ filename: "src/locales/es.json", status: "modified" })
+  s.pr.changed_files++
+  assert.equal(assess(s).action, "merge")
+  const partial = structuredClone(s)
+  partial.translations["src/locales/es.json"] = {}
+  assert.equal(assess(partial).action, "ignore")
+  s.files = s.files.slice(2)
+  s.pr.changed_files = 1
+  s.basePackage = s.headPackage = s.mainPackage = pkg("2.5.2")
+  assert.equal(assess(s).action, "merge")
+  s.files.push({ filename: "src/locales/evil.ts", status: "added" })
+  s.pr.changed_files++
+  assert.equal(assess(s).action, "ignore")
+})
 
 test("the controller's own running check cannot deadlock the merge", () => {
   const s = fixture()
@@ -461,11 +494,13 @@ test("complete REST inventories and all GraphQL thread pages are inspected", () 
       return { object: { sha: main } }
     if (endpoint.includes("/git/ref/tags/")) return { ref: "refs/tags/v2.5.2" }
     if (endpoint.includes("/contents/")) {
-      const value = endpoint.includes("package.json")
-        ? endpoint.endsWith(head)
-          ? s.headPackage
-          : s.basePackage
-        : JSON.stringify(notes)
+      const value = endpoint.includes("solid-translate.config.json")
+        ? JSON.stringify({ sourceLocale: "en", targetLocales: ["es"] })
+        : endpoint.includes("package.json")
+          ? endpoint.endsWith(head)
+            ? s.headPackage
+            : s.basePackage
+          : JSON.stringify(notes)
       return {
         encoding: "base64",
         content: Buffer.from(value).toString("base64"),
@@ -495,11 +530,13 @@ test("missing release/note tags are ignored; other API failures stay fatal", () 
       if (endpoint.endsWith("/git/ref/heads/main"))
         return { object: { sha: main } }
       if (endpoint.includes("/contents/")) {
-        const value = endpoint.includes("package.json")
-          ? endpoint.endsWith(head)
-            ? s.headPackage
-            : s.basePackage
-          : JSON.stringify(notes)
+        const value = endpoint.includes("solid-translate.config.json")
+          ? JSON.stringify({ sourceLocale: "en", targetLocales: ["es"] })
+          : endpoint.includes("package.json")
+            ? endpoint.endsWith(head)
+              ? s.headPackage
+              : s.basePackage
+            : JSON.stringify(notes)
         return {
           encoding: "base64",
           content: Buffer.from(value).toString("base64"),

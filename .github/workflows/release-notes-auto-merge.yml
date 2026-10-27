@@ -2,10 +2,11 @@ name: Release Notes Auto-merge
 
 # Every trigger executes trusted default-branch code. Never use a PR checkout
 # or a pull_request_review workflow with write credentials from the PR tree.
+# Keep reconciliation on default-branch events: a pull_request_target check
+# on the generated head deadlocks Entire Gates (it waits for us while we wait
+# for its aggregate CI result). Publisher/title completions and final review/
+# preview comments cover creation, pushes and completion without that cycle.
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
   issue_comment:
     types: [created, edited]
   workflow_run:
@@ -34,10 +35,6 @@ jobs:
     name: Release notes auto-merge
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request_target' &&
-       github.event.pull_request.user.id == 316714704 &&
-       github.event.pull_request.head.repo.full_name == github.repository &&
-       startsWith(github.event.pull_request.head.ref, 'release-notes/')) ||
       (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
        ((github.event.comment.user.id == 288481362 && contains(github.event.comment.body, 'Ditto reviewed')) ||
         (github.event.comment.user.id == 109253809 && contains(github.event.comment.body, '<!-- preview-test-accounts -->')))) ||
@@ -61,7 +58,7 @@ jobs:
           bun-version: 1.3.14
 
       - name: Test merge guards
-        run: bun test ./scripts/release/auto-merge-release-notes.test.mjs
+        run: bun test ./scripts/release/auto-merge-release-notes.test.mjs ./scripts/release/generated-translations.test.mjs
 
       - name: Classify generated PRs without write access
         id: gate

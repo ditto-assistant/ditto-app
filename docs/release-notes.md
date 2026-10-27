@@ -1,4 +1,4 @@
-# Release notes and backfill
+# Release notes, translations and backfill
 
 After a successful main deploy, `.github/workflows/release-notes.yml` plans
 every missing tagged release in the What's New archive. The archive begins
@@ -12,17 +12,48 @@ when newer notes already exist. Releases without source changes are skipped;
 the agent also skips source-only maintenance with no user-facing changes.
 Existing notes, including previously merged rollups, stay unchanged.
 
-The no-shell, read-only-GitHub agent drafts the backlog in one run. A fresh
-publish job recomputes the allowed targets, checks them against an immutable
+There is one generated-content workflow after a successful deployment of
+`main`; feature and integration branches continue through their normal PR flow.
+The former push-triggered `translate.yml` is retired. The no-shell agent drafts
+the backlog with read-only GitHub access and a restricted `faircopy` tool. That
+tool runs the pinned [Faircopy CLI](https://faircopy.dev/) from an isolated,
+locked install, outside the agent-writable checkout. It offers no arbitrary
+commands or paths and passes no Router/GitHub keys to the CLI. The agent must
+call it, revise errors and consider warnings. Both the draft and publish jobs
+independently lint final new notes; an error prevents publication.
+
+The pipeline checks translation freshness without inference. Fresh catalogs
+and no missing notes are a no-op. Only stale catalogs trigger translation.
+A fresh publish job recomputes the allowed targets, checks them against an immutable
 plan artifact uploaded before the agent ran, copies only missing notes, formats
 and validates every new entry, and updates only package.json's version line.
 If a newer release appeared during drafting, publication fails rather than
 mislabeling the draft. A new trigger or manual rerun plans the latest backlog.
 
-The result is one `release-notes/backfill-vX.Y.Z` PR. The auto-merge controller
+After applying the notes, publication extracts their headings and descriptions
+alongside the app strings. A generated extraction-only marker file lives under
+ignored `.tmp/i18n/`; it is never bundled or committed. The app translates those
+same strings when rendering What's New, with English fallback. Eight target
+catalogs use batches of 16 and a global concurrency of 4. Library retries stay
+inside each worker; the workflow does not repeat whole translation runs.
+`router.heyditto.ai` avoids the API hostname's proxy timeout. The final freshness
+check must pass before publication.
+
+The newer solid-translate CLI is pinned in `scripts/release/tools` with its own
+Bun lock and AI provider packages. The app runtime stays on solid-translate 1.x
+and Solid 1. Tools are installed with lifecycle scripts disabled. Run
+`bun install --cwd scripts/release/tools --frozen-lockfile --ignore-scripts`
+before testing the Faircopy wrapper locally.
+
+The result is one `release-notes/backfill-vX.Y.Z` PR containing both the notes
+and complete locale catalogs. The auto-merge controller
 requests Ditto Review, waits for CI and a trusted approval on that exact head,
 and squash-merges it to publish the entries and catch package.json up to the
-newest release tag. Repository protections remain enforced.
+newest release tag. Notes and translations ship in the same subsequent app
+deployment; the feature deploy that cut the tag still precedes generation.
+`chore(release)` makes no new tag, and the following freshness check terminates
+the loop. Repository protections remain enforced; no one needs to approve the
+wording of routine generated content.
 Unmerged notes remain missing on main, so the next release includes them
 again. Same-version reruns preserve an existing branch and reviewer edits.
 Older generated PRs are closed only after their version exists in the new
@@ -33,7 +64,12 @@ PR's tree; their branches are retained.
 `.github/workflows/release-notes-auto-merge.yml` only accepts same-repository
 PRs authored by the release-notes App, targeting main with a generated notes
 branch and title. It independently validates every changed file: only new,
-schema-valid notes JSON and an advancing package.json version line are allowed.
+schema-valid notes JSON, an advancing package.json version line, configured
+locale JSON dictionaries and the translation lock are allowed. Every target
+must contain exactly the source keys, with nonempty strings, and the lock's
+source hashes must match. Translation-only updates are eligible even when no
+notes are missing. Code, config, dependencies, unknown locales, deletions and
+incomplete catalogs are ineligible.
 It never checks out PR code. Other PRs and edits to existing notes require the
 normal manual workflow.
 
@@ -46,9 +82,11 @@ Skipped preview builds only count alongside a successful preview on that head.
 Automatic full-app validation remains paused under DITTO-843; this does not
 pretend those paused jobs have run.
 
-The controller uses a bounded wait while review/CI settle. Generated PR events,
-final Ditto comments, preview-account comments and completed title/release
-workflows resume reconciliation. It avoids relying on check_run events, which
+The controller uses a bounded wait while review/CI settle. Final Ditto comments, preview-account comments and completed title/release
+workflows resume reconciliation on the default branch. The controller does not
+run as a pull_request_target check on the generated head: otherwise Entire
+Gates waits for the controller while the controller waits for Entire, creating
+a circular wait. It avoids relying on check_run events, which
 GitHub can suppress for Actions-associated SHAs. The existing release-notes App
 performs the final SHA-guarded merge so the normal production deploy is triggered.
 If its credentials are absent, automation fails closed; it never falls back to
@@ -79,6 +117,7 @@ Focused validation:
 
 ```sh
 bun run test scripts/release src/components/WhatsNew/versions/schema.test.ts
+bun test ./scripts/release/auto-merge-release-notes.test.mjs ./scripts/release/generated-translations.test.mjs
 bun run typecheck
 bunx oxlint -c .oxlintrc.json scripts/release
 actionlint .github/workflows/release-notes.yml
