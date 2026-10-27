@@ -262,7 +262,7 @@
    Settings sliders dial in, then the model and reasoning meter appear, then
    the whole row collapses once the agent starts. Timings follow the motion
    table in DESIGN.md (State 190ms quart, Surface 240ms expo). */
-.chat-auto-decision {
+.chat-reply-start {
   display: grid;
   grid-template-rows: 1fr;
   color: var(--muted-foreground);
@@ -275,7 +275,7 @@
     margin 240ms cubic-bezier(0.16, 1, 0.3, 1),
     opacity 190ms cubic-bezier(0.25, 1, 0.5, 1);
 }
-.chat-auto-decision-row {
+.chat-reply-start-row {
   display: flex;
   min-width: 0;
   min-height: 0;
@@ -285,24 +285,26 @@
 }
 /* Collapsing: the row folds to nothing, taking the gap below it along, so
    the reply's text rises into place instead of jumping. */
-.chat-auto-decision[data-leaving] {
+.chat-reply-start[data-leaving] {
   grid-template-rows: 0fr;
   margin-block: 0 !important;
   opacity: 0;
 }
-.chat-auto-decision-glyph {
+/* Typing dots: three square dots, the same square knobs as the Settings
+   sliders, pulsing in turn. */
+.chat-reply-start-dots {
+  display: inline-flex;
   flex: none;
-  overflow: visible;
+  align-items: center;
+  gap: 3px;
+  height: 21px;
 }
-.chat-auto-decision-track {
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-opacity: 0.4;
-  stroke-width: 1.2;
-}
-.chat-auto-decision-knob {
-  fill: currentColor;
-  transform: translateX(var(--knob-x));
+.chat-reply-start-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.55;
 }
 .chat-auto-decision-label {
   flex: none;
@@ -383,44 +385,48 @@
 .chat-auto-decision-bar[data-filled] {
   background: currentColor;
 }
-/* The tune. Knobs start at rest on the left and slide to Auto's settings,
-   one after another; the label settles from Tuning to Tuned; the model and
-   meter come in after. */
-.chat-auto-decision[data-animate] .chat-auto-decision-knob {
-  animation: chat-auto-decision-dial 240ms cubic-bezier(0.16, 1, 0.3, 1)
-    calc(var(--knob-index) * 60ms) both;
+/* The start. The dots pulse while the reply gets going; "Tuning…" breathes
+   while Auto's notice reads, then the rung, model and meter come in after
+   one another. */
+.chat-reply-start[data-animate] .chat-reply-start-dot {
+  animation: chat-reply-start-pulse 1100ms ease-in-out
+    calc(var(--dot-index) * 160ms) infinite;
 }
-.chat-auto-decision[data-animate]:not([data-tuned]) .chat-auto-decision-label {
-  animation: chat-auto-decision-breathe 900ms ease-in-out infinite alternate;
+.chat-reply-start[data-animate] .chat-auto-decision-label {
+  animation:
+    chat-auto-decision-in 190ms cubic-bezier(0.25, 1, 0.5, 1) both,
+    chat-auto-decision-breathe 900ms 190ms ease-in-out infinite alternate;
 }
-.chat-auto-decision[data-animate] .chat-auto-decision-label-tuned {
-  animation: chat-auto-decision-in 190ms cubic-bezier(0.25, 1, 0.5, 1) both;
-}
-.chat-auto-decision[data-animate] .chat-auto-decision-tier {
+.chat-reply-start[data-animate] .chat-auto-decision-tier {
   animation: chat-auto-decision-in 190ms 60ms cubic-bezier(0.25, 1, 0.5, 1) both;
 }
-.chat-auto-decision[data-animate] .chat-auto-decision-model {
+.chat-reply-start[data-animate] .chat-auto-decision-model {
   animation: chat-auto-decision-in 190ms 120ms cubic-bezier(0.25, 1, 0.5, 1)
     both;
 }
-.chat-auto-decision[data-animate] .chat-auto-decision-effort {
+.chat-reply-start[data-animate] .chat-auto-decision-effort {
   animation: chat-auto-decision-in 190ms 180ms cubic-bezier(0.25, 1, 0.5, 1)
     both;
 }
-.chat-auto-decision[data-animate] .chat-auto-decision-bar[data-filled] {
+.chat-reply-start[data-animate] .chat-auto-decision-bar[data-filled] {
   animation: chat-auto-decision-fill 150ms calc(240ms + var(--bar-index) * 40ms)
     ease-out both;
 }
 /* The charge: the chip's fill sweeps in from the left, taking longer the
    higher the rung, so a stronger model visibly powers up. */
-.chat-auto-decision[data-animate] .chat-auto-decision-tier::before,
-.chat-auto-decision[data-animate] .chat-auto-decision-tier::after {
+.chat-reply-start[data-animate] .chat-auto-decision-tier::before,
+.chat-reply-start[data-animate] .chat-auto-decision-tier::after {
   animation: chat-auto-decision-charge calc(140ms + var(--tier-index, 0) * 80ms)
     90ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-@keyframes chat-auto-decision-dial {
-  from {
-    transform: translateX(1.5px);
+@keyframes chat-reply-start-pulse {
+  0%,
+  60%,
+  100% {
+    opacity: 0.3;
+  }
+  30% {
+    opacity: 1;
   }
 }
 @keyframes chat-auto-decision-breathe {
@@ -451,8 +457,8 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .chat-auto-decision,
-  .chat-auto-decision * {
+  .chat-reply-start,
+  .chat-reply-start * {
     animation: none !important;
     transition: none !important;
   }
