@@ -47,7 +47,8 @@ and Solid 1. Dependency lifecycle scripts stay disabled. The draft job explicitl
 the pinned OpenCode binary setup, which selects and verifies the matching
 OS/CPU/libc executable. Run
 `bun install --cwd scripts/release/tools --frozen-lockfile --ignore-scripts`
-before testing the Faircopy wrapper locally.
+before testing the Faircopy wrapper locally. The app typecheck excludes this
+isolated tool directory, so a normal app install does not need the OpenCode SDK.
 
 The result is one `release-notes/vX.Y.Z` PR containing both the notes
 and complete locale catalogs. The auto-merge controller
