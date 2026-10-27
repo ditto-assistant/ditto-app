@@ -80,6 +80,10 @@ describe("deployed apps API", () => {
     )
     await vi.advanceTimersByTimeAsync(OPEN_DEPLOYED_APP_TIMEOUT_MS + 1)
     await expect(opened).resolves.toBe("gave up")
+    // Given up by the deadline, not by failing before the request was sent.
+    expect(fetchAs).toHaveBeenCalledOnce()
+    const [, , init] = fetchAs.mock.calls[0] as [unknown, string, RequestInit]
+    expect(init.signal?.aborted).toBe(true)
   })
 
   it("reports a signed-out selected account as a 401", async () => {
