@@ -320,7 +320,9 @@ describe("V2FilePreview", () => {
     expect(media).toHaveAttribute("controls")
     expect(media).toHaveAttribute("preload", "metadata")
     expect(media).not.toHaveAttribute("autoplay")
-    expect(document.querySelector(tag === "video" ? "audio" : "video")).toBeNull()
+    expect(
+      document.querySelector(tag === "video" ? "audio" : "video")
+    ).toBeNull()
     if (tag === "video") expect(media).toHaveAttribute("playsinline")
   })
 
