@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { createSignal } from "solid-js"
 import {
   assertNoPendingComposioConnection,
+  isComposioAppConnectionPending,
   isComposioConnectionPending,
   releaseComposioAuthorization,
   useComposioConnectionCompletion,
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   complete: vi.fn(),
   info: vi.fn(),
   error: vi.fn(),
+  success: vi.fn(),
 }))
 vi.mock("@/api/composio", () => ({
   completeComposioConnection: mocks.complete,
@@ -22,7 +24,7 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "completion-user" }) }),
 }))
 vi.mock("@/lib/toast", () => ({
-  toast: { info: mocks.info, error: mocks.error },
+  toast: { info: mocks.info, error: mocks.error, success: mocks.success },
 }))
 const key = "apps:pending-composio:completion-user"
 let client: QueryClient
@@ -261,4 +263,70 @@ it("allows retry after popup closure without dropping verification", () => {
     assertNoPendingComposioConnection("completion-user", "googledocs")
   ).not.toThrow()
   expect(isComposioConnectionPending("completion-user", "ca-new")).toBe(true)
+})
+
+it("observes cross-tab pending queues while idle without polling or duplicate listeners", async () => {
+  const invalidate = vi.spyOn(client, "invalidateQueries")
+  const interval = vi.spyOn(window, "setInterval")
+  const added = vi.spyOn(window, "addEventListener")
+  const removed = vi.spyOn(window, "removeEventListener")
+  mocks.complete.mockResolvedValue({
+    ok: { status: "active", connectedAccountId: "ca-external", reused: false },
+  })
+  const Harness = () => {
+    useComposioConnectionCompletion(() =>
+      isComposioAppConnectionPending("completion-user", "airtable")
+    )
+    return null
+  }
+  const view = render(() => (
+    <QueryClientProvider client={client}>
+      <Harness />
+      <Harness />
+    </QueryClientProvider>
+  ))
+  expect(interval).not.toHaveBeenCalled()
+  expect(added.mock.calls.filter(([name]) => name === "storage")).toHaveLength(
+    1
+  )
+  window.dispatchEvent(
+    new StorageEvent("storage", { key: "apps:pending-composio:another-user" })
+  )
+  await Promise.resolve()
+  expect(invalidate).not.toHaveBeenCalled()
+  expect(mocks.complete).not.toHaveBeenCalled()
+  // An external completion can clear the queue: refresh status, not OAuth.
+  window.dispatchEvent(new StorageEvent("storage", { key }))
+  expect(invalidate).toHaveBeenCalledWith({
+    queryKey: ["composio-apps", "completion-user"],
+  })
+  expect(interval).not.toHaveBeenCalled()
+  localStorage.setItem(
+    key,
+    JSON.stringify([
+      { slug: "airtable", id: "ca-external", started: Date.now() },
+    ])
+  )
+  window.dispatchEvent(new StorageEvent("storage", { key }))
+  await waitFor(() => expect(mocks.success).toHaveBeenCalledTimes(1))
+  expect(mocks.complete).toHaveBeenCalledTimes(1)
+  expect(mocks.complete).toHaveBeenCalledWith(
+    "completion-user",
+    "airtable",
+    "ca-external"
+  )
+  expect(
+    invalidate.mock.calls.filter(([options]) => options?.queryKey?.length === 2)
+  ).toHaveLength(2)
+  view.unmount()
+  expect(
+    removed.mock.calls.filter(([name]) => name === "storage")
+  ).toHaveLength(1)
+  const count = invalidate.mock.calls.length
+  window.dispatchEvent(new StorageEvent("storage", { key }))
+  expect(invalidate).toHaveBeenCalledTimes(count)
+  interval.mockRestore()
+  added.mockRestore()
+  removed.mockRestore()
+  invalidate.mockRestore()
 })

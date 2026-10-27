@@ -1,9 +1,10 @@
-import { createSignal, type JSX, onCleanup } from "solid-js"
+import { createSignal, type JSX, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
 import {
   assertNoPendingComposioConnection,
+  isComposioAppConnectionPending,
   releaseComposioAuthorization,
 } from "@/hooks/useComposioConnectionCompletion"
 import { msg, useT } from "@/i18n"
@@ -17,13 +18,22 @@ export function ChatComposioConnectButton(props: {
   name: string
   children?: JSX.Element
   class?: string
+  connectionStatus?: string
+  statusLabel?: string
 }) {
   const t = useT()
   const { user } = useAuth()
   const [started, setStarted] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
   // Historical cards must not each start completion polling just by rendering.
-  const connect = useConnectComposioApp(started)
+  const connect = useConnectComposioApp(
+    () =>
+      started() ||
+      Boolean(
+        user()?.uid && isComposioAppConnectionPending(user()!.uid, props.slug)
+      ),
+    () => props.name
+  )
   let mounted = true
   onCleanup(() => {
     mounted = false
@@ -34,7 +44,11 @@ export function ChatComposioConnectButton(props: {
 
   const start = async () => {
     const uid = user()?.uid
-    if (busy()) return
+    if (
+      busy() ||
+      (props.connectionStatus && props.connectionStatus !== "available")
+    )
+      return
     if (!uid) {
       toast.error(t(msg("Sign in to connect {{name}}."), { name: props.name }))
       return
@@ -94,15 +108,90 @@ export function ChatComposioConnectButton(props: {
     }
   }
 
+  let button: HTMLButtonElement | undefined
+  let receipt: HTMLDivElement | undefined
+  const preserveTileFocus = (
+    previous: () => HTMLElement | undefined,
+    next: () => HTMLElement | undefined
+  ) => {
+    onCleanup(() => {
+      const element = previous()
+      if (!element || document.activeElement !== element) return
+      queueMicrotask(() => {
+        const target = next()
+        if (
+          mounted &&
+          target?.isConnected &&
+          document.activeElement === document.body
+        )
+          target.focus({ preventScroll: true })
+      })
+    })
+  }
+  const ActionTile = () => {
+    preserveTileFocus(
+      () => button,
+      () => receipt
+    )
+    return (
+      <Button
+        ref={(element) => {
+          button = element
+        }}
+        variant="outline"
+        class={cn(
+          "min-h-11 shrink-0 aria-disabled:cursor-wait aria-disabled:opacity-50",
+          props.class
+        )}
+        aria-label={t(msg("Connect {{appName}}"), { appName: props.name })}
+        aria-disabled={busy() || undefined}
+        aria-busy={busy() || undefined}
+        onClick={start}
+      >
+        {props.children ??
+          t(msg("Connect {{appName}}"), { appName: props.name })}
+      </Button>
+    )
+  }
+  const StatusTile = () => {
+    preserveTileFocus(
+      () => receipt,
+      () => button
+    )
+    return (
+      <div
+        ref={(element) => {
+          receipt = element
+        }}
+        tabIndex={-1}
+        role="group"
+        data-connection-status={props.connectionStatus}
+        class={cn(
+          "flex items-center border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          props.class
+        )}
+        aria-label={
+          props.connectionStatus === "connected"
+            ? t(msg("{{appName}}, connected"), { appName: props.name })
+            : t(msg("{{appName}}: {{status}}"), {
+                appName: props.name,
+                status: props.statusLabel ?? props.connectionStatus ?? "",
+              })
+        }
+      >
+        {props.children}
+      </div>
+    )
+  }
+
+  // Keep this lifecycle owner mounted while the tile turns into a receipt;
+  // otherwise a catalog's connecting update would stop OAuth verification.
   return (
-    <Button
-      variant="outline"
-      class={cn("min-h-11 shrink-0", props.class)}
-      aria-label={t(msg("Connect {{appName}}"), { appName: props.name })}
-      disabled={busy()}
-      onClick={start}
+    <Show
+      when={!props.connectionStatus || props.connectionStatus === "available"}
+      fallback={<StatusTile />}
     >
-      {props.children ?? t(msg("Connect {{appName}}"), { appName: props.name })}
-    </Button>
+      <ActionTile />
+    </Show>
   )
 }

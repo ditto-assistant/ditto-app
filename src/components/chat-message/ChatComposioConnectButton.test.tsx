@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { createSignal } from "solid-js"
 import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
 
 const mocks = vi.hoisted(() => ({
@@ -22,6 +23,7 @@ vi.mock("@/hooks/useComposioApps", () => ({
 }))
 vi.mock("@/hooks/useComposioConnectionCompletion", () => ({
   releaseComposioAuthorization: mocks.release,
+  isComposioAppConnectionPending: () => false,
   assertNoPendingComposioConnection: mocks.assertPending,
 }))
 vi.mock("@/lib/composioConnectFlow", () => ({
@@ -192,4 +194,52 @@ it("bounds the popup observer lifetime", async () => {
   vi.advanceTimersByTime(15 * 60_000)
   expect(vi.getTimerCount()).toBe(0)
   expect(popup.close).not.toHaveBeenCalled()
+})
+
+it("keeps keyboard focus on the tile when it becomes a receipt or an action", async () => {
+  const [status, setStatus] = createSignal("available")
+  render(() => (
+    <ChatComposioConnectButton
+      slug="outlook"
+      name="Outlook"
+      connectionStatus={status()}
+    />
+  ))
+  const button = screen.getByRole("button", { name: "Connect Outlook" })
+  button.focus()
+  fireEvent.click(button)
+  expect(button).toHaveAttribute("aria-disabled", "true")
+  // Native disabled buttons blur in a real browser before the status handoff.
+  expect(button).not.toBeDisabled()
+  expect(button).toHaveFocus()
+  setStatus("connecting")
+  await Promise.resolve()
+  expect(
+    screen.getByRole("group", { name: "Outlook: connecting" })
+  ).toHaveFocus()
+  setStatus("connected")
+  expect(
+    screen.getByRole("group", { name: "Outlook, connected" })
+  ).toHaveFocus()
+  setStatus("available")
+  await Promise.resolve()
+  expect(screen.getByRole("button", { name: "Connect Outlook" })).toHaveFocus()
+})
+it("does not move draft focus when a tile status changes", async () => {
+  const [status, setStatus] = createSignal("available")
+  render(() => (
+    <>
+      <ChatComposioConnectButton
+        slug="outlook"
+        name="Outlook"
+        connectionStatus={status()}
+      />
+      <textarea aria-label="Draft" />
+    </>
+  ))
+  const draft = screen.getByRole("textbox", { name: "Draft" })
+  draft.focus()
+  setStatus("connecting")
+  await Promise.resolve()
+  expect(draft).toHaveFocus()
 })

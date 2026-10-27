@@ -18,6 +18,7 @@ vi.mock(
   async () => (await import("@/test/featureFlags")).featuresMock
 )
 vi.mock("@/hooks/useComposioApps", () => ({
+  useComposioApps: () => ({ isPending: true }),
   useConnectComposioApp: () => ({ mutateAsync: vi.fn() }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
@@ -190,4 +191,41 @@ it("keeps connected-only panels behind the existing flag", () => {
     />
   ))
   expect(screen.queryByRole("group", { name: "Slack, connected" })).toBeNull()
+})
+
+it("presents the email screenshot's attention state without discarding valid apps", () => {
+  const apps = parseChatAppDiscoveryApps({
+    kind: "chat_discovery",
+    showConnectActions: true,
+    apps: [
+      {
+        slug: "gmail",
+        source: "composio",
+        name: "Gmail",
+        connectionStatus: "connected",
+      },
+      {
+        slug: "outlook",
+        source: "composio",
+        name: "Outlook",
+        connectionStatus: "needs_attention",
+        connectUrl: "https://must-not-be-used.example",
+      },
+      {
+        slug: "mixmax",
+        source: "composio",
+        name: "Mixmax",
+        connectionStatus: "available",
+        connectUrl: "/connections/apps?connect=mixmax&connectSource=composio",
+      },
+    ],
+  })
+  expect(apps).toHaveLength(3)
+  render(() => <ChatAppConnectionsCard apps={apps} />)
+  expect(screen.getByRole("group", { name: "Gmail, connected" })).toBeVisible()
+  const attention = screen.getByRole("group", {
+    name: "Outlook: Needs attention",
+  })
+  expect(attention.querySelector("a,button")).toBeNull()
+  expect(screen.getByRole("button", { name: "Connect Mixmax" })).toBeVisible()
 })

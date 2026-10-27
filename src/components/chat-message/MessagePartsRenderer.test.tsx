@@ -10,6 +10,7 @@ import {
 } from "@/lib/androidModeration"
 
 vi.mock("@/hooks/useComposioApps", () => ({
+  useComposioApps: () => ({ isPending: true }),
   useConnectComposioApp: () => ({ mutate: vi.fn() }),
 }))
 const mockViewArtifact = vi.fn()
@@ -3972,6 +3973,33 @@ describe("chat app connection actions", () => {
       ).toHaveLength(1)
       expect(
         screen.queryByRole("button", { name: "Connect Outlook" })
+      ).toBeNull()
+    }
+  )
+
+  it.each([
+    ["unknown", false],
+    ["unknown", true],
+    ["connecting", false],
+    ["connecting", true],
+    ["needs_attention", false],
+    ["needs_attention", true],
+  ] as const)(
+    "keeps verified availability over a non-actionable duplicate (%s, reverse=%s)",
+    (connectionStatus, reverse) => {
+      const entries = [{ ...offer, source: "ditto", connectionStatus }, offer]
+      if (reverse) entries.reverse()
+      render(() => (
+        <MessagePartsRenderer
+          keyPrefix="unknown-source"
+          parts={entries.flatMap((app, i) => lookup(`unknown-${i}`, [app]))}
+        />
+      ))
+      expect(
+        screen.getAllByRole("button", { name: "Connect Outlook" })
+      ).toHaveLength(1)
+      expect(
+        screen.queryByRole("group", { name: "Outlook: Status unavailable" })
       ).toBeNull()
     }
   )
