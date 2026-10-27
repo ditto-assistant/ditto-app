@@ -92,9 +92,33 @@ function seedDraft(brief = "First note") {
 }
 
 describe("V2 Studio document entry", () => {
+  it("moves Studio tabs into a shell header that mounts after the surface", async () => {
+    render(() => <V2StudioEntrySurface />)
+    const host = document.createElement("div")
+    host.id = "v2-studio-header-controls"
+    document.body.append(host)
+    try {
+      await waitFor(() =>
+        expect(host.querySelector('[aria-label="Studio tools"]')).toBeTruthy()
+      )
+      expect(
+        document.querySelectorAll('[aria-label="Studio tools"]')
+      ).toHaveLength(1)
+      await fireEvent.click(screen.getByRole("button", { name: "Documents" }))
+      expect(
+        screen.getByRole("button", { name: "Create document" })
+      ).toBeTruthy()
+    } finally {
+      host.remove()
+    }
+  })
+
   it("saves a local project for a created artifact and reopens through Library by ID", async () => {
     render(() => <V2StudioEntrySurface />)
-    await fireEvent.click(screen.getByRole("button", { name: "New document" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Documents" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Create document" })
+    )
     await waitFor(() =>
       expect(readCreativeProjectDraft(draftScope).status).toBe("ready")
     )
@@ -133,6 +157,7 @@ describe("V2 Studio document entry", () => {
   it("shows a stale note conflict and reloads the newer local revision", async () => {
     seedDraft()
     render(() => <V2StudioEntrySurface />)
+    await fireEvent.click(screen.getByRole("button", { name: "Documents" }))
     const current = readCreativeProjectDraft(draftScope)
     if (current.status !== "ready") throw new Error("Expected seeded draft")
     expect(
@@ -182,7 +207,10 @@ describe("V2 Studio document entry", () => {
       mocks.uid = "member-b"
     })
     render(() => <V2StudioEntrySurface />)
-    await fireEvent.click(screen.getByRole("button", { name: "New document" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Documents" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Create document" })
+    )
     await waitFor(() => expect(mocks.createDocument).toHaveBeenCalledOnce())
     expect(readCreativeProjectDraft(draftScope).status).toBe("missing")
   })
