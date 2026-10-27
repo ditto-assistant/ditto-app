@@ -147,11 +147,14 @@ export default function RemoteControlComposer(
     props.session?.metadata?.remoteControl?.transport === "channels"
   const online = () => (isLocal() ? props.control.host?.online === true : true)
   const turnRunning = () =>
-    props.control.lastTurn?.status === "running" || submit.isPending
+    props.control.lastTurn?.status === "running" ||
+    (!channels() && props.control.lastTurn?.status === "delivered") ||
+    submit.isPending
   const capsuleId = () =>
     props.session?.metadata?.inference?.teleport?.capsuleId
   const canSend = () =>
     !uploading() &&
+    !turnRunning() &&
     !submit.isPending &&
     (text().trim().length > 0 || attachments().length > 0)
 
@@ -385,7 +388,12 @@ export default function RemoteControlComposer(
           <T>Sent to Channels. Waiting for Claude to acknowledge receipt.</T>
         </p>
       </Show>
-      <Show when={props.control.lastTurn?.response}>
+      <Show when={channels() && props.control.lastTurn?.status === "running"}>
+        <p class="mb-2 text-xs text-muted-foreground" role="status">
+          <T>Claude is working. Press Escape in its terminal to interrupt.</T>
+        </p>
+      </Show>
+      <Show when={!turnRunning() && props.control.lastTurn?.response}>
         {(response) => (
           <div
             class="mb-3 whitespace-pre-wrap text-sm"

@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   register: vi.fn(),
   kg: "",
   sessions: [] as any[],
+  existing: [] as any[],
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mocks.kg,
@@ -14,6 +15,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => null,
+    sessions: () => mocks.existing,
     registerThreadMetadata: mocks.register,
   }),
 }))
@@ -97,4 +99,38 @@ it("finds remote launches outside recents, distinguishes Router and MCP only, an
     [expect.objectContaining({ id: "native-agent" })]
   )
   expect(mocks.open).toHaveBeenCalledWith("native-thread")
+})
+
+it("preserves existing pin and graph fields when opening a remote row", () => {
+  mocks.existing = [
+    {
+      id: "router-thread",
+      pinned: true,
+      kgID: "",
+      createdAt: "2026-10-01T00:00:00Z",
+    },
+  ]
+  render(() => <V2RemoteSessions />)
+  fireEvent.click(screen.getByRole("button", { name: /Router task/ }))
+  expect(mocks.register).toHaveBeenLastCalledWith(
+    expect.objectContaining({ pinned: true, kgID: "" }),
+    []
+  )
+  mocks.existing = []
+})
+it("keeps an unrecognized harness discoverable", () => {
+  mocks.sessions = [
+    {
+      threadId: "future",
+      sessionId: "future-launch",
+      title: "Future task",
+      kgID: "",
+      harness: "new-client",
+      host: "Mac",
+      online: true,
+      metadata: { inference: { session: "future-launch" } },
+    },
+  ]
+  render(() => <V2RemoteSessions />)
+  expect(screen.getByRole("button", { name: /Future task/ })).toBeTruthy()
 })

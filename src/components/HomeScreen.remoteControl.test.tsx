@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   control: undefined as any,
   row: undefined as any,
   lookup: vi.fn(),
+  pending: false,
 }))
 vi.mock("@capacitor/app", () => ({
   App: {
@@ -66,7 +67,10 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@/hooks/useSessionControl", () => ({
   useSessionControl: (id: () => string) => {
     mocks.lookup(id())
-    return { control: () => mocks.control, query: { refetch: vi.fn() } }
+    return {
+      control: () => mocks.control,
+      query: { refetch: vi.fn(), isPending: mocks.pending },
+    }
   },
   isRemoteControlled: (control: any) => control?.placement?.kind === "local",
 }))
@@ -103,6 +107,23 @@ vi.mock("@/components/onboarding/OnboardingGate", () => ({
 }))
 
 afterEach(cleanup)
+it("shows a connecting state while remote control is loading", () => {
+  mocks.row = {
+    id: "pending-remote",
+    metadata: { inference: { session: "launch-pending" } },
+  }
+  mocks.control = undefined
+  mocks.pending = true
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <HomeScreen />
+    </TranslationProvider>
+  ))
+  expect(screen.getByTestId("remote-control-connecting")).toBeTruthy()
+  expect(screen.queryByTestId("remote-control-unavailable")).toBeNull()
+  expect(screen.queryByTestId("ditto-composer")).toBeNull()
+  mocks.pending = false
+})
 const row = {
   id: "external:inference-hash",
   metadata: {

@@ -335,7 +335,11 @@ export default function HomeScreen() {
                           <div
                             class="flex flex-wrap items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground"
                             role="status"
-                            data-testid="remote-control-unavailable"
+                            data-testid={
+                              sessionControl.query.isPending
+                                ? "remote-control-connecting"
+                                : "remote-control-unavailable"
+                            }
                           >
                             <Show
                               when={sessionControl.query.isPending}

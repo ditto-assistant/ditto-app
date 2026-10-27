@@ -65,6 +65,9 @@ export default function V2RemoteSessions(props: {
       { id: "claude-code", name: "Claude Code", logo: "claude" },
       { id: "codex", name: "Codex", logo: "codex" },
       { id: "grok", name: "Grok", logo: "grok" },
+      ...[...new Set(rows().map((row) => row.harness))]
+        .filter((id) => !["claude-code", "codex", "grok"].includes(id))
+        .map((id) => ({ id, name: id, logo: "" })),
     ]
       .map((group) => ({
         ...group,
@@ -100,7 +103,13 @@ export default function V2RemoteSessions(props: {
             <Show when={!props.compact}>
               <div class="v2-studio-group-label">
                 <span class="v2-studio-group-name">
-                  <ConnectorLogo logoKey={group().logo} size={18} decorative />
+                  <Show when={group().logo}>
+                    <ConnectorLogo
+                      logoKey={group().logo}
+                      size={18}
+                      decorative
+                    />
+                  </Show>
                   <span class="v2-studio-group-title">{group().name}</span>
                 </span>
               </div>
@@ -109,16 +118,27 @@ export default function V2RemoteSessions(props: {
               {(row) => {
                 const session = () =>
                   SessionSchema.parse({
+                    ...threads.sessions().find((s) => s.id === row().threadId),
                     id: row().threadId,
                     title: row().title,
                     metadata: row().metadata,
                     type: row().metadata.inference ? "external" : "chat",
                     status: "active",
-                    pinned: false,
+                    pinned:
+                      threads.sessions().find((s) => s.id === row().threadId)
+                        ?.pinned ?? false,
                     agentId: row().agentId,
                     threadKind: row().threadKind,
-                    createdAt: row().createdAt ?? new Date(0).toISOString(),
-                    updatedAt: row().updatedAt ?? new Date(0).toISOString(),
+                    createdAt:
+                      row().createdAt ??
+                      threads.sessions().find((s) => s.id === row().threadId)
+                        ?.createdAt ??
+                      new Date(0).toISOString(),
+                    updatedAt:
+                      row().updatedAt ??
+                      threads.sessions().find((s) => s.id === row().threadId)
+                        ?.updatedAt ??
+                      new Date(0).toISOString(),
                   })
                 return (
                   <button
