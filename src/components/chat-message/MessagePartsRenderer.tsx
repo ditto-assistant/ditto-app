@@ -1007,6 +1007,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         return
       }
 
+      // Recalled memories are a pre-prompt search, not agent work: a chat
+      // reply shows them at its head (RecalledMemories, via `header`), so
+      // they are neither a Details step nor part of the answer.
+      if (props.compactAssistant && part.type === "seed_memories") return
+
       // Generative cards are primary interaction objects. Rendering one inside
       // the generic "Worked" disclosure creates a second shell, hides its
       // controls, and makes the card feel like tool-log chrome instead of part

@@ -1,0 +1,186 @@
+import { ChevronRight } from "lucide-solid"
+import { createMemo, createSignal, For, Show } from "solid-js"
+
+import type { ContentV2 } from "@/api/getMemories"
+import { msg, useT } from "@/i18n"
+import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import {
+  Popover,
+  PopoverContent,
+  PopoverPortal,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import {
+  buildMemoryResultPreview,
+  formatMemoryDate,
+} from "./memory-result-preview"
+import {
+  type RetrievalInfo,
+  type SeedMemory,
+  SeedMemoriesDisplay,
+} from "./SeedMemoriesDisplay"
+
+/** How many memories a starting reply names inline before "+N". */
+const INLINE_PILLS = 2
+
+interface RecalledMemoriesData {
+  memories: SeedMemory[]
+  retrieval?: RetrievalInfo
+}
+
+/**
+ * The memories Ditto searched for before the prompt reached the model (the
+ * reply's `seed_memories` part), or undefined when it recalled none.
+ */
+export function recalledMemories(
+  parts: ContentV2[] | undefined
+): RecalledMemoriesData | undefined {
+  const part = parts?.find((p) => p.type === "seed_memories")
+  if (!part?.content) return undefined
+  try {
+    const parsed = JSON.parse(part.content) as Partial<RecalledMemoriesData>
+    if (!Array.isArray(parsed?.memories) || parsed.memories.length === 0) {
+      return undefined
+    }
+    return { memories: parsed.memories, retrieval: parsed.retrieval }
+  } catch {
+    return undefined
+  }
+}
+
+const memoryTitle = (memory: SeedMemory) =>
+  buildMemoryResultPreview({ preview: memory.preview }).title
+
+/**
+ * What Ditto recalled before answering. Memory search is part of getting the
+ * reply ready, not a tool the agent called, so it sits at the head of the
+ * reply instead of in Details. While the reply starts it names the first few
+ * memories, each of which opens; on the finished reply it stays as one quiet
+ * line that opens the full list.
+ */
+export default function RecalledMemories(props: {
+  parts: ContentV2[] | undefined
+  /** The reply is still starting: name the memories inline. */
+  starting: boolean
+}) {
+  const t = useT()
+  const data = createMemo(() => recalledMemories(props.parts))
+  const [open, setOpen] = createSignal(false)
+  const [showRetrieval, setShowRetrieval] = createSignal(false)
+
+  const label = (count: number) =>
+    count === 1
+      ? t(msg("Recalled 1 memory"))
+      : t(msg("Recalled {{count}} memories"), { count })
+
+  return (
+    <Show when={data()}>
+      {(recalled) => {
+        // Only a reply that recalled something needs the viewer.
+        const { viewMemory } = useMemoryViewer()
+        const openMemory = (memory: SeedMemory) => {
+          setOpen(false)
+          void viewMemory(memory.pairID)
+        }
+        const memories = () => recalled().memories
+        const rest = () => memories().length - INLINE_PILLS
+        return (
+          <Popover open={open()} onOpenChange={setOpen}>
+            <div
+              class="chat-recalled-memories"
+              data-testid="recalled-memories"
+              data-starting={props.starting ? "" : undefined}
+            >
+              <PopoverTrigger
+                class="chat-recalled-memories-label"
+                data-testid="recalled-memories-trigger"
+              >
+                {label(memories().length)}
+                <Show when={!props.starting}>
+                  <ChevronRight
+                    class="chat-recalled-memories-chevron"
+                    aria-hidden="true"
+                  />
+                </Show>
+              </PopoverTrigger>
+              <Show when={props.starting}>
+                <For each={memories().slice(0, INLINE_PILLS)}>
+                  {(memory) => (
+                    <button
+                      type="button"
+                      class="chat-recalled-memories-pill"
+                      data-testid="recalled-memory-pill"
+                      onClick={() => openMemory(memory)}
+                    >
+                      {memoryTitle(memory)}
+                    </button>
+                  )}
+                </For>
+                <Show when={rest() > 0}>
+                  <button
+                    type="button"
+                    class="chat-recalled-memories-pill chat-recalled-memories-more"
+                    data-testid="recalled-memories-more"
+                    aria-label={t(msg("Show all recalled memories"))}
+                    onClick={() => setOpen(true)}
+                  >
+                    {t(msg("+{{count}}"), { count: rest() })}
+                  </button>
+                </Show>
+              </Show>
+            </div>
+            <PopoverPortal>
+              <PopoverContent
+                class="chat-recalled-memories-list w-80 p-1"
+                data-testid="recalled-memories-list"
+              >
+                <ul class="max-h-80 overflow-y-auto">
+                  <For each={memories()}>
+                    {(memory) => (
+                      <li>
+                        <button
+                          type="button"
+                          class="flex w-full min-w-0 flex-col items-start gap-0.5 rounded-md px-2.5 py-2 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                          onClick={() => openMemory(memory)}
+                        >
+                          <span class="w-full truncate text-sm text-foreground">
+                            {memoryTitle(memory)}
+                          </span>
+                          <Show when={formatMemoryDate(memory.timestamp)}>
+                            {(date) => (
+                              <span class="text-xs text-muted-foreground">
+                                {date()}
+                              </span>
+                            )}
+                          </Show>
+                        </button>
+                      </li>
+                    )}
+                  </For>
+                  <li class="mt-1 border-t border-border pt-1">
+                    <button
+                      type="button"
+                      class="w-full rounded-md px-2.5 py-2 text-left text-xs text-muted-foreground hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                      aria-expanded={showRetrieval()}
+                      onClick={() => setShowRetrieval((shown) => !shown)}
+                    >
+                      {t(msg("How these were picked"))}
+                    </button>
+                    <Show when={showRetrieval()}>
+                      <div class="px-1 pb-1">
+                        <SeedMemoriesDisplay
+                          memories={memories()}
+                          retrieval={recalled().retrieval}
+                        />
+                      </div>
+                    </Show>
+                  </li>
+                </ul>
+              </PopoverContent>
+            </PopoverPortal>
+          </Popover>
+        )
+      }}
+    </Show>
+  )
+}

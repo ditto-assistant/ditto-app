@@ -13,6 +13,28 @@ import servedViews from "@/components/chat-message/served-views.json"
 
 export const simulatorTimestamp = "2026-04-30T00:00:00.000Z"
 
+/**
+ * The memories a simulated turn recalls before its prompt goes out, as the
+ * backend's `seed.memories` notice carries them.
+ */
+export const simulatorSeedMemories = [
+  {
+    pairID: "sim-memory-garden",
+    preview: "User: Planning a raised-bed garden this spring",
+    timestamp: "2026-10-12T15:04:00Z",
+  },
+  {
+    pairID: "sim-memory-allergy",
+    preview: "User: I'm allergic to tomato leaves",
+    timestamp: "2026-09-30T09:12:00Z",
+  },
+  {
+    pairID: "sim-memory-recipes",
+    preview: "User: Save my favorite pasta sauce recipes",
+    timestamp: "2026-08-02T18:40:00Z",
+  },
+]
+
 const makeText = (content: string): PromptV2Content => ({
   type: "text",
   content,
