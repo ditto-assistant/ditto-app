@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "App connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See connection status update after sign-in",
+          "description": "When you connect an app from a chat, its tile now updates after sign-in is verified, so you can see when it’s connected. Connection tiles also show clearer statuses when an app is already connected or needs attention."
+        }
+      ]
+    }
+  ]
+}
