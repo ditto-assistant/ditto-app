@@ -96,9 +96,20 @@ jobs:
           NOTES: ${{ steps.plan.outputs.run }}
           STALE: ${{ steps.freshness.outputs.stale }}
           VERSION: ${{ steps.plan.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          echo "run=$([ "$NOTES" = true ] || [ "$STALE" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::No tagged release to synchronize"
+            exit 1
+          fi
+          open="$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&head=ditto-assistant:release-notes/v${VERSION}" --jq length)"
+          if [ "$open" -gt 0 ]; then
+            echo "A combined PR for v${VERSION} is already in flight; deferring newer source changes until its merge deploy."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=$([ "$NOTES" = true ] || [ "$STALE" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       # v4 artifacts are immutable. Capture this before any agent runs so
@@ -113,7 +124,7 @@ jobs:
           if-no-files-found: error
 
       - name: Install isolated, locked release tools
-        if: steps.plan.outputs.run == 'true'
+        if: steps.gate.outputs.run == 'true' && steps.plan.outputs.run == 'true'
         run: |
           set -euo pipefail
           dir="${RUNNER_TEMP}/release-tools"
@@ -121,11 +132,14 @@ jobs:
           bun install --cwd "$dir" --frozen-lockfile --ignore-scripts
           bin="$(find "$dir/node_modules" -path '*/opencode-*/bin/opencode' -type f | head -n 1)"
           test -x "$bin"
-          echo "OPENCODE_BIN=$bin" >> "$GITHUB_ENV"
-          echo "RELEASE_TOOLS=$dir" >> "$GITHUB_ENV"
+          {
+            echo "OPENCODE_BIN=$bin"
+            echo "RELEASE_BUN_BIN=$(command -v bun)"
+            echo "RELEASE_TOOLS=$dir"
+          } >> "$GITHUB_ENV"
 
       - name: Write opencode config
-        if: steps.plan.outputs.run == 'true'
+        if: steps.gate.outputs.run == 'true' && steps.plan.outputs.run == 'true'
         env:
           # A dispatch input is caller-controlled text: passed through env and
           # jq --arg only, and limited to a Router model id.
@@ -193,7 +207,7 @@ jobs:
           echo "OPENCODE_CONFIG=${RUNNER_TEMP}/opencode-ci.json" >> "$GITHUB_ENV"
 
       - name: Run release-notes agent
-        if: steps.plan.outputs.run == 'true'
+        if: steps.gate.outputs.run == 'true' && steps.plan.outputs.run == 'true'
         # Hard ceiling so a hung headless agent (e.g. an unanswered prompt)
         # cannot run up hosted minutes.
         timeout-minutes: 20
@@ -219,12 +233,13 @@ jobs:
           "$OPENCODE_BIN" run --agent release-notes --model "$MODEL" "$PROMPT" < /dev/null
 
       - name: Require Faircopy use and a clean final draft
-        if: steps.plan.outputs.run == 'true'
+        if: steps.gate.outputs.run == 'true' && steps.plan.outputs.run == 'true'
         run: |
           set -euo pipefail
           mapfile -t notes < <(git ls-files --others --exclude-standard -- 'src/components/WhatsNew/versions/*.json')
           if [ "${#notes[@]}" -gt 0 ]; then
             test -s "${RELEASE_TOOLS}/faircopy-receipt.jsonl"
+            jq -s -e 'any(.[]; .status == 0)' "${RELEASE_TOOLS}/faircopy-receipt.jsonl"
             bun "${RELEASE_TOOLS}/faircopy-notes.ts" "${notes[@]}"
           fi
 
@@ -387,7 +402,7 @@ jobs:
             echo "::error::Changes are for v$VERSION but the release is v$RELEASE_VERSION; refusing to publish."
             exit 1
           fi
-          branch="release-notes/backfill-v${VERSION}"
+          branch="release-notes/v${VERSION}"
           mapfile -t notes < <(git ls-files --others --exclude-standard -- 'src/components/WhatsNew/versions/*.json')
           # The token reaches git through a one-shot credential helper that
           # reads it from the environment (after clearing any runner-wide
@@ -439,4 +454,12 @@ jobs:
                 gh pr close "$number" --repo "$REPO" \
                   --comment "Superseded by $new_pr: the backfill includes a separate entry for v${older}."
               fi
+            done
+          # Retire the legacy standalone translation PR only after a
+          # complete combined replacement exists. No branch history is removed.
+          gh api --paginate "repos/${REPO}/pulls?state=open&base=main&per_page=100" \
+            --jq '.[] | select(.head.ref == "chore/update-translations" and .user.id == 41898282) | .number' |
+            while read -r number; do
+              gh pr close "$number" --repo "$REPO" \
+                --comment "Superseded by $new_pr: translations now ship with release notes in one generated PR."
             done

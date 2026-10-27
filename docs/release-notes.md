@@ -23,7 +23,9 @@ call it, revise errors and consider warnings. Both the draft and publish jobs
 independently lint final new notes; an error prevents publication.
 
 The pipeline checks translation freshness without inference. Fresh catalogs
-and no missing notes are a no-op. Only stale catalogs trigger translation.
+and no missing notes are a no-op. Only stale catalogs trigger translation. If that version already has an open
+combined PR, generation defers until its merge deploy, avoiding repeated AI
+work against an unmerged catalog.
 A fresh publish job recomputes the allowed targets, checks them against an immutable
 plan artifact uploaded before the agent ran, copies only missing notes, formats
 and validates every new entry, and updates only package.json's version line.
@@ -45,7 +47,7 @@ and Solid 1. Tools are installed with lifecycle scripts disabled. Run
 `bun install --cwd scripts/release/tools --frozen-lockfile --ignore-scripts`
 before testing the Faircopy wrapper locally.
 
-The result is one `release-notes/backfill-vX.Y.Z` PR containing both the notes
+The result is one `release-notes/vX.Y.Z` PR containing both the notes
 and complete locale catalogs. The auto-merge controller
 requests Ditto Review, waits for CI and a trusted approval on that exact head,
 and squash-merges it to publish the entries and catch package.json up to the

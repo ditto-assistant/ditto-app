@@ -493,7 +493,14 @@ test("complete REST inventories and all GraphQL thread pages are inspected", () 
     if (endpoint.endsWith("/git/ref/heads/main"))
       return { object: { sha: main } }
     if (endpoint.includes("/git/ref/tags/")) return { ref: "refs/tags/v2.5.2" }
+    if (endpoint.includes("/git/blobs/"))
+      return {
+        encoding: "base64",
+        content: Buffer.from(s.headPackage).toString("base64"),
+      }
     if (endpoint.includes("/contents/")) {
+      if (endpoint.includes("package.json") && endpoint.endsWith(head))
+        return { encoding: "none", sha: head }
       const value = endpoint.includes("solid-translate.config.json")
         ? JSON.stringify({ sourceLocale: "en", targetLocales: ["es"] })
         : endpoint.includes("package.json")
@@ -513,6 +520,10 @@ test("complete REST inventories and all GraphQL thread pages are inspected", () 
     throw new Error(endpoint)
   }
   const result = loadSnapshot(123, request)
+  assert.equal(
+    queried.filter(([endpoint]) => endpoint.includes("/git/blobs/")).length,
+    1
+  )
   assert.equal(result.unresolved, 1)
   assert.equal(queried.filter(([endpoint]) => endpoint === "graphql").length, 2)
   assert.equal(assess(result).action, "wait")

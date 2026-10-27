@@ -276,7 +276,11 @@ function tagRef(version, request) {
   }
 }
 function content(ref, filename, request = api) {
-  const data = request(`repos/${REPOSITORY}/contents/${filename}?ref=${ref}`)
+  let data = request(`repos/${REPOSITORY}/contents/${filename}?ref=${ref}`)
+  // GitHub Contents omits the base64 body above 1 MiB. Locale catalogs can
+  // exceed that; the immutable blob API still supplies their full contents.
+  if (data.encoding === "none" && SHA.test(data.sha))
+    data = request(`repos/${REPOSITORY}/git/blobs/${data.sha}`)
   if (data.encoding !== "base64" || typeof data.content !== "string")
     throw new Error("Incomplete file content")
   return Buffer.from(data.content, "base64").toString("utf8")

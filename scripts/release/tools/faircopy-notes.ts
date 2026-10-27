@@ -48,7 +48,7 @@ export function faircopyNotes(files: string[]): {
       return target
     })
     const result = spawnSync(
-      process.execPath,
+      process.env.RELEASE_BUN_BIN ?? process.execPath,
       [
         join(tools, "node_modules/@faircopy/cli/dist/cli.js"),
         "lint",
