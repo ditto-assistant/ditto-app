@@ -9,7 +9,7 @@ metadata:
 
 # Solid 2 Patterns
 
-Target **Solid 2.0 RC** (`solid-js` + `@solidjs/web` rc.18), Query **v6 RC** (`6.0.0-rc.5`), and `@solidjs/vite-plugin@3.0.0-next.51`. RC behavior is version-sensitive: check installed types and test meaningful examples when updating versions. This is an SPA-compatible skill, not a requirement to adopt SolidStart or SSR.
+Target **Solid 2.0 RC** (`solid-js` + `@solidjs/web` rc.19), Query **v6 RC** (`6.0.0-rc.5`), and `@solidjs/vite-plugin@3.0.0-next.51`. RC behavior is version-sensitive: check installed types and test meaningful examples when updating versions. This is an SPA-compatible skill, not a requirement to adopt SolidStart or SSR.
 
 ## Read only what the task needs
 
