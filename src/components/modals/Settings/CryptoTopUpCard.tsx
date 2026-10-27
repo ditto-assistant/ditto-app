@@ -178,7 +178,7 @@ const WebCryptoTopUpCard: Component = () => {
       setNotice(
         t(
           msg(
-            "Simulated deposit credited. Conversion and staking are simulated; no chain transaction was sent."
+            "Simulated deposit credited. Check the receipt for conversion and staking status."
           )
         )
       )
