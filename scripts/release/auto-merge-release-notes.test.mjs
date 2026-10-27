@@ -1,6 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
+import { createHash } from "node:crypto"
 import {
   act,
   assess,
@@ -10,6 +11,7 @@ import {
   RELEASE_BOT,
   REQUIRED_CHECKS,
   REVIEW_BOT,
+  untrustedJSON,
 } from "./auto-merge-release-notes.mjs"
 
 const head = "a".repeat(40),
@@ -87,6 +89,38 @@ function fixture() {
   }
 }
 
+test("complete generated translations merge with notes or on their own; malformed data stays blocked", () => {
+  const s = fixture()
+  s.translationConfig = { sourceLocale: "en", targetLocales: ["es"] }
+  s.translations = {
+    "src/locales/en.json": { Hello: "Hello" },
+    "src/locales/es.json": { Hello: "Hola" },
+    "src/locales/.solid-translate.lock": {
+      version: 1,
+      sourceLocale: "en",
+      keys: {
+        Hello: {
+          source: "Hello",
+          hash: createHash("sha256").update("Hello").digest("hex").slice(0, 16),
+        },
+      },
+    },
+  }
+  s.files.push({ filename: "src/locales/es.json", status: "modified" })
+  s.pr.changed_files++
+  assert.equal(assess(s).action, "merge")
+  const partial = structuredClone(s)
+  partial.translations["src/locales/es.json"] = {}
+  assert.equal(assess(partial).action, "ignore")
+  s.files = s.files.slice(2)
+  s.pr.changed_files = 1
+  s.basePackage = s.headPackage = s.mainPackage = pkg("2.5.2")
+  assert.equal(assess(s).action, "merge")
+  s.files.push({ filename: "src/locales/evil.ts", status: "added" })
+  s.pr.changed_files++
+  assert.equal(assess(s).action, "ignore")
+})
+
 test("the controller's own running check cannot deadlock the merge", () => {
   const s = fixture()
   s.mergeState = "UNSTABLE"
@@ -112,7 +146,7 @@ test("workflow executes trusted code and keeps App writes separate from read-onl
     ),
     "utf8"
   )
-  assert.match(workflow, /pull_request_target:/)
+  assert.doesNotMatch(workflow, /^  pull_request_target:/m)
   assert.match(workflow, /ref: main/)
   assert.match(workflow, /persist-credentials: false/)
   assert.match(
@@ -460,12 +494,21 @@ test("complete REST inventories and all GraphQL thread pages are inspected", () 
     if (endpoint.endsWith("/git/ref/heads/main"))
       return { object: { sha: main } }
     if (endpoint.includes("/git/ref/tags/")) return { ref: "refs/tags/v2.5.2" }
+    if (endpoint.includes("/git/blobs/"))
+      return {
+        encoding: "base64",
+        content: Buffer.from(s.headPackage).toString("base64"),
+      }
     if (endpoint.includes("/contents/")) {
-      const value = endpoint.includes("package.json")
-        ? endpoint.endsWith(head)
-          ? s.headPackage
-          : s.basePackage
-        : JSON.stringify(notes)
+      if (endpoint.includes("package.json") && endpoint.endsWith(head))
+        return { encoding: "none", sha: head }
+      const value = endpoint.includes("solid-translate.config.json")
+        ? JSON.stringify({ sourceLocale: "en", targetLocales: ["es"] })
+        : endpoint.includes("package.json")
+          ? endpoint.endsWith(head)
+            ? s.headPackage
+            : s.basePackage
+          : JSON.stringify(notes)
       return {
         encoding: "base64",
         content: Buffer.from(value).toString("base64"),
@@ -478,6 +521,10 @@ test("complete REST inventories and all GraphQL thread pages are inspected", () 
     throw new Error(endpoint)
   }
   const result = loadSnapshot(123, request)
+  assert.equal(
+    queried.filter(([endpoint]) => endpoint.includes("/git/blobs/")).length,
+    1
+  )
   assert.equal(result.unresolved, 1)
   assert.equal(queried.filter(([endpoint]) => endpoint === "graphql").length, 2)
   assert.equal(assess(result).action, "wait")
@@ -495,11 +542,13 @@ test("missing release/note tags are ignored; other API failures stay fatal", () 
       if (endpoint.endsWith("/git/ref/heads/main"))
         return { object: { sha: main } }
       if (endpoint.includes("/contents/")) {
-        const value = endpoint.includes("package.json")
-          ? endpoint.endsWith(head)
-            ? s.headPackage
-            : s.basePackage
-          : JSON.stringify(notes)
+        const value = endpoint.includes("solid-translate.config.json")
+          ? JSON.stringify({ sourceLocale: "en", targetLocales: ["es"] })
+          : endpoint.includes("package.json")
+            ? endpoint.endsWith(head)
+              ? s.headPackage
+              : s.basePackage
+            : JSON.stringify(notes)
         return {
           encoding: "base64",
           content: Buffer.from(value).toString("base64"),
@@ -540,4 +589,48 @@ test("event PR numbers come from data, never shell interpolation", () => {
     [123]
   )
   assert.deepEqual(candidates("issue_comment", { issue: { number: 123 } }), [])
+})
+
+test("missing and malformed contributor data rejects one PR without swallowing API outages", async () => {
+  for (const request of [
+    () => ({
+      encoding: "base64",
+      content: Buffer.from("invalid JSON").toString("base64"),
+    }),
+    () => {
+      const error = new Error("missing")
+      error.status = 404
+      throw error
+    },
+  ]) {
+    const data = untrustedJSON(head, "src/locales/es.json", request)
+    assert.equal(data, null)
+    const invalid = fixture()
+    invalid.notes[filename] = data
+    const written = []
+    for (const number of [123, 124]) {
+      await act(number, head, {
+        attempts: 1,
+        writeToken: "fixture",
+        load: () => (number === 123 ? invalid : fixture()),
+        send: (endpoint) => {
+          written.push(endpoint)
+          return endpoint.endsWith("/merge")
+            ? { merged: true, sha: base }
+            : fixture().pr
+        },
+      })
+    }
+    assert.equal(written.length, 2)
+    assert.ok(written.every((endpoint) => endpoint.includes("/124")))
+  }
+  assert.throws(
+    () =>
+      untrustedJSON(head, "src/locales/es.json", () => {
+        const error = new Error("API unavailable")
+        error.status = 503
+        throw error
+      }),
+    /API unavailable/
+  )
 })

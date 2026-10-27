@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { createSignal } from "solid-js"
+import { TranslationProvider } from "solid-translate"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import {
   cleanup,
@@ -155,6 +156,39 @@ describe("release notes drawer", () => {
     expect(screen.getByText("Improved")).toBeInTheDocument()
     expect(screen.getByText("Fixed")).toBeInTheDocument()
     expect(container.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
+  })
+
+  it("translates JSON note headings, feature titles and descriptions", () => {
+    render(() => (
+      <TranslationProvider
+        sourceLocale="en"
+        locale="es"
+        translations={{
+          es: {
+            "Release changes": "Cambios",
+            Drafts: "Borradores",
+            "Your draft survives a reload.":
+              "Tu borrador se conserva al recargar.",
+          },
+        }}
+      >
+        <VersionSection
+          title="Release changes"
+          features={[
+            {
+              type: "fixed",
+              title: "Drafts",
+              description: "Your draft survives a reload.",
+            },
+          ]}
+        />
+      </TranslationProvider>
+    ))
+    expect(screen.getByText("Cambios")).toBeInTheDocument()
+    expect(screen.getByText("Borradores")).toBeInTheDocument()
+    expect(
+      screen.getByText("Tu borrador se conserva al recargar.")
+    ).toBeInTheDocument()
   })
 
   it("keeps every release on the shared renderer without decorative emoji", () => {

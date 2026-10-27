@@ -4,6 +4,11 @@ import { execFileSync } from "node:child_process"
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 
+import {
+  isTranslationFile,
+  translationProblem,
+} from "./generated-translations.mjs"
+
 export const REPOSITORY = "ditto-assistant/ditto-app"
 export const RELEASE_BOT = 316714704
 export const REVIEW_BOT = 288481362
@@ -114,7 +119,14 @@ export function scopeProblem(snapshot) {
   } else if (basePackage !== headPackage) return "unlisted package.json change"
   let count = 0
   for (const file of files) {
-    if (file.filename === "package.json") continue
+    if (
+      file.filename === "package.json" ||
+      isTranslationFile(
+        file.filename,
+        snapshot.translationConfig ?? { targetLocales: [] }
+      )
+    )
+      continue
     const name = file.filename.startsWith(NOTES)
       ? file.filename.slice(NOTES.length)
       : ""
@@ -131,7 +143,23 @@ export function scopeProblem(snapshot) {
       return `invalid notes schema: ${file.filename}`
     count++
   }
-  return count > 0 ? null : "no new release notes"
+  const translationFiles = files.filter((file) =>
+    isTranslationFile(
+      file.filename,
+      snapshot.translationConfig ?? { targetLocales: [] }
+    )
+  )
+  if (translationFiles.length) {
+    const problem = translationProblem(
+      translationFiles,
+      snapshot.translations,
+      snapshot.translationConfig
+    )
+    if (problem) return problem
+  }
+  return count > 0 || translationFiles.length > 0
+    ? null
+    : "no generated release content"
 }
 
 export function assess(snapshot) {
@@ -248,11 +276,31 @@ function tagRef(version, request) {
   }
 }
 function content(ref, filename, request = api) {
-  const data = request(`repos/${REPOSITORY}/contents/${filename}?ref=${ref}`)
+  let data = request(`repos/${REPOSITORY}/contents/${filename}?ref=${ref}`)
+  // GitHub Contents omits the base64 body above 1 MiB. Locale catalogs can
+  // exceed that; the immutable blob API still supplies their full contents.
+  if (data.encoding === "none" && SHA.test(data.sha))
+    data = request(`repos/${REPOSITORY}/git/blobs/${data.sha}`)
   if (data.encoding !== "base64" || typeof data.content !== "string")
     throw new Error("Incomplete file content")
   return Buffer.from(data.content, "base64").toString("utf8")
 }
+export function untrustedJSON(ref, filename, request = api) {
+  try {
+    return JSON.parse(content(ref, filename, request))
+  } catch (error) {
+    if (
+      error instanceof SyntaxError ||
+      error.status === 404 ||
+      /\(HTTP 404\)/.test(String(error.stderr))
+    )
+      return null
+    // Permission, network and server failures remain fatal; none mean that
+    // a PR has safe scope. Malformed/missing data is a per-PR rejection.
+    throw error
+  }
+}
+
 export function loadSnapshot(number, request = api) {
   const list = (endpoint) => request(endpoint, { paginate: true }).flat()
   const pr = request(`repos/${REPOSITORY}/pulls/${number}`)
@@ -271,25 +319,54 @@ export function loadSnapshot(number, request = api) {
     mainPackage: content(main, "package.json", request),
     notes: {},
     notesTags: [],
+    translationConfig: JSON.parse(
+      content(main, "solid-translate.config.json", request)
+    ),
+    translations: {},
   }
   snapshot.releaseTag = tagRef(branchVersion(pr.head.ref), request)
   // Reject executable/unexpected files before fetching any contributor content.
   for (const file of files) {
     if (
       file.filename !== "package.json" &&
+      !isTranslationFile(file.filename, snapshot.translationConfig) &&
       (!/^src\/components\/WhatsNew\/versions\/\d+\.\d+\.\d+\.json$/.test(
         file.filename
       ) ||
         file.status !== "added")
     )
       return { ...snapshot, files, notes: {} }
-    if (file.filename !== "package.json") {
-      snapshot.notes[file.filename] = JSON.parse(
-        content(pr.head.sha, file.filename, request)
+    if (
+      file.filename !== "package.json" &&
+      !isTranslationFile(file.filename, snapshot.translationConfig)
+    ) {
+      snapshot.notes[file.filename] = untrustedJSON(
+        pr.head.sha,
+        file.filename,
+        request
       )
       const version = file.filename.slice(NOTES.length, -5)
       if (tagRef(version, request) === `refs/tags/v${version}`)
         snapshot.notesTags.push(version)
+    }
+  }
+  if (
+    files.some((file) =>
+      isTranslationFile(file.filename, snapshot.translationConfig)
+    )
+  ) {
+    for (const filename of [
+      "src/locales/.solid-translate.lock",
+      ...[
+        snapshot.translationConfig.sourceLocale,
+        ...snapshot.translationConfig.targetLocales,
+      ].map((locale) => `src/locales/${locale}.json`),
+    ]) {
+      snapshot.translations[filename] = untrustedJSON(
+        pr.head.sha,
+        filename,
+        request
+      )
     }
   }
   if (scopeProblem(snapshot)) return snapshot
