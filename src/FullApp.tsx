@@ -52,6 +52,7 @@ import Layout from "@/components/ui/Layout"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
+import { installDesktopCommandHandler } from "@/lib/desktopCommands"
 import ViewUrlSync from "@/components/ViewUrlSync"
 import LiveActionBridge from "@/components/LiveActionBridge"
 import { ErrorActionHost } from "@/lib/errors/ErrorActionHost"
@@ -622,6 +623,7 @@ const FullApp = () => {
                           <ModalProvider registry={modalRegistry}>
                             <BookmarkProvider>
                               <SimulatorSnapshotController />
+                              <DesktopCommandController />
                               <NativeNotificationsController />
                               <WebPushNotificationsController />
                               <TimezoneSync />
@@ -659,5 +661,11 @@ function SimulatorSnapshotController() {
     installSimulatorSnapshotController(threads)
   })
 
+  return null
+}
+
+function DesktopCommandController() {
+  const { setActiveThreadId } = useThreads()
+  onSettled(() => installDesktopCommandHandler({ setActiveThreadId }))
   return null
 }

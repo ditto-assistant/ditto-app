@@ -76,6 +76,7 @@ export function resolveActivityIslandDeviceContext(
         isNative: false,
         safeAreaAware: true,
       }
+    case "desktop":
     case "web":
       return {
         runtime: "web",

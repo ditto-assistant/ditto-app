@@ -416,6 +416,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
 
     await removeAccountSession(accountID)
+    if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
     void mirrorRemove(signedOutUID)
     resetAccountScopedState()
     clearQueryCachesIfFullySignedOut()
