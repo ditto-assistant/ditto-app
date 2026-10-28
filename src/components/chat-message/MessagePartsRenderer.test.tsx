@@ -3011,12 +3011,15 @@ describe("compact assistant transcript", () => {
 
   it("follows the newest step while streaming, until the reader scrolls up", async () => {
     let resized: (() => void) | undefined
+    const observed = new Set<Element>()
     const original = globalThis.ResizeObserver
     globalThis.ResizeObserver = class {
       constructor(callback: () => void) {
         resized = callback
       }
-      observe() {}
+      observe(target: Element) {
+        observed.add(target)
+      }
       disconnect() {}
       unobserve() {}
     } as unknown as typeof ResizeObserver
@@ -3034,8 +3037,9 @@ describe("compact assistant transcript", () => {
       )
       const box = screen.getByTestId("details-scroll")
       let height = 900
+      let boxHeight = 300
       Object.defineProperty(box, "scrollHeight", { get: () => height })
-      Object.defineProperty(box, "clientHeight", { get: () => 300 })
+      Object.defineProperty(box, "clientHeight", { get: () => boxHeight })
       resized?.()
       expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
 
@@ -3058,6 +3062,14 @@ describe("compact assistant transcript", () => {
       height = 1100
       resized?.()
       expect(box.scrollTop).toBe(800)
+
+      // The box itself shortens while the content stays put: it re-pins.
+      expect(observed.has(box)).toBe(true)
+      boxHeight = 200
+      resized?.()
+      expect(box.scrollTop).toBe(900)
+      boxHeight = 300
+      box.scrollTop = 800
 
       // A shrink clamps the box to its new tail; growth after it still follows.
       height = 500

@@ -3135,6 +3135,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         followedTop = box.scrollTop
       })
       observer.observe(content)
+      // The box's own height can change too (a viewport resize, the
+      // keyboard), which moves the tail without the content changing.
+      observer.observe(box)
       onCleanup(() => observer.disconnect())
     })
     // Tool results that need a user action default their activity group open;
