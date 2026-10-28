@@ -178,6 +178,10 @@ interface ThreadContextType {
    * the sidebar from showing the writer default until the next sessions read.
    */
   applyThreadTitle: (sessionId: string, title: string) => void
+  /** Capture request scope/revisions before fetching remote directory titles. */
+  captureDirectoryTitleUpdate: () => (
+    rows: readonly { threadId: string; title: string; kgID: string }[]
+  ) => void
   updateThread: (
     sessionId: string,
     params: UpdateSessionParams
@@ -206,6 +210,16 @@ export function ThreadProvider(props: {
     []
   )
   const [registeredAgents, setRegisteredAgents] = createSignal<ChatAgent[]>([])
+  let titleState = {
+    revisions: new Map<string, number>(),
+    pending: new Map<string, number>(),
+  }
+  const titleRevision = (id: string) => titleState.revisions.get(id) ?? 0
+  const advanceTitleRevision = (id: string) =>
+    titleState.revisions.set(id, titleRevision(id) + 1)
+  const resetTitleState = () => {
+    titleState = { revisions: new Map(), pending: new Map() }
+  }
   let settledLaneScope = ""
   const settledLanes = new Map<string, unknown>()
   const queryClient = useQueryClient()
@@ -229,6 +243,7 @@ export function ThreadProvider(props: {
     on(
       accountScopedStateVersion,
       () => {
+        resetTitleState()
         setActiveThreadIdSignal(null)
         setEditingSession(null)
         setRegisteredSessions([])
@@ -361,6 +376,7 @@ export function ThreadProvider(props: {
       if (!uid || !selected) throw new Error("No selected thread")
       const kgID = activeKgID()
       if (kgID === undefined) throw new Error("Workspace scope is not resolved")
+      const observedTitleRevision = titleRevision(selected)
       const observedToken = cachedSessionById(selected)?.readToken
       const result = await fetchDittoAPIOrThrow(
         () => chatSidebarItemUrl(uid, selected, kgID),
@@ -373,7 +389,15 @@ export function ThreadProvider(props: {
       const current = cachedSessionById(selected)
       if (current && current.readToken !== observedToken)
         return { ...result, item: current }
-      return { ...result, item: withLocalRead(uid, kgID, result.item) }
+      return {
+        ...result,
+        item: withLocalRead(uid, kgID, {
+          ...result.item,
+          ...(current && titleRevision(selected) !== observedTitleRevision
+            ? { title: current.title }
+            : {}),
+        }),
+      }
     },
     // Without global lanes, keep ONE selected metadata item live. Registered
     // creation/search snapshots cannot refresh server-generated titles on
@@ -419,6 +443,7 @@ export function ThreadProvider(props: {
 
   onCleanup(
     registerGraphScopedStateReset(() => {
+      resetTitleState()
       setActiveThreadIdSignal(null)
       setEditingSession(null)
       setRegisteredSessions([])
@@ -460,7 +485,44 @@ export function ThreadProvider(props: {
   const applyThreadTitle = (sessionId: string, title: string) => {
     const trimmed = title.trim()
     if (!sessionId || trimmed === "") return
+    advanceTitleRevision(sessionId)
     patchSidebarSession(sessionId, { title: trimmed })
+  }
+
+  const captureDirectoryTitleUpdate = () => {
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    const accountVersion = accountScopedStateVersion()
+    const state = titleState
+    const revisions = new Map(state.revisions)
+    const pending = new Set(state.pending.keys())
+    return (
+      rows: readonly { threadId: string; title: string; kgID: string }[]
+    ) => {
+      if (
+        !uid ||
+        kgID === undefined ||
+        user()?.uid !== uid ||
+        activeKgID() !== kgID ||
+        accountScopedStateVersion() !== accountVersion ||
+        titleState !== state
+      )
+        return
+      for (const row of rows) {
+        if (
+          row.kgID !== kgID ||
+          pending.has(row.threadId) ||
+          state.pending.has(row.threadId) ||
+          titleRevision(row.threadId) !== (revisions.get(row.threadId) ?? 0)
+        )
+          continue
+        const title = row.title.trim()
+        const current = cachedSessionById(row.threadId)
+        if (!title || !current || current.title === title) continue
+        advanceTitleRevision(row.threadId)
+        patchSidebarSession(row.threadId, { title })
+      }
+    }
   }
 
   const updateThread = async (
@@ -479,32 +541,49 @@ export function ThreadProvider(props: {
       ...(params.status !== undefined ? { status: params.status } : {}),
       ...(params.pinned !== undefined ? { pinned: params.pinned } : {}),
     }
-    const res = await fetchWithDittoHeaders(
-      sessionEndpoint(uid, kgID, sessionId),
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(params),
+    const state = titleState
+    if (params.title !== undefined) {
+      advanceTitleRevision(sessionId)
+      state.pending.set(sessionId, (state.pending.get(sessionId) ?? 0) + 1)
+    }
+    try {
+      const res = await fetchWithDittoHeaders(
+        sessionEndpoint(uid, kgID, sessionId),
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(params),
+        }
+      )
+      if (!res.ok) throw new Error("Failed to update thread")
+      await queryClient.cancelQueries({
+        queryKey: selectedSessionKey(kgID, uid, sessionId),
+        exact: true,
+      })
+      if (
+        user()?.uid === uid &&
+        activeKgID() === kgID &&
+        accountScopedStateVersion() === accountVersion
+      ) {
+        // Directory-only mode has no active global lane to refetch. Publish
+        // successful edits to every loaded copy, including registered rows.
+        patchSidebarSession(sessionId, patch)
+        if (patch.status !== undefined && patch.status !== "active") {
+          pruneRegisteredSession(sessionId, kgID, uid)
+        }
       }
-    )
-    if (!res.ok) throw new Error("Failed to update thread")
-    await queryClient.cancelQueries({
-      queryKey: selectedSessionKey(kgID, uid, sessionId),
-      exact: true,
-    })
-    if (
-      user()?.uid === uid &&
-      activeKgID() === kgID &&
-      accountScopedStateVersion() === accountVersion
-    ) {
-      // Directory-only mode has no active global lane to refetch. Publish
-      // successful edits to every loaded copy, including registered rows.
-      patchSidebarSession(sessionId, patch)
-      if (patch.status !== undefined && patch.status !== "active") {
-        pruneRegisteredSession(sessionId, kgID, uid)
+      queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
+    } finally {
+      if (params.title !== undefined) {
+        const remaining = (state.pending.get(sessionId) ?? 1) - 1
+        if (remaining) state.pending.set(sessionId, remaining)
+        else state.pending.delete(sessionId)
+        state.revisions.set(
+          sessionId,
+          (state.revisions.get(sessionId) ?? 0) + 1
+        )
       }
     }
-    queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
   }
 
   const touchSession = (sessionId: string) => {
@@ -1113,6 +1192,7 @@ export function ThreadProvider(props: {
         threadActivityAt,
         createThread,
         applyThreadTitle,
+        captureDirectoryTitleUpdate,
         updateThread,
         deleteThread,
         forgetThread,

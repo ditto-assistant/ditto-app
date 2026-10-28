@@ -19,13 +19,20 @@ vi.mock("@/hooks/useThreads", () => ({
     activeThreadId: () => null,
     sessions: () => mocks.existing,
     registerThreadMetadata: mocks.register,
+    captureDirectoryTitleUpdate: () => vi.fn(),
   }),
 }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openThread: mocks.open }),
 }))
-vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: () => ({
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "user-1" }),
+    accountScopedStateVersion: () => 0,
+  }),
+}))
+vi.mock("@tanstack/solid-query", () => ({
+  useQuery: () => ({
     dataUpdatedAt: 1,
     data: { sessions: mocks.sessions },
     isError: false,

@@ -11,7 +11,9 @@ import {
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useThreads } from "@/hooks/useThreads"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { useDittoQuery } from "@/lib/useDittoQuery"
+import { useQuery } from "@tanstack/solid-query"
+import { useAuth } from "@/hooks/useAuth"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { sessionConnectionLabel } from "@/lib/remoteSessions"
 import { T } from "@/i18n"
 
@@ -46,16 +48,47 @@ export default function V2RemoteSessions(props: {
   const threads = useThreads()
   const surfaces = useSurfaceCoordinator()
   const kg = useActiveGraphKgID()
-  const query = useDittoQuery({
-    queryKey: "remoteSessionDirectory",
-    url: "/api/v5/sessions/active",
-    schema,
-    refetchInterval: 15_000,
-    staleTime: 5_000,
-    enabled: () => kg() !== undefined,
+  const { user, accountScopedStateVersion } = useAuth()
+  const query = useQuery(() => {
+    const principal = user()
+    const requestKg = kg()
+    const accountVersion = accountScopedStateVersion()
+    return {
+      queryKey: [
+        "remoteSessionDirectory",
+        requestKg,
+        principal?.uid,
+        accountVersion,
+      ],
+      queryFn: async ({ signal }) => {
+        // Bind publication to the same principal/scope as this query's fetch,
+        // including a retry whose options outlived an account switch.
+        const publishTitles =
+          principal?.uid === user()?.uid &&
+          requestKg === kg() &&
+          accountVersion === accountScopedStateVersion()
+            ? threads.captureDirectoryTitleUpdate()
+            : () => {}
+        const data = await fetchDittoAPIOrThrow(
+          "/api/v5/sessions/active",
+          schema,
+          {
+            signal,
+            user: principal ?? undefined,
+          }
+        )
+        if (!signal.aborted) publishTitles(data.sessions)
+        return data
+      },
+      refetchInterval: 15_000,
+      staleTime: 5_000,
+      enabled: kg() !== undefined && !!principal,
+    }
   })
   const rows = createMemo(() => {
     void query.dataUpdatedAt
+    void user()?.uid
+    void accountScopedStateVersion()
     if (kg() === undefined) return []
     return (untrack(() => query.data)?.sessions ?? []).filter(
       (row) => row.kgID === (kg() ?? "")
@@ -127,7 +160,9 @@ export default function V2RemoteSessions(props: {
                   SessionSchema.parse({
                     ...threads.sessions().find((s) => s.id === row().threadId),
                     id: row().threadId,
-                    title: row().title,
+                    title:
+                      threads.sessions().find((s) => s.id === row().threadId)
+                        ?.title ?? row().title,
                     metadata: row().metadata.remoteControl
                       ? {
                           ...row().metadata,
@@ -174,7 +209,9 @@ export default function V2RemoteSessions(props: {
                       props.onNavigate?.()
                     }}
                   >
-                    <span class="w-full truncate text-sm">{row().title}</span>
+                    <span class="w-full truncate text-sm">
+                      {session().title}
+                    </span>
                     <span class="w-full truncate text-xs text-muted-foreground">
                       {sessionConnectionLabel(session())} ·{" "}
                       {row().online ? "Online" : "Offline"} · {row().host}
