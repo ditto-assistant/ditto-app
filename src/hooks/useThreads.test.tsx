@@ -518,7 +518,15 @@ describe("ThreadProvider", () => {
   })
 
   it("does not cancel a newer selected GET when an old graph rename finishes", async () => {
-    const threads = renderThreadProvider(() => true)
+    const threads = renderThreadProvider(
+      () => true,
+      () => (
+        <>
+          <textarea aria-label="Returned graph draft" />
+          <div data-testid="returned-reading-position" />
+        </>
+      )
+    )
     threads().registerThreadMetadata(makeSession("remote"))
     let finish!: (value: unknown) => void
     threadMocks.fetchWithDittoHeaders.mockImplementation(
@@ -545,9 +553,32 @@ describe("ThreadProvider", () => {
         typeof url === "function" && String(url()).includes("/items/remote")
     )?.[2]?.signal
     expect(selectedSignal).toBeDefined()
+    const draft = screen.getByRole("textbox", {
+      name: "Returned graph draft",
+    }) as HTMLTextAreaElement
+    const reading = screen.getByTestId("returned-reading-position")
+    draft.value = "Keep this new graph draft"
+    draft.focus()
+    reading.scrollTop = 91
     finish({ ok: true })
     await rename
     expect(selectedSignal!.aborted).toBe(false)
+    expect(screen.getByRole("textbox", { name: "Returned graph draft" })).toBe(
+      draft
+    )
+    expect(draft.value).toBe("Keep this new graph draft")
+    expect(document.activeElement).toBe(draft)
+    expect(screen.getByTestId("returned-reading-position")).toBe(reading)
+    expect(reading.scrollTop).toBe(91)
+    expect(
+      queryClient.getQueryState([
+        "sessions",
+        "",
+        "user-1",
+        "selected",
+        "remote",
+      ])?.isInvalidated
+    ).toBe(true)
     expect(
       queryClient.getQueryState([
         "sessions",
@@ -568,7 +599,90 @@ describe("ThreadProvider", () => {
           .find((row) => row.id === "remote")?.title
       ).toBe("New live metadata title")
     )
+    expect(draft.value).toBe("Keep this new graph draft")
+    expect(document.activeElement).toBe(draft)
+    expect(reading.scrollTop).toBe(91)
   })
+
+  it("invalidates the captured sessions cache after an out-of-scope successful PATCH without refetching", async () => {
+    const row = makeSession("remote")
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([row])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(row)
+    let finish!: (value: unknown) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const rename = threads().updateThread("remote", {
+      title: "Saved in old graph",
+    })
+    threadMocks.activeKgID.mockReturnValue("other")
+    threadMocks.resetGraphState()
+    threads().registerThreadMetadata({ ...row, title: "Current graph title" })
+    const requestsBefore = threadMocks.fetchDittoAPIOrThrow.mock.calls.length
+    finish({ ok: true })
+    await rename
+    expect(queryClient.getQueryState(recentKey())?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryData(recentKey())).toMatchObject({
+      pages: [{ items: [{ title: "Work" }] }],
+    })
+    expect(
+      threads()
+        .sessions()
+        .find((session) => session.id === "remote")?.title
+    ).toBe("Current graph title")
+    expect(threadMocks.fetchDittoAPIOrThrow.mock.calls.length).toBe(
+      requestsBefore
+    )
+    threadMocks.activeKgID.mockReturnValue("")
+  })
+
+  it.each(["before", "during"])(
+    "accepts fresh metadata when a failed rename overlaps a GET started %s the PATCH",
+    async (timing) => {
+      const selected = deferSelectedItems("remote")
+      const threads = renderThreadProvider(() => true)
+      threads().registerThreadMetadata(makeSession("remote"))
+      if (timing === "before") {
+        threads().setActiveThreadId("remote")
+        await waitFor(() => expect(selected).toHaveLength(1))
+      }
+      let finish!: (value: unknown) => void
+      threadMocks.fetchWithDittoHeaders.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          })
+      )
+      const rename = threads().updateThread("remote", {
+        title: "Failed local rename",
+      })
+      const rejected = expect(rename).rejects.toThrow("Failed to update thread")
+      if (timing === "during") {
+        threads().setActiveThreadId("remote")
+        await waitFor(() => expect(selected).toHaveLength(1))
+      }
+      finish({ ok: false })
+      await rejected
+      selected[0]!({
+        item: { ...makeSession("remote"), title: "Fresh server title" },
+        agents: [],
+      })
+      await waitFor(() =>
+        expect(
+          threads()
+            .sessions()
+            .find((row) => row.id === "remote")?.title
+        ).toBe("Fresh server title")
+      )
+    }
+  )
 
   it("isolates directory title updates by graph and account generation", () => {
     const threads = renderThreadProvider(() => true)

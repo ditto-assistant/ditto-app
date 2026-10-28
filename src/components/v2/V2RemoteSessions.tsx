@@ -174,7 +174,7 @@ export default function V2RemoteSessions(props: {
                     id: row().threadId,
                     title:
                       threads.sessions().find((s) => s.id === row().threadId)
-                        ?.title ?? row().title,
+                        ?.title || row().title,
                     metadata: row().metadata.remoteControl
                       ? {
                           ...row().metadata,

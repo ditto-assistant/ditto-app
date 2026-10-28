@@ -553,9 +553,9 @@ export function ThreadProvider(props: {
       titleState === state &&
       accountScopedStateVersion() === accountVersion
     if (params.title !== undefined) {
-      advanceTitleRevision(sessionId)
       state.pending.set(sessionId, (state.pending.get(sessionId) ?? 0) + 1)
     }
+    let succeeded = false
     try {
       const res = await fetchWithDittoHeaders(
         sessionEndpoint(uid, kgID, sessionId),
@@ -566,6 +566,7 @@ export function ThreadProvider(props: {
         }
       )
       if (!res.ok) throw new Error("Failed to update thread")
+      succeeded = true
       if (!inScope()) return
       await queryClient.cancelQueries({
         queryKey: selectedSessionKey(kgID, uid, sessionId),
@@ -578,16 +579,26 @@ export function ThreadProvider(props: {
       if (patch.status !== undefined && patch.status !== "active") {
         pruneRegisteredSession(sessionId, kgID, uid)
       }
-      queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
     } finally {
       if (params.title !== undefined) {
         const remaining = (state.pending.get(sessionId) ?? 1) - 1
         if (remaining) state.pending.set(sessionId, remaining)
         else state.pending.delete(sessionId)
-        state.revisions.set(
-          sessionId,
-          (state.revisions.get(sessionId) ?? 0) + 1
-        )
+        // Failed attempts did not write a title. A successful write fences
+        // every read already in flight, including one begun during PATCH.
+        if (succeeded)
+          state.revisions.set(
+            sessionId,
+            (state.revisions.get(sessionId) ?? 0) + 1
+          )
+      }
+      if (succeeded) {
+        // Always mark the persisted scope stale, but an abandoned scope must
+        // not cancel/refetch a new generation's request under the same key.
+        queryClient.invalidateQueries({
+          queryKey: ["sessions", kgID, uid],
+          refetchType: inScope() ? "active" : "none",
+        })
       }
     }
   }

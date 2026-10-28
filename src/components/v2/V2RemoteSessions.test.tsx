@@ -232,3 +232,26 @@ it("hides a previously cached directory after sign-out", () => {
   expect(screen.queryByRole("button", { name: /Private task/ })).toBeNull()
   mocks.uid = "user-1"
 })
+
+it("uses the directory title when the cached title is empty", () => {
+  mocks.sessions = [
+    {
+      threadId: "untitled",
+      sessionId: "launch",
+      title: "Native directory name",
+      kgID: "",
+      harness: "claude-code",
+      host: "Mac",
+      online: true,
+      metadata: { inference: { session: "launch" } },
+    },
+  ]
+  mocks.existing = [{ id: "untitled", title: "" }]
+  render(() => <V2RemoteSessions />)
+  fireEvent.click(screen.getByRole("button", { name: /Native directory name/ }))
+  expect(mocks.register).toHaveBeenLastCalledWith(
+    expect.objectContaining({ id: "untitled", title: "Native directory name" }),
+    []
+  )
+  mocks.existing = []
+})
