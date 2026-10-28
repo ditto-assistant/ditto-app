@@ -61,6 +61,7 @@ export default function V2RemoteSessions(props: {
         accountVersion,
       ],
       queryFn: async ({ signal }) => {
+        if (!principal) throw new Error("Not authenticated")
         // Bind publication to the same principal/scope as this query's fetch,
         // including a retry whose options outlived an account switch.
         const publishTitles =
@@ -78,7 +79,10 @@ export default function V2RemoteSessions(props: {
           }
         )
         if (!signal.aborted) publishTitles(data.sessions)
-        return data
+        return {
+          ...data,
+          scope: { uid: principal?.uid, kgID: requestKg, accountVersion },
+        }
       },
       refetchInterval: 15_000,
       staleTime: 5_000,
@@ -87,12 +91,20 @@ export default function V2RemoteSessions(props: {
   })
   const rows = createMemo(() => {
     void query.dataUpdatedAt
-    void user()?.uid
-    void accountScopedStateVersion()
-    if (kg() === undefined) return []
-    return (untrack(() => query.data)?.sessions ?? []).filter(
-      (row) => row.kgID === (kg() ?? "")
+    const uid = user()?.uid
+    const kgID = kg()
+    const accountVersion = accountScopedStateVersion()
+    const data = untrack(() => query.data)
+    if (
+      !data ||
+      !uid ||
+      kgID === undefined ||
+      data.scope.uid !== uid ||
+      data.scope.kgID !== kgID ||
+      data.scope.accountVersion !== accountVersion
     )
+      return []
+    return data.sessions.filter((row) => row.kgID === kgID)
   })
   const groups = createMemo(() =>
     [

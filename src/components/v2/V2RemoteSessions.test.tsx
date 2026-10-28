@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   register: vi.fn(),
   kg: "",
+  uid: "user-1" as string | undefined,
   sessions: [] as any[],
   existing: [] as any[],
 }))
@@ -27,14 +28,17 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ uid: "user-1" }),
+    user: () => (mocks.uid ? { uid: mocks.uid } : undefined),
     accountScopedStateVersion: () => 0,
   }),
 }))
 vi.mock("@tanstack/solid-query", () => ({
   useQuery: () => ({
     dataUpdatedAt: 1,
-    data: { sessions: mocks.sessions },
+    data: {
+      sessions: mocks.sessions,
+      scope: { uid: "user-1", kgID: mocks.kg, accountVersion: 0 },
+    },
     isError: false,
     refetch: vi.fn(),
   }),
@@ -181,4 +185,50 @@ it("releases hidden-history IDs when its client panel unmounts", async () => {
   setVisible(false)
   await Promise.resolve()
   expect(reported).toHaveBeenLastCalledWith([])
+})
+
+it("keeps a newer cached manual name visible and intact when opening a stale directory row", () => {
+  mocks.sessions = [
+    {
+      threadId: "renamed",
+      sessionId: "launch",
+      title: "Stale native title",
+      kgID: "",
+      harness: "claude-code",
+      host: "Mac",
+      online: true,
+      metadata: { inference: { session: "launch" } },
+    },
+  ]
+  mocks.existing = [{ id: "renamed", title: "My manual name" }]
+  render(() => <V2RemoteSessions />)
+  expect(screen.queryByText("Stale native title")).toBeNull()
+  fireEvent.click(screen.getByRole("button", { name: /My manual name/ }))
+  expect(mocks.register).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      id: "renamed",
+      title: "My manual name",
+    }),
+    []
+  )
+  mocks.existing = []
+})
+
+it("hides a previously cached directory after sign-out", () => {
+  mocks.sessions = [
+    {
+      threadId: "private-thread",
+      sessionId: "private-launch",
+      title: "Private task",
+      kgID: "",
+      harness: "claude-code",
+      host: "Mac",
+      online: true,
+      metadata: {},
+    },
+  ]
+  mocks.uid = undefined
+  render(() => <V2RemoteSessions />)
+  expect(screen.queryByRole("button", { name: /Private task/ })).toBeNull()
+  mocks.uid = "user-1"
 })

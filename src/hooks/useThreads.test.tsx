@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, type Setter, type JSX, Suspense } from "solid-js"
+import { createSignal, type JSX, type Setter, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
@@ -360,6 +360,23 @@ describe("ThreadProvider", () => {
         .sessions()
         .find((row) => row.id === "remote")?.title
     ).toBe("My manual name")
+  })
+
+  it("allows a new directory title after a failed manual rename settles", async () => {
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("remote"))
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({ ok: false })
+    await expect(
+      threads().updateThread("remote", { title: "Failed manual name" })
+    ).rejects.toThrow()
+    threads().captureDirectoryTitleUpdate()([
+      { threadId: "remote", title: "Authoritative native title", kgID: "" },
+    ])
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("Authoritative native title")
   })
 
   it("retains a directory title when an older selected metadata request finishes later", async () => {

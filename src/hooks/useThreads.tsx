@@ -210,6 +210,9 @@ export function ThreadProvider(props: {
     []
   )
   const [registeredAgents, setRegisteredAgents] = createSignal<ChatAgent[]>([])
+  // Local revisions order title writes against requests already in flight.
+  // Session updatedAt describes activity, so it cannot order title-only syncs.
+  // Replacing this state on scope changes also rejects an A → B → A response.
   let titleState = {
     revisions: new Map<string, number>(),
     pending: new Map<string, number>(),
@@ -495,6 +498,8 @@ export function ThreadProvider(props: {
     const accountVersion = accountScopedStateVersion()
     const state = titleState
     const revisions = new Map(state.revisions)
+    // A fetch begun during PATCH may see the previous server title even if
+    // PATCH completes before that fetch does; keep it ineligible throughout.
     const pending = new Set(state.pending.keys())
     return (
       rows: readonly { threadId: string; title: string; kgID: string }[]
