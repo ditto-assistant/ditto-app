@@ -29,7 +29,7 @@ import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { messageTokenUsage } from "@/lib/messageTokenUsage"
 import { type AutoDecision } from "@/lib/autoDecision"
-import AutoDecisionStatus from "./AutoDecisionStatus"
+import ReplyStartLine from "./ReplyStartLine"
 import MarkdownRenderer from "../MarkdownRenderer"
 import ConnectorTranscript from "./ConnectorTranscript"
 import "./ConnectorTranscript.css"
@@ -744,14 +744,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     // including before its first part.
                                     header={
                                       props.isOptimistic ? (
-                                        <Show when={props.autoDecision} keyed>
-                                          {(decision) => (
-                                            <AutoDecisionStatus
-                                              decision={decision}
-                                              started={agentStarted()}
-                                            />
-                                          )}
-                                        </Show>
+                                        <ReplyStartLine
+                                          decision={props.autoDecision}
+                                          started={agentStarted()}
+                                        />
                                       ) : undefined
                                     }
                                     footer={
