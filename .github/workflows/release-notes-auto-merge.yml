@@ -21,6 +21,8 @@ on:
 
 permissions:
   contents: read
+  # Dispatch recovery only; repository writes still use the publisher App.
+  actions: write
   pull-requests: read
   issues: read
   checks: read
@@ -35,9 +37,11 @@ jobs:
        github.event.issue.user.id == 316714704 &&
        ((github.event.comment.user.id == 288481362 && contains(github.event.comment.body, 'Ditto reviewed')) ||
         (github.event.comment.user.id == 109253809 && contains(github.event.comment.body, '<!-- preview-test-accounts -->')))) ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-       (github.event.workflow_run.name == 'Release Notes' ||
-        startsWith(github.event.workflow_run.head_branch, 'release-notes/')))
+      (github.event_name == 'workflow_run' &&
+       ((github.event.workflow_run.conclusion == 'success' &&
+         (github.event.workflow_run.name == 'Release Notes' || startsWith(github.event.workflow_run.head_branch, 'release-notes/'))) ||
+        (github.event.workflow_run.name == 'Release Notes' && github.event.workflow_run.head_branch == 'main' &&
+         startsWith(github.event.workflow_run.display_title, 'Release content recovery #'))))
     # Apply serialization only after this job's event filter. Unrelated PR
     # comments/title runs must not displace a pending generated-PR reconcile.
     concurrency:
@@ -62,13 +66,13 @@ jobs:
       - name: Test merge guards
         run: bun test ./scripts/release/auto-merge-release-notes.test.mjs ./scripts/release/generated-translations.test.mjs
 
-      - name: Classify generated PRs without write access
+      - name: Classify generated PRs before any writes
         id: gate
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bun scripts/release/auto-merge-release-notes.mjs
 
-      # This is the existing publisher App: no new credentials or permissions.
+      # Existing publisher App; Actions dispatch is the only default-token write.
       # App-authenticated merges trigger normal production deploy workflows;
       # GITHUB_TOKEN merges would suppress those events.
       - name: Mint release-notes App token
