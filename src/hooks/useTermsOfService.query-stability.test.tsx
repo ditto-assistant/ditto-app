@@ -210,9 +210,15 @@ describe("terms startup query stability", () => {
     await waitFor(() =>
       expect(view.getByTestId("pending").textContent).toBe("false")
     )
+    await waitFor(() =>
+      expect(view.getByTestId("status-known").textContent).toBe("true")
+    )
     void client.refetchQueries({ queryKey: statusKey() })
     await waitFor(() =>
       expect(client.getQueryState(statusKey())?.fetchStatus).toBe("fetching")
+    )
+    await waitFor(() =>
+      expect(view.getByTestId("status-known").textContent).toBe("false")
     )
     expect(view.getByTestId("pending").textContent).toBe("false")
   })
