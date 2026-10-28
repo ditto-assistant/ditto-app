@@ -28,22 +28,26 @@ const threadMocks = vi.hoisted(() => ({
   activeKgID: vi.fn<() => string | undefined>(() => ""),
   resetGraphState: () => {},
   fetchWithDittoHeaders: vi.fn(),
-  fetchDittoAPIOrThrow: vi.fn<(urlFactory: unknown) => Promise<unknown>>(
-    async () => ({
+  fetchDittoAPIOrThrow: vi.fn<
+    (
+      urlFactory: unknown,
+      schema?: unknown,
+      options?: { signal?: AbortSignal }
+    ) => Promise<unknown>
+  >(async () => ({
+    items: [],
+    nextCursor: "",
+    agents: [],
+    agentNextCursor: "",
+    pinned: {
       items: [],
       nextCursor: "",
-      agents: [],
-      agentNextCursor: "",
-      pinned: {
-        items: [],
-        nextCursor: "",
-        total: 0,
-        returned: 0,
-        hasMore: false,
-      },
-      warnings: [],
-    })
-  ),
+      total: 0,
+      returned: 0,
+      hasMore: false,
+    },
+    warnings: [],
+  })),
 }))
 
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
@@ -511,6 +515,59 @@ describe("ThreadProvider", () => {
         .sessions()
         .find((row) => row.id === "remote")?.title
     ).toBe("New title after return")
+  })
+
+  it("does not cancel a newer selected GET when an old graph rename finishes", async () => {
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("remote"))
+    let finish!: (value: unknown) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const rename = threads().updateThread("remote", {
+      title: "Old graph rename",
+    })
+    threadMocks.activeKgID.mockReturnValue("other")
+    threadMocks.resetGraphState()
+    threadMocks.activeKgID.mockReturnValue("")
+    threads().registerThreadMetadata({
+      ...makeSession("remote"),
+      title: "New title after return",
+    })
+    const selected = deferSelectedItems("remote")
+    threads().setActiveThreadId("remote")
+    await waitFor(() => expect(selected).toHaveLength(1))
+    const selectedSignal = threadMocks.fetchDittoAPIOrThrow.mock.calls.find(
+      ([url]) =>
+        typeof url === "function" && String(url()).includes("/items/remote")
+    )?.[2]?.signal
+    expect(selectedSignal).toBeDefined()
+    finish({ ok: true })
+    await rename
+    expect(selectedSignal!.aborted).toBe(false)
+    expect(
+      queryClient.getQueryState([
+        "sessions",
+        "",
+        "user-1",
+        "selected",
+        "remote",
+      ])?.fetchStatus
+    ).toBe("fetching")
+    selected[0]!({
+      item: { ...makeSession("remote"), title: "New live metadata title" },
+      agents: [],
+    })
+    await waitFor(() =>
+      expect(
+        threads()
+          .sessions()
+          .find((row) => row.id === "remote")?.title
+      ).toBe("New live metadata title")
+    )
   })
 
   it("isolates directory title updates by graph and account generation", () => {

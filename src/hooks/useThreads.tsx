@@ -547,6 +547,11 @@ export function ThreadProvider(props: {
       ...(params.pinned !== undefined ? { pinned: params.pinned } : {}),
     }
     const state = titleState
+    const inScope = () =>
+      user()?.uid === uid &&
+      activeKgID() === kgID &&
+      titleState === state &&
+      accountScopedStateVersion() === accountVersion
     if (params.title !== undefined) {
       advanceTitleRevision(sessionId)
       state.pending.set(sessionId, (state.pending.get(sessionId) ?? 0) + 1)
@@ -561,22 +566,17 @@ export function ThreadProvider(props: {
         }
       )
       if (!res.ok) throw new Error("Failed to update thread")
+      if (!inScope()) return
       await queryClient.cancelQueries({
         queryKey: selectedSessionKey(kgID, uid, sessionId),
         exact: true,
       })
-      if (
-        user()?.uid === uid &&
-        activeKgID() === kgID &&
-        titleState === state &&
-        accountScopedStateVersion() === accountVersion
-      ) {
-        // Directory-only mode has no active global lane to refetch. Publish
-        // successful edits to every loaded copy, including registered rows.
-        patchSidebarSession(sessionId, patch)
-        if (patch.status !== undefined && patch.status !== "active") {
-          pruneRegisteredSession(sessionId, kgID, uid)
-        }
+      if (!inScope()) return
+      // Directory-only mode has no active global lane to refetch. Publish
+      // successful edits to every loaded copy, including registered rows.
+      patchSidebarSession(sessionId, patch)
+      if (patch.status !== undefined && patch.status !== "active") {
+        pruneRegisteredSession(sessionId, kgID, uid)
       }
       queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
     } finally {
