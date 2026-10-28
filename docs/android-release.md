@@ -191,4 +191,6 @@ Android, which is why Android went first.
 
 Note that iOS versions are still hand-edited (`MARKETING_VERSION` /
 `CURRENT_PROJECT_VERSION` in `ios/App/App.xcodeproj/project.pbxproj`), currently
-`2.0.0` (16), and will drift from the release tags until that work lands.
+`2.12.1` (2012001). Bump them by hand to the release tag, using the same
+`major×1000000 + minor×1000 + patch` build number as Android's `versionCode`,
+until that work lands (DITTO-1590).
