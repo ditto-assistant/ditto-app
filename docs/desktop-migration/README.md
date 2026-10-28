@@ -281,6 +281,25 @@ Final landing, signing and distribution remain gated. Local account QR approval,
 real send acceptance, full data/identity migration, account-switch coverage and
 other native capabilities remain unfinished.
 
-Major-feature content follow-through is deferred until parity/acceptance: Peyton
-owns the next step to commission the blog/artwork and correct-account X Article
-draft under the parent delivery tracking. No publication or scheduling is implied.
+## Profile preservation rehearsal
+
+The fixture-only copier now snapshots both local-memory and chat-sync SQLite
+stores, Discord send receipts, packet assets and Pi transcripts. It hashes the
+reviewed database/journal cohort and recovers SQLite only from a private copy;
+it never opens the original database with SQLite. Same-sized source changes,
+changed plans, insufficient free space, symlinks and unlisted destination files
+fail closed. Unhandled profile entries remain explicit in the plan and receipt.
+Credentials and provider logins are not copied or activated.
+
+Nine fixtures pass under pinned Node 22 and Electron's embedded Node 24. A WAL
+fixture fails with the previous copier restored because that implementation
+creates shared-memory files beside the original source. The fixed fixture
+checks the original database/WAL bytes and absence of a new source SHM file.
+These are disposable fixtures: no real profile was inspected or migrated. The
+copier has no application or IPC entry point, and receipts say rehearsal-only.
+Full profile mapping, activation, rollback and real account acceptance remain
+unfinished.
+
+Major-feature content follow-through is deferred until parity/acceptance. The
+migration agent owns the next blog/artwork and correct-account X Article draft
+under the parent delivery tracking. No publication or scheduling is implied.
