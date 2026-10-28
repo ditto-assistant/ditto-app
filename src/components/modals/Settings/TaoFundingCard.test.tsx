@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   record: vi.fn(),
   connect: vi.fn(),
   approve: vi.fn(),
+  holdings: vi.fn(),
   user: (() => null) as () => User | null,
   native: false,
 }))
@@ -29,6 +30,9 @@ vi.mock("@/lib/bittensorPaymentWallet", async (original) => ({
   ...(await original<typeof import("@/lib/bittensorPaymentWallet")>()),
   connectPaymentWallet: mocks.connect,
   approveWalletPayment: mocks.approve,
+}))
+vi.mock("@/lib/bittensorAlphaHoldings", () => ({
+  discoverAlphaHoldings: mocks.holdings,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => mocks.user() }),
@@ -51,6 +55,7 @@ describe("TAO payment entry", () => {
     mocks.connect.mockResolvedValue([
       { address: payer, name: "Miner", source: "test" },
     ])
+    mocks.holdings.mockResolvedValue([])
     mocks.record.mockResolvedValue({ accepted: true })
     mocks.approve.mockResolvedValue("0xsubmitted")
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -106,6 +111,81 @@ describe("TAO payment entry", () => {
       senderAddress: payer,
     })
     expect(mocks.create.mock.calls[0][1]).not.toHaveProperty("amount")
+  })
+  it("discovers alpha only after selection and quotes the held subnet and validator", async () => {
+    mocks.holdings.mockResolvedValue([
+      {
+        id: `28:${payer}`,
+        netuid: 28,
+        hotkey: payer,
+        availableRao: "12000000000",
+        subnetName: "GM",
+      },
+    ])
+    mount()
+    await connect()
+    expect(mocks.holdings).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Subnet alpha" }))
+    const selection = await screen.findByLabelText("Alpha to pay with")
+    expect(selection).toHaveTextContent("GM · SN28 · Validator")
+    expect(
+      screen.queryByLabelText("Source subnet number")
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByLabelText("Staking validator hotkey")
+    ).not.toBeInTheDocument()
+    mocks.create.mockResolvedValue({ id: "waiting" })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Get payment quote" })
+      ).toBeEnabled()
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Get payment quote" }))
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce())
+    expect(mocks.create.mock.calls[0][1]).toMatchObject({
+      asset: "alpha",
+      netuid: 28,
+      sourceHotkey: payer,
+      senderAddress: payer,
+    })
+  })
+  it("discards stale holdings after changing account and blocks unverifiable balances", async () => {
+    let finish: (value: unknown[]) => void = () => {}
+    mocks.holdings
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve
+        })
+      )
+      .mockRejectedValueOnce(new Error("offline"))
+    mocks.connect.mockResolvedValue([
+      { address: payer, name: "First", source: "test" },
+      { address: "other", name: "Second", source: "test" },
+    ])
+    mount()
+    await connect()
+    fireEvent.click(screen.getByRole("button", { name: "Subnet alpha" }))
+    await waitFor(() => expect(mocks.holdings).toHaveBeenCalledWith(payer))
+    fireEvent.change(screen.getByLabelText("Paying account"), {
+      target: { value: "other" },
+    })
+    finish([
+      {
+        id: `28:${payer}`,
+        netuid: 28,
+        hotkey: payer,
+        availableRao: "100",
+        subnetName: "GM",
+      },
+    ])
+    expect(
+      await screen.findByText(/Could not verify your alpha balances/)
+    ).toBeVisible()
+    expect(screen.queryByLabelText("Alpha to pay with")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Get payment quote" })
+    ).toBeDisabled()
+    expect(mocks.approve).not.toHaveBeenCalled()
   })
   it("preserves request identity after an uncertain response", async () => {
     mocks.create.mockRejectedValue(new Error("connection lost"))

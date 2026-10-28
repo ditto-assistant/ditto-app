@@ -9,7 +9,7 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
-import { cryptoNetuid, formatCryptoCredit } from "@/api/cryptoPayments"
+import { formatCryptoCredit } from "@/api/cryptoPayments"
 import {
   createLiveCryptoIntent,
   type CreateLiveCryptoIntent,
@@ -32,6 +32,10 @@ import {
   type PaymentWalletAccount,
   PaymentWalletError,
 } from "@/lib/bittensorPaymentWallet"
+import {
+  type AlphaHolding,
+  discoverAlphaHoldings,
+} from "@/lib/bittensorAlphaHoldings"
 import { notifyError } from "@/lib/errors"
 import { isNativePlatform } from "@/lib/platform"
 
@@ -77,8 +81,11 @@ const WebTaoFundingCard: Component = () => {
     id = createUniqueId()
   const [usd, setUsd] = createSignal("25"),
     [asset, setAsset] = createSignal<"tao" | "alpha">("tao"),
-    [netuid, setNetuid] = createSignal("118"),
-    [sourceHotkey, setSourceHotkey] = createSignal("")
+    [holdings, setHoldings] = createSignal<AlphaHolding[]>([]),
+    [holdingId, setHoldingId] = createSignal(""),
+    [holdingsLoading, setHoldingsLoading] = createSignal(false),
+    [holdingsError, setHoldingsError] = createSignal(false),
+    [holdingsRefresh, setHoldingsRefresh] = createSignal(0)
   const [method, setMethod] = createSignal<"wallet" | "deposit">("wallet"),
     [accounts, setAccounts] = createSignal<PaymentWalletAccount[]>([]),
     [address, setAddress] = createSignal("")
@@ -111,6 +118,7 @@ const WebTaoFundingCard: Component = () => {
   })
   const selectedAccount = () =>
     accounts().find((account) => account.address === address())
+  const selectedHolding = () => holdings().find((h) => h.id === holdingId())
   const intent = () => status()?.intents.find((item) => item.id === activeId())
   const recordedHash = () =>
     intent()?.transactionHash ||
@@ -153,7 +161,7 @@ const WebTaoFundingCard: Component = () => {
     parseCreditUsdCents(usd()) !== null &&
     (method() === "deposit" ? asset() === "tao" : !!selectedAccount()) &&
     (asset() === "tao" ||
-      (cryptoNetuid(netuid()) !== null && !!sourceHotkey().trim()))
+      (!holdingsLoading() && !holdingsError() && !!selectedHolding()))
   const showError = (error: unknown, operation: string) => {
     if (error instanceof PaymentWalletError) {
       const text = {
@@ -201,6 +209,34 @@ const WebTaoFundingCard: Component = () => {
       if (user()?.uid === uid) setBusy(false)
     }
   }
+  createEffect(() => {
+    const payer = address(),
+      uid = user()?.uid,
+      selectedAsset = asset()
+    void holdingsRefresh()
+    let current = true
+    setHoldings([])
+    setHoldingId("")
+    setHoldingsError(false)
+    setHoldingsLoading(false)
+    onCleanup(() => {
+      current = false
+    })
+    if (!payer || !uid || selectedAsset !== "alpha") return
+    setHoldingsLoading(true)
+    void discoverAlphaHoldings(payer)
+      .then((next) => {
+        if (!current) return
+        setHoldings(next)
+        setHoldingId(next[0]?.id ?? "")
+      })
+      .catch(() => {
+        if (current) setHoldingsError(true)
+      })
+      .finally(() => {
+        if (current) setHoldingsLoading(false)
+      })
+  })
   const prepare = async () => {
     if (!canQuote()) return
     const account = user()!,
@@ -212,8 +248,8 @@ const WebTaoFundingCard: Component = () => {
       ...(method() === "wallet" ? { senderAddress: address() } : {}),
       ...(asset() === "alpha"
         ? {
-            netuid: cryptoNetuid(netuid())!,
-            sourceHotkey: sourceHotkey().trim(),
+            netuid: selectedHolding()!.netuid,
+            sourceHotkey: selectedHolding()!.hotkey,
           }
         : {}),
     }
@@ -416,46 +452,6 @@ const WebTaoFundingCard: Component = () => {
             <T>Subnet alpha</T>
           </Button>
         </div>
-        <Show when={asset() === "alpha"}>
-          <div class="space-y-3">
-            <div class="space-y-2">
-              <Label for={`${id}-netuid`}>
-                <T>Source subnet number</T>
-              </Label>
-              <Input
-                id={`${id}-netuid`}
-                inputMode="numeric"
-                value={netuid()}
-                disabled={busy()}
-                aria-invalid={cryptoNetuid(netuid()) === null || undefined}
-                onInput={(event) => {
-                  setNetuid(event.currentTarget.value)
-                  changed()
-                }}
-              />
-            </div>
-            <div class="space-y-2">
-              <Label for={`${id}-hotkey`}>
-                <T>Staking validator hotkey</T>
-              </Label>
-              <Input
-                id={`${id}-hotkey`}
-                value={sourceHotkey()}
-                disabled={busy()}
-                onInput={(event) => {
-                  setSourceHotkey(event.currentTarget.value)
-                  changed()
-                }}
-              />
-              <p class="text-sm text-muted-foreground">
-                <T>
-                  Use the validator holding the alpha you want to pay with.
-                  Availability and the amount are checked before payment.
-                </T>
-              </p>
-            </div>
-          </div>
-        </Show>
         <div class="space-y-2">
           <Label for={`${id}-method`}>
             <T>Wallet type</T>
@@ -552,6 +548,78 @@ const WebTaoFundingCard: Component = () => {
               </Button>
             </div>
           </Show>
+        </Show>
+        <Show when={asset() === "alpha" && method() === "wallet"}>
+          <div class="space-y-2">
+            <p class="text-sm text-muted-foreground">
+              <T>
+                Reads the selected account’s public alpha balances from
+                Bittensor Finney. Your wallet approves any payment separately.
+              </T>
+            </p>
+            <Show when={address()}>
+              <Show when={holdingsLoading()}>
+                <p role="status" class="text-sm">
+                  <T>Loading your alpha balances…</T>
+                </p>
+              </Show>
+              <Show when={holdingsError()}>
+                <p role="alert" class="text-sm">
+                  <T>
+                    Could not verify your alpha balances. Refresh to try again.
+                  </T>
+                </p>
+              </Show>
+              <Show
+                when={
+                  !holdingsLoading() &&
+                  !holdingsError() &&
+                  holdings().length === 0
+                }
+              >
+                <p role="status" class="text-sm">
+                  <T>This account has no available subnet alpha.</T>
+                </p>
+              </Show>
+              <Show when={holdings().length > 0}>
+                <Label for={`${id}-holding`}>
+                  <T>Alpha to pay with</T>
+                </Label>
+                <select
+                  id={`${id}-holding`}
+                  class="min-h-11 w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+                  value={holdingId()}
+                  disabled={busy() || holdingsLoading()}
+                  onChange={(event) => {
+                    setHoldingId(event.currentTarget.value)
+                    changed()
+                  }}
+                >
+                  <For each={holdings()}>
+                    {(holding) => (
+                      <option value={holding.id}>
+                        {holding.subnetName} · SN{holding.netuid} · Validator{" "}
+                        {holding.hotkey.slice(0, 8)}…{holding.hotkey.slice(-6)}{" "}
+                        · {formatRao(holding.availableRao)} alpha
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </Show>
+              <Button
+                type="button"
+                variant="ghost"
+                class="min-h-11"
+                disabled={busy() || holdingsLoading()}
+                onClick={() => {
+                  changed()
+                  setHoldingsRefresh((n) => n + 1)
+                }}
+              >
+                <T>Refresh alpha balances</T>
+              </Button>
+            </Show>
+          </div>
         </Show>
         <Show when={!intent()}>
           <Button
