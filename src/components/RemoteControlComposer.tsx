@@ -161,8 +161,9 @@ export default function RemoteControlComposer(
   const channels = () =>
     props.session?.metadata?.remoteControl?.transport === "channels"
   const connectionOnline = () =>
-    props.control.online ??
-    (isLocal() ? props.control.host?.online === true : true)
+    isLocal()
+      ? (props.control.online ?? props.control.host?.online === true)
+      : true
   const online = () => connectionOnline() && offlineSessionId() !== controlId()
   const deviceOnline = () => props.control.host?.online === true
   const queuedForReconnect = () => {

@@ -218,6 +218,8 @@ describe("RemoteControlComposer", () => {
     })
     renderComposer({
       placement: { kind: "cloud", executionRef: "x" },
+      // The server's session presence flag applies to local host sockets.
+      online: false,
       harness: "codex",
       mode: "headless",
     })
