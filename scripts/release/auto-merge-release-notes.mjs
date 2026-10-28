@@ -337,7 +337,6 @@ export function api(endpoint, options = {}) {
   })
   return output.trim() ? JSON.parse(output) : null
 }
-const pages = (endpoint) => api(endpoint, { paginate: true }).flat()
 function tagRef(version, request) {
   try {
     return request(`repos/${REPOSITORY}/git/ref/tags/v${version}`).ref
