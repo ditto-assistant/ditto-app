@@ -69,11 +69,89 @@ test("receipt verification detects changed files, parent symlinks and empty mani
   const receipt = fs.readFileSync(receiptPath);
   const transcript = path.join(f.destination, "pi/sessions/session.jsonl");
   fs.appendFileSync(transcript, "changed");
-  assert.throws(() => verifyMigration(f.destination), /does not match/);
+  assert.throws(() => verifyMigration(f.destination), /does not match|unreviewed/);
   fs.writeFileSync(receiptPath, JSON.stringify({ version: 1, state: "complete", files: [] }));
   assert.throws(() => verifyMigration(f.destination), /no database/);
   fs.writeFileSync(receiptPath, receipt);
   fs.rmSync(path.join(f.destination, "pi"), { recursive: true });
   fs.symlinkSync(path.join(f.source, "pi"), path.join(f.destination, "pi"));
-  assert.throws(() => verifyMigration(f.destination), /does not match/);
+  assert.throws(() => verifyMigration(f.destination), /does not match|unreviewed/);
+});
+
+test("review binds same-sized content and the concrete destination", async t => {
+  const f = fixture(t);
+  const plan = planMigration(f);
+  const transcript = path.join(f.source, "pi/sessions/session.jsonl");
+  fs.writeFileSync(transcript, fs.readFileSync(transcript, "utf8").replace("fixture", "changed"));
+  await assert.rejects(copyReviewedMigration(plan), /Source changed/);
+  assert.equal(fs.existsSync(f.destination), false);
+  const fresh = planMigration(f);
+  await assert.rejects(copyReviewedMigration({ ...fresh, destination: path.join(f.root, "unreviewed") }), /plan changed/);
+  assert.equal(fs.existsSync(path.join(f.root, "unreviewed")), false);
+});
+
+test("WAL recovery operates only on the private copy and creates no source sidecars", async t => {
+  const f = fixture(t);
+  const main = fs.readFileSync(f.database), wal = fs.readFileSync(f.database + "-wal");
+  f.db.close();
+  f.db.close = () => {};
+  fs.writeFileSync(f.database, main);
+  fs.writeFileSync(f.database + "-wal", wal);
+  fs.rmSync(f.database + "-shm", { force: true });
+  await copyReviewedMigration(planMigration(f));
+  assert.equal(fs.existsSync(f.database + "-shm"), false, "even source SQLite shared-memory state must remain untouched");
+  assert.deepEqual(fs.readFileSync(f.database), main);
+  assert.deepEqual(fs.readFileSync(f.database + "-wal"), wal);
+  const copied = new DatabaseSync(path.join(f.destination, "local-memory.sqlite"), { readOnly: true });
+  assert.equal(copied.prepare("SELECT value FROM settings WHERE key='fixture'").get().value, "from WAL");
+  copied.close();
+});
+
+test("profile rehearsal preserves sync queues, receipts and packet assets without activating them", async t => {
+  const f = fixture(t);
+  const sync = new DatabaseSync(path.join(f.source, "chat-sync.sqlite"));
+  sync.exec("PRAGMA journal_mode=WAL;CREATE TABLE sources(key TEXT,value TEXT);INSERT INTO sources VALUES('account-a','{\"pending\":true}');");
+  let syncOpen = true;
+  t.after(() => { if (syncOpen) sync.close(); });
+  fs.writeFileSync(path.join(f.source, "discord-send-receipts.json"), '{"intent":{"channelId":"chat","messageId":"delivered"}}');
+  fs.mkdirSync(path.join(f.source, "knowledge-packets", "fixture"), { recursive: true });
+  const asset = Buffer.alloc(2 * 1024 * 1024 + 17, 0x5a);
+  fs.writeFileSync(path.join(f.source, "knowledge-packets/fixture/asset.bin"), asset);
+  fs.writeFileSync(path.join(f.source, "pi/sessions/unrecognized.data"), "preserve at source; review separately");
+  const plan = planMigration(f);
+  assert.ok(plan.unhandled.includes("ditto-account.json"));
+  assert.ok(plan.unhandled.includes("pi/sessions/unrecognized.data"));
+  await copyReviewedMigration(plan);
+  const receipt = verifyMigration(f.destination);
+  assert.equal(receipt.activation, "rehearsal-only");
+  assert.deepEqual(fs.readFileSync(path.join(f.destination, "knowledge-packets/fixture/asset.bin")), asset);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.destination, "discord-send-receipts.json"))).intent.messageId, "delivered");
+  const copied = new DatabaseSync(path.join(f.destination, "chat-sync.sqlite"), { readOnly: true });
+  assert.equal(copied.prepare("SELECT value FROM sources WHERE key='account-a'").get().value, '{"pending":true}');
+  copied.close();
+  sync.close();
+  syncOpen = false;
+  assert.equal(fs.existsSync(path.join(f.destination, "ditto-account.json")), false);
+  assert.equal(fs.existsSync(path.join(f.destination, "pi/sessions/unrecognized.data")), false);
+});
+
+test("insufficient space rejects before creating a destination", async t => {
+  const f = fixture(t), plan = planMigration(f);
+  const original = fs.statfsSync;
+  fs.statfsSync = () => ({ bavail: 0, bsize: 4096 });
+  try { await assert.rejects(copyReviewedMigration(plan), /free space/); }
+  finally { fs.statfsSync = original; }
+  assert.equal(fs.existsSync(f.destination), false);
+});
+
+test("an ancestor symlink and extra destination credential file cannot pass review", async t => {
+  const f = fixture(t);
+  fs.renameSync(path.join(f.source, "pi"), path.join(f.root, "external-pi"));
+  fs.symlinkSync(path.join(f.root, "external-pi"), path.join(f.source, "pi"));
+  assert.throws(() => planMigration(f), /real source|symlink/);
+  fs.unlinkSync(path.join(f.source, "pi"));
+  fs.renameSync(path.join(f.root, "external-pi"), path.join(f.source, "pi"));
+  await copyReviewedMigration(planMigration(f));
+  fs.writeFileSync(path.join(f.destination, "ditto-account.json"), "fixture-unreviewed");
+  assert.throws(() => verifyMigration(f.destination), /unreviewed file/);
 });
