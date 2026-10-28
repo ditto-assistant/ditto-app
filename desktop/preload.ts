@@ -15,8 +15,8 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     status: () => ipcRenderer.invoke("desktop:local", "status"),
     chooseWorkspace: () =>
       ipcRenderer.invoke("desktop:local", "choose-workspace"),
-    run: (provider: string, prompt: string) =>
-      ipcRenderer.invoke("desktop:local", "run", provider, prompt),
+    run: (provider: string, prompt: string, sessionId?: string) =>
+      ipcRenderer.invoke("desktop:local", "run", provider, prompt, sessionId),
     cancel: (id: number) => ipcRenderer.invoke("desktop:local", "cancel", id),
     onEvent(callback: (event: unknown) => void) {
       const listener = (_event: IpcRendererEvent, value: unknown) =>

@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   notifyError: vi.fn(),
   readUserID: undefined as (() => string) | undefined,
   isPWA: true,
+  isDesktop: false,
   revision: (() => 0) as () => number,
   isNative: false,
   isNativeIOS: false,
@@ -71,6 +72,7 @@ vi.mock("@/api/subscriptions", () => ({
 vi.mock("@/lib/errors", () => ({ notifyError: mocks.notifyError }))
 
 vi.mock("@/lib/platform", () => ({
+  isDesktopApp: () => mocks.isDesktop,
   getPlatformInfo: () => ({ isPWA: mocks.isPWA }),
   isNativePlatform: () => mocks.isNative,
   isNativeIOSPlatform: () => mocks.isNativeIOS,
@@ -192,6 +194,8 @@ describe("BillingTabContent", () => {
   beforeEach(() => {
     vi.unstubAllEnvs()
     mocks.isPWA = true
+    mocks.isDesktop = false
+    delete window.dittoDesktop
     mocks.isNative = false
     mocks.isNativeIOS = false
     mocks.monthlyAmount = 10
@@ -540,53 +544,72 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Manage subscription")).toBeInTheDocument()
     expect(screen.queryByText("Managed through Apple")).toBeNull()
   })
-  it("clears the PWA spinner when external navigation leaves Ditto mounted and reopens the same portal", async () => {
-    mocks.userData.stripeCustomerID = "cus_test"
-    let complete!: (session: { url: string }) => void
-    mocks.createPortal.mockReturnValueOnce(
-      new Promise((resolve) => {
-        complete = resolve
-      })
-    )
-    render(() => <BillingTabContent />)
-    fireEvent.click(screen.getByRole("button", { name: "Manage subscription" }))
-    expect(
-      screen.getByRole("button", { name: "Opening portal" })
-    ).toBeDisabled()
-    expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
-    expect(mocks.assign).not.toHaveBeenCalled()
+  it.each(["PWA", "desktop"])(
+    "clears the %s spinner after external handoff and reopens the same portal",
+    async (surface) => {
+      mocks.isPWA = surface === "PWA"
+      mocks.isDesktop = surface === "desktop"
+      if (mocks.isDesktop) {
+        Object.defineProperty(window, "dittoDesktop", {
+          configurable: true,
+          value: {
+            platform: "electron",
+            openExternal: async (url: string) => {
+              mocks.assign(url)
+              return { ok: true }
+            },
+          },
+        })
+      }
+      mocks.userData.stripeCustomerID = "cus_test"
+      let complete!: (session: { url: string }) => void
+      mocks.createPortal.mockReturnValueOnce(
+        new Promise((resolve) => {
+          complete = resolve
+        })
+      )
+      render(() => <BillingTabContent />)
+      fireEvent.click(
+        screen.getByRole("button", { name: "Manage subscription" })
+      )
+      expect(
+        screen.getByRole("button", { name: "Opening portal" })
+      ).toBeDisabled()
+      expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
+      expect(mocks.assign).not.toHaveBeenCalled()
 
-    complete({ url: "https://billing.stripe.com/test-portal" })
-    await waitFor(() => {
+      complete({ url: "https://billing.stripe.com/test-portal" })
+      await waitFor(() => {
+        expect(
+          screen.getByText("Continue on Stripe in your browser")
+        ).toBeInTheDocument()
+        expect(screen.getByRole("button", { name: "Open again" })).toBeEnabled()
+      })
+      expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
+      const visibility = vi
+        .spyOn(document, "visibilityState", "get")
+        .mockReturnValue("hidden")
+      fireEvent(document, new Event("visibilitychange"))
+      visibility.mockRestore()
+      expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
       expect(
         screen.getByText("Continue on Stripe in your browser")
       ).toBeInTheDocument()
-      expect(screen.getByRole("button", { name: "Open again" })).toBeEnabled()
-    })
-    expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
-    const visibility = vi
-      .spyOn(document, "visibilityState", "get")
-      .mockReturnValue("hidden")
-    fireEvent(document, new Event("visibilitychange"))
-    visibility.mockRestore()
-    expect(screen.queryByText("Stripe opened in your browser")).toBeNull()
-    expect(
-      screen.getByText("Continue on Stripe in your browser")
-    ).toBeInTheDocument()
-    expect(screen.queryByText("Opening portal")).toBeNull()
-    expect(mocks.assign).toHaveBeenCalledExactlyOnceWith(
-      "https://billing.stripe.com/test-portal"
-    )
-    fireEvent.click(screen.getByRole("button", { name: "Open again" }))
-    expect(mocks.assign).toHaveBeenCalledTimes(2)
-    expect(mocks.assign).toHaveBeenLastCalledWith(
-      "https://billing.stripe.com/test-portal"
-    )
-    expect(mocks.createPortal).toHaveBeenCalledOnce()
-    expect(
-      screen.getByText("Continue on Stripe in your browser")
-    ).toBeInTheDocument()
-  })
+      expect(screen.queryByText("Opening portal")).toBeNull()
+      expect(mocks.assign).toHaveBeenCalledExactlyOnceWith(
+        "https://billing.stripe.com/test-portal"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Open again" }))
+      expect(mocks.assign).toHaveBeenCalledTimes(2)
+      expect(mocks.assign).toHaveBeenLastCalledWith(
+        "https://billing.stripe.com/test-portal"
+      )
+      expect(mocks.createPortal).toHaveBeenCalledOnce()
+      expect(
+        screen.getByText("Continue on Stripe in your browser")
+      ).toBeInTheDocument()
+    }
+  )
 
   it("does not flash an opened message in a normal browser tab before Stripe navigation commits", async () => {
     mocks.isPWA = false
@@ -744,7 +767,7 @@ describe("BillingTabContent", () => {
       throw new Error("navigation failed")
     })
     fireEvent.click(screen.getByRole("button", { name: "Open again" }))
-    expect(mocks.notifyError).toHaveBeenCalledOnce()
+    await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledOnce())
     expect(mocks.createPortal).toHaveBeenCalledOnce()
     expect(screen.getByRole("button", { name: "Open again" })).toBeEnabled()
     expect(screen.queryByText("Opening portal")).toBeNull()

@@ -20,10 +20,17 @@ export default function DesktopLocalTasks() {
   const [status, setStatus] = createSignal<DesktopLocalStatus>()
   const [prompt, setPrompt] = createSignal("")
   const [provider, setProvider] = createSignal("codex")
+  const [sessionId, setSessionId] = createSignal<string>()
   const [busy, setBusy] = createSignal(false)
   const [failed, setFailed] = createSignal(false)
   const draft = useComposerDraft({
-    agentID: () => "__desktop_local__:" + (status()?.workspace ?? "choose"),
+    agentID: () =>
+      [
+        "__desktop_local__",
+        status()?.workspace ?? "choose",
+        provider(),
+        sessionId() ?? "new",
+      ].join(":"),
     kgID: () => null,
     localOnly: true,
   })
@@ -49,8 +56,10 @@ export default function DesktopLocalTasks() {
   const choose = async () => {
     setFailed(false)
     const result = await api?.chooseWorkspace()
-    if (result?.ok) setStatus(result.value)
-    else setFailed(true)
+    if (result?.ok) {
+      setStatus(result.value)
+      setSessionId(undefined)
+    } else setFailed(true)
   }
   const run = async () => {
     if (!api || busy() || !prompt().trim()) return
@@ -58,7 +67,7 @@ export default function DesktopLocalTasks() {
     setFailed(false)
     const submitted = prompt()
     try {
-      const result = await api.run(provider(), submitted)
+      const result = await api.run(provider(), submitted, sessionId())
       if (!result.ok) {
         setFailed(true)
         return
@@ -146,35 +155,58 @@ export default function DesktopLocalTasks() {
             >
               <T>Clear draft</T>
             </Button>
+            <Show when={sessionId()}>
+              <Button variant="ghost" onClick={() => setSessionId(undefined)}>
+                <T>New conversation</T>
+              </Button>
+            </Show>
           </div>
           <Show when={failed()}>
             <p role="alert" class="text-sm text-muted-foreground">
               <T>Check the coding engine's setup and try again.</T>
             </p>
           </Show>
-          <For each={status()?.runs ?? []}>
-            {(run) => (
-              <article class="space-y-2 border-t border-border py-4">
-                <div class="flex items-start justify-between gap-3">
-                  <h4 class="text-sm font-semibold">{run.prompt}</h4>
-                  <Show when={status()?.active.includes(run.id)}>
+          <For each={status()?.runs.map((run) => run.id) ?? []}>
+            {(id) => {
+              const initial = status()!.runs.find((run) => run.id === id)!
+              const run = () =>
+                status()?.runs.find((run) => run.id === id) ?? initial
+              return (
+                <article class="space-y-2 border-t border-border py-4">
+                  <div class="flex items-start justify-between gap-3">
+                    <h4 class="text-sm font-semibold">{run().prompt}</h4>
+                    <Show when={status()?.active.includes(id)}>
+                      <Button
+                        variant="outline"
+                        onClick={async () => {
+                          await api?.cancel(id)
+                          await refresh()
+                        }}
+                      >
+                        <T>Stop</T>
+                      </Button>
+                    </Show>
+                  </div>
+                  <p class="text-sm text-muted-foreground">
+                    {run().provider} · {run().status}
+                  </p>
+                  <MarkdownRenderer>{run().response}</MarkdownRenderer>
+                  <Show
+                    when={run().session_id && !status()?.active.includes(id)}
+                  >
                     <Button
-                      variant="outline"
-                      onClick={async () => {
-                        await api?.cancel(run.id)
-                        await refresh()
+                      variant="ghost"
+                      onClick={() => {
+                        setProvider(run().provider)
+                        setSessionId(run().session_id!)
                       }}
                     >
-                      <T>Stop</T>
+                      <T>Continue conversation</T>
                     </Button>
                   </Show>
-                </div>
-                <p class="text-sm text-muted-foreground">
-                  {run.provider} · {run.status}
-                </p>
-                <MarkdownRenderer>{run.response}</MarkdownRenderer>
-              </article>
-            )}
+                </article>
+              )
+            }}
           </For>
         </div>
       </V2SettingsGroup>

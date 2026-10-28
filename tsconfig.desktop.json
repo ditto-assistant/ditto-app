@@ -4,6 +4,7 @@
     "allowImportingTsExtensions": true,
     "types": ["bun", "node"]
   },
+  "exclude": ["desktop/runtime/vendor/**"],
   "include": [
     "desktop/**/*.ts",
     "electron.vite.config.ts",

@@ -310,6 +310,7 @@ describe("desktop security policy", () => {
       "https://clawhub.ai/ditto/ditto",
       "https://docs.openclaw.ai/",
       "https://documentation.openclaw.ai/clawhub",
+      "https://heyditto.ai/docs/openclaw",
     ]) {
       expect(isAllowedExternalURL(url), url).toBe(true)
     }

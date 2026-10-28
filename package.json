@@ -87,7 +87,7 @@
     "test:auth-emulator": "./scripts/tests/run-auth-emulator-tests.sh",
     "desktop:dev": "bun scripts/desktop-dev.ts",
     "desktop:install-electron": "node node_modules/electron/install.js",
-    "desktop:build": "electron-vite build --config electron.vite.config.ts",
+    "desktop:build": "bun run desktop:build:providers && electron-vite build --config electron.vite.config.ts",
     "desktop:typecheck": "tsgo -p tsconfig.desktop.json",
     "desktop:pack": "bun run desktop:build && electron-builder --publish never --dir",
     "desktop:dist": "bun run desktop:build && electron-builder --publish never --publish never",
@@ -100,9 +100,13 @@
     "test:desktop-simulator-smoke": "bun run desktop:build && node scripts/tests/desktop-smoke.mjs --simulator",
     "test:desktop-security": "bun run desktop:build && node scripts/tests/desktop-security-audit.mjs",
     "test:desktop-release": "node scripts/tests/desktop-release-audit.mjs",
-    "generate:desktop-icons": "node scripts/generate-desktop-icons.mjs"
+    "generate:desktop-icons": "node scripts/generate-desktop-icons.mjs",
+    "desktop:build:providers": "node scripts/build-desktop-provider-runtime.mjs",
+    "test:desktop-native": "node scripts/build-desktop-provider-runtime.mjs --fixtures && node --test desktop/runtime/tests/*.node-test.cjs",
+    "test:desktop-policy": "vitest run --config vitest.desktop.config.ts"
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.276",
     "@capacitor-firebase/authentication": "^8.2.0",
     "@capacitor-firebase/messaging": "^8.0.0",
     "@capacitor/android": "^8.4.1",
@@ -183,11 +187,14 @@
     "tw-animate-css": "^1.4.0",
     "vite-plugin-pwa": "^1.3.0",
     "ws": "8.22.0",
+    "yaml": "2.9.0",
     "yazl": "3.3.1",
     "zod": "^4.3.6"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.4.1",
+    "@effect-desktop/platform-node": "npm:@effect/platform-node@4.0.0-rc.115",
+    "@effect-desktop/platform-node-shared": "npm:@effect/platform-node-shared@4.0.0-rc.115",
     "@effect/vitest": "4.0.5",
     "@faircopy/config": "1.11.0",
     "@faircopy/rules-nlp": "1.11.0",
@@ -208,6 +215,7 @@
     "@typescript/native-preview": "^7.0.0-dev.20260221.1",
     "ai": "^4.3.19",
     "conventional-changelog-conventionalcommits": "10.3.0",
+    "effect-desktop-rc": "npm:effect@4.0.0-rc.115",
     "electron": "42.3.0",
     "electron-builder": "26.8.1",
     "electron-vite": "5.0.0",

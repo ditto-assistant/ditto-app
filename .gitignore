@@ -76,3 +76,5 @@ pglite-debug.log
 # Isolated desktop builds and unsigned internal artifacts
 /dist-electron/
 /release/
+/desktop/runtime/native/
+/desktop/runtime/tests/fixtures/acp-mock-agent.mjs

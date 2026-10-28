@@ -28,6 +28,7 @@ export interface DesktopLocalRun {
   response: string
   status: string
   provider: string
+  session_id: string | null
 }
 
 export interface DesktopLocalStatus {
@@ -53,8 +54,9 @@ export interface DittoDesktopLocalAPI {
   chooseWorkspace(): Promise<DesktopLocalResult<DesktopLocalStatus>>
   run(
     provider: string,
-    prompt: string
-  ): Promise<DesktopLocalResult<{ id: number }>>
+    prompt: string,
+    sessionId?: string
+  ): Promise<DesktopLocalResult<{ id: number; sessionId: string }>>
   cancel(id: number): Promise<DesktopLocalResult<boolean>>
   onEvent(
     callback: (event: { id: number; type: string; text?: string }) => void

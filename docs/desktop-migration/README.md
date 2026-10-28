@@ -28,7 +28,7 @@ or credentials. Enumeration is not proof that a source has been ported.
 
 Foundation: ditto-app main 8ef2dd03468cb0498601acc0151e358adc40323d.
 Desktop reference: main 3af5058c8a4308d303e682537bf053d5fbdbce65.
-Brand reference: 9a6c12f20d93 (resolve full SHA before copying assets).
+Brand reference: 9a6c12f20d93df1e3f13227823cde430a98e49ef.
 The capability table is deliberately explicit about unfinished integration.
 Every branch/PR remains in the manifests until independently classified;
 unclassified means unresolved, never intentionally omitted.
@@ -112,5 +112,81 @@ not grant arbitrary filesystem scanning, deletion or organization permissions.
    DITTO-1273/1324 credential/history/fork-CI gates remain independent. Retain
    old repository, branches and user data until authorized cutover is proven.
 
-No merge, packaged build, install, remote transport, native auth, or live parity
-has been established by the initial inventory commit.
+## Implemented native slice and observed checks
+
+The app owns the Electron main/preload, navigation and permission policy, native
+commands, packaging and the current Ditto renderer. The selective port of app
+#1494 retains Nick Allen's attribution. A local coding panel is integrated into
+the existing Ditto Code settings with shared components and durable drafts.
+The host selects projects through a native folder dialog, persists task output
+in isolated SQLite, limits concurrency, drains owned subprocesses and records
+interrupted work without restarting it.
+
+Desktop #32 supplies bounded native modules; copying a module does not mean its
+feature is connected. Desktop #31 supplies the provider protocol worker and a
+143-file dependency closure, with original paths, hashes, license and attribution.
+Its Effect RC ABI is bundled into a separate worker process; current T3 transport
+uses Effect 4.0.5 in the Electron main process. All four provider fixtures exercise
+real child-process protocols, continuations, approval decisions and cancellation.
+There is no upstream renderer or application snapshot in the app dependency graph.
+
+The fixture-only migration module snapshots WAL-backed SQLite with backup semantics,
+copies Pi transcripts into an exclusive destination and verifies a complete checksum
+receipt. It excludes credentials, rejects symlinks and partial receipts and leaves
+source data untouched. It is not wired to installed user data. It does not establish
+a stopped-source cutover or complete identity/settings/channel migration.
+
+Observed on October 28, with this checkout's pinned Node 22.23.4:
+
+- Native suite: 130 tests, 128 passed, 2 optional Rust-binding skips.
+- Desktop policy and T3 transport: 84 tests passed in 9 files.
+- Billing tests: 49 passed, including the desktop portal handoff.
+- App and desktop TypeScript checks passed; static desktop security audit passed.
+- Actual Electron/current-app simulator smoke exercised project/task controls,
+  reload-persistent draft and disabled run without a project. Geometry was measured
+  in that fixture. Its baseline `/sessions/active` schema error remains separately
+  tracked; it did not prevent the tested settings flow.
+- An earlier native slice produced an unsigned macOS arm64 app and passed the
+  packaged shell smoke. The expanded provider worker and canonical icon still
+  require a rebuilt package and current-head smoke.
+
+The icon source is the canonical brand-kit dark 1024 PNG. Existing app theme tokens
+match the canonical kit; native window background uses the Carbon role tokens.
+This does not establish all-theme or production brand acceptance. Companion brand
+provenance: https://github.com/ditto-assistant/brand-kit/pull/28.
+
+Unfinished: OS-profile versus cloud-account isolation and account switches; native
+auth/passkeys/OAuth; actual installed CLI sessions; native tool/Computer Use consent
+and helper packaging; channels, Pi and OmniSynth integration; Tailscale/t3connect
+pairing and reconnect; full source dispositions; migration/cutover rehearsal; exact
+current-head review and deployment. No remote enrollment or installed-data mutation
+has occurred. The draft is not merge-ready and migration parity is not complete.
+
+## Moving owner dependencies
+
+The drift capture in `sources/drift-20261028.json` records 8 changes since the
+initial inventory (including this migration's own branch/PR). The newer snapshot
+contains 542 app branches and 2633 PRs; the initial snapshot is retained for audit.
+The file-level sweep inspected 738 unmerged app PRs (36,956 file rows) and all 5
+unmerged desktop PRs (158 file rows). Four historical app API count disagreements
+and two moving heads remain unresolved; enumeration is not reconciliation.
+Local metadata inspection covered 59 relevant checkouts with zero dirty snapshots;
+that is bounded point-in-time coverage, not proof that all disk WIP was inspected.
+
+Owner heads observed during this round:
+
+- app #3549: ccff898285d1bcd6b705fdf7a61988c03fc92b49; backend #3991:
+  73dd17219e57c166188eba9140bbff48d70d897a.
+- app #3550: 8b97598ca7573036ca58439e7dfeaa211a938986; backend #3987:
+  210ca4a1a2b10171194548ddfc1d30c227b0bc04.
+- app #3552: fde1c3308ec3d425f0becab7b3698c47095e4cef.
+- Solid 2 app #3539 remains a sequencing decision with Peyton; the app foundation
+  choice is already settled and is not reopened by that decision.
+
+Paired QA will carry reviewed exact owner backend commits into an isolated
+preview-only companion branch, record the full commit list and use one backend
+marker. That branch is not a product dependency shortcut. Final landing waits for
+owner backend merges, then app #3549/#3550, then rebases this migration onto the
+resulting main. Updated owner implementations win when heads drift. Both behaviors
+must pass together. The `/sessions/active` fixture failure must be independently
+reproduced; source inspection of #3550's new handler alone is not runtime proof.

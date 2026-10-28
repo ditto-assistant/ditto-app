@@ -8,6 +8,8 @@
   "trailingComma": "es5",
   "arrowParens": "always",
   "ignorePatterns": [
+    "desktop/runtime/vendor/**",
+    "desktop/runtime/native/**",
     "desktop/runtime/src/**",
     "desktop/runtime/tests/**",
     "desktop/transport/HostProcess.ts",
