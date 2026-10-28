@@ -664,6 +664,15 @@ func (s *server) handle(req request) (any, error) {
 			return nil, err
 		}
 		return s.listMessages(params.ChannelID, params.Limit)
+	case "message.receipt":
+		var params struct {
+			ChannelID string `json:"channelId"`
+			Key       string `json:"idempotencyKey"`
+		}
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			return nil, err
+		}
+		return s.readSendReceipt(params.ChannelID, params.Key)
 	case "message.send":
 		var params struct {
 			ChannelID      string `json:"channelId"`

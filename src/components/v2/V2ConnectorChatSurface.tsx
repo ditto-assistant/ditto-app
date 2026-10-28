@@ -1,3 +1,5 @@
+import { isLocalSessionID, localConnection } from "@/desktop/local-chat-state"
+import { useLocalConnectorMessages } from "@/desktop/local-chat-transport"
 /**
  * Native connector conversation view.
  *
@@ -2515,6 +2517,8 @@ const PlatformMessageRow: Component<{
 const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   props
 ) => {
+  const local = () =>
+    !!window.dittoDesktop?.channels && isLocalSessionID(props.session.id)
   const t = useT()
   const { user, accountScopedStateVersion } = useAuth()
   /** Where THIS account's place in THIS thread is remembered. */
@@ -2716,6 +2720,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // server-side (`kgID: null`). Nothing here is a second draft system.
   const composerDraft = useComposerDraft({
     agentID: () => props.session.id,
+    // A local provider chat has no cloud thread to own its unsent draft.
+    localOnly: local(),
     // A connector session belongs to its connection's graph, not to whatever
     // graph the app has active, so let the server derive it from the thread.
     kgID: () => null,
@@ -2946,7 +2952,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     }
   }
 
-  const thread = useConnectorMessages(() => props.session.id, {
+  const thread = (local() ? useLocalConnectorMessages : useConnectorMessages)(() => props.session.id, {
     onSendError: restoreThreadDraftAfterSendError,
     onSendSuccess: (sent) => {
       const captured = sentDrafts.get(sent.sessionID)
@@ -3192,8 +3198,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     }
   )
 
-  const connections = useConnectorConnections()
-  const groupMeLoadFailed = useConnectorAutoSync(() => props.session)
+  const connections = useConnectorConnections(() => !local())
+  const groupMeLoadFailed = useConnectorAutoSync(() =>
+    local() ? null : props.session
+  )
   const [whatsAppBackfill, setWhatsAppBackfill] = createSignal<
     "idle" | "loading" | "available" | "unavailable" | "error"
   >("idle")
@@ -3252,6 +3260,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // surface out for its skeleton and back — blurring the composer and zeroing
   // the scroller — inside one task.
   const connection = createMemo(() => {
+    if (local()) return localConnection(props.session)
     void user()?.uid // the connections key
     return connections.isPending
       ? null
@@ -3262,8 +3271,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   })
   const composer = createMemo(() =>
     connectorComposerState({
-      connectorsEnabled: connectorsEnabled(),
-      sendEnabled: sendFlagEnabled(),
+      connectorsEnabled: local() || connectorsEnabled(),
+      sendEnabled: local() || sendFlagEnabled(),
       provider: props.session.metadata?.provider?.toLowerCase(),
       threadKind:
         props.session.metadata?.connectorThreadKind?.trim() ||
@@ -3682,6 +3691,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    */
   const pingTyping = (): void => {
     if (
+      local() ||
       !composer().enabled ||
       connection()?.capabilities?.canSendTyping !== true
     )
@@ -3960,6 +3970,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   /** Stages files for the next message sent to the connector thread. */
   const attachFiles = (incoming: readonly File[]): void => {
+    if (local()) {
+      toast.error("Local chats currently send text only")
+      return
+    }
     if (editing()) {
       if (incoming.length)
         toast.error(t(msg("Finish editing before attaching files.")))
@@ -4049,6 +4063,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   /** Why attaching is unavailable right now, or "" when it is fine. */
   const attachDisabledReason = (): string => {
+    if (local()) return "Local chats currently send text only"
     if (editing()) return t(msg("Editing your message"))
     if (!composer().enabled) return composer().hint
     return thread.isSending() ? t(msg("Sending…")) : ""
@@ -4272,7 +4287,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // ------------------------------------------------------------- @mentions
 
   const participants = useConnectorParticipants(
-    () => props.session.id,
+    () => (local() ? null : props.session.id),
     mentionsRequested
   )
 
@@ -4513,7 +4528,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const DestinationToggle = () => (
-    <Show when={!props.privateMode && !props.externalDestinationToggle}>
+    <Show
+      when={!local() && !props.privateMode && !props.externalDestinationToggle}
+    >
       <ConnectorDestinationToggle
         session={props.session}
         threadDisabled={!composer().enabled}
@@ -4585,6 +4602,33 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         tabindex="0"
         aria-label={t(msg("Message history"))}
       >
+        <Show
+          when={
+            local() &&
+            (thread.isPending() ||
+              thread.isError() ||
+              thread.messages().length === 0)
+          }
+        >
+          <div
+            class="v2-connector-history-status"
+            role="status"
+            aria-live="polite"
+          >
+            <p>
+              {thread.isPending()
+                ? "Loading local messages…"
+                : thread.isError()
+                  ? "Couldn’t load messages from this chat on this Mac. Check your connection and access to this conversation."
+                  : "No messages are available in this local conversation."}
+            </p>
+            <Show when={!thread.isPending()}>
+              <button type="button" onClick={() => void thread.refresh()}>
+                Retry local messages
+              </button>
+            </Show>
+          </div>
+        </Show>
         <Show
           when={
             thread.hasMore() ||

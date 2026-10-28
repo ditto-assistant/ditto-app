@@ -1,3 +1,5 @@
+import { localSelection } from "@/desktop/local-chat-state"
+import { LocalChatSurface } from "@/desktop/lazy-local-chats"
 import { registerGenUIDeckCard } from "@/components/v2/genUIDeckIndex"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
@@ -460,6 +462,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
 
   const showComposer = () =>
+    !localSelection() &&
     shouldShowV2Composer(
       mainSurface(),
       filesDirectory.view(),
@@ -1718,7 +1721,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       class={[
         "chat-feed-container",
         {
-          "has-inline-connector": !!connectorChatSession(),
+          "has-inline-connector":
+            !!connectorChatSession() || !!localSelection(),
           "is-private-connector": !!connectorDittoSession(),
         },
       ]}
@@ -1741,6 +1745,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       </div>
       <div class="chat-feed-surface-stack">
         <Switch>
+          <Match
+            when={
+              localSelection() &&
+              (mainSurface() === "chat" || mainSurface() === "new-chat")
+            }
+          >
+            <Suspense fallback={<V2ConnectorChatSkeleton />}>
+              <LocalChatSurface />
+            </Suspense>
+          </Match>
           {/*
             Each surface gets its OWN <Suspense> so that a cold/pending query read
             inside it suspends only THIS region — not the single app-wide

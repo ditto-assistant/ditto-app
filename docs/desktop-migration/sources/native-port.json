@@ -24,7 +24,8 @@
     "destination": "desktop/runtime/src/channels.cjs",
     "sha256": "6b690939baf469bb0341ad0b443668b20111ccd8a7dd6b9325514e436960f403",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "6b690939baf469bb0341ad0b443668b20111ccd8a7dd6b9325514e436960f403"
+    "destinationSha256": "8efa51394502bd959a8e3b23a4304155deb2dd725cc77498f191859d4bbca5d2",
+    "adaptation": "Carry stable UI intent through native sends; prevent helper restart after closure. Original service/receipt behavior otherwise retained."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

@@ -80,14 +80,15 @@
     "source": "apps/desktop/native/local-channels/discord-sidecar/main.go",
     "destination": "desktop/runtime/native-src/discord-sidecar/main.go",
     "sourceSha256": "be337b4da36f0ed029bcf38929e1f3971bdb27324bbe512b132164c8005edb98",
-    "destinationSha256": "be337b4da36f0ed029bcf38929e1f3971bdb27324bbe512b132164c8005edb98",
+    "destinationSha256": "1b10f004f3bbda8675492751d3c2b89796cdde49d6c298f857c158d903087111",
     "disposition": "Peyton requires local Discord parity; credential/session and live account activation remain gated.",
     "supersedes": {
       "source": "native/discord-sidecar/main.go",
       "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
       "sourceSha256": "62ef8a138aff29e5d2b3404020c240ed9814d6af83bd469d25313c3f103e83f7",
       "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
-    }
+    },
+    "adaptation": "Add read-only message.receipt dispatch to reconcile uncertain sends; retain AGPL header and native source behavior."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

@@ -162,12 +162,23 @@ if (smokeMode === "local") {
 const expectedDesktopOrigin = new URL(desktopURL).origin
 const userDataDir = mkdtempSync(join(tmpdir(), "ditto-desktop-smoke-"))
 const externalOpenLogPath = join(userDataDir, "external-open.jsonl")
+const channelFixtureDir = join(userDataDir, "channel-fixtures")
+mkdirSync(channelFixtureDir)
+const quoteFixture = (value) => `'${value.replaceAll("'", "'\\''")}'`
+for (const service of ["discord", "telegram"]) {
+  writeFileSync(
+    join(channelFixtureDir, `ditto-${service}-sidecar`),
+    `#!/bin/sh\nexport DITTO_CHANNEL_FIXTURE_SERVICE=${service}\nexec ${quoteFixture(process.execPath)} ${quoteFixture(resolve("desktop/runtime/tests/fixtures/channel-sidecar.cjs"))} "$@"\n`,
+    { mode: 0o700 }
+  )
+}
 const env = {
   ...process.env,
   DITTO_DESKTOP_ENABLE_SMOKE_HOOKS: "true",
   DITTO_DESKTOP_EXTERNAL_OPEN_LOG_PATH: externalOpenLogPath,
   DITTO_DESKTOP_URL: desktopURL,
   DITTO_DESKTOP_USER_DATA_DIR: userDataDir,
+  DITTO_DESKTOP_CHANNEL_FIXTURE_DIR: channelFixtureDir,
   ELECTRON_DISABLE_SECURITY_WARNINGS: "true",
 }
 
@@ -689,11 +700,130 @@ async function assertSimulatorAppSmoke(page) {
     "Native controls must fit the app viewport"
   )
   const screenshot = resolve(".tmp/desktop-current-app.png")
-  await page.screenshot({ path: screenshot, fullPage: true })
+  await page.screenshot({ path: screenshot })
   logSimulatorSmokeStep(
     "current-app native Settings and reload-safe draft passed; screenshot " +
       screenshot
   )
+  assert.equal(
+    existsSync(join(userDataDir, "local-channels", "fixture-requests.jsonl")),
+    false,
+    "Opening Ditto must not access provider accounts before a local service is managed"
+  )
+  await page.evaluate(() => window.__dittoSimulator.openNewChat())
+  for (const service of ["discord", "telegram"]) {
+    const label = service === "discord" ? "Discord" : "Telegram"
+    const row = page
+      .getByRole("button", {
+        name: `${service} fixture conversation, Local ${label}`,
+        exact: true,
+      })
+      .first()
+    const expand = page.getByRole("button", {
+      name: `Expand ${label} chats`,
+      exact: true,
+    })
+    if (await expand.count()) await expand.first().click()
+    await page
+      .getByRole("button", { name: `Manage ${label} on this Mac`, exact: true })
+      .first()
+      .click()
+    await row.click({ timeout: 15000 })
+    const chat = page.getByRole("region", {
+      name: `${label} local chat`,
+      exact: true,
+    })
+    await chat
+      .getByText(`${service} local fixture`, { exact: true })
+      .waitFor({ timeout: 15000 })
+    const field = chat.locator("textarea")
+    const text = `Disposable ${label} native send fixture`
+    await field.fill(text)
+    await chat
+      .getByRole("button", { name: "Send message", exact: true })
+      .click()
+    await chat.getByText(text, { exact: true }).waitFor({ timeout: 15000 })
+    await page.waitForFunction(
+      (name) => {
+        const root = [...document.querySelectorAll("section")].find(
+          (el) => el.getAttribute("aria-label") === name
+        )
+        return root?.querySelector("textarea")?.value === ""
+      },
+      `${label} local chat`,
+      { timeout: 15000 }
+    )
+    const ambiguous = `${label} fixture ambiguous send`
+    await field.fill(ambiguous)
+    await chat
+      .getByRole("button", { name: "Send message", exact: true })
+      .click()
+    await chat.getByText(ambiguous, { exact: true }).waitFor({ timeout: 15000 })
+    assert.equal(
+      await field.inputValue(),
+      ambiguous,
+      "An uncertain receipt must preserve the native draft"
+    )
+    await page.waitForFunction(
+      (name) => {
+        const root = [...document.querySelectorAll("section")].find(
+          (el) => el.getAttribute("aria-label") === name
+        )
+        return (
+          root?.querySelector('button[aria-label="Send message"]')?.disabled ===
+          false
+        )
+      },
+      `${label} local chat`,
+      { timeout: 15000 }
+    )
+    await chat
+      .getByRole("button", { name: "Send message", exact: true })
+      .click()
+    await page.waitForFunction(
+      (name) => {
+        const root = [...document.querySelectorAll("section")].find(
+          (el) => el.getAttribute("aria-label") === name
+        )
+        return root?.querySelector("textarea")?.value === ""
+      },
+      `${label} local chat`,
+      { timeout: 15000 }
+    )
+    const requests = readFileSync(
+      join(userDataDir, "local-channels", "fixture-requests.jsonl"),
+      "utf8"
+    )
+      .trim()
+      .split("\n")
+      .map(JSON.parse)
+    const sends = requests.filter(
+      (r) =>
+        r.service === service &&
+        r.method === "message.send" &&
+        r.params?.content === ambiguous
+    )
+    assert.equal(
+      sends.length,
+      1,
+      "Uncertain UI retry must not submit a second native send"
+    )
+    assert.equal(
+      requests.filter(
+        (r) =>
+          r.service === service &&
+          r.method === "message.receipt" &&
+          r.params?.idempotencyKey === sends[0].params.idempotencyKey
+      ).length,
+      1
+    )
+    await page.screenshot({
+      path: resolve(`.tmp/desktop-local-${service}.png`),
+    })
+    logSimulatorSmokeStep(
+      `${label} native transcript, confirmed send, lost-response receipt recovery and composer cleanup passed using disposable peer`
+    )
+  }
 }
 
 async function waitForPageCount(browser, expectedCount) {

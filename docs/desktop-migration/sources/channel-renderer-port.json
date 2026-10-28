@@ -1,0 +1,68 @@
+[
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/renderer/local-chats.tsx",
+    "destination": "src/desktop/local-chats.tsx",
+    "sourceSha256": "749d3f1c0ee50c39fe33295824df11a2aa31cc5418a0dc256034204a6e7821f4",
+    "destinationSha256": "d42b8174d6af7e5f7db4ee0c2dd39ca8223e4f15a68d224746d9911dce3ad0c1",
+    "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
+    "adaptation": "Preserve native chat UI in current app; extract independent shared state/transport; current toast API; local-only drafts and native receipt intents; desktop-only lazy loading. Current app formatting and explicit native-account access retained."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/renderer/local-chat-model.ts",
+    "destination": "src/desktop/local-chat-model.ts",
+    "sourceSha256": "bf6f0791fd5be76ac1da7f78249c5ca22b8ee285ab2f4f8d2f69b17f2442b63a",
+    "destinationSha256": "42a7778e43c7300bcf2cebb329360b3714578800b2125438a395d46a89ff9b06",
+    "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
+    "adaptation": "Enable visible native services only when bridge is present; preserve stable send intent and captured local account ID."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/renderer/chat-sync.tsx",
+    "destination": "src/desktop/chat-sync.tsx",
+    "sourceSha256": "146c41b8b83d6fabec0b4afa38ef7a9a18f313ed936dda5c45188e3f6cf73e1e",
+    "destinationSha256": "bc70fcd3e7dd9949ac0326cdf84f7bf1b03666d9b990b2581aa8b594adaef7dc",
+    "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
+    "adaptation": "Use typed bounded bridge; guard initialization on native presence; retain captured Firebase principal/consent and exact receipt handling. Current app formatting and explicit native-account access retained."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/renderer/local-chats.tsx",
+    "destination": "src/desktop/local-chat-state.ts",
+    "sourceSha256": "749d3f1c0ee50c39fe33295824df11a2aa31cc5418a0dc256034204a6e7821f4",
+    "adaptation": "Extract native channel state and session projections without importing UI/query hooks into shared web navigation. Current app formatting and explicit native-account access retained.",
+    "destinationSha256": "96d4156261dfedd77b440ade3b6fb6ca3fd3c6e72bc90281d376bfd835d556d0"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/renderer/local-chats.tsx",
+    "destination": "src/desktop/local-chat-transport.ts",
+    "sourceSha256": "749d3f1c0ee50c39fe33295824df11a2aa31cc5418a0dc256034204a6e7821f4",
+    "adaptation": "Extract local transcript/composer transport; capture principal, account and retry identity; adapt current result types. Current app formatting and explicit native-account access retained.",
+    "destinationSha256": "dd20606dd11ad17e1b2b34b8fb1e2a789f1aa828cd4bd7be6476c43bb31c7615"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/desktop-shell.css",
+    "destination": "src/desktop/local-chats.css",
+    "sourceSha256": "bd8991a1a15b56597ea7cc264b347583a526c345291b3cfbf3db38af61ed614b",
+    "adaptation": "Extract 24 native chat rules only; use existing app role tokens rather than copying old shell styling.",
+    "destinationSha256": "80c7bf82ec187be69f17445dc43e8dbdaeea9da80bceeadf6e5600cf573571e8"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/local-chats.node-test.cjs",
+    "destination": "desktop/runtime/tests/local-chats.node-test.cjs",
+    "sourceSha256": "be0e9b2487c7f6d25d2dc64d34f7ade28279b8a937a29db63da1050c0bb3a8f0",
+    "adaptation": "Resolve extracted model/current built preload, preserve independent IPC listener checks, and check generated send intent argument.",
+    "destinationSha256": "11379090f39a77f32771631b88f035fc75c1cb6b651ec02ae9edfa2838e2807e"
+  }
+]
