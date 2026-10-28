@@ -10,7 +10,7 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-const sourceIcon = "public/icons/square/ditto-icon-square.png"
+const sourceIcon = "public/icons/desktop/source.png"
 const desktopIconsDir = "public/icons/desktop"
 
 const icnsEntries = [

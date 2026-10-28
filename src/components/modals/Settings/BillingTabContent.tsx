@@ -49,6 +49,7 @@ import {
 } from "@/lib/billingEnvironment"
 import {
   getPlatformInfo,
+  isDesktopApp,
   isNativeIOSPlatform,
   isNativePlatform,
 } from "@/lib/platform"
@@ -347,7 +348,7 @@ const WebBillingTabContent: Component<{
       })
       if (authUser()?.uid !== userID) return
       await openURLForCurrentPlatform(session.url)
-      if (isPWA)
+      if (isPWA || isDesktopApp())
         setPortalHandoff({
           userID,
           url: session.url,
@@ -363,7 +364,8 @@ const WebBillingTabContent: Component<{
     } finally {
       // Only installed apps stay on this page after an external handoff.
       // A normal tab keeps its loading state until navigation commits.
-      if (isPWA || authUser()?.uid !== userID) setBillingAction(null)
+      if (isPWA || isDesktopApp() || authUser()?.uid !== userID)
+        setBillingAction(null)
     }
   }
 

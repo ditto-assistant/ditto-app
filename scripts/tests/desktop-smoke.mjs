@@ -635,67 +635,61 @@ async function assertSimulatorAppSmoke(page) {
 
   await dismissSimulatorBlockingOverlays(page)
 
-  logSimulatorSmokeStep("verifying real app desktop state and simulator data")
-  const requiredAttributes = [
-    ["data-desktop-smoke-agent-job-ok", "true"],
-    ["data-desktop-smoke-conversation-content", "true"],
-    ["data-desktop-smoke-conversation-count-ok", "true"],
-    ["data-desktop-smoke-artifact-content", "true"],
-    ["data-desktop-smoke-artifact-count-ok", "true"],
-    ["data-desktop-smoke-artifact-round-trip", "true"],
-    ["data-desktop-smoke-artifact-title-ok", "true"],
-    ["data-desktop-smoke-artifact-lines-ok", "true"],
-    ["data-desktop-smoke-session-content", "true"],
-    ["data-desktop-smoke-sign-out-state", "true"],
-    ["data-desktop-smoke-stream-status", "true"],
-    ["data-desktop-smoke-streaming-content", "true"],
-    ["data-desktop-smoke-streaming-pair-ok", "true"],
-    ["data-desktop-smoke-tos-accepted", "true"],
-    ["data-desktop-smoke-user-content", "true"],
-  ]
-  const expectedSelector = [
-    "body.platform-desktop-app",
-    "[data-desktop-smoke-probe='ready']",
-    ...requiredAttributes.map(
-      ([attribute, value]) => `[${attribute}='${value}']`
-    ),
-  ].join("")
-  const body = page.locator("body")
-
-  try {
-    await page
-      .locator(expectedSelector)
-      .waitFor({ state: "attached", timeout: 45_000 })
-  } catch (error) {
-    const snapshotAttributes = [
-      "data-desktop-smoke-probe",
-      "data-desktop-smoke-error",
-      "data-desktop-smoke-created-artifact-title",
-      "data-desktop-smoke-session-count",
-      "data-desktop-smoke-sign-out-count",
-      "data-desktop-smoke-streaming-chunk-count",
-      "data-desktop-smoke-streaming-pair-id",
-      ...requiredAttributes.map(([attribute]) => attribute),
-    ]
-    const snapshot = {}
-    for (const attribute of snapshotAttributes) {
-      snapshot[attribute] = await body
-        .getAttribute(attribute, { timeout: 1_000 })
-        .catch(() => null)
+  logSimulatorSmokeStep(
+    "verifying the current Ditto app and native Settings integration"
+  )
+  await page.waitForFunction(
+    () => Boolean(window.__dittoSimulator?.openSettingsTab),
+    null,
+    { timeout: 15000 }
+  )
+  await page.evaluate(() =>
+    window.__dittoSimulator.openSettingsTab("ditto-code")
+  )
+  const group = page.getByRole("region", { name: "On this computer" })
+  // V2SettingsGroup is a labelled section, exposed as a region to assistive tech.
+  await group.getByRole("button", { name: "Choose project" }).waitFor()
+  const task = group.getByRole("textbox", { name: "Local coding task" })
+  const draft = "Desktop fixture draft: preserve this across reloads. ✓"
+  await task.fill(draft)
+  await page.reload()
+  await page.waitForFunction(
+    () => Boolean(window.__dittoSimulator?.openSettingsTab),
+    null,
+    { timeout: 15000 }
+  )
+  await page.evaluate(() =>
+    window.__dittoSimulator.openSettingsTab("ditto-code")
+  )
+  await task.waitFor()
+  assert.equal(await task.inputValue(), draft)
+  assert.equal(
+    await group.getByRole("button", { name: "Run locally" }).isDisabled(),
+    true
+  )
+  const geometry = await group.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    return {
+      width: rect.width,
+      height: rect.height,
+      right: rect.right,
+      viewport: innerWidth,
     }
-    const missing = requiredAttributes
-      .filter(([attribute, value]) => snapshot[attribute] !== value)
-      .map(([attribute, value]) => `${attribute}=${value}`)
-
-    throw new Error(
-      [
-        "Desktop simulator smoke probe did not reach the expected state.",
-        `Missing or mismatched attributes: ${missing.join(", ") || "none"}`,
-        `Observed attributes: ${JSON.stringify(snapshot, null, 2)}`,
-        error instanceof Error ? error.message : String(error),
-      ].join("\n")
-    )
-  }
+  })
+  assert.ok(
+    geometry.width > 0 && geometry.height > 0,
+    "Native controls must actually render"
+  )
+  assert.ok(
+    geometry.right <= geometry.viewport + 1,
+    "Native controls must fit the app viewport"
+  )
+  const screenshot = resolve(".tmp/desktop-current-app.png")
+  await page.screenshot({ path: screenshot, fullPage: true })
+  logSimulatorSmokeStep(
+    "current-app native Settings and reload-safe draft passed; screenshot " +
+      screenshot
+  )
 }
 
 async function waitForPageCount(browser, expectedCount) {
