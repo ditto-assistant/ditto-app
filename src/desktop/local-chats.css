@@ -1,0 +1,150 @@
+.ditto-local-badge {
+  flex: none;
+  font-weight: 500;
+  line-height: 1.5;
+  font-size: 10px;
+  padding: 0 5px;
+  border: 1px solid color-mix(in oklch, var(--primary) 35%, transparent);
+  border-radius: 5px;
+  color: var(--ditto-muted);
+  background: color-mix(in oklch, var(--primary) 8%, transparent);
+}
+.v2-studio-recent .ditto-local-badge {
+  margin-left: auto;
+}
+.ditto-local-connection {
+  font-size: 11px;
+  color: var(--ditto-muted);
+}
+.ditto-local-connection > span:first-child {
+  flex: 1;
+}
+.ditto-chat-search {
+  width: calc(100% - 20px);
+  margin: 5px 10px 8px;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in oklch, var(--ditto-ink) 12%, transparent);
+  border-radius: 8px;
+  background: var(--ditto-canvas);
+  color: var(--ditto-ink);
+  font: inherit;
+  font-size: 12px;
+}
+.ditto-integrated-chat {
+  --connector-destination-space: 0px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--ditto-ink);
+}
+.ditto-integrated-chat > .v2-connector-chat {
+  flex: 1;
+  min-height: 0;
+}
+.ditto-integrated-chat > .ditto-local-destination-shelf {
+  position: static;
+  flex: none;
+  width: min(calc(100% - 40px), calc(var(--v2-command-rail-max, 720px) - 16px));
+  max-width: none;
+  margin: 8px auto;
+  pointer-events: auto;
+}
+.ditto-integrated-chat-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 22px;
+  border-bottom: 1px solid
+    color-mix(in oklch, var(--ditto-ink) 10%, transparent);
+}
+.ditto-integrated-chat-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ditto-integrated-chat-head button {
+  margin-left: auto;
+}
+.ditto-integrated-chat-head button,
+.ditto-local-setup button {
+  border: 1px solid color-mix(in oklch, var(--ditto-ink) 14%, transparent);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--ditto-raised);
+  color: var(--ditto-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+.ditto-integrated-chat button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ditto-local-setup {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 32px;
+  overflow: auto;
+  text-align: center;
+}
+.ditto-local-setup h2 {
+  font-size: 24px;
+  margin: 0;
+}
+.ditto-local-setup p {
+  max-width: 460px;
+  color: var(--ditto-muted);
+  margin: 0;
+}
+.ditto-local-setup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.ditto-inbox-qr {
+  width: 220px;
+  max-width: 100%;
+  border-radius: 12px;
+}
+.ditto-chat-sync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 18px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.ditto-chat-sync:empty {
+  display: none;
+}
+.ditto-chat-sync button {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 9px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.ditto-chat-sync button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ditto-chat-sync-consent {
+  width: 100%;
+  max-width: 650px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--muted);
+}
+.ditto-chat-sync-consent p {
+  margin: 0 0 10px;
+  line-height: 1.5;
+}

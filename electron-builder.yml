@@ -10,8 +10,23 @@ files:
   - dist-electron/**
   - desktop/runtime/**
   - "!desktop/runtime/tests/**"
+  - "!desktop/runtime/vendor/**"
+  - "!desktop/runtime/native-src/**"
+  - "!desktop/runtime/native/bin/**"
   - public/icons/**
   - package.json
+extraResources:
+  - from: desktop/runtime/native/bin
+    to: channel-sidecars
+    filter:
+      - ditto-discord-sidecar
+      - ditto-telegram-sidecar
+  - from: desktop/runtime/native-src
+    to: channel-sidecars/licenses
+    filter:
+      - "**/LICENSE"
+      - "**/NOTICE.md"
+      - "**/THIRD_PARTY_LICENSES/**"
 mac:
   category: public.app-category.productivity
   extendInfo:

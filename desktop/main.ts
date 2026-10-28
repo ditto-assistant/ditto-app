@@ -16,6 +16,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   writeFileSync,
 } from "node:fs"
 import { dirname, join, resolve } from "node:path"
@@ -78,6 +79,84 @@ let localRuntime:
       close(): Promise<void>
     }
   | undefined
+let channelRuntime:
+  | {
+      call(
+        method: string,
+        service: unknown,
+        ...args: unknown[]
+      ): Promise<unknown>
+      syncCall(
+        method: string,
+        uid: unknown,
+        ...args: unknown[]
+      ): Promise<unknown>
+      close(): Promise<void>
+    }
+  | undefined
+
+function getChannelRuntime() {
+  if (!channelRuntime) {
+    const { ChannelRuntime } = nativeRequire(
+      app.isPackaged
+        ? join(app.getAppPath(), "desktop/runtime/channel-host.cjs")
+        : resolve(desktopMainDir, "../../desktop/runtime/channel-host.cjs")
+    )
+    let binaryDir = app.isPackaged
+      ? join(process.resourcesPath, "channel-sidecars")
+      : resolve(desktopMainDir, "../../desktop/runtime/native/bin")
+    const fixtureDir = process.env.DITTO_DESKTOP_CHANNEL_FIXTURE_DIR
+    if (areSmokeHooksEnabled() && fixtureDir) {
+      const fixture = realpathSync(fixtureDir)
+      if (!fixture.startsWith(realpathSync(app.getPath("userData")) + "/"))
+        throw new Error(
+          "Channel fixture must stay inside the disposable smoke profile."
+        )
+      binaryDir = fixture
+    }
+    channelRuntime = new ChannelRuntime({
+      home: join(app.getPath("userData"), "local-channels"),
+      binaryDir,
+      emit: (event: unknown) => {
+        for (const window of BrowserWindow.getAllWindows())
+          if (desktopAppWebContents.has(window.webContents))
+            window.webContents.send("desktop:channel-event", event)
+      },
+    })
+  }
+  return channelRuntime!
+}
+
+for (const [channel, sync] of [
+  ["desktop:channels", false],
+  ["desktop:chat-sync", true],
+] as const) {
+  ipcMain.handle(
+    channel,
+    async (event, method: unknown, scope: unknown, ...args: unknown[]) => {
+      if (quitting || !trustedSender(event) || typeof method !== "string")
+        return { ok: false, code: "unauthorized" }
+      try {
+        if (!sync && method === "messages-settings" && scope === "imessage") {
+          await shell.openExternal(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+          )
+          return { ok: true }
+        }
+        const runtime = getChannelRuntime()
+        return {
+          ok: true,
+          value: await (sync
+            ? runtime.syncCall(method, scope, ...args)
+            : runtime.call(method, scope, ...args)),
+        }
+      } catch (error) {
+        logDesktopError("Local chat operation failed", error)
+        return { ok: false, code: "local-operation-failed" }
+      }
+    }
+  )
+}
 
 function trustedSender(event: Electron.IpcMainInvokeEvent): boolean {
   return (
@@ -173,12 +252,14 @@ ipcMain.handle(
 let drained = false
 let quitting = false
 app.on("before-quit", (event) => {
-  if (!localRuntime || drained) return
+  if ((!localRuntime && !channelRuntime) || drained) return
   event.preventDefault()
   quitting = true
   const runtime = localRuntime
+  const chats = channelRuntime
   localRuntime = undefined
-  void runtime.close().finally(() => {
+  channelRuntime = undefined
+  void Promise.allSettled([runtime?.close(), chats?.close()]).finally(() => {
     drained = true
     app.quit()
   })

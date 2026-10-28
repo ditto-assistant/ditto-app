@@ -33,8 +33,8 @@
     "source": "desktop/main.ts",
     "destination": "desktop/main.ts",
     "sha256": "8ac4a799810e1e0a26e36fe210fe47f11062dc860992d8a9385b2aead1faa123",
-    "destinationSha256": "3c43eb7a2479cfee7c282d72b1b7916297ee12894ef2c0f2c4113a3fda1374ed",
-    "adaptation": "Integrate trusted native task IPC, owned runtime drain and explicit approval dialogs; resolve packaged/dev runtime paths; canonical Carbon background."
+    "destinationSha256": "adbc802f728d1830ae047ad790650e71e99bd314dc7a750ab099d54b4b4dace5",
+    "adaptation": "Integrate trusted native task IPC, owned runtime drain and explicit approval dialogs; resolve packaged/dev runtime paths; canonical Carbon background. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging."
   },
   {
     "repository": "ditto-assistant/ditto-app",
@@ -61,8 +61,8 @@
     "source": "desktop/preload.ts",
     "destination": "desktop/preload.ts",
     "sha256": "ac9a12d16fac5b05cd2477d5a4c7cc5ce6dc1c80715ccbbad4d40245b9b3d937",
-    "destinationSha256": "680ffe21e5ec7d6ad0b5a2125db1deeb79abd478014737426d67d674827eac1c",
-    "adaptation": "Expose bounded local-task and read-only network IPC methods."
+    "destinationSha256": "ecf86eb561e93bc9f403c697b47ece1a30e8aa239aa29e6a44207f5d7b333433",
+    "adaptation": "Expose bounded local-task and read-only network IPC methods. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging."
   },
   {
     "repository": "ditto-assistant/ditto-app",
@@ -108,8 +108,8 @@
     "source": "electron-builder.yml",
     "destination": "electron-builder.yml",
     "sha256": "b3a9ba1a743e682053db314e68197673d98285f8bd14a7e69fe6d72cabff5e99",
-    "destinationSha256": "02dd586449e7e5cf51fd1eaff4b190a1562a9d4bc56204604935de96c439ad67",
-    "adaptation": "Package bounded native runtime resources; no upstream application."
+    "destinationSha256": "090f01d1534457ecdb715778a32efbae330e5b6a571c2b066661b707a16e3c83",
+    "adaptation": "Package bounded native runtime resources; no upstream application. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging."
   },
   {
     "repository": "ditto-assistant/ditto-app",
@@ -258,8 +258,8 @@
     "source": "scripts/tests/desktop-smoke.mjs",
     "destination": "scripts/tests/desktop-smoke.mjs",
     "sha256": "b9d438c73c2b870c5341e3af989e97d845d1d1cc001db7a3bd846a419f31d1f4",
-    "destinationSha256": "ce090d91a90ff4523473dee83142f1eb49faa8842c3dc2dac79670851bd891ea",
-    "adaptation": "Exercise actual current-app settings and durable draft in Electron simulator; retain shell/policy smoke."
+    "destinationSha256": "5aa17903fce27abcb1103a2758212941a8e4a79a913094242dcb8cb31f507beb",
+    "adaptation": "Exercise actual current-app settings and durable draft in Electron simulator; retain shell/policy smoke. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging."
   },
   {
     "repository": "ditto-assistant/ditto-app",
@@ -304,8 +304,8 @@
     "source": "src/types/desktop.d.ts",
     "destination": "src/types/desktop.d.ts",
     "sha256": "0228b6e4806154a53633f87e471d45ba0294b6a85a606c86a7309cab502c4fc4",
-    "destinationSha256": "6a259a8f84bf2d23d6d2cd588f68843a7f1380dc6b08af2383c15471aa7454c1",
-    "adaptation": "Type bounded local task/status/event/continuation and read-only network bridge."
+    "destinationSha256": "61ab296b4d0866eccbc97daf77225ce441aeb6bfba57d34fcbe25053d07caae0",
+    "adaptation": "Type bounded local task/status/event/continuation and read-only network bridge. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging."
   },
   {
     "repository": "ditto-assistant/ditto-app",

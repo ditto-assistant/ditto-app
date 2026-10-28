@@ -1,3 +1,11 @@
+import {
+  initializeLocalChannels,
+  localSessions,
+  localServices,
+  localServiceName,
+  isLocalSessionID,
+} from "@/desktop/local-chat-state"
+import { LocalChatRows, LocalChatRow } from "@/desktop/lazy-local-chats"
 import { FLAG_MCP_AUTO_ROUTING } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { LogOut, Moon, Sun, UserRound } from "lucide-solid"
@@ -886,9 +894,12 @@ function V2StudioRecentChats(props: {
   // single order, the way Codex and Claude present Recents.
   const recent = createMemo(() =>
     sortRows(
-      rows().filter((session) => !session.pinned && !inCustomSection(session))
+      [...rows(), ...localSessions()].filter(
+        (session) => !session.pinned && !inCustomSection(session)
+      )
     )
   )
+  initializeLocalChannels()
   const appGroups = createMemo(() => {
     const groups = new Map<
       string,
@@ -943,6 +954,16 @@ function V2StudioRecentChats(props: {
       }
       group.total = Math.max(group.total, count.total)
       groups.set(id, group)
+    }
+    for (const provider of localServices) {
+      if (!groups.has(provider))
+        groups.set(provider, {
+          id: provider,
+          label: localServiceName(provider),
+          provider,
+          rows: [],
+          total: 1,
+        })
     }
     return [...groups.values()].sort(
       (left, right) =>
@@ -1284,6 +1305,10 @@ function V2StudioRecentChats(props: {
     nested?: boolean
     avatarEnabled?: boolean
   }) => {
+    if (isLocalSessionID(row.session().id))
+      return (
+        <LocalChatRow session={row.session()} onNavigate={props.onNavigate} />
+      )
     const displayTitle = () => row.displayTitle || title(row.session())
     return (
       <div
@@ -1679,17 +1704,31 @@ function V2StudioRecentChats(props: {
   }) => {
     const isCollapsed = () =>
       !!group.collapsible && !!group.id && !expandedApps().has(group.id)
+    const [groupSearch, setGroupSearch] = createSignal("")
+    const hasCloudLane = () => !!group.scoped && group.provider !== "imessage"
     const lane = useAppScopedThreads({
       provider: () =>
         group.scoped
           ? (group.provider ?? (group.id === "ditto" ? "ditto" : ""))
           : "",
-      search: () => "",
-      enabled: () => !!group.scoped && !isCollapsed(),
+      search: groupSearch,
+      enabled: () => hasCloudLane() && !isCollapsed(),
     })
+    const [localLimit, setLocalLimit] = createSignal(30)
+    const matchesSearch = (row: Session) =>
+      row.title.toLowerCase().includes(groupSearch().trim().toLowerCase())
+    const nativeRows = createMemo(() =>
+      localSessions().filter(
+        (row) => row.metadata?.provider === group.provider && matchesSearch(row)
+      )
+    )
     const visibleRows = createMemo(() => {
       if (!group.scoped) return group.rows
-      const rows = dedupeSessions([...group.rows, ...lane.sessions()]).filter(
+      const rows = dedupeSessions([
+        ...group.rows,
+        ...lane.sessions(),
+        ...nativeRows().slice(0, localLimit()),
+      ]).filter(
         (session) =>
           !session.pinned &&
           !inCustomSection(session) &&
@@ -1699,7 +1738,7 @@ function V2StudioRecentChats(props: {
       // Connector thread shells can refresh independently of messages. Keep
       // the expanded app list in message-activity order when a selected row
       // re-enters the recent lane with a newer shell timestamp.
-      return sortRows(rows)
+      return sortRows(rows.filter(matchesSearch))
     })
     const contentId = () =>
       group.id ? `v2-studio-app-group-${group.id}` : undefined
@@ -1751,15 +1790,33 @@ function V2StudioRecentChats(props: {
             </Show>
           </div>
           <div id={contentId()} hidden={isCollapsed()}>
+            <Show when={window.dittoDesktop?.channels && group.provider}>
+              <input
+                class="ditto-chat-search"
+                type="search"
+                placeholder={`Search ${group.label} chats`}
+                aria-label={`Search ${group.label} chats`}
+                value={groupSearch()}
+                onInput={(event) => {
+                  setGroupSearch(event.currentTarget.value)
+                  setLocalLimit(30)
+                }}
+              />
+            </Show>
+            <LocalChatRows
+              provider={group.provider}
+              showConversations={false}
+              onNavigate={props.onNavigate}
+            />
             <Show
-              when={group.scoped && lane.isPending() && !visibleRows().length}
+              when={hasCloudLane() && lane.isPending() && !visibleRows().length}
             >
               <p class="v2-studio-sidebar-status" role="status">
                 Loading {group.label} chats…
               </p>
             </Show>
             <Show
-              when={group.scoped && lane.isError() && !visibleRows().length}
+              when={hasCloudLane() && lane.isError() && !visibleRows().length}
             >
               <p class="v2-studio-sidebar-status" role="status">
                 Couldn’t load {group.label} chats.
@@ -1787,7 +1844,16 @@ function V2StudioRecentChats(props: {
             >
               <DittoAgents sessions={visibleRows} />
             </Show>
-            <Show when={group.scoped}>
+            <Show when={nativeRows().length > localLimit()}>
+              <button
+                type="button"
+                class="v2-studio-sidebar-retry"
+                onClick={() => setLocalLimit((value) => value + 30)}
+              >
+                Show more local chats
+              </button>
+            </Show>
+            <Show when={hasCloudLane()}>
               <InfiniteListSentinel
                 hasMore={lane.hasNextPage}
                 isFetching={lane.isFetching}

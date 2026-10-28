@@ -213,6 +213,15 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			return nil, errors.New("channelId is required")
 		}
 		return s.listMessages(input.ChannelID, input.Limit, input.BeforeID)
+	case "message.receipt":
+		var input struct {
+			ChannelID string `json:"channelId"`
+			Key       string `json:"idempotencyKey"`
+		}
+		if err := json.Unmarshal(params, &input); err != nil {
+			return nil, err
+		}
+		return s.readSendReceipt(input.ChannelID, input.Key)
 	case "message.send":
 		var input struct {
 			ChannelID       string   `json:"channelId"`

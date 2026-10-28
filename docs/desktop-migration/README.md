@@ -35,19 +35,19 @@ unclassified means unresolved, never intentionally omitted.
 
 ## Capability map and implementation order
 
-| Source                                                          | Capability                                                                                                                                                | Destination                                              | Validation needed                                                                                  | Disposition                                           |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| app main                                                        | Mature Ditto product, auth, chat, files, settings                                                                                                         | Existing src/                                            | Existing focused tests, simulator and packaged app                                                 | Foundation retained                                   |
-| app #1494, Nick Allen, 004a62c060ad5a53720798557d5b7d79d6fd2ae4 | Electron shell, navigation/permission policy, auth popup, native commands, packaging/smokes                                                               | desktop/, src/lib/desktop\*, build scripts               | Port original focused tests; current-app packaged auth, passkeys, OAuth callback and install smoke | Inspect and port selectively; avoid old app snapshot  |
-| desktop main                                                    | Local memory/index, channels/chat sync, browser, native Computer Use, Pi, Codex/Claude/Cursor/Grok, device network, remote control, Teleport, maintenance | desktop/runtime/, native bridge; existing Ditto surfaces | Source node tests, isolated data, real local harness, multi-harness/recovery                       | Bounded module extraction pending                     |
-| desktop #31, Omar, ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703     | Shared T3 provider runtime                                                                                                                                | desktop/runtime/provider adapters                        | Compare actual changed modules, protocol tests and real CLI sessions                               | Pending; reconcile with main provider runner          |
-| desktop #32, Omar, d30f75371f4d6dfec39c394e58cda65adeacfec7     | Agent Computer Use                                                                                                                                        | Native consent/tool boundary                             | Fixture denials, real approved device use, revoke/recover                                          | Pending; reconcile latest source with main            |
-| desktop #29, Omar, d734e95d6bb84dfb928d1efaaec0c87b2c9d7bab     | OmniSynth MCP tools                                                                                                                                       | Bounded native tool module                               | Tool contract and DAW fixture/real supported smoke                                                 | Pending                                               |
-| desktop #16, Peyton, 04c20839c104247d069b3d7cd7228f7d1a5a369f   | Telegram build/fork operations                                                                                                                            | Native channel build/operations where applicable         | Inspect delta versus shipped channels                                                              | Pending disposition; no silent retirement             |
-| desktop #35, 7dc5c038a0dcefa24db573fd9977079d4bcbf2d4           | Closed unmerged agent merge-command permissions                                                                                                           | Contributor guidance only if still applicable            | Inspect actual patch                                                                               | Unresolved; not product functionality                 |
-| app #3539, 48053e4788 (full SHA in manifest)                    | Solid 2 RC                                                                                                                                                | Existing src/ after intended base reconciliation         | Framework migration owner's checks plus desktop tests                                              | Active independent work; do not overwrite             |
-| app #3549, 4dd12c868980615335c9605790116c7d6b44c27b             | Agent message provenance                                                                                                                                  | Existing chat renderer/protocol                          | DITTO-1610 owner regression and latest backend save-path repair                                    | Active WIP, not completed; recheck before integration |
-| All other branch/PR heads in manifests                          | Shipped, unfinished, competing, historical or asset-only work                                                                                             | Per-source destination required after delta inspection   | Exact patch, overlap, authorship, tests and drift                                                  | Unclassified; migration cannot be called complete     |
+| Source                                                          | Capability                                                                                                                                                | Destination                                              | Validation needed                                                                                  | Disposition                                                                                |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| app main                                                        | Mature Ditto product, auth, chat, files, settings                                                                                                         | Existing src/                                            | Existing focused tests, simulator and packaged app                                                 | Foundation retained                                                                        |
+| app #1494, Nick Allen, 004a62c060ad5a53720798557d5b7d79d6fd2ae4 | Electron shell, navigation/permission policy, auth popup, native commands, packaging/smokes                                                               | desktop/, src/lib/desktop\*, build scripts               | Port original focused tests; current-app packaged auth, passkeys, OAuth callback and install smoke | Selective shell integrated; native auth/passkeys still pending                             |
+| desktop main                                                    | Local memory/index, channels/chat sync, browser, native Computer Use, Pi, Codex/Claude/Cursor/Grok, device network, remote control, Teleport, maintenance | desktop/runtime/, native bridge; existing Ditto surfaces | Source node tests, isolated data, real local harness, multi-harness/recovery                       | 43 modules extracted; coding/channel slice integrated; remaining activation pending        |
+| desktop #31, Omar, ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703     | Shared T3 provider runtime                                                                                                                                | desktop/runtime/provider adapters                        | Compare actual changed modules, protocol tests and real CLI sessions                               | Isolated worker and protocol fixtures integrated; live CLI accounts pending                |
+| desktop #32, Omar, d30f75371f4d6dfec39c394e58cda65adeacfec7     | Agent Computer Use                                                                                                                                        | Native consent/tool boundary                             | Fixture denials, real approved device use, revoke/recover                                          | Latest native modules extracted; consent/helper activation pending                         |
+| desktop #29, Omar, d734e95d6bb84dfb928d1efaaec0c87b2c9d7bab     | OmniSynth MCP tools                                                                                                                                       | Bounded native tool module                               | Tool contract and DAW fixture/real supported smoke                                                 | Pending                                                                                    |
+| desktop #16, Peyton, 04c20839c104247d069b3d7cd7228f7d1a5a369f   | Telegram build/fork operations                                                                                                                            | Native channel build/operations where applicable         | Inspect delta versus shipped channels                                                              | Credential validator/build helper retained; active local channel Go/UI integrated in draft |
+| desktop #35, 7dc5c038a0dcefa24db573fd9977079d4bcbf2d4           | Closed unmerged agent merge-command permissions                                                                                                           | Contributor guidance only if still applicable            | Inspect actual patch                                                                               | Inspected: old fork CLI permission only; current repository authorization retained         |
+| app #3539, 48053e4788 (full SHA in manifest)                    | Solid 2 RC                                                                                                                                                | Existing src/ after intended base reconciliation         | Framework migration owner's checks plus desktop tests                                              | Active independent work; do not overwrite                                                  |
+| app #3549, ccff898285d1bcd6b705fdf7a61988c03fc92b49             | Agent message provenance                                                                                                                                  | Existing chat renderer/protocol                          | DITTO-1610 owner regression and latest backend save-path repair                                    | Active WIP, not completed; recheck before integration                                      |
+| All other branch/PR heads in manifests                          | Shipped, unfinished, competing, historical or asset-only work                                                                                             | Per-source destination required after delta inspection   | Exact patch, overlap, authorship, tests and drift                                                  | Unclassified; migration cannot be called complete                                          |
 
 Incompatible alternatives require an explicit disposition from Peyton.
 Examples already surfaced to the coordinating chat: #1405 explicitly competes
@@ -231,3 +231,56 @@ packaging from a stable source snapshot before interpreting this as a runtime
 regression. The earlier packaged-shell pass does not validate this expanded build.
 Electron run-as-node ASAR fixtures independently pass all six provider tests.
 The host's project history check also fails with the scope-before-limit fix reverted.
+
+## Native channel slice: integrated, private QA only
+
+The source's Ditto-native Solid UI is now ordinary app source under `src/desktop`.
+Its state and transport are independent modules; native UI loads behind a guarded
+lazy boundary. The current sidebar, shared header, transcript/composer and surface
+coordinator host the feature. There is no alternate T3 renderer or build-time
+product overlay. Native drafts use the existing durable mirror with no cloud draft
+endpoint. Provider access begins when the person manages a local service; merely
+opening the shared app does not restore local credentials.
+
+Native IPC exposes only enumerated chat/sync operations. Sends capture the selected
+native account, destination, content hash and durable logical intent. Confirmed
+receipts survive restart. An uncertain or crash-pending claim may recover only via
+`message.receipt`; missing receipts stay fenced instead of submitting again. Both
+Go helpers implement that read-only operation. Closing drains owned children and
+prevents a queued operation from restarting a closed channel component.
+
+Observed with disposable peers in the actual unsigned macOS arm64 package:
+
+- Discord and Telegram rows, native transcripts, explicit sends and confirmed
+  composer cleanup passed through the current shared UI.
+- A simulated response lost after delivery retained the draft; retry performed
+  one receipt lookup and no second outbound send, for each provider.
+- Opening the app before managing either service made zero provider requests.
+- Both Go helper suites passed, including receipt reads that cannot retarget a
+  conversation; Discord's receipt fixture asserts GET of the original message.
+- Seven affected web suites passed 692 tests. A pre-existing Shell fixture failed
+  without QueryClient before the migration change; isolating its remote-session
+  child restored the shell unit boundary. The native sidebar import regression
+  was fixed by separating state and lazy UI, not by weakening its mocks.
+
+Packaging now copies an immutable source/resource snapshot, bundles the activated
+QR/archive dependency closures and marks them handled through the builder's
+supported beforeBuild contract. The package contains zero root web node_modules;
+its ASAR is approximately 9.2 MiB and the private app is approximately 301 MiB.
+The native shell and packaged/current-app simulator flows pass. This supersedes
+the earlier invalid-ASAR launch failure caused while packaging mutable sources.
+Snapshot receipts record file hashes; this is still an unsigned internal build,
+not publication, installation acceptance or real provider delivery.
+
+The active Discord helper is AGPL-3.0-only and has a different license from the
+old duplicate MIT directory. Its SPDX, LICENSE and notices remain intact. The
+Claude SDK has its own Anthropic notice. See `desktop/runtime/DEPENDENCIES.md`.
+The coordinator is collecting the owner/reviewer policy under DITTO-1273/app #360;
+no relicensing is inferred from the older copy or the app-foundation decision.
+Final landing, signing and distribution remain gated. Local account QR approval,
+real send acceptance, full data/identity migration, account-switch coverage and
+other native capabilities remain unfinished.
+
+Major-feature content follow-through is deferred until parity/acceptance: Peyton
+owns the next step to commission the blog/artwork and correct-account X Article
+draft under the parent delivery tracking. No publication or scheduling is implied.

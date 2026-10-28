@@ -1,3 +1,5 @@
+import { localServices, localServiceName } from "@/desktop/local-chat-state"
+import { LocalChatRows } from "@/desktop/lazy-local-chats"
 import { FLAG_MCP_AUTO_ROUTING } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import {
@@ -298,6 +300,22 @@ export default function V2ChatContactsSidebar(props: {
       activeKgID(),
       sidebarCounts()?.providers
     )
+    for (const provider of localServices) {
+      if (!original.some((contact) => contact.provider === provider))
+        original.push({
+          id: "app:" + provider,
+          kind: "app",
+          provider,
+          logoKey: provider,
+          name: localServiceName(provider),
+          subtitle: "",
+          conversations: [],
+          threads: [],
+          threadCount: 1,
+          status: "active",
+          updatedAt: "",
+        })
+    }
     const projections = [
       hierarchy.main,
       ...hierarchy.agentGroups,
@@ -409,6 +427,8 @@ export default function V2ChatContactsSidebar(props: {
    * instead. Main Ditto folds agent-less rows too, so it keeps the loaded size.
    */
   const groupSize = (contact: V2ChatContact, loaded: number): number => {
+    if (localServices.some((provider) => provider === contact.provider))
+      loaded = Math.max(loaded, 1)
     if (contact.kind !== "agent" || !contact.agentId) return loaded
     const total = agentThreadCounts().get(contact.agentId) ?? 0
     return Math.max(loaded, total)
@@ -1189,6 +1209,16 @@ export default function V2ChatContactsSidebar(props: {
                 </div>
               </Show>
               <Show when={!grouped()}>
+                <For each={localServices}>
+                  {(provider) => (
+                    <LocalChatRows
+                      provider={provider}
+                      search={normalizedSearchQuery()}
+                      showSetup={false}
+                      onNavigate={props.onNavigate}
+                    />
+                  )}
+                </For>
                 <ConversationList
                   conversations={displaySessions().map((session) => ({
                     id: session.id === "main" ? null : session.id,
@@ -1663,6 +1693,7 @@ function ScopedChatsPanel(props: {
       props.contact.kind === "router" ? (props.contact.routerId ?? "") : "",
     agentId: () => props.contact.agentId ?? "",
     search,
+    enabled: () => props.contact.provider !== "imessage",
   })
   const searching = () => search().trim().length > 0
 
@@ -1713,6 +1744,7 @@ function ScopedChatsPanel(props: {
 
   return (
     <div class={props.compact ? undefined : "v2-chat-contact-scoped"}>
+      <LocalChatRows provider={props.contact.provider} search={search()} />
       <Show when={!props.compact}>
         <div class="v2-chat-contacts__search">
           <Search size={16} aria-hidden="true" />

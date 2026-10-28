@@ -1,3 +1,5 @@
+import { isLocalSessionID, localConnection } from "@/desktop/local-chat-state"
+import { useLocalConnectorMessages } from "@/desktop/local-chat-transport"
 /**
  * Native connector conversation view.
  *
@@ -2450,6 +2452,8 @@ const PlatformMessageRow: Component<{
 const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   props
 ) => {
+  const local = () =>
+    !!window.dittoDesktop?.channels && isLocalSessionID(props.session.id)
   const t = useT()
   const { user, accountScopedStateVersion } = useAuth()
   /** Where THIS account's place in THIS thread is remembered. */
@@ -2647,6 +2651,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // server-side (`kgID: null`). Nothing here is a second draft system.
   const composerDraft = useComposerDraft({
     agentID: () => props.session.id,
+    // A local provider chat has no cloud thread to own its unsent draft.
+    localOnly: local(),
     // A connector session belongs to its connection's graph, not to whatever
     // graph the app has active, so let the server derive it from the thread.
     kgID: () => null,
@@ -3029,66 +3035,72 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     }
   }
 
-  const thread = useConnectorMessages(() => props.session.id, {
-    onSendError: restoreThreadDraftAfterSendError,
-    onSendSuccess: (sent) => {
-      const captured = sentDrafts.get(sent.sessionID)
-      if (!captured || sent.actionId !== captured.actionId) return
-      const ownsIntent = sendIntent()?.actionId === captured.actionId
-      composerDraft.discardSent(captured.scope, captured.actionId)
-      sentDrafts.delete(sent.sessionID)
-      if (sent.sessionID !== props.session.id) return
-      if (
-        captured &&
-        (captured.scope.uid !== user()?.uid ||
-          captured.scope.accountVersion !== accountScopedStateVersion())
-      )
-        return
-      if (props.privateMode) {
-        // The private composer shares the draft endpoint and may now hold a
-        // newer question. Clear only this hidden provider composer's signals.
-        untrack(() => resetComposerForSession(false))
-        return
-      }
-      // The provider has now acknowledged this operation. Newer text still
-      // belongs to the user, but a future send must not retry this receipt.
-      if (sendIntent()?.actionId === captured.actionId) setSendIntent(undefined)
-      if (retryIntent()?.actionId === captured.actionId)
-        setRetryIntent(undefined)
-      // The files this send CONSUMED always come out of the tray, whoever owns
-      // the composer now: they were delivered, and leaving them would have the
-      // user send them twice. Identity-based, so a newly staged file stays.
-      setFiles((current) =>
-        current.filter((file) => !sent.files.includes(file))
-      )
-      // The send consumed the files, so the "re-attach" note loses its
-      // subject: leaving it up kept a confirmed send looking like a failed
-      // one (the 2026-09-15 live report — banner still visible after the
-      // message had delivered).
-      setRestoredAttachments([])
-      persistDraft(draft())
-      // Everything else is the composer's CURRENT intent, and is cleared only
-      // if the composer has not moved on since this send was launched.
-      // Ownership, not value equality: "send ok, then retype ok while it is in
-      // flight" produces matching strings, so string equality would clear the
-      // second one. A snapshot of the contents cannot tell them apart either.
-      if (!ownsIntent) return
-      if (draft().trim() === sent.text) setDraft("")
-      if (replyTo()?.messageId === sent.replyToMessageId) setReplyTo(null)
-      setMentions((current) =>
-        current.filter(
-          (mention) =>
-            !sent.mentions.some(
-              (item) =>
-                item.userId === mention.userId && item.label === mention.label
-            )
+  const thread = (local() ? useLocalConnectorMessages : useConnectorMessages)(
+    () => props.session.id,
+    {
+      onSendError: restoreThreadDraftAfterSendError,
+      onSendSuccess: (sent) => {
+        const captured = sentDrafts.get(sent.sessionID)
+        if (!captured || sent.actionId !== captured.actionId) return
+        const ownsIntent = sendIntent()?.actionId === captured.actionId
+        composerDraft.discardSent(captured.scope, captured.actionId)
+        sentDrafts.delete(sent.sessionID)
+        if (sent.sessionID !== props.session.id) return
+        if (
+          captured &&
+          (captured.scope.uid !== user()?.uid ||
+            captured.scope.accountVersion !== accountScopedStateVersion())
         )
-      )
-      if (fieldRef && !draft() && !editing()) fieldRef.style.height = ""
-    },
-  })
-  const connections = useConnectorConnections()
-  const groupMeLoadFailed = useConnectorAutoSync(() => props.session)
+          return
+        if (props.privateMode) {
+          // The private composer shares the draft endpoint and may now hold a
+          // newer question. Clear only this hidden provider composer's signals.
+          untrack(() => resetComposerForSession(false))
+          return
+        }
+        // The provider has now acknowledged this operation. Newer text still
+        // belongs to the user, but a future send must not retry this receipt.
+        if (sendIntent()?.actionId === captured.actionId)
+          setSendIntent(undefined)
+        if (retryIntent()?.actionId === captured.actionId)
+          setRetryIntent(undefined)
+        // The files this send CONSUMED always come out of the tray, whoever owns
+        // the composer now: they were delivered, and leaving them would have the
+        // user send them twice. Identity-based, so a newly staged file stays.
+        setFiles((current) =>
+          current.filter((file) => !sent.files.includes(file))
+        )
+        // The send consumed the files, so the "re-attach" note loses its
+        // subject: leaving it up kept a confirmed send looking like a failed
+        // one (the 2026-09-15 live report — banner still visible after the
+        // message had delivered).
+        setRestoredAttachments([])
+        persistDraft(draft())
+        // Everything else is the composer's CURRENT intent, and is cleared only
+        // if the composer has not moved on since this send was launched.
+        // Ownership, not value equality: "send ok, then retype ok while it is in
+        // flight" produces matching strings, so string equality would clear the
+        // second one. A snapshot of the contents cannot tell them apart either.
+        if (!ownsIntent) return
+        if (draft().trim() === sent.text) setDraft("")
+        if (replyTo()?.messageId === sent.replyToMessageId) setReplyTo(null)
+        setMentions((current) =>
+          current.filter(
+            (mention) =>
+              !sent.mentions.some(
+                (item) =>
+                  item.userId === mention.userId && item.label === mention.label
+              )
+          )
+        )
+        if (fieldRef && !draft() && !editing()) fieldRef.style.height = ""
+      },
+    }
+  )
+  const connections = useConnectorConnections(() => !local())
+  const groupMeLoadFailed = useConnectorAutoSync(() =>
+    local() ? null : props.session
+  )
   const [whatsAppBackfill, setWhatsAppBackfill] = createSignal<
     "idle" | "loading" | "available" | "unavailable" | "error"
   >("idle")
@@ -3142,6 +3154,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // surface out for its skeleton and back — blurring the composer and zeroing
   // the scroller — inside one task.
   const connection = createMemo(() => {
+    if (local()) return localConnection(props.session)
     void user()?.uid // the connections key
     return connections.isPending
       ? null
@@ -3152,8 +3165,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   })
   const composer = createMemo(() =>
     connectorComposerState({
-      connectorsEnabled: connectorsEnabled(),
-      sendEnabled: sendFlagEnabled(),
+      connectorsEnabled: local() || connectorsEnabled(),
+      sendEnabled: local() || sendFlagEnabled(),
       provider: props.session.metadata?.provider?.toLowerCase(),
       threadKind:
         props.session.metadata?.connectorThreadKind?.trim() ||
@@ -3559,6 +3572,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    */
   const pingTyping = (): void => {
     if (
+      local() ||
       !composer().enabled ||
       connection()?.capabilities?.canSendTyping !== true
     )
@@ -3839,6 +3853,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   /** Stages files for the next message sent to the connector thread. */
   const attachFiles = (incoming: readonly File[]): void => {
+    if (local()) {
+      toast.error("Local chats currently send text only")
+      return
+    }
     if (editing()) {
       if (incoming.length)
         toast.error(t(msg("Finish editing before attaching files.")))
@@ -3926,6 +3944,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   /** Why attaching is unavailable right now, or "" when it is fine. */
   const attachDisabledReason = (): string => {
+    if (local()) return "Local chats currently send text only"
     if (editing()) return t(msg("Editing your message"))
     if (!composer().enabled) return composer().hint
     return thread.isSending() ? t(msg("Sending…")) : ""
@@ -4141,7 +4160,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // ------------------------------------------------------------- @mentions
 
   const participants = useConnectorParticipants(
-    () => props.session.id,
+    () => (local() ? null : props.session.id),
     mentionsRequested
   )
 
@@ -4378,7 +4397,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const DestinationToggle = () => (
-    <Show when={!props.privateMode && !props.externalDestinationToggle}>
+    <Show
+      when={!local() && !props.privateMode && !props.externalDestinationToggle}
+    >
       <ConnectorDestinationToggle
         session={props.session}
         threadDisabled={!composer().enabled}
@@ -4450,6 +4471,33 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         tabindex="0"
         aria-label={t(msg("Message history"))}
       >
+        <Show
+          when={
+            local() &&
+            (thread.isPending() ||
+              thread.isError() ||
+              thread.messages().length === 0)
+          }
+        >
+          <div
+            class="v2-connector-history-status"
+            role="status"
+            aria-live="polite"
+          >
+            <p>
+              {thread.isPending()
+                ? "Loading local messages…"
+                : thread.isError()
+                  ? "Couldn’t load messages from this chat on this Mac. Check your connection and access to this conversation."
+                  : "No messages are available in this local conversation."}
+            </p>
+            <Show when={!thread.isPending()}>
+              <button type="button" onClick={() => void thread.refresh()}>
+                Retry local messages
+              </button>
+            </Show>
+          </div>
+        </Show>
         <Show
           when={
             thread.hasMore() ||
