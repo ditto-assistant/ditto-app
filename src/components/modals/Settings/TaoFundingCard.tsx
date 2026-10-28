@@ -1,0 +1,786 @@
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
+import { cryptoNetuid, formatCryptoCredit } from "@/api/cryptoPayments"
+import {
+  createLiveCryptoIntent,
+  type CreateLiveCryptoIntent,
+  formatRao,
+  getLiveCryptoStatus,
+  type LiveCryptoIntent,
+  type LiveCryptoStatus,
+  parseCreditUsdCents,
+  recordCryptoTransaction,
+} from "@/api/liveCryptoPayments"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { useAuth } from "@/hooks/useAuth"
+import { msg, T, useT, Var } from "@/i18n"
+import {
+  approveWalletPayment,
+  connectPaymentWallet,
+  type PaymentWalletAccount,
+  PaymentWalletError,
+} from "@/lib/bittensorPaymentWallet"
+import { notifyError } from "@/lib/errors"
+import { isNativePlatform } from "@/lib/platform"
+
+const PRESETS = [25, 50, 100, 250, 500, 1000]
+function requestIdentity(key: string): string {
+  try {
+    const saved = sessionStorage.getItem(key)
+    if (saved) return saved
+  } catch {
+    /* Memory retains the key if storage is disabled. */
+  }
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6]! & 15) | 64
+  bytes[8] = (bytes[8]! & 63) | 128
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
+  const value = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  try {
+    sessionStorage.setItem(key, value)
+  } catch {
+    /* A retry still reuses the in-memory identity. */
+  }
+  return value
+}
+const stateLabel = (intent: LiveCryptoIntent) =>
+  ({
+    quote_pending: <T>Preparing your quote</T>,
+    ready: <T>Ready for your approval</T>,
+    payment_finalized: (
+      <T>Payment confirmed · credits added · staking pending</T>
+    ),
+    stake_submitted: <T>Credits added · staking confirmation pending</T>,
+    staked: <T>Credits added · DITTO staked to the Ditto validator</T>,
+    needs_review: (
+      <T>Payment needs review. Check its status before sending again.</T>
+    ),
+    expired: <T>Quote expired. Request a new quote before paying.</T>,
+  })[intent.status]
+
+const WebTaoFundingCard: Component = () => {
+  const { user } = useAuth(),
+    t = useT(),
+    client = useQueryClient(),
+    id = createUniqueId()
+  const [usd, setUsd] = createSignal("25"),
+    [asset, setAsset] = createSignal<"tao" | "alpha">("tao"),
+    [netuid, setNetuid] = createSignal("118"),
+    [sourceHotkey, setSourceHotkey] = createSignal("")
+  const [method, setMethod] = createSignal<"wallet" | "deposit">("wallet"),
+    [accounts, setAccounts] = createSignal<PaymentWalletAccount[]>([]),
+    [address, setAddress] = createSignal("")
+  const [busy, setBusy] = createSignal(false),
+    [failure, setFailure] = createSignal(""),
+    [notice, setNotice] = createSignal(""),
+    [activeId, setActiveId] = createSignal<string>(),
+    [attempt, setAttempt] = createSignal<{
+      uid: string
+      id: string
+      hash: string
+    }>(),
+    [now, setNow] = createSignal(Date.now())
+  const timer = setInterval(() => setNow(Date.now()), 1000)
+  onCleanup(() => clearInterval(timer))
+  const query = useQuery(() => ({
+    queryKey: ["liveCrypto", user()?.uid],
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      getLiveCryptoStatus(user()!, signal),
+    enabled: !!user(),
+    retry: false,
+    staleTime: 2000,
+    refetchInterval: 5000,
+  }))
+  const status = createMemo(() => {
+    void query.dataUpdatedAt
+    void query.status
+    void query.fetchStatus
+    return client.getQueryData<LiveCryptoStatus>(["liveCrypto", user()?.uid])
+  })
+  const selectedAccount = () =>
+    accounts().find((account) => account.address === address())
+  const intent = () => status()?.intents.find((item) => item.id === activeId())
+  const recordedHash = () =>
+    intent()?.transactionHash ||
+    (attempt()?.uid === user()?.uid && attempt()?.id === activeId()
+      ? attempt()?.hash
+      : undefined)
+  const expired = () =>
+    !!intent()?.prepared &&
+    Date.parse(intent()!.prepared!.quote.expiresAt) <= now()
+  let revision = 0,
+    identity = user()?.uid
+  const keys = new Map<string, string>()
+  let activeStorageKey: string | undefined
+  const changed = () => {
+    revision++
+    setActiveId(undefined)
+    setFailure("")
+    setNotice("")
+  }
+  createEffect(() => {
+    const next = user()?.uid
+    if (identity === next) return
+    identity = next
+    revision++
+    setActiveId(undefined)
+    setAccounts([])
+    setAddress("")
+    setBusy(false)
+    setFailure("")
+    setNotice("")
+  })
+  const allowed = () =>
+    !!user() &&
+    status()?.enabled === true &&
+    status()?.mode === "live" &&
+    status()?.methods.includes(method())
+  const canQuote = () =>
+    allowed() &&
+    !busy() &&
+    parseCreditUsdCents(usd()) !== null &&
+    (method() === "deposit" ? asset() === "tao" : !!selectedAccount()) &&
+    (asset() === "tao" ||
+      (cryptoNetuid(netuid()) !== null && !!sourceHotkey().trim()))
+  const showError = (error: unknown, operation: string) => {
+    if (error instanceof PaymentWalletError) {
+      const text = {
+        unavailable: msg(
+          "No compatible wallet is available. Open a Bittensor browser wallet or use a deposit address."
+        ),
+        changed: msg(
+          "Your account or payment changed. Request a new quote before paying."
+        ),
+        expired: msg("This quote expired. Request a new quote before paying."),
+        unsafe: msg(
+          "The payment could not be verified. Refresh its status before continuing."
+        ),
+        fee: msg("The network fee changed. Request a new quote before paying."),
+        rejected: msg(
+          "The wallet did not approve this payment. You can try again."
+        ),
+      }[error.kind]
+      setFailure(t(text))
+      return
+    }
+    setFailure(
+      notifyError(error, t, {
+        operation,
+        where: "Settings › Plans & usage › TAO payments",
+      }).message
+    )
+  }
+  const connect = async () => {
+    if (busy()) return
+    const uid = user()?.uid,
+      version = revision
+    setBusy(true)
+    setFailure("")
+    try {
+      const next = await connectPaymentWallet()
+      if (user()?.uid !== uid || revision !== version) return
+      setAccounts(next)
+      setAddress(next[0]?.address ?? "")
+      changed()
+    } catch (error) {
+      if (user()?.uid === uid && revision === version)
+        showError(error, t(msg("Unable to connect your wallet")))
+    } finally {
+      if (user()?.uid === uid) setBusy(false)
+    }
+  }
+  const prepare = async () => {
+    if (!canQuote()) return
+    const account = user()!,
+      version = revision
+    const request: Omit<CreateLiveCryptoIntent, "idempotencyKey"> = {
+      asset: asset(),
+      method: method(),
+      usdCents: parseCreditUsdCents(usd())!,
+      ...(method() === "wallet" ? { senderAddress: address() } : {}),
+      ...(asset() === "alpha"
+        ? {
+            netuid: cryptoNetuid(netuid())!,
+            sourceHotkey: sourceHotkey().trim(),
+          }
+        : {}),
+    }
+    const storageKey = `ditto:live-payment:${account.uid}:${JSON.stringify(request)}`
+    setBusy(true)
+    setFailure("")
+    setNotice("")
+    try {
+      const key = keys.get(storageKey) ?? requestIdentity(storageKey)
+      keys.set(storageKey, key)
+      const response = await createLiveCryptoIntent(account, {
+        ...request,
+        idempotencyKey: key,
+      })
+      if (user()?.uid !== account.uid || version !== revision) return
+      activeStorageKey = storageKey
+      setActiveId(response.id)
+      try {
+        const hash = sessionStorage.getItem(
+          `ditto:payment-signed:${account.uid}:${response.id}`
+        )
+        if (hash) setAttempt({ uid: account.uid, id: response.id, hash })
+      } catch {
+        /* The backend also exposes the recorded transaction identity. */
+      }
+      await client.invalidateQueries({ queryKey: ["liveCrypto", account.uid] })
+    } catch (error) {
+      if (user()?.uid === account.uid && version === revision)
+        showError(error, t(msg("Unable to prepare your payment")))
+    } finally {
+      if (user()?.uid === account.uid) setBusy(false)
+    }
+  }
+  const pay = async () => {
+    const payment = intent(),
+      wallet = selectedAccount(),
+      snapshot = status(),
+      account = user(),
+      version = revision
+    if (
+      !allowed() ||
+      busy() ||
+      recordedHash() ||
+      expired() ||
+      !payment ||
+      payment.status !== "ready" ||
+      !wallet ||
+      !snapshot ||
+      !account
+    )
+      return
+    setBusy(true)
+    setFailure("")
+    const isCurrent = () =>
+      user()?.uid === account.uid &&
+      revision === version &&
+      address() === wallet.address
+    try {
+      await approveWalletPayment(
+        payment,
+        snapshot,
+        wallet,
+        isCurrent,
+        (hash) => {
+          setAttempt({ uid: account.uid, id: payment.id, hash })
+          try {
+            sessionStorage.setItem(
+              `ditto:payment-signed:${account.uid}:${payment.id}`,
+              hash
+            )
+          } catch {
+            /* The in-memory attempt still prevents another signature. */
+          }
+          return recordCryptoTransaction(account, payment.id, hash)
+        }
+      )
+      if (!isCurrent()) return
+      setNotice(
+        t(msg("Payment submitted. Wait for confirmation before sending again."))
+      )
+      await client.invalidateQueries({ queryKey: ["liveCrypto", account.uid] })
+    } catch (error) {
+      if (isCurrent())
+        showError(
+          error,
+          t(
+            msg(
+              "Unable to complete your wallet payment. Check its status before trying again."
+            )
+          )
+        )
+    } finally {
+      if (user()?.uid === account.uid) setBusy(false)
+    }
+  }
+  const newQuote = () => {
+    if (activeStorageKey) {
+      keys.delete(activeStorageKey)
+      try {
+        sessionStorage.removeItem(activeStorageKey)
+      } catch {
+        try {
+          sessionStorage.setItem(
+            activeStorageKey,
+            requestIdentity(`${activeStorageKey}:next:${Date.now()}`)
+          )
+        } catch {
+          /* Unavailable storage keeps existing intent safely replayable. */
+        }
+      }
+    }
+    changed()
+    void prepare()
+  }
+  return (
+    <V2SettingsGroup
+      title={<T>Pay with TAO or alpha</T>}
+      description={<T>Add dollar credits for inference and evaluation.</T>}
+    >
+      <div class="min-w-0 space-y-4 p-4" data-testid="live-tao-funding">
+        <p class="break-words text-sm">
+          <T>
+            Credits go to <Var>{user()?.email ?? user()?.uid}</Var>.
+          </T>
+        </p>
+        <p class="text-sm text-muted-foreground">
+          <T>
+            Submission admission is 0.05 TAO. Evaluation inference uses your
+            Ditto credits separately, within the budget you approve.
+          </T>
+        </p>
+        <div
+          class="flex flex-wrap gap-2"
+          role="group"
+          aria-label={t(msg("Credit amount presets"))}
+        >
+          <For each={PRESETS}>
+            {(value) => (
+              <Button
+                type="button"
+                variant={usd() === String(value) ? "default" : "outline"}
+                class="min-h-11"
+                disabled={busy()}
+                onClick={() => {
+                  setUsd(String(value))
+                  changed()
+                }}
+              >
+                {formatCryptoCredit(value * 100)}
+              </Button>
+            )}
+          </For>
+        </div>
+        <div class="space-y-2">
+          <Label for={`${id}-usd`}>
+            <T>Credits to add (USD)</T>
+          </Label>
+          <Input
+            id={`${id}-usd`}
+            inputMode="decimal"
+            value={usd()}
+            disabled={busy()}
+            aria-invalid={parseCreditUsdCents(usd()) === null || undefined}
+            onInput={(event) => {
+              setUsd(event.currentTarget.value)
+              changed()
+            }}
+          />
+          <p class="text-sm text-muted-foreground">
+            <T>
+              Choose an amount or enter your own, including amounts above
+              $1,000.
+            </T>
+          </p>
+        </div>
+        <div
+          role="group"
+          aria-label={t(msg("Payment asset"))}
+          class="flex gap-2"
+        >
+          <Button
+            type="button"
+            variant={asset() === "tao" ? "default" : "outline"}
+            aria-pressed={asset() === "tao"}
+            class="min-h-11 flex-1"
+            disabled={busy()}
+            onClick={() => {
+              setAsset("tao")
+              changed()
+            }}
+          >
+            TAO
+          </Button>
+          <Button
+            type="button"
+            variant={asset() === "alpha" ? "default" : "outline"}
+            aria-pressed={asset() === "alpha"}
+            class="min-h-11 flex-1"
+            disabled={busy()}
+            onClick={() => {
+              setAsset("alpha")
+              setMethod("wallet")
+              changed()
+            }}
+          >
+            <T>Subnet alpha</T>
+          </Button>
+        </div>
+        <Show when={asset() === "alpha"}>
+          <div class="space-y-3">
+            <div class="space-y-2">
+              <Label for={`${id}-netuid`}>
+                <T>Source subnet number</T>
+              </Label>
+              <Input
+                id={`${id}-netuid`}
+                inputMode="numeric"
+                value={netuid()}
+                disabled={busy()}
+                aria-invalid={cryptoNetuid(netuid()) === null || undefined}
+                onInput={(event) => {
+                  setNetuid(event.currentTarget.value)
+                  changed()
+                }}
+              />
+            </div>
+            <div class="space-y-2">
+              <Label for={`${id}-hotkey`}>
+                <T>Staking validator hotkey</T>
+              </Label>
+              <Input
+                id={`${id}-hotkey`}
+                value={sourceHotkey()}
+                disabled={busy()}
+                onInput={(event) => {
+                  setSourceHotkey(event.currentTarget.value)
+                  changed()
+                }}
+              />
+              <p class="text-sm text-muted-foreground">
+                <T>
+                  Use the validator holding the alpha you want to pay with.
+                  Availability and the amount are checked before payment.
+                </T>
+              </p>
+            </div>
+          </div>
+        </Show>
+        <div class="space-y-2">
+          <Label for={`${id}-method`}>
+            <T>Wallet type</T>
+          </Label>
+          <select
+            id={`${id}-method`}
+            class="min-h-11 w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+            value={method()}
+            disabled={busy()}
+            onChange={(event) => {
+              setMethod(event.currentTarget.value as "wallet" | "deposit")
+              changed()
+            }}
+          >
+            <option value="wallet">
+              <T>Browser wallet</T>
+            </option>
+            <option value="deposit" disabled={asset() === "alpha"}>
+              <T>Send to a deposit address</T>
+            </option>
+          </select>
+        </div>
+        <Show when={query.isPending}>
+          <p role="status" class="text-sm">
+            <T>Checking payment availability…</T>
+          </p>
+        </Show>
+        <Show when={query.isError || (status() && !allowed())}>
+          <p role="status" class="text-sm text-muted-foreground">
+            <T>
+              TAO and alpha payments are not available for this account yet. No
+              funds will be requested until payments are ready.
+            </T>
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            class="min-h-11"
+            onClick={() => void query.refetch()}
+          >
+            <T>Refresh payment status</T>
+          </Button>
+        </Show>
+        <Show when={method() === "wallet"}>
+          <Show
+            when={accounts().length > 0}
+            fallback={
+              <Button
+                type="button"
+                variant="outline"
+                class="min-h-11 w-full"
+                disabled={!allowed() || busy()}
+                onClick={() => void connect()}
+              >
+                <T>Connect wallet</T>
+              </Button>
+            }
+          >
+            <div class="space-y-2">
+              <Label for={`${id}-wallet`}>
+                <T>Paying account</T>
+              </Label>
+              <select
+                id={`${id}-wallet`}
+                class="min-h-11 w-full rounded-md border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring"
+                value={address()}
+                disabled={busy()}
+                onChange={(event) => {
+                  setAddress(event.currentTarget.value)
+                  changed()
+                }}
+              >
+                <For each={accounts()}>
+                  {(wallet) => (
+                    <option value={wallet.address}>
+                      {wallet.name} · {wallet.address.slice(0, 8)}…
+                      {wallet.address.slice(-6)}
+                    </option>
+                  )}
+                </For>
+              </select>
+              <Button
+                type="button"
+                variant="ghost"
+                class="min-h-11"
+                disabled={busy()}
+                onClick={() => {
+                  setAccounts([])
+                  setAddress("")
+                  changed()
+                }}
+              >
+                <T>Disconnect wallet</T>
+              </Button>
+            </div>
+          </Show>
+        </Show>
+        <Show when={!intent()}>
+          <Button
+            type="button"
+            class="min-h-11 w-full"
+            disabled={!canQuote()}
+            onClick={() => void prepare()}
+          >
+            <Show when={!busy()} fallback={<T>Preparing payment</T>}>
+              <T>Get payment quote</T>
+            </Show>
+          </Button>
+        </Show>
+        <Show when={intent()}>
+          {(payment) => (
+            <div
+              class="space-y-3 border-t pt-4"
+              data-testid="live-payment-quote"
+            >
+              <p class="text-sm" role="status">
+                {stateLabel(payment())}
+              </p>
+              <Show when={payment().prepared}>
+                {(prepared) => (
+                  <>
+                    <dl class="space-y-2 text-sm">
+                      <div class="flex flex-wrap justify-between gap-2">
+                        <dt>
+                          <T>Ditto credits</T>
+                        </dt>
+                        <dd class="tabular-nums">
+                          {formatCryptoCredit(prepared().quote.usdCents)}
+                        </dd>
+                      </div>
+                      <div class="flex flex-wrap justify-between gap-2">
+                        <dt>
+                          <T>Payment amount</T>
+                        </dt>
+                        <dd class="tabular-nums">
+                          {payment().amount}{" "}
+                          {payment().asset === "tao"
+                            ? "TAO"
+                            : `SN${payment().netuid}`}
+                        </dd>
+                      </div>
+                      <div class="flex flex-wrap justify-between gap-2">
+                        <dt>
+                          <T>Network fee allowance</T>
+                        </dt>
+                        <dd class="tabular-nums">
+                          {formatRao(prepared().quote.feeRao)} TAO
+                        </dd>
+                      </div>
+                      <div class="flex flex-wrap justify-between gap-2">
+                        <dt>
+                          <T>Minimum DITTO stake</T>
+                        </dt>
+                        <dd class="tabular-nums">
+                          {formatRao(prepared().quote.minDittoRao)}
+                        </dd>
+                      </div>
+                    </dl>
+                    <p class="break-all text-sm text-muted-foreground">
+                      <T>
+                        Ditto treasury: <Var>{prepared().treasuryAddress}</Var>.
+                        Stake is delegated to the Ditto validator.
+                      </T>
+                    </p>
+                    <Show when={expired()}>
+                      <p role="alert" class="text-sm">
+                        <T>
+                          This quote expired. Request a new quote before paying.
+                        </T>
+                      </p>
+                    </Show>
+                    <Show
+                      when={
+                        payment().method === "deposit" &&
+                        payment().depositAddress &&
+                        !expired() &&
+                        payment().status === "ready"
+                      }
+                    >
+                      <div class="space-y-2">
+                        <Label for={`${id}-deposit`}>
+                          <T>Your Bittensor deposit address</T>
+                        </Label>
+                        <Input
+                          id={`${id}-deposit`}
+                          readonly
+                          value={payment().depositAddress!}
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          class="min-h-11"
+                          onClick={() =>
+                            void navigator.clipboard
+                              .writeText(payment().depositAddress!)
+                              .then(() =>
+                                setNotice(t(msg("Deposit address copied")))
+                              )
+                              .catch((error) =>
+                                showError(
+                                  error,
+                                  t(msg("Unable to copy the deposit address"))
+                                )
+                              )
+                          }
+                        >
+                          <T>Copy address</T>
+                        </Button>
+                        <p class="text-sm text-muted-foreground">
+                          <T>
+                            Send only TAO on Bittensor. Credits appear after
+                            final confirmation. Do not send another payment
+                            while confirmation is pending.
+                          </T>
+                        </p>
+                      </div>
+                    </Show>
+                    <Show when={recordedHash()}>
+                      <p role="status" class="text-sm">
+                        <T>
+                          Payment approval recorded. Waiting for chain
+                          confirmation; do not send it again.
+                        </T>
+                      </p>
+                    </Show>
+                    <Show
+                      when={
+                        payment().method === "wallet" &&
+                        payment().status === "ready" &&
+                        !recordedHash() &&
+                        !notice()
+                      }
+                    >
+                      <Button
+                        type="button"
+                        class="min-h-11 w-full"
+                        disabled={
+                          busy() ||
+                          expired() ||
+                          !allowed() ||
+                          payment().senderAddress !== address()
+                        }
+                        onClick={() => void pay()}
+                      >
+                        <Show
+                          when={!busy()}
+                          fallback={<T>Waiting for your wallet</T>}
+                        >
+                          <T>Approve payment in wallet</T>
+                        </Show>
+                      </Button>
+                    </Show>
+                  </>
+                )}
+              </Show>
+              <Show
+                when={
+                  (!recordedHash() &&
+                    (expired() || payment().status === "expired")) ||
+                  payment().status === "staked"
+                }
+              >
+                <Button
+                  type="button"
+                  variant="outline"
+                  class="min-h-11"
+                  disabled={busy()}
+                  onClick={newQuote}
+                >
+                  <T>Get a new payment quote</T>
+                </Button>
+              </Show>
+            </div>
+          )}
+        </Show>
+        <Show when={failure()}>
+          <p role="alert" class="text-sm">
+            {failure()}
+          </p>
+        </Show>
+        <Show when={notice()}>
+          <p role="status" class="text-sm">
+            {notice()}
+          </p>
+        </Show>
+        <Show when={(status()?.intents.length ?? 0) > 0}>
+          <div class="space-y-2">
+            <h4 class="text-sm font-semibold">
+              <T>Recent TAO and alpha payments</T>
+            </h4>
+            <ul class="divide-y">
+              <For each={status()?.intents}>
+                {(item) => (
+                  <li class="min-w-0 space-y-1 py-3 text-sm">
+                    <p>
+                      {item.usdCents !== undefined
+                        ? formatCryptoCredit(item.usdCents)
+                        : item.amount}{" "}
+                      · {item.asset === "tao" ? "TAO" : `SN${item.netuid}`}
+                    </p>
+                    <p>{stateLabel(item)}</p>
+                    <p class="break-all text-muted-foreground">
+                      <T>
+                        Payment reference: <Var>{item.id}</Var>
+                      </T>
+                    </p>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </div>
+        </Show>
+      </div>
+    </V2SettingsGroup>
+  )
+}
+const TaoFundingCard: Component = () => (
+  <Show when={!isNativePlatform()}>
+    <WebTaoFundingCard />
+  </Show>
+)
+export default TaoFundingCard

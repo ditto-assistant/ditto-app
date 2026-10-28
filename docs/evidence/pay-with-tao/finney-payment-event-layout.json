@@ -1,0 +1,316 @@
+{
+  "observedAt": "2026-10-28T07:55:06.900Z",
+  "genesis": "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03",
+  "spec": 486,
+  "block": 9380874,
+  "blockHash": "0xba2358459643e296b5404842d3d38637d8dca5846fc26a39a6f58f98eae56a33",
+  "identity": {
+    "hotkey": "5HEouuDaDASnWdqDwYtwQATS5z916W9DyDAtK6WyB2jPRReb",
+    "uid": 0,
+    "registeredKey": "5HEouuDaDASnWdqDwYtwQATS5z916W9DyDAtK6WyB2jPRReb",
+    "validatorPermit": true
+  },
+  "layout": [
+    {
+      "name": "StakeAdded",
+      "metadata": {
+        "name": "StakeAdded",
+        "fields": [
+          {
+            "name": null,
+            "type": 0,
+            "typeName": "T::AccountId",
+            "docs": []
+          },
+          {
+            "name": null,
+            "type": 0,
+            "typeName": "T::AccountId",
+            "docs": []
+          },
+          {
+            "name": null,
+            "type": 6,
+            "typeName": "TaoBalance",
+            "docs": []
+          },
+          {
+            "name": null,
+            "type": 43,
+            "typeName": "AlphaBalance",
+            "docs": []
+          },
+          {
+            "name": null,
+            "type": 41,
+            "typeName": "NetUid",
+            "docs": []
+          },
+          {
+            "name": null,
+            "type": 7,
+            "typeName": "u64",
+            "docs": []
+          }
+        ],
+        "index": 2,
+        "docs": [
+          "stake has been transferred from the a coldkey account onto the hotkey staking account."
+        ],
+        "args": [
+          "AccountId32",
+          "AccountId32",
+          "u64",
+          "u64",
+          "u16",
+          "u64"
+        ]
+      }
+    },
+    {
+      "name": "StakeMoved",
+      "metadata": {
+        "name": "StakeMoved",
+        "fields": [
+          {
+            "name": null,
+            "type": 0,
+            "typeName": "T::AccountId",
+            "docs": []
+          },
+          {
+            "name": null,
+            "type": 0,
+            "typeName": "T::AccountId",
+            "docs": []
+          },
+          {
+            "name": null,
+            "type": 41,
+            "typeName": "NetUid",
+            "docs": []
+          },
+          {
+            "name": null,
+            "type": 0,
+            "typeName": "T::AccountId",
+            "docs": []
+          },
+          {
+            "name": null,
+            "type": 41,
+            "typeName": "NetUid",
+            "docs": []
+          },
+          {
+            "name": null,
+            "type": 6,
+            "typeName": "TaoBalance",
+            "docs": []
+          }
+        ],
+        "index": 4,
+        "docs": [
+          "stake has been moved from origin (hotkey, subnet ID) to destination (hotkey, subnet ID) of this amount (in TAO)."
+        ],
+        "args": [
+          "AccountId32",
+          "AccountId32",
+          "u16",
+          "AccountId32",
+          "u16",
+          "u64"
+        ]
+      }
+    },
+    {
+      "name": "StakeTransferred",
+      "metadata": {
+        "name": "StakeTransferred",
+        "fields": [
+          {
+            "name": null,
+            "type": 0,
+            "typeName": "T::AccountId",
+            "docs": []
+          },
+          {
+            "name": null,
+            "type": 0,
+            "typeName": "T::AccountId",
+            "docs": []
+          },
+          {
+            "name": null,
+            "type": 0,
+            "typeName": "T::AccountId",
+            "docs": []
+          },
+          {
+            "name": null,
+            "type": 41,
+            "typeName": "NetUid",
+            "docs": []
+          },
+          {
+            "name": null,
+            "type": 41,
+            "typeName": "NetUid",
+            "docs": []
+          },
+          {
+            "name": null,
+            "type": 6,
+            "typeName": "TaoBalance",
+            "docs": []
+          }
+        ],
+        "index": 92,
+        "docs": [
+          "Stake has been transferred from one coldkey to another on the same subnet.",
+          "Parameters:",
+          "(origin_coldkey, destination_coldkey, hotkey, origin_netuid, destination_netuid, amount)"
+        ],
+        "args": [
+          "AccountId32",
+          "AccountId32",
+          "AccountId32",
+          "u16",
+          "u16",
+          "u64"
+        ]
+      }
+    },
+    {
+      "name": "StakeAndHotkeyTransferred",
+      "metadata": {
+        "name": "StakeAndHotkeyTransferred",
+        "fields": [
+          {
+            "name": "origin_coldkey",
+            "type": 0,
+            "typeName": "T::AccountId",
+            "docs": [
+              "The coldkey the stake left."
+            ]
+          },
+          {
+            "name": "destination_coldkey",
+            "type": 0,
+            "typeName": "T::AccountId",
+            "docs": [
+              "The coldkey that now owns the stake."
+            ]
+          },
+          {
+            "name": "origin_hotkey",
+            "type": 0,
+            "typeName": "T::AccountId",
+            "docs": [
+              "The hotkey the stake left."
+            ]
+          },
+          {
+            "name": "destination_hotkey",
+            "type": 0,
+            "typeName": "T::AccountId",
+            "docs": [
+              "The hotkey the stake landed on."
+            ]
+          },
+          {
+            "name": "origin_netuid",
+            "type": 41,
+            "typeName": "NetUid",
+            "docs": [
+              "The subnet the stake left."
+            ]
+          },
+          {
+            "name": "destination_netuid",
+            "type": 41,
+            "typeName": "NetUid",
+            "docs": [
+              "The subnet the stake landed on."
+            ]
+          },
+          {
+            "name": "amount",
+            "type": 6,
+            "typeName": "TaoBalance",
+            "docs": [
+              "The TAO-equivalent amount moved."
+            ]
+          }
+        ],
+        "index": 143,
+        "docs": [
+          "Stake has been transferred from one coldkey to another, landing on a",
+          "different hotkey (and optionally a different subnet)."
+        ],
+        "args": [
+          "AccountId32",
+          "AccountId32",
+          "AccountId32",
+          "AccountId32",
+          "u16",
+          "u16",
+          "u64"
+        ]
+      }
+    }
+  ],
+  "examples": [
+    {
+      "name": "StakeAdded",
+      "blockHash": "0x00a646cc050463c779a09c207aafedb418d8687d4c12d23f365e5f99f94cd861",
+      "block": 9380869,
+      "phase": {
+        "applyExtrinsic": 22
+      },
+      "data": [
+        "<public-account>",
+        "<public-account>",
+        147019069501,
+        147019069501,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "StakeMoved",
+      "blockHash": "0x00a646cc050463c779a09c207aafedb418d8687d4c12d23f365e5f99f94cd861",
+      "block": 9380869,
+      "phase": {
+        "applyExtrinsic": 22
+      },
+      "data": [
+        "<public-account>",
+        "<public-account>",
+        0,
+        "<public-account>",
+        0,
+        147019069501
+      ]
+    },
+    {
+      "name": "StakeAndHotkeyTransferred",
+      "blockHash": "0xb1424ba2046dfb15665f2b2407b7fc63745080b3a9097173a8c2b15c6964601e",
+      "block": 9380868,
+      "phase": {
+        "applyExtrinsic": 5
+      },
+      "data": [
+        "<public-account>",
+        "<public-account>",
+        "<public-account>",
+        "<public-account>",
+        120,
+        120,
+        15480261
+      ]
+    }
+  ],
+  "signed": false,
+  "submitted": false
+}

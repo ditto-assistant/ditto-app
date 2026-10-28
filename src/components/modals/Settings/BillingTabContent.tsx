@@ -63,6 +63,8 @@ import { cn } from "@/lib/utils"
 import { showDemoHandoff } from "@/simulator/demoHandoff"
 import CreditTopUpCard from "./CreditTopUpCard"
 import CryptoTopUpCard from "./CryptoTopUpCard"
+import TaoFundingCard from "./TaoFundingCard"
+import EvaluationBudgetCard from "./EvaluationBudgetCard"
 import ResourcePlanCard from "./ResourcePlanCard"
 import NewsletterOfferCard from "./NewsletterOfferCard"
 import ResourceUsageCard from "./ResourceUsageCard"
@@ -402,6 +404,8 @@ const WebBillingTabContent: Component<{
       <ResourcePlanCard
         onCatalogReady={(enabled) => setHasResourceCatalog(enabled)}
       />
+      <TaoFundingCard />
+      <EvaluationBudgetCard />
       <details
         class="border-t"
         open={
@@ -412,7 +416,12 @@ const WebBillingTabContent: Component<{
           <T>Buy credits instead</T>
         </summary>
         <CreditTopUpCard showBalance={props.showBalance} />
-        <CryptoTopUpCard />
+        <details>
+          <summary class="v2-billing-disclosure">
+            <T>Developer payment fixtures</T>
+          </summary>
+          <CryptoTopUpCard />
+        </details>
       </details>
       {/* This surface is personal; organization billing lives in the Admin
           console. */}

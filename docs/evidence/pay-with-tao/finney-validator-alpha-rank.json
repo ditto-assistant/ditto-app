@@ -1,0 +1,86 @@
+{
+  "observedAt": "2026-10-28T07:59:41.596Z",
+  "genesis": "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03",
+  "spec": 486,
+  "blockHash": "0xba2358459643e296b5404842d3d38637d8dca5846fc26a39a6f58f98eae56a33",
+  "netuid": 118,
+  "metric": "totalHotkeyAlpha",
+  "registeredKeysInspected": 256,
+  "permittedValidators": 12,
+  "rows": [
+    {
+      "uid": 0,
+      "hotkey": "5HEouuDaDASnWdqDwYtwQATS5z916W9DyDAtK6WyB2jPRReb",
+      "alphaRao": "205386544071028",
+      "rank": 1
+    },
+    {
+      "uid": 72,
+      "hotkey": "5E2LP6EnZ54m3wS8s1yPvD5c3xo71kQroBw7aUVK32TKeZ5u",
+      "alphaRao": "159865619090014",
+      "rank": 2
+    },
+    {
+      "uid": 54,
+      "hotkey": "5HT9U1J85fyNVudFAHuhYSGajRth8r3kYo7hTvkUXFEEDhQD",
+      "alphaRao": "107542995931244",
+      "rank": 3
+    },
+    {
+      "uid": 71,
+      "hotkey": "5CqJAjSjv8fjF9uAQpDLyfN1hZEvBjwpFgcGeLbYpcbSaD1C",
+      "alphaRao": "87338343536562",
+      "rank": 4
+    },
+    {
+      "uid": 70,
+      "hotkey": "5CFtzzb4vym9eysfeF9cxxp6D7gksuUVTKYNq1mchnrMs118",
+      "alphaRao": "18715071807818",
+      "rank": 5
+    },
+    {
+      "uid": 21,
+      "hotkey": "5H93a8uVJC6ve2bNVZu9jAGEuBHDFspct3UbHRYGsxUNpA1e",
+      "alphaRao": "5444903139118",
+      "rank": 6
+    },
+    {
+      "uid": 45,
+      "hotkey": "5HbScNssaEfioJHXjcXdpyqo1AKnYjymidGF8opcF9rTFZdT",
+      "alphaRao": "962997454319",
+      "rank": 7
+    },
+    {
+      "uid": 34,
+      "hotkey": "5CaJhaYX7DaM3KujVzU6MFYmLX5vKstrspHpPPM4zbZGZC24",
+      "alphaRao": "797634620948",
+      "rank": 8
+    },
+    {
+      "uid": 28,
+      "hotkey": "5DPQjF6Bp61Qz9dPnz14ByhfA1ENPQeRrKvhFyrDDx9dcqEz",
+      "alphaRao": "12967752993",
+      "rank": 9
+    },
+    {
+      "uid": 187,
+      "hotkey": "5DJA8FF1Zn9nin1eQCWE9N63Hav23MD86kQQ4gipep1sfMUV",
+      "alphaRao": "2769059957",
+      "rank": 10
+    },
+    {
+      "uid": 92,
+      "hotkey": "5HdZvp9NTBtXYRi9WMvtS9hMjTWUiSbQhRvodGYXWzT11868",
+      "alphaRao": "895339577",
+      "rank": 11
+    },
+    {
+      "uid": 139,
+      "hotkey": "5Cg3DiRfrgzB1XzN7VuqQNchTgZ8PzPbphMKmVvHobWSL118",
+      "alphaRao": "754290370",
+      "rank": 12
+    }
+  ],
+  "signed": false,
+  "submitted": false
+}

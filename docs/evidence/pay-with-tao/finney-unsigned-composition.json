@@ -1,0 +1,58 @@
+{
+  "observedAt": "2026-10-28T07:53:10.649Z",
+  "genesis": "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03",
+  "spec": 486,
+  "transactionVersion": 1,
+  "signed": false,
+  "submitted": false,
+  "calls": [
+    {
+      "asset": "tao",
+      "unsignedHash": "0x767afa0b426514d6405b47cc6254e644127f442688c731901f6e92b2d3da1d9a",
+      "encodedBytes": 97,
+      "paymentArgs": [
+        {
+          "name": "dest",
+          "type": "MultiAddress"
+        },
+        {
+          "name": "value",
+          "type": "Compact<u64>"
+        }
+      ],
+      "batchArgs": [
+        "calls"
+      ]
+    },
+    {
+      "asset": "alpha",
+      "unsignedHash": "0x6c9243ded4472f244b3e8f9a71ce4eae8ddbc84404b56a94b823fd087cc4047a",
+      "encodedBytes": 136,
+      "paymentArgs": [
+        {
+          "name": "destinationColdkey",
+          "type": "AccountId32"
+        },
+        {
+          "name": "hotkey",
+          "type": "AccountId32"
+        },
+        {
+          "name": "originNetuid",
+          "type": "u16"
+        },
+        {
+          "name": "destinationNetuid",
+          "type": "u16"
+        },
+        {
+          "name": "alphaAmount",
+          "type": "u64"
+        }
+      ],
+      "batchArgs": [
+        "calls"
+      ]
+    }
+  ]
+}
