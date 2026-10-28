@@ -23,7 +23,14 @@ export function paymentIntent(): LiveCryptoIntent {
     method: "wallet",
     senderAddress: payer,
     prepared: {
-      chain: { rpc: "wss://entrypoint-finney.opentensor.ai:443", genesis },
+      chain: {
+        rpc: "wss://entrypoint-finney.opentensor.ai:443",
+        genesis,
+        runtimeSpec: 486,
+        transactionVersion: 1,
+        runtimeCodeHash:
+          "0x49781ac4cfda0ac6cf6e53cfceea7c728394d9c28da7881f47e3fbfbc239800f",
+      },
       treasuryAddress: treasury,
       validatorHotkey: validator,
       targetNetuid: 118,
@@ -35,6 +42,7 @@ export function paymentIntent(): LiveCryptoIntent {
         usdCents: 2500,
         minDittoRao: "10000000",
         feeRao: "1000000",
+        payerFeeRao: "500000",
         maxSlippageBps: 50,
         taoUsdMicros: "250000000",
       },

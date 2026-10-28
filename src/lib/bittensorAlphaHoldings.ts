@@ -23,6 +23,7 @@ export function parseAlphaHoldings(
     const netuid = Number(value("netuid")),
       hotkey = value("hotkey")
     if (
+      !/^\d+$/.test(value("netuid")) ||
       !Number.isInteger(netuid) ||
       netuid < 0 ||
       netuid > 65535 ||
@@ -85,9 +86,7 @@ export async function discoverAlphaHoldings(
           const record = (
             identity as unknown as
               | {
-                  unwrapOr(
-                    value: null
-                  ): {
+                  unwrapOr(value: null): {
                     get(key: string): { toUtf8(): string } | undefined
                   } | null
                 }

@@ -38,7 +38,14 @@ export const LiveCryptoIntentSchema = z.object({
   transactionHash: z.string().nullable().optional(),
   prepared: z
     .object({
-      chain: z.object({ rpc: z.string(), genesis: z.string() }),
+      chain: z.object({
+        rpc: z.string(),
+        genesis: z.string(),
+        runtimeSpec: integer.optional(),
+        transactionVersion: integer.optional(),
+        runtimeCodeHash: z.string().optional(),
+        metadataSha256: z.string().optional(),
+      }),
       treasuryAddress: z.string(),
       validatorHotkey: z.string(),
       targetNetuid: z.literal(118),
@@ -50,6 +57,7 @@ export const LiveCryptoIntentSchema = z.object({
         usdCents: integer,
         minDittoRao: amount,
         feeRao: amount,
+        payerFeeRao: amount.optional(),
         maxSlippageBps: integer,
         taoUsdMicros: amount,
       }),

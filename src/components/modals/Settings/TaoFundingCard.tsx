@@ -228,7 +228,7 @@ const WebTaoFundingCard: Component = () => {
       .then((next) => {
         if (!current) return
         setHoldings(next)
-        setHoldingId(next[0]?.id ?? "")
+        setHoldingId("")
       })
       .catch(() => {
         if (current) setHoldingsError(true)
@@ -283,6 +283,22 @@ const WebTaoFundingCard: Component = () => {
       if (user()?.uid === account.uid) setBusy(false)
     }
   }
+  const reviewPayment = (payment: LiveCryptoIntent) => {
+    if (busy()) return
+    changed()
+    setMethod(payment.method)
+    setAsset(payment.asset)
+    setActiveId(payment.id)
+    activeStorageKey = undefined
+    try {
+      const hash = sessionStorage.getItem(
+        `ditto:payment-signed:${user()?.uid}:${payment.id}`
+      )
+      if (hash) setAttempt({ uid: user()!.uid, id: payment.id, hash })
+    } catch {
+      /* The server's recorded identity remains authoritative. */
+    }
+  }
   const pay = async () => {
     const payment = intent(),
       wallet = selectedAccount(),
@@ -297,6 +313,7 @@ const WebTaoFundingCard: Component = () => {
       !payment ||
       payment.status !== "ready" ||
       !wallet ||
+      payment.senderAddress !== wallet.address ||
       !snapshot ||
       !account
     )
@@ -595,6 +612,9 @@ const WebTaoFundingCard: Component = () => {
                     changed()
                   }}
                 >
+                  <option value="" disabled>
+                    <T>Choose your alpha holding</T>
+                  </option>
                   <For each={holdings()}>
                     {(holding) => (
                       <option value={holding.id}>
@@ -667,12 +687,27 @@ const WebTaoFundingCard: Component = () => {
                       </div>
                       <div class="flex flex-wrap justify-between gap-2">
                         <dt>
-                          <T>Network fee allowance</T>
+                          <T>Conversion fee reserve (included)</T>
                         </dt>
                         <dd class="tabular-nums">
                           {formatRao(prepared().quote.feeRao)} TAO
                         </dd>
                       </div>
+                      <Show
+                        when={
+                          payment().method === "wallet" &&
+                          prepared().quote.payerFeeRao
+                        }
+                      >
+                        <div class="flex flex-wrap justify-between gap-2">
+                          <dt>
+                            <T>Maximum wallet network fee</T>
+                          </dt>
+                          <dd class="tabular-nums">
+                            {formatRao(prepared().quote.payerFeeRao!)} TAO
+                          </dd>
+                        </div>
+                      </Show>
                       <div class="flex flex-wrap justify-between gap-2">
                         <dt>
                           <T>Minimum DITTO stake</T>
@@ -825,6 +860,22 @@ const WebTaoFundingCard: Component = () => {
                       · {item.asset === "tao" ? "TAO" : `SN${item.netuid}`}
                     </p>
                     <p>{stateLabel(item)}</p>
+                    <Show
+                      when={
+                        item.status === "ready" ||
+                        item.status === "quote_pending"
+                      }
+                    >
+                      <Button
+                        type="button"
+                        variant="outline"
+                        class="min-h-11"
+                        disabled={busy()}
+                        onClick={() => reviewPayment(item)}
+                      >
+                        <T>Review payment</T>
+                      </Button>
+                    </Show>
                     <p class="break-all text-muted-foreground">
                       <T>
                         Payment reference: <Var>{item.id}</Var>

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   approveWalletPayment,
   connectPaymentWallet,
+  QUALIFIED_RUNTIME_CODE_HASH,
   validatePaymentCall,
 } from "./bittensorPaymentWallet"
 import {
@@ -20,6 +21,10 @@ const mocks = vi.hoisted(() => ({
   send: vi.fn(),
   disconnect: vi.fn(),
   fee: vi.fn(),
+  exactFee: vi.fn(),
+  walletSign: vi.fn(),
+  code: vi.fn(),
+  runtime: vi.fn(),
 }))
 vi.mock("@polkadot/extension-dapp", () => ({
   web3Enable: mocks.enable,
@@ -29,6 +34,7 @@ vi.mock("@polkadot/extension-dapp", () => ({
 vi.mock("@polkadot/api", () => ({
   WsProvider: class {
     disconnect = mocks.disconnect
+    send = mocks.exactFee
   },
   ApiPromise: { create: mocks.create },
 }))
@@ -43,14 +49,40 @@ describe("Bittensor payment wallet", () => {
         meta: { name: "Test wallet", source: "test" },
       },
     ])
-    mocks.from.mockResolvedValue({ signer: {} })
-    mocks.sign.mockResolvedValue(undefined)
+    mocks.walletSign.mockResolvedValue({ id: 1, signature: "0xsignature" })
+    mocks.from.mockResolvedValue({ signer: { signPayload: mocks.walletSign } })
+    mocks.exactFee.mockResolvedValue({ partialFee: "100" })
+    mocks.code.mockResolvedValue({ toJSON: () => QUALIFIED_RUNTIME_CODE_HASH })
+    mocks.runtime.mockResolvedValue({
+      specVersion: { toNumber: () => 486 },
+      transactionVersion: { toNumber: () => 1 },
+    })
+    mocks.sign.mockImplementation(async (_address, options) => {
+      await options.signer.signPayload({
+        address: payer,
+        genesisHash: genesis,
+        specVersion: "0x01e6",
+        transactionVersion: "0x01",
+        method: "0x0b02",
+        tip: "0x00",
+        nonce: "0x01",
+        era: "0x0500",
+        blockHash: "0x" + "1".repeat(64),
+        blockNumber: "0x01",
+        version: 4,
+        assetId: null,
+        mode: 0,
+        withSignedTransaction: false,
+      })
+    })
     mocks.send.mockResolvedValue("0xaccepted")
     mocks.fee.mockResolvedValue({ partialFee: { toString: () => "100" } })
     const tx = {
       paymentInfo: mocks.fee,
       signAsync: mocks.sign,
       send: mocks.send,
+      method: { toHex: () => "0x0b02" },
+      toHex: () => "0xsigned",
       hash: { toHex: () => "0x" + "a".repeat(64) },
     }
     const factory = (names: string[], implementation = vi.fn()) =>
@@ -61,6 +93,31 @@ describe("Bittensor payment wallet", () => {
       genesisHash: { toHex: () => genesis },
       isReadyOrError: Promise.resolve(),
       disconnect: mocks.disconnect,
+      rpc: {
+        state: { getStorageHash: mocks.code, getRuntimeVersion: mocks.runtime },
+        chain: {
+          getBlockHash: async () => ({ toHex: () => "0xbest" }),
+          getFinalizedHead: async () => ({ toHex: () => "0xfinal" }),
+        },
+        payment: { queryInfo: mocks.exactFee },
+      },
+      registry: {
+        createType: (kind: string) =>
+          kind === "ExtrinsicEra"
+            ? {
+                isMortalEra: true,
+                asMortalEra: { period: { toNumber: () => 64 } },
+              }
+            : {
+                isSigned: true,
+                type: 4,
+                signer: { toString: () => payer },
+                method: { toHex: () => "0x0b02" },
+                tip: { toString: () => "0" },
+                nonce: { toString: () => "1" },
+                era: { toHex: () => "0x0500" },
+              },
+      },
       tx: {
         balances: { transferKeepAlive: factory(["dest", "value"]) },
         subtensorModule: {
@@ -197,7 +254,9 @@ describe("Bittensor payment wallet", () => {
   })
   it("does not broadcast after account change during approval", async () => {
     let current = true
-    mocks.sign.mockImplementation(async () => {
+    const signing = mocks.sign.getMockImplementation()!
+    mocks.sign.mockImplementation(async (...args) => {
+      await signing(...args)
       current = false
     })
     await expect(
@@ -249,6 +308,180 @@ describe("Bittensor payment wallet", () => {
     ).rejects.toMatchObject({ kind: "fee" })
     expect(mocks.sign).not.toHaveBeenCalled()
   })
+  it("queries fees for exact signed bytes before recording identity and broadcasting", async () => {
+    await approveWalletPayment(
+      paymentIntent(),
+      paymentStatus(),
+      { address: payer, name: "Test", source: "test" },
+      () => true,
+      async () => {
+        expect(mocks.exactFee).toHaveBeenCalledWith("payment_queryInfo", [
+          "0xsigned",
+          "0xbest",
+        ])
+        expect(mocks.send).not.toHaveBeenCalled()
+      }
+    )
+    expect(mocks.walletSign).toHaveBeenCalledOnce()
+    expect(mocks.exactFee).toHaveBeenCalledTimes(2)
+    expect(mocks.sign.mock.calls[0][1]).toMatchObject({
+      tip: 0,
+      withSignedTransaction: false,
+    })
+  })
+  it("refuses a raised exact signed fee before recording or sending", async () => {
+    mocks.exactFee.mockResolvedValue({ partialFee: "500001" })
+    const hint = vi.fn()
+    await expect(
+      approveWalletPayment(
+        paymentIntent(),
+        paymentStatus(),
+        { address: payer, name: "Test", source: "test" },
+        () => true,
+        hint
+      )
+    ).rejects.toMatchObject({ kind: "fee" })
+    expect(mocks.walletSign).toHaveBeenCalledOnce()
+    expect(hint).not.toHaveBeenCalled()
+    expect(mocks.send).not.toHaveBeenCalled()
+  })
+  it("uses the quoted payer allowance independently of the worker reserve", async () => {
+    const intent = paymentIntent()
+    intent.prepared!.quote.payerFeeRao = "900000"
+    intent.prepared!.quote.feeRao = "1"
+    mocks.exactFee.mockResolvedValue({ partialFee: "800000" })
+    await approveWalletPayment(
+      intent,
+      paymentStatus(),
+      { address: payer, name: "Test", source: "test" },
+      () => true,
+      vi.fn()
+    )
+    expect(mocks.send).toHaveBeenCalledOnce()
+  })
+  it("refuses a missing payer fee policy before accessing the wallet", async () => {
+    const intent = paymentIntent()
+    delete intent.prepared!.quote.payerFeeRao
+    await expect(
+      approveWalletPayment(
+        intent,
+        paymentStatus(),
+        { address: payer, name: "Test", source: "test" },
+        () => true,
+        vi.fn()
+      )
+    ).rejects.toMatchObject({ kind: "unsafe" })
+    expect(mocks.create).not.toHaveBeenCalled()
+  })
+  it("refuses malformed exact-fee responses before recording a payment", async () => {
+    mocks.exactFee.mockResolvedValue({ partialFee: 100 })
+    const hint = vi.fn()
+    await expect(
+      approveWalletPayment(
+        paymentIntent(),
+        paymentStatus(),
+        { address: payer, name: "Test", source: "test" },
+        () => true,
+        hint
+      )
+    ).rejects.toMatchObject({ kind: "unsafe" })
+    expect(hint).not.toHaveBeenCalled()
+    expect(mocks.send).not.toHaveBeenCalled()
+  })
+  it("refuses code substitution before requesting a signature", async () => {
+    mocks.code.mockResolvedValue({ toJSON: () => "0xwrong" })
+    await expect(
+      approveWalletPayment(
+        paymentIntent(),
+        paymentStatus(),
+        { address: payer, name: "Test", source: "test" },
+        () => true,
+        vi.fn()
+      )
+    ).rejects.toMatchObject({ kind: "unsafe" })
+    expect(mocks.walletSign).not.toHaveBeenCalled()
+    expect(mocks.send).not.toHaveBeenCalled()
+  })
+  it.each(["account", "expiry"])(
+    "does not broadcast after %s changes during the last signed-fee RPC",
+    async (kind) => {
+      const intent = paymentIntent()
+      let current = true,
+        calls = 0
+      mocks.exactFee.mockImplementation(async () => {
+        if (++calls === 2) {
+          if (kind === "account") current = false
+          else intent.prepared!.quote.expiresAt = new Date(0).toISOString()
+        }
+        return { partialFee: "100" }
+      })
+      await expect(
+        approveWalletPayment(
+          intent,
+          paymentStatus(),
+          { address: payer, name: "Test", source: "test" },
+          () => current,
+          vi.fn()
+        )
+      ).rejects.toMatchObject({
+        kind: kind === "account" ? "changed" : "expired",
+      })
+      expect(mocks.send).not.toHaveBeenCalled()
+    }
+  )
+  it("refuses a wallet-replaced transaction", async () => {
+    mocks.walletSign.mockResolvedValue({
+      id: 1,
+      signature: "0xsignature",
+      signedTransaction: "0xreplacement",
+    })
+    await expect(
+      approveWalletPayment(
+        paymentIntent(),
+        paymentStatus(),
+        { address: payer, name: "Test", source: "test" },
+        () => true,
+        vi.fn()
+      )
+    ).rejects.toMatchObject({ kind: "unsafe" })
+    expect(mocks.send).not.toHaveBeenCalled()
+  })
+  it.each([
+    "tip",
+    "genesisHash",
+    "method",
+    "specVersion",
+    "transactionVersion",
+    "era",
+  ])(
+    "refuses an altered signing payload %s before wallet approval",
+    async (field) => {
+      const signing = mocks.sign.getMockImplementation()!
+      mocks.sign.mockImplementation(async (address, options) =>
+        signing(address, {
+          ...options,
+          signer: {
+            signPayload: (payload: Record<string, unknown>) =>
+              options.signer.signPayload({
+                ...payload,
+                [field]: field === "tip" ? "0x01" : "0x00",
+              }),
+          },
+        })
+      )
+      await expect(
+        approveWalletPayment(
+          paymentIntent(),
+          paymentStatus(),
+          { address: payer, name: "Test", source: "test" },
+          () => true,
+          vi.fn()
+        )
+      ).rejects.toMatchObject({ kind: "unsafe" })
+      expect(mocks.walletSign).not.toHaveBeenCalled()
+      expect(mocks.send).not.toHaveBeenCalled()
+    }
+  )
   it("refuses an unexpected runtime argument layout", async () => {
     const api = await mocks.create()
     api.tx.balances.transferKeepAlive.meta.args.reverse()

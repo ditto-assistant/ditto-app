@@ -129,6 +129,10 @@ describe("TAO payment entry", () => {
     const selection = await screen.findByLabelText("Alpha to pay with")
     expect(selection).toHaveTextContent("GM · SN28 · Validator")
     expect(
+      screen.getByRole("button", { name: "Get payment quote" })
+    ).toBeDisabled()
+    fireEvent.change(selection, { target: { value: `28:${payer}` } })
+    expect(
       screen.queryByLabelText("Source subnet number")
     ).not.toBeInTheDocument()
     expect(
@@ -229,6 +233,39 @@ describe("TAO payment entry", () => {
       screen.queryByLabelText("Your Bittensor deposit address")
     ).not.toBeInTheDocument()
     expect(mocks.record).not.toHaveBeenCalled()
+  })
+  it("resumes an operator-created exact native payment without requesting a new quote", async () => {
+    const intent = paymentIntent()
+    intent.amount = "0.02"
+    intent.usdCents = 400
+    intent.prepared!.quote.usdCents = 400
+    intent.prepared!.quote.taoRao = "20000000"
+    ;(
+      intent.prepared!.walletCall!.args.calls as { args: { value: string } }[]
+    )[0]!.args.value = "20000000"
+    const status = paymentStatus()
+    status.intents = [intent]
+    mocks.getStatus.mockResolvedValue(status)
+    mount()
+    await connect()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Review payment" })
+    )
+    expect(screen.getByTestId("live-payment-quote")).toHaveTextContent(
+      "0.02 TAO"
+    )
+    expect(screen.getByTestId("live-payment-quote")).toHaveTextContent(
+      "Maximum wallet network fee"
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: "Approve payment in wallet" })
+    )
+    await waitFor(() => expect(mocks.approve).toHaveBeenCalledOnce())
+    expect(mocks.approve.mock.calls[0][0]).toMatchObject({
+      id: intent.id,
+      amount: "0.02",
+    })
+    expect(mocks.create).not.toHaveBeenCalled()
   })
   it("separates credit confirmation from treasury staking", async () => {
     const status = paymentStatus()

@@ -6,6 +6,8 @@ import type {
 
 export const FINNEY_GENESIS =
   "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03"
+export const QUALIFIED_RUNTIME_CODE_HASH =
+  "0x49781ac4cfda0ac6cf6e53cfceea7c728394d9c28da7881f47e3fbfbc239800f"
 export type PaymentWalletAccount = {
   address: string
   name: string
@@ -48,6 +50,12 @@ export function validatePaymentCall(
     !intent.senderAddress ||
     p.targetNetuid !== 118 ||
     p.chain.genesis.toLowerCase() !== FINNEY_GENESIS ||
+    p.chain.runtimeSpec !== 486 ||
+    p.chain.transactionVersion !== 1 ||
+    p.chain.runtimeCodeHash !== QUALIFIED_RUNTIME_CODE_HASH ||
+    !p.quote.payerFeeRao ||
+    !/^\d+$/.test(p.quote.payerFeeRao) ||
+    BigInt(p.quote.payerFeeRao) <= 0n ||
     p.treasuryAddress !== status.treasuryAddress ||
     p.validatorHotkey !== status.validatorHotkey
   )
@@ -151,6 +159,50 @@ export async function connectPaymentWallet(): Promise<PaymentWalletAccount[]> {
   }))
 }
 
+type WalletPayload = {
+  address: string
+  genesisHash: string
+  specVersion: string
+  transactionVersion: string
+  method: string
+  tip: string
+  nonce: string
+  era: string
+  blockHash: string
+  blockNumber: string
+  version: number
+  assetId?: string | null
+  mode?: number
+  withSignedTransaction?: boolean
+}
+export function validateWalletPayload(
+  payload: WalletPayload,
+  address: string,
+  method: string
+) {
+  try {
+    if (
+      payload.address !== address ||
+      payload.genesisHash !== FINNEY_GENESIS ||
+      BigInt(payload.specVersion) !== 486n ||
+      BigInt(payload.transactionVersion) !== 1n ||
+      payload.method !== method ||
+      BigInt(payload.tip) !== 0n ||
+      BigInt(payload.nonce) < 0n ||
+      payload.version !== 4 ||
+      payload.assetId != null ||
+      (payload.mode ?? 0) !== 0 ||
+      payload.withSignedTransaction ||
+      !/^0x[0-9a-f]{64}$/i.test(payload.blockHash) ||
+      !/^0x[0-9a-f]{4}$/i.test(payload.era) ||
+      BigInt(payload.blockNumber) <= 0n
+    )
+      throw new Error("unqualified payload")
+  } catch {
+    throw new PaymentWalletError("unsafe")
+  }
+}
+
 export async function approveWalletPayment(
   intent: LiveCryptoIntent,
   status: LiveCryptoStatus,
@@ -182,6 +234,32 @@ export async function approveWalletPayment(
     await api.isReadyOrError
     if (api.genesisHash.toHex().toLowerCase() !== FINNEY_GENESIS)
       throw new PaymentWalletError("unsafe")
+    const qualifiedAt = async (hash: string | { toHex(): string }) => {
+      const [code, runtime] = await Promise.all([
+        api!.rpc.state.getStorageHash(
+          "0x3a636f6465",
+          typeof hash === "string" ? hash : hash.toHex()
+        ),
+        api!.rpc.state.getRuntimeVersion(
+          typeof hash === "string" ? hash : hash.toHex()
+        ),
+      ])
+      if (
+        code.toJSON() !== QUALIFIED_RUNTIME_CODE_HASH ||
+        runtime.specVersion.toNumber() !== 486 ||
+        runtime.transactionVersion.toNumber() !== 1
+      )
+        throw new PaymentWalletError("unsafe")
+    }
+    const qualifyHeads = async () => {
+      const [best, finalized] = await Promise.all([
+        api!.rpc.chain.getBlockHash(),
+        api!.rpc.chain.getFinalizedHead(),
+      ])
+      await Promise.all([qualifiedAt(best), qualifiedAt(finalized)])
+      return best
+    }
+    await qualifyHeads()
     const currentAccounts = await web3Accounts({ ss58Format: 42 })
     if (
       !isCurrent() ||
@@ -238,22 +316,83 @@ export async function approveWalletPayment(
       paymentTx,
       api.tx.system!.remarkWithEvent!(remark.args.remark),
     ])
-    const fee = await tx.paymentInfo(account.address, { nonce: -1 })
-    if (
-      BigInt(fee.partialFee.toString()) > BigInt(intent.prepared!.quote.feeRao)
-    )
+    const feeLimit = BigInt(intent.prepared!.quote.payerFeeRao!)
+    if (feeLimit <= 0n) throw new PaymentWalletError("unsafe")
+    const fee = await tx.paymentInfo(account.address, { nonce: -1, tip: 0 })
+    if (BigInt(fee.partialFee.toString()) > feeLimit)
       throw new PaymentWalletError("fee")
     validatePaymentCall(intent, status)
     if (!isCurrent()) throw new PaymentWalletError("changed")
+    let captured: WalletPayload | undefined
+    const methodHex = tx.method.toHex()
+    const signing = injector.signer.signPayload
+    if (!signing) throw new PaymentWalletError("unavailable")
     try {
       await tx.signAsync(account.address, {
-        signer: injector.signer,
+        signer: {
+          signPayload: async (payload) => {
+            if (captured || !isCurrent())
+              throw new PaymentWalletError("changed")
+            validateWalletPayload(payload, account.address, methodHex)
+            const era = api!.registry.createType("ExtrinsicEra", payload.era)
+            if (!era.isMortalEra || era.asMortalEra.period.toNumber() !== 64)
+              throw new PaymentWalletError("unsafe")
+            await qualifiedAt(payload.blockHash)
+            validatePaymentCall(intent, status)
+            if (!isCurrent()) throw new PaymentWalletError("changed")
+            captured = structuredClone(payload)
+            const result = await signing.call(
+              injector.signer,
+              structuredClone(payload)
+            )
+            // Never accept a wallet-replaced transaction. The SDK attaches only its signature to our original payload.
+            if (result.signedTransaction) throw new PaymentWalletError("unsafe")
+            return result
+          },
+        },
         nonce: -1,
         era: 64,
+        tip: 0,
+        withSignedTransaction: false,
       })
-    } catch {
+    } catch (error) {
+      if (error instanceof PaymentWalletError) throw error
       throw new PaymentWalletError("rejected")
     }
+    if (!captured) throw new PaymentWalletError("unsafe")
+    const signedHex = tx.toHex()
+    const decoded = api.registry.createType("Extrinsic", signedHex)
+    if (
+      !decoded.isSigned ||
+      decoded.type !== 4 ||
+      decoded.signer.toString() !== account.address ||
+      decoded.method.toHex() !== methodHex ||
+      decoded.tip.toString() !== "0" ||
+      BigInt(decoded.nonce.toString()) !== BigInt(captured.nonce) ||
+      decoded.era.toHex() !== captured.era
+    )
+      throw new PaymentWalletError("unsafe")
+    const verifySignedFee = async () => {
+      const hash = await qualifyHeads()
+      // The node returns WeightV2; API17's legacy RPC decoder assumes WeightV1.
+      // Read the same named RPC raw and validate its fee integer instead of guessing a type.
+      const exact: unknown = await provider.send("payment_queryInfo", [
+        signedHex,
+        hash.toHex(),
+      ])
+      if (
+        !exact ||
+        typeof exact !== "object" ||
+        !("partialFee" in exact) ||
+        typeof exact.partialFee !== "string" ||
+        !/^(?:[0-9]+|0x[0-9a-f]+)$/i.test(exact.partialFee)
+      )
+        throw new PaymentWalletError("unsafe")
+      if (BigInt(exact.partialFee) > feeLimit)
+        throw new PaymentWalletError("fee")
+      if (tx.toHex() !== signedHex) throw new PaymentWalletError("unsafe")
+    }
+    await verifySignedFee()
     validatePaymentCall(intent, status)
     if (
       !isCurrent() ||
@@ -265,6 +404,17 @@ export async function approveWalletPayment(
     const hash = tx.hash.toHex()
     // The hint is durably recorded before sending; it never grants credits.
     await beforeBroadcast(hash)
+    validatePaymentCall(intent, status)
+    if (!isCurrent()) throw new PaymentWalletError("changed")
+    await verifySignedFee()
+    validatePaymentCall(intent, status)
+    if (
+      !isCurrent() ||
+      !(await web3Accounts({ ss58Format: 42 })).some(
+        (a) => a.address === account.address && a.meta.source === account.source
+      )
+    )
+      throw new PaymentWalletError("changed")
     validatePaymentCall(intent, status)
     if (!isCurrent()) throw new PaymentWalletError("changed")
     await tx.send()

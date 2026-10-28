@@ -75,6 +75,7 @@ describe("finalized alpha discovery", () => {
   it.each<Record<string, string>>([
     { coldkey: "different" },
     { netuid: "NaN" },
+    { netuid: "" },
     { stake: "1.5" },
   ])("refuses malformed or other-account data", (mutation) => {
     expect(() => parseAlphaHoldings([row(mutation)], payer)).toThrow()
