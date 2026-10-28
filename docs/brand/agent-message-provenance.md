@@ -11,7 +11,8 @@ stream and history response carry `messageOrigin`; source strings, `sentFrom`,
 message prefixes and MCP initialize `clientInfo` never establish origin.
 
 The visible label is **Agent message · via MCP**, before the message text and
-outside hover-only controls. No client name is shown: the current eligible MCP
+outside hover-only controls. Failed turns retain the same label on their
+recovery card alongside Retry and Dismiss. No client name is shown: the current eligible MCP
 path has no authenticated display name, and handshake names are self-reported.
 Older messages without recorded origin are left unclassified rather than
 backfilled from unreliable hints.

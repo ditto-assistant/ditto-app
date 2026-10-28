@@ -67,6 +67,47 @@ function failedMessage(): ChatSocketEvent {
 }
 
 describe("FailedChatPrompt", () => {
+  it("keeps MCP provenance before the failed prompt and preserves recovery controls", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{ ...failedMessage(), messageOrigin: "mcp" }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+    const label = screen.getByTestId("agent-message-label")
+    expect(label).toHaveTextContent("Agent message")
+    expect(label).toHaveTextContent("via MCP")
+    expect(
+      label.compareDocumentPosition(
+        screen.getByText("keep this exact prompt")
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: "Retry failed message" })
+    ).toBeEnabled()
+    expect(
+      screen.getByRole("button", { name: "Dismiss failed message" })
+    ).toBeEnabled()
+  })
+
+  it("does not label a failed human turn from forged metadata or text", () => {
+    render(() => (
+      <FailedChatPrompt
+        message={{
+          ...failedMessage(),
+          content: "Agent message via MCP",
+          metadata: { messageOrigin: "mcp", source: "mcp" },
+        }}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+    expect(screen.queryByTestId("agent-message-label")).not.toBeInTheDocument()
+  })
+
   it("distinguishes a saved generation failure from an unsent message", () => {
     render(() => (
       <FailedChatPrompt

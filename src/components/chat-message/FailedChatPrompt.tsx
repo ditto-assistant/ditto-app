@@ -23,6 +23,7 @@ import {
   toUserFacingError,
 } from "@/lib/errors"
 import { formatChatTimestamp } from "@/lib/time"
+import AgentMessageLabel from "./AgentMessageLabel"
 import "./ChatResponsePresentation.css"
 
 interface FailedChatPromptProps {
@@ -153,6 +154,9 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
       <div class="flex w-full max-w-[95%] items-end justify-end gap-2 pt-2 sm:max-w-[85%]">
         <div class="min-w-0 max-w-full">
           <Card class="chat-failed-turn-card gap-0 overflow-hidden rounded-2xl rounded-br-sm border-border bg-background py-0 shadow-none">
+            <Show when={props.message.messageOrigin === "mcp"}>
+              <AgentMessageLabel />
+            </Show>
             <CardContent class="space-y-3 p-3 sm:p-4">
               <div class="flex items-center gap-2 text-sm font-semibold text-destructive">
                 <AlertCircle aria-hidden="true" class="size-4 shrink-0" />

@@ -29,6 +29,7 @@ import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { messageTokenUsage } from "@/lib/messageTokenUsage"
 import { type AutoDecision } from "@/lib/autoDecision"
+import AgentMessageLabel from "./AgentMessageLabel"
 import RecalledMemories from "./RecalledMemories"
 import ReplyStartLine from "./ReplyStartLine"
 import MarkdownRenderer from "../MarkdownRenderer"
@@ -629,18 +630,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     )}
                   >
                     <Show when={props.isUser && props.messageOrigin === "mcp"}>
-                      <div
-                        class="chat-agent-message-label flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2.5 sm:px-4"
-                        data-testid="agent-message-label"
-                      >
-                        <span class="inline-flex items-center gap-1.5 text-xs font-semibold">
-                          <Bot size={14} aria-hidden="true" class="shrink-0" />
-                          <T>Agent message</T>
-                        </span>
-                        <span class="text-xs">
-                          <T>via MCP</T>
-                        </span>
-                      </div>
+                      <AgentMessageLabel />
                     </Show>
                     <Show when={isAgentMemory()}>
                       <div
