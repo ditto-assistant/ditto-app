@@ -16,7 +16,10 @@ import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
-import { addSimulatorConversation } from "@/simulator/mockChatState"
+import {
+  addSimulatorConversation,
+  simulatorSeedMemories,
+} from "@/simulator/mockChatState"
 import { simulatorScenario } from "@/simulator/simulatorScenario"
 import {
   isWorkflowFromChatPrompt,
@@ -34,7 +37,7 @@ import {
   ModerationBlockedError,
   ProblemDetailError,
 } from "@/types/errors"
-import type { ContentSafety, ToolCallResponse } from "@/types/memory"
+import type { ContentSafety, ContentV2, ToolCallResponse } from "@/types/memory"
 
 type TextCallback = (text: string) => void
 
@@ -1031,6 +1034,42 @@ export async function prompt(opts: {
       return text
     }
 
+    // A reply that works through many steps before answering, for QA of the
+    // bounded Details box (its height cap and following the newest step).
+    if (inputText.toLowerCase().includes("many tool steps")) {
+      const pairId = `sim-many-tool-steps-${Date.now()}`
+      const output: ContentV2[] = []
+      for (let step = 1; step <= 14; step++) {
+        const id = `sim-step-${step}`
+        const name = step % 2 ? "search_web" : "run_code"
+        const args = JSON.stringify({ query: `step ${step}` })
+        await new Promise((resolve) => setTimeout(resolve, 220))
+        opts.onToolCallProgress?.({ id, name, arguments: args })
+        opts.onToolCallCompleted?.(id, name)
+        const result = JSON.stringify({ result: `Result for step ${step}` })
+        opts.onToolResult?.({ id, output: result })
+        output.push(
+          { type: "tool_call", content: "", toolCall: { id, name, args } },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: { id, output: result },
+          }
+        )
+      }
+      const text = "Here is the answer after fourteen steps of work."
+      opts.textCallback?.(text)
+      const memory = recordSimulatorTurn(
+        opts.sessionId,
+        opts.input,
+        text,
+        pairId
+      )
+      memory.output = [...output, { type: "text", content: text }]
+      opts.onPairID?.(memory.id)
+      return text
+    }
+
     const simulatorStreamConfig =
       typeof window === "undefined"
         ? undefined
@@ -1063,6 +1102,8 @@ export async function prompt(opts: {
         "anthropic/claude-opus-5",
       ],
     })
+    // Then the memories Ditto recalled, as the backend's `seed.memories`.
+    opts.onSeedMemories?.({ memories: simulatorSeedMemories })
     const chunks = text.match(/.{1,32}(?:\s|$)/g) ?? [text]
     for (const chunk of chunks) {
       await new Promise((resolve) =>
@@ -1071,6 +1112,8 @@ export async function prompt(opts: {
       opts.textCallback?.(chunk)
     }
     const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+    // The saved pair keeps what it recalled, as the backend's does.
+    memory.seedMemories = simulatorSeedMemories
     // As the backend does, the reply's usage (live `chat.usage`, and the saved
     // pair) keeps Auto's choice in its routing, so the finished reply reads the
     // same header back.

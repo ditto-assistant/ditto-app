@@ -29,7 +29,8 @@ import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { messageTokenUsage } from "@/lib/messageTokenUsage"
 import { type AutoDecision } from "@/lib/autoDecision"
-import AutoDecisionStatus from "./AutoDecisionStatus"
+import RecalledMemories from "./RecalledMemories"
+import ReplyStartLine from "./ReplyStartLine"
 import MarkdownRenderer from "../MarkdownRenderer"
 import ConnectorTranscript from "./ConnectorTranscript"
 import "./ConnectorTranscript.css"
@@ -740,19 +741,22 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     compactAssistant
                                     usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
-                                    // Only while the reply is starting,
-                                    // including before its first part.
+                                    // The start line while the reply starts
+                                    // (from before its first part), then
+                                    // what Ditto recalled, which stays.
                                     header={
-                                      props.isOptimistic ? (
-                                        <Show when={props.autoDecision} keyed>
-                                          {(decision) => (
-                                            <AutoDecisionStatus
-                                              decision={decision}
-                                              started={agentStarted()}
-                                            />
-                                          )}
+                                      <>
+                                        <Show when={props.isOptimistic}>
+                                          <ReplyStartLine
+                                            decision={props.autoDecision}
+                                            started={agentStarted()}
+                                          />
                                         </Show>
-                                      ) : undefined
+                                        <RecalledMemories
+                                          parts={props.outputParts}
+                                          starting={!!props.isOptimistic}
+                                        />
+                                      </>
                                     }
                                     footer={
                                       usesRendererFooter() ? (
@@ -939,6 +943,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     genUIEnabled={props.genUIEnabled}
                     isMessageStreaming={props.isOptimistic}
                     compactAssistant
+                    header={
+                      <RecalledMemories
+                        parts={props.outputParts}
+                        starting={!!props.isOptimistic}
+                      />
+                    }
                   />
                 </Show>
                 <Show

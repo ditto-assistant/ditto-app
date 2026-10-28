@@ -1,6 +1,16 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { execFileSync } from "node:child_process"
+import { join } from "node:path"
+import { tmpdir } from "node:os"
 import { createHash } from "node:crypto"
 import {
   act,
@@ -8,6 +18,7 @@ import {
   candidates,
   eligible,
   loadSnapshot,
+  recoveryTitle,
   RELEASE_BOT,
   REQUIRED_CHECKS,
   REVIEW_BOT,
@@ -134,7 +145,7 @@ test("the controller's own running check cannot deadlock the merge", () => {
     status: "in_progress",
   })
   assert.equal(assess(s).action, "merge")
-  for (const state of ["UNKNOWN", "BLOCKED", "DIRTY", "DRAFT"]) {
+  for (const state of ["UNKNOWN", "BLOCKED", "DRAFT"]) {
     s.mergeState = state
     assert.equal(assess(s).action, "wait")
   }
@@ -221,9 +232,6 @@ test("all scope boundaries are checked even for the trusted author", () => {
     },
     (s) => {
       s.pr.changed_files++
-    },
-    (s) => {
-      s.mainPackage = pkg("2.6.0")
     },
     (s) => {
       s.releaseTag = "refs/tags/v2.5.1"
@@ -765,4 +773,205 @@ test("a GitHub-carried approval with an old signed marker needs a fresh review",
   s.reviews[0].body = `<!-- ditto-review-verdict:v1:APPROVE:${base} -->`
   s.checks = s.checks.filter((c) => c.name !== "Ditto Review")
   assert.equal(assess(s).action, "review")
+})
+
+test("conflicts and superseded versions regenerate instead of merging stale data", async () => {
+  for (const superseded of [false, true]) {
+    const s = fixture(),
+      sent = []
+    if (superseded) s.mainPackage = pkg("2.6.0")
+    else {
+      s.mergeState = "DIRTY"
+      s.pr.mergeable = false
+    }
+    assert.equal(assess(s).action, "regenerate")
+    const result = await act(123, head, {
+      load: () => s,
+      attempts: 1,
+      send: (endpoint, options) => {
+        sent.push({ endpoint, options })
+        return s.pr
+      },
+    })
+    assert.equal(result.action, "regeneration-requested")
+    assert.equal(sent.length, 2)
+    assert.match(sent[1].endpoint, /release-notes.yml\/dispatches$/)
+    assert.deepEqual(sent[1].options.body, {
+      ref: "main",
+      inputs: { regenerate_pr: "123", regenerate_head: head },
+    })
+    s.files.push({ filename: "src/evil.ts", status: "added" })
+    s.pr.changed_files++
+    assert.equal(assess(s).action, "ignore")
+  }
+})
+
+test("recovery deduplicates active jobs and bounds failures on each main revision", () => {
+  const s = fixture()
+  s.pr.mergeable = false
+  const run = {
+    head_branch: "main",
+    head_sha: base,
+    display_title: recoveryTitle(123, head),
+    status: "in_progress",
+  }
+  s.recoveryRuns = [run]
+  assert.equal(assess(s).action, "recovering")
+  run.status = "completed"
+  run.conclusion = "cancelled"
+  s.recoveryRuns = [run, { ...run }, { ...run }]
+  assert.equal(assess(s).action, "regenerate")
+  s.recoveryRuns = s.recoveryRuns.map((r) => ({ ...r, conclusion: "failure" }))
+  assert.equal(assess(s).action, "ignore")
+  s.baseSha = main
+  assert.equal(assess(s).action, "regenerate")
+})
+
+test("a changed head aborts recovery before dispatch", async () => {
+  const s = fixture(),
+    sent = []
+  s.pr.mergeable = false
+  const result = await act(123, head, {
+    load: () => s,
+    attempts: 1,
+    send: (endpoint) => {
+      sent.push(endpoint)
+      return { ...s.pr, head: { ...s.pr.head, sha: main } }
+    },
+  })
+  assert.equal(result.action, "ignore")
+  assert.equal(sent.length, 1)
+})
+
+test("the actual workflow gate lets the newest conflicted PR recover before older pending releases", () => {
+  const workflow = readFileSync(
+    new URL("../../.github/workflows/release-notes.yml", import.meta.url),
+    "utf8"
+  )
+  const block = workflow
+    .split("      - name: Gate combined generation")[1]
+    .split("      # v4 artifacts")[0]
+  const shell = block
+    .split("        run: |\n")[1]
+    .split("\n")
+    .map((line) => line.slice(10))
+    .join("\n")
+  const cwd = mkdtempSync(join(tmpdir(), "release-gate-"))
+  try {
+    mkdirSync(join(cwd, "release-notes-input"))
+    writeFileSync(
+      join(cwd, "package.json"),
+      JSON.stringify({ version: "2.1.5" })
+    )
+    const pulls = ["2.5.2", "2.6.0"].map((version, i) => ({
+      number: 123 + i,
+      user: { id: RELEASE_BOT },
+      head: { ref: `release-notes/v${version}`, repo: { id: 433285336 } },
+      base: { repo: { id: 433285336 } },
+    }))
+    writeFileSync(join(cwd, "pulls.json"), JSON.stringify([pulls]))
+    writeFileSync(join(cwd, "gh"), '#!/bin/sh\ncat "$RUNNER_TEMP/pulls.json"\n')
+    chmodSync(join(cwd, "gh"), 0o755)
+    const run = (number, branch, recovery = "true") => {
+      const output = join(cwd, "output")
+      writeFileSync(output, "")
+      writeFileSync(
+        join(cwd, "release-notes-input/plan.json"),
+        JSON.stringify({ recovery: { number, branch } })
+      )
+      execFileSync("bash", ["-c", shell], {
+        cwd,
+        env: {
+          ...process.env,
+          PATH: `${cwd}:${process.env.PATH}`,
+          RUNNER_TEMP: cwd,
+          GITHUB_OUTPUT: output,
+          GITHUB_REPOSITORY: "fixture",
+          RECOVERY: recovery,
+          RECOVERY_PR: String(number),
+          NOTES: "true",
+          STALE: "true",
+          VERSION: "2.6.0",
+          OBSOLETE: "false",
+        },
+      })
+      return readFileSync(output, "utf8")
+    }
+    assert.match(run(124, "release-notes/v2.6.0"), /run=true/)
+    assert.match(run(123, "release-notes/v2.5.2"), /run=false/)
+    assert.match(run(0, "", "false"), /run=false/)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+test("a verified empty generated PR can regenerate or retire, but never merge", () => {
+  const s = fixture()
+  s.files = []
+  s.pr.changed_files = 0
+  s.notes = {}
+  s.basePackage = s.headPackage = s.mainPackage = pkg("2.5.2")
+  assert.equal(assess(s).action, "regenerate")
+  s.pr.changed_files = 1
+  assert.equal(assess(s).action, "ignore")
+  s.pr.changed_files = 0
+  s.releaseTag = null
+  assert.equal(assess(s).action, "ignore")
+})
+
+test("release workflow completion uses its stable path despite a dynamic run name", () => {
+  const workflow = readFileSync(
+    new URL(
+      "../../.github/workflows/release-notes-auto-merge.yml",
+      import.meta.url
+    ),
+    "utf8"
+  )
+  assert.match(
+    workflow,
+    /github\.event\.workflow_run\.path == '\.github\/workflows\/release-notes\.yml'/
+  )
+  assert.doesNotMatch(workflow, /workflow_run\.name == 'Release Notes'/)
+  for (const name of ["Release content generation", recoveryTitle(123, head)]) {
+    const queried = []
+    assert.deepEqual(
+      candidates(
+        "workflow_run",
+        {
+          workflow_run: {
+            name,
+            path: ".github/workflows/release-notes.yml",
+            head_branch: "main",
+            pull_requests: [],
+          },
+        },
+        (endpoint, options) => {
+          queried.push(endpoint)
+          assert.equal(options.paginate, true)
+          return [[fixture().pr]]
+        }
+      ),
+      [123]
+    )
+    assert.deepEqual(queried, [
+      "repos/ditto-assistant/ditto-app/pulls?state=open&base=main&per_page=100",
+    ])
+  }
+  assert.deepEqual(
+    candidates(
+      "workflow_run",
+      {
+        workflow_run: {
+          name: "Release Notes",
+          path: ".github/workflows/other.yml",
+          head_branch: "main",
+          pull_requests: [],
+        },
+      },
+      () => {
+        throw new Error("Unexpected inventory")
+      }
+    ),
+    []
+  )
 })

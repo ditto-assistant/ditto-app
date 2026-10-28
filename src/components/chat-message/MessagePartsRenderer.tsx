@@ -1007,6 +1007,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         return
       }
 
+      // Recalled memories are a pre-prompt search, not agent work: a chat
+      // reply shows them at its head (RecalledMemories, via `header`), so
+      // they are neither a Details step nor part of the answer.
+      if (props.compactAssistant && part.type === "seed_memories") return
+
       // Generative cards are primary interaction objects. Rendering one inside
       // the generic "Worked" disclosure creates a second shell, hides its
       // controls, and makes the card feel like tool-log chrome instead of part
@@ -3082,6 +3087,59 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     items: ActivityPartItem[]
   }> = (groupProps) => {
     const [hasOpened, setHasOpened] = createSignal(false)
+    // A chat reply's Details is a bounded box with its own scroll, so
+    // opening it never takes over the screen. While the reply streams it
+    // follows the newest step, until the reader scrolls up inside it.
+    // The box mounts when Details first opens, so follow it from its ref.
+    const [detailsScroll, setDetailsScroll] = createSignal<HTMLDivElement>()
+    let followTail = true
+    // Where the follower last put the box. A reader's scroll can land after
+    // a resize but before its scroll event, so the follower checks the box
+    // itself has not moved up from there before pulling it down again.
+    let followedTop: number | undefined
+    const DETAILS_TAIL_SLOP = 24
+    const atTail = (box: HTMLDivElement) =>
+      box.scrollHeight - box.scrollTop - box.clientHeight <= DETAILS_TAIL_SLOP
+    const onDetailsScroll = () => {
+      const box = detailsScroll()
+      if (!box) return
+      // The follower's own write can report after more content has landed,
+      // when the box is no longer at the tail; that is not the reader.
+      if (
+        followTail &&
+        followedTop !== undefined &&
+        Math.abs(box.scrollTop - followedTop) <= 1
+      ) {
+        return
+      }
+      followTail = atTail(box)
+      // A shrink clamps the box to a new, higher tail: follow from there.
+      if (followTail) followedTop = box.scrollTop
+    }
+    createEffect(() => {
+      const box = detailsScroll()
+      const content = box?.firstElementChild
+      if (!props.compactAssistant || !box || !content) return
+      if (typeof ResizeObserver === "undefined") return
+      const observer = new ResizeObserver(() => {
+        if (!followTail || !props.isMessageStreaming) return
+        const movedUp =
+          followedTop !== undefined &&
+          box.scrollTop < followedTop - DETAILS_TAIL_SLOP &&
+          !atTail(box)
+        if (movedUp) {
+          followTail = false
+          return
+        }
+        box.scrollTop = box.scrollHeight - box.clientHeight
+        followedTop = box.scrollTop
+      })
+      observer.observe(content)
+      // The box's own height can change too (a viewport resize, the
+      // keyboard), which moves the tail without the content changing.
+      observer.observe(box)
+      onCleanup(() => observer.disconnect())
+    })
     // Tool results that need a user action default their activity group open;
     // otherwise the primary card is buried in a collapsed "Worked" row.
     //
@@ -3361,16 +3419,31 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             }}
           >
             <div class="min-h-0 overflow-hidden">
-              <div class="space-y-1.5 px-3 py-2.5">
-                <For each={groupProps.items}>
-                  {(item) => (
-                    <RenderedPart
-                      part={item.part}
-                      index={item.index}
-                      isVisible={getActivityOpen}
-                    />
-                  )}
-                </For>
+              <div
+                ref={setDetailsScroll}
+                // Focusable so a keyboard can scroll the bounded box.
+                tabindex={props.compactAssistant ? 0 : undefined}
+                role={props.compactAssistant ? "region" : undefined}
+                aria-label={
+                  props.compactAssistant ? t(msg("Details")) : undefined
+                }
+                classList={{ "chat-details-scroll": props.compactAssistant }}
+                data-testid={
+                  props.compactAssistant ? "details-scroll" : undefined
+                }
+                onScroll={onDetailsScroll}
+              >
+                <div class="space-y-1.5 px-3 py-2.5">
+                  <For each={groupProps.items}>
+                    {(item) => (
+                      <RenderedPart
+                        part={item.part}
+                        index={item.index}
+                        isVisible={getActivityOpen}
+                      />
+                    )}
+                  </For>
+                </div>
               </div>
             </div>
           </CollapsibleContent>

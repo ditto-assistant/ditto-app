@@ -1,4 +1,5 @@
 name: Release Notes
+run-name: "${{ inputs.regenerate_pr && format('Release content recovery #{0} {1}', inputs.regenerate_pr, inputs.regenerate_head) || 'Release content generation' }}"
 
 # One generated-content pipeline after each successful main deployment:
 # draft notes without write credentials, lint them with the pinned Faircopy
@@ -17,6 +18,14 @@ on:
     types: [completed]
   workflow_dispatch:
     inputs:
+      regenerate_pr:
+        description: "Conflicted generated PR to rebuild from latest main"
+        type: string
+        required: false
+      regenerate_head:
+        description: "Exact old PR head to preserve and replace"
+        type: string
+        required: false
       model:
         description: "Router model for the release-notes agent (ditto/<model id>)"
         default: "ditto/gm/gpt-6-luna"
@@ -79,6 +88,14 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Prepare verified recovery data
+        id: recovery
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGENERATE_PR: ${{ inputs.regenerate_pr }}
+          REGENERATE_HEAD: ${{ inputs.regenerate_head }}
+        run: bun scripts/release/prepare-release-recovery.ts "${RUNNER_TEMP}/release-notes-input/plan.json" "${RUNNER_TEMP}/recovery-cache.json" | tee -a "$GITHUB_OUTPUT"
+
       - name: Check translation freshness without AI calls
         id: freshness
         run: |
@@ -94,6 +111,9 @@ jobs:
       - name: Gate combined generation
         id: gate
         env:
+          RECOVERY: ${{ steps.recovery.outputs.recovery }}
+          RECOVERY_PR: ${{ steps.recovery.outputs.recovery_pr }}
+          OBSOLETE: ${{ steps.recovery.outputs.obsolete }}
           NOTES: ${{ steps.plan.outputs.run }}
           STALE: ${{ steps.freshness.outputs.stale }}
           VERSION: ${{ steps.plan.outputs.version }}
@@ -107,15 +127,24 @@ jobs:
           # Wait across versions too: a newer tag must reuse the catalogs in
           # the pending combined PR after its merge, rather than translate
           # that same backlog again from an older main checkout.
+          if [ "$OBSOLETE" = true ]; then echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           package_version="$(jq -r '.version' package.json)"
           if [[ ! "$package_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 1; fi
+          # Recover the newest pending release first. Otherwise two conflicted
+          # PRs can each defer to the other while main's package is still old.
+          priority_version="$package_version"
+          if [ "$RECOVERY" = true ]; then
+            recovery_version="$(jq -r '.recovery.branch | sub("^.*v"; "")' "${RUNNER_TEMP}/release-notes-input/plan.json")"
+            if [[ ! "$recovery_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 1; fi
+            priority_version="$(jq -nr --arg a "$package_version" --arg b "$recovery_version" '[$a, $b] | max_by(split(".") | map(tonumber))')"
+          fi
           open="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&per_page=100" \
-            | jq --arg package_version "$package_version" '[.[][] | select(.user.id == 316714704 and .head.repo.id == .base.repo.id and (.head.ref | test("^release-notes/v[0-9]+\\.[0-9]+\\.[0-9]+$")) and ((.head.ref | sub("^release-notes/v"; "") | split(".") | map(tonumber)) >= ($package_version | split(".") | map(tonumber))))] | length')"
+            | jq --arg package_version "$priority_version" --argjson recovery_pr "${RECOVERY_PR:-0}" '[.[][] | select(.number != $recovery_pr and .user.id == 316714704 and .head.repo.id == .base.repo.id and (.head.ref | test("^release-notes/v[0-9]+\\.[0-9]+\\.[0-9]+$")) and ((.head.ref | sub("^release-notes/v"; "") | split(".") | map(tonumber)) >= ($package_version | split(".") | map(tonumber))))] | length')"
           if [ "$open" -gt 0 ]; then
             echo "A combined PR is already in flight; deferring generation across all release versions until its merge deploy."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
-            echo "run=$([ "$NOTES" = true ] || [ "$STALE" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+            echo "run=$([ "$RECOVERY" = true ] || [ "$NOTES" = true ] || [ "$STALE" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
@@ -240,7 +269,7 @@ jobs:
           fi
           "$OPENCODE_BIN" --version
           # Only workflow-controlled paths and a strict version reach the task.
-          PROMPT="Read .github/release-notes/prompt.md for your instructions, then read ${PLAN_FILE}. Write a separate notes JSON for every user-facing release in that plan, using each release's commits file in the same directory. Backfill every missing entry, including holes behind newer merged notes; do not roll earlier releases into ${RELEASE_VERSION}. Use the faircopy tool to check every draft, revise its findings and rerun it before finishing. You can read and write files and invoke faircopy; no shell."
+          PROMPT="Read .github/release-notes/prompt.md for your instructions, then read ${PLAN_FILE}. Write a separate notes JSON for every user-facing release in that plan, using each release's commits file in the same directory. Backfill every missing entry, including holes behind newer merged notes; do not roll earlier releases into ${RELEASE_VERSION}. Preserve any prefilled planned drafts from the verified old PR unless Faircopy identifies a writing problem; draft only missing entries. Use the faircopy tool to check every draft, revise its findings and rerun it before finishing. You can read and write files and invoke faircopy; no shell."
           # stdin closed: with it open, opencode run waits on it.
           "$OPENCODE_BIN" run --agent release-notes --model "$MODEL" "$PROMPT" < /dev/null
 
@@ -323,6 +352,11 @@ jobs:
           name: ${{ needs.draft.outputs.plan_artifact }}
           path: ${{ runner.temp }}/draft-plan
 
+      - name: Revalidate immutable recovery identity
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun scripts/release/prepare-release-recovery.ts "${RUNNER_TEMP}/release-notes-input/plan.json" "${RUNNER_TEMP}/recovery-cache.json" "${RUNNER_TEMP}/draft-plan/plan.json"
+
       # Existing notes and package contents are never taken from the agent.
       # New files must be in this job's own plan; the validator below checks
       # every file and the version line before any write token is minted.
@@ -368,6 +402,7 @@ jobs:
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           DITTO_TRANSLATE_KEY: ${{ secrets.DITTO_TRANSLATE_KEY }}
+          RELEASE_TRANSLATION_CACHE: ${{ runner.temp }}/recovery-cache.json
         run: bun scripts/release/generate-release-translations.ts "${RUNNER_TEMP}/release-tools"
 
       - name: Validate the combined generated diff
@@ -378,7 +413,7 @@ jobs:
 
       - name: Check for release-notes GitHub App credentials
         id: app-check
-        if: steps.generated.outputs.version != ''
+        if: steps.generated.outputs.version != '' || inputs.regenerate_pr != ''
         env:
           APP_ID: ${{ secrets.RELEASE_NOTES_GITHUB_APP_ID }}
           APP_KEY: ${{ secrets.RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY }}
@@ -401,7 +436,7 @@ jobs:
           repositories: ditto-app
 
       - name: Open combined release-content PR
-        if: steps.generated.outputs.version != ''
+        if: steps.generated.outputs.version != '' || inputs.regenerate_pr != ''
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           VERSION: ${{ steps.generated.outputs.version }}
@@ -409,9 +444,15 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [ "$VERSION" != "$RELEASE_VERSION" ]; then
+          if [ -n "$VERSION" ] && [ "$VERSION" != "$RELEASE_VERSION" ]; then
             echo "::error::Changes are for v$VERSION but the release is v$RELEASE_VERSION; refusing to publish."
             exit 1
+          fi
+          # Recovery revalidates the old head with the App token, then either
+          # fast-forwards this PR with regenerated data or retires a no-op.
+          if jq -e '.recovery != null' "${RUNNER_TEMP}/release-notes-input/plan.json" >/dev/null; then
+            bun scripts/release/publish-release-recovery.ts "${RUNNER_TEMP}/release-notes-input/plan.json" "$VERSION" > "${RUNNER_TEMP}/recovery-publish.txt"
+            if grep -qx 'handled=true' "${RUNNER_TEMP}/recovery-publish.txt"; then cat "${RUNNER_TEMP}/recovery-publish.txt"; exit 0; fi
           fi
           branch="release-notes/v${VERSION}"
           mapfile -t notes < <(git ls-files --others --exclude-standard -- 'src/components/WhatsNew/versions/*.json')

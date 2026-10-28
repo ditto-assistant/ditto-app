@@ -25,6 +25,7 @@ import {
   simulatorAgentJobList,
   updateSimulatorAgentJob,
 } from "@/simulator/simulatorAgentData"
+import { simulatorSeedMemories } from "@/simulator/mockChatState"
 import { SIMULATOR_USER_ID } from "@/simulator/simulatorConfig"
 import type { ContentV2 } from "@/types/memory"
 
@@ -516,6 +517,16 @@ function reply(
           reason: "simple",
           decisionMs: 140,
         },
+      })
+      // The memories Ditto recalled before the prompt went out, as the
+      // backend sends them ahead of the first token (`seed.memories`).
+      ctx.streams.publish(topic, {
+        type: "seed.memories",
+        streamID,
+        turnID,
+        threadID,
+        graphID: "",
+        data: { memories: simulatorSeedMemories },
       })
       if (timing.failStream && !turn?.retried) {
         ctx.clock.after(
