@@ -4472,7 +4472,7 @@ describe("GroupMe custom reaction picker", () => {
     { emoji: "groupme:emoji:20:44", title: "toilet paper" },
     { emoji: "groupme:emoji:99:0", title: "Unlisted sticker" },
   ]
-  const open = (provider = "groupme") => {
+  const open = (provider = "groupme", detail = 0) => {
     const previous = mocks.reactionOptions
     onTestFinished(() => {
       mocks.reactionOptions = previous
@@ -4491,8 +4491,116 @@ describe("GroupMe custom reaction picker", () => {
     expect(
       screen.getByRole("menuitem", { name: "React with 👍" })
     ).toBeVisible()
-    fireEvent.click(screen.getByRole("menuitem", { name: "More" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "More" }), { detail })
   }
+  const touchViewport = () => {
+    const media = vi.spyOn(window, "matchMedia").mockImplementation(
+      (query) =>
+        ({
+          matches: query === "(any-pointer: coarse)",
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }) as unknown as MediaQueryList
+    )
+    const viewport = Object.assign(new EventTarget(), {
+      width: 390,
+      height: 844,
+      offsetLeft: 0,
+      offsetTop: 0,
+    })
+    const previous = Object.getOwnPropertyDescriptor(window, "visualViewport")
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      value: viewport,
+    })
+    onTestFinished(() => {
+      media.mockRestore()
+      if (previous) Object.defineProperty(window, "visualViewport", previous)
+      else Reflect.deleteProperty(window, "visualViewport")
+    })
+    return viewport
+  }
+  it("opens touch More without summoning the software keyboard", async () => {
+    touchViewport()
+    open("groupme", 1)
+    await Promise.resolve()
+    expect(screen.getByTestId("reaction-picker")).toHaveFocus()
+    expect(screen.getByTestId("reaction-search")).not.toHaveFocus()
+    fireEvent.click(screen.getByRole("menuitem", { name: "React with 👍" }))
+    expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith(
+      platformMessage.messageId,
+      "👍"
+    )
+  })
+  it("keeps keyboard-opened search and the draft through viewport resizing", async () => {
+    touchViewport()
+    open()
+    await Promise.resolve()
+    const search = screen.getByTestId("reaction-search")
+    expect(search).toHaveFocus()
+    fireEvent.input(search, { target: { value: "brown bottle" } })
+    const composer = screen.getByRole("textbox", { name: /Message / })
+    fireEvent.input(composer, { target: { value: "Keep this unsent draft" } })
+    fireEvent(window, new Event("resize"))
+    expect(screen.getByTestId("reaction-search")).toBe(search)
+    expect(search).toHaveFocus()
+    expect(search).toHaveValue("brown bottle")
+    expect(composer).toHaveValue("Keep this unsent draft")
+    expect(mocks.threadReact).not.toHaveBeenCalled()
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+  })
+  it("tracks the keyboard's visual viewport without discarding search", async () => {
+    const viewport = touchViewport()
+    const previousHeight = Object.getOwnPropertyDescriptor(
+      window,
+      "innerHeight"
+    )
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 844,
+    })
+    onTestFinished(() => {
+      if (previousHeight)
+        Object.defineProperty(window, "innerHeight", previousHeight)
+    })
+    open()
+    await Promise.resolve()
+    const search = screen.getByTestId("reaction-search")
+    fireEvent.input(search, { target: { value: "brown bottle" } })
+    Object.assign(viewport, { height: 380, offsetTop: 50 })
+    viewport.dispatchEvent(new Event("resize"))
+    const picker = screen.getByTestId("reaction-picker")
+    expect(picker.style.getPropertyValue("--v2-connector-picker-bottom")).toBe(
+      "426px"
+    )
+    expect(
+      picker.style.getPropertyValue("--v2-connector-picker-max-height")
+    ).toBe("182px")
+    Object.assign(viewport, { width: 320, offsetLeft: 20, offsetTop: 70 })
+    viewport.dispatchEvent(new Event("scroll"))
+    expect(picker.style.getPropertyValue("--v2-connector-picker-left")).toBe(
+      "180px"
+    )
+    expect(picker.style.getPropertyValue("--v2-connector-picker-width")).toBe(
+      "296px"
+    )
+    expect(search).toHaveValue("brown bottle")
+    expect(search).toHaveFocus()
+  })
+  it("keeps full search through keyboard-induced document scrolling", async () => {
+    touchViewport()
+    open()
+    await Promise.resolve()
+    const picker = screen.getByTestId("reaction-picker")
+    const search = screen.getByTestId("reaction-search")
+    fireEvent.input(search, { target: { value: "brown bottle" } })
+    document.dispatchEvent(new Event("scroll"))
+    expect(screen.getByTestId("reaction-picker")).toBe(picker)
+    expect(search).toHaveValue("brown bottle")
+    fireEvent.pointerDown(document.body)
+    expect(screen.queryByTestId("reaction-picker")).toBeNull()
+  })
   it.each(["GroupMe", "  gRoUpMe  "])(
     "normalizes %s for custom picker art, names and availability notes",
     (provider) => {
