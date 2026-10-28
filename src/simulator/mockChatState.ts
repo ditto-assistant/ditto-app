@@ -507,7 +507,7 @@ export const simulatorSessions: Session[] = [
     agentId: "main",
     threadKind: "normal",
     createdAt: "2026-04-30T01:16:00.000Z",
-    updatedAt: "2026-04-30T01:16:00.000Z",
+    updatedAt: "2026-04-30T01:19:00.000Z",
   },
   {
     id: "sim-usage-footer-race",
