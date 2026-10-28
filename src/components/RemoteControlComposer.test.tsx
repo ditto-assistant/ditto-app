@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   continueSessionInCloud: vi.fn(),
   getSessionCommands: vi.fn(),
   getSessionControl: vi.fn(),
+  authUser: { uid: "test-user" } as { uid: string } | undefined,
   answerSessionPrompt: vi.fn(),
   uploadFile: vi.fn(),
   touchSession: vi.fn(),
@@ -70,7 +71,7 @@ vi.mock("@/api/userContent", () => ({
   uploadFile: (...args: unknown[]) => mocks.uploadFile(...args),
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "test-user" }) }),
+  useAuth: () => ({ user: () => mocks.authUser }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
@@ -140,6 +141,7 @@ const input = () =>
 
 describe("RemoteControlComposer", () => {
   beforeEach(() => {
+    mocks.authUser = { uid: "test-user" }
     Object.values(mocks).forEach((m) => {
       if (typeof m === "function") (m as ReturnType<typeof vi.fn>).mockReset()
     })
@@ -356,6 +358,57 @@ describe("RemoteControlComposer", () => {
     expect(input().value).toBe("check before retry")
     expect(screen.queryByTestId("remote-control-host-offline")).toBeNull()
   })
+
+  it("does not fetch or write an anonymous connection check after sign-out", async () => {
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "offline",
+      status: "host_offline",
+      queued: false,
+    })
+    renderComposer(localOnline)
+    fireEvent.input(input(), { target: { value: "retain on sign-out" } })
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() =>
+      expect(screen.getByText("Check connection")).toBeTruthy()
+    )
+    mocks.authUser = undefined
+    fireEvent.click(screen.getByText("Check connection"))
+    await waitFor(() =>
+      expect(screen.getByText("Check connection")).not.toBeDisabled()
+    )
+    expect(mocks.getSessionControl).not.toHaveBeenCalled()
+    expect(input().value).toBe("retain on sign-out")
+  })
+
+  it.each([undefined, false])(
+    "unlocks a cloud session after a fresh check with online=%s",
+    async (online) => {
+      const cloud: SessionControl = {
+        placement: { kind: "cloud" },
+        harness: "claude-code",
+        online,
+      }
+      mocks.submitSessionTurn.mockResolvedValue({
+        turnId: "cloud-offline",
+        status: "host_offline",
+        queued: false,
+      })
+      mocks.getSessionControl.mockResolvedValue(cloud)
+      renderComposer(cloud)
+      fireEvent.input(input(), { target: { value: "retry cloud turn" } })
+      fireEvent.click(screen.getByTestId("remote-control-send"))
+      await waitFor(() =>
+        expect(screen.getByText("Check connection")).toBeTruthy()
+      )
+      expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+      fireEvent.click(screen.getByText("Check connection"))
+      await waitFor(() =>
+        expect(screen.getByTestId("remote-control-send")).not.toBeDisabled()
+      )
+      expect(input().value).toBe("retry cloud turn")
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    }
+  )
 
   it("consumes a queued offline turn once and explains it will run after reconnect", async () => {
     mocks.submitSessionTurn.mockResolvedValue({

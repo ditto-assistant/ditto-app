@@ -102,6 +102,7 @@ export function useCheckSessionConnection(threadId: Accessor<string>) {
   return async () => {
     const id = threadId()
     const uid = user()?.uid
+    if (!uid) return undefined
     // Start a new request rather than reusing a poll started before delivery
     // failed. Only the captured account/session cache entry receives it.
     const fresh = await getSessionControl(id)

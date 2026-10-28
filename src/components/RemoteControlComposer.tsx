@@ -196,8 +196,9 @@ export default function RemoteControlComposer(
     setCheckingConnection(true)
     try {
       const fresh = await checkConnection()
-      if (controlId() !== id) return
-      if (fresh.online ?? fresh.host?.online) setOfflineSessionId(undefined)
+      if (!fresh || controlId() !== id) return
+      if (!isLocal() || (fresh.online ?? fresh.host?.online))
+        setOfflineSessionId(undefined)
       else setOfflineSessionId(id)
     } catch (error) {
       notifyError(error, t, {
