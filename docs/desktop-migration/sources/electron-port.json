@@ -258,7 +258,7 @@
     "source": "scripts/tests/desktop-smoke.mjs",
     "destination": "scripts/tests/desktop-smoke.mjs",
     "sha256": "b9d438c73c2b870c5341e3af989e97d845d1d1cc001db7a3bd846a419f31d1f4",
-    "destinationSha256": "dc751fb3e3d33b8bf7d1a554e63994ec99110011feaebe83187d0fb10af245d9",
+    "destinationSha256": "ce090d91a90ff4523473dee83142f1eb49faa8842c3dc2dac79670851bd891ea",
     "adaptation": "Exercise actual current-app settings and durable draft in Electron simulator; retain shell/policy smoke."
   },
   {

@@ -417,12 +417,13 @@ const closeElectronProcess = closeChildProcess
 
 async function waitForDevToolsURL(process) {
   let stderr = ""
+  let stdout = ""
 
   return await new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       reject(
         new Error(
-          `Timed out waiting for Electron remote debugging URL.\n${stderr}`
+          `Timed out waiting for Electron remote debugging URL.\n${stderr}\n${stdout}`
         )
       )
     }, 30_000)
@@ -435,12 +436,15 @@ async function waitForDevToolsURL(process) {
         resolve(match[1])
       }
     })
+    process.stdout?.on("data", (chunk) => {
+      stdout = (stdout + chunk.toString()).slice(-8000)
+    })
 
     process.on("exit", (code, signal) => {
       clearTimeout(timeout)
       reject(
         new Error(
-          `Electron exited before remote debugging was ready: code=${code} signal=${signal}\n${stderr}`
+          `Electron exited before remote debugging was ready: code=${code} signal=${signal}\n${stderr}\n${stdout}`
         )
       )
     })
@@ -822,7 +826,7 @@ try {
     ],
     {
       env,
-      stdio: ["ignore", "ignore", "pipe"],
+      stdio: ["ignore", "pipe", "pipe"],
     }
   )
 

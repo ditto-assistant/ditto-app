@@ -43,11 +43,11 @@ class LocalRuntime {
       workspace: this.workspace,
       providers: this.providers(),
       runs: this.workspace
-        ? this.store
-            .recentPiRuns(100)
-            .filter((r) => r.workspace === this.workspace)
-            .slice(0, 20)
-            .map(({ error: _error, ...run }) => run)
+        ? this.store.db
+            .prepare(
+              "SELECT id,started_at,finished_at,workspace,prompt,response,status,provider,session_id FROM pi_runs WHERE workspace=? ORDER BY id DESC LIMIT 20"
+            )
+            .all(this.workspace)
         : [],
       active: [...this.active.keys()],
     }
