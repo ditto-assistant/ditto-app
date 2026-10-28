@@ -337,7 +337,6 @@ export function api(endpoint, options = {}) {
   })
   return output.trim() ? JSON.parse(output) : null
 }
-const pages = (endpoint) => api(endpoint, { paginate: true }).flat()
 function tagRef(version, request) {
   try {
     return request(`repos/${REPOSITORY}/git/ref/tags/v${version}`).ref
@@ -511,14 +510,15 @@ export function loadSnapshot(number, request = api, { gates = true } = {}) {
   return snapshot
 }
 
-export function candidates(eventName, event) {
+export function candidates(eventName, event, request = api) {
+  const inventory = (endpoint) => request(endpoint, { paginate: true }).flat()
   if (eventName === "workflow_dispatch") return [Number(event.inputs?.pr)]
   if (eventName === "pull_request_target") return [event.pull_request?.number]
   if (eventName === "issue_comment")
     return event.issue?.pull_request ? [event.issue.number] : []
   if (eventName === "workflow_run") {
-    if (event.workflow_run?.name === "Release Notes")
-      return pages(
+    if (event.workflow_run?.path === ".github/workflows/release-notes.yml")
+      return inventory(
         `repos/${REPOSITORY}/pulls?state=open&base=main&per_page=100`
       )
         .filter(eligible)
@@ -528,7 +528,7 @@ export function candidates(eventName, event) {
     )
     if (numbers.length || !branchVersion(event.workflow_run?.head_branch))
       return numbers
-    return pages(
+    return inventory(
       `repos/${REPOSITORY}/pulls?state=open&base=main&head=${encodeURIComponent(`ditto-assistant:${event.workflow_run.head_branch}`)}&per_page=100`
     )
       .filter(eligible)

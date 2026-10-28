@@ -39,8 +39,8 @@ jobs:
         (github.event.comment.user.id == 109253809 && contains(github.event.comment.body, '<!-- preview-test-accounts -->')))) ||
       (github.event_name == 'workflow_run' &&
        ((github.event.workflow_run.conclusion == 'success' &&
-         (github.event.workflow_run.name == 'Release Notes' || startsWith(github.event.workflow_run.head_branch, 'release-notes/'))) ||
-        (github.event.workflow_run.name == 'Release Notes' && github.event.workflow_run.head_branch == 'main' &&
+         (github.event.workflow_run.path == '.github/workflows/release-notes.yml' || startsWith(github.event.workflow_run.head_branch, 'release-notes/'))) ||
+        (github.event.workflow_run.path == '.github/workflows/release-notes.yml' && github.event.workflow_run.head_branch == 'main' &&
          startsWith(github.event.workflow_run.display_title, 'Release content recovery #'))))
     # Apply serialization only after this job's event filter. Unrelated PR
     # comments/title runs must not displace a pending generated-PR reconcile.

@@ -918,3 +918,60 @@ test("a verified empty generated PR can regenerate or retire, but never merge", 
   s.releaseTag = null
   assert.equal(assess(s).action, "ignore")
 })
+
+test("release workflow completion uses its stable path despite a dynamic run name", () => {
+  const workflow = readFileSync(
+    new URL(
+      "../../.github/workflows/release-notes-auto-merge.yml",
+      import.meta.url
+    ),
+    "utf8"
+  )
+  assert.match(
+    workflow,
+    /github\.event\.workflow_run\.path == '\.github\/workflows\/release-notes\.yml'/
+  )
+  assert.doesNotMatch(workflow, /workflow_run\.name == 'Release Notes'/)
+  for (const name of ["Release content generation", recoveryTitle(123, head)]) {
+    const queried = []
+    assert.deepEqual(
+      candidates(
+        "workflow_run",
+        {
+          workflow_run: {
+            name,
+            path: ".github/workflows/release-notes.yml",
+            head_branch: "main",
+            pull_requests: [],
+          },
+        },
+        (endpoint, options) => {
+          queried.push(endpoint)
+          assert.equal(options.paginate, true)
+          return [[fixture().pr]]
+        }
+      ),
+      [123]
+    )
+    assert.deepEqual(queried, [
+      "repos/ditto-assistant/ditto-app/pulls?state=open&base=main&per_page=100",
+    ])
+  }
+  assert.deepEqual(
+    candidates(
+      "workflow_run",
+      {
+        workflow_run: {
+          name: "Release Notes",
+          path: ".github/workflows/other.yml",
+          head_branch: "main",
+          pull_requests: [],
+        },
+      },
+      () => {
+        throw new Error("Unexpected inventory")
+      }
+    ),
+    []
+  )
+})
