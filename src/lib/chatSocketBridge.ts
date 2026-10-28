@@ -851,7 +851,7 @@ function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
     event.type === "stream.start" && typeof data?.sourceContext === "string"
       ? data.sourceContext
       : undefined
-  return streamID || turnID || sourceContext
+  return streamID || turnID || sourceContext || event.messageOrigin
     ? {
         identity: {
           streamID,

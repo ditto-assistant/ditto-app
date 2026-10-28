@@ -1433,6 +1433,24 @@ describe("planStreamEvent", () => {
     })
   })
 
+  it("retains server origin when other stream identity fields are absent", () => {
+    expect(
+      planStreamEvent(
+        mainStream("stream.start", {
+          messageOrigin: "mcp",
+          streamID: "",
+          messageID: "",
+          turnID: "",
+        }),
+        viewingMain
+      )
+    ).toMatchObject({
+      kind: "stream",
+      phase: "start",
+      identity: { messageOrigin: "mcp" },
+    })
+  })
+
   it("carries only the server-owned origin on stream start", () => {
     const plan = planStreamEvent(
       mainStream("stream.start", {

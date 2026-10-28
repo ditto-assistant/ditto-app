@@ -95,6 +95,7 @@ import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
+import AgentMessageLabel from "@/components/chat-message/AgentMessageLabel"
 import { ContextMentionText } from "@/components/ContextMentionText"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
@@ -8518,6 +8519,9 @@ export default function SendMessage(props: SendMessageProps) {
                                     </Button>
                                   </Show>
                                   <div class="min-w-0 flex-1">
+                                    <Show when={row.messageOrigin === "mcp"}>
+                                      <AgentMessageLabel compact />
+                                    </Show>
                                     <ContextMentionText
                                       text={row.content}
                                       class="line-clamp-2 text-sm"
@@ -8729,27 +8733,34 @@ export default function SendMessage(props: SendMessageProps) {
                                 </>
                               }
                             >
-                              <input
-                                class="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-primary/40"
-                                value={editingQueueMessageText()}
-                                aria-label={t(msg("Edit queued message text"))}
-                                // eslint-disable-next-line jsx-a11y/no-autofocus
-                                autofocus
-                                onInput={(event) =>
-                                  setEditingQueueMessageText(
-                                    event.currentTarget.value
-                                  )
-                                }
-                                onKeyDown={(event) => {
-                                  if (event.key === "Enter") {
-                                    event.preventDefault()
-                                    void saveQueuedMessageEdit(row)
-                                  } else if (event.key === "Escape") {
-                                    event.preventDefault()
-                                    cancelQueueEdit()
+                              <div class="min-w-0 flex-1">
+                                <Show when={row.messageOrigin === "mcp"}>
+                                  <AgentMessageLabel compact />
+                                </Show>
+                                <input
+                                  class="w-full min-w-0 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-primary/40"
+                                  value={editingQueueMessageText()}
+                                  aria-label={t(
+                                    msg("Edit queued message text")
+                                  )}
+                                  // eslint-disable-next-line jsx-a11y/no-autofocus
+                                  autofocus
+                                  onInput={(event) =>
+                                    setEditingQueueMessageText(
+                                      event.currentTarget.value
+                                    )
                                   }
-                                }}
-                              />
+                                  onKeyDown={(event) => {
+                                    if (event.key === "Enter") {
+                                      event.preventDefault()
+                                      void saveQueuedMessageEdit(row)
+                                    } else if (event.key === "Escape") {
+                                      event.preventDefault()
+                                      cancelQueueEdit()
+                                    }
+                                  }}
+                                />
+                              </div>
                               <Button
                                 type="button"
                                 variant="ghost"

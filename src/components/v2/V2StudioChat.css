@@ -605,13 +605,24 @@ html
     var(--ditto-action) 40%,
     var(--ditto-rule)
   ) !important;
-  gap: 0 !important;
 }
 html
   .v2-product-shell.v2-studio-shell
   .chat-message-row.is-user.is-agent-message
   .chat-message-card
   > .chat-agent-message-label {
-  padding-block-end: 0 !important;
   color: var(--ditto-ink);
+}
+html
+  .v2-product-shell
+  .chat-message-row.is-user.is-agent-message
+  .chat-message-card {
+  gap: 0 !important;
+}
+html
+  .v2-product-shell
+  .chat-message-row.is-user.is-agent-message
+  .chat-message-card
+  > .chat-agent-message-label {
+  padding-block-end: 0 !important;
 }
