@@ -1,4 +1,4 @@
-import { createMemo, Show, untrack } from "solid-js"
+import { createEffect, createMemo, Show, untrack } from "solid-js"
 import { z } from "zod"
 import { Key } from "@solid-primitives/keyed"
 import { ChatAgentSchema } from "@/api/chatAgents"
@@ -41,6 +41,7 @@ export default function V2RemoteSessions(props: {
   harness?: string
   excludeHarnesses?: string[]
   compact?: boolean
+  onThreadIds?: (ids: string[]) => void
 }) {
   const threads = useThreads()
   const surfaces = useSurfaceCoordinator()
@@ -79,6 +80,11 @@ export default function V2RemoteSessions(props: {
           (!props.harness || group.id === props.harness) &&
           !props.excludeHarnesses?.includes(group.id)
       )
+  )
+  createEffect(() =>
+    props.onThreadIds?.(
+      groups().flatMap((group) => group.rows.map((row) => row.threadId))
+    )
   )
   return (
     <div data-testid="remote-session-directory">

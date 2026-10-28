@@ -74,14 +74,19 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createEffect, createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { FLAG_APPS, FLAG_NOTIFICATIONS } from "@/api/features"
 import V2StudioSidebar from "./V2StudioSidebar"
-vi.mock("@/components/v2/V2RemoteSessions", () => ({ default: () => null }))
+vi.mock("@/components/v2/V2RemoteSessions", () => ({
+  default: (props: { onThreadIds?: (ids: string[]) => void }) => {
+    createEffect(() => props.onThreadIds?.(mocks.liveRemoteIds))
+    return null
+  },
+}))
 import {
   clearPendingAgentThread,
   pendingAgentThread,
@@ -143,6 +148,7 @@ vi.mock("@/components/code/V2CodeSidebarPanel", () => ({
   V2CodeSidebarPanel: () => <nav aria-label="Code tasks">code tasks</nav>,
 }))
 const mocks = vi.hoisted(() => ({
+  liveRemoteIds: [] as string[],
   openPrimary: vi.fn(),
   createOpenHandler: vi.fn(),
   openEditor: vi.fn(),
@@ -319,6 +325,7 @@ const session = (id: string, extra: Partial<Session> = {}): Session => ({
   ...extra,
 })
 beforeEach(() => {
+  mocks.liveRemoteIds = []
   clearPendingAgentThread()
   codeView.value = "tasks"
   localStorage.removeItem("ditto.v2.studioRail")
@@ -1894,4 +1901,42 @@ describe("Studio sidebar live navigation", () => {
       "More"
     )
   })
+})
+
+it("keeps live directory rows out of the same client history list", async () => {
+  mocks.featureFlags = { mcp_auto_routing: true }
+  mocks.liveRemoteIds = ["native-live"]
+  mocks.agents = [
+    {
+      id: "claude-agent",
+      kind: "chat",
+      name: "Claude Code",
+      mainThreadId: "claude-main",
+      kgId: "",
+      status: "active",
+      pinned: false,
+      threadCount: 2,
+      lastActivityAt: null,
+      connections: [],
+      metadata: { mcpHarness: { id: "claude-code", evidence: "initialize" } },
+    },
+  ]
+  mocks.rows = () => [
+    session("claude-main", { agentId: "claude-agent", threadKind: "main" }),
+    session("native-live", {
+      agentId: "claude-agent",
+      threadKind: "mcp_session",
+      title: "Duplicate native task",
+    }),
+  ]
+  render(() => <V2StudioSidebar />)
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Expand Claude Code threads" })
+  )
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Duplicate native task" })
+    ).toBeNull()
+  )
+  expect(screen.getByRole("button", { name: "Main chat" })).toBeTruthy()
 })

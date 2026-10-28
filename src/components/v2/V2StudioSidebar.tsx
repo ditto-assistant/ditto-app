@@ -1397,6 +1397,9 @@ function V2StudioRecentChats(props: {
     topLevel?: boolean
   }) => {
     const expanded = () => expandedAgents().has(props.contact().id)
+    const [liveRemoteThreadIds, setLiveRemoteThreadIds] = createSignal<
+      string[]
+    >([])
     const selectedRemoteContact = createMemo(() => {
       const active = threads
         .sessions()
@@ -1459,6 +1462,7 @@ function V2StudioRecentChats(props: {
           session.status !== "archived" &&
           session.status !== "deleted" &&
           !isDittoCodeSession(session) &&
+          !liveRemoteThreadIds().includes(session.id) &&
           !(
             contact.kind === "ditto" &&
             mainThreadId === null &&
@@ -1527,6 +1531,7 @@ function V2StudioRecentChats(props: {
               <V2RemoteSessions
                 harness={harness()}
                 compact
+                onThreadIds={setLiveRemoteThreadIds}
                 onNavigate={onNavigate}
               />
             )}
