@@ -67,7 +67,7 @@ function graph(
 
 describe("workspace directory presentation helpers", () => {
   it("labels the real main graph the way prod does", () => {
-    expect(workspaceLabel(graph())).toBe("Main Memory")
+    expect(workspaceLabel(graph())).toBe("Personal Space")
   })
 
   it("uses real graph names and aliases without invented workspace data", () => {

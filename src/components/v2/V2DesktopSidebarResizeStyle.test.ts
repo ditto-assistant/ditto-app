@@ -3,6 +3,10 @@ import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
 const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
+const studioStyles = readFileSync(
+  resolve("src/components/v2/V2StudioShell.css"),
+  "utf8"
+)
 const shellSource = readFileSync(
   resolve("src/components/v2/V2Shell.tsx"),
   "utf8"
@@ -10,9 +14,14 @@ const shellSource = readFileSync(
 
 describe("V2 desktop sidebar resize contract", () => {
   it("drives the desktop grid track from the resizable width variable", () => {
-    expect(styles).toContain(
-      "var(--v2-desktop-sidebar-width, clamp(360px, 32vw, 480px))"
-    )
+    expect(styles).toContain("var(--v2-desktop-sidebar-width, 344px)")
+    // Studio's more-specific selector must agree with the base fallback.
+    expect(
+      studioStyles.match(/var\(--v2-desktop-sidebar-width, [^)]+\)/g)
+    ).toEqual([
+      "var(--v2-desktop-sidebar-width, 344px)",
+      "var(--v2-desktop-sidebar-width, 344px)",
+    ])
     // The collapsed rail keeps its fixed track, so a stored width can never
     // widen a sidebar the user asked to collapse.
     expect(styles).toContain(

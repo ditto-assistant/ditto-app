@@ -3,9 +3,353 @@
   display: none;
 }
 
+/* One overview stays mounted beneath an agent's full thread directory. */
+.v2-studio-chat-overview[hidden] {
+  display: none;
+}
+
+.v2-studio-sidebar .v2-studio-recent {
+  min-height: 38px;
+  font-size: 14px;
+  color: var(--v2-ink);
+}
+
+.v2-chat-section-move {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+}
+
+.v2-chat-section-move:hover,
+.v2-chat-section-move:focus-visible {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-section-add-chats,
+.v2-section-empty-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.v2-studio-sidebar.is-mobile .v2-studio-new-section {
+  min-height: 44px;
+}
+
+.v2-section-empty-action {
+  width: 100%;
+  padding-inline: 8px;
+  font-size: 13px;
+}
+.v2-studio-chat-overview .v2-studio-section-actions:has(.v2-section-add-chats) {
+  opacity: 1;
+}
+.v2-studio-chat-overview
+  .v2-studio-section-actions:has(.v2-agent-space-context) {
+  opacity: 1;
+}
+.v2-section-add-chats:hover,
+.v2-section-empty-action:hover {
+  background: var(--v2-raised);
+}
+.v2-chat-section-move:focus-visible,
+.v2-section-add-chats:focus-visible,
+.v2-section-empty-action:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .v2-chat-section-move {
+    width: 44px;
+    height: 44px;
+    flex-basis: 44px;
+  }
+  .v2-section-add-chats,
+  .v2-section-empty-action,
+  .v2-studio-sidebar .v2-studio-recent {
+    min-height: 44px;
+  }
+}
+
+.v2-studio-chat-views {
+  display: flex;
+  gap: 4px;
+  margin: 0 4px 18px;
+}
+
+.v2-studio-chat-views button {
+  flex: 1;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v2-muted);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.v2-studio-chat-views button[aria-pressed="true"] {
+  background: var(--v2-studio-hover, var(--v2-raised));
+  color: var(--v2-ink);
+  font-weight: 600;
+}
+
+.v2-studio-chat-overview .v2-studio-agents {
+  padding: 0;
+}
+
+.v2-studio-agent-head.v2-studio-agent-row {
+  gap: 0;
+  min-height: 38px;
+  padding: 0;
+}
+
+.v2-studio-agent-row.is-selected {
+  background: var(--v2-studio-hover, var(--v2-raised));
+}
+
+.v2-studio-sidebar .v2-studio-agent-row .v2-studio-agent-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 6px 7px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--v2-ink);
+  text-align: left;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.v2-studio-agent-open > :first-child {
+  flex: none;
+}
+
+.v2-studio-agent-head.v2-studio-agent-row
+  .v2-studio-agent-open
+  .v2-studio-agent-name {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-studio-agent-expand,
+.v2-studio-agent-head.v2-studio-agent-row .v2-agent-row-menu {
+  display: inline-grid;
+  position: static;
+  flex: 0 0 28px;
+  place-items: center;
+  width: 28px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v2-muted);
+  opacity: 1;
+  transform: none;
+  cursor: pointer;
+}
+
+.v2-studio-agent-expand .is-collapsed {
+  transform: rotate(-90deg);
+}
+
+/* Keep secondary agent actions available without repeating an ellipsis on
+   every resting row. Keyboard focus and touch always expose the control. */
+@media (hover: hover) and (pointer: fine) {
+  .v2-studio-agent-head.v2-studio-agent-row .v2-agent-row-menu {
+    opacity: 0;
+  }
+
+  .v2-studio-agent-head.v2-studio-agent-row:is(:hover, :focus-within)
+    .v2-agent-row-menu,
+  .v2-studio-agent-head.v2-studio-agent-row .v2-agent-row-menu[data-expanded] {
+    opacity: 1;
+  }
+}
+
+.v2-studio-agent-group > .v2-studio-agent-threads {
+  margin: 0 0 4px 16px;
+  padding-left: 8px;
+  border-left: 1px solid var(--v2-line);
+}
+
+.v2-studio-agent-show-all,
+.v2-studio-new-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--v2-muted);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.v2-studio-agent-show-all {
+  justify-content: space-between;
+}
+
+.v2-studio-new-section {
+  margin-top: 12px;
+}
+
+:is(
+  .v2-studio-agent-expand,
+  .v2-studio-agent-show-all,
+  .v2-studio-new-section
+):hover {
+  background: var(--v2-studio-hover, var(--v2-raised));
+  color: var(--v2-ink);
+}
+
+:is(.v2-studio-chat-views, .v2-studio-agent-row) button:focus-visible,
+.v2-studio-agent-show-all:focus-visible,
+.v2-studio-new-section:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .v2-studio-chat-views button,
+  .v2-studio-agent-open,
+  .v2-studio-agent-show-all,
+  .v2-studio-new-section {
+    min-height: 44px;
+  }
+
+  .v2-studio-agent-expand,
+  .v2-studio-agent-head.v2-studio-agent-row .v2-agent-row-menu {
+    flex-basis: 44px;
+    width: 44px;
+    height: 44px;
+  }
+}
+
 .v2-studio-sidebar .v2-files-sidebar-directory {
   gap: 8px;
   margin-bottom: 16px;
+}
+
+/* On phones, give the drawer to conversations. App destinations live in the
+   header switcher; search and creation remain one-tap actions. */
+.v2-studio-sidebar.is-mobile .v2-studio-mobile-header {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  min-height: 44px;
+  margin-bottom: 4px;
+}
+
+.v2-studio-sidebar.is-mobile .v2-studio-mobile-destinations {
+  flex: 1;
+  min-width: 0;
+}
+
+.v2-studio-sidebar.is-mobile .v2-studio-mobile-header > button,
+.v2-studio-sidebar.is-mobile
+  .v2-studio-mobile-toolbar
+  .v2-studio-section-action {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  flex: none;
+}
+
+.v2-studio-sidebar.is-mobile .v2-studio-mobile-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.v2-studio-sidebar.is-mobile .v2-studio-mobile-toolbar > .v2-studio-create {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+}
+
+.v2-studio-sidebar.is-mobile .v2-studio-mobile-toolbar > div {
+  display: contents;
+}
+
+.v2-studio-sidebar.is-mobile .v2-studio-chat-views {
+  margin-bottom: 12px;
+}
+
+.v2-studio-sidebar.is-mobile .v2-studio-chat-views button {
+  min-height: 44px;
+}
+
+.v2-studio-sidebar.is-mobile .v2-studio-agent-row .v2-studio-agent-open,
+.v2-studio-sidebar.is-mobile .v2-studio-recent {
+  min-height: 48px;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.v2-studio-sidebar.is-mobile .v2-studio-recent > span:not(.v2-studio-unread) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.v2-studio-sidebar.is-mobile .v2-studio-recent strong {
+  white-space: normal;
+  font: inherit;
+}
+
+.v2-studio-sidebar.is-mobile .v2-chat-section-move,
+.v2-studio-sidebar.is-mobile .v2-studio-agent-expand {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  flex-basis: 44px;
 }
 
 .v2-studio-sidebar .v2-files-sidebar-directory > h2 {

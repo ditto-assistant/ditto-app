@@ -29,8 +29,8 @@ export interface ChatSectionsController {
   create: (name: string) => Promise<ChatSection | null>
   rename: (sectionId: string, name: string) => Promise<void>
   remove: (sectionId: string) => Promise<void>
-  file: (sectionId: string, threadId: string) => Promise<void>
-  unfile: (threadId: string) => Promise<void>
+  file: (sectionId: string, threadId: string) => Promise<boolean>
+  unfile: (threadId: string) => Promise<boolean>
 }
 
 /**
@@ -76,10 +76,13 @@ export function useChatSections(): ChatSectionsController {
     return map
   })
 
-  const write = (update: (list: ChatSectionList) => ChatSectionList) => {
-    const previous = client.getQueryData<ChatSectionList>(key()) ?? EMPTY
-    client.setQueryData<ChatSectionList>(key(), update(previous))
-    return () => client.setQueryData<ChatSectionList>(key(), previous)
+  const write = (
+    update: (list: ChatSectionList) => ChatSectionList,
+    target = key()
+  ) => {
+    const previous = client.getQueryData<ChatSectionList>(target) ?? EMPTY
+    client.setQueryData<ChatSectionList>(target, update(previous))
+    return () => client.setQueryData<ChatSectionList>(target, previous)
   }
   const settle = () => void client.invalidateQueries({ queryKey: key() })
   const kg = () => kgID() || undefined
@@ -97,15 +100,17 @@ export function useChatSections(): ChatSectionsController {
     available,
     sectionOf: (threadId) => owner().get(threadId),
     create: async (name) => {
+      const target = key()
+      const graph = kg()
       const normalized = normalizeChatSectionName(name)
       if (!normalized) return null
-      const result = await createChatSection(normalized, kg())
+      const result = await createChatSection(normalized, graph)
       if (result.err) {
         toast.error("Couldn’t create the section")
         return null
       }
-      write((list) => ({ sections: [...list.sections, result.ok] }))
-      settle()
+      write((list) => ({ sections: [...list.sections, result.ok] }), target)
+      void client.invalidateQueries({ queryKey: target })
       return result.ok
     },
     rename: async (sectionId, name) => {
@@ -139,6 +144,8 @@ export function useChatSections(): ChatSectionsController {
       settle()
     },
     file: async (sectionId, threadId) => {
+      const target = key()
+      const graph = kg()
       const rollback = write((list) => {
         const cleared = withoutThread(list, threadId)
         return {
@@ -148,22 +155,26 @@ export function useChatSections(): ChatSectionsController {
               : section
           ),
         }
-      })
-      const result = await fileChatInSection(sectionId, threadId, kg())
+      }, target)
+      const result = await fileChatInSection(sectionId, threadId, graph)
       if (result.err) {
         rollback()
         toast.error("Couldn’t move the chat")
       }
-      settle()
+      void client.invalidateQueries({ queryKey: target })
+      return !result.err
     },
     unfile: async (threadId) => {
-      const rollback = write((list) => withoutThread(list, threadId))
-      const result = await removeChatFromSections(threadId, kg())
+      const target = key()
+      const graph = kg()
+      const rollback = write((list) => withoutThread(list, threadId), target)
+      const result = await removeChatFromSections(threadId, graph)
       if (result.err) {
         rollback()
         toast.error("Couldn’t move the chat")
       }
-      settle()
+      void client.invalidateQueries({ queryKey: target })
+      return !result.err
     },
   }
 }

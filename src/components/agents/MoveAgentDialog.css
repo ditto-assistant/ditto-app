@@ -1,0 +1,36 @@
+/* Destination rows remain touchable even without a subtitle. */
+.move-agent-dialog button[role="radio"] {
+  min-height: 44px;
+  height: auto;
+  flex-shrink: 0;
+}
+.move-agent-destination-search {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.move-agent-destination-search label {
+  display: grid;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+}
+.move-agent-destination-search input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--v2-line);
+  border-radius: 7px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 16px;
+}
+.move-agent-destination-search input::placeholder {
+  color: var(--v2-muted);
+}
+.move-agent-destination-search input:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -2px;
+}

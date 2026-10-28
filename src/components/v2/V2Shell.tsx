@@ -82,6 +82,7 @@ import {
   desktopSidebarMaxWidth,
   loadDesktopSidebarWidth,
   persistDesktopSidebarWidth,
+  V2_DESKTOP_SIDEBAR_DEFAULT_WIDTH,
   V2_DESKTOP_SIDEBAR_KEYBOARD_COARSE_STEP,
   V2_DESKTOP_SIDEBAR_KEYBOARD_STEP,
   V2_DESKTOP_SIDEBAR_MIN_WIDTH,
@@ -155,8 +156,8 @@ export default function V2Shell(props: V2ShellProps) {
   const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = createSignal(
     loadDesktopSidebarCollapsed()
   )
-  // `null` keeps the approved 248px sidebar default; a
-  // number pins the grid track to the width the user dragged to.
+  // `null` uses the chat default; a number retains an explicit resize.
+  // Compact navigation never overwrites this chat preference.
   const [desktopSidebarWidth, setDesktopSidebarWidth] = createSignal<
     number | null
   >(loadDesktopSidebarWidth())
@@ -339,14 +340,14 @@ export default function V2Shell(props: V2ShellProps) {
   const measuredDesktopSidebarWidth = (): number =>
     desktopSidebarRef?.getBoundingClientRect().width ??
     desktopSidebarWidth() ??
-    V2_DESKTOP_SIDEBAR_MIN_WIDTH
+    V2_DESKTOP_SIDEBAR_DEFAULT_WIDTH
 
   // `role="separator"` with a tabindex is a window splitter, which owes ARIA a
   // real `aria-valuenow` even before the first drag — and the untouched default
-  // is a viewport-relative clamp only the layout knows. Observing the panel
-  // keeps the reported value and range honest through drags and window resizes.
+  // may be clamped to reserve space for the reader. Observing the panel keeps
+  // the reported value and range honest through drags and window resizes.
   const [desktopSidebarBounds, setDesktopSidebarBounds] = createSignal({
-    width: desktopSidebarWidth() ?? V2_DESKTOP_SIDEBAR_MIN_WIDTH,
+    width: desktopSidebarWidth() ?? V2_DESKTOP_SIDEBAR_DEFAULT_WIDTH,
     viewport: typeof window === "undefined" ? 0 : window.innerWidth,
   })
 
@@ -433,9 +434,10 @@ export default function V2Shell(props: V2ShellProps) {
     // Navigation-only screens use a compact width without overwriting the
     // user's chat-history width, which returns when they open Chats again.
     if (!desktopSidebarHasChatHistory()) return V2_DESKTOP_SIDEBAR_MIN_WIDTH
-    const preferred = desktopSidebarWidth()
-    if (preferred === null) return null
-    return clampDesktopSidebarWidth(preferred, desktopSidebarBounds().viewport)
+    return clampDesktopSidebarWidth(
+      desktopSidebarWidth() ?? V2_DESKTOP_SIDEBAR_DEFAULT_WIDTH,
+      desktopSidebarBounds().viewport
+    )
   })
 
   const resetDesktopSidebarWidth = (): void => {
@@ -494,7 +496,7 @@ export default function V2Shell(props: V2ShellProps) {
     sidebarRevealWidth =
       measuredRevealWidth > 0
         ? measuredRevealWidth
-        : Math.min(window.innerWidth - 44, 360)
+        : Math.min(400, window.innerWidth - 48)
     event.currentTarget.setPointerCapture?.(event.pointerId)
     setSidebarDragOffset(0)
     setSidebarDragging(true)
@@ -724,11 +726,7 @@ export default function V2Shell(props: V2ShellProps) {
         }}
         style={{
           "--v2-mobile-sidebar-drag-offset": `${sidebarDragOffset()}px`,
-          ...(desktopSidebarTrackWidth() === null
-            ? {}
-            : {
-                "--v2-desktop-sidebar-width": `${desktopSidebarTrackWidth()}px`,
-              }),
+          "--v2-desktop-sidebar-width": `${desktopSidebarTrackWidth()}px`,
         }}
         data-app-shell="v2"
       >

@@ -111,7 +111,7 @@ describe("V2WorkspaceStrip", () => {
     render(() => <V2WorkspaceStrip />)
 
     expect(
-      screen.getByRole("button", { name: /^Memory: Main Memory/ })
+      screen.getByRole("button", { name: /^Memory: Personal Space/ })
     ).toBeVisible()
     // No Life/Work axis: switching happens in the dropdown, not a segmented pill.
     expect(
@@ -126,11 +126,11 @@ describe("V2WorkspaceStrip", () => {
     render(() => <V2WorkspaceStrip />)
     openMenu()
 
-    // Scoped to the menu: "Main Memory" also names the active graph on the
+    // Scoped to the menu: "Personal Space" also names the active graph on the
     // trigger.
     const menu = within(screen.getByRole("menu"))
     expect(menu.getByText("Personal")).toBeVisible()
-    expect(menu.getByText("Main Memory")).toBeVisible()
+    expect(menu.getByText("Personal Space")).toBeVisible()
     // Shared memory keeps its company heading, the same hierarchy prod shows.
     expect(menu.getByText("Acme")).toBeVisible()
     expect(menu.getByText("Acme Ops")).toBeVisible()
@@ -145,7 +145,7 @@ describe("V2WorkspaceStrip", () => {
         .closest('[role="menuitem"]')
         ?.querySelector("[data-v2-provided-icon]")
 
-    expect(iconFor("Main Memory")).toHaveAttribute(
+    expect(iconFor("Personal Space")).toHaveAttribute(
       "data-v2-provided-icon",
       "memory-dropdown-brain"
     )
@@ -199,7 +199,7 @@ describe("V2WorkspaceStrip", () => {
     // Hiding it would make a newly shared graph undiscoverable, and would leave
     // the shell without a name for the memory you are in.
     expect(
-      screen.getByRole("button", { name: /^Memory: Main Memory/ })
+      screen.getByRole("button", { name: /^Memory: Personal Space/ })
     ).toBeVisible()
   })
 
@@ -329,7 +329,7 @@ describe("V2WorkspaceStrip", () => {
       container.querySelector(".v2-workspace-context.is-compact")
     ).toBeTruthy()
     expect(
-      screen.getByRole("button", { name: /^Memory: Main Memory/ })
+      screen.getByRole("button", { name: /^Memory: Personal Space/ })
     ).toBeVisible()
     expect(
       container.querySelector(
@@ -344,7 +344,7 @@ describe("V2WorkspaceStrip", () => {
     ))
 
     expect(
-      screen.getByRole("button", { name: /^Memory: Main Memory/ })
+      screen.getByRole("button", { name: /^Memory: Personal Space/ })
     ).toBeVisible()
     expect(
       container.querySelector(".v2-workspace-context.is-icon-only")
@@ -364,7 +364,9 @@ describe("V2WorkspaceStrip", () => {
       />
     ))
 
-    const trigger = screen.getByRole("button", { name: /^Memory: Main Memory/ })
+    const trigger = screen.getByRole("button", {
+      name: /^Memory: Personal Space/,
+    })
     expect(trigger).toHaveAttribute("aria-expanded", "false")
     expect(document.querySelector(".v2-workspace-menu")).toBeNull()
 
@@ -382,7 +384,7 @@ describe("V2WorkspaceStrip", () => {
       "true"
     )
     expect(
-      within(drawer).getByRole("menuitemradio", { name: /Main Memory/ })
+      within(drawer).getByRole("menuitemradio", { name: /Personal Space/ })
     ).toHaveAttribute("aria-checked", "true")
 
     await fireEvent.click(
@@ -407,7 +409,9 @@ describe("V2WorkspaceStrip", () => {
       />
     ))
 
-    const trigger = screen.getByRole("button", { name: /^Memory: Main Memory/ })
+    const trigger = screen.getByRole("button", {
+      name: /^Memory: Personal Space/,
+    })
     await fireEvent.click(trigger)
     const triggerFocus = vi.spyOn(trigger, "focus")
     fireEvent.keyDown(document, { key: "Escape" })

@@ -1,0 +1,55 @@
+.v2-save-destinations-dialog {
+  width: min(640px, calc(100vw - 24px));
+  max-width: 640px;
+  max-height: calc(
+    100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) -
+      24px
+  );
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: var(--v2-ink);
+}
+
+.v2-save-destinations-context {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.v2-save-destinations-dialog [data-testid="agent-connection-row"] {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .v2-save-destinations-dialog {
+    padding: 20px 12px;
+  }
+
+  .v2-save-destinations-dialog [data-testid="agent-connection-row"] > div {
+    flex-wrap: wrap;
+  }
+
+  .v2-save-destinations-dialog
+    [data-testid="agent-connection-row"]
+    > div
+    > div:last-child {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 480px), (pointer: coarse) {
+  .v2-save-destinations-dialog button,
+  .v2-save-destinations-dialog input:not([type="checkbox"]),
+  .v2-save-destinations-dialog [data-slot="select-trigger"] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .v2-save-destinations-dialog [data-testid="agent-connection-row"] .truncate {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

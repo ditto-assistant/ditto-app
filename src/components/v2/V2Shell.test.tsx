@@ -1,3 +1,16 @@
+// These directory queries are covered by their own hook/sidebar suites.
+vi.mock("@/hooks/useChatSectionThreads", () => ({
+  useChatSectionThreads: () => ({
+    records: () => ({}),
+    failed: () => new Set<string>(),
+    loading: () => false,
+    retry: vi.fn(),
+  }),
+}))
+vi.mock("./V2AgentLocationDialog", () => ({
+  default: () => null,
+  V2AgentSpaceContext: () => null,
+}))
 vi.mock("@/hooks/useChatSections", () => ({
   useChatSections: () => ({
     sections: () => [],
@@ -752,16 +765,76 @@ describe("V2Shell desktop sidebar", () => {
   it("returns to the default chat width after compact navigation without saving a width", () => {
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
     const shell = document.querySelector<HTMLElement>(".v2-product-shell")!
-    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe("")
+    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+      "344px"
+    )
     setMainSurface("settings")
     expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
       "288px"
     )
     setMainSurface("new-chat")
-    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe("")
+    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+      "344px"
+    )
     expect(
       window.localStorage.getItem("ditto.v2.desktopSidebarWidth")
     ).toBeNull()
+  })
+
+  it.each(["keyboard", "pointer"])(
+    "preserves an explicit compact chat width until the user resets it with %s",
+    async (input) => {
+      const storageKey = "ditto.v2.desktopSidebarWidth"
+      window.localStorage.setItem(storageKey, "288")
+      render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+      const shell = document.querySelector<HTMLElement>(".v2-product-shell")!
+      const main = screen.getByRole("main")
+      const handle = screen.getByRole("separator", { name: "Resize sidebar" })
+      expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+        "288px"
+      )
+      expect(window.localStorage.getItem(storageKey)).toBe("288")
+      if (input === "keyboard")
+        await fireEvent.keyDown(handle, { key: "Enter" })
+      else await fireEvent.dblClick(handle)
+      expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+        "344px"
+      )
+      expect(window.localStorage.getItem(storageKey)).toBeNull()
+      expect(screen.getByRole("main")).toBe(main)
+    }
+  )
+
+  it("retains the chosen width while viewport clamping reserves 480px for the reader", async () => {
+    const originalWidth = window.innerWidth
+    const storageKey = "ditto.v2.desktopSidebarWidth"
+    window.localStorage.setItem(storageKey, "800")
+    const viewport = async (width: number) => {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: width,
+      })
+      await fireEvent.resize(window)
+    }
+    try {
+      await viewport(1186)
+      render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+      const shell = document.querySelector<HTMLElement>(".v2-product-shell")!
+      expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+        "706px"
+      )
+      await viewport(1024)
+      expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+        "544px"
+      )
+      await viewport(1500)
+      expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+        "800px"
+      )
+      expect(window.localStorage.getItem(storageKey)).toBe("800")
+    } finally {
+      await viewport(originalWidth)
+    }
   })
 
   it("keeps the rail collapsed across compact and chat surfaces until explicitly expanded", async () => {
@@ -2778,13 +2851,20 @@ describe("V2Shell desktop sidebar", () => {
       name: "App menu",
     })
     const stageDismiss = screen.getByTestId("v2-sidebar-stage-dismiss")
+    const panel = document.getElementById("v2-mobile-sidebar")!
+    vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 342, 844)
+    )
 
     await firePointer(stageDismiss, "pointerdown", 380, 1)
     await firePointer(stageDismiss, "pointermove", 320, 1)
     expect(shell).toHaveClass("is-mobile-sidebar-dragging")
     expect(shell).toHaveStyle("--v2-mobile-sidebar-drag-offset: -60px")
+    // A long drag clamps to the measured drawer, not an old fixed-width cap.
+    await firePointer(stageDismiss, "pointermove", -500, 1)
+    expect(shell).toHaveStyle("--v2-mobile-sidebar-drag-offset: -342px")
 
-    await firePointer(stageDismiss, "pointerup", 320, 1)
+    await firePointer(stageDismiss, "pointerup", -500, 1)
     expect(shell).not.toHaveClass("is-mobile-sidebar-open")
     expect(shell).not.toHaveClass("is-mobile-sidebar-dragging")
     expect(drawer).toBeInTheDocument()
@@ -2792,6 +2872,35 @@ describe("V2Shell desktop sidebar", () => {
     expect(screen.getByRole("main", { hidden: true })).toBe(main)
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(screen.getByRole("main")).toBe(main)
+  })
+
+  it("uses the phone drawer geometry when its first measurement is unavailable", async () => {
+    setIsDesktop(false)
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      value: 390,
+    })
+    try {
+      render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Open app menu" })
+      )
+      const shell = document.querySelector<HTMLElement>(".v2-product-shell")!
+      const panel = document.getElementById("v2-mobile-sidebar")!
+      vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(new DOMRect())
+      const dismiss = screen.getByTestId("v2-sidebar-stage-dismiss")
+      await firePointer(dismiss, "pointerdown", 380, 3)
+      await firePointer(dismiss, "pointermove", -500, 3)
+      expect(shell).toHaveStyle("--v2-mobile-sidebar-drag-offset: -342px")
+      await firePointer(dismiss, "pointercancel", -500, 3)
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: originalWidth,
+      })
+    }
   })
 
   it("settles the foreground sheet open after a short edge drag", async () => {

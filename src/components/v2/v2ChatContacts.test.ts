@@ -191,6 +191,7 @@ describe("buildV2ChatContacts", () => {
       name: "Claude Code",
       connectorLabel: "Claude Code",
       agentId: "claimed-agent",
+      threadCount: 2,
     })
     expect(contacts[2].conversations.map((chat) => chat.title)).toEqual([
       "Second run",
@@ -455,6 +456,70 @@ const agent = (id: string, options: Partial<ChatAgent> = {}): ChatAgent => ({
 })
 
 describe("buildV2ChatContacts agent grouping", () => {
+  it("retains an agent's server thread total before any child reaches the recent page", () => {
+    const contacts = buildV2ChatContacts([], [], undefined, [
+      agent("ops", { name: "Ops", threadCount: 37 }),
+    ])
+    const ops = contacts.find((contact) => contact.agentId === "ops")
+    expect(ops).toMatchObject({
+      threadCount: 37,
+      subtitle: "37 chats",
+      mainThreadId: "ops-main",
+    })
+    expect(ops?.conversations.map((row) => row.id)).toEqual(["ops-main"])
+  })
+
+  it("retains Main's server count and includes Main in the loaded-count floor", () => {
+    const [directoryMain] = buildV2ChatContacts([], [], undefined, [
+      agent("main", { kind: "main", mainThreadId: "main", threadCount: 37 }),
+    ])
+    expect(directoryMain.threadCount).toBe(37)
+    const [loadedMain] = buildV2ChatContacts(
+      [session("first"), session("second")],
+      [],
+      undefined,
+      [agent("main", { kind: "main", mainThreadId: "main", threadCount: 1 })]
+    )
+    expect(loadedMain.threadCount).toBe(3)
+    expect(buildV2ChatContacts([])[0].threadCount).toBe(1)
+  })
+
+  it("does not undercount a named agent's already loaded conversations", () => {
+    const contacts = buildV2ChatContacts(
+      [session("child", { agentId: "ops", threadKind: "normal" })],
+      [],
+      undefined,
+      [agent("ops", { threadCount: 1 })]
+    )
+    expect(contacts.find((contact) => contact.agentId === "ops")).toMatchObject(
+      {
+        threadCount: 2,
+        subtitle: "2 chats",
+      }
+    )
+  })
+
+  it("carries an actual Main identity and count for a legacy connected agent", () => {
+    const contacts = buildV2ChatContacts([
+      session("connected-main", {
+        type: "external",
+        threadKind: "main",
+        metadata: { agentId: "connected", source: "Client" },
+      }),
+      session("connected-child", {
+        type: "external",
+        threadKind: "normal",
+        metadata: { agentId: "connected", source: "Client" },
+      }),
+    ])
+    expect(
+      contacts.find((contact) => contact.id === "agent:connected")
+    ).toMatchObject({
+      mainThreadId: "connected-main",
+      threadCount: 2,
+    })
+  })
+
   it("represents canonical Space Main once with its actual chat and child targets", () => {
     const kgID = "app_design_owner"
     const id = `main:${kgID}`
@@ -482,6 +547,7 @@ describe("buildV2ChatContacts agent grouping", () => {
       agentId: id,
       resourceAgentId: id,
       name: "Design assistant",
+      threadCount: 2,
     })
     expect(contacts[0].conversations.map((row) => row.id)).toEqual([
       id,

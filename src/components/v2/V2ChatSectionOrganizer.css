@@ -1,0 +1,113 @@
+.v2-section-organizer {
+  max-width: 480px;
+  color: var(--v2-ink);
+}
+.v2-section-organizer p {
+  margin-block: 4px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.v2-section-chat-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.v2-section-current {
+  color: var(--v2-muted);
+}
+.v2-section-search-label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.v2-section-search-label input {
+  min-height: 40px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--v2-line);
+  border-radius: 7px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 14px;
+}
+.v2-section-search-label input::placeholder {
+  color: var(--v2-muted);
+}
+.v2-section-destination-search {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.v2-section-destination-search label {
+  flex: 1;
+  min-width: 0;
+}
+.v2-section-destination-search :is(input, button) {
+  min-height: 44px;
+}
+.v2-section-destination-search input {
+  font-size: 16px;
+}
+.v2-section-organizer-results,
+.v2-section-destinations {
+  max-height: min(42vh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: 3px;
+}
+.v2-section-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  width: 100%;
+  padding: 9px 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--v2-ink);
+  text-align: left;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.v2-section-choice > .v2-icon {
+  flex: none;
+}
+.v2-section-choice > span {
+  min-width: 0;
+}
+.v2-section-choice strong {
+  display: block;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.v2-section-choice small {
+  display: block;
+  margin-top: 2px;
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+.v2-section-choice:hover,
+.v2-section-choice[aria-checked="true"] {
+  background: var(--v2-raised);
+  border-color: var(--v2-line);
+}
+.v2-section-choice:disabled {
+  cursor: default;
+}
+.v2-section-organizer :is(button, input):focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -2px;
+}
+.v2-section-organizer-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.v2-section-error {
+  color: var(--v2-danger, var(--v2-ink));
+}

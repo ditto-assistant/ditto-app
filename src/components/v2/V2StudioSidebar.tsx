@@ -7,6 +7,7 @@ import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
 import { Key } from "@solid-primitives/keyed"
 import {
   type Accessor,
+  batch,
   createEffect,
   createMemo,
   createSignal,
@@ -26,11 +27,20 @@ import type { ChatSection } from "@/api/chatSections"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { V2GroupMeAvatar } from "./V2GroupMeAvatar"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
-import { V2AppMark, V2Icon, V2Wordmark } from "./V2Brand"
-import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
+import { V2AppMark, V2Icon } from "./V2Brand"
+import V2MobileDestinationMenu from "./V2MobileDestinationMenu"
+import V2AgentThreadsPanel from "./V2AgentThreadsPanel"
+import V2AgentLocationDialog, {
+  V2AgentSpaceContext,
+} from "./V2AgentLocationDialog"
+import V2ChatSectionOrganizer, {
+  type ChatSectionOrganizerTarget,
+} from "./V2ChatSectionOrganizer"
 import { isDittoCodeSession } from "./dittoCodeFilter"
 import V2AgentRowMenu from "./V2AgentRowMenu"
-import V2DittoGroupMenu from "./V2DittoGroupMenu"
+import V2AgentThreadCreateMenu from "./V2AgentThreadCreateMenu"
+import V2ExternalSaveDestinationsDialog from "./V2ExternalSaveDestinationsDialog"
+import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { buildV2ChatContacts } from "./v2ChatContacts"
 import { V2DestinationButton } from "./V2MobileNavigation"
 import { V2ThreadTitle } from "./V2ThreadTitle"
@@ -61,7 +71,6 @@ import { useThreads } from "@/hooks/useThreads"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { showAllV2Chats } from "@/hooks/useV2ChatsSidebarPrefs"
 import {
   loadStudioRailPrefs,
   persistStudioRailPrefs,
@@ -82,6 +91,7 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { V2CodeSidebarPanel } from "@/components/code/V2CodeSidebarPanel"
 import { useChatSections } from "@/hooks/useChatSections"
+import { useChatSectionThreads } from "@/hooks/useChatSectionThreads"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./V2StudioSettingsLayout"
 import V2StudioSettingsNav from "./V2StudioSettingsNav"
@@ -96,8 +106,8 @@ export default function V2StudioSidebar(props: {
   onToggle?: () => void
   onNavigate?: () => void
 }) {
-  // Desktop is a permanent icon rail plus a context panel (Codex/ChatGPT
-  // desktop). The phone drawer keeps the single-column layout below.
+  // Desktop keeps its permanent rail. The phone drawer puts destinations in
+  // a compact switcher so the conversation list gets most of the screen.
   if (!props.mobile)
     return (
       <V2StudioRailedSidebar
@@ -108,6 +118,7 @@ export default function V2StudioSidebar(props: {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const navigation = useV2ShellNavigation()
+  const [chatOptionsSlot, setChatOptionsSlot] = createSignal<HTMLElement>()
   const settingsActive = () => mainSurface() === "settings"
   const desktopSettingsActive = () => settingsActive() && !props.mobile
   const desktopFilesActive = () =>
@@ -126,16 +137,7 @@ export default function V2StudioSidebar(props: {
         "is-settings": desktopSettingsActive(),
       }}
     >
-      <header class="v2-studio-brand-row">
-        <button
-          class="v2-studio-brand"
-          type="button"
-          aria-label={t(msg("Ditto home"))}
-          onClick={() => navigate(surfaces.openChatDirectory)}
-        >
-          <V2Wordmark label="Ditto" />
-          <V2AppMark size={28} />
-        </button>
+      <header class="v2-studio-mobile-header">
         <button
           type="button"
           class="v2-studio-icon-button v2-studio-sidebar-toggle"
@@ -153,6 +155,21 @@ export default function V2StudioSidebar(props: {
               the same spot: it is one toggle, not an open and a close. */}
           <V2Icon name="sidebar" />
         </button>
+        <nav
+          class="v2-studio-mobile-destinations"
+          aria-label={t(msg("Primary navigation"))}
+        >
+          <V2MobileDestinationMenu onNavigate={props.onNavigate} />
+        </nav>
+        <button
+          type="button"
+          class="v2-studio-icon-button"
+          aria-label={t(msg("Search"))}
+          title={t(msg("Search Ditto"))}
+          onClick={navigation.openQuickSearch}
+        >
+          <V2Icon name="search" />
+        </button>
       </header>
       <Show when={desktopSettingsActive()}>
         <button
@@ -166,56 +183,23 @@ export default function V2StudioSidebar(props: {
           </span>
         </button>
       </Show>
-      <button
-        type="button"
-        class="v2-studio-create"
+      <div
+        class="v2-studio-mobile-toolbar"
         hidden={desktopSettingsActive()}
-        title={t(msg("New chat"))}
-        onClick={() => navigate(() => surfaces.openNewChat())}
-      >
-        <V2Icon name="chat-plus" />
-        <span>
-          <T>New chat</T>
-        </span>
-        <kbd class="v2-studio-shortcut" aria-hidden="true">
-          {shortcutDisplayParts(keyboardShortcut("new-chat")).join("")}
-        </kbd>
-      </button>
-      <nav
-        class="v2-studio-primary-nav"
-        hidden={desktopSettingsActive()}
-        aria-label={t(msg("Primary navigation"))}
+        ref={(element) => setChatOptionsSlot(element)}
       >
         <button
           type="button"
-          class="v2-studio-nav-search"
-          title={t(msg("Search Ditto"))}
-          onClick={navigation.openQuickSearch}
+          class="v2-studio-create"
+          title={t(msg("New chat"))}
+          onClick={() => navigate(() => surfaces.openNewChat())}
         >
-          <V2Icon name="search" />
+          <V2Icon name="chat-plus" />
           <span>
-            <T>Search</T>
+            <T>New chat</T>
           </span>
-          <kbd class="v2-studio-shortcut" aria-hidden="true">
-            {shortcutDisplayParts(keyboardShortcut("quick-search")).join("")}
-          </kbd>
         </button>
-        <For each={V2_PRIMARY_DESTINATIONS}>
-          {(destination) => (
-            <V2DestinationButton
-              destination={destination.id}
-              suppressSelection={settingsActive()}
-              onNavigate={props.onNavigate}
-              tooltip={props.collapsed}
-            />
-          )}
-        </For>
-        <V2StudioMoreMenu
-          collapsed={props.collapsed}
-          suppressSelection={settingsActive()}
-          onNavigate={props.onNavigate}
-        />
-      </nav>
+      </div>
       <div
         id={props.mobile ? undefined : "v2-desktop-context-pane"}
         class="v2-studio-sidebar-scroll"
@@ -251,7 +235,12 @@ export default function V2StudioSidebar(props: {
           >
             <Show
               when={mainSurface() === "temporary"}
-              fallback={<V2StudioRecentChats onNavigate={props.onNavigate} />}
+              fallback={
+                <V2StudioRecentChats
+                  onNavigate={props.onNavigate}
+                  optionsMount={chatOptionsSlot}
+                />
+              }
             >
               <button
                 type="button"
@@ -748,11 +737,7 @@ function V2StudioRecentChats(props: {
   const { isThreadStreaming } = useThreadStreaming()
   const surfaces = useSurfaceCoordinator()
   const initialPrefs = loadStudioRailPrefs()
-  // "all" is a navigation, not a layout: it is never persisted, so a reload
-  // returns to the organization the user actually chose.
-  const [view, setViewSignal] = createSignal<StudioRailView | "all">(
-    initialPrefs.view
-  )
+  const [view, setViewSignal] = createSignal<StudioRailView>(initialPrefs.view)
   const [sort, setSortSignal] = createSignal<StudioRailSort>(initialPrefs.sort)
   const [collapsedSections, setCollapsedSections] = createSignal<
     ReadonlySet<string>
@@ -760,20 +745,60 @@ function V2StudioRecentChats(props: {
   const persistPrefs = () => {
     const current = view()
     persistStudioRailPrefs({
-      view: current === "all" ? "apps" : current,
+      view: current,
       sort: sort(),
       collapsedSections: [...collapsedSections()],
     })
   }
-  const setView = (next: StudioRailView | "all") => {
+  const setView = (next: StudioRailView) => {
     setViewSignal(next)
-    if (next !== "all") persistPrefs()
+    persistPrefs()
   }
   const setSort = (next: StudioRailSort) => {
     setSortSignal(next)
     persistPrefs()
   }
   const chatSections = useChatSections()
+  const [finderOpen, setFinderOpen] = createSignal(false)
+  const [destinationsOpen, setDestinationsOpen] = createSignal(false)
+  const openConnectionSetup = () => {
+    if (!destinationsOpen() || deferSurfaceLeave(openConnectionSetup)) return
+    setDestinationsOpen(false)
+    surfaces.openSettings("mcp")
+    props.onNavigate?.()
+  }
+  const [organizer, setOrganizer] =
+    createSignal<ChatSectionOrganizerTarget | null>(null)
+  const [sectionLimits, setSectionLimits] = createSignal<
+    Record<string, number>
+  >({})
+  let organizerTrigger: HTMLElement | undefined
+  const openOrganizer = (target: ChatSectionOrganizerTarget) => {
+    organizerTrigger =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : undefined
+    setOrganizer(target)
+  }
+  const closeOrganizer = () => {
+    setOrganizer(null)
+    requestAnimationFrame(() => {
+      if (!overview?.isConnected) return
+      const fallback = overview.hidden
+        ? overview.parentElement?.querySelector<HTMLButtonElement>(
+            ".v2-agent-threads-back"
+          )
+        : overview.querySelector<HTMLButtonElement>(
+            ".v2-studio-chat-views button"
+          )
+      const target =
+        organizerTrigger?.isConnected &&
+        organizerTrigger.getClientRects().length
+          ? organizerTrigger
+          : fallback
+      target?.focus({ preventScroll: true })
+    })
+  }
   const [renamingSection, setRenamingSection] = createSignal<string | null>(
     null
   )
@@ -820,12 +845,9 @@ function V2StudioRecentChats(props: {
   )
   const mcpBrandingEnabled = useFeature(FLAG_MCP_AUTO_ROUTING)
   const kgID = useActiveGraphKgID()
-  // Branded clients are peers of Ditto, so discover them even while Ditto is
-  // collapsed. The directory retains its existing account/Space isolation.
+  // All agents are peers. Discovery keeps its account and Space isolation.
   const directory = useChatAgentDirectory(
-    () =>
-      view() === "apps" &&
-      (mcpBrandingEnabled() || expandedApps().has("ditto")),
+    () => view() === "apps",
     () => ""
   )
   const agents = createMemo(() =>
@@ -833,14 +855,6 @@ function V2StudioRecentChats(props: {
   )
   const pendingThread = () =>
     mainSurface() === "new-chat" ? pendingAgentThread() : null
-  // Run once for each new draft (also when the mobile drawer remounts).
-  // A user's subsequent manual collapse must remain respected.
-  createEffect(
-    on(pendingThread, (pending) => {
-      if (!pending) return
-      setExpandedApps((current) => new Set([...current, "ditto"]))
-    })
-  )
   const rows = createMemo(() =>
     threads
       .sessions()
@@ -851,7 +865,23 @@ function V2StudioRecentChats(props: {
           !isDittoCodeSession(session)
       )
   )
-  const pinned = createMemo(() => rows().filter((session) => session.pinned))
+  const pinned = createMemo(() =>
+    rows().filter((session) => session.pinned && !inCustomSection(session))
+  )
+  const filed = useChatSectionThreads(
+    () =>
+      chatSections
+        .sections()
+        .filter((section) => !collapsedSections().has(`custom:${section.id}`))
+        .flatMap((section) =>
+          section.threadIds.slice(0, sectionLimits()[section.id] ?? 20)
+        ),
+    rows,
+    (sessions) =>
+      batch(() =>
+        sessions.forEach((session) => threads.registerThreadMetadata(session))
+      )
+  )
   const contactsForDitto = (sessions: readonly Session[]) =>
     buildV2ChatContacts(
       sessions,
@@ -861,9 +891,51 @@ function V2StudioRecentChats(props: {
       kgID(),
       mcpBrandingEnabled()
     ).filter((contact) => contact.kind === "ditto" || contact.kind === "agent")
-  const clientContacts = createMemo(() =>
-    contactsForDitto(rows()).filter((contact) => !!contact.logoKey)
+  const [detailContactId, setDetailContactId] = createSignal<string | null>(
+    null
   )
+  let overview: HTMLDivElement | undefined
+  let savedScrollTop = 0
+  let detailTrigger: HTMLButtonElement | undefined
+  const showAgentThreads = (
+    contact: V2ChatContact,
+    trigger: HTMLButtonElement
+  ) => {
+    const scroller = overview?.closest<HTMLElement>(".v2-studio-sidebar-scroll")
+    savedScrollTop = scroller?.scrollTop ?? 0
+    detailTrigger = trigger
+    setDetailContactId(contact.id)
+    requestAnimationFrame(() =>
+      scroller?.scrollTo({ top: 0, behavior: "instant" })
+    )
+  }
+  const closeAgentThreads = () => {
+    setDetailContactId(null)
+    requestAnimationFrame(() => {
+      overview
+        ?.closest<HTMLElement>(".v2-studio-sidebar-scroll")
+        ?.scrollTo({ top: savedScrollTop, behavior: "instant" })
+      detailTrigger?.focus({ preventScroll: true })
+    })
+  }
+  createEffect(
+    on(
+      kgID,
+      () => {
+        setDetailContactId(null)
+        setOrganizer(null)
+        setSectionLimits({})
+      },
+      { defer: true }
+    )
+  )
+  const newAgentThread = (contact: V2ChatContact) => {
+    surfaces.openNewChat({
+      agentId: contact.agentId ?? "main",
+      agentName: contact.name,
+    })
+    props.onNavigate?.()
+  }
   // One list means ONE list: Ditto chats and connected conversations share a
   // single order, the way Codex and Claude present Recents.
   const recent = createMemo(() =>
@@ -882,9 +954,6 @@ function V2StudioRecentChats(props: {
         total: number
       }
     >()
-    // Main Ditto and creation stay reachable before the first saved chat,
-    // including when every existing chat is pinned or filed in a section.
-    groups.set("ditto", { id: "ditto", label: "Ditto", rows: [], total: 1 })
     for (const session of rows().filter(
       (row) => !row.pinned && !inCustomSection(row)
     )) {
@@ -926,11 +995,36 @@ function V2StudioRecentChats(props: {
       group.total = Math.max(group.total, count.total)
       groups.set(id, group)
     }
-    return [...groups.values()].sort(
-      (left, right) =>
-        Number(right.id === "ditto") - Number(left.id === "ditto") ||
-        left.label.localeCompare(right.label)
-    )
+    return [...groups.values()]
+      .filter((group) => group.id !== "ditto")
+      .sort((left, right) => left.label.localeCompare(right.label))
+  })
+  const contactForApp = (
+    group: ReturnType<typeof appGroups>[number]
+  ): V2ChatContact => ({
+    id: `app:${group.id}`,
+    kind: "app",
+    name: group.label,
+    provider: group.provider,
+    subtitle: "",
+    status: "active",
+    updatedAt: "",
+    threadCount: group.total,
+    conversations: group.rows.map((session) => ({
+      id: session.id,
+      title: session.title || t(msg("Untitled chat")),
+      status: session.status,
+      updatedAt: session.lastActivityAt || session.updatedAt,
+      session,
+    })),
+  })
+  const detailContact = createMemo(() => {
+    const id = detailContactId()
+    if (!id) return undefined
+    const app = appGroups().find((group) => `app:${group.id}` === id)
+    return app
+      ? contactForApp(app)
+      : contactsForDitto(rows()).find((contact) => contact.id === id)
   })
   const connectorLabels = createMemo(() =>
     disambiguateConnectorTitles(
@@ -942,6 +1036,7 @@ function V2StudioRecentChats(props: {
     session.title?.trim() ||
     "Untitled chat"
   const open = (session: Session) => {
+    threads.registerThreadMetadata(session)
     surfaces.openThread(session.id)
     props.onNavigate?.()
   }
@@ -995,19 +1090,21 @@ function V2StudioRecentChats(props: {
                 <T>Organize sidebar</T>
               </span>
               <span class="v2-composer-menu-value">
-                {view() === "recent" ? t(msg("One list")) : t(msg("By app"))}
+                {view() === "recent"
+                  ? t(msg("Recent chats"))
+                  : t(msg("Organized"))}
               </span>
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent class="v2-floating-menu v2-portal-scope">
               <DropdownMenuRadioGroup
-                value={view() === "all" ? "apps" : view()}
+                value={view()}
                 onChange={(value) => setView(value as StudioRailView)}
               >
                 <DropdownMenuRadioItem value="apps" closeOnSelect>
-                  <T>By app</T>
+                  <T>Organized</T>
                 </DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="recent" closeOnSelect>
-                  <T>One list</T>
+                  <T>Recent chats</T>
                 </DropdownMenuRadioItem>
               </DropdownMenuRadioGroup>
             </DropdownMenuSubContent>
@@ -1043,18 +1140,9 @@ function V2StudioRecentChats(props: {
               <T>New section</T>
             </DropdownMenuItem>
           </Show>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onSelect={() => {
-              // "All chats" must undo an app-only directory view; otherwise
-              // Main Ditto and the user's agents disappear from the directory.
-              showAllV2Chats()
-              setView("all")
-              surfaces.openChatDirectory()
-              props.onNavigate?.()
-            }}
-          >
-            <T>All chats</T>
+          <DropdownMenuItem onSelect={() => setDestinationsOpen(true)}>
+            <V2Icon name="link" size={16} />
+            <T>Save destinations…</T>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -1198,6 +1286,13 @@ function V2StudioRecentChats(props: {
       </DropdownMenuTrigger>
       <DropdownMenuContent class="v2-floating-menu v2-portal-scope">
         <DropdownMenuItem
+          onSelect={() =>
+            openOrganizer({ kind: "add", sectionId: options.section.id })
+          }
+        >
+          <T>Add chats</T>
+        </DropdownMenuItem>
+        <DropdownMenuItem
           onSelect={() => setRenamingSection(options.section.id)}
         >
           <T>Rename section</T>
@@ -1210,53 +1305,18 @@ function V2StudioRecentChats(props: {
       </DropdownMenuContent>
     </DropdownMenu>
   )
-  /** "Move to section" entries for a chat's own menu. */
+  /** The same filing picker is available from every chat row. */
   const MoveToSection = (move: { session: Session }) => {
-    const current = () => chatSections.sectionOf(move.session.id)
     return (
       <Show when={chatSections.available()}>
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
-            <span>
-              <T>Move to section</T>
-            </span>
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent class="v2-floating-menu v2-portal-scope">
-            <For each={chatSections.sections()}>
-              {(section) => (
-                <DropdownMenuItem
-                  disabled={current()?.id === section.id}
-                  onSelect={() =>
-                    void chatSections.file(section.id, move.session.id)
-                  }
-                >
-                  {section.name}
-                </DropdownMenuItem>
-              )}
-            </For>
-            <Show when={chatSections.sections().length > 0}>
-              <DropdownMenuSeparator />
-            </Show>
-            <DropdownMenuItem
-              onSelect={async () => {
-                const created = await chatSections.create(t(msg("New section")))
-                if (!created) return
-                await chatSections.file(created.id, move.session.id)
-                setRenamingSection(created.id)
-              }}
-            >
-              <V2Icon name="plus" size={16} />
-              <T>New section</T>
-            </DropdownMenuItem>
-            <Show when={current()}>
-              <DropdownMenuItem
-                onSelect={() => void chatSections.unfile(move.session.id)}
-              >
-                <T>Remove from section</T>
-              </DropdownMenuItem>
-            </Show>
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
+        <DropdownMenuItem
+          onSelect={() =>
+            openOrganizer({ kind: "move", session: move.session })
+          }
+        >
+          <V2Icon name="folder" size={16} />
+          <T>Move to section…</T>
+        </DropdownMenuItem>
       </Show>
     )
   }
@@ -1358,6 +1418,21 @@ function V2StudioRecentChats(props: {
             </i>
           </Show>
         </button>
+        <Show when={chatSections.available()}>
+          <button
+            type="button"
+            class="v2-chat-section-move"
+            title={t(msg("Move to section"))}
+            aria-label={t(msg("Move {{title}} to section"), {
+              title: displayTitle(),
+            })}
+            onClick={() =>
+              openOrganizer({ kind: "move", session: row.session() })
+            }
+          >
+            <V2Icon name="folder" size={16} />
+          </button>
+        </Show>
         <V2ThreadRowMenu
           session={row.session()}
           onNavigate={props.onNavigate}
@@ -1367,186 +1442,180 @@ function V2StudioRecentChats(props: {
       </div>
     )
   }
-  const DittoAgent = (props: {
-    contact: Accessor<V2ChatContact>
-    topLevel?: boolean
-  }) => {
-    const expanded = () => expandedAgents().has(props.contact().id)
+  const DittoAgent = (agentProps: { contact: Accessor<V2ChatContact> }) => {
+    const contact = agentProps.contact
+    const expanded = () => expandedAgents().has(contact().id)
     const ownsPendingThread = () =>
-      !!pendingThread() && pendingThread()?.agentId === props.contact().agentId
-    const hasMainChatRow = () =>
-      props.contact().kind === "ditto" &&
-      props.contact().threads?.[0]?.id === null
-    // A draft that will write this Ditto's unused Main IS its Main chat, so
-    // it selects that row instead of adding a "New thread" beside it.
-    const draftIsMainChat = () =>
+      !!pendingThread() && pendingThread()?.agentId === contact().agentId
+    const draftIsMain = () =>
       ownsPendingThread() && surfaces.mainDraftWritesMain()
+    const mainThreadId = () =>
+      contact().mainThreadId ?? contact().agentId ?? "main"
+    const isMainSelected = () =>
+      draftIsMain() ||
+      (mainSurface() === "chat" &&
+        ((threads.activeThreadId() ?? "main") === mainThreadId() ||
+          (contact().kind === "ditto" && !threads.activeThreadId())))
+    const lane = useAppScopedThreads({
+      provider: () => "",
+      agentId: () => contact().agentId ?? "",
+      search: () => "",
+      enabled: () => view() === "apps" && expanded(),
+    })
+    const subthreads = createMemo(() =>
+      sortRows(
+        dedupeSessions([
+          ...contact()
+            .conversations.map((conversation) => conversation.session)
+            .filter((session): session is Session => !!session),
+          ...lane.sessions(),
+        ]).filter(
+          (session) =>
+            session.id !== mainThreadId() &&
+            session.status !== "archived" &&
+            session.status !== "deleted" &&
+            !session.pinned &&
+            !inCustomSection(session) &&
+            !isDittoCodeSession(session)
+        )
+      )
+    )
+    const pendingChild = () => ownsPendingThread() && !draftIsMain()
+    const visibleThreads = () => subthreads().slice(0, pendingChild() ? 4 : 5)
+    const totalThreads = () =>
+      Math.max(contact().threadCount ?? 0, subthreads().length + 1)
+    const hasChildren = () =>
+      pendingChild() || subthreads().length > 0 || totalThreads() > 1
+    const hasMore = () =>
+      totalThreads() > 6 ||
+      subthreads().length > visibleThreads().length ||
+      lane.hasNextPage()
+    const listId = () =>
+      `v2-studio-agent-${contact().id.replace(/[^a-zA-Z0-9_-]/g, "-")}`
+    // Track the active identity and its directory arrival, but not expansion:
+    // a manual collapse must remain respected until navigation changes.
+    const activeChild = createMemo(() => {
+      const activeId = threads.activeThreadId()
+      return activeId &&
+        activeId !== mainThreadId() &&
+        subthreads().some((thread) => thread.id === activeId)
+        ? activeId
+        : null
+    })
     createEffect(
-      on(pendingThread, (pending) => {
-        if (pending && pending.agentId === props.contact().agentId)
-          setExpandedAgents(
-            (current) => new Set([...current, props.contact().id])
+      on([pendingThread, activeChild], () => {
+        if (pendingChild() || activeChild())
+          setExpandedAgents((current) =>
+            current.has(contact().id)
+              ? current
+              : new Set([...current, contact().id])
           )
       })
     )
-    const agentLane = useAppScopedThreads({
-      provider: () => "",
-      agentId: () => props.contact().agentId ?? "",
-      search: () => "",
-      enabled: () =>
-        view() === "apps" &&
-        (props.topLevel || expandedApps().has("ditto")) &&
-        expanded(),
-    })
-    const threadsForAgent = createMemo(() => {
-      const contact = props.contact()
-      // The contact's native-chat rail omits MCP data sessions. The studio
-      // tree must include all saved conversations under their owning agent.
-      const loaded = contact.conversations
-        .map((conversation) => conversation.session)
-        .filter((session): session is Session => !!session)
-      const mainThreadId = contact.threads?.[0]?.id
-      const sessions = dedupeSessions([
-        ...loaded,
-        ...agentLane.sessions(),
-      ]).filter(
-        (session) =>
-          session.status !== "archived" &&
-          session.status !== "deleted" &&
-          !isDittoCodeSession(session) &&
-          !(
-            contact.kind === "ditto" &&
-            mainThreadId === null &&
-            session.id === "main"
-          )
-      )
-      return sessions.sort(
-        (left, right) =>
-          Number(right.id === mainThreadId) -
-            Number(left.id === mainThreadId) ||
-          activityAt(right) - activityAt(left) ||
-          left.id.localeCompare(right.id)
-      )
-    })
-    const listId = () =>
-      `v2-studio-agent-${props.contact().id.replace(/[^a-zA-Z0-9_-]/g, "-")}`
+    const openMain = () => {
+      if (contact().kind === "ditto") surfaces.openMainAgent()
+      else surfaces.openThread(mainThreadId())
+      onNavigate?.()
+    }
     return (
       <section
         class="v2-studio-agent-group"
-        classList={{ "is-client-root": !!props.topLevel }}
-        aria-label={`${props.contact().name} threads`}
-        data-chat-agent-id={props.contact().agentId}
+        aria-label={`${contact().name} threads`}
+        data-chat-agent-id={contact().agentId}
       >
-        <div class="v2-studio-agent-head">
+        <div
+          class="v2-studio-agent-head v2-studio-agent-row"
+          classList={{ "is-selected": isMainSelected() }}
+        >
           <button
             type="button"
-            class="v2-studio-agent-toggle"
-            aria-label={`${expanded() ? "Collapse" : "Expand"} ${props.contact().name} threads`}
-            aria-expanded={expanded()}
-            aria-controls={listId()}
-            onClick={() => toggleAgent(props.contact().id)}
+            class="v2-studio-agent-open"
+            title={contact().name}
+            aria-label={contact().name}
+            aria-current={isMainSelected() ? "page" : undefined}
+            onClick={openMain}
           >
-            <V2Icon
-              name="down"
-              size={13}
-              class={expanded() ? "" : "is-collapsed"}
-            />
-            <Show when={props.contact().logoKey}>
+            <Show when={contact().logoKey} fallback={<V2AppMark size={18} />}>
               {(logoKey) => (
                 <ConnectorLogo
                   logoKey={logoKey()}
-                  size={props.topLevel ? 16 : 18}
+                  size={18}
                   decorative
                   mcpClient
                 />
               )}
             </Show>
-            <span class="v2-studio-agent-name">{props.contact().name}</span>
+            <span class="v2-studio-agent-name">{contact().name}</span>
           </button>
-          <Show when={props.contact().agentId}>
+          <Show when={contact().agentId}>
             {(agentId) => (
               <V2AgentRowMenu
                 agentId={agentId()}
-                agentName={props.contact().name}
-                mainThreadId={props.contact().mainThreadId}
+                agentName={contact().name}
+                mainThreadId={contact().mainThreadId}
+                showNewAgent={contact().kind === "ditto"}
                 onNavigate={onNavigate}
               />
             )}
           </Show>
+          <Show when={hasChildren()}>
+            <button
+              type="button"
+              class="v2-studio-agent-expand"
+              aria-label={`${expanded() ? "Collapse" : "Expand"} ${contact().name} threads`}
+              aria-expanded={expanded()}
+              aria-controls={listId()}
+              onClick={() => toggleAgent(contact().id)}
+            >
+              <V2Icon
+                name="down"
+                size={14}
+                class={expanded() ? "" : "is-collapsed"}
+              />
+            </button>
+          </Show>
         </div>
         <div id={listId()} hidden={!expanded()} class="v2-studio-agent-threads">
-          <Show when={ownsPendingThread() && !draftIsMainChat()}>
+          <Show when={pendingChild()}>
             <PendingThreadRow />
           </Show>
-          <Show when={draftIsMainChat() && !hasMainChatRow()}>
-            <PendingThreadRow title="Main chat" />
-          </Show>
-          <Show when={hasMainChatRow()}>
-            <div
-              class="v2-studio-recent-row is-agent-thread"
-              classList={{ "is-selected": draftIsMainChat() }}
-            >
-              <button
-                type="button"
-                class="v2-studio-recent v2-studio-agent-main-chat"
-                aria-current={draftIsMainChat() ? "page" : undefined}
-                onClick={() => {
-                  surfaces.openMainAgent()
-                  onNavigate?.()
-                }}
-              >
-                <V2Icon name="chat" size={15} />
-                <span>Main chat</span>
-              </button>
-            </div>
-          </Show>
-          <Key each={threadsForAgent()} by="id">
-            {(session) => (
-              <ThreadRow
-                session={session}
-                displayTitle={
-                  props.contact().kind === "agent" &&
-                  session().id === props.contact().threads?.[0]?.id
-                    ? "Main chat"
-                    : undefined
-                }
-                nested
-              />
-            )}
+          <Key each={visibleThreads()} by="id">
+            {(session) => <ThreadRow session={session} nested />}
           </Key>
-          <Show when={agentLane.isPending() && !threadsForAgent().length}>
+          <Show when={lane.isPending() && !subthreads().length}>
             <p class="v2-studio-sidebar-status" role="status">
-              Loading chats…
+              <T>Loading threads…</T>
             </p>
           </Show>
-          <Show when={agentLane.isError() && !threadsForAgent().length}>
-            <p class="v2-studio-sidebar-status" role="status">
-              Couldn’t load chats.
-            </p>
+          <Show when={lane.isError() && !subthreads().length}>
             <button
               type="button"
               class="v2-studio-sidebar-retry"
-              onClick={() => void agentLane.refetch()}
+              onClick={() => void lane.refetch()}
             >
-              Try again
+              <T>Retry loading threads</T>
             </button>
           </Show>
-          <InfiniteListSentinel
-            hasMore={agentLane.hasNextPage}
-            isFetching={agentLane.isFetching}
-            isError={agentLane.isError}
-            fetchNext={() => void agentLane.fetchNextPage()}
-            label={`${props.contact().name} chats`}
-            quiet
-          />
+          <Show when={hasMore()}>
+            <button
+              type="button"
+              class="v2-studio-agent-show-all"
+              onClick={(event) =>
+                showAgentThreads(contact(), event.currentTarget)
+              }
+            >
+              <span>
+                <T>Show all</T> · {totalThreads()}
+              </span>
+              <V2Icon name="forward" size={14} />
+            </button>
+          </Show>
         </div>
       </section>
     )
   }
   const DittoAgents = (props: { sessions: Accessor<Session[]> }) => {
-    const contacts = createMemo(() =>
-      contactsForDitto(props.sessions()).filter((contact) => !contact.logoKey)
-    )
+    const contacts = createMemo(() => contactsForDitto(props.sessions()))
     return (
       <div class="v2-studio-agents" aria-label="Ditto agents and threads">
         <Show when={directory.isPending() && !directory.agents().length}>
@@ -1576,7 +1645,7 @@ function V2StudioRecentChats(props: {
           isFetching={directory.isFetching}
           isError={directory.isError}
           fetchNext={() => void directory.fetchNextPage()}
-          label="more Ditto agents"
+          label="Ditto agents"
           quiet
         />
       </div>
@@ -1640,6 +1709,21 @@ function V2StudioRecentChats(props: {
       // re-enters the recent lane with a newer shell timestamp.
       return sortRows(rows)
     })
+    // A connector's full history lives in its own searchable list. Preserve
+    // the selected conversation in this small preview even when it is older.
+    const previewRows = createMemo(() => {
+      const all = visibleRows()
+      if (!group.provider || all.length <= 5) return all
+      const first = all.slice(0, 5)
+      const selected = all.find((row) => row.id === threads.activeThreadId())
+      return selected && !first.some((row) => row.id === selected.id)
+        ? sortRows([...first.slice(0, 4), selected])
+        : first
+    })
+    const hasMore = () =>
+      visibleRows().length > previewRows().length ||
+      lane.hasNextPage() ||
+      (group.total ?? 0) > previewRows().length
     const contentId = () =>
       group.id ? `v2-studio-app-group-${group.id}` : undefined
     const GroupName = () => (
@@ -1683,11 +1767,6 @@ function V2StudioRecentChats(props: {
                 <GroupName />
               </button>
             </Show>
-            <Show when={group.id === "ditto"}>
-              <div class="v2-studio-group-actions">
-                <V2DittoGroupMenu onNavigate={onNavigate} />
-              </div>
-            </Show>
           </div>
           <div id={contentId()} hidden={isCollapsed()}>
             <Show
@@ -1714,7 +1793,7 @@ function V2StudioRecentChats(props: {
             <Show
               when={group.id === "ditto" && group.scoped}
               fallback={
-                <Key each={visibleRows()} by="id">
+                <Key each={previewRows()} by="id">
                   {(session) => (
                     <ThreadRow
                       session={session}
@@ -1726,171 +1805,352 @@ function V2StudioRecentChats(props: {
             >
               <DittoAgents sessions={visibleRows} />
             </Show>
-            <Show when={group.scoped}>
-              <InfiniteListSentinel
-                hasMore={lane.hasNextPage}
-                isFetching={lane.isFetching}
-                isError={lane.isError}
-                fetchNext={() => void lane.fetchNextPage()}
-                label={`${group.label} chats`}
-                quiet
-              />
+            <Show when={group.scoped && group.provider && hasMore()}>
+              <button
+                type="button"
+                class="v2-studio-agent-show-all"
+                aria-label={t(msg("Show all {{name}} chats"), {
+                  name: group.label,
+                })}
+                onClick={(event) =>
+                  showAgentThreads(
+                    contactForApp({
+                      id: group.id!,
+                      label: group.label,
+                      provider: group.provider,
+                      rows: visibleRows(),
+                      total: group.total ?? visibleRows().length,
+                    }),
+                    event.currentTarget
+                  )
+                }
+              >
+                <T>Show all</T>
+                <V2Icon name="forward" size={14} />
+              </button>
             </Show>
           </div>
         </section>
       </Show>
     )
   }
-  const chatsLabel = () => (view() === "recent" ? "Recents" : "Chats")
+  const chatsLabel = () => (view() === "recent" ? "Recent chats" : "Agents")
   return (
     <>
-      <Show when={pinned().length > 0}>
-        <Section
-          id="pinned"
-          label="Pinned"
-          icon={<V2Icon name="pin" size={16} />}
+      <div
+        class="v2-studio-chat-overview"
+        ref={(element) => {
+          overview = element
+        }}
+        hidden={!!detailContact()}
+      >
+        <div
+          class="v2-studio-chat-views"
+          role="group"
+          aria-label={t(msg("Chat view"))}
         >
-          <Key each={sortRows(pinned())} by="id">
-            {(session) => <ThreadRow session={session} />}
-          </Key>
-          <Show when={threads.hasPinnedNextPage()}>
+          <button
+            type="button"
+            aria-pressed={view() === "apps"}
+            onClick={() => setView("apps")}
+          >
+            <T>Organized</T>
+          </button>
+          <button
+            type="button"
+            aria-label={t(msg("Recent chats"))}
+            aria-pressed={view() === "recent"}
+            onClick={() => setView("recent")}
+          >
+            <T>Recent</T>
+          </button>
+        </div>
+
+        <Show when={pinned().length > 0}>
+          <Section
+            id="pinned"
+            label="Pinned"
+            icon={<V2Icon name="pin" size={16} />}
+          >
+            <Key each={sortRows(pinned())} by="id">
+              {(session) => <ThreadRow session={session} />}
+            </Key>
+            <Show when={threads.hasPinnedNextPage()}>
+              <InfiniteListSentinel
+                hasMore={threads.hasPinnedNextPage}
+                isFetching={threads.isFetchingPinnedNextPage}
+                fetchNext={() => void threads.fetchNextPinnedPage()}
+                label="pinned chats"
+                quiet
+              />
+            </Show>
+          </Section>
+        </Show>
+        <Key each={chatSections.sections()} by="id">
+          {(readSection) => {
+            const sectionRows = createMemo(() => {
+              const loaded = new Map(rows().map((row) => [row.id, row]))
+              return readSection()
+                .threadIds.slice(0, sectionLimits()[readSection().id] ?? 20)
+                .map((id) => loaded.get(id) ?? filed.records()[id])
+                .filter(
+                  (row): row is Session =>
+                    !!row && row.status === "active" && !isDittoCodeSession(row)
+                )
+            })
+            return (
+              <Section
+                id={`custom:${readSection().id}`}
+                label={readSection().name}
+                actions={
+                  <>
+                    <button
+                      type="button"
+                      class="v2-section-add-chats"
+                      aria-label={t(msg("Add chats to {{name}}"), {
+                        name: readSection().name,
+                      })}
+                      onClick={() =>
+                        openOrganizer({
+                          kind: "add",
+                          sectionId: readSection().id,
+                        })
+                      }
+                    >
+                      <T>Add chats</T>
+                    </button>
+                    <SectionOptions section={readSection()} />
+                  </>
+                }
+                renaming={renamingSection() === readSection().id}
+                onRename={(name) => {
+                  setRenamingSection(null)
+                  if (
+                    name !== null &&
+                    name.trim() &&
+                    name.trim() !== readSection().name
+                  )
+                    void chatSections.rename(readSection().id, name)
+                }}
+              >
+                <Key each={sectionRows()} by="id">
+                  {(session) => <ThreadRow session={session} avatarEnabled />}
+                </Key>
+                <Show when={!readSection().threadIds.length}>
+                  <button
+                    type="button"
+                    class="v2-section-empty-action"
+                    onClick={() =>
+                      openOrganizer({
+                        kind: "add",
+                        sectionId: readSection().id,
+                      })
+                    }
+                  >
+                    <V2Icon name="plus" size={16} />
+                    <T>Add chats to this section</T>
+                  </button>
+                </Show>
+                <Show
+                  when={
+                    filed.loading() &&
+                    readSection().threadIds.some(
+                      (id) =>
+                        !rows().some((row) => row.id === id) &&
+                        !filed.records()[id]
+                    )
+                  }
+                >
+                  <p class="v2-studio-sidebar-status" role="status">
+                    <T>Loading saved chats…</T>
+                  </p>
+                </Show>
+                <Show
+                  when={readSection().threadIds.some((id) =>
+                    filed.failed().has(id)
+                  )}
+                >
+                  <p class="v2-studio-sidebar-status">
+                    <T>
+                      Some chats are unavailable. Your section still keeps their
+                      place.
+                    </T>
+                  </p>
+                  <button
+                    type="button"
+                    class="v2-studio-sidebar-retry"
+                    onClick={filed.retry}
+                  >
+                    <T>Try loading again</T>
+                  </button>
+                </Show>
+                <Show
+                  when={
+                    readSection().threadIds.length > 0 &&
+                    !sectionRows().length &&
+                    !filed.loading() &&
+                    !readSection().threadIds.some((id) =>
+                      filed.failed().has(id)
+                    )
+                  }
+                >
+                  <p class="v2-studio-sidebar-status">
+                    <T>Saved chats are archived or unavailable.</T>
+                  </p>
+                </Show>
+                <Show
+                  when={
+                    readSection().threadIds.length >
+                    (sectionLimits()[readSection().id] ?? 20)
+                  }
+                >
+                  <button
+                    type="button"
+                    class="v2-studio-agent-show-all"
+                    onClick={() =>
+                      setSectionLimits((limits) => ({
+                        ...limits,
+                        [readSection().id]:
+                          (limits[readSection().id] ?? 20) + 20,
+                      }))
+                    }
+                  >
+                    <T>Load more saved chats</T>
+                  </button>
+                </Show>
+              </Section>
+            )
+          }}
+        </Key>
+        <Show when={props.optionsMount?.()}>
+          {(mount) => (
+            <Portal mount={mount()}>
+              <ChatOptions />
+            </Portal>
+          )}
+        </Show>
+        <Section
+          id="chats"
+          label={chatsLabel()}
+          actions={
+            <>
+              <V2AgentThreadCreateMenu onNavigate={onNavigate} />
+              <V2AgentSpaceContext onFind={() => setFinderOpen(true)} />
+              <Show when={!props.optionsMount}>
+                <ChatOptions />
+              </Show>
+            </>
+          }
+        >
+          <Show
+            when={
+              !rows().length &&
+              // The agent view always has Main Ditto. Only Recent can be empty.
+              (view() === "recent" || threads.isPending() || threads.isError())
+            }
+          >
+            <p class="v2-studio-sidebar-status" role="status">
+              {threads.isPending()
+                ? "Loading chats…"
+                : threads.isError()
+                  ? "Couldn’t load chats."
+                  : "Your conversations will appear here."}
+            </p>
+            <Show when={threads.isError()}>
+              <button
+                type="button"
+                class="v2-studio-sidebar-retry"
+                onClick={() => void threads.refetchThreads()}
+              >
+                Try again
+              </button>
+            </Show>
+          </Show>
+          <Switch>
+            <Match when={view() === "apps"}>
+              <DittoAgents sessions={rows} />
+            </Match>
+            <Match when={view() === "recent"}>
+              <Show when={pendingThread()}>
+                <PendingThreadRow />
+              </Show>
+              <Key each={recent()} by="id">
+                {(session) => <ThreadRow session={session} avatarEnabled />}
+              </Key>
+            </Match>
+          </Switch>
+          <Show when={view() === "recent"}>
             <InfiniteListSentinel
-              hasMore={threads.hasPinnedNextPage}
-              isFetching={threads.isFetchingPinnedNextPage}
-              fetchNext={() => void threads.fetchNextPinnedPage()}
-              label="pinned chats"
+              hasMore={threads.hasNextPage}
+              isFetching={threads.isFetchingNextPage}
+              isError={threads.isError}
+              fetchNext={() => void threads.fetchNextPage()}
+              label="chats"
               quiet
             />
           </Show>
         </Section>
-      </Show>
-      <For each={chatSections.sections()}>
-        {(section) => {
-          const sectionRows = createMemo(() => {
-            const order = new Map(
-              section.threadIds.map((id, index) => [id, index] as const)
-            )
-            return rows()
-              .filter((session) => !session.pinned && order.has(session.id))
-              .sort(
-                (left, right) =>
-                  (order.get(left.id) ?? 0) - (order.get(right.id) ?? 0)
-              )
-          })
-          return (
-            <Section
-              id={`custom:${section.id}`}
-              label={section.name}
-              actions={<SectionOptions section={section} />}
-              renaming={renamingSection() === section.id}
-              onRename={(name) => {
-                setRenamingSection(null)
-                if (
-                  name !== null &&
-                  name.trim() &&
-                  name.trim() !== section.name
-                )
-                  void chatSections.rename(section.id, name)
-              }}
-            >
-              <Key each={sectionRows()} by="id">
-                {(session) => <ThreadRow session={session} avatarEnabled />}
-              </Key>
-              <Show when={!sectionRows().length}>
-                <p class="v2-studio-section-empty">
-                  <T>Move chats here from their ··· menu.</T>
-                </p>
-              </Show>
-            </Section>
-          )
-        }}
-      </For>
-      <Show when={props.optionsMount?.()}>
-        {(mount) => (
-          <Portal mount={mount()}>
-            <ChatOptions />
-          </Portal>
-        )}
-      </Show>
-      <Section
-        id="chats"
-        label={chatsLabel()}
-        actions={props.optionsMount ? undefined : <ChatOptions />}
-      >
-        <Show
-          when={
-            !rows().length &&
-            // The "all" and "apps" views always list the Ditto directory
-            // below (Ditto → Main Ditto → Main chat), so an empty-state line
-            // there sat above a populated tree and read as a contradiction on
-            // fresh accounts. Only the flat Recent list can be truly empty.
-            // Loading and errors still show everywhere.
-            (view() === "recent" || threads.isPending() || threads.isError())
-          }
-        >
-          <p class="v2-studio-sidebar-status" role="status">
-            {threads.isPending()
-              ? "Loading chats…"
-              : threads.isError()
-                ? "Couldn’t load chats."
-                : "Your conversations will appear here."}
-          </p>
-          <Show when={threads.isError()}>
-            <button
-              type="button"
-              class="v2-studio-sidebar-retry"
-              onClick={() => void threads.refetchThreads()}
-            >
-              Try again
-            </button>
-          </Show>
-        </Show>
-        <Switch>
-          <Match when={view() === "all"}>
-            <V2ChatContactsSidebar onNavigate={props.onNavigate} />
-          </Match>
-          <Match when={view() === "apps"}>
+        <Show when={view() === "apps" && appGroups().length > 0}>
+          <Section id="connected-apps" label="Connected apps">
             <Key each={appGroups()} by="id">
               {(group) => (
-                <>
-                  <Group
-                    label={group().label}
-                    rows={group().rows}
-                    provider={group().provider}
-                    id={group().id}
-                    collapsible
-                    scoped
-                    total={group().total}
-                  />
-                  <Show when={group().id === "ditto"}>
-                    <Key each={clientContacts()} by="id">
-                      {(contact) => <DittoAgent contact={contact} topLevel />}
-                    </Key>
-                  </Show>
-                </>
+                <Group
+                  label={group().label}
+                  rows={group().rows}
+                  provider={group().provider}
+                  id={group().id}
+                  collapsible
+                  scoped
+                  total={group().total}
+                />
               )}
             </Key>
-          </Match>
-          <Match when={view() === "recent"}>
-            <Show when={pendingThread()}>
-              <PendingThreadRow />
-            </Show>
-            <Key each={recent()} by="id">
-              {(session) => <ThreadRow session={session} avatarEnabled />}
-            </Key>
-          </Match>
-        </Switch>
-        <Show when={view() !== "all"}>
-          <InfiniteListSentinel
-            hasMore={threads.hasNextPage}
-            isFetching={threads.isFetchingNextPage}
-            isError={threads.isError}
-            fetchNext={() => void threads.fetchNextPage()}
-            label="chats"
-            quiet
-          />
+          </Section>
         </Show>
-      </Section>
+        <Show when={chatSections.available()}>
+          <button
+            type="button"
+            class="v2-studio-new-section"
+            onClick={() => void newSection()}
+          >
+            <V2Icon name="plus" size={16} />
+            <T>New section</T>
+          </button>
+        </Show>
+      </div>
+      <Show when={detailContact()}>
+        {(contact) => (
+          <V2AgentThreadsPanel
+            contact={contact}
+            sortSessions={sortRows}
+            onBack={closeAgentThreads}
+            onNavigate={onNavigate}
+            onNewThread={newAgentThread}
+            onMoveToSection={
+              chatSections.available()
+                ? (session) => openOrganizer({ kind: "move", session })
+                : undefined
+            }
+          />
+        )}
+      </Show>
+      <Show when={organizer()} keyed>
+        {(target) => (
+          <V2ChatSectionOrganizer target={target} onClose={closeOrganizer} />
+        )}
+      </Show>
+      <Show when={finderOpen()}>
+        <V2AgentLocationDialog
+          onClose={() => setFinderOpen(false)}
+          onNavigate={props.onNavigate}
+        />
+      </Show>
+      <Show when={destinationsOpen()}>
+        <V2ExternalSaveDestinationsDialog
+          onClose={() => setDestinationsOpen(false)}
+          onOpenSetup={openConnectionSetup}
+        />
+      </Show>
     </>
   )
 }

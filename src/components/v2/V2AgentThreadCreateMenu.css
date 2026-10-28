@@ -1,0 +1,136 @@
+.v2-agent-thread-create-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.v2-agent-thread-create-trigger:hover {
+  background: var(--v2-raised);
+}
+
+.v2-agent-thread-create-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(420px, calc(100vw - 24px));
+  max-height: min(620px, calc(100dvh - 32px));
+  padding: 20px;
+  overflow: hidden;
+  color: var(--v2-ink);
+}
+
+.v2-agent-thread-create-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 12px;
+  border: 1px solid var(--v2-line);
+  border-radius: 8px;
+  background: var(--v2-surface);
+  color: var(--v2-muted);
+}
+
+.v2-agent-thread-create-search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  caret-color: var(--v2-ink);
+  font: inherit;
+  font-size: 16px;
+}
+
+.v2-agent-thread-create-search input::placeholder {
+  color: var(--v2-muted);
+}
+
+.v2-agent-thread-create-search:focus-within,
+.v2-agent-thread-create-trigger:focus-visible,
+.v2-agent-thread-create-option:focus-visible,
+.v2-agent-thread-create-retry:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+}
+
+.v2-agent-thread-create-results {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--v2-line) transparent;
+}
+
+.v2-agent-thread-create-option,
+.v2-agent-thread-create-retry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.v2-agent-thread-create-option span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.v2-agent-thread-create-option svg,
+.v2-agent-thread-create-search svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.v2-agent-thread-create-option:hover:not(:disabled),
+.v2-agent-thread-create-retry:hover:not(:disabled) {
+  background: var(--v2-raised);
+}
+
+.v2-agent-thread-create-option:disabled,
+.v2-agent-thread-create-retry:disabled {
+  color: var(--v2-muted);
+  cursor: default;
+}
+
+.v2-agent-thread-create-status {
+  margin: 8px;
+  color: var(--v2-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.v2-studio-sidebar.is-mobile .v2-agent-thread-create-trigger {
+  min-height: 44px;
+}
+
+@media (pointer: coarse) {
+  .v2-agent-thread-create-trigger {
+    min-height: 44px;
+  }
+}

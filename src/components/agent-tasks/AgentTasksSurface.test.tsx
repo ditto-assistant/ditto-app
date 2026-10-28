@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -59,12 +59,67 @@ vi.mock("./AgentJobsList", () => ({
 }))
 
 import { AgentTasksSurface } from "./AgentTasksSurface"
+import {
+  mainSurface,
+  requestAgentTasks,
+  setMainSurface,
+} from "@/hooks/useHomeScreen"
+import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 
 describe("Tasks folder surface", () => {
   beforeEach(() => {
     mocks.isDesktop = () => false
     mocks.newTask.mockReset()
+    setMainSurface("files")
+    requestAgentTasks()
   })
+
+  it.each(["chat", "new-chat", "temporary"] as const)(
+    "returns to the recorded %s origin without selecting a different conversation",
+    async (origin) => {
+      setMainSurface(origin)
+      requestAgentTasks()
+      render(() => <AgentTasksSurface />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Back to conversation" })
+      )
+      expect(mainSurface()).toBe(origin)
+    }
+  )
+  it("does not invent a conversation return for a task opened from Files", () => {
+    render(() => <AgentTasksSurface />)
+    expect(
+      screen.queryByRole("button", { name: "Back to conversation" })
+    ).toBeNull()
+  })
+  it.each([false, true])(
+    "respects a dirty editor's return decision (%s)",
+    async (allowed) => {
+      setMainSurface("temporary")
+      requestAgentTasks()
+      render(() => <AgentTasksSurface />)
+      let finish!: (allowed: boolean) => void
+      const release = registerSurfaceLeaveGuard({
+        shouldBlock: () => true,
+        beforeLeave: () =>
+          new Promise<boolean>((resolve) => {
+            finish = resolve
+          }),
+      })
+      try {
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Back to conversation" })
+        )
+        expect(mainSurface()).toBe("agent-tasks")
+        finish(allowed)
+        await waitFor(() =>
+          expect(mainSurface()).toBe(allowed ? "temporary" : "agent-tasks")
+        )
+      } finally {
+        release()
+      }
+    }
+  )
 
   it("keeps the Tasks landmark, heading, and task creation action", async () => {
     render(() => <AgentTasksSurface />)

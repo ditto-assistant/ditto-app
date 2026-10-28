@@ -3,6 +3,7 @@ import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { ChatAgent } from "@/api/chatAgents"
 import {
   bothInferenceEndpoints,
+  canMoveAgent,
   isCurrentGraph,
   mergeCandidates,
   moveDestinationGroups,
@@ -161,5 +162,28 @@ describe("bothInferenceEndpoints", () => {
     const b = agent("b", { connections: [endpointConnection("b", "ep-b")] })
     expect(bothInferenceEndpoints(a, b)).toBe(true)
     expect(bothInferenceEndpoints(a, agent("c"))).toBe(false)
+  })
+})
+
+describe("canMoveAgent", () => {
+  it("offers only writable live non-main non-template agents", () => {
+    const source = graph({ kgID: "app_source_u1" })
+    expect(canMoveAgent(agent("ordinary"), source)).toBe(true)
+    expect(canMoveAgent(agent("ordinary"), undefined)).toBe(false)
+    expect(
+      canMoveAgent(agent("ordinary"), { ...source, canWrite: false })
+    ).toBe(false)
+    for (const unavailable of [
+      agent("main"),
+      agent("virtual-main", { kind: "main" }),
+      agent("main:app_source_u1", {
+        mainThreadId: "main:app_source_u1",
+        kgId: "app_source_u1",
+      }),
+      agent("template-work"),
+      agent("old", { status: "archived" }),
+      agent("gone", { status: "deleted" }),
+    ])
+      expect(canMoveAgent(unavailable, source)).toBe(false)
   })
 })

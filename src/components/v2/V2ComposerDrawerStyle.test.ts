@@ -38,53 +38,21 @@ describe("V2 mobile composer drawer styles", () => {
     )
   })
 
-  it("does not force an empty connected composer drawer to stay expanded", () => {
-    expect(feedStyles).toMatch(
-      /:not\([\s\S]*?min-height:\s*0;[\s\S]*?padding-bottom:\s*env\(safe-area-inset-bottom\)/
-    )
-    expect(feedStyles).toMatch(
-      /min-height:\s*var\(--connector-composer-space,\s*86px\)/
-    )
-  })
-
-  it("centers destination choices and reveals them only while composing", () => {
-    expect(feedStyles).toMatch(
-      /\.connector-destination-shelf\s*\{[^}]*justify-content:\s*center;/
-    )
-    expect(feedStyles).toMatch(
-      /\.chat-feed-container:has\([\s\S]*?\.connector-destination-shelf:focus-within[\s\S]*?\)\s*\.connector-destination-shelf\s*\{[^}]*opacity:\s*1;[^}]*visibility:\s*visible;/
-    )
-  })
-
-  it("keeps destination controls visible and clickable without :has support", () => {
-    const fallback = feedStyles.match(
+  it("keeps the recipient and both destination choices visible before composing", () => {
+    const shelf = feedStyles.match(
       /\.connector-destination-shelf\s*\{([^}]*)\}/
     )?.[1]
-    expect(fallback).toContain("pointer-events: none")
+    expect(shelf).toContain("justify-content: center")
+    expect(shelf).not.toMatch(/visibility:\s*hidden|opacity:\s*0/)
+    expect(feedStyles).not.toMatch(
+      /\.connector-destination-shelf\s*\{[^}]*visibility:\s*hidden/
+    )
     expect(feedStyles).toMatch(
       /\.connector-destination-shelf \.v2-connector-mode-option\[aria-pressed\]\s*\{[^}]*pointer-events:\s*auto;/
     )
-    expect(fallback).not.toMatch(/visibility:\s*hidden|opacity:\s*0/)
-    expect(feedStyles).toMatch(
-      /@supports selector\(:has\(\*\)\)\s*\{\s*\.connector-destination-shelf\s*\{[^}]*pointer-events:\s*none;[^}]*opacity:\s*0;[^}]*visibility:\s*hidden;/
-    )
-  })
-
-  it("keeps the destination dock expanded for disabled and action-needed composers", () => {
-    const focusedDock = feedStyles.slice(
-      feedStyles.indexOf("/* Both focused destinations"),
-      feedStyles.indexOf("/* The idle caption")
-    )
-    for (const condition of [
-      '.v2-connector-composer[data-composer-disabled="true"]',
-      ".v2-connector-composer-help.is-action-needed",
-    ]) {
-      expect(focusedDock).toContain(condition)
-    }
-    expect(focusedDock).toContain(
+    expect(feedStyles).toContain(
       "min-height: max(var(--connector-composer-space, 86px), 188px)"
     )
-    expect(focusedDock).toContain("--connector-dock-overlap")
     expect(connectorSurface).toContain('class="v2-connector-composer-dock"')
   })
 
@@ -184,26 +152,9 @@ describe("V2 rich composer mentions", () => {
   })
 })
 
-it("measures the idle private caption above the input without expanding the focused dock", () => {
-  const shelf = feedStyles.match(
-    /\.connector-destination-shelf\s*\{([^}]*)\}/
-  )?.[1]
-  const label = feedStyles.match(
-    /\.connector-private-context-label\s*\{([^}]*)\}/
-  )?.[1]
-  expect(shelf).toContain("flex-direction: column")
-  expect(shelf).toContain("gap: 6px")
-  expect(label).toContain("position: static")
-  expect(label).toContain("display: block")
-  expect(label).toContain("margin-bottom: 6px")
-  expect(feed).toContain(
-    ".v2-primary-compose-shell .connector-private-context-label"
-  )
-  expect(feedStyles).toContain(
-    "max(var(--connector-composer-space, 86px), 188px)"
-  )
-  expect(feedStyles).not.toContain("calc(124px +")
-  expect(label).not.toMatch(/(?:^|;)\s*bottom\s*:/)
+it("measures the shared audience cue instead of reserving a duplicate private caption", () => {
+  expect(feed).not.toContain("connector-private-context-label")
+  expect(feedStyles).not.toContain("connector-private-context-label")
   expect(feed).toContain(
     "Math.ceil(destination.getBoundingClientRect().height) + 16"
   )

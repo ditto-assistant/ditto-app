@@ -1,0 +1,97 @@
+.v2-agent-threads-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  color: var(--v2-ink);
+}
+
+.v2-agent-threads-back {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--v2-muted);
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.v2-agent-threads-back:hover {
+  color: var(--v2-ink);
+  background: var(--v2-studio-hover, var(--v2-raised));
+}
+
+.v2-agent-threads-panel h3 {
+  margin: 4px 8px;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+.v2-agent-threads-panel .v2-agent-threads-create {
+  width: 100%;
+  margin: 0;
+}
+
+.v2-agent-threads-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  margin: 4px 0;
+  padding: 0 8px;
+  border: 1px solid var(--v2-line);
+  border-radius: 7px;
+  color: var(--v2-muted);
+}
+
+.v2-agent-threads-search > .v2-icon {
+  flex: none;
+}
+
+.v2-agent-threads-search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  caret-color: var(--v2-ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.v2-agent-threads-search input::placeholder {
+  color: var(--v2-muted);
+  opacity: 1;
+}
+
+.v2-agent-threads-panel :is(button, input):focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+}
+
+.v2-agent-threads-main {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--v2-line);
+}
+
+@media (pointer: coarse) {
+  .v2-agent-threads-panel
+    :is(
+      .v2-agent-threads-back,
+      .v2-studio-recent,
+      .v2-agent-threads-search input
+    ) {
+    min-height: 44px;
+  }
+}

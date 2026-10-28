@@ -89,7 +89,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
     // Keep the current route identifiable if its directory request fails;
     // this label does not create a selectable graph or imply access.
     const alias = activeGraphAlias()
-    return !alias || alias === "main" ? "Main Memory" : alias
+    return !alias || alias === "main" ? "Personal Space" : alias
   })
 
   const activeIsReadOnly = createMemo(() => {

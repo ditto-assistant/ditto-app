@@ -7682,6 +7682,7 @@ async function main() {
       },
       {
         id: "v2-task-folder-return-preserves-chat-continuity",
+        android: viewport.id === "mobile",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0)
             return { skipped: "V2-only Tasks folder return" }
@@ -7724,7 +7725,9 @@ async function main() {
           )
             throw new Error("Opening Tasks replaced #main-content")
 
-          await navigateChatSurfaceRoundTrip(page, "return")
+          await tasks
+            .getByRole("button", { name: "Back to conversation", exact: true })
+            .click()
           await page
             .locator('[data-message-id="sim-long-40"]')
             .waitFor({ state: "attached", timeout: 45_000 })
@@ -7748,6 +7751,73 @@ async function main() {
             afterTop: after.scrollTop,
             anchor: before.anchor?.messageId,
             selectedJob: "sim-job-001",
+            returnControl: "Back to conversation",
+            draft,
+            sameMain: true,
+          }
+        },
+      },
+      {
+        id: "v2-full-files-return-preserves-chat-continuity",
+        android: viewport.id === "mobile",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0)
+            return { skipped: "V2-only full Files return" }
+
+          await openLongThread(page)
+          const composer = page.getByTestId("chat-composer-textarea")
+          const draft = "Keep this draft while browsing Files"
+          await composer.fill(draft)
+          const before = await setScrollFraction(page, 0.45)
+          const main = await page.locator("#main-content").elementHandle()
+          if (!main) throw new Error("#main-content is missing")
+
+          // The no-id artifact-browser path records the conversation origin.
+          // File-id previews have separate inspector/overlay coverage above.
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openFilesPreview()
+          })
+          const files = page.locator('[data-main-surface="files"]')
+          await files.waitFor({ state: "visible", timeout: 45_000 })
+          const back = files.getByRole("button", {
+            name: "Back to conversation",
+            exact: true,
+          })
+          await back.waitFor({ state: "visible" })
+          if (
+            !(await main.evaluate(
+              (node) =>
+                node.isConnected &&
+                document.getElementById("main-content") === node
+            ))
+          )
+            throw new Error("Opening Files replaced #main-content")
+          await back.click()
+          await files.waitFor({ state: "hidden" })
+          await page.locator('[data-message-id="sim-long-40"]').waitFor({
+            state: "attached",
+            timeout: 45_000,
+          })
+          await composer.waitFor({ state: "visible" })
+          await page.waitForTimeout(1_000)
+          if (
+            !(await main.evaluate(
+              (node) =>
+                node.isConnected &&
+                document.getElementById("main-content") === node
+            ))
+          )
+            throw new Error("Returning from Files replaced #main-content")
+          if ((await composer.inputValue()) !== draft)
+            throw new Error("Returning from Files lost the conversation draft")
+          const after = await readScroll(page)
+          assertNotTopReset(before, after)
+          assertAnchorPreserved(before, after, 3)
+          return {
+            beforeTop: before.scrollTop,
+            afterTop: after.scrollTop,
+            anchor: before.anchor?.messageId,
+            returnControl: "Back to conversation",
             draft,
             sameMain: true,
           }

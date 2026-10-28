@@ -1,5 +1,12 @@
 import { KeyRound, Link2, Pencil, Trash2 } from "lucide-solid"
-import { type Component, createEffect, createSignal, For, Show } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { MCPAPIKeyListItem } from "@/api/mcpKeys"
@@ -31,6 +38,7 @@ import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { isPartnerGuideScope } from "@/lib/partnerOAuth"
 import { useAuth } from "@/hooks/useAuth"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { hasErrorStatus } from "@/types/errors"
 
 function retainedRows<T, D>(
@@ -117,9 +125,17 @@ export function agentLabelFor(
  * another agent, or revoked here; keys are revoked here and re-attached from
  * the MCP tab's create form.
  */
-const AgentConnectionsCard: Component = () => {
+export interface AgentConnectionsCardProps {
+  /** Exact binding only; never infer a connection from its display name. */
+  agentId?: string
+  destinationsOnly?: boolean
+  onOpenSetup?: () => void
+}
+
+const AgentConnectionsCard: Component<AgentConnectionsCardProps> = (props) => {
   const t = useT()
   const { user } = useAuth()
+  const activeKgID = useActiveGraphKgID()
   const keysQuery = useMCPKeysList()
   const grantsQuery = useOAuthGrants()
   const agentsQuery = useChatAgents()
@@ -136,8 +152,8 @@ const AgentConnectionsCard: Component = () => {
   const agents = () => retainedAgents
   const labels = () => ({
     main: t(msg("Main Agent")),
-    legacy: t(msg("By source (legacy)")),
-    untitled: t(msg("Untitled agent")),
+    legacy: t(msg("No fixed agent")),
+    untitled: t(msg("Agent unavailable in this Space")),
   })
 
   const [rows, setRows] = createStore<ConnectionRow[]>([])
@@ -183,6 +199,16 @@ const AgentConnectionsCard: Component = () => {
     )
   })
 
+  const [showAll, setShowAll] = createSignal(!props.agentId)
+  createEffect(() => setShowAll(!props.agentId))
+  const visibleRows = () =>
+    showAll() ? rows : rows.filter((row) => row.agentId === props.agentId)
+  const noMatchingConnection = () =>
+    !showAll() &&
+    keysQuery.isSuccess &&
+    grantsQuery.isSuccess &&
+    visibleRows().length === 0
+
   const hasLoadError = () => keysQuery.isError || grantsQuery.isError
   const loading = () =>
     (keysQuery.isPending || grantsQuery.isPending) &&
@@ -209,39 +235,101 @@ const AgentConnectionsCard: Component = () => {
   const [editName, setEditName] = createSignal("")
   const [editAgent, setEditAgent] = createSignal<string>(MAIN_AGENT_ID)
   const [editNewAgentName, setEditNewAgentName] = createSignal("")
+  const [changeDestination, setChangeDestination] = createSignal(false)
+  const [editError, setEditError] = createSignal("")
+  const [saveNotice, setSaveNotice] = createSignal("")
+  const [saving, setSaving] = createSignal(false)
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
+  let editorKgID = activeKgID()
   let editorUserID = user()?.uid
   createEffect(() => {
     const userID = user()?.uid
-    if (editorUserID === userID) return
+    const kgID = activeKgID()
+    if (editorUserID === userID && editorKgID === kgID) return
     editorUserID = userID
+    editorKgID = kgID
     setEditing(null)
     setEditName("")
     setEditAgent(MAIN_AGENT_ID)
     setEditNewAgentName("")
+    setEditError("")
+    setSaveNotice("")
+    setChangeDestination(false)
   })
 
   const startEdit = (row: ConnectionRow) => {
     setEditing(row.id)
     setEditName(row.name)
-    setEditAgent(row.agentId ?? MAIN_AGENT_ID)
+    setEditAgent(row.agentId ?? "")
     setEditNewAgentName("")
+    setChangeDestination(!!props.destinationsOnly)
+    setEditError("")
+    setSaveNotice("")
   }
 
   const saveEdit = async (row: ConnectionRow) => {
-    if (!row.grant) return
+    if (!row.grant || saving()) return
+    const uid = user()?.uid
+    const kg = activeKgID()
+    const wantsDestination = changeDestination()
+    const name = editName().trim()
     let agentId = editAgent()
-    if (agentId === NEW_AGENT_ID) {
-      const name = editNewAgentName().trim()
-      if (!name) return
-      const created = await createAgent.mutateAsync({ name })
-      agentId = created.id
+    if (!uid || kg === undefined || !name || (wantsDestination && !agentId))
+      return
+    const current = () =>
+      !disposed &&
+      user()?.uid === uid &&
+      activeKgID() === kg &&
+      editing() === row.id
+    setSaving(true)
+    setEditError("")
+    try {
+      if (wantsDestination && agentId === NEW_AGENT_ID) {
+        const newName = editNewAgentName().trim()
+        if (!newName) return
+        const created = await createAgent.mutateAsync({ name: newName })
+        if (!current()) return
+        agentId = created.id
+        // A failed grant update must not create the agent again on retry.
+        setEditAgent(agentId)
+      }
+      if (!current()) return
+      track("agent_connections", { action: "update", context: row.kind })
+      await updateGrant.mutateAsync({
+        grantId: row.grant.id,
+        input: { name, ...(wantsDestination ? { agentId } : {}) },
+      })
+      if (current()) {
+        if (
+          props.destinationsOnly &&
+          wantsDestination &&
+          agentId !== row.agentId
+        ) {
+          setSaveNotice(
+            t(
+              msg(
+                "Destination saved. An existing connection may still use the previous destination because of a server limitation. Check where your next save appears."
+              )
+            )
+          )
+        }
+        setEditing(null)
+      }
+    } catch {
+      if (current())
+        setEditError(
+          t(
+            msg(
+              "Connection could not be saved. Your changes are still here. Try again."
+            )
+          )
+        )
+    } finally {
+      if (!disposed) setSaving(false)
     }
-    track("agent_connections", { action: "update", context: row.kind })
-    await updateGrant.mutateAsync({
-      grantId: row.grant.id,
-      input: { name: editName().trim(), agentId },
-    })
-    setEditing(null)
   }
 
   const confirmRevoke = (row: ConnectionRow) => {
@@ -273,13 +361,18 @@ const AgentConnectionsCard: Component = () => {
         </CardTitle>
         <p class="mt-1 text-sm text-muted-foreground">
           <T>
-            API keys and OAuth connections (Claude, Cursor, the Ditto CLI) and
-            the agent each one writes into. Every burst of activity becomes a
-            thread inside that agent.
+            See where connected clients save by default. Choosing an agent keeps
+            future activity under that agent; existing chats stay where they
+            are.
           </T>
         </p>
       </CardHeader>
       <CardContent class="space-y-2">
+        <Show when={saveNotice()}>
+          <p role="status" class="rounded-lg border border-border p-3 text-sm">
+            {saveNotice()}
+          </p>
+        </Show>
         <Show when={loading()}>
           <div class="space-y-2" role="status" aria-label={t(msg("Loading"))}>
             <Skeleton class="h-10 w-full" />
@@ -316,7 +409,26 @@ const AgentConnectionsCard: Component = () => {
             </Button>
           </div>
         </Show>
-        <Show when={empty()}>
+        <Show when={props.agentId && !showAll()}>
+          <div class="space-y-2">
+            <Show when={noMatchingConnection()}>
+              <p role="status" class="text-sm text-muted-foreground">
+                <T>
+                  No connection is explicitly attached to this agent. A source
+                  name alone cannot identify its connection.
+                </T>
+              </p>
+            </Show>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowAll(true)}
+            >
+              <T>Show all connections</T>
+            </Button>
+          </div>
+        </Show>
+        <Show when={empty() && showAll()}>
           <p class="text-sm text-muted-foreground">
             <T>
               No connections yet. Create an MCP API key or authorize an MCP
@@ -324,7 +436,7 @@ const AgentConnectionsCard: Component = () => {
             </T>
           </p>
         </Show>
-        <For each={rows}>
+        <For each={visibleRows()}>
           {(row) => (
             <div
               class="rounded-lg border border-border/60 p-3"
@@ -379,6 +491,19 @@ const AgentConnectionsCard: Component = () => {
                           <T>Last used</T>{" "}
                           {formatDate(row.lastUsedAt, t(msg("never")))}
                         </p>
+                        <Show
+                          when={
+                            props.destinationsOnly && row.kind === "mcp_api_key"
+                          }
+                        >
+                          <p class="text-xs text-muted-foreground">
+                            <T>
+                              API key destinations are chosen during setup.
+                              Create a key attached to an agent, then update the
+                              client that uses it.
+                            </T>
+                          </p>
+                        </Show>
                       </>
                     }
                   >
@@ -386,21 +511,82 @@ const AgentConnectionsCard: Component = () => {
                       <Input
                         aria-label={t(msg("Connection name"))}
                         value={editName()}
+                        disabled={saving()}
                         onInput={(e) => setEditName(e.currentTarget.value)}
                       />
-                      <AgentPicker
-                        value={editAgent()}
-                        newAgentName={editNewAgentName()}
-                        agents={agents()}
-                        onAgent={setEditAgent}
-                        onNewAgentName={setEditNewAgentName}
-                      />
-                      <div class="flex gap-2">
+                      <p class="text-xs text-muted-foreground">
+                        <T>
+                          The connection name is a label. Changing it does not
+                          move chats.
+                        </T>
+                      </p>
+                      <Show when={!props.destinationsOnly}>
+                        <label class="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={changeDestination()}
+                            disabled={saving()}
+                            onChange={(event) =>
+                              setChangeDestination(event.currentTarget.checked)
+                            }
+                          />
+                          <T>Change default save destination</T>
+                        </label>
+                      </Show>
+                      <Show when={changeDestination()}>
+                        <p class="text-sm">
+                          <T>Choose an agent for future saves</T>
+                        </p>
+                        <AgentPicker
+                          value={editAgent()}
+                          newAgentName={editNewAgentName()}
+                          agents={agents()}
+                          disabled={saving()}
+                          onAgent={(value) => {
+                            if (!saving()) setEditAgent(value)
+                          }}
+                          onNewAgentName={setEditNewAgentName}
+                        />
+                        <p class="text-xs text-muted-foreground">
+                          <T>
+                            This changes the default for new saves. It does not
+                            combine or rename existing threads.
+                          </T>
+                        </p>
+                        <Show
+                          when={
+                            props.destinationsOnly &&
+                            !!editAgent() &&
+                            editAgent() !== row.agentId
+                          }
+                        >
+                          <p class="text-sm text-muted-foreground">
+                            <T>
+                              Changing this setting does not guarantee that an
+                              existing connection stops saving to its previous
+                              destination.
+                            </T>
+                          </p>
+                        </Show>
+                      </Show>
+                      <Show when={editError()}>
+                        <p role="alert" class="text-sm text-destructive">
+                          {editError()}
+                        </p>
+                      </Show>
+                      <div class="flex flex-wrap gap-2">
                         <Button
                           size="sm"
                           onClick={() => void saveEdit(row)}
                           disabled={
-                            updateGrant.isPending || createAgent.isPending
+                            saving() ||
+                            updateGrant.isPending ||
+                            createAgent.isPending ||
+                            !editName().trim() ||
+                            (changeDestination() &&
+                              (!editAgent() ||
+                                (editAgent() === NEW_AGENT_ID &&
+                                  !editNewAgentName().trim())))
                           }
                         >
                           <T>Save</T>
@@ -408,6 +594,7 @@ const AgentConnectionsCard: Component = () => {
                         <Button
                           size="sm"
                           variant="ghost"
+                          disabled={saving()}
                           onClick={() => setEditing(null)}
                         >
                           <T>Cancel</T>
@@ -416,34 +603,56 @@ const AgentConnectionsCard: Component = () => {
                     </div>
                   </Show>
                 </div>
-                <div class="flex shrink-0 gap-1">
+                <div class="flex shrink-0 flex-wrap gap-1">
                   <Show when={row.editable && editing() !== row.id}>
+                    <Button
+                      size={props.destinationsOnly ? "sm" : "icon"}
+                      variant="ghost"
+                      class={props.destinationsOnly ? "min-h-11" : "h-8 w-8"}
+                      disabled={saving()}
+                      onClick={() => startEdit(row)}
+                      aria-label={t(
+                        props.destinationsOnly
+                          ? msg("Change destination for {{name}}")
+                          : msg("Edit {{name}}"),
+                        { name: row.name }
+                      )}
+                      title={t(msg("Edit"))}
+                    >
+                      <Show
+                        when={props.destinationsOnly}
+                        fallback={<Pencil class="h-4 w-4" />}
+                      >
+                        <T>Change</T>
+                      </Show>
+                    </Button>
+                  </Show>
+                  <Show when={!props.destinationsOnly}>
                     <Button
                       size="icon"
                       variant="ghost"
-                      class="h-8 w-8"
-                      onClick={() => startEdit(row)}
-                      aria-label={t(msg("Edit {{name}}"), { name: row.name })}
-                      title={t(msg("Edit"))}
+                      class="h-8 w-8 text-destructive hover:text-destructive"
+                      onClick={() => confirmRevoke(row)}
+                      aria-label={t(msg("Revoke {{name}}"), { name: row.name })}
+                      title={t(msg("Revoke"))}
                     >
-                      <Pencil class="h-4 w-4" />
+                      <Trash2 class="h-4 w-4" />
                     </Button>
                   </Show>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    class="h-8 w-8 text-destructive hover:text-destructive"
-                    onClick={() => confirmRevoke(row)}
-                    aria-label={t(msg("Revoke {{name}}"), { name: row.name })}
-                    title={t(msg("Revoke"))}
-                  >
-                    <Trash2 class="h-4 w-4" />
-                  </Button>
                 </div>
               </div>
             </div>
           )}
         </For>
+        <Show when={props.onOpenSetup}>
+          <Button
+            variant="outline"
+            class="min-h-11"
+            onClick={() => props.onOpenSetup?.()}
+          >
+            <T>Open MCP setup</T>
+          </Button>
+        </Show>
       </CardContent>
     </Card>
   )

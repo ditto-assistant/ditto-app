@@ -1078,6 +1078,15 @@ describe("V2ConnectorChatSurface mode toggle is always visible", () => {
     expect(screen.getByTestId("composer-mode-ditto")).toBeTruthy()
   }
 
+  it("identifies the real recipient before typing or sending", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const cue = screen.getByText("Visible to participants in this chat.")
+    expect(cue).toBeVisible()
+    expect(cue.parentElement).toHaveTextContent("To: Aurora Launch Crew")
+    expect(screen.getByRole("button", { name: /^Ask Ditto$/ })).toBeVisible()
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+  })
+
   it("renders in an empty thread with no messages at all", () => {
     mocks.messages = []
     render(() => <V2ConnectorChatSurface session={session()} />)

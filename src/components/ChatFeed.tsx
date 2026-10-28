@@ -1575,7 +1575,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       let nativeContent = 0
       let privateContent = 0
       const regions = root.querySelectorAll<HTMLElement>(
-        ".v2-connector-composer > *, .v2-primary-compose-shell .composer-form-body, .v2-primary-compose-shell .connector-private-context-label"
+        ".v2-connector-composer > *, .v2-primary-compose-shell .composer-form-body"
       )
       for (const region of regions) {
         const isPrivate = !!region.closest(".v2-primary-compose-shell")
@@ -1609,9 +1609,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         measured.add(nativeComposer)
         observer.observe(nativeComposer)
       }
-      // The idle state removes its destination shelf padding. Measuring that
-      // short state as the natural focused height makes the first focus paint
-      // overlap 64px too far, then jump when ResizeObserver publishes 121px.
+      // Measure the native dock once its shared reserve is established. A
+      // compact first paint is not its settled height and must not become the
+      // baseline for overlap while ResizeObserver measures the destination cue.
       const expandedNativeDock =
         nativeComposer?.parentElement &&
         Number.parseFloat(
@@ -2082,11 +2082,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               classList={{ hidden: !showComposer() }}
               aria-hidden={showComposer() ? undefined : "true"}
             >
-              <Show when={connectorDittoSession()}>
-                <span class="connector-private-context-label">
-                  {t(msg("Private · thread included as context"))}
-                </span>
-              </Show>
               <Suspense
                 fallback={
                   <div class="h-[68px] w-full animate-pulse rounded-xl bg-muted/40" />
