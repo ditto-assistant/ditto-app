@@ -1086,7 +1086,7 @@ const MessageActions: Component<{
     setReactionSearch("")
     setMenuOpen(false)
   }
-  const openFullPicker = (): void => {
+  const openFullPicker = (event: MouseEvent): void => {
     // Removing More removes the focused node. Its focusout is an internal
     // handoff, not an outside dismissal; keep the picker until search owns focus.
     movingToSearch = true
@@ -1094,15 +1094,42 @@ const MessageActions: Component<{
     props.onCloseContext()
     setPickerOpen(true)
     setFullPickerOpen(true)
+    // A touch tap opens choices, not the software keyboard. Keyboard users
+    // still land in search; a later explicit tap on search may open the IME.
+    const focusSearch =
+      event.detail === 0 || !window.matchMedia("(pointer: coarse)").matches
     queueMicrotask(() => {
-      searchInput?.focus()
+      const target = focusSearch ? searchInput : picker
+      target?.focus({ preventScroll: true })
       movingToSearch = false
     })
   }
 
   createEffect(() => {
     if (!props.contextPoint && !menuOpen() && !pickerOpen()) return
+    fullPickerOpen()
     const requestedPoint = props.contextPoint
+    const syncPickerViewport = (): void => {
+      if (!picker?.isConnected) return
+      const viewport = connectorMenuViewport()
+      const height = Math.max(1, viewport.bottom - viewport.top)
+      picker.style.setProperty(
+        "--v2-connector-picker-left",
+        `${(viewport.left + viewport.right) / 2}px`
+      )
+      picker.style.setProperty(
+        "--v2-connector-picker-bottom",
+        `${Math.max(12, window.innerHeight - viewport.bottom + 4)}px`
+      )
+      picker.style.setProperty(
+        "--v2-connector-picker-width",
+        `${Math.max(1, viewport.right - viewport.left - 8)}px`
+      )
+      picker.style.setProperty(
+        "--v2-connector-picker-max-height",
+        `${Math.min(420, Math.max(120, height / 2), height)}px`
+      )
+    }
     /**
      * The menu's size, captured ONCE when it first places.
      *
@@ -1155,6 +1182,7 @@ const MessageActions: Component<{
     let scrollBase = 0
     let placedAt: { x: number; y: number } | undefined
     queueMicrotask(() => {
+      syncPickerViewport()
       const element = menu
       const anchor = moreButton?.getBoundingClientRect()
       const point =
@@ -1191,6 +1219,12 @@ const MessageActions: Component<{
         picker?.contains(event.target as Node)
       )
         return
+      // Focusing search can pan the document as the keyboard opens. This is
+      // not an outside tap; keep the sheet and its search text in place.
+      if (fullPickerOpen()) {
+        syncPickerViewport()
+        return
+      }
       // Re-anchor rather than dismiss when the TRANSCRIPT scrolls. In an
       // active chat `scrollToBottom()` runs on every inbound message, so
       // closing here meant the menu opened and vanished within a frame and
@@ -1211,13 +1245,28 @@ const MessageActions: Component<{
       }
       dismiss(event)
     }
+    const onViewportChange = (event: Event): void => {
+      syncPickerViewport()
+      // A keyboard opening/closing or a rotation changes the available box,
+      // not the user's intent to pick a reaction. Re-clamp instead of closing.
+      if (event.type === "resize") {
+        menuSize = undefined
+        transcriptBounds = undefined
+      }
+      if (placedAt) place(placedAt)
+    }
+    const visual = window.visualViewport
     document.addEventListener("pointerdown", dismiss)
     document.addEventListener("scroll", onScroll, true)
-    window.addEventListener("resize", close)
+    window.addEventListener("resize", onViewportChange)
+    visual?.addEventListener("resize", onViewportChange)
+    visual?.addEventListener("scroll", onViewportChange)
     onCleanup(() => {
       document.removeEventListener("pointerdown", dismiss)
       document.removeEventListener("scroll", onScroll, true)
-      window.removeEventListener("resize", close)
+      window.removeEventListener("resize", onViewportChange)
+      visual?.removeEventListener("resize", onViewportChange)
+      visual?.removeEventListener("scroll", onViewportChange)
     })
   })
 
@@ -1368,6 +1417,7 @@ const MessageActions: Component<{
             class="v2-connector-reaction-picker"
             classList={{ "is-expanded": fullPickerOpen() }}
             role="menu"
+            tabIndex={-1}
             aria-label={t(msg("Add a reaction"))}
             data-testid="reaction-picker"
             ref={(element) => {

@@ -1911,17 +1911,20 @@ button.v2-connector-attachment-state {
   .v2-connector-reaction-picker,
   .connector-message.is-own .v2-connector-reaction-picker {
     position: fixed;
-    left: 50%;
+    left: var(--v2-connector-picker-left, 50%);
     right: auto;
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    bottom: var(
+      --v2-connector-picker-bottom,
+      calc(12px + env(safe-area-inset-bottom, 0px))
+    );
     transform: translateX(-50%);
-    max-width: calc(100vw - 24px);
+    max-width: var(--v2-connector-picker-width, calc(100vw - 24px));
     z-index: 60;
   }
 
   .v2-connector-reaction-picker.is-expanded {
-    width: min(360px, calc(100vw - 24px));
-    max-height: min(50dvh, 420px);
+    width: min(360px, var(--v2-connector-picker-width, calc(100vw - 24px)));
+    max-height: var(--v2-connector-picker-max-height, min(50dvh, 420px));
   }
 }
 
