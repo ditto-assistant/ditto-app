@@ -574,7 +574,7 @@ for (const docsURL of [
 for (const docsURL of [
   "https://clawhub.ai/ditto/ditto",
   "https://docs.openclaw.ai/",
-  "https://documentation.openclaw.ai/clawhub",
+  "https://heyditto.ai/docs/openclaw",
 ]) {
   requireIncludes(
     "openClawConnect",

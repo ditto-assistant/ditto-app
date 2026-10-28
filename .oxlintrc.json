@@ -41,6 +41,9 @@
     }
   ],
   "ignorePatterns": [
+    "desktop/runtime/vendor/**",
+    "desktop/runtime/native/**",
+    "desktop/runtime/tests/fixtures/acp-mock-agent.mjs",
     "dist-electron/**",
     "release/**",
     "**/functions/**",

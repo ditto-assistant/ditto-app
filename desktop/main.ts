@@ -4,6 +4,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  nativeTheme,
   session,
   shell,
 } from "electron"
@@ -19,6 +20,7 @@ import {
 } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import nativeColors from "../public/assets/brand-kit/themes-hex.json"
 import { formatDesktopLogDetail, sanitizeDesktopLogValue } from "./logging"
 import {
   buildDesktopContextMenuTemplate,
@@ -67,7 +69,11 @@ let localRuntime:
   | {
       status(): unknown
       selectWorkspace(folder: string): unknown
-      run(provider: string, prompt: string): { id: number }
+      run(
+        provider: string,
+        prompt: string,
+        sessionId?: string
+      ): { id: number; sessionId: string }
       cancel(id: number): boolean
       close(): Promise<void>
     }
@@ -84,10 +90,36 @@ function trustedSender(event: Electron.IpcMainInvokeEvent): boolean {
 function getLocalRuntime() {
   if (!localRuntime) {
     const { LocalRuntime } = nativeRequire(
-      join(app.getAppPath(), "desktop/runtime/host.cjs")
+      app.isPackaged
+        ? join(app.getAppPath(), "desktop/runtime/host.cjs")
+        : resolve(desktopMainDir, "../../desktop/runtime/host.cjs")
     )
     localRuntime = new LocalRuntime({
       home: join(app.getPath("userData"), "local-runtime"),
+      approve: async (
+        provider: string,
+        event: { payload?: { detail?: string; args?: unknown } },
+        signal: AbortSignal
+      ) => {
+        const window = BrowserWindow.getFocusedWindow()
+        if (!window || !desktopAppWebContents.has(window.webContents))
+          return "decline"
+        const result = await dialog.showMessageBox(window, {
+          type: "question",
+          title: `${provider} needs permission`,
+          message: event.payload?.detail || "Allow this coding agent action?",
+          detail: JSON.stringify(event.payload?.args ?? {}, null, 2).slice(
+            0,
+            12000
+          ),
+          buttons: ["Deny", "Allow once"],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+          signal,
+        })
+        return result.response === 1 ? "accept" : "decline"
+      },
       emit: (event: unknown) => {
         for (const window of BrowserWindow.getAllWindows()) {
           if (desktopAppWebContents.has(window.webContents))
@@ -124,7 +156,8 @@ ipcMain.handle(
         }
         case "run":
           if (typeof args[0] !== "string" || typeof args[1] !== "string") break
-          return { ok: true, value: runtime.run(args[0], args[1]) }
+          if (args[2] !== undefined && typeof args[2] !== "string") break
+          return { ok: true, value: runtime.run(args[0], args[1], args[2]) }
         case "cancel":
           if (typeof args[0] !== "number") break
           return { ok: true, value: runtime.cancel(args[0]) }
@@ -477,7 +510,10 @@ function createMainWindow(): BrowserWindow {
   const iconPath = getAppIconPath()
 
   const mainWindow = new BrowserWindow({
-    backgroundColor: "#ffffff",
+    backgroundColor:
+      nativeColors.carbon[nativeTheme.shouldUseDarkColors ? "dark" : "light"][
+        "--ditto-canvas"
+      ].hex,
     height: windowState.height,
     icon: existsSync(iconPath) ? iconPath : undefined,
     minHeight: 640,
