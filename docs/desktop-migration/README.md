@@ -168,15 +168,22 @@ The drift capture in `sources/drift-20261028.json` records 8 changes since the
 initial inventory (including this migration's own branch/PR). The newer snapshot
 contains 542 app branches and 2633 PRs; the initial snapshot is retained for audit.
 The file-level sweep inspected 738 unmerged app PRs (36,956 file rows) and all 5
-unmerged desktop PRs (158 file rows). Four historical app API count disagreements
-and two moving heads remain unresolved; enumeration is not reconciliation.
+unmerged desktop PRs (158 file rows). After refreshing #3549/#3550/#3551/#3552, the durable TSV covers 740 app PRs
+and 37,232 file records with zero observed head drift in the refreshed set. The
+#1596 count disagreement is a same-path remove/add pair for CLAUDE.md: 548 rows
+but 547 unique paths, matching GitHub's count. Three old PRs (#392/#389/#87)
+still report changed_files=0 while returning 4/1/6 file rows. Their returned rows
+are preserved; failed historical diff/compare retrieval does not resolve that
+uncertainty. Enumeration is not reconciliation.
 Local metadata inspection covered 59 relevant checkouts with zero dirty snapshots;
 that is bounded point-in-time coverage, not proof that all disk WIP was inspected.
 
 Owner heads observed during this round:
 
 - app #3549: ccff898285d1bcd6b705fdf7a61988c03fc92b49; backend #3991:
-  73dd17219e57c166188eba9140bbff48d70d897a.
+  73dd17219e57c166188eba9140bbff48d70d897a. Backend #3991 subsequently merged as
+  dd6ace0b38bbfe038acc468c80ba62689ce059a8; the owner reports served API and
+  active worker health at that merge. App #3549 remains separate active WIP.
 - app #3550: 8b97598ca7573036ca58439e7dfeaa211a938986; backend #3987:
   210ca4a1a2b10171194548ddfc1d30c227b0bc04.
 - app #3552: fde1c3308ec3d425f0becab7b3698c47095e4cef.
@@ -190,3 +197,37 @@ owner backend merges, then app #3549/#3550, then rebases this migration onto the
 resulting main. Updated owner implementations win when heads drift. Both behaviors
 must pass together. The `/sessions/active` fixture failure must be independently
 reproduced; source inspection of #3550's new handler alone is not runtime proof.
+
+## Local Telegram and Discord: required preservation
+
+Peyton explicitly requires both of his local integrations to reach ditto-app main.
+They remain required end-to-end parity, including native helpers, QR login and
+expiry/cancellation, device credential storage, restore, directory/message reads,
+explicit sends and receipts, source UI integration, and Discord's consented cloud
+sync. Telegram cloud sync is not enabled by the source chat-sync provider allowlist;
+that must not be invented as existing parity.
+
+The desktop revision contains two copies of the native Go helpers. Its active
+`build-channels.cjs` uses `apps/desktop/native/local-channels`, which contains fixes
+absent from the top-level `native/` copies: generation-safe Discord login failures,
+QR expiry, cached/concurrent Discord directory reads, structured REST errors and
+Telegram restore-error propagation. The extracted `native-src` uses that active
+copy. Provenance records the superseded top-level hashes. Both Go helper suites
+pass with GOTOOLCHAIN=local and bounded Go build parallelism. PR #16's Telegram
+build credential validator and four tests are preserved alongside the adapted
+opt-in build helper. No cloud secret lookup, real login, Keychain access, message
+send, credential transfer or legacy data activation was exercised.
+
+PR #35 changes only the old fork's `.claude/settings.json` merge-command allowlist.
+It adds no product capability; the owning app uses current repository authorization
+rules instead. Its source remains inventoried. PR #16's obsolete fork CI/release
+workflow changes remain archived source context; copying them into the app would
+replace its own release ownership and is not part of local channel parity.
+
+The expanded unsigned package was built, but its first launch failed before CDP.
+Inspection found an invalid ASAR file layout (package.json extraction returned
+another file's bytes). Source files were being edited during packaging; repeat
+packaging from a stable source snapshot before interpreting this as a runtime
+regression. The earlier packaged-shell pass does not validate this expanded build.
+Electron run-as-node ASAR fixtures independently pass all six provider tests.
+The host's project history check also fails with the scope-before-limit fix reverted.
