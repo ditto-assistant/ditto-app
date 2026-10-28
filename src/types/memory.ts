@@ -85,6 +85,8 @@ export interface Memory {
   // message; absent ("" / undefined) means the feed owner authored it (legacy
   // rows and personal feeds).
   authorUID?: string
+  /** Server-owned delivery path; never inferred from source or metadata. */
+  messageOrigin?: "mcp"
   // Source identifies the origin of this memory (e.g. "realtime" for live mode summaries)
   source?: string
   // Additional provenance context for the source (e.g. an MCP sourceContext like a CI run or app)

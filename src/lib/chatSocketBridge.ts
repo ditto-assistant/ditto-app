@@ -691,6 +691,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
  *   the sanctioned background-completion path (a feed the user isn't viewing).
  */
 export interface StreamEventIdentity {
+  messageOrigin?: "mcp"
   streamID?: string
   turnID?: string
   sourceContext?: string
@@ -855,6 +856,9 @@ function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
         identity: {
           streamID,
           turnID,
+          ...(event.messageOrigin
+            ? { messageOrigin: event.messageOrigin }
+            : {}),
           ...(sourceContext ? { sourceContext } : {}),
         },
       }
@@ -1228,6 +1232,7 @@ function queueEventForState(
     role: queueEvent.role || row.role,
     content: queueEvent.content || row.content,
     metadata: queueEvent.metadata ?? row.metadata,
+    messageOrigin: queueEvent.messageOrigin ?? row.messageOrigin,
     createdAt: queueEvent.createdAt || row.createdAt,
     updatedAt: queueEvent.updatedAt || row.updatedAt,
   }

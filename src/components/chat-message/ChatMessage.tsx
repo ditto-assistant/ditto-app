@@ -65,6 +65,8 @@ interface ChatMessageProps {
   content?: string
   timestamp: number | Date
   isUser: boolean
+  /** Server-owned delivery origin, separate from caller metadata/source. */
+  messageOrigin?: "mcp"
   isOptimistic?: boolean
   // Source identifies the origin (e.g. "realtime" for live mode summaries)
   source?: string
@@ -594,6 +596,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         "has-compact-message-meta": usesCompactMessageMeta(),
         "is-assistant": !props.isUser,
         "is-agent-memory": isAgentMemory(),
+        "is-agent-message": props.isUser && props.messageOrigin === "mcp",
         "is-onboarding-message": isOnboardingMessage(),
         "is-onboarding-card": isOnboardingCard(),
         "has-response-layout": !props.isUser && !connectorSource(),
@@ -625,6 +628,20 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         "border border-dashed border-opacity-20"
                     )}
                   >
+                    <Show when={props.isUser && props.messageOrigin === "mcp"}>
+                      <div
+                        class="chat-agent-message-label flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2.5 sm:px-4"
+                        data-testid="agent-message-label"
+                      >
+                        <span class="inline-flex items-center gap-1.5 text-xs font-semibold">
+                          <Bot size={14} aria-hidden="true" class="shrink-0" />
+                          <T>Agent message</T>
+                        </span>
+                        <span class="text-xs">
+                          <T>via MCP</T>
+                        </span>
+                      </div>
+                    </Show>
                     <Show when={isAgentMemory()}>
                       <div
                         class="flex items-center gap-2 px-3 pt-2.5 sm:px-4 -mb-1"

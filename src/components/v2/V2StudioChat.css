@@ -587,3 +587,31 @@ html
     min-height: 32px !important;
   }
 }
+
+/* Server-attributed MCP turns retain the same thread position and controls.
+   Color supports the persistent text label; it never carries origin alone. */
+html
+  .v2-product-shell.v2-studio-shell
+  .chat-message-row.is-user.is-agent-message
+  .chat-message-card {
+  background: color-mix(
+    in srgb,
+    var(--ditto-surface) 94%,
+    var(--ditto-action)
+  ) !important;
+  color: var(--ditto-ink) !important;
+  border-color: color-mix(
+    in srgb,
+    var(--ditto-action) 40%,
+    var(--ditto-rule)
+  ) !important;
+  gap: 0 !important;
+}
+html
+  .v2-product-shell.v2-studio-shell
+  .chat-message-row.is-user.is-agent-message
+  .chat-message-card
+  > .chat-agent-message-label {
+  padding-block-end: 0 !important;
+  color: var(--ditto-ink);
+}
