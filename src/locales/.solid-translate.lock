@@ -39269,6 +39269,54 @@
     "When Ditto recalls memories for a reply, a compact summary appears above it. Open the summary to browse the recalled memories, with retrieval scores available one tap further.": {
       "hash": "bd1536c28179f892",
       "source": "When Ditto recalls memories for a reply, a compact summary appears above it. Open the summary to browse the recalled memories, with retrieval scores available one tap further."
+    },
+    "Claude is working. Press Escape in its terminal to interrupt.": {
+      "hash": "86485caa8c7483e9",
+      "source": "Claude is working. Press Escape in its terminal to interrupt."
+    },
+    "Connecting to the remote session…": {
+      "hash": "6f7782ff1cb4781d",
+      "source": "Connecting to the remote session…"
+    },
+    "Find and control live coding sessions": {
+      "hash": "3f828b8430a7bc98",
+      "source": "Find and control live coding sessions"
+    },
+    "For accounts with Remote Control access, active sessions from connected coding tools are easier to find, grouped by tool and shown with their connection status and host. Open a session to return to its conversation and continue controlling it from Ditto.": {
+      "hash": "6b0cd702cd4fe918",
+      "source": "For accounts with Remote Control access, active sessions from connected coding tools are easier to find, grouped by tool and shown with their connection status and host. Open a session to return to its conversation and continue controlling it from Ditto."
+    },
+    "For accounts with Remote Control access, remote sessions now appear once in their tool’s list, with their identity and conversation state preserved as you move between the session directory and its chat.": {
+      "hash": "a331cd6849915152",
+      "source": "For accounts with Remote Control access, remote sessions now appear once in their tool’s list, with their identity and conversation state preserved as you move between the session directory and its chat."
+    },
+    "Remote coding sessions": {
+      "hash": "382fb7c7b5cecfdc",
+      "source": "Remote coding sessions"
+    },
+    "Remote control is unavailable. Keep the CLI session open and reconnect.": {
+      "hash": "a740cf1bc5b73be7",
+      "source": "Remote control is unavailable. Keep the CLI session open and reconnect."
+    },
+    "Remote sessions could not be refreshed.": {
+      "hash": "2f65c27e457ad416",
+      "source": "Remote sessions could not be refreshed."
+    },
+    "Retry connection": {
+      "hash": "eccee4ef94589b56",
+      "source": "Retry connection"
+    },
+    "See each active session in the right place": {
+      "hash": "119291b0d91bb267",
+      "source": "See each active session in the right place"
+    },
+    "Sent to Channels. Waiting for Claude to acknowledge receipt.": {
+      "hash": "dbc9d4f2455dd7dc",
+      "source": "Sent to Channels. Waiting for Claude to acknowledge receipt."
+    },
+    "Tell {{harness}} what to do next…": {
+      "hash": "d5d1fd1e9bfd97dc",
+      "source": "Tell {{harness}} what to do next…"
     }
   }
 }
