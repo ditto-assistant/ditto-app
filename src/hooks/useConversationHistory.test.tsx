@@ -5055,6 +5055,40 @@ describe("scoped optimistic rollback", () => {
     expect(get().streamingAssistant()?.pendingMessageId).toBe(pendingMessageID)
   })
 
+  it("refreshes the conversation's other cached views after a rollback", () => {
+    const get = renderProvider()
+    const owner = ["conversations", "user-1", "", "main"] as const
+    const sibling = [...owner, "connector-private"] as const
+    const pendingMessageID = get().addOptimisticMessage(
+      [{ type: "text", content: "Canceled" }],
+      "main"
+    )
+    flush()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    get().rollbackOptimisticMessage({
+      uid: "user-1",
+      accountVersion: 0,
+      sessionId: "main",
+      graphID: "",
+      pendingMessageID,
+    })
+    flush()
+    const refresh = invalidate.mock.calls
+      .map(([filters]) => filters)
+      .find(
+        (filters) =>
+          JSON.stringify(filters?.queryKey) === JSON.stringify(owner) &&
+          filters?.predicate
+      )
+    expect(refresh).toBeDefined()
+    const entry = (queryKey: readonly string[]) =>
+      ({ queryKey }) as unknown as Parameters<
+        NonNullable<NonNullable<typeof refresh>["predicate"]>
+      >[0]
+    expect(refresh?.predicate?.(entry(sibling))).toBe(true)
+    expect(refresh?.predicate?.(entry(owner))).toBe(false)
+  })
+
   it("does not clear an unrelated stream when the failing send never created a pair", () => {
     const get = renderProvider()
     const pendingMessageID = get().addOptimisticMessage(

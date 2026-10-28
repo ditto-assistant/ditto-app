@@ -2640,12 +2640,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
     }
 
-    // Clear streaming state
+    // Clear streaming state. Read the owner key first: `slot` is a store proxy
+    // whose fields are gone once the session stream is cleared.
+    const pendingConversationKey = slot && [...slot.pendingConversationKey]
     if (key != null) clearSessionStream(key)
     if (ownsActiveStream)
       setStreamingStore((state) => {
         state.rollbackData = null
       })
+    if (pendingConversationKey)
+      refreshOtherConversationViews(pendingConversationKey)
 
     return rollbackData
   }
