@@ -3103,6 +3103,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const onDetailsScroll = () => {
       const box = detailsScroll()
       if (!box) return
+      // The follower's own write can report after more content has landed,
+      // when the box is no longer at the tail; that is not the reader.
+      if (
+        followTail &&
+        followedTop !== undefined &&
+        Math.abs(box.scrollTop - followedTop) <= 1
+      ) {
+        return
+      }
       followTail = atTail(box)
       // A shrink clamps the box to a new, higher tail: follow from there.
       if (followTail) followedTop = box.scrollTop
@@ -3411,6 +3420,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 ref={setDetailsScroll}
                 // Focusable so a keyboard can scroll the bounded box.
                 tabindex={props.compactAssistant ? 0 : undefined}
+                role={props.compactAssistant ? "region" : undefined}
+                aria-label={
+                  props.compactAssistant ? t(msg("Details")) : undefined
+                }
                 classList={{ "chat-details-scroll": props.compactAssistant }}
                 data-testid={
                   props.compactAssistant ? "details-scroll" : undefined

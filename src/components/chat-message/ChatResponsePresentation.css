@@ -551,11 +551,19 @@
    expanding it never fills the screen or shoves the conversation far down.
    One scroller only: tool payloads inside give up their own height cap. */
 .chat-details-scroll {
+  max-height: clamp(220px, 40vh, 420px);
   max-height: clamp(220px, 40dvh, 420px);
   overflow-y: auto;
   overscroll-behavior: contain;
   /* Soft top and bottom edges say the list scrolls; they fall in the
      content's own padding, so a short list loses nothing. */
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 10px,
+    #000 calc(100% - 10px),
+    transparent
+  );
   mask-image: linear-gradient(
     to bottom,
     transparent,
@@ -569,6 +577,7 @@
 }
 /* The edge fade would also fade the ring's top and bottom strokes. */
 .chat-details-scroll:focus-visible {
+  -webkit-mask-image: none;
   mask-image: none;
   outline: 2px solid var(--ring);
   outline-offset: -2px;

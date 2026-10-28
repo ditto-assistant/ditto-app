@@ -3004,6 +3004,9 @@ describe("compact assistant transcript", () => {
       "tabindex",
       "0"
     )
+    expect(screen.getByRole("region", { name: "Details" })).toBe(
+      screen.getByTestId("details-scroll")
+    )
   })
 
   it("follows the newest step while streaming, until the reader scrolls up", async () => {
@@ -3035,6 +3038,14 @@ describe("compact assistant transcript", () => {
       Object.defineProperty(box, "clientHeight", { get: () => 300 })
       resized?.()
       expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+
+      // The follower's own scroll event, delivered after more content landed,
+      // does not stop following.
+      height = 950
+      await fireEvent.scroll(box)
+      height = 1000
+      resized?.()
+      expect(box.scrollTop).toBe(700)
 
       // A reader scroll that lands before its scroll event still wins.
       box.scrollTop = 200
