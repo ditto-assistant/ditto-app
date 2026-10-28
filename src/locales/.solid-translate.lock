@@ -39341,6 +39341,18 @@
     "The iOS app now derives its version and build number from the release, matching Android. Its live activity extension uses the same version as the app.": {
       "hash": "1b364637c71f0aa2",
       "source": "The iOS app now derives its version and build number from the release, matching Android. Its live activity extension uses the same version as the app."
+    },
+    "Chat reactions": {
+      "hash": "32367bafa9d46789",
+      "source": "Chat reactions"
+    },
+    "Keep the reaction picker usable on mobile": {
+      "hash": "b58d028f61ea4d81",
+      "source": "Keep the reaction picker usable on mobile"
+    },
+    "Opening the reaction picker on a touch device no longer brings up the keyboard automatically, while keyboard users can still go straight to search. The picker stays in view as the keyboard opens or closes.": {
+      "hash": "cd996e4ac7a4d7cf",
+      "source": "Opening the reaction picker on a touch device no longer brings up the keyboard automatically, while keyboard users can still go straight to search. The picker stays in view as the keyboard opens or closes."
     }
   }
 }
