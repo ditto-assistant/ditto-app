@@ -36,6 +36,7 @@ import { V2DestinationButton } from "./V2MobileNavigation"
 import { V2ThreadTitle } from "./V2ThreadTitle"
 import V2ThreadRowMenu from "./V2ThreadRowMenu"
 import V2TemporaryChatsSidebar from "./V2TemporaryChatsSidebar"
+import V2RemoteSessions from "./V2RemoteSessions"
 import { V2WhatsAppConversationAvatar } from "./V2WhatsAppConversationAvatar"
 import { useV2ProfileIdentity } from "./V2ProfileMenu"
 import { V2TelegramAvatar } from "./V2TelegramAvatar"
@@ -86,6 +87,8 @@ import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./V2StudioSettingsLayout"
 import V2StudioSettingsNav from "./V2StudioSettingsNav"
 import { getSettingsTabSpace } from "@/lib/navigationSpaces"
+import { remoteSessionId, sessionConnectionLabel } from "@/lib/remoteSessions"
+import { mcpHarnessIdentity } from "@/lib/mcpHarness"
 import { V2FilesSidebarDirectory } from "./V2FilesSurface"
 import "./V2StudioSidebar.css"
 
@@ -864,6 +867,21 @@ function V2StudioRecentChats(props: {
   const clientContacts = createMemo(() =>
     contactsForDitto(rows()).filter((contact) => !!contact.logoKey)
   )
+  const clientHarness = (contact: V2ChatContact) => {
+    const metadata = agents().find(
+      (agent) => agent.id === contact.agentId
+    )?.metadata
+    if (!mcpHarnessIdentity(metadata)) return undefined
+    return (metadata?.mcpHarness as { id: string } | undefined)?.id
+  }
+  const remoteHarnessForContact = (contact: V2ChatContact) => {
+    const harness = clientHarness(contact)
+    return harness &&
+      clientContacts().find((candidate) => clientHarness(candidate) === harness)
+        ?.id === contact.id
+      ? harness
+      : undefined
+  }
   // One list means ONE list: Ditto chats and connected conversations share a
   // single order, the way Codex and Claude present Recents.
   const recent = createMemo(() =>
@@ -1352,6 +1370,13 @@ function V2StudioRecentChats(props: {
               streaming={isThreadStreaming(row.session().id)}
             />
           </span>
+          <Show when={sessionConnectionLabel(row.session())}>
+            {(label) => (
+              <small class="shrink-0 text-xs text-muted-foreground">
+                {label()}
+              </small>
+            )}
+          </Show>
           <Show when={threads.isThreadUnread(row.session())}>
             <i class="v2-studio-unread">
               <span class="sr-only">Unread</span>
@@ -1372,6 +1397,29 @@ function V2StudioRecentChats(props: {
     topLevel?: boolean
   }) => {
     const expanded = () => expandedAgents().has(props.contact().id)
+    const [liveRemoteThreadIds, setLiveRemoteThreadIds] = createSignal<
+      string[]
+    >([])
+    const selectedRemoteContact = createMemo(() => {
+      const active = threads
+        .sessions()
+        .find((session) => session.id === threads.activeThreadId())
+      const harness = remoteHarnessForContact(props.contact())
+      if (!active || !props.topLevel || !harness || !remoteSessionId(active))
+        return ""
+      return (active.metadata?.remoteControl?.harness ??
+        active.metadata?.inference?.harness) === harness
+        ? `${props.contact().id}:${active.id}`
+        : ""
+    })
+    createEffect(
+      on(selectedRemoteContact, (selected) => {
+        if (selected)
+          setExpandedAgents(
+            (current) => new Set([...current, props.contact().id])
+          )
+      })
+    )
     const ownsPendingThread = () =>
       !!pendingThread() && pendingThread()?.agentId === props.contact().agentId
     const hasMainChatRow = () =>
@@ -1414,6 +1462,7 @@ function V2StudioRecentChats(props: {
           session.status !== "archived" &&
           session.status !== "deleted" &&
           !isDittoCodeSession(session) &&
+          !liveRemoteThreadIds().includes(session.id) &&
           !(
             contact.kind === "ditto" &&
             mainThreadId === null &&
@@ -1475,6 +1524,18 @@ function V2StudioRecentChats(props: {
           </Show>
         </div>
         <div id={listId()} hidden={!expanded()} class="v2-studio-agent-threads">
+          <Show
+            when={props.topLevel && remoteHarnessForContact(props.contact())}
+          >
+            {(harness) => (
+              <V2RemoteSessions
+                harness={harness()}
+                compact
+                onThreadIds={setLiveRemoteThreadIds}
+                onNavigate={onNavigate}
+              />
+            )}
+          </Show>
           <Show when={ownsPendingThread() && !draftIsMainChat()}>
             <PendingThreadRow />
           </Show>
@@ -1850,6 +1911,12 @@ function V2StudioRecentChats(props: {
             <V2ChatContactsSidebar onNavigate={props.onNavigate} />
           </Match>
           <Match when={view() === "apps"}>
+            <V2RemoteSessions
+              excludeHarnesses={clientContacts()
+                .map(clientHarness)
+                .filter((harness): harness is string => !!harness)}
+              onNavigate={props.onNavigate}
+            />
             <Key each={appGroups()} by="id">
               {(group) => (
                 <>

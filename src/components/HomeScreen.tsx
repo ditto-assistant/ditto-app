@@ -44,6 +44,7 @@ import { captureNativeCameraPhoto } from "@/lib/nativeCameraCapture"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import { isNativePlatform } from "@/lib/platform"
 import { prefetchModals } from "@/lib/prefetchModals"
+import { remoteSessionId } from "@/lib/remoteSessions"
 
 export default function HomeScreen() {
   const location = useLocation()
@@ -68,7 +69,9 @@ export default function HomeScreen() {
     sessions().find((s) => s.id === activeThreadId())
   )
   const isRouterSession = createMemo(() => {
-    const meta = activeSession()?.metadata
+    const session = activeSession()
+    if (session?.threadKind === "mcp_session") return false
+    const meta = session?.metadata
     // A Ditto Code task's thread is recorded by the Router but has no
     // Remote Control placement: its run is a job, stopped from the task bar.
     if (isCodeThreadMetadata(meta) || codeThreadJobId(activeThreadId()))
@@ -79,9 +82,15 @@ export default function HomeScreen() {
   })
   // `control()` is a query-cache projection: this component sits under the
   // app-root Suspense, so it must never read the placement resource directly.
-  const sessionControl = useSessionControl(activeThreadId, isRouterSession)
+  const controlId = createMemo(() => remoteSessionId(activeSession()))
+  const sessionControl = useSessionControl(
+    () => controlId() ?? activeThreadId(),
+    () => !!controlId() || isRouterSession()
+  )
   const remoteControlled = createMemo(
-    () => isRouterSession() && isRemoteControlled(sessionControl.control())
+    () =>
+      (!!controlId() || isRouterSession()) &&
+      isRemoteControlled(sessionControl.control())
   )
   const [isCapturingNativeCamera, setIsCapturingNativeCamera] =
     createSignal(false)
@@ -318,10 +327,49 @@ export default function HomeScreen() {
                           {(control) => (
                             <RemoteControlComposer
                               threadId={activeThreadId() ?? ""}
+                              controlId={controlId() ?? activeThreadId() ?? ""}
                               session={activeSession()}
                               control={control()}
                             />
                           )}
+                        </Match>
+                        <Match when={activeGraph().canWrite && controlId()}>
+                          <div
+                            class="flex flex-wrap items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground"
+                            role="status"
+                            data-testid={
+                              sessionControl.query.isPending
+                                ? "remote-control-connecting"
+                                : "remote-control-unavailable"
+                            }
+                          >
+                            <Show
+                              when={sessionControl.query.isPending}
+                              fallback={
+                                <>
+                                  <span>
+                                    <T>
+                                      Remote control is unavailable. Keep the
+                                      CLI session open and reconnect.
+                                    </T>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    class="min-h-11 underline"
+                                    onClick={() =>
+                                      void sessionControl.query.refetch()
+                                    }
+                                  >
+                                    <T>Retry connection</T>
+                                  </button>
+                                </>
+                              }
+                            >
+                              <span>
+                                <T>Connecting to the remote session…</T>
+                              </span>
+                            </Show>
+                          </div>
                         </Match>
                         <Match when={activeGraph().canWrite}>
                           <div

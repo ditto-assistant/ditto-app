@@ -470,3 +470,34 @@ describe("RemoteControlComposer", () => {
     expect(screen.queryByTestId("remote-control-unsupported")).toBeNull()
   })
 })
+
+it("keeps a delivered CLI turn busy, including keyboard submission", async () => {
+  renderComposer({
+    ...localOnline,
+    lastTurn: { turnId: "waiting", status: "delivered" },
+  })
+  fireEvent.input(input(), { target: { value: "second prompt" } })
+  expect(screen.getByTestId("remote-control-interrupt")).toBeTruthy()
+  fireEvent.keyDown(input(), { key: "Enter" })
+  expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+})
+it("does not offer an unsupported Channels interrupt", () => {
+  const native = {
+    ...session,
+    metadata: {
+      remoteControl: {
+        sessionId: "native",
+        transport: "channels",
+        inference: "native",
+      },
+    },
+  } as Session
+  renderComposer(
+    { ...localOnline, lastTurn: { turnId: "running", status: "running" } },
+    native
+  )
+  expect(screen.queryByTestId("remote-control-interrupt")).toBeNull()
+  expect(
+    (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
+  ).toBe(true)
+})
