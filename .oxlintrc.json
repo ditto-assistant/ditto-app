@@ -34,7 +34,15 @@
       }
     ]
   },
+  "overrides": [
+    {
+      "files": ["desktop/runtime/**/*.cjs"],
+      "rules": { "import/no-commonjs": "off" }
+    }
+  ],
   "ignorePatterns": [
+    "dist-electron/**",
+    "release/**",
     "**/functions/**",
     "**/websocket-server/**",
     "**/node_modules/**",

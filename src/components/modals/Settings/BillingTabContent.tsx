@@ -1,3 +1,4 @@
+import { openURLForCurrentPlatform } from "@/lib/desktop"
 import "./V2UsageSettings.css"
 import { useQuery } from "@tanstack/solid-query"
 import {
@@ -323,7 +324,7 @@ const WebBillingTabContent: Component<{
         lookupKey: price.lookupKey,
         planTier: tier.planTier,
       })
-      window.location.assign(session.url)
+      await openURLForCurrentPlatform(session.url)
     } catch (error) {
       toast.error(
         error instanceof Error
@@ -349,7 +350,7 @@ const WebBillingTabContent: Component<{
         stripeCustomerID: user()?.stripeCustomerID,
       })
       if (authUser()?.uid !== userID) return
-      window.location.assign(session.url)
+      await openURLForCurrentPlatform(session.url)
       if (isPWA)
         setPortalHandoff({
           userID,
@@ -370,7 +371,7 @@ const WebBillingTabContent: Component<{
     }
   }
 
-  const handleOpenPortalAgain = () => {
+  const handleOpenPortalAgain = async () => {
     const url = portalURL()
     if (!url || billingAction() !== null) return
     const age = Date.now() - portalHandoff()!.createdAt
@@ -379,7 +380,7 @@ const WebBillingTabContent: Component<{
       return
     }
     try {
-      window.location.assign(url)
+      await openURLForCurrentPlatform(url)
     } catch (error) {
       notifyError(error, t, {
         operation: t(msg("Unable to open subscription portal")),

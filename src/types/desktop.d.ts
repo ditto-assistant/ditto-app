@@ -1,0 +1,68 @@
+export type DittoDesktopCommand = "new-chat" | "settings"
+
+export type DittoDesktopOpenExternalResult =
+  | { ok: true }
+  | { error: string; ok: false }
+
+export type DittoDesktopSmokeHookResult =
+  | { ok: true }
+  | { error: string; ok: false }
+
+export type DittoDesktopAuthSessionClearResult =
+  | { ok: true }
+  | { error: string; ok: false }
+
+export interface DittoDesktopAPI {
+  platform: "electron"
+  local?: DittoDesktopLocalAPI
+  clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
+  openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
+  persistWindowStateForSmoke(): Promise<DittoDesktopSmokeHookResult>
+  onCommand(callback: (command: DittoDesktopCommand) => void): () => void
+}
+
+export interface DesktopLocalRun {
+  id: number
+  workspace: string
+  prompt: string
+  response: string
+  status: string
+  provider: string
+}
+
+export interface DesktopLocalStatus {
+  workspace: string | null
+  providers: { id: string; name: string; available: boolean; detail: string }[]
+  runs: DesktopLocalRun[]
+  active: number[]
+}
+
+export type DesktopLocalResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string }
+
+export interface DittoDesktopLocalAPI {
+  networkStatus(): Promise<
+    DesktopLocalResult<{
+      magicDnsName: string | null
+      tailnetIpv4Addresses: readonly string[]
+      httpsServeEnabled: boolean | null
+    }>
+  >
+  status(): Promise<DesktopLocalResult<DesktopLocalStatus>>
+  chooseWorkspace(): Promise<DesktopLocalResult<DesktopLocalStatus>>
+  run(
+    provider: string,
+    prompt: string
+  ): Promise<DesktopLocalResult<{ id: number }>>
+  cancel(id: number): Promise<DesktopLocalResult<boolean>>
+  onEvent(
+    callback: (event: { id: number; type: string; text?: string }) => void
+  ): () => void
+}
+
+declare global {
+  interface Window {
+    dittoDesktop?: DittoDesktopAPI
+  }
+}

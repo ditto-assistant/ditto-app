@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "types": ["bun", "node"]
+  },
+  "include": [
+    "desktop/**/*.ts",
+    "electron.vite.config.ts",
+    "scripts/desktop-dev-config.ts",
+    "scripts/desktop-dev.ts",
+    "src/types/desktop.d.ts"
+  ]
+}
