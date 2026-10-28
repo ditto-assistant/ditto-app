@@ -72,3 +72,7 @@ pglite-debug.log
 
 # Local Python virtualenv (e.g. for helper scripts) — never committed.
 .venv/
+
+# Isolated desktop builds and unsigned internal artifacts
+/dist-electron/
+/release/

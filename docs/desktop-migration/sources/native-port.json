@@ -1,0 +1,346 @@
+[
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/browser-agent.cjs",
+    "destination": "desktop/runtime/src/browser-agent.cjs",
+    "sha256": "d746511df6da2fa007287b2461d5064530922bfb61227a1997cc84e53b2aedec",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/browser.cjs",
+    "destination": "desktop/runtime/src/browser.cjs",
+    "sha256": "e65de2693e2b0ebf61fc60fd5da4b6872580ed50e318045cfaf17d8f81071ec0",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/channels.cjs",
+    "destination": "desktop/runtime/src/channels.cjs",
+    "sha256": "6b690939baf469bb0341ad0b443668b20111ccd8a7dd6b9325514e436960f403",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/chat-sync.cjs",
+    "destination": "desktop/runtime/src/chat-sync.cjs",
+    "sha256": "4c18a646a3f9a1d2c496f29cef868e3fde6bcf98c44f6bf05ebd59620bfa88d1",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/code-providers.cjs",
+    "destination": "desktop/runtime/src/code-providers.cjs",
+    "sha256": "047ab295afa1f770adfe2b4e64c98340fac1c0383a60deb5fe027a0f354dc925",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/computer-relay.cjs",
+    "destination": "desktop/runtime/src/computer-relay.cjs",
+    "sha256": "15e789f0c98b2c3dc9673a32b07e22bf0efd62bbcadc792d34c94964aa4ad50d",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/computer-service.cjs",
+    "destination": "desktop/runtime/src/computer-service.cjs",
+    "sha256": "26f09cca6f77ec9c9a1b33d2bd432fdba471305a852a1ca0ad0600076a7073a2",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/computer.cjs",
+    "destination": "desktop/runtime/src/computer.cjs",
+    "sha256": "85842ab18231dbdb7c65517d95de07863a105a8189846b6d81315ccf5f08d8c8",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/devices.cjs",
+    "destination": "desktop/runtime/src/devices.cjs",
+    "sha256": "d15d45550a2cc9bc1622826a1b207781f95e5f1f4c153f4aff71f23d8d5a6d3e",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/googlemessages-local.cjs",
+    "destination": "desktop/runtime/src/googlemessages-local.cjs",
+    "sha256": "77f86584819c706178416df5380cfa807a9ea4893bec48f26c870db58ddc80a5",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/imessage-text.cjs",
+    "destination": "desktop/runtime/src/imessage-text.cjs",
+    "sha256": "096368c5fdf9aa6362d1d3791e9266d0b6b3d6dfebe0ac5a01204633835f34a7",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/aura-controller.cjs",
+    "destination": "desktop/runtime/src/live/aura-controller.cjs",
+    "sha256": "967d5ecc0d0c98f403a12694f0775a42ea490a5d820725a8bae5f7a7758f8025",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/aura-preload.cjs",
+    "destination": "desktop/runtime/src/live/aura-preload.cjs",
+    "sha256": "78ec2d152c20bed30ff159ceb1d964249308fb4bf1a34f3e5cc0603bca90dc0b",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/aura-window.cjs",
+    "destination": "desktop/runtime/src/live/aura-window.cjs",
+    "sha256": "95f164171cefda1e0dac0ebe9d446d766eebfadd6b3f77c896660c69ea47b586",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/diagnostics.cjs",
+    "destination": "desktop/runtime/src/live/diagnostics.cjs",
+    "sha256": "37f04e47f76069ea8ca324ff43ae275ac9675e32c067b89be49d814e55bd49f3",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/live/live-bridge.cjs",
+    "destination": "desktop/runtime/src/live/live-bridge.cjs",
+    "sha256": "bd9be0e06b8e5b17a2fcc6ecfd467ebbf913960f7aa800d61c84ef2826f0079c",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/local-task.cjs",
+    "destination": "desktop/runtime/src/local-task.cjs",
+    "sha256": "94ee763899ba3948e32ae553a3517950a5836fa6fb86ef74a03abea9a46b8af6",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/maintenance.cjs",
+    "destination": "desktop/runtime/src/maintenance.cjs",
+    "sha256": "7683b9099f80843ebf94044b86058c98fe060b7c6ab0d9c6b8894466408e924d",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/memory.cjs",
+    "destination": "desktop/runtime/src/memory.cjs",
+    "sha256": "8bacab95316497948d78e3d09b67ad5383a73a758e5f1b2bf2dd1d2c9706314d",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/packets.cjs",
+    "destination": "desktop/runtime/src/packets.cjs",
+    "sha256": "adabb8ffcaefc988ca0f8da221610c2b1ecab7aa5f20c51c8ceab6a2af7cdc7d",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/pi-browser-extension.mjs",
+    "destination": "desktop/runtime/src/pi-browser-extension.mjs",
+    "sha256": "d74676e67c5ef42d713087213902a5814c2d6bd8fdee9727171049b85b296d21",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/pi-computer-extension.mjs",
+    "destination": "desktop/runtime/src/pi-computer-extension.mjs",
+    "sha256": "81e829a0f2e8e1e257c07954f39968060955753dde90febb19865cbcf480ebc3",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/pi-local-tools.mjs",
+    "destination": "desktop/runtime/src/pi-local-tools.mjs",
+    "sha256": "0bb5ac7105e1a382b268692db47f1b8bca0e62fe0f51ad693c99b425951bb0a3",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/pi-sandbox.cjs",
+    "destination": "desktop/runtime/src/pi-sandbox.cjs",
+    "sha256": "ef5dc9a68cbdfa2d4e461701178510665d3beca462a3a56ae3cced54aef50491",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/remote.cjs",
+    "destination": "desktop/runtime/src/remote.cjs",
+    "sha256": "f01f4073f8df8e9edb5fca73423c417ef1e19f82d801fe0bb03189b035bfe32b",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/task-context.cjs",
+    "destination": "desktop/runtime/src/task-context.cjs",
+    "sha256": "ab0f0a1f57e9f8d70efb68b48c3261f17356d176874f50c3af8432380557f019",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/terminal.cjs",
+    "destination": "desktop/runtime/src/terminal.cjs",
+    "sha256": "21a88e5b67a2f05899af68ffd30f56a1fff793fcff48ecb1d599a16988f0e110",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/src/workspace.cjs",
+    "destination": "desktop/runtime/src/workspace.cjs",
+    "sha256": "332f4d1dd229d30dfeab04ecb376ff75077bc37735b6ef601c8dceed94027cbf",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/browser-agent.node-test.cjs",
+    "destination": "desktop/runtime/tests/browser-agent.node-test.cjs",
+    "sha256": "adc990bca38baa2647fbdd35cac7582e1271d2d6d53962810fddd5c2a750fa01",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/channels.node-test.cjs",
+    "destination": "desktop/runtime/tests/channels.node-test.cjs",
+    "sha256": "8907280976f8b7495e072e59edb0ebf0b06502d5a4cda9648329ceed4c8cd9b1",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/chat-sync.node-test.cjs",
+    "destination": "desktop/runtime/tests/chat-sync.node-test.cjs",
+    "sha256": "823cc2b1120b22f600ea876c9ae691b97be573448e7cdd6fee3fd2faf6987705",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/code-providers.node-test.cjs",
+    "destination": "desktop/runtime/tests/code-providers.node-test.cjs",
+    "sha256": "056accbaf56f3c2f885515e3e7444905928c8c92540c3f64b1c0ab83a83a1452",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/computer-relay.node-test.cjs",
+    "destination": "desktop/runtime/tests/computer-relay.node-test.cjs",
+    "sha256": "5b7f82dda02780807ba80b45ed4098e2078cc278ab8da01e562b8b760b4d6aba",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/computer-service.node-test.cjs",
+    "destination": "desktop/runtime/tests/computer-service.node-test.cjs",
+    "sha256": "270736bba69e0c3d8998ca25fa46d9d224a1c7607bc47bf1080600e607092117",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/devices.node-test.cjs",
+    "destination": "desktop/runtime/tests/devices.node-test.cjs",
+    "sha256": "59d44d8c5f4edd9ec339fe0271d13bb83f99b5de7feb545c247e0b33f885b50d",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/local-task.node-test.cjs",
+    "destination": "desktop/runtime/tests/local-task.node-test.cjs",
+    "sha256": "bed89a7f2dfabf0918bb5409ddb1871581d5b2b3701d06aaf0f7b36b3d7668d7",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/maintenance.node-test.cjs",
+    "destination": "desktop/runtime/tests/maintenance.node-test.cjs",
+    "sha256": "bc18528bcab2598537fef7896192aee3ab868bdc39d36180c556b1e1969c8bd1",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/memory.node-test.cjs",
+    "destination": "desktop/runtime/tests/memory.node-test.cjs",
+    "sha256": "d01887b737e95de717589fbdeddab1710444d187d2ecfce4ab254dc9a010a740",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/packets.node-test.cjs",
+    "destination": "desktop/runtime/tests/packets.node-test.cjs",
+    "sha256": "df4d2fcc82106ed57372558f3c100dc5ec151a50da17700216da004c28e4b114",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/pi-sandbox.node-test.cjs",
+    "destination": "desktop/runtime/tests/pi-sandbox.node-test.cjs",
+    "sha256": "76fdd1423b5ea602471b6e993cfe4a7bb2a1bc85e1770a11d7cea7e26aeea7fe",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/remote.node-test.cjs",
+    "destination": "desktop/runtime/tests/remote.node-test.cjs",
+    "sha256": "fc4601fe40a36c7d062697bf68ba078a6adfc1d49f655015119576042d5dc5af",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/task-context.node-test.cjs",
+    "destination": "desktop/runtime/tests/task-context.node-test.cjs",
+    "sha256": "6c672a0788ac94922a6f4899067d41e5cf2bd8349f006a695e047cc4e36f98f0",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/tests/workspace.node-test.cjs",
+    "destination": "desktop/runtime/tests/workspace.node-test.cjs",
+    "sha256": "8696bd2db3017adfc76ab42f2b9908e243d33f1754ccfd5646821a694f4c086e",
+    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately."
+  }
+]
