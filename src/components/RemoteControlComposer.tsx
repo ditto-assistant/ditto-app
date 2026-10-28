@@ -1,6 +1,7 @@
 import { Loader2, Paperclip, Square, X } from "lucide-solid"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "@/lib/toast"
+import { notifyError } from "@/lib/errors"
 import {
   commandUnavailable,
   filterCommands,
@@ -19,6 +20,7 @@ import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { usePlanTierName } from "@/hooks/usePlanTierName"
 import {
   useAnswerSessionPrompt,
+  useCheckSessionConnection,
   useInterruptSessionTurn,
   useSessionCommands,
   useSubmitSessionTurn,
@@ -56,7 +58,13 @@ export default function RemoteControlComposer(
   const [attachments, setAttachments] = createSignal<PendingAttachment[]>([])
   const [uploading, setUploading] = createSignal(false)
   const [tierLocked, setTierLocked] = createSignal(false)
-  const [hostOffline, setHostOffline] = createSignal(false)
+  const [offlineSessionId, setOfflineSessionId] = createSignal<string>()
+  const [checkingConnection, setCheckingConnection] = createSignal(false)
+  const [queuedTurn, setQueuedTurn] = createSignal<{
+    sessionId: string
+    turnId: string
+    previousTurnId?: string
+  }>()
   const [continuing, setContinuing] = createSignal(false)
   const tierName = usePlanTierName(REMOTE_CONTROL_TIER)
   const controlId = () => props.controlId ?? props.threadId
@@ -64,6 +72,12 @@ export default function RemoteControlComposer(
   const interrupt = useInterruptSessionTurn(controlId)
   const commands = useSessionCommands(controlId)
   const answer = useAnswerSessionPrompt(controlId)
+  const checkConnection = useCheckSessionConnection(controlId)
+  let draftRevision = 0
+  const editText = (value: string) => {
+    draftRevision += 1
+    setText(value)
+  }
   let fileInput: HTMLInputElement | undefined
   let textarea: HTMLTextAreaElement | undefined
 
@@ -97,7 +111,7 @@ export default function RemoteControlComposer(
       : ""
   const insertCommand = (command: SessionCommand) => {
     if (unavailable(command)) return
-    setText(`/${command.name} `)
+    editText(`/${command.name} `)
     textarea?.focus()
   }
 
@@ -145,7 +159,45 @@ export default function RemoteControlComposer(
   const isLocal = () => props.control.placement.kind === "local"
   const channels = () =>
     props.session?.metadata?.remoteControl?.transport === "channels"
-  const online = () => (isLocal() ? props.control.host?.online === true : true)
+  const connectionOnline = () =>
+    props.control.online ??
+    (isLocal() ? props.control.host?.online === true : true)
+  const online = () => connectionOnline() && offlineSessionId() !== controlId()
+  const deviceOnline = () => props.control.host?.online === true
+  const queuedForReconnect = () => {
+    const local = queuedTurn()
+    const last = props.control.lastTurn
+    if (last?.queued && last.status === "host_offline") return true
+    if (!local || local.sessionId !== controlId()) return false
+    return last?.turnId === local.turnId
+      ? last.queued === true
+      : last?.turnId === local.previousTurnId
+  }
+  // A poll observing an actual reconnect can clear a prior delivery failure.
+  // Otherwise Check connection obtains a fresh answer without resending text.
+  let lastConnectionOnline = connectionOnline()
+  createEffect(() => {
+    const next = connectionOnline()
+    if (next && !lastConnectionOnline) setOfflineSessionId(undefined)
+    lastConnectionOnline = next
+  })
+  const refreshConnection = async () => {
+    if (checkingConnection()) return
+    const id = controlId()
+    setCheckingConnection(true)
+    try {
+      const fresh = await checkConnection()
+      if (controlId() !== id) return
+      if (fresh.online ?? fresh.host?.online) setOfflineSessionId(undefined)
+      else setOfflineSessionId(id)
+    } catch (error) {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't check the session connection")),
+      })
+    } finally {
+      setCheckingConnection(false)
+    }
+  }
   const turnRunning = () =>
     props.control.lastTurn?.status === "running" ||
     (!channels() && props.control.lastTurn?.status === "delivered") ||
@@ -153,6 +205,7 @@ export default function RemoteControlComposer(
   const capsuleId = () =>
     props.session?.metadata?.inference?.teleport?.capsuleId
   const canSend = () =>
+    online() &&
     !uploading() &&
     !turnRunning() &&
     !submit.isPending &&
@@ -168,8 +221,9 @@ export default function RemoteControlComposer(
   const removeAttachment = (key: string) =>
     setAttachments((prev) => prev.filter((a) => a.key !== key))
 
-  const uploadAll = async (): Promise<string[] | null> => {
-    const pending = attachments()
+  const uploadAll = async (
+    pending = attachments()
+  ): Promise<string[] | null> => {
     if (!pending.length) return []
     setUploading(true)
     try {
@@ -201,10 +255,16 @@ export default function RemoteControlComposer(
   const send = async () => {
     if (!canSend()) return
     setTierLocked(false)
-    setHostOffline(false)
-    const attachmentIds = await uploadAll()
+    const submitted = {
+      id: controlId(),
+      text: text().trim(),
+      revision: draftRevision,
+      attachments: attachments(),
+    }
+    const attachmentIds = await uploadAll(submitted.attachments)
     if (attachmentIds === null) return
-    const body = text().trim()
+    if (controlId() !== submitted.id) return
+    const body = submitted.text
     const parsed = parseCommandInput(body)
     const known = parsed
       ? catalog().find((c) => c.name === parsed.name)
@@ -228,12 +288,21 @@ export default function RemoteControlComposer(
         : { text: body, attachmentIds, kind: "prompt" }
     try {
       const res = await submit.mutateAsync(params)
+      if (controlId() !== submitted.id) return
       if (res.status === "host_offline") {
-        setHostOffline(true)
-        return
+        setOfflineSessionId(submitted.id)
+        if (!res.queued) return
+        setQueuedTurn({
+          sessionId: submitted.id,
+          turnId: res.turnId,
+          previousTurnId: props.control.lastTurn?.turnId,
+        })
+      } else {
+        setQueuedTurn(undefined)
       }
-      setText("")
-      setAttachments([])
+      if (draftRevision === submitted.revision) setText("")
+      const consumed = new Set(submitted.attachments.map((a) => a.key))
+      setAttachments((current) => current.filter((a) => !consumed.has(a.key)))
       threads.touchSession(props.threadId)
       if (res.status === "queued")
         toast.message(t(msg("Queued — it runs when the host is free")))
@@ -273,7 +342,7 @@ export default function RemoteControlComposer(
       })
       setText("")
       setAttachments([])
-      setHostOffline(false)
+      setOfflineSessionId(undefined)
       toast.success(t(msg("Continuing in the cloud")))
       if (res.threadId) threads.setActiveThreadId(res.threadId)
     } catch (error) {
@@ -428,23 +497,50 @@ export default function RemoteControlComposer(
         </div>
       </Show>
 
-      <Show when={hostOffline() || (isLocal() && !online())}>
+      <Show when={!online()}>
         <div
           class="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
           data-testid="remote-control-host-offline"
         >
           <span>
-            {t(msg("{{host}} is offline."), {
-              host: placementLabel(props.control),
-            })}
+            <Show
+              when={isLocal() && deviceOnline()}
+              fallback={t(msg("{{host}} is offline."), {
+                host: placementLabel(props.control),
+              })}
+            >
+              <T>This session is disconnected. The device is online.</T>
+            </Show>{" "}
+            <Show
+              when={queuedForReconnect()}
+              fallback={
+                <Show
+                  when={text().trim() || attachments().length}
+                  fallback={<T>Reconnect this session before sending.</T>}
+                >
+                  <T>Your message has not been sent.</T>
+                </Show>
+              }
+            >
+              <T>Your message is queued for this session to reconnect.</T>
+            </Show>
           </span>
+          <button
+            type="button"
+            class="min-h-11 px-2 text-sm font-medium underline disabled:opacity-50"
+            onClick={() => void refreshConnection()}
+            disabled={checkingConnection()}
+          >
+            {checkingConnection()
+              ? t(msg("Checking…"))
+              : t(msg("Check connection"))}
+          </button>
           <Show
             when={capsuleId()}
             fallback={
               <span class="text-muted-foreground">
                 <T>
-                  Teleport this session from the device first to continue it in
-                  the cloud.
+                  Reopen this session with heyditto on the device to reconnect.
                 </T>
               </span>
             }
@@ -452,7 +548,7 @@ export default function RemoteControlComposer(
             <button
               type="button"
               class="ml-auto rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
-              disabled={continuing()}
+              disabled={continuing() || queuedForReconnect()}
               onClick={() => void continueInCloud()}
               data-testid="remote-control-continue-cloud"
             >
@@ -691,7 +787,7 @@ export default function RemoteControlComposer(
             }
           )}
           value={text()}
-          onInput={(e) => setText(e.currentTarget.value)}
+          onInput={(e) => editText(e.currentTarget.value)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />

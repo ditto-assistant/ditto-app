@@ -55,6 +55,18 @@ describe("sessionControl API", () => {
     )
   })
 
+  it("keeps session presence separate from device presence and accepts queued receipts", () => {
+    const parsed = SessionControlSchema.parse({
+      placement: { kind: "local", hostId: "h1" },
+      host: { id: "h1", name: "Mac mini", online: true },
+      online: false,
+      lastTurn: { turnId: "t1", status: "host_offline", queued: true },
+    })
+    expect(parsed.host?.online).toBe(true)
+    expect(parsed.online).toBe(false)
+    expect(parsed.lastTurn?.queued).toBe(true)
+  })
+
   it("encodes the thread id in the session path", () => {
     expect(sessionPath("external:inference-abc")).toBe(
       "/api/v5/sessions/external%3Ainference-abc"

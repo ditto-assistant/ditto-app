@@ -6,6 +6,7 @@ import {
   useQuery,
 } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { createSignal } from "solid-js"
 import type { SessionControl } from "@/api/sessionControl"
 import type { Session } from "@/api/sessions"
 import RemoteControlComposer from "./RemoteControlComposer"
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   interruptSessionTurn: vi.fn(),
   continueSessionInCloud: vi.fn(),
   getSessionCommands: vi.fn(),
+  getSessionControl: vi.fn(),
   answerSessionPrompt: vi.fn(),
   uploadFile: vi.fn(),
   touchSession: vi.fn(),
@@ -33,6 +35,7 @@ vi.mock("@/api/sessionControl", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/sessionControl")>()
   return {
     ...actual,
+    getSessionControl: (...args: unknown[]) => mocks.getSessionControl(...args),
     submitSessionTurn: (...args: unknown[]) => mocks.submitSessionTurn(...args),
     interruptSessionTurn: (...args: unknown[]) =>
       mocks.interruptSessionTurn(...args),
@@ -115,7 +118,7 @@ const session = {
 } as unknown as Session
 
 function renderComposer(
-  control: SessionControl,
+  control: SessionControl | (() => SessionControl),
   s: Session | undefined = session
 ) {
   const client = new QueryClient({
@@ -126,7 +129,7 @@ function renderComposer(
       <RemoteControlComposer
         threadId="external:inference-abc"
         session={s}
-        control={control}
+        control={typeof control === "function" ? control() : control}
       />
     </QueryClientProvider>
   ))
@@ -262,6 +265,11 @@ describe("RemoteControlComposer", () => {
     await waitFor(() =>
       expect(screen.getByTestId("remote-control-host-offline")).toBeTruthy()
     )
+    expect(screen.getByTestId("remote-control-strip").textContent).toContain(
+      "offline"
+    )
+    expect(input().value).toBe("keep going")
+    expect(screen.getByTestId("remote-control-send")).toBeDisabled()
     fireEvent.click(screen.getByTestId("remote-control-continue-cloud"))
     await waitFor(() =>
       expect(mocks.continueSessionInCloud).toHaveBeenCalledWith("cap-1", {
@@ -281,9 +289,139 @@ describe("RemoteControlComposer", () => {
     )
     expect(
       screen.getByTestId("remote-control-host-offline").textContent
-    ).toMatch(/Teleport this session/)
+    ).toMatch(/Reopen this session with heyditto/)
     expect(screen.queryByTestId("remote-control-continue-cloud")).toBeNull()
   })
+
+  it("uses session presence even when another session keeps the device online", () => {
+    renderComposer({ ...localOnline, online: false })
+    fireEvent.input(input(), { target: { value: "retain this draft" } })
+    expect(screen.getByTestId("remote-control-strip").textContent).toContain(
+      "offline"
+    )
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).toContain("This session is disconnected. The device is online.")
+    expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+    fireEvent.keyDown(input(), { key: "Enter" })
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    expect(input().value).toBe("retain this draft")
+  })
+
+  it("keeps draft text and attachments through offline and reconnect presence updates", () => {
+    const [control, setControl] = createSignal({ ...localOnline, online: true })
+    renderComposer(control)
+    fireEvent.input(input(), { target: { value: "preserve on reconnect" } })
+    const picker = document.getElementById(
+      "remote-control-file-input"
+    ) as HTMLInputElement
+    Object.defineProperty(picker, "files", {
+      value: [new File(["hello"], "draft.txt")],
+    })
+    fireEvent.change(picker)
+    setControl({ ...localOnline, online: false })
+    expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+    expect(input().value).toBe("preserve on reconnect")
+    expect(screen.getByText("draft.txt")).toBeTruthy()
+    setControl({ ...localOnline, online: true })
+    expect(screen.getByTestId("remote-control-send")).not.toBeDisabled()
+    expect(input().value).toBe("preserve on reconnect")
+    expect(screen.getByText("draft.txt")).toBeTruthy()
+  })
+
+  it("checks a failed connection without resending the retained message", async () => {
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "offline",
+      status: "host_offline",
+      queued: false,
+    })
+    mocks.getSessionControl.mockResolvedValue({ ...localOnline, online: true })
+    renderComposer({ ...localOnline, online: true })
+    fireEvent.input(input(), { target: { value: "check before retry" } })
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() =>
+      expect(screen.getByText("Check connection")).toBeTruthy()
+    )
+    expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+    fireEvent.click(screen.getByText("Check connection"))
+    await waitFor(() =>
+      expect(screen.getByTestId("remote-control-send")).not.toBeDisabled()
+    )
+    expect(mocks.getSessionControl).toHaveBeenCalledWith(
+      "external:inference-abc"
+    )
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    expect(input().value).toBe("check before retry")
+    expect(screen.queryByTestId("remote-control-host-offline")).toBeNull()
+  })
+
+  it("consumes a queued offline turn once and explains it will run after reconnect", async () => {
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "queued-offline",
+      status: "host_offline",
+      queued: true,
+    })
+    renderComposer({ ...localOnline, online: true })
+    fireEvent.input(input(), { target: { value: "send exactly once" } })
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() => expect(input().value).toBe(""))
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).toContain("Your message is queued for this session to reconnect.")
+    expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId("remote-control-continue-cloud")).toBeDisabled()
+  })
+
+  it("restores the server's queued receipt without claiming the message was unsent", () => {
+    renderComposer({
+      ...localOnline,
+      online: false,
+      lastTurn: {
+        turnId: "queued-offline",
+        status: "host_offline",
+        queued: true,
+      },
+    })
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).toContain("Your message is queued for this session to reconnect.")
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).not.toContain("Your message has not been sent.")
+  })
+
+  it.each(["my next prompt", "first prompt"])(
+    "keeps newer typing %s when an earlier queued turn completes",
+    async (newerText) => {
+      let resolve: (value: {
+        turnId: string
+        status: string
+        queued: boolean
+      }) => void = () => {}
+      mocks.submitSessionTurn.mockReturnValue(
+        new Promise((done) => {
+          resolve = done
+        })
+      )
+      renderComposer({ ...localOnline, online: true })
+      fireEvent.input(input(), { target: { value: "first prompt" } })
+      fireEvent.click(screen.getByTestId("remote-control-send"))
+      await waitFor(() =>
+        expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      )
+      fireEvent.input(input(), { target: { value: newerText } })
+      resolve({
+        turnId: "queued-offline",
+        status: "host_offline",
+        queued: true,
+      })
+      await waitFor(() =>
+        expect(screen.getByTestId("remote-control-host-offline")).toBeTruthy()
+      )
+      expect(input().value).toBe(newerText)
+    }
+  )
 
   it("locks with the Hero pill on a 402", async () => {
     const { RemoteControlTierError } = await import("@/api/sessionControl")

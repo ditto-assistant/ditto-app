@@ -4,6 +4,7 @@ import {
   answerSessionPrompt,
   type CommandCatalog,
   CommandCatalogSchema,
+  getSessionControl,
   type Host,
   HostListSchema,
   interruptSessionTurn,
@@ -92,6 +93,21 @@ export function useSubmitSessionTurn(threadId: Accessor<string>) {
       })
     },
   }))
+}
+
+/** Explicitly recheck presence without attempting another turn. */
+export function useCheckSessionConnection(threadId: Accessor<string>) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return async () => {
+    const id = threadId()
+    const uid = user()?.uid
+    // Start a new request rather than reusing a poll started before delivery
+    // failed. Only the captured account/session cache entry receives it.
+    const fresh = await getSessionControl(id)
+    queryClient.setQueryData([...sessionControlKey(id), uid], fresh)
+    return fresh
+  }
 }
 
 export function useInterruptSessionTurn(threadId: Accessor<string>) {

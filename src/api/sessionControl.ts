@@ -58,12 +58,15 @@ export const SessionControlSchema = z.object({
     executionRef: z.string().optional(),
   }),
   host: SessionHostSchema.optional(),
+  /** The session's own connection; host.online describes the device. */
+  online: z.boolean().optional(),
   harness: z.string().optional(),
   mode: z.enum(["tui", "headless"]).optional(),
   lastTurn: z
     .object({
       turnId: z.string(),
       status: SessionTurnStatusSchema.catch("finished"),
+      queued: z.boolean().optional(),
       startedAt: z.string().optional(),
       reason: z.string().optional(),
       response: z.string().optional(),
@@ -110,6 +113,8 @@ export const COMMAND_SOURCE_ORDER: Record<CommandSource, number> = {
 export const SubmitTurnResponseSchema = z.object({
   turnId: z.string(),
   status: z.enum(["delivered", "queued", "host_offline"]),
+  /** An offline response may have accepted a turn during a disconnect race. */
+  queued: z.boolean().optional(),
 })
 export type SubmitTurnResponse = z.infer<typeof SubmitTurnResponseSchema>
 
@@ -150,6 +155,10 @@ export function isRemoteControlTierError(
 /** `GET` here returns the placement (`SessionControlSchema`). */
 export const sessionPath = (threadId: string) =>
   `/api/v5/sessions/${encodeURIComponent(threadId)}`
+
+export function getSessionControl(threadId: string): Promise<SessionControl> {
+  return fetchDittoAPIOrThrow(sessionPath(threadId), SessionControlSchema)
+}
 
 export type SubmitTurnParams = {
   text: string
