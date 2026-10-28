@@ -39217,6 +39217,58 @@
     "YouTube-Style Bookmark Experience": {
       "hash": "54bea330a694d045",
       "source": "YouTube-Style Bookmark Experience"
+    },
+    "+{{count}}": {
+      "hash": "dcccc8a38439354a",
+      "source": "+{{count}}"
+    },
+    "Browse reply details without losing your place": {
+      "hash": "5b5fee8b79fcc0e2",
+      "source": "Browse reply details without losing your place"
+    },
+    "Chat replies": {
+      "hash": "fcc18fa4b9c8020d",
+      "source": "Chat replies"
+    },
+    "Expanded reply details now stay in a bounded, scrollable panel, so long replies take up less of the conversation. While a reply is streaming, the panel follows new steps until you scroll back to read earlier ones.": {
+      "hash": "268a7e7b351bf08b",
+      "source": "Expanded reply details now stay in a bounded, scrollable panel, so long replies take up less of the conversation. While a reply is streaming, the panel follows new steps until you scroll back to read earlier ones."
+    },
+    "Follow a reply as it gets started": {
+      "hash": "cc069887cebbbb3e",
+      "source": "Follow a reply as it gets started"
+    },
+    "How these were picked": {
+      "hash": "3fb682ed4524935a",
+      "source": "How these were picked"
+    },
+    "Pending replies now show typing dots, and when Auto is choosing how to respond, you’ll see that tuning status and its choice before the reply begins.": {
+      "hash": "2a973f1e068594f1",
+      "source": "Pending replies now show typing dots, and when Auto is choosing how to respond, you’ll see that tuning status and its choice before the reply begins."
+    },
+    "Recalled {{count}} memories": {
+      "hash": "b0a8d88314e72b51",
+      "source": "Recalled {{count}} memories"
+    },
+    "Recalled 1 memory": {
+      "hash": "313f56695c01c570",
+      "source": "Recalled 1 memory"
+    },
+    "See which memories informed a reply": {
+      "hash": "68d73dce73d56cfb",
+      "source": "See which memories informed a reply"
+    },
+    "Show all recalled memories": {
+      "hash": "3ce77f25fcc89116",
+      "source": "Show all recalled memories"
+    },
+    "Tuning…": {
+      "hash": "3cfa9f6fd314e66f",
+      "source": "Tuning…"
+    },
+    "When Ditto recalls memories for a reply, a compact summary appears above it. Open the summary to browse the recalled memories, with retrieval scores available one tap further.": {
+      "hash": "bd1536c28179f892",
+      "source": "When Ditto recalls memories for a reply, a compact summary appears above it. Open the summary to browse the recalled memories, with retrieval scores available one tap further."
     }
   }
 }
