@@ -484,6 +484,35 @@ describe("ThreadProvider", () => {
     }
   )
 
+  it("does not publish a held manual rename into a graph returned to after an A to B to A switch", async () => {
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("remote"))
+    let finish!: (value: unknown) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const rename = threads().updateThread("remote", {
+      title: "Old graph rename",
+    })
+    threadMocks.activeKgID.mockReturnValue("other")
+    threadMocks.resetGraphState()
+    threadMocks.activeKgID.mockReturnValue("")
+    threads().registerThreadMetadata({
+      ...makeSession("remote"),
+      title: "New title after return",
+    })
+    finish({ ok: true })
+    await rename
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("New title after return")
+  })
+
   it("isolates directory title updates by graph and account generation", () => {
     const threads = renderThreadProvider(() => true)
     threads().registerThreadMetadata(makeSession("remote"))

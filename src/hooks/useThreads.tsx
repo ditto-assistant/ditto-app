@@ -568,6 +568,7 @@ export function ThreadProvider(props: {
       if (
         user()?.uid === uid &&
         activeKgID() === kgID &&
+        titleState === state &&
         accountScopedStateVersion() === accountVersion
       ) {
         // Directory-only mode has no active global lane to refetch. Publish
