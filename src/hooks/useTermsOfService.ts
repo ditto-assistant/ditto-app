@@ -245,7 +245,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     }
     if (
       !statusQuery.isFetchedAfterMount ||
-      !tosQuery.isFetchedAfterMount ||
+      (!version && !tosQuery.isFetchedAfterMount) ||
       !statusQuery.isSuccess ||
       !tosQuery.isSuccess ||
       statusQuery.isFetching ||
@@ -266,7 +266,13 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
       return tosQuery.isPending
     },
     get statusLoading() {
-      return status() === null && !statusQuery.isError && !tosQuery.isError
+      return (
+        status() === null &&
+        !statusQuery.isError &&
+        !tosQuery.isError &&
+        (!statusQuery.isFetchedAfterMount ||
+          (!version && !tosQuery.isFetchedAfterMount))
+      )
     },
     get error() {
       return tosQuery.error?.message || statusQuery.error?.message || null

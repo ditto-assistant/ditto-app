@@ -67,18 +67,21 @@ afterEach(() => {
   client.clear()
 })
 
-function renderShell() {
+function renderShell(version?: string) {
   const fallback = vi.fn(() => <span>Loading shell</span>)
   const Shell = () => {
     // Match the always-mounted HomeScreen consent gate, whose getter traverses
     // both query resources before deciding whether another prompt may open.
     const check = useTOSCheck()
-    const service = useTermsOfService()
+    const service = useTermsOfService(version)
     return (
       <div>
         <OnboardingGate />
         <span data-testid="prompt">{String(check.showTOS())}</span>
         <span data-testid="accepted">{String(check.hasAccepted)}</span>
+        <span data-testid="status-known">
+          {String(service.status !== null)}
+        </span>
         <span data-testid="error">{service.error}</span>
         <span data-testid="pending">{String(service.statusLoading)}</span>
         <span data-testid="status">
@@ -184,6 +187,35 @@ describe("terms startup query stability", () => {
       expect(mocks.navigate).not.toHaveBeenCalled()
     }
   )
+
+  it("settles unaccepted status with cached immutable versioned terms", async () => {
+    client.setQueryData(["termsOfService", "2.0"], terms)
+    client.setQueryData(statusKey(), { has_accepted: false })
+    const view = renderShell("2.0")
+    await waitFor(() => expect(replies.size).toBe(2))
+    expect(replies.has("/api/v2/terms-of-service/2.0")).toBe(false)
+    replies.get("/api/v2/users/user-1/tos-status")!({ has_accepted: false })
+    await waitFor(() =>
+      expect(view.getByTestId("status-known").textContent).toBe("true")
+    )
+    expect(view.getByTestId("pending").textContent).toBe("false")
+  })
+
+  it("does not re-enter initial loading while confirmed-unaccepted status refreshes", async () => {
+    client.setQueryData(statusKey(), { has_accepted: false })
+    const view = renderShell()
+    await waitFor(() => expect(replies.size).toBe(2))
+    replies.get("/api/v2/users/user-1/tos-status")!({ has_accepted: false })
+    replies.get("/api/v2/terms-of-service")!(terms)
+    await waitFor(() =>
+      expect(view.getByTestId("pending").textContent).toBe("false")
+    )
+    void client.refetchQueries({ queryKey: statusKey() })
+    await waitFor(() =>
+      expect(client.getQueryState(statusKey())?.fetchStatus).toBe("fetching")
+    )
+    expect(view.getByTestId("pending").textContent).toBe("false")
+  })
 
   it("adopts an authoritative unaccepted status", async () => {
     const view = renderShell()
