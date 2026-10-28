@@ -15,7 +15,9 @@ export function remoteSessionId(
   )
     return undefined
   const remote = session.metadata?.remoteControl
-  return remote?.sessionId || session.metadata?.inference?.session || undefined
+  if (remote?.sessionId) return remote.sessionId
+  if (session.threadKind === "mcp_session") return undefined
+  return session.metadata?.inference?.session || undefined
 }
 
 export function sessionConnectionLabel(session: Session): string | undefined {
@@ -28,7 +30,7 @@ export function sessionConnectionLabel(session: Session): string | undefined {
     return remote.transport === "channels"
       ? "Router · Channels"
       : "Router · CLI"
-  if (session.metadata?.inference?.session) return "Router"
   if (session.threadKind === "mcp_session") return "MCP session"
+  if (session.metadata?.inference?.session) return "Router"
   return undefined
 }

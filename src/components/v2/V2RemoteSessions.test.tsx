@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { expect, it, vi } from "vitest"
 import V2RemoteSessions from "./V2RemoteSessions"
 
+import { createSignal, Show } from "solid-js"
+
 const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   register: vi.fn(),
@@ -102,6 +104,19 @@ it("finds remote launches outside recents, distinguishes Router and MCP only, an
 })
 
 it("preserves existing pin and graph fields when opening a remote row", () => {
+  mocks.sessions = [
+    {
+      threadId: "router-thread",
+      sessionId: "launch-1",
+      title: "Router task",
+      kgID: "",
+      harness: "claude-code",
+      host: "Mac",
+      online: true,
+      metadata: { inference: { session: "launch-1" } },
+    },
+  ]
+
   mocks.existing = [
     {
       id: "router-thread",
@@ -133,4 +148,30 @@ it("keeps an unrecognized harness discoverable", () => {
   ]
   render(() => <V2RemoteSessions />)
   expect(screen.getByRole("button", { name: /Future task/ })).toBeTruthy()
+})
+
+it("releases hidden-history IDs when its client panel unmounts", async () => {
+  mocks.sessions = [
+    {
+      threadId: "router-thread",
+      sessionId: "launch-1",
+      title: "Router task",
+      kgID: "",
+      harness: "claude-code",
+      host: "Mac",
+      online: true,
+      metadata: { inference: { session: "launch-1" } },
+    },
+  ]
+  const [visible, setVisible] = createSignal(true)
+  const reported = vi.fn()
+  render(() => (
+    <Show when={visible()}>
+      <V2RemoteSessions onThreadIds={reported} />
+    </Show>
+  ))
+  expect(reported).toHaveBeenLastCalledWith(["router-thread"])
+  setVisible(false)
+  await Promise.resolve()
+  expect(reported).toHaveBeenLastCalledWith([])
 })

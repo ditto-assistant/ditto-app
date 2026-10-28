@@ -38,10 +38,22 @@ describe("remote session identity", () => {
         transport: "channels",
       },
     })
+    row.threadKind = "mcp_session"
     expect(remoteSessionId(row)).toBe("native-launch")
     expect(sessionConnectionLabel(row)).toBe("MCP only · Channels")
     expect(
-      remoteSessionId({ ...row, metadata: {}, threadKind: "mcp_session" })
+      remoteSessionId({
+        ...row,
+        metadata: { inference: { session: "legacy-mcp-key" } },
+        threadKind: "mcp_session",
+      })
     ).toBeUndefined()
+    expect(
+      sessionConnectionLabel({
+        ...row,
+        metadata: { inference: { session: "legacy-mcp-key" } },
+        threadKind: "mcp_session",
+      })
+    ).toBe("MCP session")
   })
 })
