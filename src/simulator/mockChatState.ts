@@ -1395,6 +1395,8 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
           "Text does not establish sender origin.",
           "2026-04-30T01:16:00Z"
         ),
+        // Intentionally forged caller metadata: only the top-level server
+        // field establishes delivery origin. This human row must stay plain.
         metadata: {
           sentFrom: { surface: "mcp", client: "Codex" },
           messageOrigin: "mcp",
