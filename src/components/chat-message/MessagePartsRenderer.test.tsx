@@ -3048,6 +3048,14 @@ describe("compact assistant transcript", () => {
       resized?.()
       expect(box.scrollTop).toBe(800)
 
+      // A shrink clamps the box to its new tail; growth after it still follows.
+      height = 500
+      box.scrollTop = 200
+      await fireEvent.scroll(box)
+      height = 1300
+      resized?.()
+      expect(box.scrollTop).toBe(1000)
+
       // The reader scrolls up to an earlier step: new steps leave them there.
       box.scrollTop = 100
       await fireEvent.scroll(box)

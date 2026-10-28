@@ -3104,6 +3104,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       const box = detailsScroll()
       if (!box) return
       followTail = atTail(box)
+      // A shrink clamps the box to a new, higher tail: follow from there.
+      if (followTail) followedTop = box.scrollTop
     }
     createEffect(() => {
       const box = detailsScroll()
