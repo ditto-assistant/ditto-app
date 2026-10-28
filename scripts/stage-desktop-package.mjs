@@ -1,0 +1,156 @@
+import { build } from "esbuild"
+import { parse, stringify } from "yaml"
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
+import { createHash } from "node:crypto"
+import { createRequire } from "node:module"
+import { dirname, join, relative, resolve } from "node:path"
+import { spawnSync } from "node:child_process"
+
+const root = resolve(".")
+mkdirSync(".tmp", { recursive: true })
+const snapshot = mkdtempSync(resolve(".tmp/desktop-package-"))
+const app = join(snapshot, "app")
+const resources = join(snapshot, "resources")
+const copy = (source, destination, options = {}) => {
+  mkdirSync(dirname(destination), { recursive: true })
+  cpSync(source, destination, { recursive: true, ...options })
+}
+copy("dist-electron", join(app, "dist-electron"))
+copy("public/icons", join(app, "public/icons"))
+copy("desktop/runtime", join(app, "desktop/runtime"), {
+  filter: (source) =>
+    !/^(tests|vendor|native-src)(\/|$)/.test(
+      relative("desktop/runtime", source)
+    ),
+})
+copy("desktop/runtime/native/bin", join(resources, "channel-sidecars"))
+for (const service of ["discord", "telegram"]) {
+  const source = resolve(`desktop/runtime/native-src/${service}-sidecar`)
+  copy(source, join(resources, "licenses", service), {
+    filter: (file) =>
+      statSync(file).isDirectory() ||
+      /(^|\/)(LICENSE|NOTICE\.md|THIRD_PARTY_LICENSES\/.*)$/.test(
+        relative(source, file)
+      ),
+  })
+}
+const packageData = JSON.parse(readFileSync("package.json", "utf8"))
+const metadata = Object.fromEntries(
+  ["name", "version", "type", "main"].map((key) => [key, packageData[key]])
+)
+metadata.description = "Ditto Desktop private migration build"
+metadata.author = "Ditto"
+metadata.private = true
+metadata.dependencies = {}
+writeFileSync(
+  join(app, "package.json"),
+  JSON.stringify(metadata, null, 2) + "\n"
+)
+
+// Main and provider workers are already bundled. These activated native CJS
+// modules need QR and archive libraries; bundle those closures into the snapshot.
+for (const module of ["channels", "memory"]) {
+  await build({
+    entryPoints: [resolve(`desktop/runtime/src/${module}.cjs`)],
+    outfile: join(app, `desktop/runtime/src/${module}.cjs`),
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node22",
+    legalComments: "eof",
+  })
+}
+for (const dependency of [
+  "qrcode",
+  "pngjs",
+  "dijkstrajs",
+  "yazl",
+  "buffer-crc32",
+  "@anthropic-ai/claude-agent-sdk",
+]) {
+  const directory = resolve("node_modules", dependency)
+  for (const name of ["LICENSE", "LICENSE.md", "LICENSE.txt"]) {
+    if (existsSync(join(directory, name)))
+      copy(
+        join(directory, name),
+        join(resources, "licenses", dependency.replaceAll("/", "_"), name)
+      )
+  }
+}
+const config = parse(readFileSync("electron-builder.yml", "utf8"))
+config.directories.app = app
+// electron-builder's default collector falls back to the root web package when
+// an app has no dependencies. Its supported beforeBuild=false contract marks
+// dependencies as handled externally; every JS runtime dependency is bundled.
+const beforeBuild = join(snapshot, "before-build.cjs")
+writeFileSync(beforeBuild, "module.exports = async () => false\n")
+config.npmRebuild = true
+config.beforeBuild = beforeBuild
+config.extraResources = [
+  { from: join(resources, "channel-sidecars"), to: "channel-sidecars" },
+  { from: join(resources, "licenses"), to: "channel-sidecars/licenses" },
+]
+for (const [platform, icon] of [
+  ["mac", "icon.icns"],
+  ["win", "icon.ico"],
+  ["linux", "icon.png"],
+])
+  config[platform].icon = join(app, "public/icons/desktop", icon)
+const configFile = join(snapshot, "electron-builder.yml")
+writeFileSync(configFile, stringify(config))
+const files = []
+const inventory = (directory) => {
+  for (const name of readdirSync(directory).sort()) {
+    const file = join(directory, name)
+    if (statSync(file).isDirectory()) inventory(file)
+    else
+      files.push({
+        file: relative(snapshot, file),
+        sha256: createHash("sha256").update(readFileSync(file)).digest("hex"),
+      })
+  }
+}
+inventory(app)
+inventory(resources)
+writeFileSync(
+  join(snapshot, "snapshot.json"),
+  JSON.stringify(
+    {
+      sourceHead: spawnSync("git", ["rev-parse", "HEAD"], {
+        encoding: "utf8",
+      }).stdout.trim(),
+      capturedAt: new Date().toISOString(),
+      files,
+    },
+    null,
+    2
+  ) + "\n"
+)
+console.log(
+  `Immutable desktop package snapshot: ${snapshot}; files: ${files.length}`
+)
+writeFileSync(".tmp/desktop-package-path.txt", snapshot + "\n")
+const require = createRequire(import.meta.url)
+const result = spawnSync(
+  process.execPath,
+  [
+    require.resolve("electron-builder/cli.js"),
+    "--config",
+    configFile,
+    "--publish",
+    "never",
+    "--dir",
+  ],
+  { cwd: root, stdio: "inherit" }
+)
+if (result.error) throw result.error
+process.exitCode = result.status ?? 1

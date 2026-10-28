@@ -1,3 +1,5 @@
+import { initializeDesktopChatSync } from "@/desktop/chat-sync"
+import { localHeaderSession } from "@/desktop/local-chat-state"
 import {
   batch,
   createEffect,
@@ -171,6 +173,7 @@ export default function V2Shell(props: V2ShellProps) {
   const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
   const { user } = useAuth()
+  initializeDesktopChatSync(user)
   const activeKgID = useActiveGraphKgID()
   createEffect(
     on([() => user()?.uid, activeKgID, isDesktop], () =>
@@ -1104,12 +1107,14 @@ function V2ShellHeader(props: {
     return sessions().find((entry) => entry.id === id) ?? null
   })
   const connectorSession = createMemo(() => {
+    if (localHeaderSession()) return localHeaderSession()
     const session = activeSession()
     return session?.type === "external" && session.metadata?.provider
       ? session
       : null
   })
   const headerTitle = createMemo(() => {
+    if (localHeaderSession()) return localHeaderSession()!.title
     const surface = mainSurface()
     if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
     if (surface !== "chat") {
@@ -1271,7 +1276,7 @@ function V2ShellHeader(props: {
         </Show>
         <div class="v2-studio-breadcrumbs">
           <h1 data-header-page-title>
-            <Show when={isThread()}>
+            <Show when={isThread() || localHeaderSession()}>
               <span class="v2-studio-chat-logo" aria-hidden="true">
                 <Show
                   when={connectorSession()}
@@ -1303,7 +1308,12 @@ function V2ShellHeader(props: {
             <Show
               when={props.isDesktop && configurationSpace()}
               fallback={
-                <span class="v2-studio-header-title">{headerTitle()}</span>
+                <>
+                  <span class="v2-studio-header-title">{headerTitle()}</span>
+                  <Show when={localHeaderSession()}>
+                    <span class="ditto-local-badge">Local</span>
+                  </Show>
+                </>
               }
             >
               {(space) => (

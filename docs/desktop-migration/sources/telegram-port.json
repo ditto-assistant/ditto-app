@@ -50,14 +50,15 @@
     "source": "apps/desktop/native/local-channels/telegram-sidecar/main.go",
     "destination": "desktop/runtime/native-src/telegram-sidecar/main.go",
     "sourceSha256": "5bd9fcbb8367c9f3626efc77ca6659cbb2d650d73ecf375c7605dafed617fb3e",
-    "destinationSha256": "5bd9fcbb8367c9f3626efc77ca6659cbb2d650d73ecf375c7605dafed617fb3e",
+    "destinationSha256": "b60a427d4423248744c32f08e98bc7dd2fb3d7902f68bfc092f5d146b162d7a2",
     "disposition": "Bounded standalone native helper; login/session/Keychain integration not activated.",
     "supersedes": {
       "source": "native/telegram-sidecar/main.go",
       "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
       "sourceSha256": "84e3d02cfb9ce14dfdb61d77911cfb9b565cf08dfa8e9ed8476eaea49680517e",
       "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
-    }
+    },
+    "adaptation": "Add read-only message.receipt dispatch to reconcile uncertain sends without repeating MTProto operations."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

@@ -23,6 +23,7 @@ class Sidecar {
   }
 
   ensureStarted() {
+    if (this.closed) throw new Error("Local chat component is closing.");
     if (this.child && this.child.exitCode === null) return this.child;
     if (!fs.existsSync(this.binary))
       throw new Error(`Local channel component is missing: ${path.basename(this.binary)}.`);
@@ -114,6 +115,7 @@ class Sidecar {
   }
 
   close() {
+    this.closed = true;
     if (this.child && !this.child.stdin.destroyed) this.child.stdin.end();
     this.child?.kill("SIGTERM");
   }
@@ -387,7 +389,7 @@ class LocalChannels {
     );
   }
 
-  async send(service, conversationId, content, handle) {
+  async send(service, conversationId, content, handle, actionId = crypto.randomUUID()) {
     if (typeof content !== "string" || !content.trim() || content.length > 8000)
       throw new Error("Enter a message under 8,000 characters.");
     if (service === "googlemessages") return this.googleMessages.send(conversationId, content);
@@ -422,7 +424,9 @@ class LocalChannels {
         attachments: [],
       };
     }
-    const params = { channelId: conversationId, content, idempotencyKey: crypto.randomUUID() };
+    if (typeof actionId !== "string" || !/^[a-f0-9-]{36}$/i.test(actionId))
+      throw new Error("A local send needs a stable intent identity.");
+    const params = { channelId: conversationId, content, idempotencyKey: actionId };
     return this.sidecar(service).request("message.send", params, 90000);
   }
 

@@ -10,6 +10,48 @@ const DESKTOP_COMMANDS = new Set<DesktopCommand>(["new-chat", "settings"])
 
 contextBridge.exposeInMainWorld("dittoDesktop", {
   platform: "electron",
+  channels: {
+    messagesSettings: () => channelCall("messages-settings", "imessage"),
+    channelStatus: (service: string) => channelCall("status", service),
+    channelConversations: (service: string) =>
+      channelCall("conversations", service),
+    channelMessages: (service: string, id: string, limit: number) =>
+      channelCall("messages", service, id, limit),
+    channelLogin: (service: string) => channelCall("login", service),
+    channelCancelLogin: (service: string) =>
+      channelCall("cancel-login", service),
+    channelLogout: (service: string) => channelCall("logout", service),
+    channelSend: (
+      service: string,
+      id: string,
+      text: string,
+      _handle: unknown,
+      actionId: string,
+      accountId: string
+    ) => channelCall("send", service, id, text, actionId, accountId),
+    createPacket: (service: string, id: string) =>
+      channelCall("packet", service, id),
+    chatSyncStatus: (uid: string) => syncCall("status", uid),
+    chatSyncPrepare: (uid: string) => syncCall("prepare", uid),
+    chatSyncSelect: (
+      uid: string,
+      service: string,
+      id: string,
+      enabled: boolean
+    ) => syncCall("select", uid, service, id, enabled),
+    chatSyncRegistered: (uid: string, key: string, receipt: unknown) =>
+      syncCall("registered", uid, key, receipt),
+    chatSyncAck: (uid: string, key: string, receipt: unknown) =>
+      syncCall("ack", uid, key, receipt),
+    chatSyncPaused: (uid: string, key: string) => syncCall("paused", uid, key),
+    chatSyncFailed: (uid: string, key: string) => syncCall("failed", uid, key),
+    onChannelEvent(callback: (event: unknown) => void) {
+      const listener = (_event: IpcRendererEvent, value: unknown) =>
+        callback(value)
+      ipcRenderer.on("desktop:channel-event", listener)
+      return () => ipcRenderer.removeListener("desktop:channel-event", listener)
+    },
+  },
   local: {
     networkStatus: () => ipcRenderer.invoke("desktop:local", "network-status"),
     status: () => ipcRenderer.invoke("desktop:local", "status"),
@@ -50,3 +92,27 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
     }
   },
 })
+
+async function channelCall(method: string, ...args: unknown[]) {
+  return unwrapChannel(
+    await ipcRenderer.invoke("desktop:channels", method, ...args),
+    method === "send"
+  )
+}
+async function syncCall(method: string, ...args: unknown[]) {
+  return unwrapChannel(
+    await ipcRenderer.invoke("desktop:chat-sync", method, ...args)
+  )
+}
+function unwrapChannel(
+  result: { ok: boolean; value?: unknown },
+  sending = false
+) {
+  if (!result?.ok)
+    throw new Error(
+      sending
+        ? "Check the latest messages before retrying this send."
+        : "Check this local connection and try again."
+    )
+  return result.value
+}
