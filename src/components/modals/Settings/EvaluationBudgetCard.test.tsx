@@ -4,6 +4,7 @@ import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { User } from "firebase/auth"
 import type { EvaluationRun } from "@/api/evaluationRuns"
+import { DittoBackendError } from "@/types/errors"
 import EvaluationBudgetCard from "./EvaluationBudgetCard"
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),
@@ -94,6 +95,54 @@ describe("evaluation budget approval", () => {
         "run-1"
       )
     )
+  })
+  it.each(["proposed", "approved"] as const)(
+    "does not offer another action for a stopped %s run with held credits",
+    async (state) => {
+      mocks.get.mockResolvedValue({
+        enabled: true,
+        runs: [{ ...run(), state, stopRequested: true, heldCredits: 100 }],
+      })
+      mount()
+      expect(
+        await screen.findByText(/Waiting for provider receipts/)
+      ).toBeVisible()
+      expect(screen.queryByRole("button", { name: /Approve up to/ })).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Cancel unused budget" })
+      ).toBeNull()
+      expect(mocks.approve).not.toHaveBeenCalled()
+      expect(mocks.cancel).not.toHaveBeenCalled()
+    }
+  )
+  it("refreshes an accepted stop awaiting receipts without reporting a failed cancellation", async () => {
+    const approved = { ...run(), state: "approved" as const, heldCredits: 100 }
+    mocks.get.mockResolvedValueOnce({ enabled: true, runs: [approved] })
+    mocks.get.mockResolvedValue({
+      enabled: true,
+      runs: [{ ...approved, stopRequested: true }],
+    })
+    mocks.cancel.mockRejectedValue(
+      new DittoBackendError({
+        status: 409,
+        code: "evaluation_stopped_pending_receipts",
+        message: "Evaluation stopped. Waiting for provider receipts.",
+      })
+    )
+    mount()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Cancel unused budget" })
+    )
+    expect(
+      await screen.findByText(/Waiting for provider receipts/)
+    ).toBeVisible()
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Cancel unused budget" })
+    ).toBeNull()
+    expect(mocks.cancel).toHaveBeenCalledOnce()
+    expect(mocks.approve).not.toHaveBeenCalled()
   })
   it("never manufactures a proposal or approval when billing is disabled", async () => {
     mocks.get.mockResolvedValue({ enabled: false, runs: [] })

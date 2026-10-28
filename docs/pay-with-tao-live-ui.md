@@ -114,3 +114,15 @@ destination check and restored the old enabled-only visibility gate. Each
 failed exactly its intended regression; source was restored byte-for-byte and
 the 28 wallet/UI cases passed again before the final RPC-origin regression was
 added. These tests use mocked wallet approvals and never a configured wallet.
+
+The cancellation follow-up preserves the backend's optional `stopRequested`
+field. A stopped run shows that provider receipts are pending and offers no
+new approval or cancellation. HTTP 409 with
+`evaluation_stopped_pending_receipts` is treated as an accepted stop: its
+owner-scoped cached row is fenced immediately, then refreshed. Other failures
+retain the normal error-reference flow. Funds remain held until backend
+reconciliation can release them safely.
+
+This follow-up passed all 57 evaluation/billing UI tests, full typecheck and
+three-file lint/format. Its three new cases fail against the previous budget
+component; restoring the component byte-for-byte passes all nine budget tests.

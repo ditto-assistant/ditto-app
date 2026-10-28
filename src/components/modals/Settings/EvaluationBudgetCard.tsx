@@ -12,6 +12,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { isNativePlatform } from "@/lib/platform"
+import { getErrorCode, getErrorStatus } from "@/types/errors"
 const dollars = (micro: number) =>
   new Intl.NumberFormat("en-US", {
     style: "currency",
@@ -42,7 +43,7 @@ const EvaluationBudgetCard: Component = () => {
     ])
   })
   const act = async (run: EvaluationRun, approve: boolean) => {
-    if (busy() || !data()?.enabled) return
+    if (busy() || !data()?.enabled || run.stopRequested) return
     const account = user()
     if (!account) return
     setBusy(run.id)
@@ -54,6 +55,25 @@ const EvaluationBudgetCard: Component = () => {
         queryKey: ["evaluationRuns", account.uid],
       })
     } catch (error) {
+      if (
+        !approve &&
+        getErrorStatus(error) === 409 &&
+        getErrorCode(error) === "evaluation_stopped_pending_receipts"
+      ) {
+        const queryKey = ["evaluationRuns", account.uid]
+        client.setQueryData<Awaited<ReturnType<typeof getEvaluationRuns>>>(
+          queryKey,
+          (previous) =>
+            previous && {
+              ...previous,
+              runs: previous.runs.map((item) =>
+                item.id === run.id ? { ...item, stopRequested: true } : item
+              ),
+            }
+        )
+        await client.invalidateQueries({ queryKey })
+        return
+      }
       if (user()?.uid === account.uid)
         setFailure(
           notifyError(error, t, {
@@ -143,7 +163,27 @@ const EvaluationBudgetCard: Component = () => {
                       <dd class="font-semibold">{dollars(run.capMicrousd)}</dd>
                     </div>
                   </dl>
-                  <Show when={run.state === "proposed" && data()?.enabled}>
+                  <Show
+                    when={
+                      run.stopRequested &&
+                      run.state !== "closed" &&
+                      run.state !== "canceled"
+                    }
+                  >
+                    <p role="status" class="text-sm">
+                      <T>
+                        Evaluation stopped. Waiting for provider receipts before
+                        releasing unused credits.
+                      </T>
+                    </p>
+                  </Show>
+                  <Show
+                    when={
+                      run.state === "proposed" &&
+                      !run.stopRequested &&
+                      data()?.enabled
+                    }
+                  >
                     <Button
                       type="button"
                       class="min-h-11 w-full"
@@ -158,7 +198,7 @@ const EvaluationBudgetCard: Component = () => {
                       </T>
                     </Button>
                   </Show>
-                  <Show when={run.state === "approved"}>
+                  <Show when={run.state === "approved" && !run.stopRequested}>
                     <p role="status" class="text-sm">
                       <T>
                         Budget approved. Charges cannot exceed{" "}

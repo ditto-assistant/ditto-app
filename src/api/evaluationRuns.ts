@@ -13,6 +13,7 @@ export const EvaluationRunSchema = z.object({
   chargedCredits: integer,
   heldCredits: integer,
   state: z.enum(["proposed", "approved", "closed", "canceled"]),
+  stopRequested: z.boolean().optional(),
   expiresAt: z.string(),
   approvedAt: z.string().nullable().optional(),
 })
