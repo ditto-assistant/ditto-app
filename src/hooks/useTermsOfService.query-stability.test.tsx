@@ -3,12 +3,14 @@ import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import OnboardingGate from "@/components/onboarding/OnboardingGate"
 import { useTOSCheck } from "./useTOSCheck"
 import { useTermsOfService } from "./useTermsOfService"
 
 const mocks = vi.hoisted(() => ({
   user: () => ({ uid: "user-1" }),
   fetch: vi.fn(),
+  navigate: vi.fn(),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => mocks.user() }),
@@ -19,6 +21,21 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 vi.mock("@/hooks/useFriends", () => ({
   friendRequestsQueryKey: ["friend-requests"],
+}))
+
+vi.mock("@solidjs/router", () => ({
+  useLocation: () => ({ pathname: "/", search: "" }),
+  useNavigate: () => mocks.navigate,
+}))
+vi.mock("@/hooks/useOnboardingProfile", () => ({
+  useOnboardingProfile: () => ({
+    profile: () => ({}),
+    settled: () => true,
+    unavailable: () => false,
+  }),
+}))
+vi.mock("@/lib/onboardingLocalState", () => ({
+  effectiveOnboardingProfile: () => ({ finished: true }),
 }))
 
 const terms = {
@@ -36,6 +53,7 @@ let replies: Map<string, (body: unknown) => void>
 beforeEach(() => {
   mocks.user = () => ({ uid: "user-1" })
   mocks.fetch.mockReset()
+  mocks.navigate.mockReset()
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(termsKey, terms)
   client.setQueryData(statusKey(), accepted)
@@ -58,6 +76,8 @@ function renderShell() {
     const service = useTermsOfService()
     return (
       <div>
+        <OnboardingGate />
+        <span data-testid="prompt">{String(check.showTOS())}</span>
         <span data-testid="accepted">{String(check.hasAccepted)}</span>
         <span data-testid="pending">{String(service.statusLoading)}</span>
         <span data-testid="status">
@@ -111,6 +131,33 @@ describe("terms startup query stability", () => {
     }
   )
 
+  it("does not prompt from a persisted rejection before the server confirms it", async () => {
+    client.setQueryData(statusKey(), { has_accepted: false }, { updatedAt: 1 })
+    const view = renderShell()
+    await waitFor(() => expect(replies.size).toBe(2))
+    expect(view.getByTestId("prompt").textContent).toBe("false")
+    expect(mocks.navigate).not.toHaveBeenCalled()
+
+    replies.get("/api/v2/users/user-1/tos-status")!(accepted)
+    replies.get("/api/v2/terms-of-service")!(terms)
+    await waitFor(() =>
+      expect(view.getByTestId("accepted").textContent).toBe("true")
+    )
+    expect(view.getByTestId("prompt").textContent).toBe("false")
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
+
+  it("prompts when fresh terms and status confirm acceptance is missing", async () => {
+    client.setQueryData(statusKey(), { has_accepted: false }, { updatedAt: 1 })
+    const view = renderShell()
+    await waitFor(() => expect(replies.size).toBe(2))
+    replies.get("/api/v2/users/user-1/tos-status")!({ has_accepted: false })
+    replies.get("/api/v2/terms-of-service")!(terms)
+    await waitFor(() =>
+      expect(view.getByTestId("prompt").textContent).toBe("true")
+    )
+  })
+
   it("adopts an authoritative unaccepted status", async () => {
     const view = renderShell()
     await waitFor(() => expect(replies.size).toBe(2))
@@ -131,8 +178,14 @@ describe("terms startup query stability", () => {
     await waitFor(() =>
       expect(view.getByTestId("accepted").textContent).toBe("false")
     )
+    replies.get("/api/v2/users/user-1/tos-status")!(accepted)
+    await waitFor(() =>
+      expect(view.getByTestId("prompt").textContent).toBe("true")
+    )
     // The old acceptance still exists, but no longer covers current terms.
-    expect(view.getByTestId("status").textContent).toBe("true")
+    await waitFor(() =>
+      expect(view.getByTestId("status").textContent).toBe("true")
+    )
   })
 
   it("does not expose the previous account's acceptance while the new status is pending", async () => {

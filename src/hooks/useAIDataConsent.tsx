@@ -63,7 +63,6 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
     schema: UserAcknowledgementsResponseSchema,
     transform: (response) =>
       aiDataConsentStatusFromAcknowledgements(response.acknowledgements),
-    fallback: EMPTY_AI_DATA_CONSENT_STATUS,
     staleTime: 30 * 1000,
     refetchOnWindowFocus: false,
     retry: 1,
@@ -143,9 +142,14 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
   const ensureAIDataConsent: AIDataConsentContextValue["ensureAIDataConsent"] =
     async (surface, options = {}) => {
       if (hasAccepted()) return true
+      const requestUid = user()?.uid
+      if (!requestUid) return false
 
       const refreshed = await statusQuery.refetch().catch(() => null)
-      if (hasAcceptedCurrentAIDataConsent(refreshed?.data)) return true
+      // A failed lookup means unknown, not declined. Keep feature dispatch
+      // blocked and retry on the next attempt without asking for consent again.
+      if (user()?.uid !== requestUid || !refreshed?.isSuccess) return false
+      if (hasAcceptedCurrentAIDataConsent(refreshed.data)) return true
 
       const passive = options.passive === true
       if (passive && passivePromptShown()) return false

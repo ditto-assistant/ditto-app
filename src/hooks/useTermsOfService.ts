@@ -234,9 +234,26 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
   const tos = createQueryProjection(() =>
     tosQuery.isPending ? null : tosQuery.data || null
   )
-  const status = createQueryProjection(() =>
-    statusQuery.isPending ? null : statusQuery.data || null
-  )
+  const status = createQueryProjection(() => {
+    if (statusQuery.isPending) return null
+    const currentStatus = statusQuery.data ?? null
+    // A persisted rejection (or old Terms document) is not evidence that the
+    // account still needs consent. Revalidate both halves before opening a
+    // prompt; a matching acceptance can keep the shell usable during refresh.
+    if (hasAcceptedCurrentTOS(currentStatus, tos(), user()?.uid)) {
+      return currentStatus
+    }
+    if (
+      !statusQuery.isFetchedAfterMount ||
+      !tosQuery.isFetchedAfterMount ||
+      !statusQuery.isSuccess ||
+      !tosQuery.isSuccess ||
+      statusQuery.isFetching ||
+      tosQuery.isFetching
+    )
+      return null
+    return currentStatus
+  })
 
   return {
     get tos() {
@@ -249,7 +266,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
       return tosQuery.isPending
     },
     get statusLoading() {
-      return statusQuery.isPending
+      return status() === null
     },
     get error() {
       return tosQuery.error?.message || statusQuery.error?.message || null
