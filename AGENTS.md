@@ -97,7 +97,15 @@ for planning, manual reruns and publication checks.
   reachable from `HEAD`. Do not reintroduce literal `versionCode` / `versionName` values.
   Read the resolved values with `cd android && ./gradlew -q :app:printVersion`.
   `.github/workflows/android-release.yml` ships each new release to the Play
-  internal track; see `docs/android-release.md`. iOS is still hand-edited.
+  internal track; see `docs/android-release.md`.
+- **iOS versions are derived the same way.** `ios/App/scripts/app-version.sh`
+  ports the Gradle logic (same inputs, formula and bounds; overrides
+  `DITTO_IOS_VERSION_NAME` / `DITTO_IOS_BUILD_NUMBER`) and a "Stamp app
+  version" Run Script phase writes it into the built `Info.plist` of both the
+  App and DittoLiveActivities targets, so the two stores ship the same version
+  and build number. The pbxproj `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`
+  are display-only. Print the resolved values with
+  `ios/App/scripts/app-version.sh`. iOS uploads are still manual (DITTO-1590).
 
 ## PR Preview Backend Pinning
 
