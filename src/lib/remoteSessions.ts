@@ -24,7 +24,10 @@ export function sessionConnectionLabel(session: Session): string | undefined {
     return remote.transport === "channels"
       ? "MCP only · Channels"
       : "MCP only · CLI"
-  if (remote?.inference === "router") return "Router · CLI"
+  if (remote?.inference === "router")
+    return remote.transport === "channels"
+      ? "Router · Channels"
+      : "Router · CLI"
   if (session.metadata?.inference?.session) return "Router"
   if (session.threadKind === "mcp_session") return "MCP session"
   return undefined

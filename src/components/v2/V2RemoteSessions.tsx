@@ -127,7 +127,15 @@ export default function V2RemoteSessions(props: {
                     ...threads.sessions().find((s) => s.id === row().threadId),
                     id: row().threadId,
                     title: row().title,
-                    metadata: row().metadata,
+                    metadata: row().metadata.remoteControl
+                      ? {
+                          ...row().metadata,
+                          remoteControl: {
+                            ...row().metadata.remoteControl,
+                            harness: row().harness,
+                          },
+                        }
+                      : row().metadata,
                     type: row().metadata.inference ? "external" : "chat",
                     status: "active",
                     pinned:
