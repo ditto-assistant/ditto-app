@@ -37,7 +37,7 @@ import {
   ModerationBlockedError,
   ProblemDetailError,
 } from "@/types/errors"
-import type { ContentSafety, ToolCallResponse } from "@/types/memory"
+import type { ContentSafety, ContentV2, ToolCallResponse } from "@/types/memory"
 
 type TextCallback = (text: string) => void
 
@@ -1030,6 +1030,42 @@ export async function prompt(opts: {
         },
         { type: "text", content: text },
       ]
+      opts.onPairID?.(memory.id)
+      return text
+    }
+
+    // A reply that works through many steps before answering, for QA of the
+    // bounded Details box (its height cap and following the newest step).
+    if (inputText.toLowerCase().includes("many tool steps")) {
+      const pairId = `sim-many-tool-steps-${Date.now()}`
+      const output: ContentV2[] = []
+      for (let step = 1; step <= 14; step++) {
+        const id = `sim-step-${step}`
+        const name = step % 2 ? "search_web" : "run_code"
+        const args = JSON.stringify({ query: `step ${step}` })
+        await new Promise((resolve) => setTimeout(resolve, 220))
+        opts.onToolCallProgress?.({ id, name, arguments: args })
+        opts.onToolCallCompleted?.(id, name)
+        const result = JSON.stringify({ result: `Result for step ${step}` })
+        opts.onToolResult?.({ id, output: result })
+        output.push(
+          { type: "tool_call", content: "", toolCall: { id, name, args } },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: { id, output: result },
+          }
+        )
+      }
+      const text = "Here is the answer after fourteen steps of work."
+      opts.textCallback?.(text)
+      const memory = recordSimulatorTurn(
+        opts.sessionId,
+        opts.input,
+        text,
+        pairId
+      )
+      memory.output = [...output, { type: "text", content: text }]
       opts.onPairID?.(memory.id)
       return text
     }

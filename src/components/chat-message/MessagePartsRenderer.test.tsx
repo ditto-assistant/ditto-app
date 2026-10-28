@@ -2986,6 +2986,122 @@ describe("compact assistant transcript", () => {
     ).toHaveLength(1)
   })
 
+  it("opens Details into a bounded box of its own", async () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[...step, { type: "text", content: "Answer" }]}
+        keyPrefix="bounded"
+        compactAssistant
+      />
+    ))
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Details(?:\s|$)/ })
+    )
+    expect(screen.getByTestId("details-scroll")).toHaveClass(
+      "chat-details-scroll"
+    )
+    expect(screen.getByTestId("details-scroll")).toHaveAttribute(
+      "tabindex",
+      "0"
+    )
+    expect(screen.getByRole("region", { name: "Details" })).toBe(
+      screen.getByTestId("details-scroll")
+    )
+  })
+
+  it("follows the newest step while streaming, until the reader scrolls up", async () => {
+    let resized: (() => void) | undefined
+    const observed = new Set<Element>()
+    const original = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      constructor(callback: () => void) {
+        resized = callback
+      }
+      observe(target: Element) {
+        observed.add(target)
+      }
+      disconnect() {}
+      unobserve() {}
+    } as unknown as typeof ResizeObserver
+    try {
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          parts={[...step]}
+          keyPrefix="follow"
+          compactAssistant
+          isMessageStreaming
+        />
+      ))
+      await fireEvent.click(
+        container.querySelector<HTMLElement>(".chat-activity-group-trigger")!
+      )
+      const box = screen.getByTestId("details-scroll")
+      let height = 900
+      let boxHeight = 300
+      Object.defineProperty(box, "scrollHeight", { get: () => height })
+      Object.defineProperty(box, "clientHeight", { get: () => boxHeight })
+      resized?.()
+      expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+
+      // The follower's own scroll event, delivered after more content landed,
+      // does not stop following.
+      height = 950
+      await fireEvent.scroll(box)
+      height = 1000
+      resized?.()
+      expect(box.scrollTop).toBe(700)
+
+      // A reader scroll that lands before its scroll event still wins.
+      box.scrollTop = 200
+      height = 1000
+      resized?.()
+      expect(box.scrollTop).toBe(200)
+      // Back at the tail, the box follows again.
+      box.scrollTop = 700
+      await fireEvent.scroll(box)
+      height = 1100
+      resized?.()
+      expect(box.scrollTop).toBe(800)
+
+      // The box itself shortens while the content stays put: it re-pins.
+      expect(observed.has(box)).toBe(true)
+      boxHeight = 200
+      resized?.()
+      expect(box.scrollTop).toBe(900)
+      boxHeight = 300
+      box.scrollTop = 800
+
+      // A shrink clamps the box to its new tail; growth after it still follows.
+      height = 500
+      box.scrollTop = 200
+      await fireEvent.scroll(box)
+      height = 1300
+      resized?.()
+      expect(box.scrollTop).toBe(1000)
+
+      // The reader scrolls up to an earlier step: new steps leave them there.
+      box.scrollTop = 100
+      await fireEvent.scroll(box)
+      height = 1200
+      resized?.()
+      expect(box.scrollTop).toBe(100)
+
+      // Once opened, Details stays mounted: closing and reopening it keeps
+      // the same box, so the reader comes back to the step they were on.
+      const trigger = container.querySelector<HTMLElement>(
+        ".chat-activity-group-trigger"
+      )!
+      await fireEvent.click(trigger)
+      await fireEvent.click(trigger)
+      expect(screen.getByTestId("details-scroll")).toBe(box)
+      height = 1500
+      resized?.()
+      expect(box.scrollTop).toBe(100)
+    } finally {
+      globalThis.ResizeObserver = original
+    }
+  })
+
   it("keeps recalled memories out of Details and the answer", async () => {
     render(() => (
       <MessagePartsRenderer
