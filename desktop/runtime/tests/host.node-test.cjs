@@ -93,3 +93,52 @@ test("recovery records an interrupted run without starting it again", async t =>
   await reopened.close();
   f.host.close = async () => {};
 });
+
+test("continuations retain their engine, project and private cursor after reopening", async t => {
+  const starts = [];
+  const start = (provider, prompt, cwd, onText, options) => {
+    starts.push({ provider, cwd, ...options });
+    const child = spawnLocalTask(process.execPath, ["-e", "process.stdout.write('continued')"],
+      { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", onText);
+    return { child, result: once(child, "close").then(() => ({ text: prompt,
+      resumeCursor: { provider, sessionId: "fixture-provider-session" } })) };
+  };
+  const f = fixture(t, { start });
+  f.host.selectWorkspace(f.project);
+  const first = f.host.run("claude", "first turn");
+  assert.throws(() => f.host.run("claude", "overlap", first.sessionId), /current task/);
+  await f.host.active.get(first.id).settled;
+  assert.equal(starts[0].resumeCursor, null);
+  assert.equal(starts[0].stateDir, path.join(f.host.home, "provider-runtime"));
+  await f.host.close();
+  const reopened = new LocalRuntime({ home: path.join(f.root, "state"), start, providers: () => [] });
+  t.after(() => reopened.close());
+  reopened.selectWorkspace(f.project);
+  const resumed = reopened.run("claude", "second turn", first.sessionId);
+  assert.equal(resumed.sessionId, first.sessionId);
+  assert.deepEqual(starts[1].resumeCursor, { provider: "claude", sessionId: "fixture-provider-session" });
+  await reopened.active.get(resumed.id).settled;
+  assert.throws(() => reopened.run("codex", "wrong engine", first.sessionId), /changing project or engine/);
+  fs.mkdirSync(path.join(f.root, "another-project"));
+  reopened.selectWorkspace(path.join(f.root, "another-project"));
+  assert.throws(() => reopened.run("claude", "wrong project", first.sessionId), /changing project or engine/);
+  assert.equal(starts.length, 2, "rejected continuations must not launch an engine");
+  await reopened.close();
+  f.host.close = async () => {};
+});
+
+test("busy projects cannot hide another project's older history", t => {
+  const f = fixture(t);
+  f.host.selectWorkspace(f.project);
+  const original = f.host.store.startPiRun(f.project, "keep this project", "claude");
+  f.host.store.finishPiRun(original, "error", "original output", "private diagnostic");
+  for (let n = 0; n < 105; n++)
+    f.host.store.startPiRun(path.join(f.root, "other-project"), "other history", "codex");
+  const runs = f.host.status().runs;
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].id, original);
+  assert.equal(runs[0].response, "original output");
+  assert.equal(Object.hasOwn(runs[0], "error"), false, "private diagnostics must not cross IPC");
+});

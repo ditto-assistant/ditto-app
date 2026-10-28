@@ -1,0 +1,132 @@
+[
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/native/local-channels/discord-sidecar/LICENSE",
+    "destination": "desktop/runtime/native-src/discord-sidecar/LICENSE",
+    "sourceSha256": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+    "destinationSha256": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+    "disposition": "Peyton requires local Discord parity; credential/session and live account activation remain gated.",
+    "supersedes": {
+      "source": "native/discord-sidecar/LICENSE",
+      "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+      "sourceSha256": "e9df4c4e4e64b8168a71c3c67668dcffabbe8fca11d4ac4a7d5482562cd1679c",
+      "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
+    }
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/native/local-channels/discord-sidecar/NOTICE.md",
+    "destination": "desktop/runtime/native-src/discord-sidecar/NOTICE.md",
+    "sourceSha256": "b9b8df16e20651a3a020700124f843e75bd1228a5c9c3ec72bbe94b7b616f405",
+    "destinationSha256": "b9b8df16e20651a3a020700124f843e75bd1228a5c9c3ec72bbe94b7b616f405",
+    "disposition": "Peyton requires local Discord parity; credential/session and live account activation remain gated.",
+    "supersedes": {
+      "source": "native/discord-sidecar/NOTICE.md",
+      "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+      "sourceSha256": "b9b8df16e20651a3a020700124f843e75bd1228a5c9c3ec72bbe94b7b616f405",
+      "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
+    }
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/native/local-channels/discord-sidecar/THIRD_PARTY_LICENSES/discordgo.txt",
+    "destination": "desktop/runtime/native-src/discord-sidecar/THIRD_PARTY_LICENSES/discordgo.txt",
+    "sourceSha256": "af05d136d1a62bbf086d00094b07bf5b76da0b0be2fb804530ec0e7b9afb43eb",
+    "destinationSha256": "af05d136d1a62bbf086d00094b07bf5b76da0b0be2fb804530ec0e7b9afb43eb",
+    "disposition": "Peyton requires local Discord parity; credential/session and live account activation remain gated.",
+    "supersedes": {
+      "source": "native/discord-sidecar/THIRD_PARTY_LICENSES/discordgo.txt",
+      "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+      "sourceSha256": "b897a65f9039dd3ab067cf623d5558f09f58b22367ecf0f63686b0976da03fab",
+      "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
+    }
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/native/local-channels/discord-sidecar/go.mod",
+    "destination": "desktop/runtime/native-src/discord-sidecar/go.mod",
+    "sourceSha256": "5d730914a12b3ac651440a058c9beee184bdece349a55a046594409af0285ca7",
+    "destinationSha256": "5d730914a12b3ac651440a058c9beee184bdece349a55a046594409af0285ca7",
+    "disposition": "Peyton requires local Discord parity; credential/session and live account activation remain gated.",
+    "supersedes": {
+      "source": "native/discord-sidecar/go.mod",
+      "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+      "sourceSha256": "5d730914a12b3ac651440a058c9beee184bdece349a55a046594409af0285ca7",
+      "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
+    }
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/native/local-channels/discord-sidecar/go.sum",
+    "destination": "desktop/runtime/native-src/discord-sidecar/go.sum",
+    "sourceSha256": "2fa6144704e9af5400ec2c05cc894f196cc043b8045e00582b66a1c18a3adda6",
+    "destinationSha256": "2fa6144704e9af5400ec2c05cc894f196cc043b8045e00582b66a1c18a3adda6",
+    "disposition": "Peyton requires local Discord parity; credential/session and live account activation remain gated.",
+    "supersedes": {
+      "source": "native/discord-sidecar/go.sum",
+      "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+      "sourceSha256": "2fa6144704e9af5400ec2c05cc894f196cc043b8045e00582b66a1c18a3adda6",
+      "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
+    }
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/native/local-channels/discord-sidecar/main.go",
+    "destination": "desktop/runtime/native-src/discord-sidecar/main.go",
+    "sourceSha256": "be337b4da36f0ed029bcf38929e1f3971bdb27324bbe512b132164c8005edb98",
+    "destinationSha256": "be337b4da36f0ed029bcf38929e1f3971bdb27324bbe512b132164c8005edb98",
+    "disposition": "Peyton requires local Discord parity; credential/session and live account activation remain gated.",
+    "supersedes": {
+      "source": "native/discord-sidecar/main.go",
+      "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+      "sourceSha256": "62ef8a138aff29e5d2b3404020c240ed9814d6af83bd469d25313c3f103e83f7",
+      "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
+    }
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/native/local-channels/discord-sidecar/main_test.go",
+    "destination": "desktop/runtime/native-src/discord-sidecar/main_test.go",
+    "sourceSha256": "95740ea258050983869d458a59f0c4213e33b21922e37cdcf94e3017c0f9b108",
+    "destinationSha256": "95740ea258050983869d458a59f0c4213e33b21922e37cdcf94e3017c0f9b108",
+    "disposition": "Peyton requires local Discord parity; credential/session and live account activation remain gated.",
+    "supersedes": {
+      "source": "native/discord-sidecar/main_test.go",
+      "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+      "sourceSha256": "a119ffef64dabb4996fc242258dae8a962e521110999eeb85468afeada74b9e1",
+      "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
+    }
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/native/local-channels/discord-sidecar/remoteauth.go",
+    "destination": "desktop/runtime/native-src/discord-sidecar/remoteauth.go",
+    "sourceSha256": "20a2ea3db09984d7517c1bf0f82d7fa06e7c8255cad32d9d2461e0b0b5151b47",
+    "destinationSha256": "20a2ea3db09984d7517c1bf0f82d7fa06e7c8255cad32d9d2461e0b0b5151b47",
+    "disposition": "Peyton requires local Discord parity; credential/session and live account activation remain gated.",
+    "supersedes": {
+      "source": "native/discord-sidecar/remoteauth.go",
+      "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+      "sourceSha256": "20a2ea3db09984d7517c1bf0f82d7fa06e7c8255cad32d9d2461e0b0b5151b47",
+      "reason": "Active native build uses apps/desktop/native/local-channels, which includes additional login recovery, Discord directory/cache/error handling and tests."
+    }
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
+    "source": "apps/desktop/scripts/build-discord-sidecar.mjs",
+    "destination": "scripts/desktop/build-discord-sidecar.mjs",
+    "sourceSha256": "d87f7bffeb35e15f7bec0685941e76570d5a055627f90019325cc7e67687cae2",
+    "destinationSha256": "d1fef34cf5af868728ec8f059f92741ac95176e46a6b72ebfbb154c9e2092340",
+    "disposition": "Peyton requires local Discord parity; credential/session and live account activation remain gated.",
+    "adaptation": "Resolve source/output in app-native runtime; opt-in build does not read cloud secrets or log in."
+  }
+]
