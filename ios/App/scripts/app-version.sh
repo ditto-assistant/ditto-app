@@ -90,11 +90,11 @@ derived_build=$((major * 1000000 + minor * 1000 + patch))
   fail "App version '$version' gives build number $derived_build, above the 2100000000 ceiling shared with Android"
 
 version_name="${DITTO_IOS_VERSION_NAME:-$version}"
-# App Store Connect only accepts one to three period-separated integers here,
-# unlike Play's free-form versionName. The check also keeps line breaks out of
-# the print mode, which is appended to $GITHUB_OUTPUT line by line.
-[[ "$version_name" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] ||
-  fail "versionName '$version_name' must be one to three period-separated integers"
+# Apple requires three period-separated integers here, unlike Play's
+# free-form versionName. The check also keeps line breaks out of the print
+# mode, which is appended to $GITHUB_OUTPUT line by line.
+[[ "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+  fail "versionName '$version_name' must be three period-separated integers"
 build_number="${DITTO_IOS_BUILD_NUMBER:-$derived_build}"
 if ! [[ "$build_number" =~ ^[1-9][0-9]{0,9}$ ]] || ((build_number > 2100000000)); then
   fail "Build number '$build_number' must be a positive integer no higher than 2100000000"
