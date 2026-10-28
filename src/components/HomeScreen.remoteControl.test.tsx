@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   control: undefined as any,
   row: undefined as any,
   lookup: vi.fn(),
+  enabled: vi.fn(),
   pending: false,
 }))
 vi.mock("@capacitor/app", () => ({
@@ -65,8 +66,9 @@ vi.mock("@/hooks/useThreads", () => ({
   }),
 }))
 vi.mock("@/hooks/useSessionControl", () => ({
-  useSessionControl: (id: () => string) => {
+  useSessionControl: (id: () => string, enabled: () => boolean) => {
     mocks.lookup(id())
+    mocks.enabled(enabled())
     return {
       control: () => mocks.control,
       query: { refetch: vi.fn(), isPending: mocks.pending },
@@ -86,7 +88,9 @@ vi.mock("@/components/v2/V2FilesDirectory", () => ({
 vi.mock("@/components/v2/V2Shell", () => ({
   default: (props: any) => props.chatFeed,
 }))
-vi.mock("@/components/PendingOnboardingSetups", () => ({ default: () => null }))
+vi.mock("@/components/PendingOnboardingSetups", () => ({
+  default: () => null,
+}))
 vi.mock("@/components/ChatFeed", () => ({
   default: (props: any) => props.sendMessage,
 }))
@@ -163,4 +167,50 @@ it("keeps ordinary chats writable", () => {
     </TranslationProvider>
   ))
   expect(screen.getByTestId("ditto-composer")).toBeTruthy()
+})
+
+it("keeps passive MCP history out of Router control", () => {
+  mocks.row = {
+    id: "passive-mcp",
+    threadKind: "mcp_session",
+    metadata: {
+      kind: "inference_endpoint",
+      inference: { session: "legacy-launch" },
+    },
+  }
+  mocks.control = { placement: { kind: "local" } }
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <HomeScreen />
+    </TranslationProvider>
+  ))
+  expect(mocks.enabled).toHaveBeenLastCalledWith(false)
+  expect(screen.getByTestId("ditto-composer")).toBeTruthy()
+  expect(screen.queryByTestId("remote-composer")).toBeNull()
+})
+it("controls a native MCP session with explicit launch identity", () => {
+  mocks.row = {
+    id: "native-mcp",
+    threadKind: "mcp_session",
+    metadata: {
+      inference: { session: "legacy-launch" },
+      remoteControl: {
+        sessionId: "native-launch",
+        inference: "native",
+        transport: "channels",
+      },
+    },
+  }
+  mocks.control = { placement: { kind: "local" } }
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <HomeScreen />
+    </TranslationProvider>
+  ))
+  expect(mocks.enabled).toHaveBeenLastCalledWith(true)
+  expect(mocks.lookup).toHaveBeenLastCalledWith("native-launch")
+  expect(screen.getByTestId("remote-composer").textContent).toBe(
+    "native-launch"
+  )
+  expect(screen.queryByTestId("ditto-composer")).toBeNull()
 })

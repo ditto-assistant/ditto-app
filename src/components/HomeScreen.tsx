@@ -69,7 +69,9 @@ export default function HomeScreen() {
     sessions().find((s) => s.id === activeThreadId())
   )
   const isRouterSession = createMemo(() => {
-    const meta = activeSession()?.metadata
+    const session = activeSession()
+    if (session?.threadKind === "mcp_session") return false
+    const meta = session?.metadata
     // A Ditto Code task's thread is recorded by the Router but has no
     // Remote Control placement: its run is a job, stopped from the task bar.
     if (isCodeThreadMetadata(meta) || codeThreadJobId(activeThreadId()))
