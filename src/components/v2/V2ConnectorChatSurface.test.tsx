@@ -4497,7 +4497,7 @@ describe("GroupMe custom reaction picker", () => {
     const media = vi.spyOn(window, "matchMedia").mockImplementation(
       (query) =>
         ({
-          matches: query === "(any-pointer: coarse)",
+          matches: query === "(pointer: coarse)",
           media: query,
           addEventListener: vi.fn(),
           removeEventListener: vi.fn(),
@@ -4532,6 +4532,21 @@ describe("GroupMe custom reaction picker", () => {
       platformMessage.messageId,
       "👍"
     )
+  })
+  it("focuses search for a mouse on a hybrid touchscreen device", async () => {
+    const media = vi.spyOn(window, "matchMedia").mockImplementation(
+      (query) =>
+        ({
+          matches: query === "(any-pointer: coarse)",
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }) as unknown as MediaQueryList
+    )
+    onTestFinished(() => media.mockRestore())
+    open("groupme", 1)
+    await Promise.resolve()
+    expect(screen.getByTestId("reaction-search")).toHaveFocus()
   })
   it("keeps keyboard-opened search and the draft through viewport resizing", async () => {
     touchViewport()

@@ -1097,7 +1097,7 @@ const MessageActions: Component<{
     // A touch tap opens choices, not the software keyboard. Keyboard users
     // still land in search; a later explicit tap on search may open the IME.
     const focusSearch =
-      event.detail === 0 || !window.matchMedia("(any-pointer: coarse)").matches
+      event.detail === 0 || !window.matchMedia("(pointer: coarse)").matches
     queueMicrotask(() => {
       const target = focusSearch ? searchInput : picker
       target?.focus({ preventScroll: true })
@@ -1245,12 +1245,14 @@ const MessageActions: Component<{
       }
       dismiss(event)
     }
-    const onViewportChange = (): void => {
+    const onViewportChange = (event: Event): void => {
       syncPickerViewport()
       // A keyboard opening/closing or a rotation changes the available box,
       // not the user's intent to pick a reaction. Re-clamp instead of closing.
-      menuSize = undefined
-      transcriptBounds = undefined
+      if (event.type === "resize") {
+        menuSize = undefined
+        transcriptBounds = undefined
+      }
       if (placedAt) place(placedAt)
     }
     const visual = window.visualViewport
