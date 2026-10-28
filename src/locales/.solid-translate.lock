@@ -39317,6 +39317,30 @@
     "Tell {{harness}} what to do next…": {
       "hash": "d5d1fd1e9bfd97dc",
       "source": "Tell {{harness}} what to do next…"
+    },
+    "Avoid repeated consent prompts": {
+      "hash": "b39fc80684a56f90",
+      "source": "Avoid repeated consent prompts"
+    },
+    "Consent and terms": {
+      "hash": "6bf607ca3b9bf54e",
+      "source": "Consent and terms"
+    },
+    "iOS updates": {
+      "hash": "abe19b1024e83e60",
+      "source": "iOS updates"
+    },
+    "Keep iOS app versions in sync": {
+      "hash": "e8f6c55fce301533",
+      "source": "Keep iOS app versions in sync"
+    },
+    "The app checks your consent status before showing a prompt and recognizes your previous acceptance, so it won't ask you again. Background refreshes and versioned Terms of Service continue to work while that check completes.": {
+      "hash": "e0c5ee1f2915eebc",
+      "source": "The app checks your consent status before showing a prompt and recognizes your previous acceptance, so it won't ask you again. Background refreshes and versioned Terms of Service continue to work while that check completes."
+    },
+    "The iOS app now derives its version and build number from the release, matching Android. Its live activity extension uses the same version as the app.": {
+      "hash": "1b364637c71f0aa2",
+      "source": "The iOS app now derives its version and build number from the release, matching Android. Its live activity extension uses the same version as the app."
     }
   }
 }
