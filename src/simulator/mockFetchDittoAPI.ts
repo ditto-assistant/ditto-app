@@ -4785,7 +4785,7 @@ const handleSimulatorRequest = (
       )
       const threadId = fixture?.id ?? launchId
       const action = sessionMatch[2]
-      if (method === "GET" && launchId === "active") {
+      if (method === "GET" && launchId === "active" && !action) {
         return {
           handled: true,
           status: 200,

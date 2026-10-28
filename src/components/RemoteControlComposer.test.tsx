@@ -460,6 +460,48 @@ describe("RemoteControlComposer", () => {
     ).not.toBeDisabled()
   })
 
+  it("does not replace a completed concurrent turn with a stale queued receipt", async () => {
+    let finish: (value: {
+      turnId: string
+      status: string
+      queued: boolean
+    }) => void = () => {}
+    mocks.submitSessionTurn.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    const [control, setControl] = createSignal<SessionControl>({
+      ...localOnline,
+      online: true,
+      lastTurn: { turnId: "previous", status: "finished" },
+    })
+    renderComposer(control)
+    fireEvent.input(input(), { target: { value: "send exactly once" } })
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    setControl({
+      ...control(),
+      lastTurn: { turnId: "concurrent", status: "finished" },
+    })
+    finish({ turnId: "queued-offline", status: "host_offline", queued: true })
+    await waitFor(() =>
+      expect(screen.getByTestId("remote-control-host-offline")).toBeTruthy()
+    )
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).not.toContain("Your message is queued")
+    expect(screen.getByTestId("remote-control-host-offline")).toHaveAttribute(
+      "role",
+      "status"
+    )
+    expect(
+      screen.getByTestId("remote-control-continue-cloud")
+    ).not.toBeDisabled()
+  })
+
   it.each(["my next prompt", "first prompt"])(
     "keeps newer typing %s when an earlier queued turn completes",
     async (newerText) => {

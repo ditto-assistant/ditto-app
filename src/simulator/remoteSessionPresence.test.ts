@@ -1,12 +1,21 @@
 import { describe, expect, it } from "vitest"
 import { z } from "zod"
 import {
+  CommandCatalogSchema,
   SessionControlSchema,
   SubmitTurnResponseSchema,
 } from "@/api/sessionControl"
 import { fetchDittoAPIOrThrow } from "./mockFetchDittoAPI"
 
 describe("simulator remote session presence", () => {
+  it("routes the active-named session command catalog independently of the directory", async () => {
+    const commands = await fetchDittoAPIOrThrow(
+      "/api/v5/sessions/active/commands",
+      CommandCatalogSchema
+    )
+    expect(commands.mode).toBe("tui")
+    expect(commands.commands.length).toBeGreaterThan(0)
+  })
   it("resolves raw launch IDs separately from the device connection", async () => {
     const online = await fetchDittoAPIOrThrow(
       "/api/v5/sessions/9e9a93c3-8886-4f4e-9462-ca5a0978cc5b",

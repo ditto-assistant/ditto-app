@@ -297,13 +297,14 @@ export default function RemoteControlComposer(
           }
         : { text: body, attachmentIds, kind: "prompt" }
     try {
+      const previousTurnId = props.control.lastTurn?.turnId
       const res = await submit.mutateAsync(params)
       if (controlId() !== submitted.id) return
       setSubmissionReceipt({
         sessionId: submitted.id,
         turnId: res.turnId,
         queued: res.queued ?? res.status === "queued",
-        previousTurnId: props.control.lastTurn?.turnId,
+        previousTurnId,
       })
       if (res.status === "host_offline") {
         setOfflineSessionId(submitted.id)
@@ -508,6 +509,7 @@ export default function RemoteControlComposer(
 
       <Show when={!online()}>
         <div
+          role="status"
           class="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
           data-testid="remote-control-host-offline"
         >
