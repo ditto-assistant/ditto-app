@@ -408,6 +408,40 @@ describe("ThreadProvider", () => {
     ).toBe("Fresh native title")
   })
 
+  it("preserves a directory title against a late terminal metadata refresh while applying other fresh fields", async () => {
+    const row = makeSession("remote")
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([row])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("remote")
+    await waitFor(() =>
+      expect(
+        threads()
+          .sessions()
+          .some((item) => item.id === "remote")
+      ).toBe(true)
+    )
+    const selected = deferSelectedItems("remote")
+    const refresh = threads().refreshSelectedThreadMetadata(
+      "remote",
+      "",
+      "user-1"
+    )
+    await waitFor(() => expect(selected).toHaveLength(1))
+    threads().captureDirectoryTitleUpdate()([
+      { threadId: "remote", title: "Fresh native title", kgID: "" },
+    ])
+    selected[0]!({ item: { ...row, pinned: true }, agents: [] })
+    await refresh
+    expect(
+      threads()
+        .sessions()
+        .find((item) => item.id === "remote")
+    ).toMatchObject({ title: "Fresh native title", pinned: true })
+  })
+
   it("isolates directory title updates by graph and account generation", () => {
     const threads = renderThreadProvider(() => true)
     threads().registerThreadMetadata(makeSession("remote"))

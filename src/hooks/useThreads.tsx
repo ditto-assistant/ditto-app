@@ -908,7 +908,13 @@ export function ThreadProvider(props: {
     queueMicrotask(() => {
       refresh.joinable = false
     })
-    const inScope = () => user()?.uid === uid && activeKgID() === kgID
+    const state = titleState
+    const accountVersion = accountScopedStateVersion()
+    const inScope = () =>
+      user()?.uid === uid &&
+      activeKgID() === kgID &&
+      titleState === state &&
+      accountScopedStateVersion() === accountVersion
     refresh.done = (async () => {
       try {
         for (
@@ -917,6 +923,7 @@ export function ThreadProvider(props: {
           attempt++
         ) {
           refresh.rerun = false
+          const observedTitleRevision = titleRevision(sessionId)
           const observed = cachedSessionById(sessionId)
           if (!inScope() || !observed) return
           const fresh = await fetchDittoAPIOrThrow(
@@ -927,7 +934,15 @@ export function ThreadProvider(props: {
           const current = cachedSessionById(sessionId)
           if (!current) return
           if (current.readToken === observed.readToken) {
-            patchSidebarSession(sessionId, withLocalRead(uid, kgID, fresh.item))
+            patchSidebarSession(
+              sessionId,
+              withLocalRead(uid, kgID, {
+                ...fresh.item,
+                ...(titleRevision(sessionId) !== observedTitleRevision
+                  ? { title: current.title }
+                  : {}),
+              })
+            )
             if (!refresh.rerun) return
           }
         }
