@@ -2853,6 +2853,20 @@ describe("compact assistant transcript", () => {
       memories: [{ pairID: "memory-1", preview: "Source text" }],
     }),
   }
+  // One finished agent step, so Details has something to hold: recalled
+  // memories are not a step and stay out of it.
+  const step: ContentV2[] = [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id: "step-1", name: "run_code", args: "{}" },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "step-1", output: "{}" },
+    },
+  ]
   const usage: ContentV2 = {
     type: "token_usage",
     content: JSON.stringify({
@@ -2929,7 +2943,12 @@ describe("compact assistant transcript", () => {
   it("puts closed execution Details before the answer and pricing after it", async () => {
     const { container } = render(() => (
       <MessagePartsRenderer
-        parts={[recall, { type: "text", content: "The useful answer." }, usage]}
+        parts={[
+          recall,
+          ...step,
+          { type: "text", content: "The useful answer." },
+          usage,
+        ]}
         keyPrefix="compact-answer"
         compactAssistant
       />
@@ -2959,17 +2978,33 @@ describe("compact assistant transcript", () => {
     expect(pricing.closest(".chat-response-details")).toBeNull()
     expect(screen.queryByText("Worked")).not.toBeInTheDocument()
     await fireEvent.click(details)
-    expect(screen.getByText("Recalled Memories (1)")).toBeInTheDocument()
+    // A chat reply shows what it recalled at its head, not as a step.
+    expect(screen.queryByText("Recalled Memories (1)")).toBeNull()
     expect(container.querySelectorAll(".chat-token-usage")).toHaveLength(1)
     expect(
       screen.getAllByRole("button", { name: /^Details(?:\s|$)/ })
     ).toHaveLength(1)
   })
 
+  it("keeps recalled memories out of Details and the answer", async () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[recall, { type: "text", content: "Answer" }]}
+        keyPrefix="recall-only"
+        compactAssistant
+      />
+    ))
+    expect(screen.getByText("Answer")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /^Details(?:\s|$)/ })
+    ).toBeNull()
+    expect(screen.queryByText(/Recalled Memories/)).toBeNull()
+  })
+
   it("draws its header above Details and the answer", () => {
     const { container } = render(() => (
       <MessagePartsRenderer
-        parts={[recall, { type: "text", content: "Answer" }]}
+        parts={[recall, ...step, { type: "text", content: "Answer" }]}
         keyPrefix="header-order"
         compactAssistant
         header={<div data-testid="reply-header">Auto</div>}
@@ -3010,7 +3045,7 @@ describe("compact assistant transcript", () => {
     const onCopy = vi.fn()
     render(() => (
       <MessagePartsRenderer
-        parts={[recall, { type: "text", content: "Answer" }, usage]}
+        parts={[recall, ...step, { type: "text", content: "Answer" }, usage]}
         keyPrefix="utility-row"
         compactAssistant
         footer={<button onClick={onCopy}>Copy answer</button>}

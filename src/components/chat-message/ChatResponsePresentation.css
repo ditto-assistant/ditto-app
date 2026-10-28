@@ -456,9 +456,92 @@
     background: color-mix(in oklab, currentColor 22%, transparent);
   }
 }
+/* What Ditto recalled before answering: one quiet line at the head of the
+   reply. While the reply starts it names the first few memories as pills;
+   once finished it is the label alone. Same 21px line either way, so the
+   swap from starting to finished never moves the answer. */
+.chat-recalled-memories {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  /* Clip sideways only, so the 44px hit areas can reach past the line. */
+  overflow-x: clip;
+  overflow-y: visible;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 21px;
+  white-space: nowrap;
+}
+.chat-recalled-memories-label,
+.chat-recalled-memories-pill {
+  position: relative;
+  flex: none;
+  border-radius: 5px;
+  cursor: pointer;
+}
+/* A 44px tall hit area on a 21px line. */
+.chat-recalled-memories-label::after,
+.chat-recalled-memories-pill::after {
+  position: absolute;
+  inset: -11px 0;
+  content: "";
+}
+.chat-recalled-memories-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.chat-recalled-memories-label:hover {
+  color: var(--foreground);
+}
+.chat-recalled-memories-chevron {
+  width: 14px;
+  height: 14px;
+}
+.chat-recalled-memories-pill {
+  /* Memory titles give way on a narrow rail so "+N" always shows. */
+  flex: 0 1 auto;
+  min-width: 4ch;
+  max-width: 16ch;
+  height: 19px;
+  padding-inline: 7px;
+  overflow-x: clip;
+  overflow-y: visible;
+  background: color-mix(in oklab, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 19px;
+  text-overflow: ellipsis;
+}
+.chat-recalled-memories-more {
+  flex: none;
+}
+.chat-recalled-memories-pill:hover {
+  background: color-mix(in oklab, var(--foreground) 12%, transparent);
+}
+.chat-recalled-memories-label:focus-visible,
+.chat-recalled-memories-pill:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.chat-recalled-memories[data-starting] .chat-recalled-memories-pill {
+  animation: chat-auto-decision-in 190ms cubic-bezier(0.25, 1, 0.5, 1) both;
+}
+/* The popover trigger is the first sibling button, so the pills are
+   nth-of-type 2 onward: the first memory, the second, then "+N". */
+.chat-recalled-memories[data-starting]
+  .chat-recalled-memories-pill:nth-of-type(3) {
+  animation-delay: 50ms;
+}
+.chat-recalled-memories[data-starting]
+  .chat-recalled-memories-pill:nth-of-type(4) {
+  animation-delay: 100ms;
+}
 @media (prefers-reduced-motion: reduce) {
   .chat-reply-start,
-  .chat-reply-start * {
+  .chat-reply-start *,
+  .chat-recalled-memories * {
     animation: none !important;
     transition: none !important;
   }

@@ -16,7 +16,10 @@ import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
-import { addSimulatorConversation } from "@/simulator/mockChatState"
+import {
+  addSimulatorConversation,
+  simulatorSeedMemories,
+} from "@/simulator/mockChatState"
 import { simulatorScenario } from "@/simulator/simulatorScenario"
 import {
   isWorkflowFromChatPrompt,
@@ -1063,6 +1066,8 @@ export async function prompt(opts: {
         "anthropic/claude-opus-5",
       ],
     })
+    // Then the memories Ditto recalled, as the backend's `seed.memories`.
+    opts.onSeedMemories?.({ memories: simulatorSeedMemories })
     const chunks = text.match(/.{1,32}(?:\s|$)/g) ?? [text]
     for (const chunk of chunks) {
       await new Promise((resolve) =>
@@ -1071,6 +1076,8 @@ export async function prompt(opts: {
       opts.textCallback?.(chunk)
     }
     const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+    // The saved pair keeps what it recalled, as the backend's does.
+    memory.seedMemories = simulatorSeedMemories
     // As the backend does, the reply's usage (live `chat.usage`, and the saved
     // pair) keeps Auto's choice in its routing, so the finished reply reads the
     // same header back.

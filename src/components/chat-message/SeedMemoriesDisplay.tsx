@@ -40,7 +40,7 @@ import {
   formatMemoryDate,
 } from "./memory-result-preview"
 
-interface SeedMemory {
+export interface SeedMemory {
   pairID: string
   parent?: string
   preview?: string
@@ -77,7 +77,7 @@ interface SeedMemory {
   lexicalTerms?: number
 }
 
-interface RetrievalInfo {
+export interface RetrievalInfo {
   w1Similarity: number
   w2Recency: number
   w3Frequency: number
