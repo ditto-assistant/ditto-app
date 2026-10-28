@@ -392,15 +392,15 @@ export function ThreadProvider(props: {
       const current = cachedSessionById(selected)
       if (current && current.readToken !== observedToken)
         return { ...result, item: current }
-      return {
-        ...result,
-        item: withLocalRead(uid, kgID, {
-          ...result.item,
-          ...(current && titleRevision(selected) !== observedTitleRevision
-            ? { title: current.title }
-            : {}),
-        }),
-      }
+      const item = withLocalRead(uid, kgID, {
+        ...result.item,
+        ...(current && titleRevision(selected) !== observedTitleRevision
+          ? { title: current.title }
+          : {}),
+      })
+      if (current && item.title !== current.title)
+        advanceTitleRevision(selected)
+      return { ...result, item }
     },
     // Without global lanes, keep ONE selected metadata item live. Registered
     // creation/search snapshots cannot refresh server-generated titles on
@@ -934,15 +934,14 @@ export function ThreadProvider(props: {
           const current = cachedSessionById(sessionId)
           if (!current) return
           if (current.readToken === observed.readToken) {
-            patchSidebarSession(
-              sessionId,
-              withLocalRead(uid, kgID, {
-                ...fresh.item,
-                ...(titleRevision(sessionId) !== observedTitleRevision
-                  ? { title: current.title }
-                  : {}),
-              })
-            )
+            const item = withLocalRead(uid, kgID, {
+              ...fresh.item,
+              ...(titleRevision(sessionId) !== observedTitleRevision
+                ? { title: current.title }
+                : {}),
+            })
+            if (item.title !== current.title) advanceTitleRevision(sessionId)
+            patchSidebarSession(sessionId, item)
             if (!refresh.rerun) return
           }
         }

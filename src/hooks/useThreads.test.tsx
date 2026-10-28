@@ -442,6 +442,48 @@ describe("ThreadProvider", () => {
     ).toMatchObject({ title: "Fresh native title", pinned: true })
   })
 
+  it.each(["selected", "terminal"])(
+    "preserves a newer %s metadata title against a previously started directory request",
+    async (source) => {
+      const row = makeSession("remote")
+      if (source === "terminal")
+        queryClient.setQueryData(recentKey(), {
+          pages: [sidebarListResponse([row])],
+          pageParams: [""],
+        })
+      const selected = deferSelectedItems("remote")
+      const threads = renderThreadProvider(() => source === "selected")
+      threads().registerThreadMetadata(row)
+      threads().setActiveThreadId("remote")
+      const staleDirectory = threads().captureDirectoryTitleUpdate()
+      const refresh =
+        source === "terminal"
+          ? threads().refreshSelectedThreadMetadata("remote", "", "user-1")
+          : undefined
+      await waitFor(() => expect(selected).toHaveLength(1))
+      selected[0]!({
+        item: { ...row, title: "Newer manual title from server" },
+        agents: [],
+      })
+      await refresh
+      await waitFor(() =>
+        expect(
+          threads()
+            .sessions()
+            .find((item) => item.id === "remote")?.title
+        ).toBe("Newer manual title from server")
+      )
+      staleDirectory([
+        { threadId: "remote", title: "Older native title", kgID: "" },
+      ])
+      expect(
+        threads()
+          .sessions()
+          .find((item) => item.id === "remote")?.title
+      ).toBe("Newer manual title from server")
+    }
+  )
+
   it("isolates directory title updates by graph and account generation", () => {
     const threads = renderThreadProvider(() => true)
     threads().registerThreadMetadata(makeSession("remote"))
