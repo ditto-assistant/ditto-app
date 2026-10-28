@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
-import { cleanup, render, waitFor } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createEffect, createSignal, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   AI_DATA_CONSENT_VERSION,
@@ -50,12 +50,33 @@ afterEach(() => {
   client.clear()
 })
 
-function renderConsent() {
+function renderConsent(passiveStartup = false) {
   const fallback = vi.fn(() => <span>Loading shell</span>)
   const Shell = () => {
     const consent = useAIDataConsent()
+    const [done, setDone] = createSignal(false)
+    createEffect(() => {
+      if (
+        passiveStartup &&
+        !consent.isLoading() &&
+        !consent.hasAccepted() &&
+        !consent.isPromptOpen()
+      ) {
+        void consent.ensureAIDataConsent("post_tos", { passive: true })
+      }
+    })
     return (
       <div>
+        <span data-testid="done">{String(done())}</span>
+        <button
+          onClick={async () => {
+            await consent.ensureAIDataConsent("post_tos", { passive: true })
+            setDone(true)
+          }}
+        >
+          Check consent
+        </button>
+        <span data-testid="prompt">{String(consent.isPromptOpen())}</span>
         <span data-testid="accepted">{String(consent.hasAccepted())}</span>
         <span data-testid="loading">{String(consent.isLoading())}</span>
         <textarea aria-label="Composer" />
@@ -99,30 +120,62 @@ describe("consent shell stability", () => {
     expect(view.getByTestId("accepted").textContent).toBe("true")
   })
 
-  it.each(["empty", "error"])(
-    "adopts authoritative %s consent instead of retaining acceptance",
-    async (outcome) => {
-      client.setQueryData(queryKey(), accepted, { updatedAt: 1 })
-      let finish!: () => void
-      mocks.fetch.mockImplementation(
-        () =>
-          new Promise((resolve, reject) => {
-            finish = () =>
-              outcome === "empty"
-                ? resolve({ acknowledgements: [] })
-                : reject(new Error("offline"))
-          })
-      )
-      const view = renderConsent()
-      await waitFor(() => expect(mocks.fetch).toHaveBeenCalledOnce())
-      expect(view.getByTestId("accepted").textContent).toBe("true")
-      finish()
-      await waitFor(() =>
-        expect(view.getByTestId("accepted").textContent).toBe("false")
-      )
-      expect(view.getByTestId("loading").textContent).toBe("false")
-    }
-  )
+  it("retains known acceptance when the status refresh fails", async () => {
+    client.setQueryData(queryKey(), accepted, { updatedAt: 1 })
+    mocks.fetch.mockRejectedValue(new Error("offline"))
+    const view = renderConsent()
+    await waitFor(
+      () => expect(client.getQueryState(queryKey())?.fetchStatus).toBe("idle"),
+      { timeout: 3000 }
+    )
+    expect(view.getByTestId("accepted").textContent).toBe("true")
+    fireEvent.click(view.getByRole("button", { name: "Check consent" }))
+    expect(view.getByTestId("prompt").textContent).toBe("false")
+  })
+
+  it("does not prompt or grant consent when the status cannot be checked", async () => {
+    mocks.fetch.mockRejectedValue(new Error("offline"))
+    const view = renderConsent()
+    fireEvent.click(view.getByRole("button", { name: "Check consent" }))
+    await waitFor(
+      () => expect(client.getQueryState(queryKey())?.fetchStatus).toBe("idle"),
+      { timeout: 3000 }
+    )
+    await waitFor(
+      () => expect(view.getByTestId("done").textContent).toBe("true"),
+      { timeout: 3000 }
+    )
+    expect(view.getByTestId("accepted").textContent).toBe("false")
+    expect(view.getByTestId("prompt").textContent).toBe("false")
+  })
+
+  it("settles a failed passive startup check without repeatedly refetching", async () => {
+    mocks.fetch.mockRejectedValue(new Error("offline"))
+    const view = renderConsent(true)
+    await waitFor(
+      () => expect(mocks.fetch.mock.calls.length).toBeGreaterThanOrEqual(4),
+      { timeout: 5000 }
+    )
+    await waitFor(
+      () => expect(client.getQueryState(queryKey())?.fetchStatus).toBe("idle"),
+      { timeout: 5000 }
+    )
+    const count = mocks.fetch.mock.calls.length
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(mocks.fetch).toHaveBeenCalledTimes(count)
+    expect(view.getByTestId("prompt").textContent).toBe("false")
+    expect(view.getByTestId("accepted").textContent).toBe("false")
+  })
+
+  it("prompts for a successful response without consent", async () => {
+    mocks.fetch.mockResolvedValue({ acknowledgements: [] })
+    const view = renderConsent()
+    fireEvent.click(view.getByRole("button", { name: "Check consent" }))
+    await waitFor(() =>
+      expect(view.getByTestId("prompt").textContent).toBe("true")
+    )
+    expect(view.getByTestId("accepted").textContent).toBe("false")
+  })
 
   it("clears the previous account's consent while the new account is pending", async () => {
     const [user, setUser] = createSignal({ uid: "user-1" })
