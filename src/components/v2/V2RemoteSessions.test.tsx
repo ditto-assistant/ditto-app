@@ -150,6 +150,30 @@ it("keeps an unrecognized harness discoverable", () => {
   expect(screen.getByRole("button", { name: /Future task/ })).toBeTruthy()
 })
 
+it("puts connected sessions first and preserves activity order within each presence group", () => {
+  mocks.sessions = [
+    ["offline-new", false],
+    ["online-new", true],
+    ["offline-old", false],
+    ["online-old", true],
+  ].map(([name, online]) => ({
+    threadId: name,
+    sessionId: name,
+    title: name,
+    kgID: "",
+    harness: "claude-code",
+    host: "Mac mini",
+    online,
+    metadata: { inference: { session: name } },
+  }))
+  render(() => <V2RemoteSessions />)
+  expect(
+    screen
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("data-remote-session-id"))
+  ).toEqual(["online-new", "online-old", "offline-new", "offline-old"])
+})
+
 it("releases hidden-history IDs when its client panel unmounts", async () => {
   mocks.sessions = [
     {

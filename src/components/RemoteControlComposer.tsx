@@ -60,9 +60,10 @@ export default function RemoteControlComposer(
   const [tierLocked, setTierLocked] = createSignal(false)
   const [offlineSessionId, setOfflineSessionId] = createSignal<string>()
   const [checkingConnection, setCheckingConnection] = createSignal(false)
-  const [queuedTurn, setQueuedTurn] = createSignal<{
+  const [submissionReceipt, setSubmissionReceipt] = createSignal<{
     sessionId: string
     turnId: string
+    queued: boolean
     previousTurnId?: string
   }>()
   const [continuing, setContinuing] = createSignal(false)
@@ -165,13 +166,20 @@ export default function RemoteControlComposer(
   const online = () => connectionOnline() && offlineSessionId() !== controlId()
   const deviceOnline = () => props.control.host?.online === true
   const queuedForReconnect = () => {
-    const local = queuedTurn()
+    const local = submissionReceipt()
     const last = props.control.lastTurn
-    if (last?.queued && last.status === "host_offline") return true
-    if (!local || local.sessionId !== controlId()) return false
-    return last?.turnId === local.turnId
-      ? last.queued === true
-      : last?.turnId === local.previousTurnId
+    // The submit response wins over the previous polled receipt until the
+    // server catches up. A completed receipt must never look queued again.
+    if (
+      local?.sessionId === controlId() &&
+      last?.turnId !== local.turnId &&
+      last?.turnId === local.previousTurnId
+    )
+      return local.queued
+    return (
+      last?.queued === true &&
+      (last.status === "host_offline" || last.status === "queued")
+    )
   }
   // A poll observing an actual reconnect can clear a prior delivery failure.
   // Otherwise Check connection obtains a fresh answer without resending text.
@@ -289,16 +297,15 @@ export default function RemoteControlComposer(
     try {
       const res = await submit.mutateAsync(params)
       if (controlId() !== submitted.id) return
+      setSubmissionReceipt({
+        sessionId: submitted.id,
+        turnId: res.turnId,
+        queued: res.queued ?? res.status === "queued",
+        previousTurnId: props.control.lastTurn?.turnId,
+      })
       if (res.status === "host_offline") {
         setOfflineSessionId(submitted.id)
         if (!res.queued) return
-        setQueuedTurn({
-          sessionId: submitted.id,
-          turnId: res.turnId,
-          previousTurnId: props.control.lastTurn?.turnId,
-        })
-      } else {
-        setQueuedTurn(undefined)
       }
       if (draftRevision === submitted.revision) setText("")
       const consumed = new Set(submitted.attachments.map((a) => a.key))

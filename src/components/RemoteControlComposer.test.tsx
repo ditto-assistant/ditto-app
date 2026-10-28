@@ -391,6 +391,20 @@ describe("RemoteControlComposer", () => {
     ).not.toContain("Your message has not been sent.")
   })
 
+  it("does not describe a completed receipt as queued after a later disconnect", () => {
+    renderComposer({
+      ...localOnline,
+      online: false,
+      lastTurn: { turnId: "completed", status: "finished", queued: true },
+    })
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).not.toContain("Your message is queued")
+    expect(
+      screen.getByTestId("remote-control-continue-cloud")
+    ).not.toBeDisabled()
+  })
+
   it.each(["my next prompt", "first prompt"])(
     "keeps newer typing %s when an earlier queued turn completes",
     async (newerText) => {

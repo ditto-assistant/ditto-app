@@ -57,8 +57,12 @@ export default function V2RemoteSessions(props: {
   const rows = createMemo(() => {
     void query.dataUpdatedAt
     if (kg() === undefined) return []
-    return (untrack(() => query.data)?.sessions ?? []).filter(
-      (row) => row.kgID === (kg() ?? "")
+    return (
+      (untrack(() => query.data)?.sessions ?? [])
+        .filter((row) => row.kgID === (kg() ?? ""))
+        // Stable sort retains the server's activity order inside each group,
+        // while disconnected history cannot bury the sessions one can control.
+        .sort((left, right) => Number(right.online) - Number(left.online))
     )
   })
   const groups = createMemo(() =>
