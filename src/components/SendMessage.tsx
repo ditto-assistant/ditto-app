@@ -8169,38 +8169,36 @@ export default function SendMessage(props: SendMessageProps) {
     }
   })
 
+  // Capture listeners attach in the ref callback, so an element that mounts
+  // late (behind a Loading boundary) or remounts (composer mode switches)
+  // gets one too. Each listener lives and dies with its element.
   function captureEvent<T extends HTMLElement, E extends Event>(
     type: string,
     handler: (event: E & { currentTarget: T }) => void
   ) {
-    let target: T | undefined
-    onSettled(() => {
-      const element = target
-      if (!element) return
-      const listener = (event: Event) =>
-        handler(event as E & { currentTarget: T })
-      element.addEventListener(type, listener, true)
-      return () => element.removeEventListener(type, listener, true)
-    })
     return (element: T) => {
-      target = element
+      element.addEventListener(
+        type,
+        (event) => handler(event as E & { currentTarget: T }),
+        true
+      )
     }
   }
 
-  onSettled(() => {
-    const textarea = textAreaRef
-    if (!textarea) return
-    const handlePointerDown = (event: PointerEvent) => {
-      if (event.currentTarget instanceof HTMLTextAreaElement) {
-        focusNativeComposerOnPointerDown(
-          event as PointerEvent & { currentTarget: HTMLTextAreaElement }
-        )
-      }
-    }
-    textarea.addEventListener("pointerdown", handlePointerDown, true)
-    return () =>
-      textarea.removeEventListener("pointerdown", handlePointerDown, true)
-  })
+  const attachTextarea = (textarea: HTMLTextAreaElement) => {
+    textAreaRef = textarea
+    textarea.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (event.currentTarget instanceof HTMLTextAreaElement) {
+          focusNativeComposerOnPointerDown(
+            event as PointerEvent & { currentTarget: HTMLTextAreaElement }
+          )
+        }
+      },
+      true
+    )
+  }
 
   const vibrateLight = () => triggerHaptic(HapticPattern.Light)
   const v2ContextPointerStarts = new Map<
@@ -9058,7 +9056,7 @@ export default function SendMessage(props: SendMessageProps) {
                   scrollTop={composerScrollTop()}
                 />
                 <Textarea
-                  ref={textAreaRef}
+                  ref={attachTextarea}
                   // Stable handle for the simulator harnesses. The placeholder
                   // is state-dependent (queue, streaming, shell variant), so it
                   // cannot identify the composer.

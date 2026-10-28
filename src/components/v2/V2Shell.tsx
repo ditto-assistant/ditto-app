@@ -354,11 +354,16 @@ export default function V2Shell(props: V2ShellProps) {
     viewport: typeof window === "undefined" ? 0 : window.innerWidth,
   })
 
+  // The sidebar mounts under <Show when={isDesktop()}>, so it can appear (or
+  // be replaced) long after this component settles. Observe whichever element
+  // the ref last delivered; the effect re-runs and cleans up per element.
+  const [desktopSidebarElement, setDesktopSidebarElement] =
+    createSignal<HTMLElement>()
   const observeDesktopSidebarBounds = (element: HTMLElement): void => {
     desktopSidebarRef = element
+    setDesktopSidebarElement(element)
   }
-  onSettled(() => {
-    const element = desktopSidebarRef
+  createEffect(desktopSidebarElement, (element) => {
     if (!element) return
     const sync = (): void => {
       setDesktopSidebarBounds({
