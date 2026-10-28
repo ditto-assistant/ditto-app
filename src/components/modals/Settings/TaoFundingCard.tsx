@@ -331,18 +331,12 @@ const WebTaoFundingCard: Component = () => {
   return (
     <V2SettingsGroup
       title={<T>Pay with TAO or alpha</T>}
-      description={<T>Add dollar credits for inference and evaluation.</T>}
+      description={<T>Add dollar credits to your Ditto balance.</T>}
     >
       <div class="min-w-0 space-y-4 p-4" data-testid="live-tao-funding">
         <p class="break-words text-sm">
           <T>
             Credits go to <Var>{user()?.email ?? user()?.uid}</Var>.
-          </T>
-        </p>
-        <p class="text-sm text-muted-foreground">
-          <T>
-            Submission admission is 0.05 TAO. Evaluation inference uses your
-            Ditto credits separately, within the budget you approve.
           </T>
         </p>
         <div
