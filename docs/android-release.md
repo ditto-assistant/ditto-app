@@ -189,8 +189,14 @@ needs a macOS runner, an App Store Connect API key, and provisioning-profile
 management (fastlane match or equivalent) — a materially bigger lift than
 Android, which is why Android went first.
 
-Note that iOS versions are still hand-edited (`MARKETING_VERSION` /
-`CURRENT_PROJECT_VERSION` in `ios/App/App.xcodeproj/project.pbxproj`), currently
-`2.12.1` (2012001). Bump them by hand to the release tag, using the same
-`major×1000000 + minor×1000 + patch` build number as Android's `versionCode`,
-until that work lands (DITTO-1590).
+Versioning is already shared. `ios/App/scripts/app-version.sh` resolves the
+version from the same inputs as `android/app/build.gradle` (`DITTO_APP_VERSION`,
+else the higher of `package.json` and the newest reachable `vX.Y.Z` tag) and
+uses the same `major×1000000 + minor×1000 + patch` formula for
+`CFBundleVersion`. A "Stamp app version" Run Script phase in the App and
+DittoLiveActivities targets writes it into each built `Info.plist`, so an
+archive of a release commit carries the same version and build number Android
+shipped. The pbxproj `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` only show
+in Xcode's UI. Run the script with no arguments to print the resolved
+`versionName=` / `buildNumber=` lines; a future iOS release job can read those
+the way this workflow reads `:app:printVersion` (DITTO-1590).
