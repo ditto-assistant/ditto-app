@@ -266,7 +266,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
       return tosQuery.isPending
     },
     get statusLoading() {
-      return status() === null
+      return status() === null && !statusQuery.isError && !tosQuery.isError
     },
     get error() {
       return tosQuery.error?.message || statusQuery.error?.message || null

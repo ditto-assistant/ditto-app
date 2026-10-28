@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createEffect, createSignal, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   AI_DATA_CONSENT_VERSION,
@@ -50,11 +50,21 @@ afterEach(() => {
   client.clear()
 })
 
-function renderConsent() {
+function renderConsent(passiveStartup = false) {
   const fallback = vi.fn(() => <span>Loading shell</span>)
   const Shell = () => {
     const consent = useAIDataConsent()
     const [done, setDone] = createSignal(false)
+    createEffect(() => {
+      if (
+        passiveStartup &&
+        !consent.isLoading() &&
+        !consent.hasAccepted() &&
+        !consent.isPromptOpen()
+      ) {
+        void consent.ensureAIDataConsent("post_tos", { passive: true })
+      }
+    })
     return (
       <div>
         <span data-testid="done">{String(done())}</span>
@@ -137,6 +147,24 @@ describe("consent shell stability", () => {
     )
     expect(view.getByTestId("accepted").textContent).toBe("false")
     expect(view.getByTestId("prompt").textContent).toBe("false")
+  })
+
+  it("settles a failed passive startup check without repeatedly refetching", async () => {
+    mocks.fetch.mockRejectedValue(new Error("offline"))
+    const view = renderConsent(true)
+    await waitFor(
+      () => expect(mocks.fetch.mock.calls.length).toBeGreaterThanOrEqual(4),
+      { timeout: 5000 }
+    )
+    await waitFor(
+      () => expect(client.getQueryState(queryKey())?.fetchStatus).toBe("idle"),
+      { timeout: 5000 }
+    )
+    const count = mocks.fetch.mock.calls.length
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(mocks.fetch).toHaveBeenCalledTimes(count)
+    expect(view.getByTestId("prompt").textContent).toBe("false")
+    expect(view.getByTestId("accepted").textContent).toBe("false")
   })
 
   it("prompts for a successful response without consent", async () => {

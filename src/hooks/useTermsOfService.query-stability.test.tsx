@@ -79,6 +79,7 @@ function renderShell() {
         <OnboardingGate />
         <span data-testid="prompt">{String(check.showTOS())}</span>
         <span data-testid="accepted">{String(check.hasAccepted)}</span>
+        <span data-testid="error">{service.error}</span>
         <span data-testid="pending">{String(service.statusLoading)}</span>
         <span data-testid="status">
           {String(service.status?.has_accepted ?? false)}
@@ -157,6 +158,32 @@ describe("terms startup query stability", () => {
       expect(view.getByTestId("prompt").textContent).toBe("true")
     )
   })
+
+  it.each(["terms", "status"])(
+    "settles a failed %s lookup without prompting from cached rejection",
+    async (source) => {
+      client.setQueryData(statusKey(), { has_accepted: false })
+      const view = renderShell()
+      await waitFor(() => expect(replies.size).toBe(2))
+      // Settle the real query observer in its terminal error state without
+      // waiting through TanStack's retry backoff.
+      const key = source === "terms" ? termsKey : statusKey()
+      client
+        .getQueryCache()
+        .find({ queryKey: key })!
+        .setState({
+          status: "error",
+          error: new Error("offline"),
+          fetchStatus: "idle",
+        })
+      await waitFor(() =>
+        expect(view.getByTestId("error").textContent).toBe("offline")
+      )
+      expect(view.getByTestId("pending").textContent).toBe("false")
+      expect(view.getByTestId("prompt").textContent).toBe("false")
+      expect(mocks.navigate).not.toHaveBeenCalled()
+    }
+  )
 
   it("adopts an authoritative unaccepted status", async () => {
     const view = renderShell()
