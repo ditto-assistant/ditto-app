@@ -236,6 +236,39 @@
   line-height: 1;
 }
 
+.v2-agent-avatar[data-paper] {
+  background: none;
+}
+
+/* Paper family tints (light paper on every theme, like printed stock). */
+.v2-paper-avatar {
+  --pa-fill: oklch(85% 0.06 220);
+  --pa-fold: oklch(91% 0.032 88);
+  --pa-ink: oklch(20% 0.045 245);
+  display: block;
+  overflow: visible;
+}
+.v2-paper-avatar[data-tint="signal"] {
+  --pa-fill: oklch(84% 0.08 155);
+  --pa-fold: oklch(89% 0.06 153);
+  --pa-ink: oklch(18% 0.03 164);
+}
+.v2-paper-avatar[data-tint="vermilion"] {
+  --pa-fill: oklch(86% 0.035 30);
+  --pa-fold: oklch(91% 0.025 68);
+  --pa-ink: oklch(19% 0.012 30);
+}
+.v2-paper-avatar[data-tint="parchment"] {
+  --pa-fill: oklch(86% 0.04 72);
+  --pa-fold: oklch(93% 0.024 75);
+  --pa-ink: oklch(21% 0.028 52);
+}
+.v2-paper-avatar[data-tint="carbon"] {
+  --pa-fill: oklch(86% 0.007 270);
+  --pa-fold: oklch(93% 0.004 85);
+  --pa-ink: oklch(18% 0.008 60);
+}
+
 .v2-agent-avatar[data-kind="main"] {
   background: var(--v2-ink);
   color: var(--v2-canvas);
