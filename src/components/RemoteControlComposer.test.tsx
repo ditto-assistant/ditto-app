@@ -2017,9 +2017,8 @@ describe("capability-driven Claude delivery modes", () => {
     fireEvent.keyDown(input(), { key: "Enter", isComposing: true })
     expect(input().value).toBe("/compact")
     fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
-    expect(input().value).toBe("/compact")
+    expect(input().value).toBe("/compact ")
     expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
-    fireEvent.keyDown(input(), { key: "Enter" })
     fireEvent.keyDown(input(), { key: "Enter" })
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
@@ -2224,6 +2223,71 @@ describe("capability-driven Claude delivery modes", () => {
     )
   })
 
+  it.each(["queue", "steer"] as const)(
+    "uses uncertainty copy for the attempted operation (%s)",
+    async (mode) => {
+      mocks.submitSessionTurn.mockRejectedValue({
+        status: 409,
+        code: "session_delivery_unconfirmed",
+      })
+      renderComposer(running, session, () => owner())
+      fireEvent.input(input(), { target: { value: "keep input" } })
+      fireEvent.click(
+        screen.getByTestId(
+          mode === "steer" ? "remote-control-send-now" : "remote-control-send"
+        )
+      )
+      await waitFor(() =>
+        expect(mocks.fileErrorNotification).toHaveBeenCalled()
+      )
+      const calls = JSON.stringify(mocks.fileErrorNotification.mock.calls)
+      expect(calls).toContain(
+        mode === "steer" ? "Send now was not confirmed" : "Could not send turn"
+      )
+      if (mode === "queue") expect(calls).not.toContain("Send now")
+      expect(input().value).toBe("keep input")
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it.each(["scope", "api"])(
+    "retires a ready but never-submitted attempt after its %s changes",
+    async (changed) => {
+      const [active, setActive] = createSignal(true)
+      let prepared = 0
+      const submissionKeys = () =>
+        Array.from({ length: localStorage.length }, (_, index) =>
+          localStorage.key(index)
+        ).filter((key) => key?.includes("remote-submission:"))
+      Object.defineProperty(navigator, "locks", {
+        configurable: true,
+        value: {
+          request: (
+            _name: string,
+            _options: unknown,
+            run: () => { kind?: string }
+          ) => {
+            const result = run()
+            if (result?.kind === "ready") {
+              expect(submissionKeys()).toHaveLength(1)
+              if (changed === "scope") setActive(false)
+              else mocks.api = "https://other-api.heyditto.ai"
+              prepared++
+            }
+            return Promise.resolve(result)
+          },
+        },
+      })
+      renderComposer(running, session, () => owner(), active)
+      fireEvent.input(input(), { target: { value: "never left preparation" } })
+      fireEvent.click(screen.getByTestId("remote-control-send-now"))
+      await waitFor(() => expect(prepared).toBe(1))
+      await waitFor(() => expect(submissionKeys()).toEqual([]))
+      expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+      expect(input().value).toBe("never left preparation")
+    }
+  )
+
   it("keeps Stop independent while preparation is held and rejects a newer draft before POST", async () => {
     let resume!: () => void
     Object.defineProperty(navigator, "locks", {
@@ -2415,6 +2479,58 @@ describe("capability-driven Claude delivery modes", () => {
       (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
     ).toBe(true)
     expect(input().value).toBe("check before retrying")
+  })
+
+  it.each([false, true])(
+    "completes CtrlEnter palette queries without sending partial text (active=%s)",
+    async (active) => {
+      mocks.getSessionCommands.mockResolvedValue({
+        mode: "tui",
+        commands: [
+          {
+            name: "review-pr",
+            description: "Review",
+            source: "builtin",
+            headless: true,
+          },
+        ],
+      })
+      renderComposer(active ? running : localOnline, session, () => owner())
+      fireEvent.input(input(), { target: { value: "/revie" } })
+      await screen.findByRole("option")
+      const field = input()
+      fireEvent.keyDown(field, { key: "Enter", ctrlKey: true })
+      expect(input()).toBe(field)
+      expect(input().value).toBe("/review-pr ")
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    }
+  )
+
+  it("keeps active unsupported CtrlEnter explicit even while the palette is open", async () => {
+    mocks.getSessionCommands.mockResolvedValue({
+      mode: "tui",
+      commands: [
+        {
+          name: "review-pr",
+          description: "Review",
+          source: "builtin",
+          headless: true,
+        },
+      ],
+    })
+    renderComposer(running, session, () =>
+      owner({ ...tuiDelivery, steer: false })
+    )
+    fireEvent.input(input(), { target: { value: "/revie" } })
+    await screen.findByRole("option")
+    fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+    expect(input().value).toBe("/revie")
+    expect(mocks.toast.message).toHaveBeenCalledWith(
+      "Send now isn't supported for this session. Use its normal Send action."
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
   })
 })
 

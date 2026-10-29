@@ -317,7 +317,8 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
   }
   const interruptTurn = (captured: RemoteSessionScope) =>
     runWrite(captured, "interrupt", async () => {
-      if (!isCurrent(captured) || !control()?.capabilities.canInterrupt)
+      const capability = control()?.capabilities
+      if (!isCurrent(captured) || !capability?.canInterrupt || capability.promptDelivery?.interrupt === false)
         throw new Error("You do not have permission for this session action")
       return interruptRemoteSessionTurn(captured, captured.user)
     })

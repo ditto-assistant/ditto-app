@@ -392,3 +392,22 @@ it("uses the same exclusive lock for one durable payload across page account gen
   expect(lock).toHaveBeenCalledTimes(2)
   expect(lock.mock.calls[0][0]).toBe(lock.mock.calls[1][0])
 })
+
+it("retires only its newly written candidate after failed readback, before any send can start", async () => {
+  const backing = localStorage
+  faultStorage({
+    setItem: (key: string, _value: string) =>
+      backing.setItem(key, "invalid record"),
+  })
+  expect(
+    await prepareRemoteSubmissionIntent(
+      scope(),
+      api,
+      payload(),
+      revisions,
+      () => true
+    )
+  ).toEqual({ kind: "unavailable" })
+  expect(remoteSubmissionIntents(scope(), api)).toEqual([])
+  expect(backing.length).toBe(0)
+})

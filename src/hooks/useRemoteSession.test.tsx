@@ -420,3 +420,27 @@ it("does not downgrade a supported session after an unconfirmed delivery or unav
   expect(mocks.submit).toHaveBeenCalledTimes(1)
   expect(mocks.interrupt).toHaveBeenCalledTimes(1)
 })
+
+it.each([false, undefined])(
+  "honors explicit interrupt support while preserving legacy Stop (declared=%s)",
+  async (declared) => {
+    mocks.getControl.mockImplementation(async () => {
+      const value = modernControl()
+      if (declared === undefined) value.capabilities.promptDelivery = undefined
+      else value.capabilities.promptDelivery!.interrupt = declared
+      return value
+    })
+    const h = mount()
+    await waitFor(() =>
+      expect(h.remote.control()?.capabilities.canInterrupt).toBe(true)
+    )
+    if (declared === false) {
+      await expect(h.remote.interrupt()).rejects.toThrow("permission")
+      expect(mocks.interrupt).not.toHaveBeenCalled()
+    } else {
+      await h.remote.interrupt()
+      expect(mocks.interrupt).toHaveBeenCalledTimes(1)
+    }
+    expect(h.remote.control()?.capabilities.canPrompt).toBe(true)
+  }
+)

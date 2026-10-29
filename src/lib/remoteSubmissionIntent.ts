@@ -171,8 +171,13 @@ export async function prepareRemoteSubmissionIntent(
           persisted?.prompt !== payload ||
           (persisted.meta as IntentMeta | undefined)?.remoteSubmission
             ?.attemptId !== attemptId
-        )
+        ) {
+          // This candidate has never left preparation, and this callback still
+          // holds its payload lock. Retire only this newly written key; a failed
+          // removal remains fenced rather than erasing an unknown earlier send.
+          discardDraft(key)
           return { kind: "unavailable" } as const
+        }
         return {
           kind: "ready",
           intent: { scope: key, digest, payload, attemptId },

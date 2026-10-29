@@ -113,7 +113,13 @@ export const COMMAND_SOURCE_ORDER: Record<CommandSource, number> = {
 
 export const SubmitTurnResponseSchema = z.object({
   turnId: z.string(),
-  status: z.enum(["delivered", "queued", "host_offline"]),
+  status: z.enum([
+    "delivered",
+    "queued",
+    "host_offline",
+    "running",
+    "finished",
+  ]),
 })
 export type SubmitTurnResponse = z.infer<typeof SubmitTurnResponseSchema>
 

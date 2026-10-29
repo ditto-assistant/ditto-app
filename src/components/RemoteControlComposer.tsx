@@ -618,8 +618,13 @@ export default function RemoteControlComposer(
           !stillCurrent(scope) ||
           sending !== sendGeneration ||
           uploaded.api !== getAPIBaseURL()
-        )
+        ) {
+          // Preparation never submitted this attempt. Its exact key/UUID CAS
+          // may be retired after leaving the view without touching a new scope.
+          if (prepared.kind === "ready")
+            await releaseRemoteSubmissionIntent(prepared.intent, () => true)
           return
+        }
         refreshIntents()
         if (prepared.kind !== "ready") {
           if (prepared.kind === "unavailable") setPreparationFailed(true)
@@ -725,8 +730,7 @@ export default function RemoteControlComposer(
       }
       notifyError(error, t, {
         operation: t(
-          (intent && !definiteRefusal) ||
-            getErrorCode(error) === "session_delivery_unconfirmed"
+          intent && !definiteRefusal
             ? msg(
                 "Send now was not confirmed. Check the terminal before trying again."
               )
@@ -821,6 +825,18 @@ export default function RemoteControlComposer(
     ) {
       event.preventDefault()
       if (control().lastTurn?.status === "unknown") return
+      // Completion composes a command; it must never send a partial palette
+      // query. An active unsupported session still keeps Ctrl+Enter's explicit
+      // Send-now refusal rather than quietly queuing or completing input.
+      if (
+        (!turnActive() || offerSteer()) &&
+        control().capabilities.canRunCommands &&
+        paletteOpen() &&
+        paletteItems().length
+      ) {
+        insertCommand(paletteItems()[paletteIndex()] ?? paletteItems()[0])
+        return
+      }
       if (offerSteer() && deliveryAllowed("steer", text())) void send("steer")
       else if (!turnActive()) void send()
       else
