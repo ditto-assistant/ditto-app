@@ -413,6 +413,11 @@ it("introduces another bot in its own empty chat", () => {
     screen.getByRole("heading", { name: "Message Research agent" })
   ).toBeVisible()
   expect(screen.getByText("Synthesize research with sources.")).toBeVisible()
+  // Its starters are about this bot, not Main's memory-based suggestions.
+  const starters = screen.getByRole("group", { name: "Start with a prompt" })
+  expect(starters).toHaveTextContent("What can you do?")
+  expect(starters).toHaveTextContent("Try a first task")
+  expect(starters).not.toHaveTextContent("Prioritize a project decision")
   threadState.activeThreadId = null
   threadState.sessions = []
   threadState.agents = []

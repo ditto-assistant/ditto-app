@@ -23,6 +23,7 @@ import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { useThreads } from "@/hooks/useThreads"
 import { activeBotFor } from "./v2ActiveBot"
+import { botStarters } from "./v2BotStarters"
 import V2AgentAvatar from "./V2AgentAvatar"
 
 export default function V2HomeSurface() {
@@ -111,7 +112,9 @@ export function V2ThreadEmptyState(props: { heading?: string } = {}) {
   )
   const heading = () =>
     props.heading ??
-    (bot() ? `Message ${bot()!.name}` : "What can I help with?")
+    (bot()
+      ? t(msg("Message {{name}}"), { name: bot()!.name })
+      : t(msg("What can I help with?")))
   const botDescription = () => {
     const value = bot()?.metadata.description
     return typeof value === "string" ? value.trim() : ""
@@ -126,10 +129,14 @@ export function V2ThreadEmptyState(props: { heading?: string } = {}) {
   // in place of the last everyday starter so the row stays three long.
   const workflowStarter = useWorkflowStarter()
   const suggestedWorkflow = () =>
-    !pendingAgentThread() || pendingAgentThread()?.agentId === "main"
+    !bot() &&
+    (!pendingAgentThread() || pendingAgentThread()?.agentId === "main")
       ? workflowStarter.recommendation()
       : undefined
   const starters = createMemo(() => {
+    // A bot's chat starts from what that bot does, not Main's suggestions.
+    const current = bot()
+    if (current) return botStarters(current, t)
     const list = welcomeSuggestions.isPending
       ? WELCOME_SUGGESTION_FALLBACKS
       : (queryData(welcomeSuggestions)?.suggestions ??
