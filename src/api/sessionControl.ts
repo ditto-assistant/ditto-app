@@ -154,8 +154,10 @@ export const sessionPath = (threadId: string) =>
 
 export type SubmitTurnParams = {
   text: string
-  /** Upload ids from the uploads API (`fileID`); any mime type. */
+  /** Content ids from POST /api/v5/uploads; legacy v2 fileIDs do not resolve. */
   attachmentIds: string[]
+  /** Preserve original display names; upload_blobs stores bytes, not filenames. */
+  attachments?: { id: string; name: string }[]
   /** `command` runs a harness command or skill; `prompt` (default) is text. */
   kind?: "prompt" | "command"
   command?: { name: string; args: string }
