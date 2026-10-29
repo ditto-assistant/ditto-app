@@ -1,0 +1,19 @@
+/* Reserve both ghost lines and actions before polling. Publishing a captured
+   result never resizes the composer or its adjacent transcript viewport. */
+.remote-router-suggestion {
+  padding-bottom: 44px;
+}
+
+.remote-router-suggestion textarea {
+  min-height: 80px;
+}
+
+.remote-router-suggestion .prompt-suggestion-ghost {
+  overflow-y: auto !important;
+}
+
+.remote-router-suggestion .prompt-suggestion-actions {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+}

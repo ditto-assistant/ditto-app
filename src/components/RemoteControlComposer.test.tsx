@@ -12,6 +12,7 @@ import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SessionControl } from "@/api/sessionControl"
 import type { Session } from "@/api/sessions"
+import type { RouterSuggestionSnapshot } from "@/api/routerSuggestions"
 import {
   noRemoteSessionCapabilities,
   type RemoteSessionControl,
@@ -45,12 +46,43 @@ const mocks = vi.hoisted(() => ({
   fileErrorNotification: vi.fn(),
   afterStage: undefined as (() => void) | undefined,
   rejectRestore: false,
+  afterSuggestionAccept: undefined as (() => void) | undefined,
+  getRouterSuggestion: vi.fn(),
+  autocomplete: vi.fn(),
   toast: {
     error: vi.fn(),
     warning: vi.fn(),
     message: vi.fn(),
     success: vi.fn(),
   },
+}))
+
+vi.mock("@/hooks/useRouterSuggestion", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/hooks/useRouterSuggestion")>()
+  return {
+    ...actual,
+    useRouterSuggestion: (
+      ...args: Parameters<typeof actual.useRouterSuggestion>
+    ) => {
+      const value = actual.useRouterSuggestion(...args)
+      return {
+        ...value,
+        accept: async () => {
+          const text = await value.accept()
+          mocks.afterSuggestionAccept?.()
+          return text
+        },
+      }
+    },
+  }
+})
+vi.mock("@/api/routerSuggestions", () => ({
+  getRouterSuggestion: (...args: unknown[]) =>
+    mocks.getRouterSuggestion(...args),
+}))
+vi.mock("@/hooks/usePromptAutocompletePreference", () => ({
+  usePromptAutocomplete: () => () => mocks.autocomplete(),
 }))
 
 vi.mock("@/api/sessionControl", async (importOriginal) => {
@@ -274,6 +306,7 @@ beforeEach(() => {
   clearAllLocalDrafts()
   mocks.afterStage = undefined
   mocks.rejectRestore = false
+  mocks.afterSuggestionAccept = undefined
   mocks.api = "https://pr-test-api.heyditto.ai"
 })
 
@@ -1691,4 +1724,253 @@ it("warns when protected-only quota prevents saving the current draft, without d
     })?.prompt
   ).toBe("Latest saved text")
   expect(screen.getByText("keep-local.png")).toBeTruthy()
+})
+
+describe("captured native Router suggestions", () => {
+  const nativeSessionId = "b115064c-9110-46fa-a545-dcb4c07a1bcc"
+  const endpointId = "62a0b3c9-50a6-44bd-a755-ff1a772106e1"
+  const capturedSession = {
+    ...session,
+    metadata: {
+      ...session.metadata,
+      remoteControl: {
+        sessionId: "abc",
+        nativeSessionId,
+        harness: "claude-code",
+        inference: "router",
+        transport: "cli",
+      },
+      inference: { ...session.metadata?.inference, endpointId },
+    },
+  } as Session
+  function captured(): RouterSuggestionSnapshot {
+    return {
+      revision: 4,
+      turnKey: "saved-real-turn",
+      suggestion: {
+        id: "captured-four",
+        source: "claude-router",
+        text: "Retest the remaining case",
+        controlId: "abc",
+        nativeSessionId,
+        endpointId,
+        threadId: session.id,
+        kgId: "",
+        revision: 4,
+        turnKey: "saved-real-turn",
+        inferenceSessionId: "internal-inference",
+        createdAt: new Date(Date.now() - 100).toISOString(),
+        expiresAt: new Date(Date.now() + 120_000).toISOString(),
+      },
+    }
+  }
+  beforeEach(() => {
+    mocks.getRouterSuggestion.mockReset().mockResolvedValue(captured())
+    mocks.autocomplete.mockReset().mockReturnValue(true)
+    mocks.submitSessionTurn.mockReset()
+    mocks.interruptSessionTurn.mockReset().mockResolvedValue(undefined)
+    mocks.getSessionCommands.mockResolvedValue({ commands: [] })
+  })
+  const remoteInput = () =>
+    document.getElementById("remote-control-input") as HTMLTextAreaElement
+
+  it("keeps native ghost text outside the draft and composes only after an explicit fresh acceptance", async () => {
+    const view = renderComposer(localOnline, capturedSession)
+    const field = remoteInput()
+    field.focus()
+    view.container.scrollTop = 137
+    await waitFor(() =>
+      expect(screen.getByTestId("prompt-suggestion-text").textContent).toBe(
+        "Retest the remaining case"
+      )
+    )
+    const draftScope = {
+      uid: "test-user",
+      accountVersion: 1,
+      agentID: `remote-control:${session.id}`,
+      kgID: "",
+      localOnly: true,
+    }
+    expect(readLocalDraft(draftScope)?.prompt ?? "").toBe("")
+    expect(field.value).toBe("")
+    fireEvent.keyDown(field, { key: "Enter" })
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    fireEvent.keyDown(field, { key: "Tab" })
+    await waitFor(() =>
+      expect(readLocalDraft(draftScope)?.prompt).toBe(
+        "Retest the remaining case"
+      )
+    )
+    expect(remoteInput()).toBe(field)
+    expect(field.value).toBe("Retest the remaining case")
+    expect(field.selectionStart).toBe(field.value.length)
+    expect(document.activeElement).toBe(field)
+    expect(view.container.scrollTop).toBe(137)
+    expect(mocks.getRouterSuggestion).toHaveBeenCalledTimes(2)
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+  })
+
+  it("preserves typing during an acceptance recheck", async () => {
+    renderComposer(localOnline, capturedSession)
+    await waitFor(() =>
+      expect(screen.getByTestId("prompt-suggestion-accept")).toBeTruthy()
+    )
+    const offered = await mocks.getRouterSuggestion.mock.results[0].value
+    let finish!: (value: RouterSuggestionSnapshot) => void
+    mocks.getRouterSuggestion.mockReturnValueOnce(
+      new Promise<RouterSuggestionSnapshot>((resolve) => {
+        finish = resolve
+      })
+    )
+    fireEvent.click(screen.getByTestId("prompt-suggestion-accept"))
+    const field = remoteInput()
+    fireEvent.input(field, { target: { value: "My typed replacement" } })
+    field.focus()
+    field.setSelectionRange(4, 4)
+    finish(offered)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(field.value).toBe("My typed replacement")
+    expect(field.selectionStart).toBe(4)
+    expect(document.activeElement).toBe(field)
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+  })
+
+  it.each(["selected-file", "file-ABA", "access", "preference", "api"])(
+    "fences publication after a valid fresh GET when %s changes before compose",
+    async (kind) => {
+      const [owner, setOwner] = createSignal(true)
+      const [enabled, setEnabled] = createSignal(true)
+      mocks.autocomplete.mockImplementation(enabled)
+      renderComposer(localOnline, capturedSession, () => ({
+        capabilities: { ...noRemoteSessionCapabilities, canPrompt: true },
+        permissionReason: owner() ? "owner" : "granted",
+      }))
+      await screen.findByTestId("prompt-suggestion-accept")
+      const field = remoteInput()
+      mocks.afterSuggestionAccept = () => {
+        if (kind === "access") setOwner(false)
+        else if (kind === "preference") setEnabled(false)
+        else if (kind === "api") mocks.api = "https://different-api.heyditto.ai"
+        else {
+          const picker = document.getElementById(
+            "remote-control-file-input"
+          ) as HTMLInputElement
+          Object.defineProperty(picker, "files", {
+            configurable: true,
+            value: [new File(["late"], "late.png")],
+          })
+          fireEvent.change(picker)
+          if (kind === "file-ABA")
+            fireEvent.click(
+              screen.getByRole("button", { name: "Remove late.png" })
+            )
+        }
+      }
+      fireEvent.click(screen.getByTestId("prompt-suggestion-accept"))
+      await waitFor(() =>
+        expect(mocks.getRouterSuggestion).toHaveBeenCalledTimes(2)
+      )
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(remoteInput()).toBe(field)
+      expect(field.value).toBe("")
+      expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+      if (kind === "selected-file")
+        expect(screen.getByText("late.png")).toBeTruthy()
+    }
+  )
+
+  it("dismisses without composing and preserves Stop independently while running", async () => {
+    const view = renderComposer(localOnline, capturedSession)
+    await waitFor(() =>
+      expect(screen.getByTestId("prompt-suggestion-accept")).toBeTruthy()
+    )
+    fireEvent.keyDown(remoteInput(), { key: "Escape" })
+    await waitFor(() =>
+      expect(screen.queryByTestId("prompt-suggestion-accept")).toBeNull()
+    )
+    expect(remoteInput().value).toBe("")
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    view.unmount()
+    mocks.getRouterSuggestion.mockClear()
+    renderComposer(
+      { ...localOnline, lastTurn: { turnId: "running", status: "running" } },
+      capturedSession
+    )
+    expect(screen.queryByTestId("prompt-suggestion-accept")).toBeNull()
+    expect(mocks.getRouterSuggestion).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId("remote-control-interrupt"))
+    await waitFor(() =>
+      expect(mocks.interruptSessionTurn).toHaveBeenCalledTimes(1)
+    )
+  })
+
+  it.each([
+    "mcp-only",
+    "unknown-native",
+    "delegated",
+    "codex",
+    "preference-off",
+    "unresolved-preference",
+  ])("does not offer captured Router text for %s", async (kind) => {
+    const metadata = structuredClone(capturedSession.metadata!)
+    if (kind === "mcp-only") metadata.remoteControl!.inference = "native"
+    if (kind === "unknown-native")
+      delete metadata.remoteControl!.nativeSessionId
+    if (kind === "codex") metadata.remoteControl!.harness = "codex"
+    if (kind === "preference-off") mocks.autocomplete.mockReturnValue(false)
+    if (kind === "unresolved-preference")
+      mocks.autocomplete.mockReturnValue(undefined)
+    renderComposer(
+      localOnline,
+      { ...capturedSession, metadata },
+      kind === "delegated"
+        ? () => ({
+            capabilities: { ...noRemoteSessionCapabilities, canPrompt: true },
+            permissionReason: "granted",
+          })
+        : undefined
+    )
+    await Promise.resolve()
+    expect(mocks.getRouterSuggestion).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("prompt-suggestion-accept")).toBeNull()
+  })
+
+  it("cancels pending acceptance when suggestion access or preference turns off", async () => {
+    const [enabled, setEnabled] = createSignal(true)
+    mocks.autocomplete.mockImplementation(enabled)
+    renderComposer(localOnline, capturedSession)
+    await waitFor(() =>
+      expect(screen.getByTestId("prompt-suggestion-accept")).toBeTruthy()
+    )
+    const offered = await mocks.getRouterSuggestion.mock.results[0].value
+    let finish!: (value: RouterSuggestionSnapshot) => void
+    mocks.getRouterSuggestion.mockReturnValueOnce(
+      new Promise<RouterSuggestionSnapshot>((resolve) => {
+        finish = resolve
+      })
+    )
+    fireEvent.click(screen.getByTestId("prompt-suggestion-accept"))
+    setEnabled(false)
+    finish(offered)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(remoteInput().value).toBe("")
+    expect(screen.queryByTestId("prompt-suggestion-accept")).toBeNull()
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    expect(mocks.getRouterSuggestion).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(["ctrlKey", "metaKey", "altKey"])(
+    "does not accept a ghost on %s+Tab",
+    async (modifier) => {
+      renderComposer(localOnline, capturedSession)
+      await waitFor(() =>
+        expect(screen.getByTestId("prompt-suggestion-accept")).toBeTruthy()
+      )
+      fireEvent.keyDown(remoteInput(), { key: "Tab", [modifier]: true })
+      expect(remoteInput().value).toBe("")
+      expect(mocks.getRouterSuggestion).toHaveBeenCalledTimes(1)
+      expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    }
+  )
 })

@@ -70,6 +70,7 @@ export const SessionMetadataSchema = z
     remoteControl: z
       .object({
         sessionId: z.string(),
+        nativeSessionId: z.uuid().optional().catch(undefined),
         harness: z.string().optional(),
         inference: z.enum(["router", "native"]),
         transport: z.enum(["cli", "channels"]),
