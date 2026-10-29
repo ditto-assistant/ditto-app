@@ -84,7 +84,12 @@ import { FLAG_APPS, FLAG_NOTIFICATIONS } from "@/api/features"
 import V2StudioSidebar from "./V2StudioSidebar"
 vi.mock("@/components/v2/V2RemoteSessions", () => ({
   default: (props: { onThreadIds?: (ids: string[]) => void }) => {
-    createEffect(() => props.onThreadIds?.(mocks.liveRemoteIds))
+    createEffect(
+      () => mocks.liveRemoteIds,
+      (ids) => {
+        props.onThreadIds?.(ids)
+      }
+    )
     return null
   },
 }))

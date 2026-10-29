@@ -3126,30 +3126,32 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       // A shrink clamps the box to a new, higher tail: follow from there.
       if (followTail) followedTop = box.scrollTop
     }
-    createEffect(() => {
-      const box = detailsScroll()
-      const content = box?.firstElementChild
-      if (!props.compactAssistant || !box || !content) return
-      if (typeof ResizeObserver === "undefined") return
-      const observer = new ResizeObserver(() => {
-        if (!followTail || !props.isMessageStreaming) return
-        const movedUp =
-          followedTop !== undefined &&
-          box.scrollTop < followedTop - DETAILS_TAIL_SLOP &&
-          !atTail(box)
-        if (movedUp) {
-          followTail = false
-          return
-        }
-        box.scrollTop = box.scrollHeight - box.clientHeight
-        followedTop = box.scrollTop
-      })
-      observer.observe(content)
-      // The box's own height can change too (a viewport resize, the
-      // keyboard), which moves the tail without the content changing.
-      observer.observe(box)
-      onCleanup(() => observer.disconnect())
-    })
+    createEffect(
+      () => ({ box: detailsScroll(), compact: props.compactAssistant }),
+      ({ box, compact }) => {
+        const content = box?.firstElementChild
+        if (!compact || !box || !content) return
+        if (typeof ResizeObserver === "undefined") return
+        const observer = new ResizeObserver(() => {
+          if (!followTail || !props.isMessageStreaming) return
+          const movedUp =
+            followedTop !== undefined &&
+            box.scrollTop < followedTop - DETAILS_TAIL_SLOP &&
+            !atTail(box)
+          if (movedUp) {
+            followTail = false
+            return
+          }
+          box.scrollTop = box.scrollHeight - box.clientHeight
+          followedTop = box.scrollTop
+        })
+        observer.observe(content)
+        // The box's own height can change too (a viewport resize, the
+        // keyboard), which moves the tail without the content changing.
+        observer.observe(box)
+        return () => observer.disconnect()
+      }
+    )
     // Tool results that need a user action default their activity group open;
     // otherwise the primary card is buried in a collapsed "Worked" row.
     //
@@ -3438,7 +3440,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 aria-label={
                   props.compactAssistant ? t(msg("Details")) : undefined
                 }
-                classList={{ "chat-details-scroll": props.compactAssistant }}
+                class={{ "chat-details-scroll": !!props.compactAssistant }}
                 data-testid={
                   props.compactAssistant ? "details-scroll" : undefined
                 }

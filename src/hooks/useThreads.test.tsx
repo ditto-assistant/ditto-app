@@ -316,6 +316,7 @@ describe("ThreadProvider", () => {
     expect(
       screen.getByRole("button", { name: /Investigate native title updates/ })
     ).toBeTruthy()
+    flush()
     expect(
       threads()
         .sessions()
@@ -352,6 +353,7 @@ describe("ThreadProvider", () => {
     await rename
     for (const publish of [beforeRename, duringRename])
       publish([{ threadId: "remote", title: "Stale native name", kgID: "" }])
+    flush()
     expect(
       threads()
         .sessions()
@@ -361,6 +363,7 @@ describe("ThreadProvider", () => {
     threads().captureDirectoryTitleUpdate()([
       { threadId: "remote", title: "My manual name", kgID: "" },
     ])
+    flush()
     expect(
       threads()
         .sessions()
@@ -378,6 +381,7 @@ describe("ThreadProvider", () => {
     threads().captureDirectoryTitleUpdate()([
       { threadId: "remote", title: "Authoritative native title", kgID: "" },
     ])
+    flush()
     expect(
       threads()
         .sessions()
@@ -407,6 +411,7 @@ describe("ThreadProvider", () => {
         ])
       ).toMatchObject({ item: { title: "Fresh native title" } })
     )
+    flush()
     expect(
       threads()
         .sessions()
@@ -461,6 +466,7 @@ describe("ThreadProvider", () => {
       const threads = renderThreadProvider(() => source === "selected")
       threads().registerThreadMetadata(row)
       threads().setActiveThreadId("remote")
+      flush()
       const staleDirectory = threads().captureDirectoryTitleUpdate()
       const refresh =
         source === "terminal"
@@ -482,6 +488,7 @@ describe("ThreadProvider", () => {
       staleDirectory([
         { threadId: "remote", title: "Older native title", kgID: "" },
       ])
+      flush()
       expect(
         threads()
           .sessions()
@@ -634,6 +641,7 @@ describe("ThreadProvider", () => {
     expect(queryClient.getQueryData(recentKey())).toMatchObject({
       pages: [{ items: [{ title: "Work" }] }],
     })
+    flush()
     expect(
       threads()
         .sessions()
@@ -691,6 +699,7 @@ describe("ThreadProvider", () => {
     threads().registerThreadMetadata(makeSession("remote"))
     const publish = threads().captureDirectoryTitleUpdate()
     publish([{ threadId: "remote", title: "Other graph", kgID: "other" }])
+    flush()
     expect(
       threads()
         .sessions()
@@ -705,17 +714,20 @@ describe("ThreadProvider", () => {
       title: "Returned graph",
     })
     publish([{ threadId: "remote", title: "Old graph generation", kgID: "" }])
+    flush()
     expect(
       threads()
         .sessions()
         .find((row) => row.id === "remote")?.title
     ).toBe("Returned graph")
     setAccountScopedStateVersion(1)
+    flush()
     threads().registerThreadMetadata({
       ...makeSession("remote"),
       title: "Replacement account",
     })
     publish([{ threadId: "remote", title: "Old account", kgID: "" }])
+    flush()
     expect(
       threads()
         .sessions()

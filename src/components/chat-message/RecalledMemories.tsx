@@ -166,8 +166,10 @@ export default function RecalledMemories(props: {
                     <button
                       type="button"
                       class="w-full rounded-md px-2.5 py-2 text-left text-xs text-muted-foreground hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
-                      aria-expanded={showRetrieval()}
-                      onClick={() => setShowRetrieval((shown) => !shown)}
+                      aria-expanded={showRetrieval() ? "true" : "false"}
+                      onClick={() => {
+                        setShowRetrieval((shown) => !shown)
+                      }}
                     >
                       {t(msg("How these were picked"))}
                     </button>

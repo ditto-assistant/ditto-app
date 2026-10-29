@@ -1,4 +1,4 @@
-import { createEffect, createMemo, onCleanup, Show, untrack } from "solid-js"
+import { createEffect, createMemo, onCleanup, Show } from "solid-js"
 import { z } from "zod"
 import { Key } from "@solid-primitives/keyed"
 import { ChatAgentSchema } from "@/api/chatAgents"
@@ -14,6 +14,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useQuery } from "@tanstack/solid-query"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { queryData } from "@/lib/queryData"
 import { sessionConnectionLabel } from "@/lib/remoteSessions"
 import { T } from "@/i18n"
 
@@ -90,11 +91,10 @@ export default function V2RemoteSessions(props: {
     }
   })
   const rows = createMemo(() => {
-    void query.dataUpdatedAt
     const uid = user()?.uid
     const kgID = kg()
     const accountVersion = accountScopedStateVersion()
-    const data = untrack(() => query.data)
+    const data = queryData(query)
     if (
       !data ||
       !uid ||
@@ -126,10 +126,11 @@ export default function V2RemoteSessions(props: {
           !props.excludeHarnesses?.includes(group.id)
       )
   )
-  createEffect(() =>
-    props.onThreadIds?.(
-      groups().flatMap((group) => group.rows.map((row) => row.threadId))
-    )
+  createEffect(
+    () => groups().flatMap((group) => group.rows.map((row) => row.threadId)),
+    (threadIds) => {
+      props.onThreadIds?.(threadIds)
+    }
   )
   onCleanup(() => props.onThreadIds?.([]))
   return (

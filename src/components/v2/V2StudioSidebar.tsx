@@ -1421,14 +1421,12 @@ function V2StudioRecentChats(props: {
         ? `${props.contact().id}:${active.id}`
         : ""
     })
-    createEffect(
-      on(selectedRemoteContact, (selected) => {
-        if (selected)
-          setExpandedAgents(
-            (current) => new Set([...current, props.contact().id])
-          )
-      })
-    )
+    createEffect(selectedRemoteContact, (selected) => {
+      if (selected)
+        setExpandedAgents(
+          (current) => new Set([...current, props.contact().id])
+        )
+    })
     const ownsPendingThread = () =>
       !!pendingThread() && pendingThread()?.agentId === props.contact().agentId
     const hasMainChatRow = () =>

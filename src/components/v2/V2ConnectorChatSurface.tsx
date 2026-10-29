@@ -1428,7 +1428,7 @@ const MessageActions: Component<{
               { "is-expanded": fullPickerOpen() },
             ]}
             role="menu"
-            tabIndex={-1}
+            tabindex={-1}
             aria-label={t(msg("Add a reaction"))}
             data-testid="reaction-picker"
             ref={(element) => {

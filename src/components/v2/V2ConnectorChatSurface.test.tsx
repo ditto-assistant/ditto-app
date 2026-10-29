@@ -4794,6 +4794,7 @@ describe("GroupMe custom reaction picker", () => {
     expect(screen.getByTestId("reaction-picker")).toBe(picker)
     expect(search).toHaveValue("brown bottle")
     fireEvent.pointerDown(document.body)
+    flush()
     expect(screen.queryByTestId("reaction-picker")).toBeNull()
   })
   it.each(["GroupMe", "  gRoUpMe  "])(

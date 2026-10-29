@@ -94,6 +94,9 @@ const mocks = vi.hoisted(() => ({
 // @tanstack/solid-store through its hotkey binding — unresolvable here.
 // The menu reaches useAuth/useUser through its preference hook; the shell
 // tests only care that the header renders it.
+vi.mock("@/components/v2/V2RemoteSessions", () => ({
+  default: () => null,
+}))
 vi.mock("@/components/v2/V2ChatsSidebarMenu", () => ({
   V2ChatsSidebarMenu: () => null,
   default: () => null,
