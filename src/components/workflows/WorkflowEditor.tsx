@@ -827,6 +827,7 @@ export const WorkflowEditor: Component<{
             id: kept[i]?.id,
             model: kept[i]?.model,
             autoApproveTools: autoApproveFor(s.autoApproveTools, kept[i]),
+            ...kept[i]?.limits,
           })),
         },
         steps: drafted.steps.map((s, i) => ({
@@ -834,6 +835,7 @@ export const WorkflowEditor: Component<{
           backendId: kept[i]?.id,
           model: kept[i]?.model,
           autoApproveTools: autoApproveFor(s.autoApproveTools, kept[i]),
+          limits: kept[i]?.limits,
         })),
       }
       // Keep the user's name if they've already set one; otherwise adopt the

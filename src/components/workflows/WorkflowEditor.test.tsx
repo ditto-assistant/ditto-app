@@ -468,6 +468,51 @@ describe("describing a workflow", () => {
       current: { steps: [{ goal: "Original goal", key: "step1" }] },
     })
   })
+
+  it("preserves a kept step's execution limits after a described change", async () => {
+    const limits = {
+      timeoutSeconds: 600,
+      maxToolCalls: 12,
+      maxTurns: 9,
+      budgetMillicents: 5000,
+    }
+    state.synthesize.mockResolvedValueOnce(
+      draftReply({
+        steps: [{ key: "step1", kind: "agentic", goal: "A shorter recap" }],
+      })
+    )
+    const closed = vi.fn()
+    render(() => (
+      <WorkflowEditor
+        existing={{ recipeId: "r-1" }}
+        seedName="Research"
+        seedSteps={[
+          {
+            type: "agentic",
+            goal: "Original goal",
+            backendId: "step-1",
+            outputKey: "step1",
+            limits,
+          },
+        ]}
+        onDone={closed}
+      />
+    ))
+    describeIt(
+      "Describe a change, and Ditto makes it",
+      "Change it",
+      "Make the recap shorter"
+    )
+    expect(await screen.findByDisplayValue("A shorter recap")).toBeVisible()
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Save workflow" }).closest("form")!
+    )
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.promote.mock.calls[0][0].spec.steps[0]).toMatchObject({
+      id: "step-1",
+      ...limits,
+    })
+  })
 })
 
 const planReply = (over: Record<string, unknown>) => ({
