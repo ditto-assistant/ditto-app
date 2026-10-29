@@ -10,7 +10,6 @@ import {
   Show,
   untrack,
 } from "solid-js"
-import { FeaturesResponseSchema } from "@/api/features"
 import {
   ChatAgentsResponseSchema,
   type ConnectionDuration,
@@ -508,11 +507,20 @@ export default function OAuthConsent() {
 
   // Consent selects owned agents, independently of the app's active graph.
   // The backend override must match POST authorization, including on staging.
+  const automaticRoutingAvailable = () =>
+    !contextQuery.isError &&
+    (contextQuery.isSuccess
+      ? consentContext()?.isApp !== true
+      : /^https?:\/\//i.test(clientId())) &&
+    hasMemoryReadWriteScopes(scope())
+  const automaticRouting = () =>
+    automaticRoutingAvailable() && usesAgentConnection(scope())
   const agentsQuery = useDittoQuery({
     queryKey: () => ["oauth-consent-agents", apiBase() ?? ""],
     url: () => consentAPIURL("/api/v5/chat-agents?status=active", apiBase()),
     schema: ChatAgentsResponseSchema,
-    enabled: () => usesAgentConnection(scope()),
+    enabled: () =>
+      usesAgentConnection(scope()) && !contextLoading() && !automaticRouting(),
     staleTime: 60_000,
     retry: false,
   })
@@ -564,24 +572,6 @@ export default function OAuthConsent() {
         : current
     )
   })
-  const routingFeatures = useDittoQuery({
-    queryKey: () => ["oauth-consent-features", apiBase() ?? ""],
-    url: () => consentAPIURL("/api/v5/features", apiBase()),
-    schema: FeaturesResponseSchema,
-    enabled: () => usesAgentConnection(scope()),
-    retry: false,
-  })
-  const autoRoutingEnabled = () =>
-    !contextQuery.isError &&
-    consentContext()?.isApp !== true &&
-    hasMemoryReadWriteScopes(scope()) &&
-    routingFeatures.isSuccess &&
-    routingFeatures.data?.features?.mcp_auto_routing === true
-  const [preferAutomaticRouting, setPreferAutomaticRouting] = createSignal(true)
-  const automaticRouting = () =>
-    autoRoutingEnabled() &&
-    preferAutomaticRouting() &&
-    usesAgentConnection(scope())
   const creatingAgent = () => connection().agentId === NEW_AGENT_ID
   const selectedOptions = () =>
     agentOptions().filter((agent) => selectedAgentIds().includes(agent.id))
@@ -591,7 +581,6 @@ export default function OAuthConsent() {
       (id) => !agentOptions().some((agent) => agent.id === id)
     )
   const setAgentSelected = (id: string, checked: boolean) => {
-    setPreferAutomaticRouting(false)
     const next = checked
       ? [...selectedAgentIds(), id]
       : selectedAgentIds().filter((selected) => selected !== id)
@@ -663,8 +652,11 @@ export default function OAuthConsent() {
     codeChallengeMethod() === "S256" &&
     responseType() === "code"
 
+  const [accountChanging, setAccountChanging] = createSignal(false)
   const busy = () =>
-    consentState() === "authorizing" || consentState() === "denying"
+    accountChanging() ||
+    consentState() === "authorizing" ||
+    consentState() === "denying"
 
   let cancelRequested = false
   const handleAllow = async () => {
@@ -754,7 +746,13 @@ export default function OAuthConsent() {
       lastAccountKey = key
       autoContinuedFor = ""
     }
-    if (!trustedSkip() || !hasValidParams() || consentState() !== "idle") return
+    if (
+      accountChanging() ||
+      !trustedSkip() ||
+      !hasValidParams() ||
+      consentState() !== "idle"
+    )
+      return
     if (autoContinuedFor === key) return
     autoContinuedFor = key
     untrack(() => void handleAllow())
@@ -878,6 +876,7 @@ export default function OAuthConsent() {
                       signInOnly() ? <T>Signing in as</T> : <T>Connecting as</T>
                     }
                     disabled={busy()}
+                    onPendingChange={setAccountChanging}
                     onBeforeSwitch={() => {
                       setConsentState("idle")
                       setErrorMessage("")
@@ -1133,34 +1132,17 @@ export default function OAuthConsent() {
                     </Show>
                     <Show
                       when={
-                        usesAgentConnection(scope()) && autoRoutingEnabled()
+                        usesAgentConnection(scope()) &&
+                        automaticRoutingAvailable()
                       }
                     >
-                      <label class="flex items-start gap-3 rounded-lg border border-border p-3">
-                        <input
-                          type="checkbox"
-                          class="mt-1"
-                          checked={preferAutomaticRouting()}
-                          onChange={(event) =>
-                            setPreferAutomaticRouting(
-                              event.currentTarget.checked
-                            )
-                          }
-                          disabled={busy()}
-                        />
-                        <span class="space-y-1 text-sm">
-                          <span class="block font-medium">
-                            <T>Organize MCP memories automatically</T>
-                          </span>
-                          <span class="block text-xs text-muted-foreground">
-                            <T>
-                              Ditto chooses the right agent and session within
-                              the permissions listed above. Turn this off to
-                              select a fixed destination.
-                            </T>
-                          </span>
-                        </span>
-                      </label>
+                      <p class="rounded-lg border border-border p-3 text-sm">
+                        <T>
+                          Memories are organized automatically. Ditto chooses
+                          the right agent and session within the permissions
+                          listed above.
+                        </T>
+                      </p>
                     </Show>
                     <Show
                       when={usesAgentConnection(scope()) && !automaticRouting()}
@@ -1196,7 +1178,6 @@ export default function OAuthConsent() {
                             value={creatingAgent() ? "new" : "existing"}
                             disabled={busy()}
                             onChange={(event) => {
-                              setPreferAutomaticRouting(false)
                               setConnection((current) => ({
                                 ...current,
                                 agentId:
@@ -1301,7 +1282,6 @@ export default function OAuthConsent() {
                                     variant="outline"
                                     class="min-h-11"
                                     onClick={() => {
-                                      setPreferAutomaticRouting(false)
                                       setSelectedAgentIds([MAIN_AGENT_ID])
                                       setConnection((current) => ({
                                         ...current,

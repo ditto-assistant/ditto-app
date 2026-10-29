@@ -1,5 +1,3 @@
-import { FLAG_MCP_AUTO_ROUTING } from "@/api/features"
-import { useFeature } from "@/hooks/useFeatures"
 import { LogOut, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
@@ -821,14 +819,11 @@ function V2StudioRecentChats(props: {
   const [expandedAgents, setExpandedAgents] = createSignal<ReadonlySet<string>>(
     new Set(["ditto:main"])
   )
-  const mcpBrandingEnabled = useFeature(FLAG_MCP_AUTO_ROUTING)
   const kgID = useActiveGraphKgID()
   // Branded clients are peers of Ditto, so discover them even while Ditto is
   // collapsed. The directory retains its existing account/Space isolation.
   const directory = useChatAgentDirectory(
-    () =>
-      view() === "apps" &&
-      (mcpBrandingEnabled() || expandedApps().has("ditto")),
+    () => view() === "apps",
     () => ""
   )
   const agents = createMemo(() =>
@@ -856,14 +851,9 @@ function V2StudioRecentChats(props: {
   )
   const pinned = createMemo(() => rows().filter((session) => session.pinned))
   const contactsForDitto = (sessions: readonly Session[]) =>
-    buildV2ChatContacts(
-      sessions,
-      [],
-      undefined,
-      agents(),
-      kgID(),
-      mcpBrandingEnabled()
-    ).filter((contact) => contact.kind === "ditto" || contact.kind === "agent")
+    buildV2ChatContacts(sessions, [], undefined, agents(), kgID()).filter(
+      (contact) => contact.kind === "ditto" || contact.kind === "agent"
+    )
   const clientContacts = createMemo(() =>
     contactsForDitto(rows()).filter((contact) => !!contact.logoKey)
   )
