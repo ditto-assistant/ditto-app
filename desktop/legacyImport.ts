@@ -13,8 +13,13 @@ interface LegacyImportModule {
     source: string | undefined
     userData: string
   }): LegacyImportPaths
-  inspectLegacyImport(paths: LegacyImportPaths): unknown
-  scheduleLegacyImport(paths: LegacyImportPaths, reviewID: string): unknown
+  accountKey(uid: string): string
+  inspectLegacyImport(paths: LegacyImportPaths, account: string): unknown
+  scheduleLegacyImport(
+    paths: LegacyImportPaths,
+    reviewID: string,
+    account: string
+  ): unknown
   runPendingLegacyImport(
     paths: LegacyImportPaths
   ): Promise<{ state: string; reason?: string } | undefined>
@@ -48,19 +53,30 @@ export function installLegacyImport(options: LegacyImportOptions): {
 
   ipcMain.handle(
     "desktop:legacy-import",
-    async (event, method: unknown, reviewID: unknown) => {
+    async (event, method: unknown, uid: unknown, reviewID: unknown) => {
       if (options.isQuitting() || !options.trustedSender(event))
         return { ok: false, code: "unauthorized" }
       try {
         const legacy = options.load()
         switch (method) {
           case "inspect":
-            return { ok: true, value: legacy.inspectLegacyImport(paths()) }
-          case "schedule":
-            if (typeof reviewID !== "string") break
+            if (typeof uid !== "string") break
             return {
               ok: true,
-              value: legacy.scheduleLegacyImport(paths(), reviewID),
+              value: legacy.inspectLegacyImport(
+                paths(),
+                legacy.accountKey(uid)
+              ),
+            }
+          case "schedule":
+            if (typeof uid !== "string" || typeof reviewID !== "string") break
+            return {
+              ok: true,
+              value: legacy.scheduleLegacyImport(
+                paths(),
+                reviewID,
+                legacy.accountKey(uid)
+              ),
             }
           case "restart":
             app.relaunch()

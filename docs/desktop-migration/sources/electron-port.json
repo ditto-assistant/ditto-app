@@ -61,7 +61,7 @@
     "source": "desktop/preload.ts",
     "destination": "desktop/preload.ts",
     "sha256": "ac9a12d16fac5b05cd2477d5a4c7cc5ce6dc1c80715ccbbad4d40245b9b3d937",
-    "destinationSha256": "1bc81df04785ff69744283c5df39f8332bea873a22fb55f51a87c0a527a35ffa",
+    "destinationSha256": "cb0f1f3ec40c829230f4599defb0e7c934dacf24a252fa54b6e4b528d1de8cf0",
     "adaptation": "Expose bounded local-task and read-only network IPC methods. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. Expose the bounded legacy-import inspect/schedule/restart bridge."
   },
   {
@@ -304,7 +304,7 @@
     "source": "src/types/desktop.d.ts",
     "destination": "src/types/desktop.d.ts",
     "sha256": "0228b6e4806154a53633f87e471d45ba0294b6a85a606c86a7309cab502c4fc4",
-    "destinationSha256": "28ba6ef40ec4bffe33345672503e2c9e01d8259d5c4c61ce4782ebdae2f4af5e",
+    "destinationSha256": "30c13695a9cdc5c9378d65ef62a589c16fab23865af9cacd0cb34a2875c1353b",
     "adaptation": "Type bounded local task/status/event/continuation and read-only network bridge. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. Type the legacy-import status and bridge."
   },
   {
