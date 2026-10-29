@@ -218,13 +218,11 @@ const Login = () => {
   const paramDestination = searchParams.redirect ?? searchParams.next ?? ""
   if (paramDestination) setPendingRedirect(paramDestination)
   const postLoginDestination = paramDestination || getPendingRedirect() || "/"
-  // A brand-new account headed nowhere in particular goes straight to setup,
-  // rather than painting the app shell and being redirected a beat later.
-  // Deep links (templates, invites, device claims) keep their destination;
-  // /onboarding's own gate still asks for the terms there if needed.
-  let freshAccountDestination = ""
-  const redirectTo = (): string =>
-    freshAccountDestination || postLoginDestination
+  // A brand-new account lands in the app itself: HomeScreen's gate opens the
+  // one welcome modal (which also collects the Terms). Deep links (templates,
+  // invites, device claims) keep their destination and are asked for the terms
+  // there if needed.
+  const redirectTo = (): string => postLoginDestination
 
   // When the post-login destination is a company invite link, surface the
   // company name so the page reads "Create an account to join {company}". Public
@@ -507,9 +505,7 @@ const Login = () => {
 
     if (isNewUser) {
       track("signup_completed", { method })
-      // Terms, the handle and first-run setup are steps of /onboarding now;
-      // no Terms pop-up here before the account reaches it.
-      if (postLoginDestination === "/") freshAccountDestination = "/onboarding"
+      // No Terms pop-up here: the welcome modal in the app asks for them.
       navigate(redirectTo())
       return
     }

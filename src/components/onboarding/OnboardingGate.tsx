@@ -1,5 +1,5 @@
 import { useLocation, useNavigate } from "@solidjs/router"
-import { createEffect, createSignal } from "solid-js"
+import { createEffect, createSignal, lazy, Loading, Show } from "solid-js"
 import { ConversationCountResponseSchema } from "@/api/userContent"
 import { useAuth } from "@/hooks/useAuth"
 import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
@@ -12,19 +12,30 @@ import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { decideOnboardingGate } from "./onboardingGateDecision"
 
+// Only a brand-new account ever opens it, so it stays out of the shell bundle.
+const WelcomeGateModal = lazy(() =>
+  import("./WelcomeModal").then((module) => ({
+    default: module.WelcomeGateModal,
+  }))
+)
+
 const skipTOSForLocalTesting = () =>
   import.meta.env.DEV &&
   typeof window !== "undefined" &&
   new URLSearchParams(window.location.search).get("skipTos") === "1"
 
 /**
- * Sends accounts that still need setup to `/onboarding`.
+ * Meets a new account with the one welcome modal, and sends an established
+ * account that owes a new Terms version to the terms-only `/onboarding` step.
  *
- * This replaces the Terms of Service modal and the "claim your handle" modal
- * that HomeScreen used to open over the app. It renders nothing and decides
- * only in effects, so no query read here can suspend the shell. It decides
- * once per mount: after a decision to stay, nothing it observes later (a new
- * conversation, a refetch) can yank someone out of the app mid-session.
+ * A new account used to be redirected into a seven-step setup route; now it
+ * stays in the app and sees a single screen (what Ditto is, Connect apps or
+ * Start chatting) that also carries the Terms and AI-processing consent when
+ * they are still owed. Ditto's empty chat carries the rest of the nudge to
+ * connect apps. The gate decides only in effects, so no query read here can
+ * suspend the shell, and it decides once per mount: after a decision to stay,
+ * nothing it observes later (a new conversation, a refetch) can interrupt
+ * someone mid-session.
  */
 export default function OnboardingGate() {
   const location = useLocation()
@@ -32,6 +43,9 @@ export default function OnboardingGate() {
   const { user } = useAuth()
   const tos = useTermsOfService()
   const profile = useOnboardingProfile()
+  const [welcome, setWelcome] = createSignal<{ needsTerms: boolean } | null>(
+    null
+  )
 
   // A plain signal written from an effect, not a getter or memo over the
   // profile query: the count query's options must not depend on another
@@ -94,7 +108,7 @@ export default function OnboardingGate() {
       if (decided || !decision || decision.kind === "wait") return
       decided = true
       if (decision.kind === "onboarding") {
-        navigate("/onboarding", { replace: true })
+        setWelcome({ needsTerms: decision.needsTerms })
       } else if (decision.kind === "terms") {
         navigate(
           `/onboarding?return=${encodeURIComponent(decision.returnTo)}`,
@@ -106,5 +120,16 @@ export default function OnboardingGate() {
     }
   )
 
-  return null
+  return (
+    <Show when={welcome()}>
+      {(state) => (
+        <Loading fallback={null}>
+          <WelcomeGateModal
+            needsTerms={state().needsTerms}
+            onClosed={() => setWelcome(null)}
+          />
+        </Loading>
+      )}
+    </Show>
+  )
 }

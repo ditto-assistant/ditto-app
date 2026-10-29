@@ -187,6 +187,11 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
 }))
+// Ditto's empty chat asks whether any app is connected (onboarding); this
+// suite has no query client.
+vi.mock("@/hooks/useHasConnectedApps", () => ({
+  useHasConnectedApps: () => () => true,
+}))
 vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useChatAgents")>()),
   useUpdateChatAgent: () => ({ mutate: vi.fn(async () => ({})) }),

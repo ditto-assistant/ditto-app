@@ -9,14 +9,9 @@ import {
   pendingAgentThread,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
-import {
-  EMPTY_ONBOARDING_PROFILE,
-  type OnboardingProfile,
-} from "@/api/onboardingProfile"
 
 const onboardingMocks = vi.hoisted(() => ({
   navigate: vi.fn(),
-  profile: null as OnboardingProfile | null,
 }))
 const threadState = vi.hoisted(() => ({
   activeThreadId: null as string | null,
@@ -33,12 +28,11 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@solidjs/router", () => ({
   useNavigate: () => onboardingMocks.navigate,
 }))
-vi.mock("@/hooks/useOnboardingProfile", () => ({
-  useOnboardingProfile: () => ({
-    profile: () => onboardingMocks.profile ?? EMPTY_ONBOARDING_PROFILE,
-    settled: () => true,
-    unavailable: () => false,
-  }),
+const appsMocks = vi.hoisted(() => ({
+  connected: true as boolean | undefined,
+}))
+vi.mock("@/hooks/useHasConnectedApps", () => ({
+  useHasConnectedApps: () => () => appsMocks.connected,
 }))
 
 const composeMocks = vi.hoisted(() => ({
@@ -93,6 +87,7 @@ const mocks = vi.hoisted(() => ({
   requestAgentTasksContextual: vi.fn(),
   activeThreadId: null as string | null,
   openNewChat: vi.fn(),
+  openSettings: vi.fn(),
   loading: (() => false) as () => boolean,
 }))
 
@@ -100,6 +95,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     activeThreadId: () => mocks.activeThreadId,
     openNewChat: mocks.openNewChat,
+    openSettings: mocks.openSettings,
   }),
 }))
 
@@ -143,6 +139,7 @@ describe("V2ThreadEmptyState", () => {
     flush()
     welcomeMocks.pending = false
     starterMocks.recommendation = undefined
+    appsMocks.connected = true
   })
 
   it("offers this week's suggested workflow in place of the last starter", () => {
@@ -200,51 +197,48 @@ describe("V2ThreadEmptyState", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("does not offer to resume setup an account never started or never skipped", () => {
-    onboardingMocks.profile = null
+  it("pushes a fresh account's Ditto chat toward connecting apps", async () => {
+    appsMocks.connected = false
     render(() => <V2ThreadEmptyState />)
-    expect(
-      screen.queryByRole("button", { name: "Finish setting up Ditto" })
-    ).not.toBeInTheDocument()
 
-    onboardingMocks.profile = {
-      ...EMPTY_ONBOARDING_PROFILE,
-      exists: true,
-      steps: { terms: "completed", role: "completed" },
-    }
-    render(() => <V2ThreadEmptyState />)
+    // Ditto speaks first, and the first starter is Connect apps.
     expect(
-      screen.queryByRole("button", { name: "Finish setting up Ditto" })
-    ).not.toBeInTheDocument()
-  })
+      screen.getByText(/I'm Ditto, your main agent\. Connect an app/)
+    ).toBeInTheDocument()
+    const starters = screen.getByRole("group", { name: "Start with a prompt" })
+    const buttons = starters.querySelectorAll("button")
+    expect(buttons).toHaveLength(3)
+    expect(buttons[0]).toHaveTextContent("Connect apps")
+    expect(buttons[1]).toHaveTextContent("Which apps should I connect?")
+    expect(buttons[2]).toHaveTextContent("Prioritize a project decision")
 
-  it("offers a skipped or dismissed setup back through the onboarding route", async () => {
-    onboardingMocks.profile = {
-      ...EMPTY_ONBOARDING_PROFILE,
-      exists: true,
-      dismissedAt: "2026-09-27T12:00:00Z",
-      steps: { terms: "completed", apps: "skipped" },
-    }
-    render(() => <V2ThreadEmptyState />)
+    await fireEvent.click(screen.getByRole("button", { name: "Connect apps" }))
+    expect(mocks.openSettings).toHaveBeenCalledWith("apps")
 
     await fireEvent.click(
-      screen.getByRole("button", { name: "Finish setting up Ditto" })
+      screen.getByRole("button", { name: "Which apps should I connect?" })
     )
-    expect(onboardingMocks.navigate).toHaveBeenCalledWith(
-      "/onboarding?resume=1"
+    expect(composeMocks.setMessage).toHaveBeenCalledWith(
+      expect.stringContaining("Which of my apps should I connect to you first")
     )
   })
 
-  it("never offers setup back to an account that finished it", () => {
-    onboardingMocks.profile = {
-      ...EMPTY_ONBOARDING_PROFILE,
-      exists: true,
-      completedAt: "2026-09-27T12:00:00Z",
-      steps: { apps: "skipped" },
-    }
+  it("never flashes the apps nudge before the connection lists answer", () => {
+    appsMocks.connected = undefined
     render(() => <V2ThreadEmptyState />)
     expect(
-      screen.queryByRole("button", { name: "Finish setting up Ditto" })
+      screen.queryByRole("button", { name: "Connect apps" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Which apps should I connect?" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("drops the apps nudge once an app is connected, and in another bot's chat", () => {
+    appsMocks.connected = true
+    render(() => <V2ThreadEmptyState />)
+    expect(
+      screen.queryByRole("button", { name: "Connect apps" })
     ).not.toBeInTheDocument()
   })
 })
@@ -408,10 +402,15 @@ it("introduces another bot in its own empty chat", () => {
       metadata: { description: "Synthesize research with sources." },
     },
   ]
+  // A bot's chat never carries Ditto's connect-apps nudge.
+  appsMocks.connected = false
   render(() => <V2ThreadEmptyState />)
   expect(
     screen.getByRole("heading", { name: "Message Research agent" })
   ).toBeVisible()
+  expect(
+    screen.queryByRole("button", { name: "Connect apps" })
+  ).not.toBeInTheDocument()
   expect(screen.getByText("Synthesize research with sources.")).toBeVisible()
   // Its starters are about this bot, not Main's memory-based suggestions.
   const starters = screen.getByRole("group", { name: "Start with a prompt" })
@@ -421,4 +420,5 @@ it("introduces another bot in its own empty chat", () => {
   threadState.activeThreadId = null
   threadState.sessions = []
   threadState.agents = []
+  appsMocks.connected = true
 })
