@@ -82,6 +82,13 @@ interface ComposeContextType {
   isWaitingForResponse: Accessor<boolean>
   setIsWaitingForResponse: (isWaiting: boolean) => void
   /**
+   * The prompt a Home send has taken from the composer but not yet written
+   * into a chat (placement and chat creation are still resolving). Home draws
+   * it at once so pressing Enter never shows an empty feed.
+   */
+  departingPrompt: Accessor<string | null>
+  setDepartingPrompt: (prompt: string | null) => void
+  /**
    * Per-thread ("agent") waiting state. Keyed by thread/agent id ("main" for
    * the default thread). Foundation for background-stream awareness where
    * several agents can be waiting/streaming at once while the user views a
@@ -111,6 +118,9 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const { user, accountScopedStateVersion } = useAuth()
   const [isOpen, setIsOpen] = createSignal(false)
   const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
+  const [departingPrompt, setDepartingPrompt] = createSignal<string | null>(
+    null
+  )
   // Per-thread waiting map — see ComposeContextType.setThreadWaiting.
   const [waitingByAgentId, setWaitingByAgentId] = createStore<
     Record<string, boolean>
@@ -430,6 +440,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         handleSubmit,
         isWaitingForResponse,
         setIsWaitingForResponse,
+        departingPrompt,
+        setDepartingPrompt,
         setThreadWaiting,
         isThreadWaiting,
         isAnyThreadWaiting,

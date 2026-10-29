@@ -45,6 +45,7 @@ const composeMocks = vi.hoisted(() => ({
   setMessage: vi.fn(),
   focusMainInput: vi.fn(),
   draft: "",
+  departing: null as string | null,
 }))
 const welcomeMocks = vi.hoisted(() => ({
   pending: false,
@@ -84,6 +85,7 @@ vi.mock("@/contexts/ComposeContext", () => ({
     message: () => composeMocks.draft,
     setMessage: composeMocks.setMessage,
     focusMainInput: composeMocks.focusMainInput,
+    departingPrompt: () => composeMocks.departing,
   }),
 }))
 const mocks = vi.hoisted(() => ({
@@ -340,6 +342,16 @@ it("prepares a starter without submitting or replacing an existing draft", async
     "Compare options for launch planning and recommend the best next decision."
   )
   expect(composeMocks.focusMainInput).toHaveBeenCalled()
+})
+
+it("shows a Home send's message at once while its chat is being placed", () => {
+  composeMocks.departing = "Plan a trip to Lisbon"
+  render(() => <V2ThreadEmptyState />)
+  expect(
+    screen.getByRole("region", { name: "Sending your message" })
+  ).toHaveTextContent("Plan a trip to Lisbon")
+  expect(screen.queryByRole("heading")).toBeNull()
+  composeMocks.departing = null
 })
 
 it("keeps the starters' space while drafting so the greeting does not jump", () => {

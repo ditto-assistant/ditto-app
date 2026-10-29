@@ -1510,6 +1510,7 @@ export default function SendMessage(props: SendMessageProps) {
     setThreadWaiting,
     isThreadWaiting,
     isAnyThreadWaiting,
+    setDepartingPrompt,
   } = useComposeContext()
   const modal = useModal()
   const openUsageTab = () => {
@@ -5662,6 +5663,15 @@ export default function SendMessage(props: SendMessageProps) {
       // main captures the submitted text up front so a later composer edit
       // cannot change what is sent; V2 renders that same text optimistically.
       const messageText = submittedMessageText
+      // Home may spend a moment placing the message and creating its chat;
+      // show it leaving the composer instead of an empty feed meanwhile.
+      if (
+        pendingAgentThread()?.main &&
+        pinnedTargetThreadID == null &&
+        messageText.trim()
+      ) {
+        setDepartingPrompt?.(messageText)
+      }
       const serializedMessageText = submittedSerializedMessageText
       const contextMentions = submittedContextMentions
       const draftOwnedBeforeNavigation = composerRevisions.owns(
@@ -6199,6 +6209,8 @@ export default function SendMessage(props: SendMessageProps) {
           )
           placementPairIds.add(optimisticPairID)
           announceHomePlacement()
+          // The real bubble now exists in the chat this send opens.
+          setDepartingPrompt?.(null)
           // The bubble may keep its optimistic id for a while (or, in the
           // simulator, indefinitely) — the provenance chip must not wait for
           // the pair id to land.
@@ -6713,6 +6725,7 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
     } finally {
+      setDepartingPrompt?.(null)
       if (stopRequest()?.submission === ownedSubmission) setStopRequest(null)
       if (activeSubmission === ownedSubmission) activeSubmission = null
       submitInFlight = false

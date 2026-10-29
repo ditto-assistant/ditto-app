@@ -1439,7 +1439,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
       case "text":
         return (
-          <MarkdownRenderer>
+          <MarkdownRenderer streaming={props.isMessageStreaming}>
             {props.isMessageStreaming
               ? part.content
               : removeInlineGeneratedImageArtifactLinks(part.content)}

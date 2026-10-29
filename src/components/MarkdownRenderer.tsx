@@ -1,6 +1,7 @@
 import { queryData } from "@/lib/queryData"
 import DOMPurify, { type Config as DOMPurifyConfig } from "dompurify"
 import { marked, Marked, type Tokens } from "marked"
+import { closeStreamingMarkdown } from "@/lib/streamingMarkdown"
 import {
   createEffect,
   createMemo,
@@ -769,6 +770,8 @@ interface MarkdownRendererProps {
   class?: string
   className?: string
   children?: string
+  /** The source is still streaming: render its half-written tail cleanly. */
+  streaming?: boolean
 }
 
 const MarkdownRenderer = (props: MarkdownRendererProps) => {
@@ -822,7 +825,9 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const htmlContent = createMemo(() => {
     const source = parseSource()
     if (!source) return ""
-    return renderMarkdownToHtml(source)
+    return renderMarkdownToHtml(
+      props.streaming ? closeStreamingMarkdown(source) : source
+    )
   })
 
   let contentElement: HTMLDivElement | undefined
