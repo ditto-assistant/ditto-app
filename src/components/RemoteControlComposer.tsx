@@ -834,7 +834,12 @@ export default function RemoteControlComposer(
         paletteOpen() &&
         paletteItems().length
       ) {
-        insertCommand(paletteItems()[paletteIndex()] ?? paletteItems()[0])
+        const item = paletteItems()[paletteIndex()] ?? paletteItems()[0]
+        if (unavailable(item)) {
+          toast.error(unavailableReason(item))
+          return
+        }
+        insertCommand(item)
         return
       }
       if (offerSteer() && deliveryAllowed("steer", text())) void send("steer")

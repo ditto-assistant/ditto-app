@@ -2507,6 +2507,38 @@ describe("capability-driven Claude delivery modes", () => {
     }
   )
 
+  it.each(["/revie", "/review-pr"])(
+    "explains a highlighted TUI-only command in headless mode without sending %s",
+    async (query) => {
+      mocks.getSessionCommands.mockResolvedValue({
+        mode: "headless",
+        commands: [
+          {
+            name: "review-pr",
+            description: "Review",
+            source: "builtin",
+            headless: false,
+          },
+        ],
+      })
+      renderComposer({ ...localOnline, mode: "headless" }, session, () =>
+        owner()
+      )
+      fireEvent.input(input(), { target: { value: query } })
+      await screen.findByRole("option")
+      const field = input()
+      fireEvent.keyDown(field, { key: "Enter", ctrlKey: true })
+      expect(input()).toBe(field)
+      expect(input().value).toBe(query)
+      expect(mocks.toast.error).toHaveBeenCalledWith(
+        "Needs the TUI; this session is headless"
+      )
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+      expect(mocks.interruptSessionTurn).not.toHaveBeenCalled()
+    }
+  )
+
   it("keeps active unsupported CtrlEnter explicit even while the palette is open", async () => {
     mocks.getSessionCommands.mockResolvedValue({
       mode: "tui",
