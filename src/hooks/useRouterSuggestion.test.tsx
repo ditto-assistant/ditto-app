@@ -307,3 +307,23 @@ it("rejects a fresh acceptance result after the API changes with the same accoun
   expect(await accepted).toBeNull()
   expect(h.capture.candidate()).toBeNull()
 })
+
+it.each(["transport", "unauthorized", "forbidden"])(
+  "hides an unverified offer after a %s poll failure until a successful snapshot",
+  async (kind) => {
+    const h = mount()
+    await flush()
+    expect(h.capture.candidate()?.id).toBe("candidate-1")
+    get.mockRejectedValueOnce(
+      kind === "transport"
+        ? new Error("lost connection")
+        : { status: kind === "unauthorized" ? 401 : 403 }
+    )
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(h.capture.candidate()).toBeNull()
+    expect(await h.capture.accept()).toBeNull()
+    expect(get).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(h.capture.candidate()?.id).toBe("candidate-1")
+  }
+)

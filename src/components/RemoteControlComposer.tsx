@@ -315,13 +315,14 @@ export default function RemoteControlComposer(
     }
   })
   const promptAutocompleteEnabled = usePromptAutocomplete()
+  const suggestionEnabled = () =>
+    promptAutocompleteEnabled() &&
+    canPrompt() &&
+    control().permissionReason === "owner"
   const routerSuggestion = useRouterSuggestion({
     scope: props.remote.scope,
     target: suggestionTarget,
-    enabled: () =>
-      promptAutocompleteEnabled() &&
-      canPrompt() &&
-      control().permissionReason === "owner",
+    enabled: suggestionEnabled,
     blocked: () =>
       text() !== "" ||
       files.count() > 0 ||
@@ -353,7 +354,7 @@ export default function RemoteControlComposer(
     if (
       !suggestion ||
       !scope ||
-      !props.remote.isCurrent(scope) ||
+      !stillCurrent(scope) ||
       api !== getAPIBaseURL() ||
       inputRevision() !== revision ||
       files.revision() !== fileRevision ||
@@ -367,7 +368,7 @@ export default function RemoteControlComposer(
     editText(suggestion)
     const acceptedRevision = inputRevision()
     queueMicrotask(() => {
-      if (props.remote.isCurrent(scope) && inputRevision() === acceptedRevision)
+      if (stillCurrent(scope) && inputRevision() === acceptedRevision)
         textarea?.setSelectionRange(suggestion.length, suggestion.length)
     })
   }
@@ -1261,7 +1262,10 @@ export default function RemoteControlComposer(
         </button>
         <div
           class="relative min-w-0 flex-1"
-          classList={{ "remote-router-suggestion": !!suggestionTarget() }}
+          classList={{
+            "remote-router-suggestion":
+              !!suggestionTarget() && suggestionEnabled(),
+          }}
         >
           <textarea
             ref={(el) => {

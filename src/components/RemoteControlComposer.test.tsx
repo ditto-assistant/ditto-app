@@ -1776,6 +1776,9 @@ describe("captured native Router suggestions", () => {
 
   it("keeps native ghost text outside the draft and composes only after an explicit fresh acceptance", async () => {
     const view = renderComposer(localOnline, capturedSession)
+    expect(
+      view.container.querySelector(".remote-router-suggestion")
+    ).toBeTruthy()
     const field = remoteInput()
     field.focus()
     view.container.scrollTop = 137
@@ -1880,6 +1883,38 @@ describe("captured native Router suggestions", () => {
     }
   )
 
+  it("does not overwrite a newer mounted draft after acceptance validates in a disposed composer", async () => {
+    const view = renderComposer(localOnline, capturedSession)
+    await screen.findByTestId("prompt-suggestion-accept")
+    const oldField = remoteInput()
+    const caret = vi.spyOn(oldField, "setSelectionRange")
+    let replaced = false
+    mocks.afterSuggestionAccept = () => {
+      view.unmount()
+      renderComposer(localOnline, capturedSession)
+      fireEvent.input(remoteInput(), {
+        target: { value: "New mounted draft wins" },
+      })
+      replaced = true
+    }
+    fireEvent.click(screen.getByTestId("prompt-suggestion-accept"))
+    await waitFor(() => expect(replaced).toBe(true))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(
+      readLocalDraft({
+        uid: "test-user",
+        accountVersion: 1,
+        agentID: `remote-control:${session.id}`,
+        kgID: "",
+        localOnly: true,
+      })?.prompt
+    ).toBe("New mounted draft wins")
+    expect(remoteInput()).not.toBe(oldField)
+    expect(remoteInput().value).toBe("New mounted draft wins")
+    expect(caret).not.toHaveBeenCalled()
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+  })
+
   it("dismisses without composing and preserves Stop independently while running", async () => {
     const view = renderComposer(localOnline, capturedSession)
     await waitFor(() =>
@@ -1909,6 +1944,7 @@ describe("captured native Router suggestions", () => {
     "mcp-only",
     "unknown-native",
     "delegated",
+    "owner-denied",
     "codex",
     "preference-off",
     "unresolved-preference",
@@ -1921,7 +1957,7 @@ describe("captured native Router suggestions", () => {
     if (kind === "preference-off") mocks.autocomplete.mockReturnValue(false)
     if (kind === "unresolved-preference")
       mocks.autocomplete.mockReturnValue(undefined)
-    renderComposer(
+    const view = renderComposer(
       localOnline,
       { ...capturedSession, metadata },
       kind === "delegated"
@@ -1929,9 +1965,15 @@ describe("captured native Router suggestions", () => {
             capabilities: { ...noRemoteSessionCapabilities, canPrompt: true },
             permissionReason: "granted",
           })
-        : undefined
+        : kind === "owner-denied"
+          ? () => ({
+              capabilities: noRemoteSessionCapabilities,
+              permissionReason: "owner",
+            })
+          : undefined
     )
     await Promise.resolve()
+    expect(view.container.querySelector(".remote-router-suggestion")).toBeNull()
     expect(mocks.getRouterSuggestion).not.toHaveBeenCalled()
     expect(screen.queryByTestId("prompt-suggestion-accept")).toBeNull()
   })

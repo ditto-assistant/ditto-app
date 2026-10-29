@@ -183,6 +183,8 @@ export function useRouterSuggestion(options: Options) {
           Math.max(0, Date.parse(candidate.expiresAt) - Date.now())
         )
       } catch {
+        // A failed refresh can mean revoked access or a scope mismatch. Hide
+        // the optional offer until a successful snapshot confirms it again.
         if (!signal.aborted && current(captured)) setOffer(null)
       }
     }
