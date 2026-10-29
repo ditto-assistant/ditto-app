@@ -35,10 +35,14 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
     }
     return memory
   }
-  opts.onOpen?.()
   const inputText = opts.input
     .map((part) => (typeof part.content === "string" ? part.content : ""))
     .join("\n")
+  // Worst-case backends for chat feed and composer QA (?stream=<name> or a
+  // "sim:<name>" prompt). They open the stream themselves: some fail first.
+  const script = scriptedStreamFor(inputText)
+  if (script) return runScriptedStream(opts, script, recordSimulatorTurn)
+  opts.onOpen?.()
   // A card response (an a2ui submit) answers fast, like the other
   // fixtures. The default stream below is ~150 setTimeout ticks for
   // scroll QA; in a hidden or automated tab Chrome throttles timers to as
@@ -238,11 +242,6 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
     opts.onPairID?.(memory.id)
     return text
   }
-
-  // Worst-case backends for chat feed and composer QA (?stream=<name> or a
-  // "sim:<name>" prompt). They run before the legacy scroll fixture below.
-  const script = scriptedStreamFor(inputText)
-  if (script) return runScriptedStream(opts, script, recordSimulatorTurn)
 
   const simulatorStreamConfig =
     typeof window === "undefined"

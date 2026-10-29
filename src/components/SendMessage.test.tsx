@@ -196,6 +196,7 @@ const mockAddOptimisticMessage = vi.fn()
 const mockAddCommandMessage = vi.fn()
 const mockUpdateOptimisticResponse = vi.fn()
 const mockFinalizeOptimisticMessage = vi.fn()
+const mockInterruptOptimisticMessage = vi.fn(() => true)
 const mockRollbackOptimisticMessage = vi.fn(
   (): {
     messageText: string
@@ -653,6 +654,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     updateOptimisticResponse: mockUpdateOptimisticResponse,
     finalizeOptimisticMessage: mockFinalizeOptimisticMessage,
     rollbackOptimisticMessage: mockRollbackOptimisticMessage,
+    interruptOptimisticMessage: mockInterruptOptimisticMessage,
     setImagePartial: mockSetImagePartial,
     setImageCompleted: mockSetImageCompleted,
     addToolCalls: mockAddToolCalls,
@@ -6630,6 +6632,30 @@ describe("SendMessage", () => {
       })
     })
 
+    it("keeps a reply that fails after the server accepted it, without a toast", async () => {
+      mockMessage[1]("hello")
+      mockInterruptOptimisticMessage.mockClear()
+      mockRollbackOptimisticMessage.mockClear()
+      mockPrompt.mockImplementation(
+        async (opts: {
+          onOpen?: () => void
+          textCallback?: (t: string) => void
+        }) => {
+          opts.onOpen?.()
+          opts.textCallback?.("Half an ans")
+          throw new Error("upstream connection reset")
+        }
+      )
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() =>
+        expect(mockInterruptOptimisticMessage).toHaveBeenCalledOnce()
+      )
+      expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
+      expect(filedErrors()).toEqual([])
+      expect(mockMessage[0]()).toBe("")
+    })
+
     it("restores message text when rollback data is unavailable", async () => {
       mockMessage[1]("retry me")
       mockRollbackOptimisticMessage.mockReturnValue(null)
@@ -6834,11 +6860,10 @@ describe("SendMessage", () => {
           screen.queryByText("Message kept for recovery")
         ).not.toBeInTheDocument()
         if (change === "thread") {
-          mockActiveThreadId[1](null)
-          await waitFor(() =>
-            expect(
-              screen.getByText("Message kept for recovery")
-            ).toBeInTheDocument()
+          // The failed prompt stays in its own conversation with a Retry,
+          // never in another thread's composer.
+          expect(mockInterruptOptimisticMessage).toHaveBeenCalledWith(
+            expect.objectContaining({ sessionId: "main" })
           )
         }
       }

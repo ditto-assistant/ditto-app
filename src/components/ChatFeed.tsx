@@ -168,6 +168,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import CustomScrollToBottom, {
   type ScrollToBottomControl,
 } from "./CustomScrollToBottom"
+import InterruptedReplyNotice from "@/components/chat-message/InterruptedReplyNotice"
 import ChatMessage from "./chat-message/ChatMessage"
 import InferenceTraceTurn from "./chat-message/InferenceTraceTurn"
 import FailedChatPrompt from "./chat-message/FailedChatPrompt"
@@ -3132,6 +3133,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
               id: props.message.id,
             }}
           />
+        </Show>
+        <Show when={props.message.interrupted && !isPending()}>
+          <InterruptedReplyNotice message={props.message} />
         </Show>
       </Show>
       <Show when={heightFreeze()?.overflow && !heightFreeze()?.expanded}>

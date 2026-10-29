@@ -400,6 +400,14 @@ interface ConversationContextType {
   rollbackOptimisticMessage: (
     owner?: OptimisticRollbackOwner
   ) => RollbackData | null
+  /**
+   * Keeps a failed turn in the conversation, marked interrupted: the prompt
+   * and whatever part of the reply streamed. False when the turn is no longer
+   * this owner's (a late failure); the caller then rolls back.
+   */
+  interruptOptimisticMessage: (owner: OptimisticRollbackOwner) => boolean
+  /** Drops an interrupted reply (its Retry sends the prompt again). */
+  removeInterruptedMessage: (pairId: string) => void
   setImagePartial: (toolCallId: string, index: number, b64: string) => void
   setImageCompleted: (
     toolCallId: string,
@@ -2654,6 +2662,87 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return rollbackData
   }
 
+  const interruptOptimisticMessage = (
+    owner: OptimisticRollbackOwner
+  ): boolean => {
+    if (
+      owner.uid !== user()?.uid ||
+      owner.accountVersion !== accountScopedStateVersion() ||
+      !owner.pendingMessageID
+    )
+      return false
+    const key = getConversationStreamKey(owner.sessionId, owner.graphID)
+    const slot = key == null ? undefined : streamingStore.bySession[key]
+    const pendingId = slot?.pendingMessageId ?? null
+    if (key == null || !pendingId || pendingId !== owner.pendingMessageID)
+      return false
+    const streamedOutput = snapshot(slot?.output ?? [])
+
+    const scrollSnapshot = captureChatScrollState()
+    const pendingSessionId = slot?.pendingSessionId ?? "main"
+    const pendingGraphID = slot?.pendingGraphID ?? activeConversationGraphID()
+    const message: Memory = {
+      id: pendingId,
+      input: snapshot(slot?.pendingInput ?? []),
+      output: streamedOutput,
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+      ...optimisticMessageMetadata(slot ?? {}),
+      interrupted: true,
+    }
+    // Same row, same temp id: the reader keeps the text they were reading.
+    // Only where that row actually is; otherwise the caller rolls back.
+    const queryKey = streamConversationKey(
+      slot,
+      pendingSessionId,
+      pendingGraphID
+    )
+    const current =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
+    if (!current?.pages[0]?.items.some((item) => item.id === pendingId))
+      return false
+    queryClient.setQueryData(
+      queryKey,
+      (oldData: InfiniteData<ConversationResponse> | undefined) => {
+        const next = finalizePendingPairOutput(oldData, pendingId, message)
+        return {
+          ...next,
+          pages: next.pages.map((page, index) =>
+            index === 0
+              ? {
+                  ...page,
+                  items: page.items.map((item) =>
+                    item.id === pendingId
+                      ? { ...item, interrupted: true }
+                      : item
+                  ),
+                }
+              : page
+          ),
+        }
+      }
+    )
+    if (key === activeStreamKey()) resetModerationRevealState()
+    clearSessionStream(key)
+    setStreamingStore((state) => {
+      state.rollbackData = null
+    })
+    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
+    return true
+  }
+
+  const removeInterruptedMessage = (pairId: string) => {
+    const scrollSnapshot = captureChatScrollState()
+    queryClient.setQueriesData(
+      { queryKey: ["conversations"] },
+      (oldData: InfiniteData<ConversationResponse> | undefined) =>
+        removePendingPairFromFirstPage(oldData, pairId)
+    )
+    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
+  }
+
   // Update the streaming response
   const updateOptimisticResponse = (responseChunk: string) => {
     mutateActiveStream((state) => {
@@ -4755,6 +4844,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     flagOptimisticInputForAndroidModeration,
     finalizeOptimisticMessage,
     rollbackOptimisticMessage,
+    interruptOptimisticMessage,
+    removeInterruptedMessage,
     setImagePartial,
     setImageCompleted,
     addToolCalls,

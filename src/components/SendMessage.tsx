@@ -259,6 +259,7 @@ import {
 } from "@/lib/livePromptEvents"
 import { createAsideQueue, runAside } from "@/lib/composerAside"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
+import { onRetryReplyRequest } from "@/lib/retryReply"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
   type GenUIProvenance,
@@ -1426,6 +1427,7 @@ export default function SendMessage(props: SendMessageProps) {
     setAutoDecision,
     finalizeOptimisticMessage,
     rollbackOptimisticMessage,
+    interruptOptimisticMessage,
     setImagePartial,
     setImageCompleted,
     addToolCalls,
@@ -2797,6 +2799,8 @@ export default function SendMessage(props: SendMessageProps) {
     data: RollbackData
     mentions: ComposerContextMention[]
     dispatched: boolean
+    /** The server accepted the prompt (its reply stream opened). */
+    streamOpened?: boolean
     consumed: boolean
     cancelBeforeDispatch?: () => boolean
     pairID: string
@@ -6385,6 +6389,9 @@ export default function SendMessage(props: SendMessageProps) {
           a2uiAction: submittedGenUIAction,
           surfaceContext,
           conversationStart,
+          onOpen: () => {
+            ownedSubmission.streamOpened = true
+          },
           textCallback: (chunk) => {
             if (!sameSubmissionAccount()) return
             updateOptimisticResponse(chunk)
@@ -6606,6 +6613,35 @@ export default function SendMessage(props: SendMessageProps) {
             setStopRequest(null)
           }
           receipt = { status: "cancelled", reason: "The send was cancelled." }
+        } else if (
+          ownedSubmission.dispatched &&
+          // Accepted by the server, or the composer it came from is gone (a
+          // Home send that moved into its chat). A send with attachments keeps
+          // the explicit Restore instead: Retry resends text only.
+          (ownedSubmission.streamOpened ||
+            (!composerRevisions.sameScope(
+              submissionRevision,
+              observeComposerRevision()
+            ) &&
+              !submittedDraft.images.length &&
+              !submittedDraft.documents.length &&
+              !submittedDraft.audios.length)) &&
+          !messageEditDeleted &&
+          sameSubmissionAccount() &&
+          interruptOptimisticMessage({
+            uid: userID,
+            accountVersion: submissionAccountVersion,
+            sessionId: targetAgentID,
+            graphID: target.kgID,
+            pendingMessageID: ownedSubmission.pairID,
+          })
+        ) {
+          // Keep the prompt and whatever streamed, with an inline Retry,
+          // instead of deleting both: the reader saw them land, and pushing
+          // the text back into a composer only works if it is still there.
+          console.error("❌ [SendMessage] Reply interrupted:", error)
+          finishSubmissionWaiting()
+          receipt = { status: "failed", reason: "The reply was interrupted." }
         } else {
           console.error("❌ [SendMessage] Error in prompt:", error)
           // Provide a more specific error message to the user
@@ -6859,6 +6895,12 @@ export default function SendMessage(props: SendMessageProps) {
     enqueueAside(() => runAside(asideComposer, text, options, control))
   onSettled(() => {
     const stopListening = onErrorFeedbackRequest(({ prompt }) =>
+      submitAside(prompt)
+    )
+    return stopListening
+  })
+  onSettled(() => {
+    const stopListening = onRetryReplyRequest(({ prompt }) =>
       submitAside(prompt)
     )
     return stopListening

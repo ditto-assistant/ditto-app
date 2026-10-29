@@ -37,6 +37,11 @@ export interface StreamScript {
   steps: Step[]
   /** Send usage only after this long once text is done (late usage race). */
   lateUsageMs?: number
+  /**
+   * Refuse the request before the stream opens, as a real backend's non-2xx
+   * response does (the app then restores the prompt to the composer).
+   */
+  failBeforeOpen?: { status: number; message: string }
 }
 
 const STORAGE_KEY = "ditto-simulator-stream"
@@ -248,7 +253,13 @@ export const STREAM_SCRIPTS: StreamScript[] = [
   },
   {
     name: "error-start",
-    description: "Fails before any token (503).",
+    description: "Refuses the request before the stream opens (503).",
+    steps: [],
+    failBeforeOpen: { status: 503, message: "provider overloaded" },
+  },
+  {
+    name: "error-after-open",
+    description: "Opens the stream, then fails before the first token.",
     steps: [
       { kind: "routing" },
       { kind: "wait", ms: 1200 },
@@ -412,6 +423,14 @@ export async function runScriptedStream(
       attempts: [],
     },
   })
+  if (script.failBeforeOpen) {
+    await sleep(600)
+    throw new DittoHTTPError(
+      script.failBeforeOpen.status,
+      script.failBeforeOpen.message
+    )
+  }
+  opts.onOpen?.()
   let usageDue = false
   for (const step of script.steps) {
     switch (step.kind) {

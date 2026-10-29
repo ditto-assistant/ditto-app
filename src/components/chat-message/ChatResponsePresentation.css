@@ -585,3 +585,34 @@
 .chat-details-scroll pre {
   max-height: none;
 }
+
+/* A reply that failed part-way keeps its text; this says so, quietly. */
+.chat-reply-interrupted {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  color: var(--v2-muted, var(--muted-foreground));
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.chat-reply-interrupted__retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--v2-line, var(--border));
+  border-radius: 999px;
+  color: var(--v2-ink, var(--foreground));
+  font-size: 14px;
+}
+
+.chat-reply-interrupted__retry:hover {
+  background: var(--v2-control-hover, var(--muted));
+}
+
+.chat-reply-interrupted__retry:disabled {
+  opacity: 0.6;
+}

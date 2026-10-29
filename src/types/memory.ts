@@ -80,6 +80,10 @@ export interface A2UIPairProvenance {
 export interface Memory {
   id: string
   timestamp: Date
+  // Client-only: the reply failed after part of it streamed. The partial
+  // answer stays where the reader saw it, with a Retry, until the server's
+  // copy of the conversation replaces it.
+  interrupted?: boolean
   // UID of the member who authored this turn. Populated by the v2 conversations
   // feed on kg-scoped SHARED (company) feeds so group chats can attribute each
   // message; absent ("" / undefined) means the feed owner authored it (legacy
