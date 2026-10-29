@@ -1978,6 +1978,9 @@ describe("capability-driven Claude delivery modes", () => {
     expect(mocks.toast.message).toHaveBeenCalledWith(
       "This session can no longer accept that delivery mode. Your draft is kept."
     )
+    expect(mocks.toast.message).not.toHaveBeenCalledWith(
+      "You no longer have access to send to this session. Your draft is kept."
+    )
     fireEvent.click(screen.getByTestId("remote-control-send"))
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
@@ -2022,6 +2025,9 @@ describe("capability-driven Claude delivery modes", () => {
         expect(input().value).toBe(draft)
         expect(screen.getByRole("status", { name: "Ready" })).toBeTruthy()
         expect(mocks.toast.message).toHaveBeenCalledWith(
+          "You no longer have access to send to this session. Your draft is kept."
+        )
+        expect(mocks.toast.message).not.toHaveBeenCalledWith(
           "This session can no longer accept that delivery mode. Your draft is kept."
         )
       } else expect(mocks.toast.message).not.toHaveBeenCalled()

@@ -537,7 +537,17 @@ export default function RemoteControlComposer(
     }
     // Recheck the exact session after staging. Permission or mode loss must
     // explain the unsent input without downgrading or losing its Ready files.
-    if (!canPrompt() || !deliveryAllowed(mode, body)) {
+    if (!canPrompt()) {
+      toast.message(
+        t(
+          msg(
+            "You no longer have access to send to this session. Your draft is kept."
+          )
+        )
+      )
+      return
+    }
+    if (!deliveryAllowed(mode, body)) {
       toast.message(
         t(
           msg(
