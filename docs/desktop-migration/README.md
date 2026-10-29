@@ -303,3 +303,46 @@ unfinished.
 Major-feature content follow-through is deferred until parity/acceptance. The
 migration agent owns the next blog/artwork and correct-account X Article draft
 under the parent delivery tracking. No publication or scheduling is implied.
+
+## Identity and multi-machine layer
+
+`desktop/identity/` owns the desktop account link and everything keyed by it.
+It registers one IPC channel (`desktop:identity`) with one call in `main.ts` and
+one bridge entry in `preload.ts`. Operations are enumerated and revalidated in
+the main process.
+
+- **Account boundary (DITTO-1607).** The renderer says which Ditto uid is
+  signed in. Each uid gets its own directory under `desktop-identity/accounts/`,
+  named by a hash. That directory holds its `ditto_mcp_` device key and tailnet
+  secrets, encrypted with safeStorage, with the uid inside the ciphertext, plus
+  its host id and settings. Switching accounts stops the previous account's
+  device connection, Remote Control and tailnet endpoint. Signing an account out
+  deletes its directory. Status sent to the renderer never contains a key, token
+  or device code.
+- **Link.** The device-code flow from ditto-desktop `main.cjs`. The signed-in
+  window approves its own code through `/api/v2/mcp/device-verify`, so the key is
+  minted for the account it is stored under. If a poll is still in flight when
+  the account changes, signs out or cancels, its key is discarded.
+- **Devices, Remote Control and Teleport.** These use the extracted
+  `devices.cjs` and `remote.cjs` with per-account keys and CLI state. Packaging
+  bundles `ws` into `devices.cjs` and stages a self-contained `@heyditto/cli`
+  at `desktop/runtime/cli`.
+- **Tailnet (t3connect).** Enrolling requires explicit consent. It publishes a
+  loopback endpoint with `tailscale serve` on port 47443, not 443. A ten-minute,
+  single-use pairing code in the URL fragment is exchanged for a per-peer token.
+  The peer stores that token encrypted, and the host keeps only its hash.
+  Request ids are replay-cached, and remote engine updates are refused.
+- **Passkeys.** Electron 42 cancels usernameless WebAuthn sign-in unless
+  `select-webauthn-account` is handled. The shell now shows a native chooser for
+  the app and its auth-provider origins only. The Touch ID platform authenticator
+  (`app.configureWebAuthn`) stays off until a signed build supplies a
+  `keychain-access-groups` entitlement through
+  `DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP`.
+- **Project persistence.** The selected project is stored with its realpath,
+  device and inode. A folder that is deleted and recreated, swapped for a
+  symlink, or removed while Ditto is closed is not reused.
+
+`scripts/tests/desktop-identity-smoke.mjs` exercises these with a localhost
+WebAuthn relying party, a fake Ditto API and relay, the mock keychain and an
+isolated profile. Real accounts, real passkeys and real tailnet pairing remain
+unproven.
