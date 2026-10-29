@@ -198,11 +198,18 @@ export default function RemoteControlComposer(
   const pendingSubmissions = createMemo(() => {
     intentRevision()
     const scope = props.remote.scope()
-    return scope ? remoteSubmissionIntents(scope, getAPIBaseURL()) : []
+    try {
+      return {
+        available: true,
+        intents: scope ? remoteSubmissionIntents(scope, getAPIBaseURL()) : [],
+      }
+    } catch {
+      return { available: false, intents: [] }
+    }
   })
   const payload = () => remoteSubmissionPayload(text(), files.draftRefs())
   const matchingSubmissions = createMemo(() => {
-    const pending = pendingSubmissions()
+    const pending = pendingSubmissions().intents
     if (!pending.length) return []
     const current = payload()
     return pending.filter(
@@ -229,9 +236,16 @@ export default function RemoteControlComposer(
       inputRevision === revision &&
       files.revision() === fileRevision &&
       payload() === capturedPayload
-    const attempts = remoteSubmissionIntents(scope, api).filter(
-      (intent) => intent.payload === null || intent.payload === capturedPayload
-    )
+    let attempts: RemoteSubmissionIntent[]
+    try {
+      attempts = remoteSubmissionIntents(scope, api).filter(
+        (intent) =>
+          intent.payload === null || intent.payload === capturedPayload
+      )
+    } catch {
+      refreshIntents()
+      return
+    }
     const operation = ++retryGeneration
     setAcknowledging(true)
     try {
@@ -395,6 +409,7 @@ export default function RemoteControlComposer(
     canPrompt() &&
     !unchangedAdmission() &&
     matchingSubmissions().length === 0 &&
+    pendingSubmissions().available &&
     preparingId() === null &&
     !acknowledging() &&
     !invalidTrustedText() &&
@@ -568,12 +583,17 @@ export default function RemoteControlComposer(
     // meanwhile, and two must never overlap.
     if (props.remote.pending()) return
     const capturedPayload = remoteSubmissionPayload(body, files.draftRefs())
-    if (
-      remoteSubmissionIntents(scope, uploaded.api).some(
-        (intent) =>
-          intent.payload === null || intent.payload === capturedPayload
-      )
-    ) {
+    try {
+      if (
+        remoteSubmissionIntents(scope, uploaded.api).some(
+          (intent) =>
+            intent.payload === null || intent.payload === capturedPayload
+        )
+      ) {
+        refreshIntents()
+        return
+      }
+    } catch {
       refreshIntents()
       return
     }
@@ -705,7 +725,8 @@ export default function RemoteControlComposer(
       }
       notifyError(error, t, {
         operation: t(
-          getErrorCode(error) === "session_delivery_unconfirmed"
+          (intent && !definiteRefusal) ||
+            getErrorCode(error) === "session_delivery_unconfirmed"
             ? msg(
                 "Send now was not confirmed. Check the terminal before trying again."
               )
@@ -733,6 +754,7 @@ export default function RemoteControlComposer(
     if (!capsule || !scope || !control().capabilities.canContinueInCloud) return
     if (
       unchangedAdmission() ||
+      !pendingSubmissions().available ||
       matchingSubmissions().length > 0 ||
       preparingId() !== null
     )
@@ -798,6 +820,7 @@ export default function RemoteControlComposer(
       !event.isComposing
     ) {
       event.preventDefault()
+      if (control().lastTurn?.status === "unknown") return
       if (offerSteer() && deliveryAllowed("steer", text())) void send("steer")
       else if (!turnActive()) void send()
       else
@@ -998,6 +1021,28 @@ export default function RemoteControlComposer(
         </p>
       </Show>
 
+      <Show when={!pendingSubmissions().available}>
+        <div
+          class="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted px-3 py-2 text-sm"
+          role="alert"
+          data-testid="remote-control-confirmations-unavailable"
+        >
+          <p>
+            <T>
+              Saved send confirmations couldn't be read. Your draft is kept.
+              Check browser storage before sending.
+            </T>
+          </p>
+          <button
+            type="button"
+            class="min-h-11 rounded-md border border-border px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={refreshIntents}
+            data-testid="remote-control-check-storage"
+          >
+            <T>Check storage again</T>
+          </button>
+        </div>
+      </Show>
       <Show when={matchingSubmissions().length > 0}>
         <div
           class="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted px-3 py-2 text-sm"
@@ -1499,7 +1544,10 @@ export default function RemoteControlComposer(
         >
           <Show
             when={
-              (turnRunning() || matchingSubmissions().length > 0) && offerStop()
+              (turnRunning() ||
+                matchingSubmissions().length > 0 ||
+                !pendingSubmissions().available) &&
+              offerStop()
             }
           >
             <button

@@ -5,6 +5,7 @@ import type { User } from "firebase/auth"
 import type { RemoteSessionScope } from "@/hooks/useRemoteSession"
 import {
   draftStorageKey,
+  pruneDraftsOutsideAccount,
   readLocalDraft,
   writeLocalDraft,
 } from "./composerDrafts"
@@ -55,6 +56,24 @@ beforeEach(() => {
     value: webcrypto.subtle,
   })
 })
+function faultStorage(
+  overrides: Partial<
+    Pick<Storage, "key" | "getItem" | "setItem" | "removeItem">
+  >
+) {
+  const backing = localStorage
+  vi.stubGlobal("localStorage", {
+    get length() {
+      return backing.length
+    },
+    key: overrides.key ?? backing.key.bind(backing),
+    getItem: overrides.getItem ?? backing.getItem.bind(backing),
+    setItem: overrides.setItem ?? backing.setItem.bind(backing),
+    removeItem: overrides.removeItem ?? backing.removeItem.bind(backing),
+  })
+  return backing
+}
+
 async function prepare(s = scope(), origin = api, p = payload()) {
   const result = await prepareRemoteSubmissionIntent(
     s,
@@ -97,14 +116,13 @@ it("persists before returning, blocks the exact payload and excludes transport U
   expect(stored).not.toContain("PRIVATE_DOWNLOAD_URL")
 })
 
-it.each(["uid", "account", "graph", "thread", "control", "api"])(
+it.each(["uid", "graph", "thread", "control", "api"])(
   "does not adopt another %s binding",
   async (kind) => {
     await prepare()
     const other: RemoteSessionScope = {
       ...scope(),
       ...(kind === "uid" ? { user: { uid: "other" } as User } : {}),
-      ...(kind === "account" ? { accountVersion: 2 } : {}),
       ...(kind === "graph" ? { graphKgId: "another-graph" } : {}),
       ...(kind === "thread" ? { threadId: "another-thread" } : {}),
       ...(kind === "control" ? { controlId: "another-control" } : {}),
@@ -193,9 +211,12 @@ it("refuses preparation on quota failure without evicting the current draft", as
     localOnly: true,
   }
   writeLocalDraft(current, { prompt: "keep current", updatedAt: 1 })
-  const remove = vi.spyOn(localStorage, "removeItem")
-  const deny = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
-    throw new DOMException("QuotaExceededError")
+  const remove = vi.fn()
+  const backing = faultStorage({
+    removeItem: remove,
+    setItem: () => {
+      throw new DOMException("QuotaExceededError")
+    },
   })
   expect(
     await prepareRemoteSubmissionIntent(
@@ -207,8 +228,7 @@ it("refuses preparation on quota failure without evicting the current draft", as
     )
   ).toEqual({ kind: "unavailable" })
   expect(remove).not.toHaveBeenCalled()
-  expect(readLocalDraft(current)?.prompt).toBe("keep current")
-  deny.mockRestore()
+  expect(backing.getItem(draftStorageKey(current))).toContain("keep current")
 })
 
 it("preserves an old unresolved marker through ordinary quota eviction without age-based cleanup", async () => {
@@ -226,7 +246,7 @@ it("preserves an old unresolved marker through ordinary quota eviction without a
     agentID: "old-ordinary",
     localOnly: true,
   }
-  writeLocalDraft(ordinary, { prompt: "ordinary", updatedAt: 2 })
+  writeLocalDraft(ordinary, { prompt: "ordinary", updatedAt: Date.now() })
   const original = localStorage.getItem(draftStorageKey(intent.scope))
   const backing = localStorage
   let first = true
@@ -274,7 +294,7 @@ it("keeps a malformed recognized marker uncertain until explicit removal", async
 })
 
 it("refuses a write that does not read back as durable", async () => {
-  vi.spyOn(localStorage, "setItem").mockImplementation(() => undefined)
+  faultStorage({ setItem: () => undefined })
   expect(
     await prepareRemoteSubmissionIntent(
       scope(),
@@ -301,4 +321,74 @@ it("refuses preparation when exclusive storage coordination is unavailable", asy
     )
   ).toEqual({ kind: "unavailable" })
   expect(remoteSubmissionIntents(scope(), api)).toEqual([])
+})
+
+it("does not treat an unreadable intent inventory as empty", async () => {
+  await prepare()
+  faultStorage({
+    key: () => {
+      throw new DOMException("SecurityError")
+    },
+  })
+  expect(() => remoteSubmissionIntents(scope(), api)).toThrow(
+    "Draft storage unavailable"
+  )
+  expect(
+    await prepareRemoteSubmissionIntent(
+      scope(),
+      api,
+      payload(),
+      revisions,
+      () => true
+    )
+  ).toEqual({ kind: "unavailable" })
+})
+
+it("reopens the same UID's durable fence after page counter reset, while still pruning other UIDs", async () => {
+  const original = { ...scope(), accountVersion: 7 }
+  const intent = await prepare(original)
+  const ordinary = {
+    uid: "owner",
+    accountVersion: 7,
+    kgID: "graph",
+    agentID: "normal-draft",
+    localOnly: true,
+  }
+  writeLocalDraft(ordinary, {
+    prompt: "ordinary previous generation",
+    updatedAt: 1,
+  })
+  expect(pruneDraftsOutsideAccount({ uid: "owner", accountVersion: 8 })).toBe(1)
+  const freshPage = { ...scope(), accountVersion: 0, generation: 99 }
+  expect(remoteSubmissionIntents(freshPage, api)).toHaveLength(1)
+  expect(
+    await prepareRemoteSubmissionIntent(
+      freshPage,
+      api,
+      payload(),
+      revisions,
+      () => true
+    )
+  ).toEqual({ kind: "blocked" })
+  expect(await releaseRemoteSubmissionIntent(intent, () => false)).toBe(false)
+  expect(
+    pruneDraftsOutsideAccount({ uid: "another-user", accountVersion: 0 })
+  ).toBe(1)
+  expect(remoteSubmissionIntents(freshPage, api)).toEqual([])
+})
+
+it("uses the same exclusive lock for one durable payload across page account generations", async () => {
+  const lock = vi.spyOn(navigator.locks, "request")
+  await prepare({ ...scope(), accountVersion: 7 })
+  expect(
+    await prepareRemoteSubmissionIntent(
+      { ...scope(), accountVersion: 0 },
+      api,
+      payload(),
+      revisions,
+      () => true
+    )
+  ).toEqual({ kind: "blocked" })
+  expect(lock).toHaveBeenCalledTimes(2)
+  expect(lock.mock.calls[0][0]).toBe(lock.mock.calls[1][0])
 })

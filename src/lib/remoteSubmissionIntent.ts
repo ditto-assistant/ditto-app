@@ -13,6 +13,7 @@ import {
 type IntentMeta = DraftMeta & {
   remoteSubmission?: {
     attemptId: string
+    ownerAccountVersion: number
     inputRevision: number
     fileRevision: number
   }
@@ -40,16 +41,21 @@ export const remoteSubmissionPayload = (
     ]),
   ])
 
+// Page account versions protect callbacks, but reset on reload. The durable
+// identity is the UID; this namespace always uses version0 in the draft store.
 export function remoteSubmissionIntents(
   scope: RemoteSessionScope,
   api: string
 ): RemoteSubmissionIntent[] {
   const result: RemoteSubmissionIntent[] = []
-  for (const agentID of localDraftAgentIDs({
-    uid: scope.user.uid,
-    accountVersion: scope.accountVersion,
-    kgID: scope.graphKgId,
-  })) {
+  for (const agentID of localDraftAgentIDs(
+    {
+      uid: scope.user.uid,
+      accountVersion: 0,
+      kgID: scope.graphKgId,
+    },
+    { requireReadable: true }
+  )) {
     if (!agentID.startsWith(REMOTE_SUBMISSION_DRAFT_PREFIX)) continue
     try {
       const tuple: unknown = JSON.parse(
@@ -67,7 +73,7 @@ export function remoteSubmissionIntents(
         continue
       const key: DraftScope = {
         uid: scope.user.uid,
-        accountVersion: scope.accountVersion,
+        accountVersion: 0,
         kgID: scope.graphKgId,
         agentID,
         localOnly: true,
@@ -111,7 +117,6 @@ export async function prepareRemoteSubmissionIntent(
       new TextEncoder().encode(
         JSON.stringify([
           scope.user.uid,
-          scope.accountVersion,
           scope.graphKgId,
           api,
           scope.threadId,
@@ -136,7 +141,7 @@ export async function prepareRemoteSubmissionIntent(
           return { kind: "blocked" } as const
         const key: DraftScope = {
           uid: scope.user.uid,
-          accountVersion: scope.accountVersion,
+          accountVersion: 0,
           kgID: scope.graphKgId,
           localOnly: true,
           agentID:
@@ -145,7 +150,11 @@ export async function prepareRemoteSubmissionIntent(
         }
         const attemptId = crypto.randomUUID()
         const meta: IntentMeta = {
-          remoteSubmission: { attemptId, ...revisions },
+          remoteSubmission: {
+            attemptId,
+            ownerAccountVersion: scope.accountVersion,
+            ...revisions,
+          },
         }
         // No eviction: preparing a new request must not discard current input or
         // an earlier unresolved operation merely to make this request possible.

@@ -2341,6 +2341,81 @@ describe("capability-driven Claude delivery modes", () => {
     expect(mocks.uploadFile).toHaveBeenCalledTimes(2)
     expect(mocks.submitSessionTurn.mock.calls[1][1].deliveryMode).toBe("queue")
   })
+
+  it("keeps send blocked and Stop independent if saved confirmations become unreadable", async () => {
+    mocks.submitSessionTurn.mockRejectedValue({
+      status: 409,
+      code: "session_delivery_unconfirmed",
+    })
+    mocks.interruptSessionTurn.mockResolvedValue({ status: "interrupting" })
+    renderComposer(localOnline, session, () => owner())
+    fireEvent.input(input(), { target: { value: "keep unresolved" } })
+    fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    await waitFor(() => expect(mocks.fileErrorNotification).toHaveBeenCalled())
+    const deny = vi.spyOn(localStorage, "key").mockImplementation(() => {
+      throw new DOMException("SecurityError")
+    })
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "ditto:composer-draft:v1:remote-submission:",
+      })
+    )
+    expect(
+      screen.getByTestId("remote-control-confirmations-unavailable")
+    ).toBeTruthy()
+    expect(
+      (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
+    ).toBe(true)
+    fireEvent.click(screen.getByTestId("remote-control-check-storage"))
+    fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByTestId("remote-control-interrupt"))
+    await waitFor(() =>
+      expect(mocks.interruptSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    deny.mockRestore()
+    fireEvent.click(screen.getByTestId("remote-control-check-storage"))
+    expect(
+      screen.queryByTestId("remote-control-confirmations-unavailable")
+    ).toBeNull()
+    expect(screen.getByTestId("remote-control-unconfirmed")).toBeTruthy()
+    expect(input().value).toBe("keep unresolved")
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps unknown receipt feedback truthful on CtrlEnter without treating the capability as unsupported", () => {
+    renderComposer(
+      { ...running, lastTurn: { turnId: "unknown-turn", status: "unknown" } },
+      session,
+      () => owner()
+    )
+    fireEvent.input(input(), {
+      target: { value: "wait for the actual receipt" },
+    })
+    fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    expect(mocks.toast.message).not.toHaveBeenCalled()
+    expect(input().value).toBe("wait for the actual receipt")
+    expect(
+      screen.getByText("Waiting for the host to confirm this message's status.")
+    ).toBeTruthy()
+  })
+
+  it("treats a lost network response as uncertain instead of a definite refusal", async () => {
+    mocks.submitSessionTurn.mockRejectedValue(new TypeError("connection lost"))
+    renderComposer(running, session, () => owner())
+    fireEvent.input(input(), { target: { value: "check before retrying" } })
+    fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    await waitFor(() => expect(mocks.fileErrorNotification).toHaveBeenCalled())
+    expect(screen.getByTestId("remote-control-unconfirmed")).toBeTruthy()
+    expect(JSON.stringify(mocks.fileErrorNotification.mock.calls)).toContain(
+      "was not confirmed"
+    )
+    expect(
+      (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
+    ).toBe(true)
+    expect(input().value).toBe("check before retrying")
+  })
 })
 
 it("warns when protected-only quota prevents saving the current draft, without deleting backups or losing input", async () => {
