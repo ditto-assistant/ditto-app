@@ -53,6 +53,8 @@ export default function RemoteSessionAccessDialog(props: {
       !person ||
       !scope ||
       props.remote.pending() ||
+      props.remote.grantsQuery.isPending ||
+      props.remote.grantsQuery.isError ||
       !canManage() ||
       granted(person.uid)
     )
@@ -198,22 +200,24 @@ export default function RemoteSessionAccessDialog(props: {
                   </p>
                 }
               >
-                <ul
-                  class="max-h-48 space-y-1 overflow-y-auto"
-                  aria-label={t(msg("Search results"))}
-                >
+                <fieldset class="max-h-48 space-y-1 overflow-y-auto">
+                  <legend class="sr-only">
+                    <T>Search results</T>
+                  </legend>
                   <For each={results()}>
                     {(person) => (
-                      <li>
-                        <button
-                          type="button"
-                          class="min-h-11 w-full rounded-md border px-3 py-2 text-left aria-pressed:border-primary"
-                          aria-pressed={selected()?.uid === person.uid}
+                      <label class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-left has-checked:border-primary">
+                        <input
+                          type="radio"
+                          name="remote-session-recipient"
+                          value={person.uid}
+                          checked={selected()?.uid === person.uid}
                           disabled={
                             granted(person.uid) || props.remote.pending()
                           }
-                          onClick={() => setSelected(person)}
-                        >
+                          onChange={() => setSelected(person)}
+                        />
+                        <span>
                           <span class="block break-words text-sm">
                             {name(person)}
                           </span>
@@ -222,11 +226,11 @@ export default function RemoteSessionAccessDialog(props: {
                               @{person.username}
                             </span>
                           </Show>
-                        </button>
-                      </li>
+                        </span>
+                      </label>
                     )}
                   </For>
-                </ul>
+                </fieldset>
                 <Show when={!results().length}>
                   <p class="text-sm text-muted-foreground">
                     <T>No people found.</T>
@@ -247,6 +251,7 @@ export default function RemoteSessionAccessDialog(props: {
             disabled={
               !selected() ||
               props.remote.pending() ||
+              props.remote.grantsQuery.isPending ||
               granted(selected()!.uid) ||
               props.remote.grantsQuery.isError
             }

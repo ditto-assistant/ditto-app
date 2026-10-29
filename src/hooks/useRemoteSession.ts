@@ -8,6 +8,7 @@ import {
   grantRemoteSessionControl,
   interruptRemoteSessionTurn,
   listRemoteSessionGrants,
+  noRemoteSessionCapabilities,
   normalizeTrustedSessionText,
   type RemoteSessionControl,
   type RemoteSessionTarget,
@@ -125,7 +126,7 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
     return deniedScope() === current
       ? {
           ...result.control,
-          capabilities: { ...result.control.capabilities, canPrompt: false },
+          capabilities: { ...noRemoteSessionCapabilities },
         }
       : result.control
   })
@@ -288,6 +289,7 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
           )
       }
     },
+    onError: (error, input) => onDenied(error, input.scope),
     onSettled: (_data, _error, input) => invalidate(input.scope),
   }))
   return {

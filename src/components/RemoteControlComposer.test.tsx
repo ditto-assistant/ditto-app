@@ -145,7 +145,11 @@ const session = {
 function renderComposer(
   control: SessionControl,
   s: Session | undefined = session,
-  access?: () => Pick<RemoteSessionControl, "capabilities" | "permissionReason">
+  access?: () => Pick<
+    RemoteSessionControl,
+    "capabilities" | "permissionReason"
+  >,
+  scopeActive: () => boolean = () => true
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -181,7 +185,8 @@ function renderComposer(
     const [accessOpen, setAccessOpen] = createSignal(false)
     const remote = {
       scope: () => scope,
-      isCurrent: (candidate: RemoteSessionScope) => candidate === scope,
+      isCurrent: (candidate: RemoteSessionScope) =>
+        candidate === scope && scopeActive(),
       control: (): RemoteSessionControl => ({
         ...scope,
         ...control,
@@ -747,4 +752,70 @@ it("does not restore an ordinary Ditto-chat draft into terminal input", () => {
   expect(readLocalDraft(scope)?.prompt).toBe("Private Ditto compose intent")
   renderComposer(localOnline)
   expect(input().value).toBe("")
+})
+
+it("rechecks owner attachment permission after a held upload", async () => {
+  const [owner, setOwner] = createSignal(true)
+  let finish!: (value: { fileID: string }) => void
+  mocks.uploadFile.mockReturnValue(
+    new Promise<{ fileID: string }>((resolve) => {
+      finish = resolve
+    })
+  )
+  renderComposer(localOnline, session, () => ({
+    capabilities: owner()
+      ? (Object.fromEntries(
+          Object.keys(noRemoteSessionCapabilities).map((k) => [k, true])
+        ) as RemoteSessionControl["capabilities"])
+      : { ...noRemoteSessionCapabilities, canPrompt: true },
+    permissionReason: owner() ? "owner" : "granted",
+  }))
+  const picker = document.getElementById(
+    "remote-control-file-input"
+  ) as HTMLInputElement
+  Object.defineProperty(picker, "files", {
+    value: [new File(["private"], "owner.txt")],
+  })
+  fireEvent.change(picker)
+  fireEvent.input(input(), { target: { value: "Keep my draft" } })
+  fireEvent.click(screen.getByTestId("remote-control-send"))
+  await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalled())
+  setOwner(false)
+  finish({ fileID: "owner-upload" })
+  await waitFor(() =>
+    expect(screen.getByTestId("remote-control-send").textContent).toContain(
+      "Send"
+    )
+  )
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+  expect(input().value).toBe("Keep my draft")
+  expect(screen.getByText("owner.txt")).toBeTruthy()
+})
+
+it("does not surface a stale Stop failure after the viewed scope changed", async () => {
+  const [active, setActive] = createSignal(true)
+  let reject!: (error: Error) => void
+  mocks.interruptSessionTurn.mockReturnValue(
+    new Promise<void>((_resolve, fail) => {
+      reject = fail
+    })
+  )
+  renderComposer(
+    { ...localOnline, lastTurn: { turnId: "running", status: "running" } },
+    session,
+    undefined,
+    active
+  )
+  fireEvent.click(screen.getByTestId("remote-control-interrupt"))
+  await waitFor(() => expect(mocks.interruptSessionTurn).toHaveBeenCalled())
+  setActive(false)
+  reject(new Error("old session interrupt failed"))
+  await waitFor(() =>
+    expect(
+      (screen.getByTestId("remote-control-interrupt") as HTMLButtonElement)
+        .disabled
+    ).toBe(false)
+  )
+  expect(mocks.fileErrorNotification).not.toHaveBeenCalled()
 })

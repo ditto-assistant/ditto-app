@@ -294,7 +294,12 @@ export default function RemoteControlComposer(
     setTierLocked(false)
     setHostOffline(false)
     const uploaded = await uploadAll(scope.user)
-    if (uploaded === null || !props.remote.isCurrent(scope) || !canPrompt())
+    if (
+      uploaded === null ||
+      !props.remote.isCurrent(scope) ||
+      !canPrompt() ||
+      (uploaded.ids.length > 0 && !canAttach())
+    )
       return
     const attachmentIds = uploaded.ids
     const parsed = parseCommandInput(body)
@@ -347,10 +352,13 @@ export default function RemoteControlComposer(
 
   const stop = async () => {
     if (!control().capabilities.canInterrupt) return
+    const scope = props.remote.scope()
+    if (!scope) return
     try {
       await interrupt.mutateAsync()
     } catch (error) {
-      notifyError(error, t, { operation: t(msg("Could not interrupt")) })
+      if (props.remote.isCurrent(scope))
+        notifyError(error, t, { operation: t(msg("Could not interrupt")) })
     }
   }
 

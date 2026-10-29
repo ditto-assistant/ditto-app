@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   uid: "user-1" as string | undefined,
   sessions: [] as any[],
   existing: [] as any[],
+  queryOptions: undefined as undefined | (() => any),
+  fetch: vi.fn(),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mocks.kg,
@@ -33,19 +35,43 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 vi.mock("@tanstack/solid-query", () => ({
-  useQuery: () => ({
-    dataUpdatedAt: 1,
-    data: {
-      sessions: mocks.sessions,
-      scope: { uid: "user-1", kgID: mocks.kg, accountVersion: 0 },
-    },
-    isError: false,
-    refetch: vi.fn(),
-  }),
+  useQuery: (options: () => any) => {
+    mocks.queryOptions = options
+    return {
+      dataUpdatedAt: 1,
+      data: {
+        sessions: mocks.sessions,
+        scope: { uid: "user-1", kgID: mocks.kg, accountVersion: 0 },
+      },
+      isError: false,
+      refetch: vi.fn(),
+    }
+  },
+}))
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: (...args: unknown[]) => mocks.fetch(...args),
 }))
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
   default: () => null,
 }))
+
+it.each(["", "app_selected"])(
+  "keeps the explicit directory graph scope for '%s'",
+  async (kgID) => {
+    mocks.kg = kgID
+    mocks.uid = "user-1"
+    mocks.fetch.mockReset().mockResolvedValue({ sessions: [] })
+    render(() => <V2RemoteSessions />)
+    const signal = new AbortController().signal
+    await mocks.queryOptions!().queryFn({ signal })
+    expect(mocks.fetch).toHaveBeenCalledWith(
+      `/api/v5/sessions/active?${new URLSearchParams({ graphKgId: kgID })}`,
+      expect.anything(),
+      { user: { uid: "user-1" }, signal }
+    )
+    mocks.kg = ""
+  }
+)
 
 it("finds remote launches outside recents, distinguishes Router and MCP only, and isolates the selected graph", () => {
   mocks.sessions = [

@@ -269,3 +269,23 @@ it("starts a new generation on remount instead of adopting another controller’
   )
   expect(next.remote.scope()?.generation).not.toBe(old.generation)
 })
+
+it("latches all capabilities denied after an owner action rejects until a fresh control response", async () => {
+  const h = mount()
+  await waitFor(() =>
+    expect(h.remote.control()?.capabilities.canAnswerPrompts).toBe(true)
+  )
+  const fresh = deferred<RemoteSessionControl>()
+  mocks.getControl.mockReturnValueOnce(fresh.promise)
+  mocks.answer.mockRejectedValue({ status: 403, code: "session_prompt_denied" })
+  await expect(h.remote.answer("native-dialog", "yes")).rejects.toMatchObject({
+    code: "session_prompt_denied",
+  })
+  expect(h.remote.control()?.capabilities).toEqual(noRemoteSessionCapabilities)
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
+  expect(h.remote.control()?.capabilities.canPrompt).toBe(false)
+  fresh.resolve(control(target, false))
+  await waitFor(() =>
+    expect(h.remote.control()?.permissionReason).toBe("not_shared")
+  )
+})

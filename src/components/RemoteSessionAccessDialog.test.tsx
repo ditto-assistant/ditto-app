@@ -42,6 +42,12 @@ vi.mock("@/hooks/useFriends", () => ({
           firstName: "Omar",
           lastName: "Zanji",
         },
+        {
+          uid: "immutable-other",
+          username: "another",
+          firstName: "Another",
+          lastName: "Person",
+        },
       ],
       dataUpdatedAt: 1,
       status: "success",
@@ -52,7 +58,11 @@ vi.mock("@/hooks/useFriends", () => ({
   },
 }))
 
-function mount(grants: RemoteSessionGrant[] = [], canManage = true) {
+function mount(
+  grants: RemoteSessionGrant[] = [],
+  canManage = true,
+  loading = false
+) {
   const initial: RemoteSessionScope = {
     threadId: "visible-session",
     graphKgId: "app_team",
@@ -75,7 +85,7 @@ function mount(grants: RemoteSessionGrant[] = [], canManage = true) {
       },
     }),
     grants: () => grants,
-    grantsQuery: { isPending: false, isError: false, refetch: vi.fn() },
+    grantsQuery: { isPending: loading, isError: false, refetch: vi.fn() },
     pending: () => false,
     grant: (uid: string) => mocks.grant(uid),
     revoke: (uid: string) => mocks.revoke(uid),
@@ -105,7 +115,7 @@ it("grants the selected immutable UID after showing the exact session and termin
   fireEvent.input(screen.getByLabelText("Add a person"), {
     target: { value: "omar" },
   })
-  fireEvent.click(screen.getByRole("button", { name: /Omar Zanji/ }))
+  fireEvent.click(screen.getByRole("radio", { name: /Omar Zanji/ }))
   fireEvent.click(screen.getByRole("button", { name: "Grant trusted control" }))
   await waitFor(() =>
     expect(mocks.grant).toHaveBeenCalledWith("immutable-omar")
@@ -144,7 +154,7 @@ it("clears a prior selection on scope change and ignores a late grant completion
   fireEvent.input(screen.getByLabelText("Add a person"), {
     target: { value: "omar" },
   })
-  fireEvent.click(screen.getByRole("button", { name: /Omar Zanji/ }))
+  fireEvent.click(screen.getByRole("radio", { name: /Omar Zanji/ }))
   fireEvent.click(screen.getByRole("button", { name: "Grant trusted control" }))
   await waitFor(() => expect(mocks.grant).toHaveBeenCalledTimes(1))
   h.setScope({ ...h.scope(), threadId: "different-session", generation: 2 })
@@ -171,4 +181,40 @@ it("does not open management or user search without the owner capability", () =>
   expect(screen.queryByRole("dialog")).toBeNull()
   expect(mocks.searchTerm()).toBe("")
   expect(mocks.grant).not.toHaveBeenCalled()
+})
+
+it("keeps Grant disabled until the current access list is loaded", () => {
+  mount([], true, true)
+  fireEvent.input(screen.getByLabelText("Add a person"), {
+    target: { value: "omar" },
+  })
+  fireEvent.click(screen.getByRole("radio", { name: /Omar Zanji/ }))
+  const grant = screen.getByRole("button", {
+    name: "Grant trusted control",
+  }) as HTMLButtonElement
+  expect(grant.disabled).toBe(true)
+  fireEvent.click(grant)
+  expect(mocks.grant).not.toHaveBeenCalled()
+})
+
+it("exposes one native radio group with one selected recipient", () => {
+  mount()
+  fireEvent.input(screen.getByLabelText("Add a person"), {
+    target: { value: "om" },
+  })
+  expect(screen.getByRole("group", { name: "Search results" })).toBeTruthy()
+  const omar = screen.getByRole("radio", {
+    name: /Omar Zanji/,
+  }) as HTMLInputElement
+  const other = screen.getByRole("radio", {
+    name: /Another Person/,
+  }) as HTMLInputElement
+  expect(omar.name).toBe(other.name)
+  fireEvent.click(omar)
+  expect(omar.checked).toBe(true)
+  fireEvent.click(other)
+  expect(other.checked).toBe(true)
+  expect(omar.checked).toBe(false)
+  fireEvent.click(screen.getByRole("button", { name: "Grant trusted control" }))
+  expect(mocks.grant).toHaveBeenCalledWith("immutable-other")
 })
