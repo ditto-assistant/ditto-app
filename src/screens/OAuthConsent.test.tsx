@@ -39,6 +39,8 @@ const withQuery = (
 
 const mocks = vi.hoisted(() => ({
   featureFetch: vi.fn(),
+  features: {} as Record<string, boolean>,
+  setUid: (_uid: string) => {},
   authorize: vi.fn(),
   deny: vi.fn(),
   profile: null as null | {
@@ -86,38 +88,43 @@ vi.mock("@solidjs/router", () => ({
   useLocation: () => mocks.location,
   useSearchParams: () => [mocks.params],
 }))
-vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({
-    user: () => ({
-      uid: "user",
-      email: "personal@example.com",
-      displayName: "Personal User",
-      photoURL: null,
-    }),
-    isLoading: () => false,
-    accountSessions: () => [
-      {
-        id: "default",
-        uid: "user",
+vi.mock("@/hooks/useAuth", async () => {
+  const { createSignal } = await import("solid-js")
+  const [uid, setUid] = createSignal("user")
+  mocks.setUid = setUid
+  return {
+    useAuth: () => ({
+      user: () => ({
+        uid: uid(),
         email: "personal@example.com",
         displayName: "Personal User",
         photoURL: null,
-        lastActiveAt: 2,
-      },
-      {
-        id: "work",
-        uid: "work-uid",
-        email: "work@example.com",
-        displayName: "Work User",
-        photoURL: null,
-        lastActiveAt: 1,
-      },
-    ],
-    activeAccountID: () => "default",
-    switchAccount: mocks.switchAccount,
-    addAccount: mocks.addAccount,
-  }),
-}))
+      }),
+      isLoading: () => false,
+      accountSessions: () => [
+        {
+          id: "default",
+          uid: "user",
+          email: "personal@example.com",
+          displayName: "Personal User",
+          photoURL: null,
+          lastActiveAt: 2,
+        },
+        {
+          id: "work",
+          uid: "work-uid",
+          email: "work@example.com",
+          displayName: "Work User",
+          photoURL: null,
+          lastActiveAt: 1,
+        },
+      ],
+      activeAccountID: () => "default",
+      switchAccount: mocks.switchAccount,
+      addAccount: mocks.addAccount,
+    }),
+  }
+})
 vi.mock("@/lib/authAccess", () => ({
   canAccessAuthenticatedRoutes: () => true,
 }))
@@ -128,7 +135,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: (...args: unknown[]) => {
     if (String(args[0]).endsWith("/api/v5/features")) {
       mocks.featureFetch(...args)
-      return Promise.resolve({ features: {} })
+      return Promise.resolve({ features: mocks.features })
     }
     return mocks.agentsFetch(...args)
   },
@@ -163,6 +170,8 @@ describe("OAuth multi-agent consent UI", () => {
   beforeEach(() => {
     mocks.context = null
     mocks.featureFetch.mockReset()
+    mocks.features = {}
+    mocks.setUid("user")
     mocks.authorize.mockReset()
     mocks.authorize.mockResolvedValue({
       err: new Error("Stop before redirect"),
@@ -255,7 +264,7 @@ describe("OAuth multi-agent consent UI", () => {
     }
   )
 
-  it("automatic consent omits fixed selections without querying feature flags", async () => {
+  it("automatic consent omits fixed selections whatever the feature flags say", async () => {
     mocks.params._api_base = "https://staging-api.heyditto.ai"
     render(withQuery(() => <OAuthConsent />))
     await screen.findByText(/Memories are organized automatically/)
@@ -269,8 +278,37 @@ describe("OAuth multi-agent consent UI", () => {
     expect(body.agent_id).toBeUndefined()
     expect(body.agent_ids).toBeUndefined()
     expect(body.new_agent_name).toBeUndefined()
-    expect(mocks.featureFetch).not.toHaveBeenCalled()
+    // Features are read only to offer partner CRM; routing never depends on them.
+    expect(screen.queryByText("Optional access")).toBeNull()
     expect(mocks.agentsFetch).not.toHaveBeenCalled()
+  })
+
+  it("clears ticked CRM opt-ins when the acting account changes", async () => {
+    mocks.features = { partner_program: true }
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByText("Optional access")
+    const read = () =>
+      screen.getByRole("checkbox", { name: /Read the partner leads/ })
+    await fireEvent.click(read())
+    expect(read()).toBeChecked()
+    mocks.setUid("work-uid")
+    await waitFor(() => expect(read()).not.toBeChecked())
+  })
+
+  it("offers partner CRM opt-ins to a partner member on a memory connection", async () => {
+    mocks.features = { partner_program: true }
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByText("Optional access")
+    const read = screen.getByRole("checkbox", {
+      name: /Read the partner leads/,
+    })
+    expect(read).not.toBeChecked()
+    await fireEvent.click(read)
+    await clickContinue()
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+    const body = mocks.authorize.mock.calls[0][0]
+    expect(body.scope).toContain("partner:crm:read")
+    expect(body.confirmed_scopes).toEqual(["partner:crm:read"])
   })
 
   it("automatically routes Codex's advertised MCP scope request without changing its scopes", async () => {
@@ -806,6 +844,30 @@ describe("OAuth spending consent UI", () => {
     })
   })
 
+  it("clears the spending opt-in and its cap when the acting account changes", async () => {
+    mocks.profile = {
+      appID: "example-app",
+      name: "Example App",
+      enabled: true,
+      rationale: {},
+      endpoints: [],
+    }
+    mocks.params.scope = "openid credits:spend"
+    render(withQuery(() => <OAuthConsent />))
+    const spend = () =>
+      screen.getByRole("checkbox", { name: "Spend your Ditto credits" })
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "Spend your Ditto credits" })
+    )
+    fireEvent.change(screen.getByLabelText("Daily spending limit (USD)"), {
+      target: { value: "5" },
+    })
+    mocks.setUid("work-uid")
+    await waitFor(() => expect(spend()).not.toBeChecked())
+    fireEvent.click(spend())
+    expect(screen.getByLabelText("Daily spending limit (USD)")).toHaveValue("1")
+  })
+
   it("adds an account and returns to the full consent URL", async () => {
     render(withQuery(() => <OAuthConsent />))
 
@@ -1307,9 +1369,8 @@ describe("OAuth consent scope labels", () => {
   })
 
   it("lists only what a bare client is granted, once per permission", () => {
+    // Partner CRM is an opt-in checkbox, never a listed grant.
     expect(grantedConsentScopes(advertised, true)).toEqual([
-      "partner:crm:read",
-      "partner:crm:write",
       "memory:read",
       "memory:write",
       "memory:delete",
@@ -1319,8 +1380,6 @@ describe("OAuth consent scope labels", () => {
     // A registered app, or an audience not yet known, keeps the identity and
     // spending lines; the legacy mcp:* scopes still read as one line each.
     expect(grantedConsentScopes(advertised, false)).toEqual([
-      "partner:crm:read",
-      "partner:crm:write",
       "openid",
       "email",
       "profile",

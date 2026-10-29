@@ -173,6 +173,31 @@ describe("buildConsentRequest", () => {
     expect(body?.authorization_duration_seconds).toBe(24 * 60 * 60)
   })
 
+  it("sends partner CRM only when ticked, and confirms it", () => {
+    const scoped = {
+      ...params,
+      scope:
+        "mcp:read mcp:write partner:crm:read partner:crm:write offline_access",
+    }
+    const connection = defaultAgentConnectionValue({ agentId: "work" })
+    const unticked = buildConsentRequest(scoped, connection)
+    expect(unticked?.scope).toBe("mcp:read mcp:write offline_access")
+    expect(unticked?.confirmed_scopes).toBeUndefined()
+    const ticked = buildConsentRequest(
+      scoped,
+      connection,
+      false,
+      undefined,
+      undefined,
+      false,
+      ["partner:crm:read"]
+    )
+    expect(ticked?.scope).toBe(
+      "mcp:read mcp:write offline_access partner:crm:read"
+    )
+    expect(ticked?.confirmed_scopes).toEqual(["partner:crm:read"])
+  })
+
   it("refuses an invalid value and never offers a non-expiring grant", () => {
     expect(
       buildConsentRequest(
