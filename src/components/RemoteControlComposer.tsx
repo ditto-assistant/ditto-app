@@ -723,6 +723,25 @@ export default function RemoteControlComposer(
         </div>
       </Show>
 
+      <Show
+        when={
+          !!props.remote.scope() &&
+          !draft.isDurable() &&
+          (text().length > 0 || files.count() > 0)
+        }
+      >
+        <p
+          class="mb-2 rounded-md border border-border bg-muted px-3 py-2 text-sm text-foreground"
+          role="alert"
+          data-testid="remote-control-draft-unsaved"
+        >
+          <T>
+            Your latest draft changes aren't saved. Keep this page open and copy
+            your text before reloading.
+          </T>
+        </p>
+      </Show>
+
       <Show when={props.session && sessionConnectionLabel(props.session)}>
         {(label) => <p class="mb-2 text-xs text-muted-foreground">{label()}</p>}
       </Show>

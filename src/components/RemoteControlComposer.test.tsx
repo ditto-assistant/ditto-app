@@ -1620,3 +1620,75 @@ it("reports staging invalidated by the API without sending or losing input", asy
   expect(input().value).toBe("Keep this snapshot")
   expect(screen.getByText("old-api.png")).toBeTruthy()
 })
+
+it("warns when protected-only quota prevents saving the current draft, without deleting backups or losing input", async () => {
+  const backup = {
+    uid: "test-user",
+    accountVersion: 1,
+    agentID:
+      'remote-recovery:["https://pr-test-api.heyditto.ai","external:inference-abc","abc","unresolved"]',
+    kgID: "",
+    localOnly: true,
+  }
+  writeLocalDraft(
+    backup,
+    { prompt: "Only uncertain backup", updatedAt: 1 },
+    { evictOnQuota: false }
+  )
+  const original = readLocalDraft(backup)
+  renderComposer(localOnline)
+  const field = input()
+  const reject = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new DOMException("QuotaExceededError")
+  })
+  try {
+    fireEvent.input(field, { target: { value: "Latest unsaved text" } })
+    const picker = document.getElementById(
+      "remote-control-file-input"
+    ) as HTMLInputElement
+    Object.defineProperty(picker, "files", {
+      configurable: true,
+      value: [new File(["image"], "keep-local.png")],
+    })
+    fireEvent.change(picker)
+    expect(
+      screen.getByTestId("remote-control-draft-unsaved").textContent
+    ).toContain("aren't saved")
+    expect(
+      screen.getByTestId("remote-control-draft-unsaved").textContent
+    ).toContain("before reloading")
+    expect(input()).toBe(field)
+    expect(input().value).toBe("Latest unsaved text")
+    expect(screen.getByText("keep-local.png")).toBeTruthy()
+    expect(readLocalDraft(backup)).toEqual(original)
+    expect(
+      readLocalDraft({
+        uid: "test-user",
+        accountVersion: 1,
+        agentID: "remote-control:external:inference-abc",
+        kgID: "",
+        localOnly: true,
+      })
+    ).toBeNull()
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+  } finally {
+    reject.mockRestore()
+  }
+  fireEvent.input(field, { target: { value: "Latest saved text" } })
+  await waitFor(() =>
+    expect(screen.queryByTestId("remote-control-draft-unsaved")).toBeNull()
+  )
+  expect(input()).toBe(field)
+  expect(input().value).toBe("Latest saved text")
+  expect(readLocalDraft(backup)).toEqual(original)
+  expect(
+    readLocalDraft({
+      uid: "test-user",
+      accountVersion: 1,
+      agentID: "remote-control:external:inference-abc",
+      kgID: "",
+      localOnly: true,
+    })?.prompt
+  ).toBe("Latest saved text")
+  expect(screen.getByText("keep-local.png")).toBeTruthy()
+})
