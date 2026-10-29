@@ -20,6 +20,8 @@ import {
 } from "@/lib/composerDrafts"
 
 const RECOVERY_PREFIX = "remote-recovery:"
+const terminalRecoveryStatus = (status: string) =>
+  ["failed", "finished", "unsupported", "interrupted"].includes(status)
 // Local-only lifecycle proof for this record's exact turn, never server draft
 // metadata. Unknown/live predecessors must survive a different tab's ACK.
 type RecoveryMeta = DraftMeta & { remoteRecoveryTerminal?: true }
@@ -97,7 +99,7 @@ export function useRemoteTurnRecovery(options: {
           (record?.meta as RecoveryMeta | undefined)?.remoteRecoveryTerminal ===
             true ||
           (observed?.turnId === tuple[3] &&
-            ["failed", "unsupported", "finished"].includes(observed.status))
+            terminalRecoveryStatus(observed.status))
         )
       } catch {
         return false
@@ -150,7 +152,7 @@ export function useRemoteTurnRecovery(options: {
     if (!scope || !turn) return
     const key = remoteRecoveryScope(scope, api, turn.turnId)
     const record = readLocalDraft(key)
-    if (turn.status === "failed" || turn.status === "unsupported") {
+    if (turn.status !== "finished" && terminalRecoveryStatus(turn.status)) {
       if (
         record &&
         !(record.meta as RecoveryMeta | undefined)?.remoteRecoveryTerminal

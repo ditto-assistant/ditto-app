@@ -247,31 +247,36 @@ it("keeps a captured live recovery across another tab's ACK and a remount before
   ).toBe("B queued later")
 })
 
-it("requires exact terminal proof before retiring a predecessor after remount", () => {
-  const first = fixture()
-  first.recovery.remember(
-    first.recovery.prepare(first.original, settings.api),
-    "failed-A",
-    "retry A",
-    []
-  )
-  first.setTurn({ turnId: "failed-A", status: "failed" })
-  first.view.unmount()
-  const next = fixture()
-  next.recovery.remember(
-    next.recovery.prepare(next.original, settings.api),
-    "B",
-    "B replacement",
-    []
-  )
-  expect(
-    readLocalDraft(remoteRecoveryScope(next.original, settings.api, "failed-A"))
-  ).toBeNull()
-  expect(
-    readLocalDraft(remoteRecoveryScope(next.original, settings.api, "B"))
-      ?.prompt
-  ).toBe("B replacement")
-})
+it.each(["failed", "unsupported", "interrupted"] as const)(
+  "requires exact %s terminal proof before retiring a predecessor after remount",
+  (status) => {
+    const first = fixture()
+    first.recovery.remember(
+      first.recovery.prepare(first.original, settings.api),
+      "failed-A",
+      "retry A",
+      []
+    )
+    first.setTurn({ turnId: "failed-A", status })
+    first.view.unmount()
+    const next = fixture()
+    next.recovery.remember(
+      next.recovery.prepare(next.original, settings.api),
+      "B",
+      "B replacement",
+      []
+    )
+    expect(
+      readLocalDraft(
+        remoteRecoveryScope(next.original, settings.api, "failed-A")
+      )
+    ).toBeNull()
+    expect(
+      readLocalDraft(remoteRecoveryScope(next.original, settings.api, "B"))
+        ?.prompt
+    ).toBe("B replacement")
+  }
+)
 
 it("does not prune a predecessor when a new mirror fails and keeps runtime recovery", () => {
   const h = fixture()
