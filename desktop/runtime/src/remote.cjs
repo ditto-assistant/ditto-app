@@ -3,11 +3,20 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawnLocalTask, cancelLocalTask } = require("./local-task.cjs");
 
-const CLI_SCRIPT = path.join(
-  path.dirname(require.resolve("@heyditto/cli/package.json")),
-  "dist",
-  "cli.js",
-);
+// Development resolves the installed package; the packaged app stages a
+// self-contained bundle beside this runtime (see stage-desktop-package.mjs).
+function resolveCliScript() {
+  try {
+    return path.join(
+      path.dirname(require.resolve("@heyditto/cli/package.json")),
+      "dist",
+      "cli.js",
+    );
+  } catch {
+    return path.join(__dirname, "..", "cli", "dist", "cli.js");
+  }
+}
+const CLI_SCRIPT = resolveCliScript();
 const MAX_OUTPUT = 2 * 1024 * 1024;
 
 function cliEnvironment(key, stateDir) {
