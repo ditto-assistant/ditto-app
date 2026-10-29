@@ -88,6 +88,7 @@ export default function WelcomeModal(props: {
   const [openPanel, setOpenPanel] = createSignal<
     "terms" | "ai" | "email" | null
   >(null)
+  let title: HTMLElement | undefined
   const toggle = (panel: "terms" | "ai" | "email") =>
     setOpenPanel((current) => (current === panel ? null : panel))
 
@@ -114,6 +115,12 @@ export default function WelcomeModal(props: {
         class="flex max-h-[calc(100dvh-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[520px]"
         hideCloseButton={props.needsTerms}
         data-testid="welcome-modal"
+        onOpenAutoFocus={(event) => {
+          // Start at the top, on the heading: focusing the first control (the
+          // consent box) scrolled a phone straight past the overview.
+          event.preventDefault()
+          title?.focus({ preventScroll: true })
+        }}
         style={{
           "max-height":
             "calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1.5rem)",
@@ -125,7 +132,11 @@ export default function WelcomeModal(props: {
         >
           <DialogHeader class="items-center text-center sm:text-center">
             <span class="welcome-modal-mark" role="img" aria-label="Ditto" />
-            <DialogTitle class="mt-3 text-2xl font-semibold tracking-tight">
+            <DialogTitle
+              ref={(element: HTMLElement) => (title = element)}
+              tabIndex={-1}
+              class="mt-3 text-2xl font-semibold tracking-tight focus:outline-none"
+            >
               <T>Meet Ditto</T>
             </DialogTitle>
             <DialogDescription class="max-w-sm text-sm leading-6">
