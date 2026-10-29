@@ -18,6 +18,18 @@ const onboardingMocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   profile: null as OnboardingProfile | null,
 }))
+const threadState = vi.hoisted(() => ({
+  activeThreadId: null as string | null,
+  sessions: [] as { id: string; agentId?: string }[],
+  agents: [] as Record<string, unknown>[],
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId: () => threadState.activeThreadId,
+    sessions: () => threadState.sessions,
+    sidebarAgents: () => threadState.agents,
+  }),
+}))
 vi.mock("@solidjs/router", () => ({
   useNavigate: () => onboardingMocks.navigate,
 }))
@@ -359,4 +371,26 @@ it("shows deterministic safe suggestions while personalization loads", () => {
       name: "Prioritize a project decision",
     })
   ).not.toBeInTheDocument()
+})
+
+it("introduces another bot in its own empty chat", () => {
+  threadState.activeThreadId = "research-main"
+  threadState.sessions = [{ id: "research-main", agentId: "research" }]
+  threadState.agents = [
+    {
+      id: "research",
+      kind: "chat",
+      name: "Research agent",
+      mainThreadId: "research-main",
+      metadata: { description: "Synthesize research with sources." },
+    },
+  ]
+  render(() => <V2ThreadEmptyState />)
+  expect(
+    screen.getByRole("heading", { name: "Message Research agent" })
+  ).toBeVisible()
+  expect(screen.getByText("Synthesize research with sources.")).toBeVisible()
+  threadState.activeThreadId = null
+  threadState.sessions = []
+  threadState.agents = []
 })

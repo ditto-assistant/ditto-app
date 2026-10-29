@@ -1280,41 +1280,40 @@ body.platform-native.native-keyboard-animating
   display: none;
 }
 
+/* Running tasks: a quiet chip above the greeting, never in place of it. */
 .v2-whats-next {
-  display: flex;
-  min-height: 210px;
-  width: 100%;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: flex-start;
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 14px;
   border: 1px solid var(--v2-line);
-  border-radius: 17px;
-  padding: 18px;
+  border-radius: 999px;
   background: var(--v2-surface);
   color: var(--v2-ink);
-  text-align: left;
+  font-size: 13px;
+  transform: translateX(-50%);
   cursor: pointer;
+}
+
+.v2-whats-next strong {
+  font-weight: 500;
 }
 
 .v2-whats-next > span {
   color: var(--v2-muted);
-  font-size: var(--v2-font-meta);
-  font-weight: 760;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
-.v2-whats-next strong {
-  margin: 8px 0;
-  font-size: 23px;
-  line-height: 1.12;
-  letter-spacing: -0.025em;
-}
-
-.v2-whats-next small {
+.v2-thread-zero-bot {
+  max-width: 420px;
+  margin: -4px auto 8px;
   color: var(--v2-muted);
-  font-size: 13px;
-  line-height: 1.4;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
 }
 
 .v2-thread-zero {

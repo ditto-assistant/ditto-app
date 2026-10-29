@@ -514,6 +514,27 @@ function V2StudioRailedSidebar(props: {
               </Loading>
             </div>
           </div>
+          {/* The Grok Bot footer: one obvious way to give Ditto more reach. */}
+          <footer class="v2-studio-panel-foot" hidden={filesActive()}>
+            <button
+              type="button"
+              class="v2-connect-apps"
+              onClick={() => navigate(() => surfaces.openSettings("apps"))}
+            >
+              <span>
+                <T>Connect apps</T>
+              </span>
+              <span class="v2-connect-apps__logos" aria-hidden="true">
+                <For each={["slack", "telegram", "discord"]}>
+                  {(provider) => (
+                    <span class="v2-connect-apps__logo">
+                      <ConnectorLogo provider={provider} size={12} decorative />
+                    </span>
+                  )}
+                </For>
+              </span>
+            </button>
+          </footer>
         </div>
       </section>
     </div>

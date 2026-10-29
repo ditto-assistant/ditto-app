@@ -260,6 +260,7 @@ import {
 import { createAsideQueue, runAside } from "@/lib/composerAside"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
 import { onRetryReplyRequest } from "@/lib/retryReply"
+import { activeBotFor } from "@/components/v2/v2ActiveBot"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
   type GenUIProvenance,
@@ -1452,6 +1453,7 @@ export default function SendMessage(props: SendMessageProps) {
     registerThreadMetadata,
     applyThreadTitle,
     sessions: threadSessions,
+    sidebarAgents,
   } = useThreads()
 
   /**
@@ -3282,6 +3284,16 @@ export default function SendMessage(props: SendMessageProps) {
     if (shouldQueueSubmit() && composerHasContent()) return "queue"
     return composerHasContent() ? "ready" : "idle"
   }
+  // The bot this composer talks to, by name, when it is not Main Ditto:
+  // "Message Ditto" in another bot's chat misdirects the reader.
+  const activeBotName = createMemo(
+    (): string =>
+      activeBotFor(
+        activeThreadId(),
+        threadSessions(),
+        sidebarAgents?.() ?? []
+      )?.name.trim() ?? ""
+  )
   const defaultComposerPlaceholder = (): string =>
     codeComposerActive()
       ? t(msg("What should Ditto Code do?"))
@@ -3289,7 +3301,9 @@ export default function SendMessage(props: SendMessageProps) {
         ? t(msg("Follow up on this task"))
         : temporaryComposerActive()
           ? "Temporary message"
-          : "Message Ditto"
+          : activeBotName()
+            ? t(msg("Message {{name}}"), { name: activeBotName() })
+            : "Message Ditto"
   // Keep the local "running" override until the authoritative row disappears.
   // That protects native run-now from stale REST/socket snapshots that replay
   // the row as queued even after prompt.status has already moved the composer

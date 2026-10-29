@@ -163,3 +163,46 @@
     min-height: 44px;
   }
 }
+
+/* Sidebar footer: a single "Connect apps" pill, as in the Grok Bot reference. */
+.v2-studio-panel-foot {
+  flex: none;
+  padding: 8px 12px 12px;
+}
+
+.v2-connect-apps {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--v2-ink) 7%, transparent);
+  color: var(--v2-ink);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.v2-connect-apps:hover {
+  background: color-mix(in srgb, var(--v2-ink) 11%, transparent);
+}
+
+.v2-connect-apps__logos {
+  display: inline-flex;
+}
+
+.v2-connect-apps__logo {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: -5px;
+  border: 2px solid var(--v2-surface);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.v2-connect-apps__logo:first-child {
+  margin-left: 0;
+}

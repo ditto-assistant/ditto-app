@@ -1,3 +1,5 @@
+import { activeBotFor, isBotMainThread } from "./v2ActiveBot"
+import V2AgentAvatar from "./V2AgentAvatar"
 import {
   createEffect,
   createMemo,
@@ -1115,6 +1117,11 @@ function V2ShellHeader(props: {
       ? session
       : null
   })
+  const activeBot = createMemo(() =>
+    isThread()
+      ? activeBotFor(activeThreadId(), sessions(), sidebarAgents())
+      : undefined
+  )
   const headerTitle = createMemo(() => {
     const surface = mainSurface()
     if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
@@ -1136,12 +1143,19 @@ function V2ShellHeader(props: {
       }[surface]
     }
 
-    return v2ChatHeaderTitle(
+    const threadTitle = v2ChatHeaderTitle(
       activeThreadId(),
       sessions(),
       sidebarAgents(),
       activeKgID()
     )
+    // Name the bot first, as Grok Bot does; a side thread adds its title.
+    const bot = activeBot()
+    const id = activeThreadId()
+    if (!bot || !id) return threadTitle
+    return isBotMainThread(bot, id) || threadTitle === bot.name
+      ? bot.name
+      : `${bot.name} · ${threadTitle}`
   })
 
   // Settings and Customize name their section in the bar, as its switcher.
@@ -1286,7 +1300,11 @@ function V2ShellHeader(props: {
               <span class="v2-studio-chat-logo" aria-hidden="true">
                 <Show
                   when={connectorSession()}
-                  fallback={<V2AppMark size={24} />}
+                  fallback={
+                    <Show when={activeBot()} fallback={<V2AppMark size={24} />}>
+                      {(bot) => <V2AgentAvatar agent={bot()} size={24} />}
+                    </Show>
+                  }
                 >
                   {(session) => (
                     <Show

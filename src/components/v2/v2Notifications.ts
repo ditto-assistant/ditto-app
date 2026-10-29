@@ -147,6 +147,12 @@ export type V2Notification = {
   thread?: { graphId: string; sessionId: string }
   severity?: "info" | "warning" | "critical"
   /**
+   * "inbox" files the entry (unread, badged) without peeking over the page.
+   * For standing conditions the person didn't just cause, like an app that
+   * needs reconnecting: they belong in the bell, not across the chat.
+   */
+  presentation?: "peek" | "inbox"
+  /**
    * The gated tool call this row is asking about. Its presence is what makes
    * the row answerable in place: approve and decline are rendered inline
    * because sending someone elsewhere to answer a blocking question is how a
@@ -772,7 +778,11 @@ function upsertV2NotificationImpl(entry: V2Notification): void {
     return next
   })
   persistLocalHistory()
-  if (shouldPresent && !(entry.serverId && entry.serverKind === "error"))
+  if (
+    shouldPresent &&
+    entry.presentation !== "inbox" &&
+    !(entry.serverId && entry.serverKind === "error")
+  )
     enqueueV2NotificationPeek(entry.id)
 }
 

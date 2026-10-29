@@ -1601,23 +1601,46 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
   .v2-studio-sidebar.is-mobile .v2-studio-brand {
     min-height: 44px;
   }
-  /* One column, like desktop and like Claude/ChatGPT on phones: four
-     destinations do not fill a two-column grid evenly. */
+  /* One row of labelled icons: the drawer's job on a phone is the person's
+     bots, so destinations take one 56px row instead of seven full ones. */
   .v2-studio-sidebar.is-mobile .v2-studio-primary-nav {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 0;
+    padding: 4px 4px 8px;
   }
   .v2-studio-sidebar.is-mobile
     .v2-studio-primary-nav
     :is(.v2-sidebar-nav-button, .v2-studio-nav-search) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
     min-width: 0;
-    padding-inline: 8px;
+    min-height: 56px;
+    padding: 6px 2px;
+    border-radius: 12px;
+    text-align: center;
   }
-  .v2-studio-sidebar.is-mobile .v2-sidebar-nav-button strong {
+  .v2-studio-sidebar.is-mobile
+    .v2-studio-primary-nav
+    :is(.v2-sidebar-nav-button, .v2-studio-nav-search)
+    :is(small, kbd) {
+    display: none;
+  }
+  .v2-studio-sidebar.is-mobile
+    .v2-studio-primary-nav
+    :is(.v2-sidebar-nav-button, .v2-studio-nav-search)
+    :is(strong, span) {
     display: block;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .v2-studio-sidebar.is-mobile .v2-sidebar-nav-button.is-selected {
     background: var(--v2-surface);

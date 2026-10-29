@@ -21,6 +21,9 @@ import { starterLabel } from "@/lib/workflowRecommendations"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import { useThreads } from "@/hooks/useThreads"
+import { activeBotFor } from "./v2ActiveBot"
+import V2AgentAvatar from "./V2AgentAvatar"
 
 export default function V2HomeSurface() {
   const { count: runningJobCount } = useRunningJobCount()
@@ -41,7 +44,7 @@ export default function V2HomeSurface() {
         }
       >
         <Show when={isDesktop()} fallback={<V2NarrowChatHome />}>
-          <Show when={runningJobCount() > 0} fallback={<V2ThreadEmptyState />}>
+          <Show when={runningJobCount() > 0}>
             <button
               type="button"
               class="v2-whats-next"
@@ -54,6 +57,7 @@ export default function V2HomeSurface() {
               <span>View tasks</span>
             </button>
           </Show>
+          <V2ThreadEmptyState />
         </Show>
       </Show>
     </section>
@@ -96,6 +100,22 @@ function useOptionalNavigate(): (path: string) => void {
 }
 
 export function V2ThreadEmptyState(props: { heading?: string } = {}) {
+  // An empty chat with another bot introduces that bot, not Ditto.
+  const threads = useThreads()
+  const bot = createMemo(() =>
+    activeBotFor(
+      threads.activeThreadId(),
+      threads.sessions(),
+      threads.sidebarAgents?.() ?? []
+    )
+  )
+  const heading = () =>
+    props.heading ??
+    (bot() ? `Message ${bot()!.name}` : "What can I help with?")
+  const botDescription = () => {
+    const value = bot()?.metadata.description
+    return typeof value === "string" ? value.trim() : ""
+  }
   const auth = useAuth()
   const navigate = useOptionalNavigate()
   const onboarding = useOnboardingProfile()
@@ -142,10 +162,20 @@ export function V2ThreadEmptyState(props: { heading?: string } = {}) {
             !pendingAgentThread() || pendingAgentThread()?.agentId === "main"
           }
         >
-          <span class="v2-studio-home-mark" role="img" aria-label="Ditto" />
+          <Show
+            when={bot()}
+            fallback={
+              <span class="v2-studio-home-mark" role="img" aria-label="Ditto" />
+            }
+          >
+            {(bot) => <V2AgentAvatar agent={bot()} size={56} />}
+          </Show>
         </Show>
         <div class="v2-thread-zero-copy">
-          <h2>{props.heading ?? "What can I help with?"}</h2>
+          <h2>{heading()}</h2>
+          <Show when={botDescription()}>
+            <p class="v2-thread-zero-bot">{botDescription()}</p>
+          </Show>
           <Show when={!compose.message().trim()}>
             <div
               class="v2-chat-starters"

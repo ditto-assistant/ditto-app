@@ -220,6 +220,7 @@ export function useConnectorAttention() {
               ),
           href: "/settings/apps",
           severity: "warning",
+          presentation: "inbox",
           timestamp: Date.now(),
         })
       }
@@ -263,6 +264,7 @@ export function useConnectorAttention() {
           body: "Reconnect to keep Ditto Code working.",
           href: "/settings/apps",
           severity: "warning",
+          presentation: "inbox",
           timestamp: Date.now(),
         })
         githubRaised = true
