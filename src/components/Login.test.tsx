@@ -404,7 +404,7 @@ describe("Login", () => {
     expect(mocks.signInWithPopup).not.toHaveBeenCalled()
   })
 
-  it("sends a brand-new Google account straight to onboarding, with no Terms pop-up", async () => {
+  it("lands a brand-new Google account in the app, with no Terms pop-up", async () => {
     mocks.getUser.mockResolvedValue({ err: new Error("user not found") })
     mocks.signInWithPopup.mockImplementation(() => {
       mocks.authUser = {
@@ -422,9 +422,9 @@ describe("Login", () => {
     )
     flush()
 
-    await waitFor(() =>
-      expect(mocks.navigate).toHaveBeenCalledWith("/onboarding")
-    )
+    // The welcome modal in the app collects the Terms; no setup route.
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+    expect(mocks.navigate).not.toHaveBeenCalledWith("/onboarding")
     expect(mocks.createUser).toHaveBeenCalled()
     expect(
       screen.queryByRole("dialog", { name: "Terms of Service" })

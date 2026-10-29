@@ -59,3 +59,27 @@ export function botStarters(
   )
   return starters
 }
+
+/**
+ * Ditto's own empty chat, for an account with no apps connected yet. Setup is
+ * not a separate screen any more: the main agent carries it. One starter asks
+ * Ditto which apps to connect (Ditto answers and points at Settings › Apps),
+ * and the account's first everyday starter stays so the row is not all setup.
+ * The "Connect apps" chip beside them opens Settings › Apps directly.
+ */
+export function connectAppsStarters(
+  everyday: readonly WelcomeSuggestion[],
+  t: TranslateFn
+): WelcomeSuggestion[] {
+  return [
+    {
+      label: t(msg("Which apps should I connect?")),
+      prompt: t(
+        msg(
+          "Help me get set up. Which of my apps should I connect to you first (Slack, Google Messages, Gmail, Calendar or something else), and what will you be able to do with each one?"
+        )
+      ),
+    },
+    ...everyday.slice(0, 1),
+  ]
+}

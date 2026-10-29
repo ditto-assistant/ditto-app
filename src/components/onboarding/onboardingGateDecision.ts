@@ -4,17 +4,19 @@ const HOME_PATHS = new Set(["/", "/chat", "/chats"])
 export type OnboardingGateDecision =
   | { kind: "wait" }
   | { kind: "stay" }
-  | { kind: "onboarding" }
+  /** The welcome modal; `needsTerms` when it must also collect consent. */
+  | { kind: "onboarding"; needsTerms: boolean }
   | { kind: "terms"; returnTo: string }
 
 /**
  * Pure decision for the gate, so every branch is testable without a router.
  *
- * - Terms not accepted → onboarding. An established account (finished setup,
- *   or already has conversations), or anyone arriving on a deep link, only
- *   accepts the terms and returns to where they were going.
+ * - Terms not accepted → the welcome modal, which collects them. An
+ *   established account (finished setup, or already has conversations), or
+ *   anyone arriving on a deep link, only accepts the terms on `/onboarding`
+ *   and returns to where they were going.
  * - Terms accepted, setup never finished, no conversations yet, on a home
- *   path → onboarding. An account with history is never pulled into setup.
+ *   path → the welcome modal. An account with history never sees it.
  */
 export function decideOnboardingGate(input: {
   tosKnown: boolean
@@ -35,11 +37,11 @@ export function decideOnboardingGate(input: {
     if (input.conversationCount === null) return { kind: "wait" }
     return input.conversationCount > 0
       ? { kind: "terms", returnTo: here }
-      : { kind: "onboarding" }
+      : { kind: "onboarding", needsTerms: true }
   }
   if (input.finished || !home) return { kind: "stay" }
   if (input.conversationCount === null) return { kind: "wait" }
   return input.conversationCount === 0
-    ? { kind: "onboarding" }
+    ? { kind: "onboarding", needsTerms: false }
     : { kind: "stay" }
 }
