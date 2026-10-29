@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "App connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose optional partner access when connecting an app",
+          "description": "Partner program members can opt in to sharing partner CRM information with a memory connection, even when the app did not request it. Review the optional access on the consent screen and leave it off to connect without it."
+        }
+      ]
+    }
+  ]
+}

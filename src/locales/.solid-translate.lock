@@ -39493,6 +39493,26 @@
     "Saved memories are organized automatically. Related work stays together in MCP sessions.": {
       "hash": "c2ec4c271e3b1553",
       "source": "Saved memories are organized automatically. Related work stays together in MCP sessions."
+    },
+    "Choose optional partner access when connecting an app": {
+      "hash": "a9c28f376ad77eca",
+      "source": "Choose optional partner access when connecting an app"
+    },
+    "Off unless you turn it on. You can connect without it.": {
+      "hash": "2f8a9b687c842b5b",
+      "source": "Off unless you turn it on. You can connect without it."
+    },
+    "Optional access": {
+      "hash": "edf61bdd0a7db728",
+      "source": "Optional access"
+    },
+    "Partner program members can opt in to sharing partner CRM information with a memory connection, even when the app did not request it. Review the optional access on the consent screen and leave it off to connect without it.": {
+      "hash": "fa950cbd76e733f8",
+      "source": "Partner program members can opt in to sharing partner CRM information with a memory connection, even when the app did not request it. Review the optional access on the consent screen and leave it off to connect without it."
+    },
+    "This app asked only for this access. Turn on what you want to allow.": {
+      "hash": "833a2759459c247b",
+      "source": "This app asked only for this access. Turn on what you want to allow."
     }
   }
 }
