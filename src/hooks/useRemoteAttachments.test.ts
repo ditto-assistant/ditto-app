@@ -261,3 +261,16 @@ it("does not publish a reference after disposal", async () => {
   expect(await staged).toEqual({ kind: "stale" })
   expect(h.changed).not.toHaveBeenCalled()
 })
+
+it("rejects a retained restore callback after disposal without writing draft state", () => {
+  const h = mount()
+  const restore = h.files.restore
+  h.dispose()
+  h.changed.mockClear()
+  expect(restore([], [{ name: "old.png", size: 3, type: "image/png" }])).toBe(
+    false
+  )
+  expect(h.files.selected()).toEqual([])
+  expect(h.files.missing()).toEqual([])
+  expect(h.changed).not.toHaveBeenCalled()
+})

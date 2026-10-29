@@ -58,12 +58,15 @@ describe("sessionControl API", () => {
   it.each(["something_new", undefined])(
     "never treats an unrecognized turn status (%s) as successful completion",
     (status) => {
-      expect(
-        SessionControlSchema.safeParse({
-          placement: { kind: "local", hostId: "h1" },
-          lastTurn: { turnId: "t1", status },
-        }).success
-      ).toBe(false)
+      const parsed = SessionControlSchema.parse({
+        placement: { kind: "local", hostId: "h1" },
+        lastTurn: { turnId: "t1", status },
+        pendingPrompt: { promptId: "p1", kind: "permission", text: "Allow?" },
+      })
+      expect(parsed.lastTurn?.status).toBe("unknown")
+      expect(parsed.lastTurn?.turnId).toBe("t1")
+      expect(parsed.placement).toEqual({ kind: "local", hostId: "h1" })
+      expect(parsed.pendingPrompt?.promptId).toBe("p1")
     }
   )
 

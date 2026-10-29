@@ -159,6 +159,41 @@ const storage = (): Storage | null => {
   }
 }
 
+/** Read only identities from this account/graph's mirror namespace. A sender
+ * can snapshot recovery identities before POST without touching newer writes
+ * from another tab while that request is in flight.
+ */
+export function localDraftAgentIDs(
+  scope: Pick<DraftScope, "uid" | "accountVersion" | "kgID">
+): string[] {
+  const store = storage()
+  if (!store) return []
+  const ids: string[] = []
+  try {
+    for (let index = 0; index < store.length; index++) {
+      const key = store.key(index)
+      if (!key?.startsWith(DRAFT_KEY_PREFIX)) continue
+      try {
+        const parts: unknown = JSON.parse(key.slice(DRAFT_KEY_PREFIX.length))
+        if (
+          Array.isArray(parts) &&
+          parts.length === 4 &&
+          parts[0] === scope.accountVersion &&
+          parts[1] === scope.uid &&
+          typeof parts[2] === "string" &&
+          parts[3] === (scope.kgID ?? "")
+        )
+          ids.push(parts[2])
+      } catch {
+        // Malformed/unrelated mirror keys are not deletion authority.
+      }
+    }
+  } catch {
+    // Storage denial leaves the current composer untouched.
+  }
+  return ids
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null
 

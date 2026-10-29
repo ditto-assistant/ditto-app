@@ -652,6 +652,46 @@ it("does not offer an unsupported Channels interrupt", () => {
   ).toBe(true)
 })
 
+it.each(["cli", "channels"])(
+  "keeps unknown %s receipts pending without losing supported Stop",
+  async (transport) => {
+    const native =
+      transport === "channels"
+        ? ({
+            ...session,
+            metadata: {
+              remoteControl: {
+                sessionId: "native",
+                transport: "channels",
+                inference: "native",
+              },
+            },
+          } as Session)
+        : session
+    renderComposer(
+      { ...localOnline, lastTurn: { turnId: "future", status: "unknown" } },
+      native
+    )
+    fireEvent.input(input(), { target: { value: "keep pending draft" } })
+    const sendButton = screen.queryByTestId(
+      "remote-control-send"
+    ) as HTMLButtonElement | null
+    expect(sendButton === null || sendButton.disabled).toBe(true)
+    expect(
+      screen.getByText("Waiting for the host to confirm this message's status.")
+    ).toBeTruthy()
+    fireEvent.keyDown(input(), { key: "Enter" })
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    if (transport === "cli") {
+      fireEvent.click(screen.getByTestId("remote-control-interrupt"))
+      await waitFor(() =>
+        expect(mocks.interruptSessionTurn).toHaveBeenCalledTimes(1)
+      )
+    } else expect(screen.queryByTestId("remote-control-interrupt")).toBeNull()
+    expect(input().value).toBe("keep pending draft")
+  }
+)
+
 it("retains the same draft, caret, focus and textarea when control is revoked", async () => {
   const [access, setAccess] = createSignal<
     Pick<RemoteSessionControl, "capabilities" | "permissionReason">
@@ -1309,6 +1349,118 @@ describe("blob-backed remote input", () => {
     expect(mirror()?.meta?.attachments?.[0].name).toBe("keep.png")
     expect(mocks.touchSession).not.toHaveBeenCalled()
     expect(mocks.toast.warning).not.toHaveBeenCalled()
+  })
+
+  it("blocks an unchanged admitted draft after quota failure, including a finished receipt", async () => {
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "admitted",
+      status: "delivered",
+    })
+    const [control, setControl] = createSignal<SessionControl>(localOnline)
+    renderComposer(localOnline, session, undefined, () => true, control)
+    select(new File(["image"], "keep-quota.png"))
+    fireEvent.input(input(), { target: { value: "already submitted" } })
+    const blocked = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError")
+    })
+    try {
+      send()
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("remote-control-retained-admission")
+        ).toBeTruthy()
+      )
+      expect(
+        (screen.getByTestId("remote-control-send") as HTMLButtonElement)
+          .disabled
+      ).toBe(true)
+      setControl({
+        ...localOnline,
+        lastTurn: { turnId: "admitted", status: "finished" },
+      })
+      expect(input().value).toBe("already submitted")
+      expect(screen.getByText("keep-quota.png")).toBeTruthy()
+      fireEvent.keyDown(input(), { key: "Enter" })
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      fireEvent.input(input(), {
+        target: { value: "a new intentional message" },
+      })
+      expect(
+        (screen.getByTestId("remote-control-send") as HTMLButtonElement)
+          .disabled
+      ).toBe(false)
+      expect(
+        screen.queryByTestId("remote-control-retained-admission")
+      ).toBeNull()
+    } finally {
+      blocked.mockRestore()
+    }
+  })
+
+  it("allows explicit retry only for the retained admission's failed receipt and reuses its upload", async () => {
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "admitted",
+      status: "delivered",
+    })
+    const [control, setControl] = createSignal<SessionControl>(localOnline)
+    renderComposer(localOnline, session, undefined, () => true, control)
+    select(new File(["image"], "retry-quota.png"))
+    fireEvent.input(input(), { target: { value: "retry only on failure" } })
+    const blocked = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError")
+    })
+    try {
+      send()
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("remote-control-retained-admission")
+        ).toBeTruthy()
+      )
+      setControl({
+        ...localOnline,
+        lastTurn: { turnId: "different", status: "failed" },
+      })
+      expect(
+        (screen.getByTestId("remote-control-send") as HTMLButtonElement)
+          .disabled
+      ).toBe(true)
+      setControl({
+        ...localOnline,
+        lastTurn: { turnId: "admitted", status: "failed" },
+      })
+      expect(
+        (screen.getByTestId("remote-control-send") as HTMLButtonElement)
+          .disabled
+      ).toBe(false)
+      mocks.submitSessionTurn.mockResolvedValue({
+        turnId: "retry",
+        status: "delivered",
+      })
+      send()
+      await waitFor(() =>
+        expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(2)
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("remote-control-retained-admission")
+        ).toBeTruthy()
+      )
+      expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+      expect(mocks.submitSessionTurn.mock.calls[1][1].attachmentIds).toEqual([
+        blobReceipt.contentId,
+      ])
+      setControl({
+        ...localOnline,
+        lastTurn: { turnId: "admitted", status: "failed" },
+      })
+      expect(
+        (screen.getByTestId("remote-control-send") as HTMLButtonElement)
+          .disabled
+      ).toBe(true)
+      expect(input().value).toBe("retry only on failure")
+    } finally {
+      blocked.mockRestore()
+    }
   })
 
   it("keeps the draft and files if an admitted message's recovery mirror cannot be saved", async () => {

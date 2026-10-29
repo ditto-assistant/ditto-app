@@ -5,7 +5,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { SessionControl } from "@/api/sessionControl"
 import type { RemoteAttachment } from "@/hooks/useRemoteAttachments"
 import type { RemoteSessionScope } from "@/hooks/useRemoteSession"
-import { clearAllLocalDrafts, readLocalDraft } from "@/lib/composerDrafts"
+import {
+  clearAllLocalDrafts,
+  localDraftAgentIDs,
+  readLocalDraft,
+  writeLocalDraft,
+} from "@/lib/composerDrafts"
 import {
   remoteRecoveryScope,
   useRemoteTurnRecovery,
@@ -60,7 +65,12 @@ afterEach(cleanup)
 it("keeps ACKed text and staged files separate until an exact failed receipt", () => {
   const h = fixture()
   expect(
-    h.recovery.remember(h.original, settings.api, "turn1", "inspect", [h.file])
+    h.recovery.remember(
+      h.recovery.prepare(h.original, settings.api),
+      "turn1",
+      "inspect",
+      [h.file]
+    )
   ).toBe(true)
   h.setTurn({ turnId: "turn1", status: "delivered" })
   expect(h.recovery.failure()).toBeNull()
@@ -82,9 +92,12 @@ it("keeps ACKed text and staged files separate until an exact failed receipt", (
 
 it("recovers descriptors rather than runtime upload IDs after remount", () => {
   const h = fixture()
-  h.recovery.remember(h.original, settings.api, "turn1", "keep across reload", [
-    h.file,
-  ])
+  h.recovery.remember(
+    h.recovery.prepare(h.original, settings.api),
+    "turn1",
+    "keep across reload",
+    [h.file]
+  )
   h.view.unmount()
   const next = fixture()
   next.setTurn({ turnId: "turn1", status: "failed" })
@@ -95,7 +108,12 @@ it("recovers descriptors rather than runtime upload IDs after remount", () => {
 
 it("clears only a matching completed recovery and releases its runtime files", () => {
   const h = fixture()
-  h.recovery.remember(h.original, settings.api, "turn1", "keep", [h.file])
+  h.recovery.remember(
+    h.recovery.prepare(h.original, settings.api),
+    "turn1",
+    "keep",
+    [h.file]
+  )
   h.setTurn({ turnId: "other-turn", status: "finished" })
   h.setTurn({ turnId: "turn1", status: "failed" })
   expect(h.recovery.failure()).not.toBeNull()
@@ -106,7 +124,12 @@ it("clears only a matching completed recovery and releases its runtime files", (
 
 it("rejects stale scope/API admissions and keeps account/control identities separate", () => {
   const h = fixture()
-  h.recovery.remember(h.original, settings.api, "turn1", "owned", [h.file])
+  h.recovery.remember(
+    h.recovery.prepare(h.original, settings.api),
+    "turn1",
+    "owned",
+    [h.file]
+  )
   for (const next of [
     { ...h.original, user: { uid: "other" } as User },
     { ...h.original, accountVersion: 2 },
@@ -118,7 +141,12 @@ it("rejects stale scope/API admissions and keeps account/control identities sepa
     h.setTurn({ turnId: "turn1", status: "failed" })
     expect(h.recovery.failure()).toBeNull()
     expect(
-      h.recovery.remember(h.original, settings.api, "stale", "no", [])
+      h.recovery.remember(
+        h.recovery.prepare(h.original, settings.api),
+        "stale",
+        "no",
+        []
+      )
     ).toBe(false)
   }
   h.setScope({ ...h.original, generation: 2 })
@@ -126,11 +154,107 @@ it("rejects stale scope/API admissions and keeps account/control identities sepa
   settings.api = "https://other-api.example.test"
   expect(
     h.recovery.remember(
-      h.current()!,
-      "https://preview-api.example.test",
+      h.recovery.prepare(h.current()!, "https://preview-api.example.test"),
       "stale",
       "no",
       []
     )
   ).toBe(false)
+})
+
+it("prunes superseded copies only after a newer recovery is durable", () => {
+  const h = fixture()
+  for (let index = 1; index <= 6; index++) {
+    const prepared = h.recovery.prepare(h.original, settings.api)
+    expect(
+      h.recovery.remember(prepared, `turn${index}`, `message${index}`, [h.file])
+    ).toBe(true)
+    h.setTurn({ turnId: `turn${index}`, status: "failed" })
+    expect(h.recovery.failure()?.prompt).toBe(`message${index}`)
+    expect(
+      localDraftAgentIDs({
+        uid: h.original.user.uid,
+        accountVersion: 1,
+        kgID: h.original.graphKgId,
+      })
+    ).toHaveLength(1)
+    if (index > 1)
+      expect(
+        readLocalDraft(
+          remoteRecoveryScope(h.original, settings.api, `turn${index - 1}`)
+        )
+      ).toBeNull()
+  }
+})
+
+it("preserves later-admitted and unrelated scope copies while retiring a captured predecessor", () => {
+  const h = fixture()
+  h.recovery.remember(
+    h.recovery.prepare(h.original, settings.api),
+    "old",
+    "superseded",
+    []
+  )
+  const prepared = h.recovery.prepare(h.original, settings.api)
+  const later = remoteRecoveryScope(h.original, settings.api, "other-tab-later")
+  const unrelated = remoteRecoveryScope(
+    { ...h.original, graphKgId: "app_other" },
+    settings.api,
+    "unrelated"
+  )
+  writeLocalDraft(later, {
+    prompt: "currently actionable in another tab",
+    updatedAt: Date.now(),
+  })
+  writeLocalDraft(unrelated, { prompt: "another scope", updatedAt: Date.now() })
+  h.recovery.remember(prepared, "this-request", "this request", [])
+  expect(
+    readLocalDraft(remoteRecoveryScope(h.original, settings.api, "old"))
+  ).toBeNull()
+  expect(readLocalDraft(unrelated)?.prompt).toBe("another scope")
+  h.setTurn({ turnId: "other-tab-later", status: "failed" })
+  expect(h.recovery.failure()?.prompt).toBe(
+    "currently actionable in another tab"
+  )
+})
+
+it("does not prune a predecessor when a new mirror fails and keeps runtime recovery", () => {
+  const h = fixture()
+  h.recovery.remember(
+    h.recovery.prepare(h.original, settings.api),
+    "old",
+    "old record",
+    []
+  )
+  const prepared = h.recovery.prepare(h.original, settings.api)
+  const blocked = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new DOMException("quota", "QuotaExceededError")
+  })
+  try {
+    expect(h.recovery.remember(prepared, "new", "runtime new", [h.file])).toBe(
+      false
+    )
+    expect(
+      readLocalDraft(remoteRecoveryScope(h.original, settings.api, "old"))
+        ?.prompt
+    ).toBe("old record")
+    h.setTurn({ turnId: "new", status: "failed" })
+    expect(h.recovery.failure()?.prompt).toBe("runtime new")
+    expect(h.recovery.failure()?.files[0]).toBe(h.file)
+  } finally {
+    blocked.mockRestore()
+  }
+})
+
+it("rejects retained preparation/admission callbacks after disposal", () => {
+  const h = fixture()
+  const prepared = h.recovery.prepare(h.original, settings.api)
+  h.view.unmount()
+  expect(h.recovery.prepare(h.original, settings.api)).toBeNull()
+  expect(h.recovery.remember(prepared, "disposed", "must not write", [])).toBe(
+    false
+  )
+  expect(
+    readLocalDraft(remoteRecoveryScope(h.original, settings.api, "disposed"))
+  ).toBeNull()
 })

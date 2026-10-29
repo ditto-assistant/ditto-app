@@ -122,6 +122,7 @@ export function useRemoteAttachments(options: {
     items: RemoteAttachment[],
     refs: readonly DraftAttachmentRef[]
   ): boolean => {
+    if (disposed) return false
     const scope = options.scope()
     if (
       count() ||

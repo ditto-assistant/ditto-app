@@ -34,7 +34,10 @@ import {
   validTrustedSessionText,
 } from "@/api/remoteSessionAccess"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
-import type { RemoteSessionController } from "@/hooks/useRemoteSession"
+import type {
+  RemoteSessionController,
+  RemoteSessionScope,
+} from "@/hooks/useRemoteSession"
 import RemoteSessionAccessDialog from "@/components/RemoteSessionAccessDialog"
 import { notifyError } from "@/lib/errors"
 import { useThreads } from "@/hooks/useThreads"
@@ -111,6 +114,13 @@ export default function RemoteControlComposer(
   let fileInput: HTMLInputElement | undefined
   let textarea: HTMLTextAreaElement | undefined
   let inputRevision = 0
+  const [retainedAdmission, setRetainedAdmission] = createSignal<{
+    scope: RemoteSessionScope
+    api: string
+    turnId: string
+    inputRevision: number
+    fileRevision: number
+  } | null>(null)
   let hydratedDraftKey = ""
   let hydratedScope: ReturnType<RemoteSessionController["scope"]> = null
   let disposed = false
@@ -139,6 +149,7 @@ export default function RemoteControlComposer(
     inputRevision++
     const restored = untrack(() => draft.hydration())
     setText(restored?.prompt ?? "")
+    setRetainedAdmission(null)
     files.hydrate(restored?.meta?.attachments ?? [])
     setHostOffline(false)
     setTierLocked(false)
@@ -151,6 +162,7 @@ export default function RemoteControlComposer(
   const editText = (value: string) => {
     if (!canPrompt()) return
     inputRevision++
+    setRetainedAdmission(null)
     setText(value)
     persistDraft(value)
   }
@@ -246,12 +258,27 @@ export default function RemoteControlComposer(
   const online = () => (isLocal() ? control().host?.online === true : true)
   const turnRunning = () =>
     control().lastTurn?.status === "running" ||
+    control().lastTurn?.status === "unknown" ||
     (!channels() && control().lastTurn?.status === "delivered") ||
     submit.isPending
   const capsuleId = () =>
     props.session?.metadata?.inference?.teleport?.capsuleId
+  const unchangedAdmission = () => {
+    const retained = retainedAdmission()
+    if (
+      !retained ||
+      !stillCurrent(retained.scope) ||
+      retained.api !== getAPIBaseURL() ||
+      retained.inputRevision !== inputRevision ||
+      retained.fileRevision !== files.revision()
+    )
+      return false
+    const turn = control().lastTurn
+    return turn?.turnId !== retained.turnId || turn.status !== "failed"
+  }
   const canSend = () =>
     canPrompt() &&
+    !unchangedAdmission() &&
     !invalidTrustedText() &&
     files.missing().length === 0 &&
     (files.count() === 0 || canAttach()) &&
@@ -393,6 +420,8 @@ export default function RemoteControlComposer(
             ...(uploaded.names.length ? { attachments: uploaded.names } : {}),
             kind: "prompt",
           }
+    const recoveryAttempt = recovery.prepare(scope, uploaded.api)
+    if (!recoveryAttempt) return
     try {
       const res = await submit.mutateAsync(params)
       if (!stillCurrent(scope) || uploaded.api !== getAPIBaseURL()) return
@@ -403,13 +432,13 @@ export default function RemoteControlComposer(
       if (!["queued", "delivered", "running", "finished"].includes(res.status))
         return
       const saved = recovery.remember(
-        scope,
-        uploaded.api,
+        recoveryAttempt,
         res.turnId,
         body,
         stagedFiles
       )
       if (saved) {
+        setRetainedAdmission(null)
         batch(() => {
           const ownsDraft =
             inputRevision === revision && files.revision() === uploaded.revision
@@ -418,6 +447,13 @@ export default function RemoteControlComposer(
           if (ownsDraft && files.count() === 0) draft.discard()
         })
       } else {
+        setRetainedAdmission({
+          scope,
+          api: uploaded.api,
+          turnId: res.turnId,
+          inputRevision: revision,
+          fileRevision: uploaded.revision,
+        })
         toast.warning(
           t(
             msg(
@@ -455,6 +491,7 @@ export default function RemoteControlComposer(
     const capsule = capsuleId()
     const scope = props.remote.scope()
     if (!capsule || !scope || !control().capabilities.canContinueInCloud) return
+    if (unchangedAdmission()) return
     if (files.count() > 0) {
       toast.message(t(msg("Remove attachments before continuing in the cloud")))
       return
@@ -685,6 +722,23 @@ export default function RemoteControlComposer(
           <T>Claude is working. Press Escape in its terminal to interrupt.</T>
         </p>
       </Show>
+      <Show when={control().lastTurn?.status === "unknown"}>
+        <p class="mb-2 text-xs text-muted-foreground" role="status">
+          <T>Waiting for the host to confirm this message's status.</T>
+        </p>
+      </Show>
+      <Show when={unchangedAdmission() && canPrompt()}>
+        <p
+          class="mb-2 text-xs text-muted-foreground"
+          role="status"
+          data-testid="remote-control-retained-admission"
+        >
+          <T>
+            This message was already submitted. Edit the retained draft before
+            sending again.
+          </T>
+        </p>
+      </Show>
       <Show when={!turnRunning() && control().lastTurn?.response}>
         {(response) => (
           <div
@@ -744,7 +798,9 @@ export default function RemoteControlComposer(
             <button
               type="button"
               class="ml-auto rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
-              disabled={continuing() || files.count() > 0}
+              disabled={
+                continuing() || files.count() > 0 || unchangedAdmission()
+              }
               onClick={() => void continueInCloud()}
               data-testid="remote-control-continue-cloud"
             >

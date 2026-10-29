@@ -13,9 +13,17 @@ import {
   clearLocalDraft,
   type DraftAttachmentRef,
   type DraftScope,
+  localDraftAgentIDs,
   readLocalDraft,
   writeLocalDraft,
 } from "@/lib/composerDrafts"
+
+const RECOVERY_PREFIX = "remote-recovery:"
+type PreparedRecovery = {
+  scope: RemoteSessionScope
+  api: string
+  previousAgentIDs: string[]
+}
 
 export function remoteRecoveryScope(
   scope: RemoteSessionScope,
@@ -26,7 +34,7 @@ export function remoteRecoveryScope(
     uid: scope.user.uid,
     accountVersion: scope.accountVersion,
     kgID: scope.graphKgId,
-    agentID: `remote-recovery:${JSON.stringify([api, scope.threadId, scope.controlId, turnId])}`,
+    agentID: `${RECOVERY_PREFIX}${JSON.stringify([api, scope.threadId, scope.controlId, turnId])}`,
     localOnly: true,
   }
 }
@@ -40,21 +48,57 @@ export function useRemoteTurnRecovery(options: {
   lastTurn: Accessor<SessionControl["lastTurn"]>
 }) {
   const [revision, setRevision] = createSignal(0)
+  let disposed = false
   const [recent, setRecent] = createSignal<{
     scope: RemoteSessionScope
     api: string
     turnId: string
+    prompt: string
+    refs: DraftAttachmentRef[]
     files: RemoteAttachment[]
   } | null>(null)
-  onCleanup(() => setRecent(null))
+  onCleanup(() => {
+    disposed = true
+    setRecent(null)
+  })
+
+  const prepare = (
+    scope: RemoteSessionScope,
+    api: string
+  ): PreparedRecovery | null => {
+    if (disposed || scope !== options.scope() || api !== getAPIBaseURL())
+      return null
+    const previousAgentIDs = localDraftAgentIDs({
+      uid: scope.user.uid,
+      accountVersion: scope.accountVersion,
+      kgID: scope.graphKgId,
+    }).filter((agentID) => {
+      if (!agentID.startsWith(RECOVERY_PREFIX)) return false
+      try {
+        const tuple: unknown = JSON.parse(agentID.slice(RECOVERY_PREFIX.length))
+        return (
+          Array.isArray(tuple) &&
+          tuple.length === 4 &&
+          tuple[0] === api &&
+          tuple[1] === scope.threadId &&
+          tuple[2] === scope.controlId &&
+          typeof tuple[3] === "string"
+        )
+      } catch {
+        return false
+      }
+    })
+    return { scope, api, previousAgentIDs }
+  }
 
   const remember = (
-    scope: RemoteSessionScope,
-    api: string,
+    prepared: PreparedRecovery | null,
     turnId: string,
     prompt: string,
     files: RemoteAttachment[]
   ): boolean => {
+    if (disposed || !prepared) return false
+    const { scope, api } = prepared
     if (scope !== options.scope() || api !== getAPIBaseURL()) return false
     const refs: DraftAttachmentRef[] = files.map(({ file, uploaded }) => ({
       name: file.name,
@@ -67,7 +111,16 @@ export function useRemoteTurnRecovery(options: {
       { prompt, updatedAt: Date.now(), meta: { attachments: refs } },
       { evictOnQuota: false }
     )
-    setRecent({ scope, api, turnId, files })
+    if (saved) {
+      const current = remoteRecoveryScope(scope, api, turnId)
+      // These records already existed before this turn was submitted, so
+      // they cannot be its successor. Never enumerate again after the ACK:
+      // another tab may have admitted a newer, still-actionable turn.
+      for (const agentID of prepared.previousAgentIDs)
+        if (agentID !== current.agentID)
+          clearLocalDraft({ ...current, agentID })
+    }
+    setRecent({ scope, api, turnId, prompt, refs, files })
     setRevision((value) => value + 1)
     return saved
   }
@@ -96,23 +149,28 @@ export function useRemoteTurnRecovery(options: {
     const turn = options.lastTurn()
     if (!scope || turn?.status !== "failed") return null
     const api = getAPIBaseURL()
-    const record = readLocalDraft(remoteRecoveryScope(scope, api, turn.turnId))
+    const current = recent()
+    const runtime =
+      current?.scope === scope &&
+      current.api === api &&
+      current.turnId === turn.turnId
+        ? current
+        : null
+    const record =
+      readLocalDraft(remoteRecoveryScope(scope, api, turn.turnId)) ??
+      (runtime
+        ? { prompt: runtime.prompt, meta: { attachments: runtime.refs } }
+        : null)
     if (!record || (!record.prompt && !record.meta?.attachments?.length))
       return null
-    const current = recent()
     return {
       scope,
       api,
       turnId: turn.turnId,
       prompt: record.prompt,
       refs: record.meta?.attachments ?? [],
-      files:
-        current?.scope === scope &&
-        current.api === api &&
-        current.turnId === turn.turnId
-          ? current.files
-          : [],
+      files: runtime?.files ?? [],
     }
   })
-  return { remember, failure }
+  return { prepare, remember, failure }
 }

@@ -31,6 +31,7 @@ import {
   draftStorageKey,
   flushDraftWrites,
   hasPendingDraftWrites,
+  localDraftAgentIDs,
   pruneDraftsOutsideAccount,
   readLocalDraft,
   rememberConfirmedConnectorIntent,
@@ -56,6 +57,19 @@ beforeEach(() => {
   api.remove.mockClear()
   cancelDraftWrites()
   setDraftWriteGuard(null)
+})
+
+it("lists only valid current-account graph mirror identities", () => {
+  for (const value of [
+    scope(),
+    scope({ uid: "other" }),
+    scope({ accountVersion: 1 }),
+    scope({ kgID: "other" }),
+  ])
+    writeLocalDraft(value, { prompt: "private", updatedAt: 1 })
+  localStorage.setItem("ditto:composer-draft:v1:{malformed", "private")
+  localStorage.setItem("unrelated", "private")
+  expect(localDraftAgentIDs(scope())).toEqual(["main"])
 })
 
 it("refuses a recovery copy without evicting another unsent draft on quota failure", () => {
