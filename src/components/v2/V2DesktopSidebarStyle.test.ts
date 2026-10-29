@@ -110,13 +110,20 @@ describe("V2 desktop sidebar style contract", () => {
     expect(styles).toContain(".v2-desktop-global-rail")
   })
 
-  it("keeps the expanded desktop destinations in the vertical rail", () => {
-    expect(studioSidebarSource).toContain(
-      "<For each={V2_PRIMARY_DESTINATIONS}>"
-    )
-    expect(studioSidebarSource).toContain('class="v2-studio-primary-nav"')
+  it("folds the desktop sidebar to nothing, with no icon rail track, and keeps the destinations in the launcher", () => {
+    // DITTO-1753: the rail is gone; the destinations are in the launcher in
+    // the panel header and, while folded, in the shell's top-bar controls.
+    expect(studioSidebarSource).not.toContain("V2_PRIMARY_DESTINATIONS")
+    expect(studioSidebarSource).not.toContain("v2-studio-primary-nav")
+    expect(studioSidebarSource).toContain('"v2-studio-sidebar is-paned"')
+    expect(studioSidebarSource).toContain("<V2Launcher")
+    expect(shellSource).toContain("<V2Launcher")
+    expect(studioStyles).toMatch(/--v2-desktop-rail-width: 0px;/)
+    expect(studioStyles).not.toMatch(/--v2-desktop-rail-width: [1-9]/)
+    expect(studioStyles).not.toContain(".v2-studio-rail")
+    expect(studioStyles).not.toContain(".is-railed")
     expect(studioStyles).toMatch(
-      /\.v2-studio-primary-nav \{[^}]*display: flex;[^}]*flex-direction: column;/
+      /\.v2-studio-sidebar\.is-paned \{[^}]*display: flex;[^}]*flex-direction: column;/
     )
   })
 })

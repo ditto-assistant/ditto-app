@@ -822,9 +822,20 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.getAllByRole("navigation", { name: "File folders" })
     ).toHaveLength(1)
+    // No icon rail (DITTO-1753): the panel itself names the destination and
+    // offers the way back to the agents.
     expect(
-      within(sidebar).getByRole("link", { name: "Library" })
-    ).toHaveAttribute("aria-current", "page")
+      document.getElementById("v2-desktop-context-pane")
+    ).toHaveAccessibleName("Library")
+    expect(
+      within(sidebar).queryByRole("navigation", { name: "Primary navigation" })
+    ).toBeNull()
+    expect(
+      within(sidebar).getByRole("button", { name: "Back to agents" })
+    ).toBeVisible()
+    expect(
+      within(sidebar).getByRole("button", { name: "Apps, code and tools" })
+    ).toBeVisible()
     expect(
       within(sidebar).queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
@@ -1248,7 +1259,13 @@ describe("V2 desktop content ownership", () => {
     const drawer = await screen.findByRole("dialog", { name: "App menu" })
     const drawerQueries = within(drawer)
     expect(
-      drawerQueries.getByRole("link", { name: "Chats" })
+      drawerQueries.queryByRole("navigation", { name: "Primary navigation" })
+    ).toBeNull()
+    expect(
+      drawerQueries.getByRole("button", { name: "Apps, code and tools" })
+    ).toBeInTheDocument()
+    expect(
+      drawerQueries.getByRole("button", { name: "New chat" })
     ).toBeInTheDocument()
     expect(
       drawerQueries.getByRole("button", { name: "Settings" })

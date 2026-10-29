@@ -15,11 +15,9 @@ describe("V2 desktop shell on native iPad", () => {
         String.raw`${ios}\.v2-shell-header\[data-device\]\s*\{[^}]*height: calc\(var\(--v2-desktop-header-height\) \+ var\(--v2-desktop-safe-top\)\);[^}]*padding-top: var\(--v2-desktop-safe-top\);`
       )
     )
-    expect(styles).toMatch(
-      new RegExp(
-        String.raw`${ios}\.v2-studio-rail\s*\{\s*padding-top: calc\(4px \+ var\(--v2-desktop-safe-top\)\);`
-      )
-    )
+    // No icon rail any more (DITTO-1753): the pane and the top-bar controls
+    // are the columns of the band.
+    expect(styles).not.toMatch(/\.v2-studio-rail\b/)
     expect(styles).toMatch(
       new RegExp(
         String.raw`${ios}\.v2-studio-panel\s*\{\s*padding-top: var\(--v2-desktop-safe-top\);`

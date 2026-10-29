@@ -2136,9 +2136,8 @@ html[data-interface-input="keyboard"]
 }
 
 /* ---------------------------------------------------------------------------
-   Desktop: permanent icon rail + context panel (Codex / ChatGPT desktop).
-   The rail is the first column of the sidebar track and never changes; the
-   panel beside it is what the top-bar sidebar button folds. */
+   Desktop: one pane in the sidebar track, no icon rail (DITTO-1753). The
+   top-bar sidebar button folds the whole pane; tools live in its launcher. */
 @media (min-width: 1024px) {
   .v2-studio-shell.v2-product-shell {
     grid-template-columns: var(--v2-desktop-sidebar-width, 320px) minmax(0, 1fr);
@@ -2253,8 +2252,8 @@ html[data-interface-input="keyboard"]
     padding: 0;
   }
 
-  /* The sidebar button: in the top bar, just past the rail, at the same pixel
-     whether the panel is open or folded. */
+  /* The sidebar button: in the top bar, at the same pixel whether the pane
+     is open or folded. */
   .v2-shell-sidebar-controls {
     position: absolute;
     z-index: 45;

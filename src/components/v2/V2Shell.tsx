@@ -797,10 +797,10 @@ export default function V2Shell(props: V2ShellProps) {
         </Show>
 
         <Show when={isDesktop()}>
-          {/* Codex/ChatGPT desktop: the sidebar button lives in the top bar,
-              just past the icon rail, and never moves. It folds only the
-              context panel; the rail stays. While folded, New chat sits
-              beside it so the most common action is still one click. */}
+          {/* Codex/ChatGPT desktop: the sidebar button lives in the top bar
+              and never moves. It folds the whole pane (there is no icon
+              rail, DITTO-1753). While folded, New chat and the launcher sit
+              beside it, so chatting and every tool stay one click away. */}
           <div class="v2-shell-sidebar-controls">
             <button
               type="button"
