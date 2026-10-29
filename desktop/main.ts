@@ -5,12 +5,15 @@ import {
   ipcMain,
   Menu,
   nativeTheme,
+  safeStorage,
   session,
   shell,
 } from "electron"
 import type { WebContents } from "electron"
 import { createRequire } from "node:module"
 import { readDeviceNetworkStatus } from "./transport/status"
+import { registerDesktopCapabilities } from "./capabilities"
+import { googleMessagesChannelOptions } from "./googleMessagesSignIn"
 import {
   appendFileSync,
   existsSync,
@@ -117,6 +120,7 @@ function getChannelRuntime() {
     channelRuntime = new ChannelRuntime({
       home: join(app.getPath("userData"), "local-channels"),
       binaryDir,
+      channelOptions: googleMessagesChannelOptions(safeStorage),
       emit: (event: unknown) => {
         for (const window of BrowserWindow.getAllWindows())
           if (desktopAppWebContents.has(window.webContents))
@@ -248,6 +252,12 @@ ipcMain.handle(
     return { ok: false, code: "invalid-operation" }
   }
 )
+
+registerDesktopCapabilities({
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
 
 let drained = false
 let quitting = false

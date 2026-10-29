@@ -3,9 +3,16 @@ export type LocalService =
   | "telegram"
   | "imessage"
   | "googlemessages"
+// Messages on this Mac (iMessage) exists only on macOS; the main process also
+// refuses it elsewhere.
 export const localServices: LocalService[] =
   typeof window !== "undefined" && window.dittoDesktop?.channels
-    ? ["discord", "telegram"]
+    ? [
+        "discord",
+        "telegram",
+        "googlemessages",
+        ...(/Mac/i.test(navigator.userAgent) ? (["imessage"] as const) : []),
+      ]
     : []
 export const localServiceName = (service: LocalService) =>
   ({

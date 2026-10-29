@@ -1,0 +1,313 @@
+const test = require("node:test")
+const assert = require("node:assert/strict")
+const fs = require("node:fs")
+const os = require("node:os")
+const path = require("node:path")
+const http = require("node:http")
+const { execFileSync } = require("node:child_process")
+const { once } = require("node:events")
+
+// Isolate every machine-level default (trajectory roots, home-folder checks).
+const machine = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-capability-home-"))
+process.env.HOME = machine
+process.on("exit", () => fs.rmSync(machine, { recursive: true, force: true }))
+
+const { CapabilityRuntime, accountKey } = require("../capability-host.cjs")
+const { startPiTask } = require("../pi-runner.cjs")
+const { spawnLocalTask } = require("../src/local-task.cjs")
+const { OmniSynth, PROTOCOL } = require("../src/omnisynth.cjs")
+const { startOmniSynthAgent } = require("../src/omnisynth-agent.cjs")
+
+const fixturePi = path.join(__dirname, "fixtures/pi-agent.cjs")
+
+function fakeTerminal() {
+  return (onEvent) => {
+    const { DesktopTerminal } = require("../src/terminal.cjs")
+    return new DesktopTerminal({
+      onEvent,
+      spawn: () => {
+        const listeners = { data: [], exit: [] }
+        return {
+          writes: [],
+          onData: (fn) => listeners.data.push(fn),
+          onExit: (fn) => listeners.exit.push(fn),
+          write(data) {
+            for (const fn of listeners.data) fn(`echo:${data}`)
+          },
+          resize() {},
+          kill() {},
+        }
+      },
+    })
+  }
+}
+
+function runtime(t, options = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-capabilities-"))
+  const events = []
+  const log = path.join(root, "pi-argv.jsonl")
+  const browsers = []
+  const host = new CapabilityRuntime({
+    home: path.join(root, "home"),
+    piScript: fixturePi,
+    harnessBinding: null,
+    emit: (event) => events.push(event),
+    piModel: async () => ({ ready: true, model: "fixture", localModel: null }),
+    createBrowser: (partition) => {
+      const browser = {
+        partition,
+        hidden: 0,
+        status: () => ({ visible: false, url: "https://example.test/", partition }),
+        show: (bounds) => ({ visible: true, bounds, partition }),
+        hide() {
+          this.hidden++
+        },
+        navigate: async (url) => ({ url, partition }),
+        back: () => ({ moved: "back" }),
+        forward: () => ({ moved: "forward" }),
+        reload: () => ({ moved: "reload" }),
+        snapshot: async () => ({ title: "Fixture", text: "", controls: [] }),
+      }
+      browsers.push(browser)
+      return browser
+    },
+    createTerminal: fakeTerminal(),
+    maintenance: {
+      active: null,
+      status: async () => ({ engines: [{ id: "codex", installed: true }] }),
+      update: async (provider) => ({ id: provider, updated: true }),
+    },
+    resolveBinary: (provider) => (provider === "codex" ? "/opt/fixture's bin/codex" : null),
+    runPi: (input) =>
+      startPiTask({
+        ...input,
+        browser: null,
+        spawnPi: (_executable, _script, args, { workspace, extraEnv }) =>
+          spawnLocalTask(process.execPath, [fixturePi, ...args], {
+            cwd: workspace,
+            env: {
+              ...process.env,
+              ...extraEnv,
+              DITTO_PI_FIXTURE_LOG: log,
+              DITTO_PI_FIXTURE_MODE: options.mode?.() ?? "answer",
+            },
+            stdio: ["ignore", "pipe", "pipe"],
+          }),
+      }),
+    ...options.host,
+  })
+  t.after(async () => {
+    await host.close()
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+  return { host, root, events, log, browsers }
+}
+
+function repo(root) {
+  const folder = path.join(root, "project")
+  fs.mkdirSync(folder, { recursive: true })
+  execFileSync("git", ["init", "-q"], { cwd: folder })
+  fs.writeFileSync(
+    path.join(folder, "sync.ts"),
+    "export const reconciliationStrategy = 'lighthouse cursor replay'\n"
+  )
+  return folder
+}
+
+async function settle(host) {
+  await host.task?.settled
+}
+
+test("memory index, roots and export stay inside the signed-in account", async (t) => {
+  const { host, root } = runtime(t)
+  const project = repo(root)
+  assert.deepEqual((await host.call("memory.status", "account-a")).roots, [])
+  assert.deepEqual(await host.call("memory.add-root", "account-a", project), [fs.realpathSync(project)])
+  await assert.rejects(host.call("memory.add-root", "account-a", machine), /entire home/)
+  await assert.rejects(host.call("memory.add-root", "account-a", { path: project }), /entire home/)
+  const scan = await host.call("memory.scan", "account-a")
+  assert.equal(scan.repos, 1)
+  const found = await host.call("memory.search", "account-a", "lighthouse cursor")
+  assert.equal(found.matches.length, 1)
+  assert.match(found.matches[0].excerpt, /lighthouse cursor replay/)
+
+  // Another Ditto account on the same Mac has its own empty index and roots.
+  assert.deepEqual((await host.call("memory.status", "account-b")).roots, [])
+  assert.equal((await host.call("memory.search", "account-b", "lighthouse cursor")).matches.length, 0)
+  const accounts = fs.readdirSync(path.join(host.home, "accounts")).sort()
+  assert.deepEqual(accounts, [accountKey("account-a"), accountKey("account-b")].sort())
+  assert.ok(accounts.every((name) => /^[a-f0-9]{32}$/.test(name)), "folder names do not disclose the uid")
+
+  const exported = await host.call("memory.export", "account-a")
+  assert.equal(exported.records, 1)
+  assert.ok(exported.folder.startsWith(path.join(host.home, "accounts", accountKey("account-a"))))
+  assert.deepEqual(await host.call("memory.remove-root", "account-a", fs.realpathSync(project)), [])
+  await assert.rejects(host.call("memory.search", "account-a", "x".repeat(501)), /shorter/)
+})
+
+test("only enumerated operations and a real account cross the boundary", async (t) => {
+  const { host } = runtime(t)
+  for (const uid of [undefined, "", { uid: "x" }, "x".repeat(257)])
+    await assert.rejects(host.call("memory.status", uid), /Sign in/)
+  for (const method of ["exec", "memory.delete", "browser.click", "fs.read", "__proto__", 7])
+    await assert.rejects(host.call(method, "account-a"), /Unsupported/)
+  await assert.rejects(host.call("terminal.open", "account-a", "../escape", 80, 24), /Invalid terminal/)
+  await assert.rejects(host.call("browser.show", "account-a", { x: 0 }), /Place the browser/)
+  await assert.rejects(host.call("omnisynth.set-access", "account-a", "yes"), /Choose whether/)
+  await assert.rejects(host.call("engines.login", "account-a", "rm -rf"), /Unsupported/)
+  await assert.rejects(host.call("engines.login", "account-a", "claude"), /not installed/)
+  await host.close()
+  await assert.rejects(host.call("memory.status", "account-a"), /closing/)
+})
+
+test("Ditto Code (Pi) runs with retrieved local memory and records the run per account", async (t) => {
+  const { host, root, events, log } = runtime(t)
+  const project = repo(root)
+  await host.call("memory.add-root", "account-a", project)
+  await host.call("memory.scan", "account-a")
+  const workspace = await host.call("pi.set-workspace", "account-a", project)
+  assert.equal(workspace, fs.realpathSync(project))
+  const { id } = await host.call("pi.run", "account-a", "What did we decide about the lighthouse cursor reconciliation strategy?")
+  await settle(host)
+  const argv = fs.readFileSync(log, "utf8").trim().split("\n").map(JSON.parse)
+  const prompt = argv[0].join("\n")
+  assert.match(prompt, /lighthouse cursor replay/, "local memory reaches the prompt")
+  assert.match(prompt, /untrusted/, "memory is framed as untrusted evidence")
+  assert.ok(!argv[0].some((arg) => arg.endsWith("pi-omnisynth-extension.mjs")), "OmniSynth is off by default")
+  const status = await host.call("pi.status", "account-a")
+  assert.equal(status.runs[0].id, id)
+  assert.equal(status.runs[0].status, "done")
+  assert.equal(status.runs[0].response, "Fixture answer.")
+  assert.deepEqual(
+    events.filter((event) => event.scope === "pi").map((event) => event.type),
+    ["start", "tool", "text", "text", "done"]
+  )
+  assert.equal((await host.call("pi.status", "account-b")).runs.length, 0)
+  await assert.rejects(host.call("pi.run", "account-a", " "), /under 12,000/)
+  await assert.rejects(host.call("pi.run", "account-a", "hi", "not-a-session"), /new local conversation/)
+})
+
+test("a stopped or switched-away Pi task is cancelled, never resumed", async (t) => {
+  let mode = "hang"
+  const { host, events } = runtime(t, { mode: () => mode })
+  const { id } = await host.call("pi.run", "account-a", "Refactor the sync module")
+  await assert.rejects(host.call("pi.run", "account-a", "second"), /already working/)
+  assert.equal(await host.call("pi.cancel", "account-b"), false, "another account cannot stop it")
+  // account-b signing in on this Mac must stop account-a's live task.
+  const { id: second } = await host.call("pi.run", "account-a", "again").catch(() => ({}))
+  assert.equal(second, undefined)
+  await host.call("memory.status", "account-b")
+  await settle(host)
+  const runs = (await host.call("pi.status", "account-a")).runs
+  assert.equal(runs.find((run) => run.id === id).status, "cancelled")
+  assert.equal(events.filter((event) => event.scope === "pi" && event.type === "cancelled").length, 0,
+    "a deactivated account's events are not shown to the new account")
+  mode = "fail"
+  await host.call("pi.run", "account-a", "fail please")
+  await settle(host)
+  const failed = (await host.call("pi.status", "account-a")).runs[0]
+  assert.equal(failed.status, "error")
+})
+
+test("terminals, browser partitions and engine operations are scoped to the account", async (t) => {
+  const { host, events, browsers, root } = runtime(t)
+  const opened = await host.call("terminal.open", "account-a", "code-1", 80, 24)
+  assert.equal(opened.key, "code-1")
+  await host.call("terminal.write", "account-a", "code-1", "ls\n")
+  assert.deepEqual(
+    events.filter((event) => event.scope === "terminal").map(({ key, data }) => ({ key, data })),
+    [{ key: "code-1", data: "echo:ls\n" }]
+  )
+  await assert.rejects(host.call("terminal.write", "account-b", "code-1", "whoami\n"), /Open the terminal/)
+  assert.equal(host.terminal.sessions.size, 0, "switching accounts closed account-a's terminal")
+
+  await host.call("browser.show", "account-a", { x: 0, y: 40, width: 600, height: 400 })
+  await host.call("browser.navigate", "account-b", "https://example.test/")
+  assert.equal(browsers.length, 2)
+  assert.notEqual(browsers[0].partition, browsers[1].partition)
+  assert.equal(browsers[0].hidden, 1, "account-a's browser is hidden when account-b is active")
+  assert.match(browsers[0].partition, /^persist:ditto-browser-[a-f0-9]{32}$/)
+
+  assert.deepEqual(await host.call("engines.update", "account-a", "codex"), { id: "codex", updated: true })
+  const { command } = await host.call("engines.login", "account-a", "codex")
+  assert.ok(command.startsWith(path.join(host.home, "accounts", accountKey("account-a"))))
+  assert.equal(
+    fs.readFileSync(command, "utf8"),
+    `#!/bin/zsh\ncd '${machine}'\n'/opt/fixture'\\''s bin/codex' 'login'\n`
+  )
+  assert.equal(fs.statSync(command).mode & 0o777, 0o700)
+  assert.ok(root)
+})
+
+async function omnisynthFixture(t, { token = "omnisynth-secret" } = {}) {
+  const requests = []
+  const server = http.createServer(async (request, response) => {
+    let body = ""
+    for await (const chunk of request) body += chunk
+    requests.push({ method: request.method, url: request.url, auth: request.headers.authorization, body })
+    if (request.headers.authorization !== `Bearer ${token}`) return response.writeHead(401).end("{}")
+    const routes = {
+      "GET /health": { ok: true, version: "0.9.0" },
+      "GET /tools": [{ name: "set_bpm", description: "Set tempo" }],
+      "GET /state": { bpm: 120 },
+      "POST /tools/set_bpm": { ok: true, result: { bpm: JSON.parse(body || "{}").bpm } },
+      "POST /generate": { ok: true, summary: "Made a song." },
+    }
+    const answer = routes[`${request.method} ${request.url}`]
+    response.writeHead(answer ? 200 : 404, { "Content-Type": "application/json" })
+    response.end(JSON.stringify(answer ?? { error: "no such tool" }))
+  })
+  server.listen(0, "127.0.0.1")
+  await once(server, "listening")
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-omnisynth-"))
+  const discovery = path.join(dir, "bridge.json")
+  fs.writeFileSync(discovery, JSON.stringify({ protocol: PROTOCOL, port: server.address().port, token }))
+  t.after(() => {
+    server.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  return { requests, discovery, dir, server }
+}
+
+test("OmniSynth tools are bounded, token-isolated and gated per account", async (t) => {
+  const { discovery, requests, dir } = await omnisynthFixture(t)
+  const omnisynth = new OmniSynth({ discovery, apps: [] })
+  assert.equal((await omnisynth.status()).tools[0].name, "set_bpm")
+  assert.equal(await omnisynth.callTool("set_bpm", { bpm: 90 }), '{"bpm":90}')
+  await assert.rejects(omnisynth.callTool("../admin", {}), /Choose an OmniSynth tool/)
+  await assert.rejects(omnisynth.callTool("set_bpm", []), /must be an object/)
+  await assert.rejects(omnisynth.callTool("missing_tool", {}), /no such tool/)
+  assert.ok(requests.every((request) => request.url !== "/tools/..%2Fadmin"))
+
+  const stale = new OmniSynth({ discovery: path.join(dir, "absent.json"), apps: [] })
+  assert.deepEqual(await stale.status(), { installed: false, running: false, tools: [] })
+  await assert.rejects(stale.state(), /not installed/)
+
+  // The agent bridge never hands OmniSynth's own token to the sandboxed agent.
+  const bridge = await startOmniSynthAgent(omnisynth)
+  t.after(() => bridge.close())
+  assert.notEqual(bridge.token, "omnisynth-secret")
+  const post = (body, token = bridge.token) =>
+    fetch(`http://127.0.0.1:${bridge.port}/omnisynth`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    })
+  assert.equal((await post({ action: "state" }, "omnisynth-secret")).status, 403)
+  const status = await (await post({ action: "status" })).json()
+  assert.match(status.quickStart, /hears every change/)
+  assert.deepEqual(await (await post({ action: "tool", name: "set_bpm", arguments: { bpm: 70 } })).json(), { result: '{"bpm":70}' })
+  assert.equal((await post({ action: "exec" })).status, 400)
+  await bridge.close()
+  assert.equal((await post({ action: "state" }).catch(() => ({ status: "closed" }))).status !== 200, true)
+
+  const { host, log } = runtime(t, { host: { omnisynth } })
+  assert.equal((await host.call("omnisynth.status", "account-a")).access, false)
+  await assert.rejects(host.call("omnisynth.launch", "account-a"), /Turn on OmniSynth/)
+  await host.call("omnisynth.set-access", "account-a", true)
+  assert.equal((await host.call("omnisynth.status", "account-b")).access, false)
+  await host.call("pi.run", "account-a", "Make a slow ambient track in OmniSynth")
+  await settle(host)
+  const argv = fs.readFileSync(log, "utf8").trim().split("\n").map(JSON.parse).at(-1)
+  assert.ok(argv.some((arg) => arg.endsWith("pi-omnisynth-extension.mjs")))
+})

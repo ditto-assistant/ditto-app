@@ -1,3 +1,4 @@
+import type { DesktopCapabilitiesBridge } from "./desktopCapabilities"
 import type { DesktopChannelBridge, DesktopSyncBridge } from "./desktopChannels"
 export type DittoDesktopCommand = "new-chat" | "settings"
 
@@ -15,6 +16,7 @@ export type DittoDesktopAuthSessionClearResult =
 
 export interface DittoDesktopAPI {
   platform: "electron"
+  capabilities?: DesktopCapabilitiesBridge
   channels?: DesktopChannelBridge & DesktopSyncBridge
   local?: DittoDesktopLocalAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
