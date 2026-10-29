@@ -193,8 +193,7 @@ describe("SaveAsWorkflowButton", () => {
     expect(mocks.toast.error).toHaveBeenCalledExactlyOnceWith(
       "Drafting took too long",
       {
-        description:
-          "Drafting took too long and was stopped. Nothing was saved. Try again.",
+        description: "Couldn't draft a workflow — try again.",
       }
     )
     expect(mocks.openTarget).not.toHaveBeenCalled()

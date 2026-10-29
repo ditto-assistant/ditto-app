@@ -1,8 +1,8 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Recipe } from "@/api/recipes"
+import type { Automation } from "@/api/automations"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 
 // A guide's page reads as a guide because the workflow IS one (runsInChat),
@@ -115,11 +115,12 @@ const run = {
   ...at,
 }
 
-const show = (recipe = row()) =>
+const show = (recipe = row(), schedules: Automation[] | undefined = []) =>
   render(() => (
     <ConfirmationDialogProvider>
       <RecipeDetail
         recipe={recipe}
+        schedules={schedules}
         onBack={() => {}}
         onSelectRun={() => {}}
         onDeleted={() => {}}
@@ -218,5 +219,47 @@ describe("a guide's page", () => {
       seedSteps: [{ backendId: "s1", goal: "Read my email" }],
       seedSchedule: { runMode: "manual" },
     })
+  })
+
+  it("keeps the linked schedule and its settings when editing a recipe", () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    const schedule = {
+      id: "a1",
+      name: "Reminders",
+      recipeId: "r1",
+      executionMode: "recipe",
+      triggerType: "cron",
+      cronExpr: "0 9 * * *",
+      timezone: "America/New_York",
+      maxRuns: 10,
+      timeoutSeconds: 600,
+    } as Automation
+    show(row({ runsInChat: false }), [schedule])
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    expect(mocks.editorProps).toMatchObject({
+      existing: {
+        recipeId: "r1",
+        automationId: "a1",
+        keepAutomation: { maxRuns: 10, timeoutSeconds: 600 },
+      },
+      seedSchedule: {
+        runMode: "cron",
+        cronExpr: "0 9 * * *",
+        timezone: "America/New_York",
+      },
+    })
+  })
+
+  it("does not guess which schedule to change when more than one exists", () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    show(row({ runsInChat: false }), [
+      { id: "a1" },
+      { id: "a2" },
+    ] as Automation[])
+    expect(
+      (screen.getByRole("button", { name: "Edit" }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true)
+    expect(screen.getByText(/multiple schedules/)).toBeTruthy()
   })
 })

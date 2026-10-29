@@ -1000,6 +1000,15 @@ const WorkflowsSurface: Component = () => {
                           >
                             <RecipeDetail
                               recipe={selectedRecipe() as Recipe}
+                              schedules={automationsData()?.automations.filter(
+                                (a) =>
+                                  a.executionMode === "recipe" &&
+                                  a.recipeId === selectedRecipeId()
+                              )}
+                              schedulesError={automationsQ.isError}
+                              onRetrySchedules={() =>
+                                void automationsQ.refetch()
+                              }
                               onBack={() => openRecipe(null)}
                               onSelectRun={openRun}
                               onDeleted={() => openRecipe(null)}

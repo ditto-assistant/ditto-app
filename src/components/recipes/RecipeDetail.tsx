@@ -2,6 +2,7 @@ import { downloadSkill, guideSkill } from "@/lib/skillMarkdown"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { stepDescription } from "@/components/recipes/stepDescription"
 import { ChevronRight } from "lucide-solid"
+import type { Automation } from "@/api/automations"
 import {
   Component,
   createMemo,
@@ -111,6 +112,11 @@ function conditionSummary(
 
 export const RecipeDetail: Component<{
   recipe: Recipe
+  // Undefined means the automation list has not loaded. Editing while it is
+  // unknown could mistake an existing schedule for a new one.
+  schedules?: Automation[]
+  schedulesError?: boolean
+  onRetrySchedules?: () => void
   onBack: () => void
   onSelectRun: (runId: string) => void
   onDeleted: () => void
@@ -123,6 +129,7 @@ export const RecipeDetail: Component<{
   // is NEVER seeded from the partial list row (which omits steps/edges/inputs);
   // seeding from that and saving would wipe the whole graph.
   const [editSnapshot, setEditSnapshot] = createSignal<Recipe | null>(null)
+  const [editSchedule, setEditSchedule] = createSignal<Automation>()
   // The list omits steps/edges, so fetch the full recipe for the flow graph and
   // step bodies — falling back to the list row for read-only display only
   // (never for editing). InputSchema is present on list rows so the list-level
@@ -172,14 +179,17 @@ export const RecipeDetail: Component<{
   })
 
   const startEdit = () => {
+    if (!props.schedules || props.schedules.length > 1) return
     // Only reachable when detail.isSuccess (the button is disabled otherwise),
     // so detail.data is the fully-loaded recipe.
     setEditSnapshot(snapshot(detail.isSuccess ? detail.data : props.recipe))
+    setEditSchedule(props.schedules[0])
     setEditing(true)
   }
   const stopEdit = () => {
     setEditing(false)
     setEditSnapshot(null)
+    setEditSchedule(undefined)
   }
 
   const startRun = (inputs?: Record<string, unknown>) => {
@@ -203,13 +213,14 @@ export const RecipeDetail: Component<{
       fallback={
         <Show when={editSnapshot()}>
           {(snapshot) => {
-            const seed = workflowEditSeed(snapshot())
+            const seed = workflowEditSeed(snapshot(), editSchedule())
             return (
               <WorkflowEditor
                 seedName={seed.name}
                 seedSteps={seed.steps}
                 seedInputs={seed.inputs}
                 seedDescription={seed.description}
+                seedPlan={snapshot().plan ?? undefined}
                 seedAdvancedSpec={seed.advancedSpec}
                 seedSchedule={seed.schedule}
                 seedRunsInChat={seed.runsInChat}
@@ -293,11 +304,40 @@ export const RecipeDetail: Component<{
             <SecondaryAction
               // Disabled until the full recipe has loaded — editing a partial
               // list row (no steps/edges) and saving would wipe the graph.
-              disabled={!detail.isSuccess}
+              disabled={
+                !detail.isSuccess ||
+                !props.schedules ||
+                props.schedules.length > 1
+              }
               onClick={startEdit}
             >
               <T>Edit</T>
             </SecondaryAction>
+            <Show when={props.schedules && props.schedules.length > 1}>
+              <p class={helperText}>
+                <T>
+                  This workflow has multiple schedules. Edit it from the
+                  schedule you want to change.
+                </T>
+              </p>
+            </Show>
+            <Show when={!props.schedules}>
+              <Show
+                when={props.schedulesError}
+                fallback={
+                  <p class={helperText} role="status">
+                    <T>Loading schedules…</T>
+                  </p>
+                }
+              >
+                <p class={helperText} role="alert">
+                  <T>Couldn't load schedules. Try again.</T>
+                </p>
+                <SecondaryAction onClick={() => props.onRetrySchedules?.()}>
+                  <T>Try again</T>
+                </SecondaryAction>
+              </Show>
+            </Show>
             <Show when={isGuide()}>
               <SecondaryAction
                 disabled={!exportableGuide()}

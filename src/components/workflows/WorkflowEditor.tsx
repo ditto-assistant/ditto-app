@@ -627,13 +627,7 @@ export const WorkflowEditor: Component<{
     const wasStopped = (reply: unknown): reply is "stopped" => {
       if (reply !== "stopped" && !attempt.stopped) return false
       if (attempt.stopped === "timeout")
-        setGenError(
-          t(
-            msg(
-              "Drafting took too long, so it was stopped. Nothing changed. Try again."
-            )
-          )
-        )
+        setGenError(t(msg("Couldn't draft a workflow — try again.")))
       return true
     }
     try {

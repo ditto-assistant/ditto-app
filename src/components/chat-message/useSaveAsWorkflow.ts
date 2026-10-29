@@ -201,11 +201,7 @@ export function useSaveAsWorkflow(): SaveAsWorkflow {
       })
       if (attempt.stopped === "timeout")
         toast.error(t(msg("Drafting took too long")), {
-          description: t(
-            msg(
-              "Drafting took too long and was stopped. Nothing was saved. Try again."
-            )
-          ),
+          description: t(msg("Couldn't draft a workflow — try again.")),
         })
       return false
     }

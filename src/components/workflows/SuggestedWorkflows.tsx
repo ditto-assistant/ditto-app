@@ -148,11 +148,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
       })
       if (attempt.stopped === "timeout" && !disposed)
         toast.error(t(msg("Drafting took too long")), {
-          description: t(
-            msg(
-              "Drafting took too long and was stopped. Nothing was saved. Try again."
-            )
-          ),
+          description: t(msg("Couldn't draft a workflow — try again.")),
         })
     }
     setDrafting(rec.id)
