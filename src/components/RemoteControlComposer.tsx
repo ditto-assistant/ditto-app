@@ -230,6 +230,7 @@ export default function RemoteControlComposer(
   const canSend = () =>
     canPrompt() &&
     !invalidTrustedText() &&
+    (attachments().length === 0 || canAttach()) &&
     !uploading() &&
     !turnRunning() &&
     !submit.isPending &&
@@ -294,13 +295,12 @@ export default function RemoteControlComposer(
     setTierLocked(false)
     setHostOffline(false)
     const uploaded = await uploadAll(scope.user)
-    if (
-      uploaded === null ||
-      !props.remote.isCurrent(scope) ||
-      !canPrompt() ||
-      (uploaded.ids.length > 0 && !canAttach())
-    )
+    if (uploaded === null || !props.remote.isCurrent(scope) || !canPrompt())
       return
+    if (uploaded.ids.length > 0 && !canAttach()) {
+      toast.error(t(msg("Remove attachments to send text to this session")))
+      return
+    }
     const attachmentIds = uploaded.ids
     const parsed = parseCommandInput(body)
     const known = parsed
@@ -853,6 +853,15 @@ export default function RemoteControlComposer(
             )}
           </For>
         </ul>
+      </Show>
+      <Show when={canPrompt() && attachments().length > 0 && !canAttach()}>
+        <p
+          class="mb-2 text-sm text-muted-foreground"
+          role="status"
+          data-testid="remote-control-attachment-restriction"
+        >
+          <T>Remove attachments to send text to this session.</T>
+        </p>
       </Show>
 
       <div class="flex min-w-0 items-end gap-2">

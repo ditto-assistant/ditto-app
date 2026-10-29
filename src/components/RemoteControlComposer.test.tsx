@@ -791,6 +791,22 @@ it("rechecks owner attachment permission after a held upload", async () => {
   expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
   expect(input().value).toBe("Keep my draft")
   expect(screen.getByText("owner.txt")).toBeTruthy()
+  expect(mocks.toast.error).toHaveBeenCalledWith(
+    "Remove attachments to send text to this session"
+  )
+  expect(
+    screen.getByTestId("remote-control-attachment-restriction").textContent
+  ).toContain("Remove attachments")
+  expect(
+    (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
+  ).toBe(true)
+  fireEvent.click(screen.getByTestId("remote-control-send"))
+  expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByRole("button", { name: "Remove owner.txt" }))
+  expect(input().value).toBe("Keep my draft")
+  expect(
+    (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
+  ).toBe(false)
 })
 
 it("does not surface a stale Stop failure after the viewed scope changed", async () => {
