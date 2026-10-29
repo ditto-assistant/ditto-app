@@ -601,6 +601,10 @@ export default function OAuthConsent() {
     schema: FeaturesResponseSchema,
     enabled: () => usesAgentConnection(scope()),
     retry: false,
+    // Read once: a failed refetch on focus would drop isSuccess and silently
+    // retract a CRM box the person already ticked.
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
   })
   const partnerProgram = () =>
     consentFeatures.isSuccess &&

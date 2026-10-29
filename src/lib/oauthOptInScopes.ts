@@ -22,9 +22,10 @@ export function offeredOptInScopes(
   available: boolean
 ): string[] {
   const requested = split(scope)
-  const asksForMemory = requested.some(
-    (s) => s.startsWith("mcp:") || s.startsWith("memory:")
-  )
+  // No scope at all is a legacy connector, which gets the default memory scope.
+  const asksForMemory =
+    requested.length === 0 ||
+    requested.some((s) => s.startsWith("mcp:") || s.startsWith("memory:"))
   return OPT_IN_SCOPES.filter(
     (s) => requested.includes(s) || (available && asksForMemory)
   )

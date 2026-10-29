@@ -16,6 +16,12 @@ describe("offeredOptInScopes", () => {
       "partner:crm:read",
       "partner:crm:write",
     ])
+    // A legacy connector with no scope gets memory access by default.
+    expect(offeredOptInScopes(undefined, true)).toEqual([
+      "partner:crm:read",
+      "partner:crm:write",
+    ])
+    expect(offeredOptInScopes("", false)).toEqual([])
     // A sign-in is not a memory connection: nothing extra is offered.
     expect(offeredOptInScopes("openid email", true)).toEqual([])
   })
