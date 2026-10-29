@@ -70,11 +70,12 @@ for (const module of ["channels", "memory", "devices"]) {
   })
 }
 // Remote Control and Teleport run the bundled Ditto CLI as a child process.
-// remote.cjs resolves it as a package, so stage it as one self-contained file.
+// The builder's file patterns exclude node_modules, so stage it as one
+// self-contained file beside the runtime, where remote.cjs falls back to it.
 const cliPackage = JSON.parse(
   readFileSync("node_modules/@heyditto/cli/package.json", "utf8")
 )
-const cliDir = join(app, "node_modules/@heyditto/cli")
+const cliDir = join(app, "desktop/runtime/cli")
 await build({
   entryPoints: [resolve("node_modules/@heyditto/cli/dist/cli.js")],
   outfile: join(cliDir, "dist/cli.js"),
