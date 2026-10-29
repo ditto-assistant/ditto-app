@@ -275,7 +275,10 @@ export default function RemoteControlComposer(
       })
       return
     }
-    if (uploaded.kind === "changed") {
+    if (
+      uploaded.kind === "changed" ||
+      (uploaded.kind === "ready" && files.revision() !== uploaded.revision)
+    ) {
       toast.message(t(msg("Attachments changed. Review and send again.")))
       return
     }

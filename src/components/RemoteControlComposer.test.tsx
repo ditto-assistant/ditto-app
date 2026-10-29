@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
   fileErrorNotification: vi.fn(),
+  afterStage: undefined as (() => void) | undefined,
   toast: {
     error: vi.fn(),
     warning: vi.fn(),
@@ -87,6 +88,26 @@ vi.mock("@/lib/useDittoQuery", () => ({
 vi.mock("@/api/eagerUploads", () => ({
   uploadEagerFile: (...args: unknown[]) => mocks.uploadFile(...args),
 }))
+vi.mock("@/hooks/useRemoteAttachments", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/hooks/useRemoteAttachments")>()
+  return {
+    ...actual,
+    useRemoteAttachments: (
+      ...args: Parameters<typeof actual.useRemoteAttachments>
+    ) => {
+      const files = actual.useRemoteAttachments(...args)
+      return {
+        ...files,
+        stage: async (...stageArgs: Parameters<typeof files.stage>) => {
+          const result = await files.stage(...stageArgs)
+          if (mocks.afterStage) queueMicrotask(mocks.afterStage)
+          return result
+        },
+      }
+    },
+  }
+})
 vi.mock("@/firebaseConfig", () => ({
   getAPIBaseURL: () => "https://pr-test-api.heyditto.ai",
 }))
@@ -246,6 +267,7 @@ const input = () =>
 beforeEach(() => {
   cancelDraftWrites()
   clearAllLocalDrafts()
+  mocks.afterStage = undefined
 })
 
 describe("RemoteControlComposer", () => {
@@ -853,4 +875,256 @@ it("does not surface a stale Stop failure after the viewed scope changed", async
     ).toBe(false)
   )
   expect(mocks.fileErrorNotification).not.toHaveBeenCalled()
+})
+
+describe("blob-backed remote input", () => {
+  const mirror = () =>
+    readLocalDraft({
+      uid: "test-user",
+      accountVersion: 1,
+      agentID: "remote-control:external:inference-abc",
+      kgID: "",
+      localOnly: true,
+    })
+  const select = (...files: File[]) => {
+    const picker = document.getElementById(
+      "remote-control-file-input"
+    ) as HTMLInputElement
+    Object.defineProperty(picker, "files", {
+      configurable: true,
+      value: files,
+    })
+    fireEvent.change(picker)
+  }
+  const send = () => fireEvent.click(screen.getByTestId("remote-control-send"))
+  beforeEach(() => {
+    mocks.uploadFile.mockReset().mockResolvedValue(blobReceipt)
+    mocks.submitSessionTurn.mockReset().mockResolvedValue({
+      turnId: "blob-turn",
+      status: "delivered",
+    })
+    mocks.getSessionCommands.mockResolvedValue({ mode: "tui", commands: [] })
+  })
+
+  it("waits for every file and retries only failed uploads before one native submission", async () => {
+    const a = new File(["a"], "a.png", { type: "image/png" })
+    const b = new File(["b"], "b.png", { type: "image/png" })
+    const second = {
+      ...blobReceipt,
+      contentId: "1caa950d-d595-4f39-8276-b44f3ff9f005",
+    }
+    let fail = true
+    mocks.uploadFile.mockImplementation(async (file: File) => {
+      if (file === b && fail) throw new Error("upload failed")
+      return file === a ? blobReceipt : second
+    })
+    renderComposer(localOnline)
+    select(a, b)
+    fireEvent.input(input(), { target: { value: "compare both" } })
+    send()
+    await waitFor(() => expect(mocks.fileErrorNotification).toHaveBeenCalled())
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    expect(input().value).toBe("compare both")
+    expect(mirror()?.meta?.attachments?.map((file) => file.name)).toEqual([
+      "a.png",
+      "b.png",
+    ])
+    fail = false
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    expect(mocks.uploadFile.mock.calls.map(([file]) => file.name)).toEqual([
+      "a.png",
+      "b.png",
+      "b.png",
+    ])
+    expect(mocks.submitSessionTurn.mock.calls[0][1]).toMatchObject({
+      text: "compare both",
+      attachmentIds: [blobReceipt.contentId, second.contentId],
+      attachments: [
+        { id: blobReceipt.contentId, name: "a.png" },
+        { id: second.contentId, name: "b.png" },
+      ],
+    })
+    await waitFor(() => expect(input().value).toBe(""))
+    expect(mirror()).toBeNull()
+  })
+
+  it("retains staged IDs after native admission fails without uploading them twice", async () => {
+    mocks.submitSessionTurn.mockRejectedValueOnce(new Error("admission failed"))
+    renderComposer(localOnline)
+    select(new File(["image"], "diagram.png", { type: "image/png" }))
+    fireEvent.input(input(), { target: { value: "inspect diagram" } })
+    send()
+    await waitFor(() => expect(mocks.fileErrorNotification).toHaveBeenCalled())
+    expect(input().value).toBe("inspect diagram")
+    expect(screen.getByText("diagram.png")).toBeTruthy()
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(2)
+    )
+    expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+    expect(mocks.submitSessionTurn.mock.calls[1][1]).toEqual(
+      mocks.submitSessionTurn.mock.calls[0][1]
+    )
+  })
+
+  it("does not submit a snapshot after the selected files change during an upload", async () => {
+    let finish!: (receipt: EagerUpload) => void
+    mocks.uploadFile.mockReturnValue(
+      new Promise((resolve) => (finish = resolve))
+    )
+    renderComposer(localOnline)
+    select(new File(["a"], "old.png"))
+    fireEvent.input(input(), { target: { value: "review files" } })
+    send()
+    await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1))
+    select(new File(["b"], "new.png"))
+    finish(blobReceipt)
+    await waitFor(() =>
+      expect(mocks.toast.message).toHaveBeenCalledWith(
+        "Attachments changed. Review and send again."
+      )
+    )
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    expect(mirror()?.meta?.attachments?.map((file) => file.name)).toEqual([
+      "old.png",
+      "new.png",
+    ])
+    expect(input().value).toBe("review files")
+  })
+
+  it("rechecks selected-file revision after awaiting a ready upload batch", async () => {
+    renderComposer(localOnline)
+    select(new File(["old"], "staged.png"))
+    fireEvent.input(input(), { target: { value: "review current selection" } })
+    mocks.afterStage = () => select(new File(["new"], "not-staged.png"))
+    send()
+    await waitFor(() =>
+      expect(mocks.toast.message).toHaveBeenCalledWith(
+        "Attachments changed. Review and send again."
+      )
+    )
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+    expect(mirror()?.meta?.attachments?.map((file) => file.name)).toEqual([
+      "staged.png",
+      "not-staged.png",
+    ])
+    expect(input().value).toBe("review current selection")
+  })
+
+  it("keeps reselected files and newer text when an older delivered receipt arrives", async () => {
+    let finish!: (result: unknown) => void
+    mocks.submitSessionTurn.mockReturnValue(
+      new Promise((resolve) => (finish = resolve))
+    )
+    renderComposer(localOnline)
+    const file = new File(["same image"], "same.png")
+    select(file)
+    fireEvent.input(input(), { target: { value: "old text" } })
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Remove same.png" }))
+    select(file)
+    fireEvent.input(input(), { target: { value: "new text" } })
+    finish({ turnId: "old", status: "delivered" })
+    await waitFor(() => expect(mocks.touchSession).toHaveBeenCalled())
+    expect(input().value).toBe("new text")
+    expect(screen.getByText("same.png")).toBeTruthy()
+    expect(mirror()?.prompt).toBe("new text")
+    expect(mirror()?.meta?.attachments?.map((file) => file.name)).toEqual([
+      "same.png",
+    ])
+  })
+
+  it("restores file names as reattachment requests and fences a disposed receipt", async () => {
+    let finish!: (result: unknown) => void
+    mocks.submitSessionTurn.mockReturnValue(
+      new Promise((resolve) => (finish = resolve))
+    )
+    const old = renderComposer(localOnline)
+    select(new File(["private bytes"], "restore.png", { type: "image/png" }))
+    fireEvent.input(input(), { target: { value: "restore my draft" } })
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    expect(JSON.stringify(mirror())).not.toContain(blobReceipt.contentId)
+    expect(JSON.stringify(mirror())).not.toContain(blobReceipt.url)
+    old.unmount()
+    renderComposer(localOnline)
+    expect(mirror()?.prompt).toBe("restore my draft")
+    expect(mirror()?.meta?.attachments?.[0].name).toBe("restore.png")
+    expect(input().value).toBe("restore my draft")
+    expect(screen.getByText("Reattach")).toBeTruthy()
+    expect(
+      (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
+    ).toBe(true)
+    fireEvent.input(input(), { target: { value: "new mounted draft" } })
+    finish({ turnId: "disposed", status: "delivered" })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mirror()?.prompt).toBe("new mounted draft")
+    expect(mirror()?.meta?.attachments?.[0].name).toBe("restore.png")
+    expect(input().value).toBe("new mounted draft")
+    expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+  })
+
+  it("blocks cloud continuation while selected attachments cannot be carried", () => {
+    renderComposer({
+      ...localOnline,
+      host: { ...localOnline.host!, online: false },
+    })
+    select(new File(["image"], "local.png"))
+    fireEvent.input(input(), { target: { value: "keep both" } })
+    expect(
+      (screen.getByTestId("remote-control-continue-cloud") as HTMLButtonElement)
+        .disabled
+    ).toBe(true)
+    expect(
+      screen.getByText("Remove attachments before continuing in the cloud.")
+    ).toBeTruthy()
+    fireEvent.click(screen.getByTestId("remote-control-continue-cloud"))
+    expect(mocks.continueSessionInCloud).not.toHaveBeenCalled()
+    expect(mocks.uploadFile).not.toHaveBeenCalled()
+    expect(mirror()?.prompt).toBe("keep both")
+    expect(mirror()?.meta?.attachments?.[0].name).toBe("local.png")
+  })
+
+  it("keeps granted text-only sends working without upload permission", async () => {
+    renderComposer(localOnline, session, () => ({
+      capabilities: { ...noRemoteSessionCapabilities, canPrompt: true },
+      permissionReason: "granted",
+    }))
+    fireEvent.input(input(), { target: { value: "trusted plain text" } })
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    expect(mocks.submitSessionTurn.mock.calls[0][1]).toEqual({
+      text: "trusted plain text",
+      attachmentIds: [],
+      kind: "prompt",
+    })
+    expect(mocks.uploadFile).not.toHaveBeenCalled()
+  })
+
+  it("submits a long Unicode prompt intact alongside its file", async () => {
+    renderComposer(localOnline)
+    const text = "Screenshot context 🖼️\n".repeat(4096) + "last line"
+    select(new File(["image"], "long-context.png"))
+    fireEvent.input(input(), { target: { value: text } })
+    expect(mirror()?.prompt).toBe(text)
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    expect(mocks.submitSessionTurn.mock.calls[0][1].text).toBe(text)
+    expect(mocks.submitSessionTurn.mock.calls[0][1].attachmentIds).toEqual([
+      blobReceipt.contentId,
+    ])
+  })
 })
