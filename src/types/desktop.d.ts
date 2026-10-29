@@ -17,6 +17,7 @@ export interface DittoDesktopAPI {
   platform: "electron"
   channels?: DesktopChannelBridge & DesktopSyncBridge
   local?: DittoDesktopLocalAPI
+  legacyImport?: DittoDesktopLegacyImportAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
   persistWindowStateForSmoke(): Promise<DittoDesktopSmokeHookResult>
@@ -63,6 +64,39 @@ export interface DittoDesktopLocalAPI {
   onEvent(
     callback: (event: { id: number; type: string; text?: string }) => void
   ): () => void
+}
+
+export interface DesktopLegacyImportFailure {
+  reason: string
+  failedAt: string
+}
+
+export type DesktopLegacyImportStatus =
+  | { state: "absent"; lastFailure?: DesktopLegacyImportFailure }
+  | {
+      state: "blocked"
+      reason: string
+      lastFailure?: DesktopLegacyImportFailure
+    }
+  | { state: "pending" }
+  | { state: "imported"; importedAt: string }
+  | {
+      state: "ready"
+      reviewID: string
+      bytes: number
+      files: { relative: string; bytes: number }[]
+      unhandled: string[]
+      excluded: string[]
+      setAside: string[]
+      lastFailure?: DesktopLegacyImportFailure
+    }
+
+export interface DittoDesktopLegacyImportAPI {
+  inspect(): Promise<DesktopLocalResult<DesktopLegacyImportStatus>>
+  schedule(
+    reviewID: string
+  ): Promise<DesktopLocalResult<DesktopLegacyImportStatus>>
+  restart(): Promise<DesktopLocalResult<undefined>>
 }
 
 declare global {
