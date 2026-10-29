@@ -1,0 +1,314 @@
+import { createMemo, For, Show } from "solid-js"
+import { z } from "zod"
+import AppIcon from "@/components/apps/AppIcon"
+import { TEAMSNAP_ICON_URL } from "@/components/apps/nativeAppBranding"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { Button } from "@/components/ui/button"
+import { Check, Plug } from "@/components/v2/V2AppIcons"
+import { useAuth } from "@/hooks/useAuth"
+import { useComposioApps } from "@/hooks/useComposioApps"
+import { pendingComposioAppReconnect } from "@/hooks/useComposioConnectionCompletion"
+import { useFeature } from "@/hooks/useFeatures"
+import { msg, T, useT } from "@/i18n"
+import { getAPIBaseURL } from "@/lib/apiBase"
+import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
+import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
+
+const AppSchema = z.object({
+  slug: z.string().min(1).max(64),
+  name: z.string().trim().min(1).max(200),
+  source: z.enum(["ditto", "composio"]),
+})
+const DiscoveryAppSchema = z.discriminatedUnion("connectionStatus", [
+  AppSchema.extend({
+    connectionStatus: z.literal("available"),
+    connectUrl: z.string(),
+  }),
+  AppSchema.extend({ connectionStatus: z.literal("connected") }),
+  AppSchema.extend({ connectionStatus: z.literal("needs_attention") }),
+  AppSchema.extend({ connectionStatus: z.literal("connecting") }),
+  AppSchema.extend({ connectionStatus: z.literal("unknown") }),
+])
+export type ChatAppDiscoveryApp = z.infer<typeof DiscoveryAppSchema>
+
+/** Only the server's flagged discovery contract can offer these local routes. */
+export function parseChatAppDiscoveryApps(
+  value: unknown
+): ChatAppDiscoveryApp[] {
+  return parseConnectorApps(value, "chat_discovery")
+}
+
+export function parseChatConnectorPanelApps(
+  value: unknown
+): ChatAppDiscoveryApp[] {
+  return parseConnectorApps(value, "connector_panel")
+}
+
+function parseConnectorApps(
+  value: unknown,
+  kind: string
+): ChatAppDiscoveryApp[] {
+  const record = findStructuredOutputRecord(
+    value,
+    (record) => record.kind === kind
+  )
+  if (
+    record?.kind !== kind ||
+    record.showConnectActions !== true ||
+    !Array.isArray(record.apps) ||
+    record.apps.length > 5
+  )
+    return []
+  return record.apps.flatMap<ChatAppDiscoveryApp>((value) => {
+    const parsed = DiscoveryAppSchema.safeParse(value)
+    if (!parsed.success) return []
+    const app = parsed.data
+    if (normalizeConnectSlug(app.slug) !== app.slug) return []
+    if (app.connectionStatus !== "available") return [app]
+    const expected = `/connections/apps?connect=${encodeURIComponent(app.slug)}&connectSource=${app.source}`
+    return app.connectUrl === expected ? [app] : []
+  })
+}
+
+export function isChatAppDiscoveryTool(name: string | undefined): boolean {
+  return name === "search_tools" || name === "discover_apps"
+}
+
+export function isChatConnectorPanelTool(name: string | undefined): boolean {
+  return name === "present_connector_panel"
+}
+
+/** Verified connected apps are receipts; available apps remain connection controls. */
+export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
+  const enabled = useFeature("chat_app_discovery")
+  const t = useT()
+  const { user } = useAuth()
+  const slugs = createMemo(() =>
+    [
+      ...new Set(
+        props.apps
+          .filter((app) => app.source === "composio")
+          .map((app) => app.slug)
+      ),
+    ].sort()
+  )
+  // One small, shared-cache lookup per panel; completion invalidates this same
+  // catalog. Never start OAuth or completion POSTs just to read a saved tile.
+  const catalog = useComposioApps(() => ({
+    slugs: slugs(),
+    limit: 5,
+    enabled: enabled() && slugs().length > 0,
+  }))
+  const liveApps = createMemo(() => {
+    void user()?.uid
+    const selected = slugs()
+    if (
+      !enabled() ||
+      !user()?.uid ||
+      catalog.isPending ||
+      catalog.isPlaceholderData
+    )
+      return new Map<string, import("@/api/composio").ComposioApp>()
+    const data = untrackedQueryData(catalog)
+    return new Map(
+      data?.pages.flatMap((page) =>
+        page.apps
+          .filter((app) => selected.includes(app.slug))
+          .map((app) => [app.slug, app] as const)
+      ) ?? []
+    )
+  })
+  const label = (status: string) => {
+    switch (status) {
+      case "connected":
+        return t(msg("Connected"))
+      case "needs_attention":
+        return t(msg("Needs attention"))
+      case "connecting":
+        return t(msg("Connecting"))
+      case "setup_required":
+        return t(msg("Setup required"))
+      case "unknown":
+        return t(msg("Status unavailable"))
+      default:
+        return t(msg("Connect"))
+    }
+  }
+  return (
+    <Show when={enabled() && props.apps.length > 0}>
+      <section
+        class="rounded-2xl border border-border bg-card p-4 text-card-foreground"
+        data-chat-inline-card
+        data-testid="chat-app-connections"
+        aria-label={t(msg("Apps for this request"))}
+      >
+        <div class="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
+          <Plug size={16} aria-hidden="true" />
+          <T>Apps for this request</T>
+        </div>
+        <div class="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2">
+          <For each={props.apps}>
+            {(app) => {
+              const reconnectAttempt = () => {
+                const uid = user()?.uid
+                return uid
+                  ? pendingComposioAppReconnect(uid, app.slug)
+                  : undefined
+              }
+              const status = () => {
+                if (app.source !== "composio") return app.connectionStatus
+                const current =
+                  liveApps().get(app.slug)?.connectionStatus ??
+                  app.connectionStatus
+                // A reconnect can retain an old ACTIVE ledger entry. Do not
+                // turn it green before the explicit attempt is verified.
+                const attempt = reconnectAttempt()
+                return current === "connected" && attempt
+                  ? attempt.verifying
+                    ? "connecting"
+                    : "needs_attention"
+                  : current
+              }
+              const reconnectId = () => {
+                const live = liveApps().get(app.slug)
+                const attempt = reconnectAttempt()
+                // Closure can be COOP, not cancellation. Keep late callback
+                // verification queued, but let the user retry explicitly.
+                if (
+                  status() === "needs_attention" &&
+                  attempt &&
+                  live?.connections.some(
+                    (connection) => connection.id === attempt.id
+                  )
+                )
+                  return attempt.id
+                if (live?.connectionStatus !== "needs_attention")
+                  return undefined
+                const broken = live.connections.filter(
+                  (connection) =>
+                    connection.needsReconnect || connection.status !== "ACTIVE"
+                )
+                // The server also marks abandoned INITIATED/INITIALIZING and
+                // disabled ACTIVE grants as needing attention. Fresh pending
+                // grants remain non-actionable because their app is connecting.
+                const candidates = broken.length ? broken : live.connections
+                return (
+                  candidates.find((connection) => connection.isDefault) ??
+                  candidates[0]
+                )?.id
+              }
+              const identity = () => (
+                <>
+                  <ChatAppTileIdentity app={app} />
+                  <span
+                    class={`mt-auto inline-flex items-center gap-1 text-xs ${status() === "connected" ? "font-medium text-[var(--status-positive)]" : "text-muted-foreground"}`}
+                  >
+                    <Show when={status() === "connected"}>
+                      <Check class="size-3.5" aria-hidden="true" />
+                    </Show>
+                    {status() === "needs_attention" && reconnectId()
+                      ? t(msg("Reconnect"))
+                      : label(status())}
+                  </span>
+                </>
+              )
+              return (
+                <Show
+                  when={app.source === "composio"}
+                  fallback={
+                    <Show
+                      when={app.connectionStatus === "available"}
+                      fallback={
+                        <div
+                          role="group"
+                          aria-label={
+                            status() === "connected"
+                              ? t(msg("{{appName}}, connected"), {
+                                  appName: app.name,
+                                })
+                              : t(msg("{{appName}}: {{status}}"), {
+                                  appName: app.name,
+                                  status: label(status()),
+                                })
+                          }
+                          data-connection-status={status()}
+                          class={`${connectionTileClass} flex items-center border`}
+                        >
+                          {identity()}
+                        </div>
+                      }
+                    >
+                      <Button
+                        as="a"
+                        variant="outline"
+                        href={
+                          app.connectionStatus === "available"
+                            ? app.connectUrl
+                            : undefined
+                        }
+                        class={connectionTileClass}
+                        aria-label={t(msg("Connect {{appName}}"), {
+                          appName: app.name,
+                        })}
+                      >
+                        {identity()}
+                      </Button>
+                    </Show>
+                  }
+                >
+                  <ChatComposioConnectButton
+                    slug={app.slug}
+                    name={app.name}
+                    class={connectionTileClass}
+                    connectionStatus={status()}
+                    reconnectId={reconnectId()}
+                    statusLabel={
+                      status() === "needs_attention" && reconnectId()
+                        ? t(msg("Reconnect"))
+                        : label(status())
+                    }
+                  >
+                    {identity()}
+                  </ChatComposioConnectButton>
+                </Show>
+              )
+            }}
+          </For>
+        </div>
+      </section>
+    </Show>
+  )
+}
+
+const connectionTileClass =
+  "h-full min-h-24 w-full min-w-0 flex-col justify-start gap-2 whitespace-normal text-center rounded-xl border-border bg-background px-3 py-3 text-foreground shadow-none [&_svg:not([class*='size-'])]:size-8"
+
+function ChatAppTileIdentity(props: { app: ChatAppDiscoveryApp }) {
+  return (
+    <>
+      <Show
+        when={props.app.source === "composio" || props.app.slug === "teamsnap"}
+        fallback={
+          <span class="flex h-10 w-10 shrink-0 items-center justify-center">
+            <ConnectorLogo provider={props.app.slug} size={32} decorative />
+          </span>
+        }
+      >
+        <AppIcon
+          url={
+            props.app.source === "composio"
+              ? `${getAPIBaseURL()}/api/v2/composio/apps/${encodeURIComponent(props.app.slug)}/icon`
+              : TEAMSNAP_ICON_URL
+          }
+          alt=""
+          class="h-10 w-10"
+        />
+      </Show>
+      <span class="max-w-full min-w-0 break-words text-sm font-medium">
+        {props.app.name}
+      </span>
+    </>
+  )
+}

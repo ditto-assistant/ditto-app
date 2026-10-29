@@ -707,7 +707,7 @@ describe("V2AccountSurface", () => {
     ]) {
       await press(selector)
       for (const moved of [
-        "Apps & services",
+        "Connectors",
         "Models",
         "Agents",
         "Workflows",

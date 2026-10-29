@@ -22,8 +22,8 @@ import { msg, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import {
   applyUpdate,
-  updateApplying,
   updateApplyError,
+  updateApplying,
 } from "@/lib/updateService"
 
 // Numeric const-enum pattern for O(1) array access

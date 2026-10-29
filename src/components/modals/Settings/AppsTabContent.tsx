@@ -27,11 +27,7 @@ import {
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { GOOGLE_APP_ICONS, GOOGLE_APPS } from "@/components/apps/GoogleIcons"
-import AppIcon from "@/components/apps/AppIcon"
-import AppCatalog, {
-  type ConnectionDirectoryView,
-  type NativeCatalogApp,
-} from "@/components/apps/AppCatalog"
+import AppCatalog, { type NativeCatalogApp } from "@/components/apps/AppCatalog"
 import {
   GoogleWorkspaceBundleDialog,
   useGoogleWorkspaceBundle,
@@ -42,14 +38,9 @@ import { userAvatarSrc } from "@/lib/userAvatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsGroup,
   V2SettingsIntro,
   V2SettingsPage,
-  V2SettingsRow,
 } from "@/components/v2/V2SettingsPrimitives"
-import AppSpendingGrants from "@/components/modals/Settings/AppSpendingGrants"
-import AppDataSharing from "@/components/modals/Settings/AppDataSharing"
-import CrossAppInterop from "@/components/modals/Settings/CrossAppInterop"
 import { GitHubLinkedAccounts } from "@/components/modals/Settings/GitHubLinkedAccounts"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -71,11 +62,6 @@ import {
   useUpdateSlackInstall,
 } from "@/hooks/useSlack"
 import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
-import {
-  useAcceptAppInvite,
-  useMyAppInvites,
-  useStoreApps,
-} from "@/hooks/useAppStore"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import type { GoogleAccount } from "@/api/apps"
 import { FLAG_CHAT_CONNECTORS } from "@/api/features"
@@ -99,170 +85,6 @@ import type { GitHubRepo } from "@/api/github"
 import type { SlackInstall, SlackInstallSettings } from "@/api/slack"
 import type { DiscordInstall } from "@/api/discord"
 
-const MyInvites: Component = () => {
-  const invites = useMyAppInvites()
-  const accept = useAcceptAppInvite()
-  const invitesData = useRetainedQueryData(invites)
-  const [retainedList, setList] = createStore<
-    NonNullable<typeof invites.data>["invites"]
-  >([])
-  const list = () => retainedList
-  createEffect(() =>
-    setList(reconcile(invitesData()?.invites ?? [], { key: "token" }))
-  )
-  return (
-    <Show
-      when={!invites.isError}
-      fallback={
-        <section class="space-y-2" role="alert">
-          <h3 class="text-sm font-semibold">
-            <T>App invitations unavailable</T>
-          </h3>
-          <p class="text-xs text-muted-foreground">
-            <T>Ditto couldn't check your pending app invitations.</T>
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            class="min-h-11"
-            onClick={() => void invites.refetch()}
-          >
-            <T>Try again</T>
-          </Button>
-        </section>
-      }
-    >
-      <Show when={list().length > 0}>
-        <section class="space-y-3" aria-labelledby="app-invitations-heading">
-          <div>
-            <h3 id="app-invitations-heading" class="text-sm font-semibold">
-              <T>App invitations</T>
-            </h3>
-            <p class="text-xs text-muted-foreground">
-              <T>
-                Apps that invited you to try them. Accepting gives the app its
-                own isolated memory for you. It must ask separately before
-                touching your main memory.
-              </T>
-            </p>
-          </div>
-          <div class="-mx-4 border-y border-border">
-            <For each={list()}>
-              {(inv) => (
-                <V2SettingsRow
-                  icon={<AppIcon url={inv.iconUrl} alt={inv.appName} />}
-                  iconStyle="bare"
-                  title={inv.appName || inv.appId}
-                  description={
-                    <Show when={inv.adminEmail}>
-                      <T>
-                        Invited by <Var>{inv.adminEmail}</Var>
-                      </T>
-                    </Show>
-                  }
-                  action={
-                    <Button
-                      size="sm"
-                      disabled={accept.isPending}
-                      onClick={() => accept.mutate(inv.token)}
-                    >
-                      <T>Accept</T>
-                    </Button>
-                  }
-                />
-              )}
-            </For>
-          </div>
-        </section>
-      </Show>
-    </Show>
-  )
-}
-
-// ===== discover: public store catalog =====
-const DiscoverApps: Component = () => {
-  const apps = useStoreApps()
-  const appsData = useRetainedQueryData(apps)
-  const [retainedList, setList] = createStore<
-    NonNullable<typeof apps.data>["apps"]
-  >([])
-  const list = () => retainedList
-  createEffect(() =>
-    setList(reconcile(appsData()?.apps ?? [], { key: "appId" }))
-  )
-  return (
-    <section class="space-y-3">
-      <div>
-        <h3 class="text-sm font-semibold">
-          <T>First-party Ditto apps</T>
-        </h3>
-        <p class="text-xs text-muted-foreground">
-          <T>Built by Ditto and approved apps that use isolated memory.</T>
-        </p>
-      </div>
-      <Show
-        when={!apps.isError}
-        fallback={
-          <div class="space-y-2" role="alert">
-            <p class="text-sm text-muted-foreground">
-              <T>Ditto couldn't load the app catalog.</T>
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              class="min-h-11"
-              onClick={() => void apps.refetch()}
-            >
-              <T>Try again</T>
-            </Button>
-          </div>
-        }
-      >
-        <Show
-          when={list().length > 0}
-          fallback={
-            <p class="text-sm text-muted-foreground">
-              <T>No apps published yet.</T>
-            </p>
-          }
-        >
-          <div class="grid min-w-0 gap-2 sm:grid-cols-2">
-            <For each={list()}>
-              {(app) => (
-                <div class="flex min-w-0 max-w-full items-start gap-3 rounded-lg border border-border p-3">
-                  <AppIcon url={app.iconUrl} alt={app.name} />
-                  <div class="min-w-0 flex-1">
-                    <div class="truncate text-sm font-medium">{app.name}</div>
-                    <Show when={app.tagline}>
-                      <div class="truncate text-xs text-muted-foreground">
-                        {app.tagline}
-                      </div>
-                    </Show>
-                  </div>
-                </div>
-              )}
-            </For>
-          </div>
-        </Show>
-      </Show>
-    </section>
-  )
-}
-
-/**
- * Settings → Apps: every integration Ditto has, as one list.
- *
- * Chat apps used to live on their own "Connections" tab while GitHub and Google
- * were stacked cards here, so "what is Ditto connected to?" had two answers in
- * two places and each service described its own state its own way. One list of
- * rows with one status vocabulary answers it once; the per-app dialog holds the
- * settings that used to be inline.
- *
- * Chat apps lead because they are the ones people connect first, then the
- * developer and workspace accounts.
- */
 const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const t = useT()
   const features = useFeatures()
@@ -408,8 +230,6 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     return `${accountPart} · ${servicePart}`
   }
 
-  const [directoryView, setDirectoryView] =
-    createSignal<ConnectionDirectoryView>("connected")
   const nativeApps = createMemo<NativeCatalogApp[]>(() => {
     const apps: NativeCatalogApp[] = chatAppsEnabled()
       ? chat.apps().map((app) => ({
@@ -427,6 +247,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     if (githubStatusData() !== undefined)
       apps.push({
         slug: GITHUB_APP_ID,
+        recommendationSlugs: ["github"],
         name: "GitHub",
         description: githubSummary(),
         categories: ["Developer tools"],
@@ -438,6 +259,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     if (!workspace.isPending())
       apps.push({
         slug: GOOGLE_WORKSPACE_APP_ID,
+        recommendationSlugs: workspace.summary().connectedSlugs,
         name: t(msg("Google Workspace")),
         description: workspaceSummary(),
         categories: ["Productivity", "Communication"],
@@ -451,6 +273,9 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     if (googleAccounts().length > 0 || googleStatus.isError)
       apps.push({
         slug: GOOGLE_APP_ID,
+        recommendationSlugs: GOOGLE_APPS.filter(
+          (app) => googleStatusData()?.[app.settingsKey] === true
+        ).map((app) => (app.id === "gmail" ? "gmail" : `google${app.id}`)),
         name: t(msg("Google Workspace (legacy)")),
         description: googleSummary(),
         categories: ["Productivity", "Communication"],
@@ -466,7 +291,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     <V2SettingsPage class="settings-apps-content">
       <V2SettingsIntro
         headingLevel={1}
-        title={props.showTitle === false ? undefined : <T>Apps & services</T>}
+        title={props.showTitle === false ? undefined : <T>Connectors</T>}
         class="v2-directory-intro"
       />
 
@@ -530,29 +355,12 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           googleStatus.isError ||
           workspace.isError()
         }
-        onDirectoryViewChange={setDirectoryView}
         onComposioGoogleConnected={
           googleAccounts().length > 0
             ? recommendLegacyGoogleDisconnect
             : undefined
         }
       />
-
-      <Show when={directoryView() === "browse"}>
-        <V2SettingsGroup
-          title={<T>Ditto apps</T>}
-          description={
-            <T>Apps built on Ditto, and what they may read from your memory.</T>
-          }
-          bodyClass="space-y-6 p-4"
-        >
-          <MyInvites />
-          <DiscoverApps />
-          <AppSpendingGrants />
-          <AppDataSharing />
-          <CrossAppInterop />
-        </V2SettingsGroup>
-      </Show>
 
       <ChatAppDialog
         app={openChatApp()}

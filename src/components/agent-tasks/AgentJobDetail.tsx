@@ -18,6 +18,7 @@ import {
   Trash2,
   X,
 } from "lucide-solid"
+import { codeTaskTitle } from "@/components/code/codeTasks"
 import { TaskRecoveryStatus } from "@/components/code/TaskRecoveryStatus"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
@@ -132,12 +133,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const [askMode, setAskMode] = createSignal(false)
   const [sending, setSending] = createSignal(false)
   const [showTask, setShowTask] = createSignal(false)
-  // Title chip text: the flash-lite title, falling back to the prompt's first
-  // line while the title is still empty / generating.
-  const taskTitle = () =>
-    props.job.title?.trim() ||
-    props.job.prompt.split("\n")[0].trim().slice(0, 60) ||
-    t(msg("Task"))
+  const taskTitle = () => codeTaskTitle(props.job, t(msg("Task")))
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
   const isDocx = () => props.job.executionKind === "docx"

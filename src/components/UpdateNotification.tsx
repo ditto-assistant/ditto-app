@@ -4,6 +4,12 @@ import {
   setV2NotificationScope,
   upsertV2Notification,
 } from "@/components/v2/v2Notifications"
+import {
+  decideReleaseNotesOffer,
+  hasReleaseNotes,
+  readPendingReleaseNotesVersion,
+  replacePendingReleaseNotesVersion,
+} from "@/components/WhatsNew/releaseNotesOffer"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import {
@@ -66,9 +72,25 @@ export default function UpdateNotification() {
         ? t(msg("Drafts are saved."))
         : t(msg("New version ready. Drafts are kept."))
     const completedTitle = t(msg("Ditto updated"))
-    const completedBody = t(msg("See what’s new in version {{version}}."), {
+    const notesBody = t(msg("See what’s new in version {{version}}."), {
       version: state.currentVersion,
     })
+    // A release can ship before its notes merge; only offer what exists.
+    const pendingVersion = readPendingReleaseNotesVersion()
+    const notesOffer = decideReleaseNotesOffer({
+      justUpdated: state.justUpdated,
+      currentVersion: state.currentVersion,
+      pendingVersion,
+      hasNotes: hasReleaseNotes,
+    })
+    // Write only a real change, and only over the value this decision read,
+    // so it cannot overwrite a version another tab stored in between.
+    if (notesOffer.pendingVersion !== pendingVersion) {
+      replacePendingReleaseNotesVersion(
+        pendingVersion,
+        notesOffer.pendingVersion
+      )
+    }
 
     untrack(() => {
       // The controller can mount before the chat shell; bind the same account
@@ -96,7 +118,9 @@ export default function UpdateNotification() {
             dismissible: !outdated && !applying,
           },
         })
-      } else if (state.justUpdated) {
+      } else {
+        // A reload can finish an update without changing its release number.
+        // Only this page's update service can say an update is still pending.
         removeV2Notification("app-update:pending")
       }
       if (state.justUpdated) {
@@ -104,12 +128,35 @@ export default function UpdateNotification() {
           id: `app-updated:${state.currentVersion}`,
           kind: "system",
           title: completedTitle,
-          body: completedBody,
+          body: notesOffer.offer
+            ? notesBody
+            : t(msg("You’re on version {{version}}."), {
+                version: state.currentVersion,
+              }),
+          timestamp: Date.now(),
+          ...(notesOffer.offer
+            ? { releaseNotesVersion: state.currentVersion }
+            : {}),
+          severity: "info",
+          feedback: {
+            status: "success",
+            retention: "history",
+            duration: 6000,
+            dismissible: true,
+          },
+        })
+      } else if (notesOffer.offer) {
+        // The notes for an earlier "updated" notification arrived since.
+        upsertV2Notification({
+          id: `release-notes-ready:${state.currentVersion}`,
+          kind: "system",
+          title: t(msg("Release notes are ready")),
+          body: notesBody,
           timestamp: Date.now(),
           releaseNotesVersion: state.currentVersion,
           severity: "info",
           feedback: {
-            status: "success",
+            status: "info",
             retention: "history",
             duration: 6000,
             dismissible: true,

@@ -1,3 +1,4 @@
+import { useFeature } from "@/hooks/useFeatures"
 import type { DittoAppIcon } from "@/components/v2/V2AppIcons"
 import { Key } from "@solid-primitives/keyed"
 import {
@@ -36,6 +37,14 @@ import {
 } from "@/components/v2/V2AppIcons"
 import { ExternalLink } from "lucide-solid"
 import {
+  ChatAppConnectionsCard,
+  type ChatAppDiscoveryApp,
+  isChatAppDiscoveryTool,
+  isChatConnectorPanelTool,
+  parseChatAppDiscoveryApps,
+  parseChatConnectorPanelApps,
+} from "./ChatAppConnectionsCard"
+import {
   Accessor,
   children,
   Component,
@@ -57,7 +66,7 @@ import {
 import { msg, Plural, T, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
-import type { TokenUsage } from "@/api/LLM"
+import { parseMessageTokenUsage } from "@/lib/messageTokenUsage"
 import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
 import {
   isAskUserQuestionResult,
@@ -144,6 +153,11 @@ const TOOL_META: Record<
   string,
   { icon: DittoAppIcon; activeLabel: string; doneLabel: string }
 > = {
+  present_connector_panel: {
+    icon: Plug,
+    activeLabel: msg("Preparing app connections..."),
+    doneLabel: msg("Presented app connections"),
+  },
   discover_capabilities: {
     icon: FileText,
     activeLabel: msg("Looking up Ditto features..."),
@@ -592,6 +606,11 @@ function getToolMeta(name: string): {
 }
 
 interface MessagePartsRendererProps {
+  /**
+   * What happened before the reply's work began (Auto choosing its model),
+   * above its execution Details.
+   */
+  header?: import("solid-js").JSX.Element
   /** Message actions stay after the answer, outside its execution disclosure. */
   footer?: import("solid-js").JSX.Element
   parts: ContentV2[]
@@ -608,6 +627,8 @@ interface MessagePartsRendererProps {
   isMessageStreaming?: boolean
   /** Assistant transcript: execution Details above output, pricing beneath it. */
   compactAssistant?: boolean
+  /** The reply's ⋯ menu owns pricing, so no billing row is drawn under it. */
+  usageInMenu?: boolean
   /**
    * The saved turn this reply belongs to. When set, a finished turn that used
    * two or more tools offers "Save as workflow" on its Details row.
@@ -675,7 +696,7 @@ const getInteractiveToolResultRecord = (
   })
 }
 
-const isGenerativeToolResult = (part: ContentV2) => {
+const isOtherGenerativeToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
   return (
     isGenerativeCardOutput(part.toolCallResponse?.output) ||
@@ -716,6 +737,88 @@ const AndroidExplicitContentPlaceholder: Component = () => (
 
 const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const t = useT()
+  // Map tool call IDs to their tool names (for looking up names in tool_result rendering)
+  const toolCallNames = createMemo(() => {
+    const map = new Map<string, string>()
+    for (const p of props.parts) {
+      if (p.type === "tool_call" && p.toolCall?.id && p.toolCall?.name) {
+        map.set(p.toolCall.id, p.toolCall.name)
+      }
+    }
+    return map
+  })
+
+  const chatDiscoveryEnabled = useFeature("chat_app_discovery")
+  const connectionResults = createMemo<{
+    first: number
+    parts: Set<string>
+    apps: ChatAppDiscoveryApp[]
+  }>((previous) => {
+    const result = {
+      first: -1,
+      parts: new Set<string>(),
+      apps: [] as ChatAppDiscoveryApp[],
+    }
+    if (!chatDiscoveryEnabled()) return result
+    const apps = new Map<string, ChatAppDiscoveryApp>()
+    for (const [index, part] of props.parts
+      .filter((part) => part.type !== "image")
+      .entries()) {
+      if (part.type !== "tool_result" || !part.toolCallResponse) continue
+      const origin =
+        toolCallNames().get(part.toolCallResponse.id) ??
+        part.toolCallResponse.originToolName
+      const matches = isChatConnectorPanelTool(origin)
+        ? parseChatConnectorPanelApps(part.toolCallResponse.output)
+        : isChatAppDiscoveryTool(origin)
+          ? parseChatAppDiscoveryApps(part.toolCallResponse.output)
+          : []
+      if (!matches.length) continue
+      if (result.first < 0) result.first = index
+      result.parts.add(part.toolCallResponse.id)
+      for (const app of matches) {
+        const old = apps.get(app.slug)
+        // A verified connection wins across sources. Within one source use
+        // its latest state; when states match prefer the native connector.
+        if (
+          !old ||
+          old.source === app.source ||
+          (old.connectionStatus === "unknown" &&
+            app.connectionStatus !== "unknown") ||
+          (app.connectionStatus === "connected" &&
+            old.connectionStatus !== "connected") ||
+          (app.connectionStatus === "available" &&
+            old.connectionStatus !== "connected" &&
+            old.connectionStatus !== "available") ||
+          (app.connectionStatus === old.connectionStatus &&
+            app.source === "ditto")
+        )
+          apps.set(app.slug, app)
+      }
+    }
+    result.apps = [...apps.values()]
+      .slice(0, 5)
+      .map(
+        (app) =>
+          previous?.apps.find(
+            (old) =>
+              old.slug === app.slug &&
+              old.source === app.source &&
+              old.name === app.name &&
+              old.connectionStatus === app.connectionStatus &&
+              (old.connectionStatus !== "available" ||
+                (app.connectionStatus === "available" &&
+                  old.connectUrl === app.connectUrl))
+          ) ?? app
+      )
+    return result
+  })
+  const hasConnectionOffers = (part: ContentV2) =>
+    part.type === "tool_result" &&
+    connectionResults().parts.has(part.toolCallResponse?.id ?? "")
+  const isGenerativeToolResult = (part: ContentV2) =>
+    isOtherGenerativeToolResult(part) || hasConnectionOffers(part)
+
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
 
@@ -904,6 +1007,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         return
       }
 
+      // Recalled memories are a pre-prompt search, not agent work: a chat
+      // reply shows them at its head (RecalledMemories, via `header`), so
+      // they are neither a Details step nor part of the answer.
+      if (props.compactAssistant && part.type === "seed_memories") return
+
       // Generative cards are primary interaction objects. Rendering one inside
       // the generic "Worked" disclosure creates a second shell, hides its
       // controls, and makes the card feel like tool-log chrome instead of part
@@ -1027,17 +1135,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         )
       : []
   )
-
-  // Map tool call IDs to their tool names (for looking up names in tool_result rendering)
-  const toolCallNames = createMemo(() => {
-    const map = new Map<string, string>()
-    for (const p of props.parts) {
-      if (p.type === "tool_call" && p.toolCall?.id && p.toolCall?.name) {
-        map.set(p.toolCall.id, p.toolCall.name)
-      }
-    }
-    return map
-  })
 
   const toolCallArgsById = createMemo(() => {
     const map = new Map<string, unknown>()
@@ -1893,6 +1990,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (isAbsorbedToolResult(part)) return null
         const { rawOutput, output, parsedOutput, isStringFallback } =
           parseToolResultOutput(part)
+
+        if (hasConnectionOffers(part)) {
+          return (
+            <Show when={connectionResults().first === index}>
+              <ChatAppConnectionsCard apps={connectionResults().apps} />
+            </Show>
+          )
+        }
 
         // Huge generic payloads are deferred until asked for; rendering them
         // inline stalls the transcript.
@@ -2770,22 +2875,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Collapsible>
         )
       case "token_usage": {
-        let usage: TokenUsage
-        try {
-          usage = JSON.parse(part.content ?? "")
-        } catch {
-          return null
-        }
-        if (
-          typeof usage?.inputTokens !== "number" ||
-          typeof usage?.outputTokens !== "number" ||
-          typeof usage?.model !== "string" ||
-          typeof usage?.agentTurns !== "number" ||
-          typeof usage?.costCredits !== "number" ||
-          typeof usage?.billed !== "boolean" ||
-          typeof usage?.costAvailable !== "boolean"
-        )
-          return null
+        const usage = parseMessageTokenUsage(part.content ?? "")
+        if (!usage) return null
         return <TokenUsageDisplay usage={usage} />
       }
       case "seed_memories":
@@ -2996,6 +3087,59 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     items: ActivityPartItem[]
   }> = (groupProps) => {
     const [hasOpened, setHasOpened] = createSignal(false)
+    // A chat reply's Details is a bounded box with its own scroll, so
+    // opening it never takes over the screen. While the reply streams it
+    // follows the newest step, until the reader scrolls up inside it.
+    // The box mounts when Details first opens, so follow it from its ref.
+    const [detailsScroll, setDetailsScroll] = createSignal<HTMLDivElement>()
+    let followTail = true
+    // Where the follower last put the box. A reader's scroll can land after
+    // a resize but before its scroll event, so the follower checks the box
+    // itself has not moved up from there before pulling it down again.
+    let followedTop: number | undefined
+    const DETAILS_TAIL_SLOP = 24
+    const atTail = (box: HTMLDivElement) =>
+      box.scrollHeight - box.scrollTop - box.clientHeight <= DETAILS_TAIL_SLOP
+    const onDetailsScroll = () => {
+      const box = detailsScroll()
+      if (!box) return
+      // The follower's own write can report after more content has landed,
+      // when the box is no longer at the tail; that is not the reader.
+      if (
+        followTail &&
+        followedTop !== undefined &&
+        Math.abs(box.scrollTop - followedTop) <= 1
+      ) {
+        return
+      }
+      followTail = atTail(box)
+      // A shrink clamps the box to a new, higher tail: follow from there.
+      if (followTail) followedTop = box.scrollTop
+    }
+    createEffect(() => {
+      const box = detailsScroll()
+      const content = box?.firstElementChild
+      if (!props.compactAssistant || !box || !content) return
+      if (typeof ResizeObserver === "undefined") return
+      const observer = new ResizeObserver(() => {
+        if (!followTail || !props.isMessageStreaming) return
+        const movedUp =
+          followedTop !== undefined &&
+          box.scrollTop < followedTop - DETAILS_TAIL_SLOP &&
+          !atTail(box)
+        if (movedUp) {
+          followTail = false
+          return
+        }
+        box.scrollTop = box.scrollHeight - box.clientHeight
+        followedTop = box.scrollTop
+      })
+      observer.observe(content)
+      // The box's own height can change too (a viewport resize, the
+      // keyboard), which moves the tail without the content changing.
+      observer.observe(box)
+      onCleanup(() => observer.disconnect())
+    })
     // Tool results that need a user action default their activity group open;
     // otherwise the primary card is buried in a collapsed "Worked" row.
     //
@@ -3275,16 +3419,31 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             }}
           >
             <div class="min-h-0 overflow-hidden">
-              <div class="space-y-1.5 px-3 py-2.5">
-                <For each={groupProps.items}>
-                  {(item) => (
-                    <RenderedPart
-                      part={item.part}
-                      index={item.index}
-                      isVisible={getActivityOpen}
-                    />
-                  )}
-                </For>
+              <div
+                ref={setDetailsScroll}
+                // Focusable so a keyboard can scroll the bounded box.
+                tabindex={props.compactAssistant ? 0 : undefined}
+                role={props.compactAssistant ? "region" : undefined}
+                aria-label={
+                  props.compactAssistant ? t(msg("Details")) : undefined
+                }
+                classList={{ "chat-details-scroll": props.compactAssistant }}
+                data-testid={
+                  props.compactAssistant ? "details-scroll" : undefined
+                }
+                onScroll={onDetailsScroll}
+              >
+                <div class="space-y-1.5 px-3 py-2.5">
+                  <For each={groupProps.items}>
+                    {(item) => (
+                      <RenderedPart
+                        part={item.part}
+                        index={item.index}
+                        isVisible={getActivityOpen}
+                      />
+                    )}
+                  </For>
+                </div>
               </div>
             </div>
           </CollapsibleContent>
@@ -3343,12 +3502,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         when={!hideExplicitContent()}
         fallback={
           <div class="mb-2">
+            {props.header}
             <AndroidExplicitContentPlaceholder />
             {footer()}
           </div>
         }
       >
         <div class="chat-message-parts mb-2 space-y-2">
+          {props.header}
           <Show when={compactDetails()}>
             {(group) => (
               <ActivityGroup groupKey={group().key} items={group().items} />
@@ -3413,7 +3574,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               </div>
             </Show>
           </Show>
-          <Show when={props.compactAssistant && compactUsageItems().length > 0}>
+          <Show
+            when={
+              props.compactAssistant &&
+              !props.usageInMenu &&
+              compactUsageItems().length > 0
+            }
+          >
             <div class="chat-response-billing-row not-prose">
               <Key each={compactUsageItems()} by="key">
                 {(item) => {

@@ -26,11 +26,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
-import {
-  isRemoteControlled,
-  useSessionControl,
-} from "@/hooks/useSessionControl"
-import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useRemoteSession } from "@/hooks/useRemoteSession"
 import { useThreads } from "@/hooks/useThreads"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import {
@@ -40,17 +36,16 @@ import {
 } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
 import { CameraCaptureError } from "@/lib/cameraErrors"
-import { codeThreadJobId, isCodeThreadMetadata } from "@/lib/codeThreads"
 import { captureNativeCameraPhoto } from "@/lib/nativeCameraCapture"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import { isNativePlatform } from "@/lib/platform"
 import { prefetchModals } from "@/lib/prefetchModals"
+import { remoteSessionId } from "@/lib/remoteSessions"
 
 export default function HomeScreen() {
   const location = useLocation()
   const t = useT()
   const modal = useModal()
-  const shellSurfaces = useSurfaceCoordinator()
   // Keep unresolved access distinct from read-only access. Writes stay blocked
   // until the workspace resolves, but the UI must not claim it is read-only
   // while the authoritative permissions query is still pending.
@@ -69,22 +64,19 @@ export default function HomeScreen() {
   const activeSession = createMemo(() =>
     sessions().find((s) => s.id === activeThreadId())
   )
-  const isRouterSession = createMemo(() => {
-    const meta = activeSession()?.metadata
-    // A Ditto Code task's thread is recorded by the Router but has no
-    // Remote Control placement: its run is a job, stopped from the task bar.
-    if (isCodeThreadMetadata(meta) || codeThreadJobId(activeThreadId()))
-      return false
-    return Boolean(
-      meta?.inference?.session || meta?.kind === "inference_endpoint"
-    )
-  })
   // `control()` is a query-cache projection: this component sits under the
   // app-root Suspense, so it must never read the placement resource directly.
-  const sessionControl = useSessionControl(activeThreadId, isRouterSession)
-  const remoteControlled = createMemo(
-    () => isRouterSession() && isRemoteControlled(sessionControl.control())
-  )
+  const controlId = createMemo(() => remoteSessionId(activeSession()))
+  const remoteTarget = createMemo(() => {
+    const graph = activeGraph()
+    const threadId = activeThreadId()
+    const alias = controlId()
+    return graph.ready && threadId && alias
+      ? { threadId, graphKgId: graph.kgID, controlId: alias }
+      : null
+  })
+  const remote = useRemoteSession(remoteTarget)
+  const remoteControlled = () => !!remoteTarget()
   const [isCapturingNativeCamera, setIsCapturingNativeCamera] =
     createSignal(false)
   const [scrollToBottomControl, setScrollToBottomControl] =
@@ -272,7 +264,7 @@ export default function HomeScreen() {
                       activeGraph().ready &&
                       activeGraph().canWrite &&
                       !isCameraOpen() &&
-                      !(remoteControlled() && sessionControl.control())
+                      !remoteControlled()
                     }
                     onScrollToBottomControlChange={setScrollToBottomControl}
                     onLoadOlderMessagesControlChange={
@@ -298,6 +290,14 @@ export default function HomeScreen() {
                             </span>
                           </div>
                         </Match>
+                        <Match when={remoteControlled()}>
+                          <RemoteControlComposer
+                            threadId={activeThreadId() ?? ""}
+                            controlId={controlId() ?? ""}
+                            session={activeSession()}
+                            remote={remote}
+                          />
+                        </Match>
                         <Match when={!activeGraph().canWrite}>
                           <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
                             <Eye class="h-4 w-4 shrink-0" />
@@ -310,21 +310,6 @@ export default function HomeScreen() {
                             </span>
                           </div>
                         </Match>
-                        <Match
-                          when={
-                            activeGraph().canWrite &&
-                            remoteControlled() &&
-                            sessionControl.control()
-                          }
-                        >
-                          {(control) => (
-                            <RemoteControlComposer
-                              threadId={activeThreadId() ?? ""}
-                              session={activeSession()}
-                              control={control()}
-                            />
-                          )}
-                        </Match>
                         <Match when={activeGraph().canWrite}>
                           <div
                             style={{
@@ -333,11 +318,6 @@ export default function HomeScreen() {
                           >
                             <SendMessage
                               onCameraOpen={handleCameraOpen}
-                              onTemporaryChatOpen={() =>
-                                shellSurfaces.openTemporaryChats({
-                                  focus: true,
-                                })
-                              }
                               scrollToBottomControl={scrollToBottomControl()}
                               onImageCapture={(handler) => {
                                 imageCaptureHandlerRef = handler

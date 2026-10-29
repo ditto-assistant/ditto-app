@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat responses",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See how Auto tuned a response",
+          "description": "As a response starts, a brief indicator shows the model capability and reasoning level Auto selected. Open the response menu or usage details later to review those choices, including the model rung."
+        }
+      ]
+    }
+  ]
+}

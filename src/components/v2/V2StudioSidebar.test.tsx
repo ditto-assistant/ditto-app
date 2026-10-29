@@ -74,13 +74,19 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createEffect, createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { FLAG_APPS, FLAG_NOTIFICATIONS } from "@/api/features"
 import V2StudioSidebar from "./V2StudioSidebar"
+vi.mock("@/components/v2/V2RemoteSessions", () => ({
+  default: (props: { onThreadIds?: (ids: string[]) => void }) => {
+    createEffect(() => props.onThreadIds?.(mocks.liveRemoteIds))
+    return null
+  },
+}))
 import {
   clearPendingAgentThread,
   pendingAgentThread,
@@ -142,6 +148,7 @@ vi.mock("@/components/code/V2CodeSidebarPanel", () => ({
   V2CodeSidebarPanel: () => <nav aria-label="Code tasks">code tasks</nav>,
 }))
 const mocks = vi.hoisted(() => ({
+  liveRemoteIds: [] as string[],
   openPrimary: vi.fn(),
   createOpenHandler: vi.fn(),
   openEditor: vi.fn(),
@@ -160,6 +167,8 @@ const mocks = vi.hoisted(() => ({
   refetchThreads: vi.fn(),
   scopedCalls: [] as string[],
   scopedRows: {} as Record<string, Session[]>,
+  scopedHasMore: new Set<string>(),
+  fetchScoped: vi.fn(),
   avatarPaths: [] as string[],
   avatarUrls: new WeakMap<Blob, string>(),
   agents: [] as ChatAgent[],
@@ -258,8 +267,10 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
     isPending: () => false,
     isFetching: () => false,
     isError: () => false,
-    hasNextPage: () => false,
-    fetchNextPage: vi.fn(),
+    hasNextPage: () =>
+      mocks.scopedHasMore.has(options.agentId?.() || options.provider()),
+    fetchNextPage: () =>
+      mocks.fetchScoped(options.agentId?.() || options.provider()),
     refetch: vi.fn(),
     isSearchPending: () => false,
   }),
@@ -314,6 +325,7 @@ const session = (id: string, extra: Partial<Session> = {}): Session => ({
   ...extra,
 })
 beforeEach(() => {
+  mocks.liveRemoteIds = []
   clearPendingAgentThread()
   codeView.value = "tasks"
   localStorage.removeItem("ditto.v2.studioRail")
@@ -340,6 +352,8 @@ beforeEach(() => {
   mocks.counts = () => null
   mocks.scopedCalls = []
   mocks.scopedRows = {}
+  mocks.scopedHasMore = new Set()
+  mocks.fetchScoped.mockReset()
   mocks.avatarPaths = []
   mocks.agents = []
   mocks.rows = () => [
@@ -1101,6 +1115,82 @@ describe("Studio sidebar live navigation", () => {
     ).toBeVisible()
     expect(mocks.scopedCalls).toContain("ditto")
   })
+  it("exposes a reachable GroupMe catalog pager and displays its next page", async () => {
+    mocks.counts = () => ({
+      total: 131,
+      pinnedTotal: 0,
+      unreadTotal: 0,
+      unreadMessages: 0,
+      agentsTotal: 131,
+      providers: [{ provider: "groupme", total: 131 }],
+    })
+    const makeRows = (count: number) =>
+      Array.from({ length: count }, (_, i) =>
+        session(`groupme-${i}`, {
+          title: `Synthetic group ${i + 1}`,
+          type: "external",
+          metadata: { provider: "groupme" },
+        })
+      )
+    const [rows, setRows] = createSignal(makeRows(30))
+    mocks.rows = () => makeRows(30)
+    Object.defineProperty(mocks.scopedRows, "groupme", { get: rows })
+    mocks.scopedHasMore.add("groupme")
+    mocks.fetchScoped.mockImplementation(() => setRows(makeRows(60)))
+    render(() => <V2StudioSidebar />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Expand GroupMe chats" })
+    )
+    const group = screen.getByRole("region", { name: "GroupMe" })
+    const pager = within(group).getByRole("button", {
+      name: "Load older GroupMe chats",
+    })
+    expect(pager.closest(".sr-only")).toBeNull()
+    fireEvent.click(pager)
+    expect(mocks.fetchScoped).toHaveBeenCalledExactlyOnceWith("groupme")
+    await waitFor(() =>
+      expect(
+        within(group).getByRole("button", {
+          name: "Synthetic group 60 on groupme",
+        })
+      ).toBeVisible()
+    )
+  })
+  it("keeps cold GroupMe catalogs discoverable without loading them before expansion", () => {
+    mocks.rows = () => [session("recent-ditto")]
+    mocks.counts = () => ({
+      total: 132,
+      pinnedTotal: 0,
+      unreadTotal: 0,
+      unreadMessages: 0,
+      agentsTotal: 131,
+      providers: [{ provider: "groupme", total: 131 }],
+    })
+    mocks.scopedRows.groupme = [
+      session("cold-groupme", {
+        title: "Synthetic cold group",
+        type: "external",
+        metadata: { provider: "groupme" },
+      }),
+    ]
+    render(() => <V2StudioSidebar />)
+    const group = screen.getByRole("region", { name: "GroupMe" })
+    expect(mocks.scopedCalls).not.toContain("groupme")
+    expect(
+      within(group).queryByRole("button", {
+        name: "Synthetic cold group on groupme",
+      })
+    ).toBeNull()
+    fireEvent.click(
+      within(group).getByRole("button", { name: "Expand GroupMe chats" })
+    )
+    expect(mocks.scopedCalls).toContain("groupme")
+    expect(
+      within(group).getByRole("button", {
+        name: "Synthetic cold group on groupme",
+      })
+    ).toBeVisible()
+  })
   it("shows recorded clients as peers immediately after Ditto without flags", async () => {
     mocks.agents = ["codex", "claude-code", "cursor", "unverified"].map(
       (id) => ({
@@ -1568,7 +1658,7 @@ describe("Studio sidebar live navigation", () => {
       expect(link).not.toHaveAttribute("aria-current")
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
     expect(screen.queryByRole("region", { name: "Recent chats" })).toBeNull()
-    for (const name of ["Notifications", "Dev", "Agents", "Apps & services"]) {
+    for (const name of ["Notifications", "Dev", "Agents", "Connectors"]) {
       expect(within(navigation).queryByRole("tab", { name })).toBeNull()
     }
     expect(mocks.cachedFeatures).toHaveBeenCalledWith([
@@ -1801,4 +1891,42 @@ describe("Studio sidebar live navigation", () => {
       "More"
     )
   })
+})
+
+it("keeps live directory rows out of the same client history list", async () => {
+  mocks.featureFlags = { mcp_auto_routing: true }
+  mocks.liveRemoteIds = ["native-live"]
+  mocks.agents = [
+    {
+      id: "claude-agent",
+      kind: "chat",
+      name: "Claude Code",
+      mainThreadId: "claude-main",
+      kgId: "",
+      status: "active",
+      pinned: false,
+      threadCount: 2,
+      lastActivityAt: null,
+      connections: [],
+      metadata: { mcpHarness: { id: "claude-code", evidence: "initialize" } },
+    },
+  ]
+  mocks.rows = () => [
+    session("claude-main", { agentId: "claude-agent", threadKind: "main" }),
+    session("native-live", {
+      agentId: "claude-agent",
+      threadKind: "mcp_session",
+      title: "Duplicate native task",
+    }),
+  ]
+  render(() => <V2StudioSidebar />)
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Expand Claude Code threads" })
+  )
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Duplicate native task" })
+    ).toBeNull()
+  )
+  expect(screen.getByRole("button", { name: "Main chat" })).toBeTruthy()
 })

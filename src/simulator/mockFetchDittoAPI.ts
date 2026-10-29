@@ -2,6 +2,8 @@ import { simulatorCodeRouterFeatures } from "./simulatorCodeRouter"
 import { feedbackReviewResponse } from "./feedbackReviewRequests"
 import { handleMockChatSections } from "./mockChatSections"
 import { handleMockLibrary } from "./mockLibrary"
+import { handleMockGroupMeFeatures } from "./mockGroupMeFeatures"
+import { groupMeMessageParts } from "@/lib/groupMeMessageParts"
 /**
  * Simulator-mode replacement for @/lib/fetchDittoAPI.
  * Uses mockFetch directly — no Firebase, no BASE_URL from firebaseConfig.
@@ -31,6 +33,7 @@ import {
   isAudioArtifact,
   isBookmarkArtifact,
   isImageArtifact,
+  isVideoArtifact,
 } from "@/lib/artifactTypes"
 import { z, ZodType } from "zod"
 import { Result } from "@/types/common"
@@ -77,7 +80,11 @@ import {
   simulatorAgentWorkflowList,
 } from "./simulatorAgentData"
 import { getSimulatorGoogleStatus } from "./mockGoogleState"
-import { isEmptyAccountScenario, isNewUserScenario } from "./simulatorScenario"
+import {
+  isEmptyAccountScenario,
+  isNewUserScenario,
+  simulatorScenario,
+} from "./simulatorScenario"
 import {
   isSimulatorComposioConnected,
   recordSimulatorConnection,
@@ -88,6 +95,10 @@ import {
 } from "./routes/connectionsMcp"
 import { withSimulatorComposioAliases } from "./routes/connectionsAppsState"
 import { handleSimulatorRoutes } from "./routes"
+import {
+  simulatorVaultConfigured,
+  simulatorVaultPassphraseMatches,
+} from "./routes/connectionsSecrets"
 import simulatorWorkflowTemplates from "./fixtures/workflowTemplates.json"
 import { simulatorFlagOverrides, WORKFLOW_FLAGS } from "./simulatorFlags"
 import { simulatorConnectedAppTools } from "./simulatorConnectedApps"
@@ -396,8 +407,10 @@ let simulatorArtifacts = [
           projectType: "app",
           entrypoint: "index.html",
           // Unpublish reads the service name off the URL the way it reads a
-          // real Cloud Run URL (/(ditto-app-[a-f0-9]+)/, ArtifactsModal).
-          serviceUrl: "https://ditto-app-5c1a9e27.example.test",
+          // real Cloud Run URL (/(ditto-app-[a-f0-9]+)/, ArtifactsModal), and
+          // the Live App view only accepts a Cloud Run-shaped URL
+          // (deployedAppFrameURL), so keep this one real-shaped.
+          serviceUrl: "https://ditto-app-5c1a9e27d04b-uc.a.run.app",
         },
       }
     )
@@ -480,8 +493,7 @@ function simulatorArtifactProjectDir(artifact: SimulatorArtifact): string {
 
 /**
  * The server's `kind` narrowing, mirroring v2ArtifactMatchesCategory exactly —
- * "doc" is that function's default branch: not an image, not audio, not a
- * bookmark.
+ * "doc" is that function's default branch: not media or a bookmark.
  */
 function simulatorArtifactMatchesKind(
   artifact: SimulatorArtifact,
@@ -492,7 +504,10 @@ function simulatorArtifactMatchesKind(
   if (kind === "audio") return isAudioArtifact(row)
   if (kind === "doc") {
     return (
-      !isBookmarkArtifact(row) && !isImageArtifact(row) && !isAudioArtifact(row)
+      !isBookmarkArtifact(row) &&
+      !isImageArtifact(row) &&
+      !isAudioArtifact(row) &&
+      !isVideoArtifact(row)
     )
   }
   return true
@@ -785,6 +800,7 @@ const resolvedSimulatorFeatures = () => ({
       }
     : {}),
   ...simulatorCodeRouterFeatures(),
+  prompt_autocomplete: simulatorScenario() === "prompt-autocomplete",
   ...simulatorFlagOverrides(),
 })
 
@@ -2158,6 +2174,30 @@ let simulatorConnections: SimulatorConnection[] = isEmptyAccountScenario()
       },
     ]
 
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("groupmeQA")
+) {
+  simulatorConnections.push({
+    id: "groupme-native-synthetic",
+    provider: "groupme",
+    name: "Synthetic GroupMe account",
+    displayName: "Synthetic GroupMe account",
+    status: "active",
+    graphId: "app_groupme_simulator",
+    agentId: "sim-agent-groupme",
+    messageCount: 2,
+    lastSyncedAt: simulatorTimestamp,
+    lastError: "",
+    logoKey: "groupme",
+    capabilities: {
+      canSend: true,
+      sendHint: "Synthetic account; no GroupMe requests are sent.",
+      sendMode: "user",
+    },
+  })
+}
+
 const simulatorConnectorUnread = new Map<string, number>([
   ["external:telegram-sim-1", 4],
   ["external:slack-sim-frontend", 2],
@@ -2247,6 +2287,110 @@ const simulatorJourney = (revision = 1) => ({
   updatedAt: simulatorTimestamp,
 })
 
+// --- Memory encryption, and the secrets vault it needs ----------------------
+//
+// Stateful so the simulator can walk the whole flow the panel exists for:
+// no vault → vault setup → enrol → converting (counts down on each poll) →
+// done → concept names / embeddings. The response carries EXACTLY the keys
+// backend #2601 serialises, so a key the panel reads but the backend does not
+// send fails here the same way it would against a real backend.
+type SimulatorEncryptionMode = "plaintext" | "encrypted"
+type SimulatorGraphEncryption = {
+  enrolled: boolean
+  subjectTextMode: SimulatorEncryptionMode
+  embeddingMode: SimulatorEncryptionMode
+  backfillState: "" | "pending" | "running" | "done" | "failed" | "decrypting"
+  unencryptedMemories: number
+}
+
+const SIMULATOR_GRAPH_MEMORY_COUNT = 1240
+const SIMULATOR_EXHAUSTIVE_RESCORE_CAP = 10000
+/** Memories converted per poll, so a walk-through takes a few seconds. */
+const SIMULATOR_BACKFILL_STEP = 500
+
+const simulatorGraphEncryption = new Map<string, SimulatorGraphEncryption>()
+
+export function resetSimulatorGraphEncryption() {
+  simulatorGraphEncryption.clear()
+}
+
+const simulatorEncryptionState = (kgId: string): SimulatorGraphEncryption =>
+  simulatorGraphEncryption.get(kgId) ?? {
+    enrolled: false,
+    subjectTextMode: "plaintext",
+    embeddingMode: "plaintext",
+    backfillState: "",
+    unencryptedMemories: 0,
+  }
+
+/** Advance a running conversion by one step, as the backend job would. */
+const advanceSimulatorBackfill = (kgId: string) => {
+  const st = simulatorGraphEncryption.get(kgId)
+  if (!st) return
+  if (st.backfillState === "pending") {
+    st.backfillState = "running"
+  } else if (st.backfillState === "running") {
+    st.unencryptedMemories = Math.max(
+      0,
+      st.unencryptedMemories - SIMULATOR_BACKFILL_STEP
+    )
+    if (st.unencryptedMemories === 0) st.backfillState = "done"
+  }
+}
+
+const simulatorEncryptionBody = (kgId: string) => {
+  const st = simulatorEncryptionState(kgId)
+  const enrolBlockedReason = st.enrolled
+    ? "already_enrolled"
+    : simulatorVaultConfigured()
+      ? ""
+      : "vault_not_configured"
+  return {
+    kgId,
+    enrolled: st.enrolled,
+    tier: "standard",
+    subjectTextMode: st.subjectTextMode,
+    embeddingMode: st.embeddingMode,
+    backfillState: st.backfillState,
+    backfillError: "",
+    exhaustiveRescoreCap: SIMULATOR_EXHAUSTIVE_RESCORE_CAP,
+    memoryCount: SIMULATOR_GRAPH_MEMORY_COUNT,
+    unencryptedMemories: st.unencryptedMemories,
+    vaultConfigured: simulatorVaultConfigured(),
+    unifiedEncryptionAvailable: true,
+    canEnableEncryption: simulatorVaultConfigured(),
+    enableBlockedReason: simulatorVaultConfigured()
+      ? ""
+      : "vault_not_configured",
+    privateSearchIndexAvailable: true,
+    canEnrol: enrolBlockedReason === "",
+    enrolBlockedReason,
+    canManage: st.enrolled,
+    sealedTierAvailable: false,
+    lexicalSearchDisabled: st.enrolled,
+    // notYetProtected is omitempty on the backend and empty today, and the
+    // consequence list is nil while sealing is not offered — so: absent, null.
+    sealedTierConsequences: null,
+  }
+}
+
+/** Every 4xx from the encryption endpoints is problem+json with a `code`. */
+const simulatorEncryptionProblem = (
+  status: number,
+  code: string,
+  detail: string
+): SimulatorResponse => ({
+  handled: true,
+  status,
+  body: {
+    type: `https://heyditto.ai/problems/memory-encryption/${code}`,
+    title: code.replace(/_/g, " "),
+    status,
+    detail,
+    code,
+  },
+})
+
 const handleSimulatorRequest = (
   path: string,
   options: FetchDittoAPIOptions
@@ -2265,6 +2409,9 @@ const handleSimulatorRequest = (
       delayMs: override.delayMs,
     }
   }
+
+  const groupMeFeatures = handleMockGroupMeFeatures(path, options)
+  if (groupMeFeatures.handled) return groupMeFeatures
 
   // Opt-in GroupMe fixture owns its account-management requests as well as
   // chat sends. It never opens OAuth or falls through to a real provider.
@@ -3486,6 +3633,144 @@ const handleSimulatorRequest = (
   ) {
     return { handled: true, status: 200, body: { rows: [] } }
   }
+  // --- Memory encryption, for any graph ---
+  // Matched by PATTERN rather than a literal path: the panel asks about
+  // whichever graph is selected, and an unmocked one falls through to a real
+  // backend — which is what the simulator-stability harness fails on
+  // (ERR_CONNECTION_REFUSED against localhost:4100). Every graph starts
+  // unenrolled with no vault, which is every production user today.
+  const encryptionMatch = path.match(
+    /^\/api\/v5\/graphs\/([^/]+)\/encryption(?:\/(enable|subject-text|embeddings|tier))?$/
+  )
+  if (encryptionMatch) {
+    const kgId = decodeURIComponent(encryptionMatch[1])
+    const action = encryptionMatch[2]
+    const body = (options.body ?? {}) as {
+      passphrase?: string
+      tier?: string
+      acknowledgedAnnLoss?: boolean
+    }
+    const ok = (): SimulatorResponse => ({
+      handled: true,
+      status: 200,
+      body: simulatorEncryptionBody(kgId),
+    })
+    const st = simulatorEncryptionState(kgId)
+
+    if (method === "POST" && action === "enable") {
+      if (!simulatorVaultConfigured())
+        return simulatorEncryptionProblem(
+          409,
+          "vault_not_configured",
+          "Set up your secrets vault first."
+        )
+      if (!simulatorVaultPassphraseMatches(body.passphrase ?? ""))
+        return simulatorEncryptionProblem(
+          403,
+          "bad_passphrase",
+          "That isn't your vault passphrase."
+        )
+      if (body.tier !== undefined)
+        return simulatorEncryptionProblem(
+          400,
+          "invalid_request",
+          "Supply only the vault passphrase."
+        )
+      const full =
+        st.enrolled &&
+        st.subjectTextMode === "encrypted" &&
+        st.embeddingMode === "encrypted"
+      simulatorGraphEncryption.set(kgId, {
+        ...st,
+        enrolled: true,
+        subjectTextMode: "encrypted",
+        embeddingMode: "encrypted",
+        backfillState:
+          full && st.backfillState !== "failed" ? st.backfillState : "pending",
+        unencryptedMemories: full
+          ? st.unencryptedMemories
+          : SIMULATOR_GRAPH_MEMORY_COUNT,
+      })
+      return ok()
+    }
+
+    if (method === "GET" && !action) {
+      // Each poll moves a running conversion on, so the panel's headline
+      // walks pending → "N remaining" → done.
+      advanceSimulatorBackfill(kgId)
+      return ok()
+    }
+    if (method === "POST" && !action) {
+      if (body.tier !== undefined && body.tier !== "standard") {
+        return simulatorEncryptionProblem(
+          400,
+          "sealed_tier_unavailable",
+          "Sealing a graph is not available."
+        )
+      }
+      // Idempotent, like the backend: enrolling twice keeps the first key.
+      if (st.enrolled) return ok()
+      if (!simulatorVaultConfigured()) {
+        return simulatorEncryptionProblem(
+          400,
+          "vault_not_configured",
+          "Set up your secrets vault before encrypting memories."
+        )
+      }
+      if (!simulatorVaultPassphraseMatches(body.passphrase ?? "")) {
+        return simulatorEncryptionProblem(
+          403,
+          "bad_passphrase",
+          "That is not your vault passphrase."
+        )
+      }
+      simulatorGraphEncryption.set(kgId, {
+        ...st,
+        enrolled: true,
+        backfillState: "pending",
+        unencryptedMemories: SIMULATOR_GRAPH_MEMORY_COUNT,
+      })
+      return ok()
+    }
+    if (method === "POST" && action) {
+      if (!st.enrolled) {
+        return simulatorEncryptionProblem(
+          400,
+          "invalid_request",
+          "Encrypt this graph before changing how it is stored."
+        )
+      }
+      if (action === "subject-text") {
+        simulatorGraphEncryption.set(kgId, {
+          ...st,
+          subjectTextMode: "encrypted",
+        })
+        return ok()
+      }
+      if (action === "embeddings") {
+        if (!body.acknowledgedAnnLoss) {
+          return simulatorEncryptionProblem(
+            400,
+            "invalid_request",
+            "Encrypting embeddings removes approximate search; acknowledge it to proceed."
+          )
+        }
+        simulatorGraphEncryption.set(kgId, {
+          ...st,
+          embeddingMode: "encrypted",
+        })
+        return ok()
+      }
+      // tier: the only accepted move is back to standard.
+      if (body.tier === "standard") return ok()
+      return simulatorEncryptionProblem(
+        400,
+        "sealed_tier_unavailable",
+        "Sealing a graph is not available."
+      )
+    }
+  }
+
   if (method === "GET" && path === "/api/v5/agent-transfers/incoming") {
     return { handled: true, status: 200, body: { transfers: [] } }
   }
@@ -4019,6 +4304,16 @@ const handleSimulatorRequest = (
     // Mirror the backend's connector-level refusal: a provider whose
     // connection cannot send rejects with the user-facing 422 message.
     const provider = sessionId.replace(/^external:/, "").split("-")[0]
+    if (
+      provider === "groupme" &&
+      (typeof actionId !== "string" || !actionId.trim())
+    ) {
+      return {
+        handled: true,
+        status: 422,
+        body: { error: "A stable actionId is required for GroupMe sends" },
+      }
+    }
     const connection = simulatorConnections.find(
       (entry) => entry.provider === provider
     )
@@ -4033,6 +4328,15 @@ const handleSimulatorRequest = (
         },
       }
     }
+    const groupMeParts =
+      provider === "groupme" ? groupMeMessageParts(text) : null
+    if (provider === "groupme" && groupMeParts === null) {
+      return {
+        handled: true,
+        status: 422,
+        body: { error: "This GroupMe message cannot be split safely" },
+      }
+    }
     // Deterministic failure hook for toast testing: "[fail]" anywhere in the
     // text rejects the way a platform-side error would.
     if (text.includes("[fail]")) {
@@ -4041,6 +4345,43 @@ const handleSimulatorRequest = (
         status: 422,
         body: { error: "The platform rejected this message (simulated)" },
       }
+    }
+    if (groupMeParts && groupMeParts.length > 1) {
+      // Synthetic contract only: long sends share one intent, with files in
+      // an attachment-only first row. The final row carries the root identity
+      // that replaces the client's optimistic message; prior rows keep their
+      // own stable identities so a retry cannot append them a second time.
+      const parts = uploads.length ? ["", ...groupMeParts] : groupMeParts
+      let message:
+        | ReturnType<typeof appendSimulatorConnectorMessage>
+        | undefined
+      for (let index = 0; index < parts.length; index++) {
+        const last = index === parts.length - 1
+        message = appendSimulatorConnectorMessage(
+          sessionId,
+          parts[index],
+          actionId
+            ? last
+              ? actionId
+              : `${actionId}:part:${index}`
+            : undefined,
+          index === 0 && uploads.length > 0
+            ? uploads.map((file) => ({
+                type: file.type.startsWith("image/")
+                  ? ("image" as const)
+                  : file.type.startsWith("video/")
+                    ? ("video" as const)
+                    : file.type.startsWith("audio/")
+                      ? ("audio" as const)
+                      : ("file" as const),
+                name: file.name,
+                url: "",
+              }))
+            : undefined,
+          index === 0 ? replyToMessageId : undefined
+        )
+      }
+      return { handled: true, status: 200, body: { message } }
     }
     return {
       handled: true,
@@ -5161,6 +5502,16 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/composio\/recommendations$/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: { apps: [], basis: "popular" },
+    }
+  }
   const composioCatalogMatch = path.match(
     /^\/api\/v2\/users\/[^/]+\/composio\/apps(?:\?([^#]*))?$/
   )
@@ -6122,10 +6473,13 @@ const handleSimulatorRequest = (
   // Cross-agent projects grid.
   if (path.startsWith("/api/v5/artifacts/projects") && method === "GET") {
     const byDir = new Map<string, Record<string, unknown>>()
+    const managedRepositories = new Set<string>()
     for (const artifact of simulatorArtifacts) {
       const meta = (artifact.metadata ?? {}) as Record<string, unknown>
       const dir = typeof meta.projectDir === "string" ? meta.projectDir : ""
       if (!dir) continue
+      if (meta.isRepoArchive === true || meta.isRepoPlaceholder === true)
+        managedRepositories.add(dir)
       const entry = byDir.get(dir) ?? {
         projectDir: dir,
         agentId: artifact.agentId,
@@ -6148,7 +6502,9 @@ const handleSimulatorRequest = (
       status: 200,
       body: {
         projects: [...byDir.values()].filter(
-          (p) => (p.fileCount as number) >= 2
+          (p) =>
+            (p.fileCount as number) >= 2 ||
+            managedRepositories.has(p.projectDir as string)
         ),
       },
     }
@@ -6196,6 +6552,7 @@ const handleSimulatorRequest = (
   )
   if (projectsMatch && method === "GET") {
     const projectsAgentId = decodeURIComponent(projectsMatch[1])
+    const managedRepositories = new Set<string>()
     const byDir = new Map<
       string,
       {
@@ -6217,6 +6574,8 @@ const handleSimulatorRequest = (
       const meta = (artifact.metadata ?? {}) as Record<string, unknown>
       const dir = typeof meta.projectDir === "string" ? meta.projectDir : ""
       if (!dir) continue
+      if (meta.isRepoArchive === true || meta.isRepoPlaceholder === true)
+        managedRepositories.add(dir)
       const entry = byDir.get(dir) ?? {
         projectDir: dir,
         name: typeof meta.project === "string" ? meta.project : dir,
@@ -6241,7 +6600,11 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: { projects: [...byDir.values()].filter((p) => p.fileCount >= 2) },
+      body: {
+        projects: [...byDir.values()].filter(
+          (p) => p.fileCount >= 2 || managedRepositories.has(p.projectDir)
+        ),
+      },
     }
   }
 

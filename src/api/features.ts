@@ -49,6 +49,10 @@ export const FLAG_CODE_TASK_FOLLOWUPS = "code_task_followups"
 // the frontend fails closed while flags are unresolved.
 export const FLAG_CHAT_PLACEMENT = "chat_placement"
 
+// Streamed prompt continuations and suggested follow-ups. Ships off; the
+// account preference is a second gate, not a substitute for rollout access.
+export const FLAG_PROMPT_AUTOCOMPLETE = "prompt_autocomplete"
+
 // Conversation → workflow (DITTO-121). Each ships off; the app shows nothing
 // of a part whose flag is off, and fails closed while flags are unresolved.
 // - workflow_from_chat: "Save as workflow" on a turn and "Make a workflow from

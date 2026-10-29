@@ -1,0 +1,231 @@
+import { Route, Router } from "@solidjs/router"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { setTestFlags } from "@/test/featureFlags"
+import {
+  ChatAppConnectionsCard,
+  parseChatAppDiscoveryApps,
+} from "./ChatAppConnectionsCard"
+
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+vi.mock("@/hooks/useComposioApps", () => ({
+  useComposioApps: () => ({ isPending: true }),
+  useConnectComposioApp: () => ({ mutateAsync: vi.fn() }),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "tile-user" }) }),
+}))
+beforeEach(() => {
+  window.history.replaceState(null, "", "/")
+  setTestFlags({ chat_app_discovery: true })
+})
+afterEach(() => {
+  cleanup()
+  window.history.replaceState(null, "", "/")
+  setTestFlags({})
+})
+
+it("uses the router's native-anchor interception to reach the exact app review without a document load", async () => {
+  const href = "/connections/apps?connect=github&connectSource=ditto"
+  const push = vi.spyOn(window.history, "pushState")
+  render(() => (
+    <Router>
+      <Route
+        path="/"
+        component={() => (
+          <ChatAppConnectionsCard
+            apps={[
+              {
+                slug: "github",
+                name: "GitHub",
+                source: "ditto",
+                connectionStatus: "available",
+                connectUrl: href,
+              },
+            ]}
+          />
+        )}
+      />
+      <Route
+        path="/connections/apps"
+        component={() => <div>GitHub connection review route</div>}
+      />
+    </Router>
+  ))
+  fireEvent.click(screen.getByRole("link", { name: "Connect GitHub" }), {
+    button: 0,
+  })
+  await waitFor(() =>
+    expect(
+      screen.getByText("GitHub connection review route")
+    ).toBeInTheDocument()
+  )
+  expect(push).toHaveBeenCalled()
+  expect(window.location.pathname + window.location.search).toBe(href)
+  push.mockRestore()
+})
+
+it("puts the app identity inside the single semantic connection control", () => {
+  render(() => (
+    <ChatAppConnectionsCard
+      apps={[
+        {
+          slug: "outlook",
+          name: "Outlook",
+          source: "composio",
+          connectionStatus: "available",
+          connectUrl:
+            "/connections/apps?connect=outlook&connectSource=composio",
+        },
+      ]}
+    />
+  ))
+  const tile = screen.getByRole("button", { name: "Connect Outlook" })
+  expect(tile).toContainElement(screen.getByText("Outlook", { exact: true }))
+  expect(tile.querySelector("img")).toHaveAttribute("alt", "")
+  expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
+  expect(tile.querySelector("button,a")).toBeNull()
+})
+
+it("shows connected apps beside available apps without an OAuth action", () => {
+  const popup = vi.spyOn(window, "open").mockReturnValue(null)
+  render(() => (
+    <ChatAppConnectionsCard
+      apps={[
+        {
+          slug: "notion",
+          name: "Notion",
+          source: "composio",
+          connectionStatus: "connected",
+        },
+        {
+          slug: "outlook",
+          name: "Outlook",
+          source: "composio",
+          connectionStatus: "available",
+          connectUrl:
+            "/connections/apps?connect=outlook&connectSource=composio",
+        },
+      ]}
+    />
+  ))
+  const connected = screen.getByRole("group", { name: "Notion, connected" })
+  expect(connected).toContainElement(
+    screen.getByText("Connected", { exact: true })
+  )
+  expect(connected.querySelector("svg")).toHaveAttribute("aria-hidden", "true")
+  expect(connected.querySelector("button,a")).toBeNull()
+  fireEvent.click(connected)
+  expect(popup).not.toHaveBeenCalled()
+  expect(screen.queryByRole("button", { name: "Connect Notion" })).toBeNull()
+  expect(screen.getByRole("button", { name: "Connect Outlook" })).toBeVisible()
+  expect(screen.getByText("Apps for this request")).toBeVisible()
+  expect(screen.queryByText("Available to connect")).toBeNull()
+  popup.mockRestore()
+})
+
+it("admits connected snapshots without trusting a supplied connect URL", () => {
+  const apps = parseChatAppDiscoveryApps({
+    kind: "chat_discovery",
+    showConnectActions: true,
+    apps: [
+      {
+        slug: "notion",
+        name: "Notion",
+        source: "composio",
+        connectionStatus: "connected",
+        connectUrl: "https://evil.example",
+      },
+      {
+        slug: "../notion",
+        name: "Bad slug",
+        source: "composio",
+        connectionStatus: "connected",
+      },
+      {
+        slug: "notion",
+        name: "Bad source",
+        source: "other",
+        connectionStatus: "connected",
+      },
+      {
+        slug: "outlook",
+        name: "Outlook",
+        source: "composio",
+        connectionStatus: "available",
+        connectUrl: "https://evil.example",
+      },
+    ],
+  })
+  expect(apps).toEqual([
+    {
+      slug: "notion",
+      name: "Notion",
+      source: "composio",
+      connectionStatus: "connected",
+    },
+  ])
+})
+
+it("keeps connected-only panels behind the existing flag", () => {
+  setTestFlags({})
+  render(() => (
+    <ChatAppConnectionsCard
+      apps={[
+        {
+          slug: "slack",
+          name: "Slack",
+          source: "ditto",
+          connectionStatus: "connected",
+        },
+      ]}
+    />
+  ))
+  expect(screen.queryByRole("group", { name: "Slack, connected" })).toBeNull()
+})
+
+it("presents the email screenshot's attention state without discarding valid apps", () => {
+  const apps = parseChatAppDiscoveryApps({
+    kind: "chat_discovery",
+    showConnectActions: true,
+    apps: [
+      {
+        slug: "gmail",
+        source: "composio",
+        name: "Gmail",
+        connectionStatus: "connected",
+      },
+      {
+        slug: "outlook",
+        source: "composio",
+        name: "Outlook",
+        connectionStatus: "needs_attention",
+        connectUrl: "https://must-not-be-used.example",
+      },
+      {
+        slug: "mixmax",
+        source: "composio",
+        name: "Mixmax",
+        connectionStatus: "available",
+        connectUrl: "/connections/apps?connect=mixmax&connectSource=composio",
+      },
+    ],
+  })
+  expect(apps).toHaveLength(3)
+  render(() => <ChatAppConnectionsCard apps={apps} />)
+  expect(screen.getByRole("group", { name: "Gmail, connected" })).toBeVisible()
+  const attention = screen.getByRole("group", {
+    name: "Outlook: Needs attention",
+  })
+  expect(attention.querySelector("a,button")).toBeNull()
+  expect(screen.getByRole("button", { name: "Connect Mixmax" })).toBeVisible()
+})

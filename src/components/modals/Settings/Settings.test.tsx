@@ -352,7 +352,7 @@ describe("SettingsSurfaceContent", () => {
     await press(screen.getByRole("button", { name: "Settings section" }))
     const selector = within(await screen.findByRole("menu"))
     expect(
-      selector.queryByRole("menuitemradio", { name: "Apps & services" })
+      selector.queryByRole("menuitemradio", { name: "Connectors" })
     ).toBeNull()
     // The consoles page keeps the gates of the pages it replaced.
     expect(
@@ -385,7 +385,7 @@ describe("SettingsSurfaceContent", () => {
     selector.focus()
     await press(selector)
     await press(
-      await screen.findByRole("menuitemradio", { name: "Apps & services" })
+      await screen.findByRole("menuitemradio", { name: "Connectors" })
     )
     await waitFor(() => expect(selector).toHaveFocus())
     expect(
@@ -418,7 +418,7 @@ describe("SettingsSurfaceContent", () => {
     ).toBeNull()
     expect(screen.getByText("Account settings content")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Profile" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Apps & services" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Connectors" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Agents" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Archived" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Models" })).toBeNull()
@@ -430,9 +430,7 @@ describe("SettingsSurfaceContent", () => {
     mocks.settingsTab = "apps"
     render(() => <SettingsSurfaceContent space="connections" />)
 
-    expect(
-      screen.getByRole("tab", { name: "Apps & services" })
-    ).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Connectors" })).toBeInTheDocument()
     expect(
       screen.queryByRole("tab", { name: "Notifications" })
     ).not.toBeInTheDocument()
@@ -769,7 +767,7 @@ describe("Studio settings navigation", () => {
       "Memory settings",
       "Workflows",
       "Models",
-      "Apps & services",
+      "Connectors",
     ]) {
       expect(
         within(navigation).getByRole("tab", { name: label })
@@ -834,7 +832,7 @@ describe("Studio settings navigation", () => {
     ).toBeNull()
     expect(within(navigation).queryByRole("tab", { name: "Models" })).toBeNull()
     expect(
-      within(navigation).queryByRole("tab", { name: "Apps & services" })
+      within(navigation).queryByRole("tab", { name: "Connectors" })
     ).toBeNull()
   })
 
@@ -918,7 +916,7 @@ describe("Studio settings navigation", () => {
       name: "Customize sections",
     })
     const trigger = within(navigation).getByRole("tab", {
-      name: "Apps & services",
+      name: "Connectors",
     })
     trigger.focus()
     await press(trigger)

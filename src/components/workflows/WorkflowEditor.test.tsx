@@ -379,7 +379,7 @@ describe("describing a workflow", () => {
     expect(notice).toHaveTextContent("Ditto can't build this yet")
     expect(notice).toHaveTextContent("To read your email, connect Gmail first.")
     expect(
-      screen.getByRole("button", { name: "Open Apps & services" })
+      screen.getByRole("button", { name: "Open Connectors" })
     ).toBeVisible()
     expect(
       screen.getByDisplayValue("Check my email each morning")

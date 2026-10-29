@@ -6,15 +6,15 @@ After a successful installation, `updateService.ts` emits `UPDATE_COMPLETED` wit
 
 `WhatsNew.tsx` is a single `DialogContent` host mounted beside the notification host. It has its own loading and error boundaries. Settings → About uses the same `VersionSection` renderer for historical notes.
 
+Release notes are plain JSON data files, one per version, in `versions/` (e.g. `versions/0.42.0.json`). `versionsList.ts` discovers them with a non-eager `import.meta.glob`, so each version stays its own lazy chunk. `versions/VersionNotesView.tsx` loads a version's JSON, validates it against `versions/schema.ts` in dev/test builds, and renders it with `versions/VersionTemplate.tsx`.
+
 ## Add a release
 
-1. Follow the release notes skill to select an authorized version and update `package.json`.
-2. Run `bun run generate:whats-new`. The generator refuses to overwrite an existing version.
-3. Edit `src/components/WhatsNew/versions/Vx_xx_x.tsx`. Use the shared `Section` and `VersionSection` types and components, with Solid's `<For>` control flow.
-4. Write short user-facing headings and descriptions. Use `new`, `improved`, and `fixed` for the plain category labels. Do not add decorative emoji or independent per-release styling.
-5. `versionsList.ts` discovers files automatically with `import.meta.glob`. No manual registration is needed.
+semantic-release owns the version: each qualifying merge to `main` pushes a `vX.Y.Z` tag. `.github/workflows/release-notes.yml` then opens a PR with the generated JSON for that version, which also sets `package.json` to it. To write notes by hand instead:
 
-The shared `VersionTemplate.tsx` and `WhatsNew.css` render every historic and future version consistently with V2.
+1. Run `bun run generate:whats-new`. It scaffolds `versions/<version>.json` for the version in `package.json` and refuses to overwrite an existing file.
+2. Fill the JSON (shape in `versions/schema.ts`). Write short user-facing headings and descriptions. Use `new`, `improved`, and `fixed` for the plain category labels. Do not add decorative emoji.
+3. `versions/schema.test.ts` validates every JSON file. No manual registration is needed.
 
 ## Open a version
 

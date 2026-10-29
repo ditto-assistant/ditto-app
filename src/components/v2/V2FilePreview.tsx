@@ -112,6 +112,8 @@ import {
   artifactDisplayKind,
   artifactOpenURL,
   getArtifactKindLabel,
+  htmlFrameSandbox,
+  OPAQUE_HTML_FRAME_SANDBOX,
   safeBrowserURL,
 } from "@/lib/artifactTypes"
 import { track } from "@/lib/analytics"
@@ -1223,7 +1225,10 @@ export default function V2FilePreview(props: {
     const file = artifact()
     if (!file) return
     const fields: ArtifactDetailsData["fields"] = [
-      { label: "Type", value: getArtifactKindLabel(file) || "File" },
+      {
+        label: "Type",
+        value: getArtifactKindLabel(file, attachment()) || "File",
+      },
       { label: "Path", value: file.path, mono: true },
     ]
     if (file.totalLines)
@@ -2152,7 +2157,7 @@ function V2ArtifactPreview(props: {
         <iframe
           class="v2-html-preview"
           title={props.artifact.title || "HTML preview"}
-          sandbox="allow-forms allow-modals allow-popups allow-scripts"
+          sandbox={OPAQUE_HTML_FRAME_SANDBOX}
           srcdoc={storedHtml()}
         />
       </Match>
@@ -2164,12 +2169,19 @@ function V2ArtifactPreview(props: {
         }
       >
         {(url) => (
-          <iframe
-            class="v2-html-preview"
-            title={props.artifact.title || "HTML preview"}
-            sandbox="allow-forms allow-modals allow-popups allow-same-origin allow-scripts"
-            src={url()}
-          />
+          // Generic URLs stay opaque, including across redirects or frame
+          // self-navigation. Only recognized full-stack deployment URLs keep
+          // their origin. Keyed: changed sandbox flags apply on navigation.
+          <Show when={url()} keyed>
+            {(src) => (
+              <iframe
+                class="v2-html-preview"
+                title={props.artifact.title || "HTML preview"}
+                sandbox={htmlFrameSandbox(src)}
+                src={src}
+              />
+            )}
+          </Show>
         )}
       </Match>
       <Match when={props.displayKind === "markdown"}>
@@ -2203,6 +2215,18 @@ function V2ArtifactPreview(props: {
           >
             <img src={openURL()} alt={props.artifact.title || "File preview"} />
           </button>
+        </div>
+      </Match>
+      <Match when={props.displayKind === "video" && !!openURL()}>
+        <div class="v2-media-preview">
+          <video
+            class="max-h-full max-w-full rounded-xl"
+            controls
+            playsinline
+            preload="metadata"
+            aria-label={props.artifact.title || props.artifact.originalFilename}
+            src={openURL()}
+          />
         </div>
       </Match>
       <Match when={props.displayKind === "audio" && !!openURL()}>

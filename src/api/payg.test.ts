@@ -63,7 +63,35 @@ describe("settled PAYG deposit and immutable quote", () => {
     expect(returnUrl).toBe(`${window.location.origin}/settings/usage`)
     expect(returnUrl).toMatch(/^https?:\/\//)
   })
-  it("retains exact net credits rather than equating the deposit with face value", () => {
+  it("sends the exact accepted automatic-refill terms with the displayed quote", async () => {
+    const terms = {
+      consent: true as const,
+      amountCents: 2500,
+      thresholdCents: 200,
+      monthlyBudgetCents: 7500,
+    }
+    await startPaygCheckout("displayed-quote", terms)
+    expect(fetch.mock.lastCall![2].body).toEqual({
+      quoteId: "displayed-quote",
+      returnUrl: `${window.location.origin}/settings/usage`,
+      autoTopup: terms,
+    })
+  })
+  it("accepts a full $5 grant with no collection-fee deduction", () => {
+    const quote = PaygQuoteSchema.parse({
+      quoteId: "face-value-quote",
+      currency: "usd",
+      expiresAt: "2026-10-27T23:00:00Z",
+      depositAmountCents: 500,
+      grossCents: 500,
+      feeReserveCents: 0,
+      creditUnits: 5000000000,
+      taxCalculatedAtCheckout: true,
+    })
+    expect(quote.creditUnits).toBe(5000000000)
+    expect(quote.feeReserveCents).toBe(0)
+  })
+  it("retains the exact grant from an already-issued historical quote", () => {
     const quote = {
       quoteId: "q1",
       currency: "usd",

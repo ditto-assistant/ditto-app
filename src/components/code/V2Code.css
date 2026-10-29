@@ -416,6 +416,47 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.v2-code-task-origin {
+  display: block;
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  font-weight: 400;
+}
+.v2-code-workflow-toggle {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  color: var(--v2-ink);
+  text-align: left;
+  border-radius: 8px;
+}
+.v2-code-workflow-toggle:hover {
+  background: var(--v2-hover);
+}
+.v2-code-workflow-toggle:focus-visible,
+.v2-code-workflow-link:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+}
+.v2-code-workflow-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v2-code-workflow-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-inline-start: 8px;
+  color: var(--v2-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .v2-code-task-repo,
 .v2-code-task-age {
   flex: none;

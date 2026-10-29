@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs"
 import { createSignal } from "solid-js"
+import { TranslationProvider } from "solid-translate"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import {
   cleanup,
@@ -157,15 +158,47 @@ describe("release notes drawer", () => {
     expect(container.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
   })
 
+  it("translates JSON note headings, feature titles and descriptions", () => {
+    render(() => (
+      <TranslationProvider
+        sourceLocale="en"
+        locale="es"
+        translations={{
+          es: {
+            "Release changes": "Cambios",
+            Drafts: "Borradores",
+            "Your draft survives a reload.":
+              "Tu borrador se conserva al recargar.",
+          },
+        }}
+      >
+        <VersionSection
+          title="Release changes"
+          features={[
+            {
+              type: "fixed",
+              title: "Drafts",
+              description: "Your draft survives a reload.",
+            },
+          ]}
+        />
+      </TranslationProvider>
+    ))
+    expect(screen.getByText("Cambios")).toBeInTheDocument()
+    expect(screen.getByText("Borradores")).toBeInTheDocument()
+    expect(
+      screen.getByText("Tu borrador se conserva al recargar.")
+    ).toBeInTheDocument()
+  })
+
   it("keeps every release on the shared renderer without decorative emoji", () => {
     const directory = "src/components/WhatsNew/versions"
-    const releases = readdirSync(directory).filter((file) =>
-      /^V\d.*\.tsx$/.test(file)
-    )
+    const files = readdirSync(directory)
+    expect(files.filter((file) => /^V\d.*\.tsx$/.test(file))).toEqual([])
+    const releases = files.filter((file) => /^\d+\.\d+\.\d+\.json$/.test(file))
     expect(releases.length).toBeGreaterThan(0)
     for (const release of releases) {
       const source = readFileSync(`${directory}/${release}`, "utf8")
-      expect(source, release).toContain("VersionSection")
       expect(source, release).not.toMatch(/\p{Extended_Pictographic}/u)
     }
   })

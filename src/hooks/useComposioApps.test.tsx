@@ -15,24 +15,30 @@ import {
 const mocks = vi.hoisted(() => ({
   listComposioApps: vi.fn(),
   connectComposioApp: vi.fn(),
+  reconnectComposioConnection: vi.fn(),
   disconnectComposioApp: vi.fn(),
   updateComposioConnectionAlias: vi.fn(),
+  uid: "user-1",
+  trackCompletion: vi.fn(),
 }))
 
-vi.mock("./useComposioConnectionCompletion", () => ({
-  useComposioConnectionCompletion: () => vi.fn(),
-  assertNoPendingComposioConnection: vi.fn(),
+vi.mock("./useComposioConnectionCompletion", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("./useComposioConnectionCompletion")
+  >()),
+  useComposioConnectionCompletion: () => mocks.trackCompletion,
 }))
 
 vi.mock("@/api/composio", () => ({
   listComposioApps: mocks.listComposioApps,
   connectComposioApp: mocks.connectComposioApp,
+  reconnectComposioConnection: mocks.reconnectComposioConnection,
   disconnectComposioApp: mocks.disconnectComposioApp,
   updateComposioConnectionAlias: mocks.updateComposioConnectionAlias,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
 }))
 
 const firstPage = {
@@ -52,6 +58,8 @@ describe("useComposioApps", () => {
   let queryClient: QueryClient
 
   beforeEach(() => {
+    mocks.uid = "user-1"
+    mocks.trackCompletion.mockReset()
     queryClient = new QueryClient({
       defaultOptions: {
         mutations: { retry: false },
@@ -60,6 +68,7 @@ describe("useComposioApps", () => {
     })
     mocks.listComposioApps.mockReset()
     mocks.connectComposioApp.mockReset()
+    mocks.reconnectComposioConnection.mockReset()
     mocks.disconnectComposioApp.mockReset()
     mocks.updateComposioConnectionAlias.mockReset()
   })
@@ -139,6 +148,33 @@ describe("useComposioApps", () => {
     expect(catalog().error).toBe(failure)
   })
 
+  it.each([true, false])(
+    "reconnect targets the selected account without allocating or prematurely completing (%s)",
+    async (success) => {
+      const response = {
+        redirectUrl: "https://connect.composio.dev/link",
+        connectedAccountId: "ca-existing",
+      }
+      mocks.reconnectComposioConnection.mockResolvedValue(
+        success ? { ok: response } : { err: new Error("Unavailable") }
+      )
+      const connect = renderWithClient(() => useConnectComposioApp())
+      const operation = connect().mutateAsync({
+        slug: "confluence",
+        connectionId: "ca-existing",
+      })
+      if (success) await expect(operation).resolves.toEqual(response)
+      else await expect(operation).rejects.toThrow("Unavailable")
+      expect(mocks.reconnectComposioConnection).toHaveBeenCalledWith(
+        "user-1",
+        "confluence",
+        "ca-existing"
+      )
+      expect(mocks.connectComposioApp).not.toHaveBeenCalled()
+      expect(mocks.trackCompletion).not.toHaveBeenCalled()
+    }
+  )
+
   it("connects and invalidates every catalog that exposes app tools", async () => {
     const response = {
       redirectUrl: "https://app.composio.dev/link/lt_123",
@@ -162,6 +198,78 @@ describe("useComposioApps", () => {
       queryKey: ["automation-tools"],
     })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["agent-tools"] })
+  })
+
+  it("does not track an old account's pending connection after an account switch", async () => {
+    let finish!: (value: unknown) => void
+    mocks.connectComposioApp.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    const connect = renderWithClient(() => useConnectComposioApp())
+    const request = connect().mutateAsync({ slug: "outlook" })
+    await waitFor(() =>
+      expect(mocks.connectComposioApp).toHaveBeenCalledWith(
+        "user-1",
+        "outlook",
+        {}
+      )
+    )
+    mocks.uid = "user-2"
+    finish({
+      ok: {
+        redirectUrl: "https://app.composio.dev/link/old",
+        connectedAccountId: "ca-old",
+      },
+    })
+    await expect(request).rejects.toThrow("The signed-in account changed.")
+    expect(mocks.trackCompletion).not.toHaveBeenCalled()
+  })
+
+  it("reserves the same app across separate mutation instances before the response", async () => {
+    let finish!: (value: unknown) => void
+    mocks.connectComposioApp.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    const first = renderWithClient(() => useConnectComposioApp())
+    const second = renderWithClient(() => useConnectComposioApp())
+    const pending = first().mutateAsync({ slug: "outlook" })
+    await waitFor(() =>
+      expect(mocks.connectComposioApp).toHaveBeenCalledTimes(1)
+    )
+    await expect(second().mutateAsync({ slug: "outlook" })).rejects.toThrow(
+      "Finish the current account connection"
+    )
+    expect(mocks.connectComposioApp).toHaveBeenCalledTimes(1)
+    finish({
+      ok: {
+        redirectUrl: "https://app.composio.dev/link/new",
+        connectedAccountId: "ca-reserved",
+      },
+    })
+    await pending
+  })
+  it("releases a failed request reservation so another button can retry", async () => {
+    mocks.connectComposioApp
+      .mockRejectedValueOnce(new Error("failed"))
+      .mockResolvedValueOnce({
+        ok: {
+          redirectUrl: "https://app.composio.dev/link/new",
+          connectedAccountId: "ca-retried",
+        },
+      })
+    const first = renderWithClient(() => useConnectComposioApp())
+    const second = renderWithClient(() => useConnectComposioApp())
+    await expect(first().mutateAsync({ slug: "outlook" })).rejects.toThrow(
+      "failed"
+    )
+    await expect(
+      second().mutateAsync({ slug: "outlook" })
+    ).resolves.toMatchObject({ connectedAccountId: "ca-retried" })
+    expect(mocks.connectComposioApp).toHaveBeenCalledTimes(2)
   })
 
   it("disconnects and invalidates every catalog that exposes app tools", async () => {

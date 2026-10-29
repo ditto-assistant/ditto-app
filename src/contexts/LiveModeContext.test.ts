@@ -2546,3 +2546,64 @@ describe("Live camera connection safety", () => {
     expect(socket.send).toHaveBeenCalledOnce()
   })
 })
+
+describe("live view state", () => {
+  function openSession(): MockWebSocket {
+    const socket = webSockets[0]
+    socket.readyState = MockWebSocket.OPEN
+    socket.onopen?.()
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: "session_started",
+        sessionId: "live-session-1",
+        resumeToken: "resume-token-1",
+        resumed: false,
+      }),
+    } as MessageEvent)
+    return socket
+  }
+
+  it("opens every session as the orb", async () => {
+    const live = renderLiveModeProvider()
+    expect(live().liveView()).toBe("orb")
+    await live().startLiveMode()
+    openSession()
+    expect(live().isActive()).toBe(true)
+    expect(live().liveView()).toBe("orb")
+  })
+
+  it("expands and minimizes without touching the socket", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSession()
+    socket.send.mockClear()
+
+    live().setLiveView("expanded")
+    expect(live().liveView()).toBe("expanded")
+    live().setLiveView("orb")
+    expect(live().liveView()).toBe("orb")
+    live().setLiveView("expanded")
+
+    expect(webSockets).toHaveLength(1)
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(socket.send).not.toHaveBeenCalled()
+    expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+    expect(live().isActive()).toBe(true)
+    expect(live().state()).toBe("listening")
+  })
+
+  it("resets view and action caption when the session ends", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    openSession()
+    live().setLiveView("expanded")
+    live().setActionCaption("Opening Memory settings…")
+    expect(live().actionCaption()).toBe("Opening Memory settings…")
+
+    live().stopLiveMode()
+
+    expect(live().isActive()).toBe(false)
+    expect(live().liveView()).toBe("orb")
+    expect(live().actionCaption()).toBeNull()
+  })
+})

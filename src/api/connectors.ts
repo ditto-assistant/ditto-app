@@ -2,6 +2,7 @@ import { z } from "zod"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
+import type { User } from "firebase/auth"
 
 // How a connector authenticates. Drives which credential form the Connections
 // tab renders for a given provider.
@@ -96,6 +97,9 @@ export const ConnectionCapabilitiesSchema = z.object({
     .nullable()
     .optional()
     .transform((v) => v ?? false),
+  // Sending messages does not imply that this provider supports typing.
+  // Older backends omit this field; callers must require an explicit true.
+  canSendTyping: z.boolean().optional(),
   sendHint: z.string().optional().default(""),
   sendMode: ConnectorSendModeSchema,
 })
@@ -271,9 +275,22 @@ export function disconnectConnection(id: string): Promise<Result<void>> {
 // kinds (degrades to "file" so the chip still renders); `url` is present when
 // the backend can serve the asset (an image with a url renders inline).
 export const ConnectorAttachmentSchema = z.object({
-  type: z.enum(["image", "video", "audio", "file"]).catch("file"),
+  type: z
+    .enum([
+      "image",
+      "video",
+      "audio",
+      "file",
+      "poll",
+      "event",
+      "album",
+      "unsupported",
+      "emoji",
+    ])
+    .catch("file"),
   name: z.string().optional().default(""),
   url: z.string().optional().default(""),
+  sourceId: z.string().optional(),
 })
 export type ConnectorAttachment = z.infer<typeof ConnectorAttachmentSchema>
 
@@ -562,7 +579,8 @@ export function sendConnectorMessage(
   sessionID: string,
   text: string,
   actionId: string,
-  opts: ConnectorSendOptions = {}
+  opts: ConnectorSendOptions = {},
+  user?: User
 ): Promise<Result<ConnectorMessage>> {
   const files = opts.files ?? []
   const mentions = opts.mentions ?? []
@@ -572,6 +590,7 @@ export function sendConnectorMessage(
     ConnectorMessageEnvelopeSchema,
     {
       method: "POST",
+      user,
       // Multipart only when there is something to upload: a plain message keeps
       // the small JSON body (and its much tighter server-side size limit).
       body:
@@ -616,13 +635,14 @@ const connectorThreadURL = (uid: string, sessionID: string) =>
 export function reactToConnectorMessage(
   sessionID: string,
   messageID: string,
-  emoji: string
+  emoji: string,
+  user?: User
 ): Promise<Result<ConnectorMessage>> {
   return fetchDittoAPI(
     (uid) =>
       `${connectorThreadURL(uid, sessionID)}/messages/${encodeURIComponent(messageID)}/reactions`,
     ConnectorMessageEnvelopeSchema,
-    { method: "POST", body: { emoji } }
+    { method: "POST", body: { emoji }, user }
   ).then((r) => (r.err ? r : { ok: r.ok.message }))
 }
 
@@ -639,13 +659,15 @@ export function listConnectorReactionOptions(
 export function editConnectorMessage(
   sessionID: string,
   messageID: string,
-  text: string
+  text: string,
+  user?: User,
+  actionId?: string
 ): Promise<Result<ConnectorMessage>> {
   return fetchDittoAPI(
     (uid) =>
       `${connectorThreadURL(uid, sessionID)}/messages/${encodeURIComponent(messageID)}`,
     ConnectorMessageEnvelopeSchema,
-    { method: "PATCH", body: { text } }
+    { method: "PATCH", body: { text, ...(actionId ? { actionId } : {}) }, user }
   ).then((r) => (r.err ? r : { ok: r.ok.message }))
 }
 
@@ -656,14 +678,20 @@ export function editConnectorMessage(
 export function deleteConnectorMessage(
   sessionID: string,
   messageID: string,
-  forEveryone: boolean
+  forEveryone: boolean,
+  user?: User,
+  actionId?: string
 ): Promise<Result<void>> {
-  const query = forEveryone ? "?forEveryone=true" : ""
+  const params = new URLSearchParams()
+  if (forEveryone) params.set("forEveryone", "true")
+  if (actionId) params.set("actionId", actionId)
+  const serialized = params.toString()
+  const query = serialized ? `?${serialized}` : ""
   return fetchDittoAPI(
     (uid) =>
       `${connectorThreadURL(uid, sessionID)}/messages/${encodeURIComponent(messageID)}${query}`,
     z.unknown().transform((): void => undefined),
-    { method: "DELETE" }
+    { method: "DELETE", user }
   )
 }
 

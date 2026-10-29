@@ -244,7 +244,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "how do I connect a chat app",
     ],
     howTo: [
-      "Open Connections → Apps & services",
+      "Open Connections → Connectors",
       "Search or filter the catalog and pick the app you want; its status says whether it is connected",
       "For catalog apps, approve access in Composio's hosted connection flow, then return to Ditto",
       "Open it to connect or change what Ditto can do there (chat apps sync history and can host a /ditto bot; Google exposes per-service tools; GitHub scopes to the repositories you install it on)",
@@ -1154,7 +1154,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     deepLink: "/connections/apps",
     exampleQueries: ["send an email", "can you email someone for me"],
     howTo: [
-      "Open Connections → Apps & services and toggle Gmail on",
+      "Open Connections → Connectors and toggle Gmail on",
       "Approve access in the Google sign-in popup",
       "In chat, ask Ditto to draft or send an email — it'll show you before sending",
     ],
@@ -1175,7 +1175,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "schedule a meeting",
     ],
     howTo: [
-      "Open Connections → Apps & services and toggle Google Calendar on",
+      "Open Connections → Connectors and toggle Google Calendar on",
       "Approve access in the Google sign-in popup",
       "Ask Ditto things like 'what's on my calendar Friday?' or 'schedule a 3pm sync tomorrow'",
     ],
@@ -1191,7 +1191,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     kind: "integration",
     deepLink: "/connections/apps",
     exampleQueries: ["create a Google Doc", "summarize my doc"],
-    howTo: ["Connect Docs in Connections → Apps & services"],
+    howTo: ["Connect Docs in Connections → Connectors"],
     keywords: ["documents", "google"],
     requires: ["docs-connected"],
   },
@@ -1204,7 +1204,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     kind: "integration",
     deepLink: "/connections/apps",
     exampleQueries: ["make a spreadsheet", "update my sheet"],
-    howTo: ["Connect Sheets in Connections → Apps & services"],
+    howTo: ["Connect Sheets in Connections → Connectors"],
     keywords: ["spreadsheets", "google"],
     requires: ["sheets-connected"],
   },
@@ -1218,7 +1218,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     deepLink: "/connections/apps",
     exampleQueries: ["connect my GitHub", "let Ditto work on my repo"],
     howTo: [
-      "Open Connections → Apps & services and connect GitHub",
+      "Open Connections → Connectors and connect GitHub",
       "Authorize Ditto for the repos you want it to work on",
       "Start a Ditto Code task and pick the repo (or paste its github.com URL in chat)",
       "Review and approve the task card to let it run",

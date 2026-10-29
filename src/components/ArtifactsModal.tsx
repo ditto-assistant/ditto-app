@@ -99,6 +99,7 @@ import {
   redeployAgentApp,
 } from "@/api/agentJobs"
 import type { ContentV2 } from "@/api/getMemories"
+import { fetchMemoryBySourcePairID } from "@/api/getSingleMemory"
 import {
   type ArtifactPresentedEventData,
   prompt,
@@ -295,6 +296,7 @@ import {
   artifactActionCapabilities,
   artifactDisplayKind,
   artifactViewerCapabilities,
+  deployedAppFrameURL,
   isAudioArtifact,
   isBookmarkArtifact,
   isCsvArtifact,
@@ -306,6 +308,7 @@ import {
   isMarkdownArtifact,
   isPdfArtifact,
   getArtifactKindLabel,
+  legacyHtmlFrameSandbox,
 } from "@/lib/artifactTypes"
 import {
   csvColumnCount,
@@ -705,6 +708,7 @@ export function groupArtifactsByProject(
   options: { namespaceByAgent?: boolean } = {}
 ): ProjectGroup[] {
   const groups = new Map<string, ProjectGroup>()
+  const managedRepositories = new Set<string>()
   for (const artifact of artifacts) {
     const meta = artifact.metadata as Record<string, unknown> | undefined
 
@@ -742,6 +746,8 @@ export function groupArtifactsByProject(
     const groupKey = groupAgentId
       ? scopedArtifactGroupKey(groupAgentId, dir)
       : dir
+    if (meta?.isRepoArchive === true || meta?.isRepoPlaceholder === true)
+      managedRepositories.add(groupKey)
     let group = groups.get(groupKey)
     if (!group) {
       group = {
@@ -792,8 +798,11 @@ export function groupArtifactsByProject(
     }
   }
 
-  // Filter out single-file "folders" like "notes/" — only show 2+ file projects
-  const result = Array.from(groups.values()).filter((g) => g.fileCount >= 2)
+  // A managed repository intentionally has one resource. Keep ordinary
+  // single-file folders out of Projects while retaining those repositories.
+  const result = Array.from(groups.values()).filter(
+    (g) => g.fileCount >= 2 || managedRepositories.has(g.key)
+  )
   return result.sort((a, b) => b.created.localeCompare(a.created))
 }
 
@@ -978,6 +987,7 @@ const getBookmarkPreview = (artifact: AgentArtifact) =>
   truncateText(
     metadataString(artifact, "assistantMessage") ||
       metadataString(artifact, "userMessage") ||
+      artifact.title ||
       artifact.path,
     180
   )
@@ -3205,7 +3215,7 @@ const HippiusBucketArtifactViewer: Component<{
                     </p>
                   </div>
                   <span class="hidden shrink-0 rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground md:inline">
-                    {getArtifactKindLabel(artifact())}
+                    {getArtifactKindLabel(artifact(), props.read?.attachment)}
                   </span>
                 </div>
                 <Show when={canEdit() && isDirty()}>
@@ -7794,10 +7804,25 @@ ${instruction}`
   }
 
   const openFileDetails = (artifact: AgentArtifact) => {
+    const read = selectedRead()
+    const kgID = activeKgID()
+    // The read query is scoped to the current principal and graph. Reuse its
+    // attachment only for the exact row revision it describes.
+    const attachment =
+      read &&
+      read.artifact.id === artifact.id &&
+      read.revision === artifact.revision &&
+      read.artifact.userId === artifact.userId &&
+      read.artifact.agentId === artifact.agentId &&
+      (read.artifact.kgId ?? "") === (artifact.kgId ?? "") &&
+      kgID !== undefined &&
+      (read.artifact.kgId ?? "") === kgID
+        ? read.attachment
+        : undefined
     const fields: ArtifactDetailsData["fields"] = [
       {
         label: t(msg("Type")),
-        value: getArtifactKindLabel(artifact) || t(msg("File")),
+        value: getArtifactKindLabel(artifact, attachment) || t(msg("File")),
       },
       { label: t(msg("Path")), value: artifact.path, mono: true },
     ]
@@ -8715,7 +8740,10 @@ ${instruction}`
                             artifact.path}
                         </h3>
                         <span class="hidden shrink-0 rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground md:inline">
-                          {getArtifactKindLabel(artifact)}
+                          {getArtifactKindLabel(
+                            artifact,
+                            selectedRead()?.attachment
+                          )}
                         </span>
                       </Show>
                       <Show
@@ -11170,13 +11198,61 @@ const SavedItemListItem: Component<{
   )
 }
 
+const bookmarkPairText = (parts: ContentV2[] | undefined) =>
+  parts
+    ?.filter((part) => part.type === "text")
+    .map((part) => part.content ?? "")
+    .join("")
+    .trim() || undefined
+
 const BookmarkArtifactBody: Component<{
   artifact: AgentArtifact
   class?: string
 }> = (props) => {
-  const userMessage = () => metadataString(props.artifact, "userMessage")
-  const assistantMessage = () =>
+  const storedUserMessage = () => metadataString(props.artifact, "userMessage")
+  const storedAssistantMessage = () =>
     metadataString(props.artifact, "assistantMessage")
+  // A bookmark in an encrypted graph keeps no copy of the exchange: its
+  // metadata is not sealed, so the server stores only the pair's id. Read the
+  // text from the memory pair itself, which the server opens for the viewer.
+  const [pairText, setPairText] = createSignal<{
+    user?: string
+    assistant?: string
+  }>()
+  const [pairLoading, setPairLoading] = createSignal(false)
+  createEffect(
+    on(
+      () =>
+        storedUserMessage() || storedAssistantMessage()
+          ? ""
+          : props.artifact.sourcePairID,
+      (sourcePairID) => {
+        setPairText(undefined)
+        setPairLoading(false)
+        if (!sourcePairID) return
+        let live = true
+        onCleanup(() => {
+          live = false
+        })
+        setPairLoading(true)
+        fetchMemoryBySourcePairID(sourcePairID)
+          .then((memory) => {
+            if (!live) return
+            setPairText({
+              user: bookmarkPairText(memory.input),
+              assistant: bookmarkPairText(memory.output),
+            })
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            if (live) setPairLoading(false)
+          })
+      }
+    )
+  )
+  const userMessage = () => storedUserMessage() || pairText()?.user
+  const assistantMessage = () =>
+    storedAssistantMessage() || pairText()?.assistant
 
   return (
     <div
@@ -11207,7 +11283,19 @@ const BookmarkArtifactBody: Component<{
           </section>
         </Show>
 
-        <Show when={!userMessage() && !assistantMessage()}>
+        <Show when={pairLoading()}>
+          <div
+            role="status"
+            class="flex min-h-[260px] items-center justify-center rounded-md border border-border bg-card p-8"
+          >
+            <Loader2 class="h-5 w-5 animate-spin text-muted-foreground" />
+            <span class="sr-only">
+              <T>Loading bookmark</T>
+            </span>
+          </div>
+        </Show>
+
+        <Show when={!pairLoading() && !userMessage() && !assistantMessage()}>
           <div class="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-md border border-border bg-card p-8 text-center">
             <BookmarkCheck class="h-10 w-10 text-muted-foreground/50" />
             <p class="text-sm font-medium">
@@ -11807,7 +11895,7 @@ const CsvTablePreview: Component<{
   )
 }
 
-const ArtifactBody: Component<{
+export const ArtifactBody: Component<{
   artifact: AgentArtifact
   readLoading: boolean
   readError: Error | null
@@ -11867,6 +11955,15 @@ const ArtifactBody: Component<{
   const generatedPdfSource = createMemo(() =>
     isGeneratedPdfArtifact(props.artifact)
   )
+  // Share this decision between the editor gate and live preview. Rejected
+  // metadata must neither load as a live app nor suppress the HTML editor.
+  const serviceUrl = createMemo(() => {
+    const raw = props.artifact.metadata?.serviceUrl
+    return (
+      deployedAppFrameURL(typeof raw === "string" ? raw : undefined) ||
+      undefined
+    )
+  })
   const nativeBottomReachabilityClass = () =>
     props.nativeBottomReachability
       ? "native-bottom-reachability-scroll"
@@ -11941,8 +12038,7 @@ const ArtifactBody: Component<{
           displayKind() === "html" &&
           props.viewMode === "edit" &&
           props.canEdit &&
-          !((props.artifact.metadata as Record<string, unknown> | undefined)
-            ?.serviceUrl as string | undefined)
+          !serviceUrl()
         }
       >
         <SourceCodeEditor
@@ -11954,13 +12050,6 @@ const ArtifactBody: Component<{
       </Match>
       <Match when={displayKind() === "html"}>
         {(() => {
-          // Memoize serviceUrl so iframe doesn't reload on every query refetch
-          const serviceUrl = createMemo(() => {
-            const m = props.artifact.metadata as
-              | Record<string, unknown>
-              | undefined
-            return (m?.serviceUrl as string | undefined) || undefined
-          })
           const meta = () =>
             props.artifact.metadata as Record<string, unknown> | undefined
           return (
@@ -12033,19 +12122,34 @@ const ArtifactBody: Component<{
                   </div>
                 </Show>
               </div>
-              <iframe
-                sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
-                class="flex-1 border-0 bg-white"
-                src={serviceUrl() || undefined}
-                srcdoc={
-                  serviceUrl()
-                    ? undefined
-                    : extractHtmlFromCodeBlock(props.content)
+              {/* A srcdoc frame would share the app's origin, so inline HTML
+                  never gets allow-same-origin. serviceUrl has already passed
+                  deployedAppFrameURL, so the live frame is always an https
+                  run.app URL with the supported deployment shape. These
+                  full-stack apps keep their origin for relative fetches,
+                  storage and cookies. One frame per mode, so a stale srcdoc never
+                  covers a live URL. */}
+              <Show
+                when={serviceUrl()}
+                keyed
+                fallback={
+                  <iframe
+                    sandbox={legacyHtmlFrameSandbox()}
+                    class="flex-1 border-0 bg-white"
+                    srcdoc={extractHtmlFromCodeBlock(props.content)}
+                    title={t(msg("HTML Preview"))}
+                  />
                 }
-                title={
-                  serviceUrl() ? t(msg("Live App")) : t(msg("HTML Preview"))
-                }
-              />
+              >
+                {(url) => (
+                  <iframe
+                    sandbox={legacyHtmlFrameSandbox(url)}
+                    class="flex-1 border-0 bg-white"
+                    src={url}
+                    title={t(msg("Live App"))}
+                  />
+                )}
+              </Show>
             </div>
           )
         })()}
@@ -12301,7 +12405,7 @@ const ArtifactBody: Component<{
               <Show
                 when={props.artifact.metadata?.source === "hippius"}
                 fallback={t(msg("{{kind}} stored from this agent."), {
-                  kind: getArtifactKindLabel(props.artifact),
+                  kind: getArtifactKindLabel(props.artifact, props.attachment),
                 })}
               >
                 <T>Stored in your Hippius bucket.</T>

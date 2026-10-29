@@ -1,0 +1,109 @@
+.prompt-suggestion-ghost {
+  position: absolute;
+  inset: 0 0 44px;
+  z-index: 20;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  pointer-events: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.5;
+  text-align: start;
+}
+
+.prompt-suggestion-text {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  text-align: start;
+  white-space: pre-wrap;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.prompt-suggestion-text[data-ready="true"]:hover {
+  color: var(--foreground);
+  background: color-mix(in oklch, var(--foreground) 10%, transparent);
+}
+
+.prompt-suggestion-text[data-ready="false"] {
+  pointer-events: none;
+  cursor: default;
+}
+
+.prompt-suggestion-mirror {
+  position: absolute;
+  inset: 0 0 auto;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+/* V2 deliberately owns resting min-height with !important. Ghost content is
+   measured with the textarea's exact font/padding and temporarily extends it. */
+.v2-product-shell
+  .composer-message-box-row
+  textarea[data-has-prompt-suggestion="true"] {
+  min-height: var(
+    --prompt-suggestion-height,
+    var(--v2-composer-control)
+  ) !important;
+}
+
+.prompt-suggestion-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 8px;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.prompt-suggestion-accept,
+.prompt-suggestion-dismiss {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.prompt-suggestion-accept:enabled:hover,
+.prompt-suggestion-dismiss:hover {
+  color: var(--foreground);
+  background: var(--muted);
+}
+
+.prompt-suggestion-accept:focus-visible,
+.prompt-suggestion-dismiss:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.prompt-suggestion-accept:disabled {
+  cursor: default;
+}
+.prompt-suggestion-accept kbd {
+  font: inherit;
+}
+
+@media (min-width: 768px) {
+  .prompt-suggestion-ghost {
+    font-size: 0.875rem;
+  }
+}
+
+@media (pointer: coarse) {
+  .prompt-suggestion-accept kbd {
+    display: none;
+  }
+}

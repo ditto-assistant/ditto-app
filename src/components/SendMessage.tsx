@@ -34,7 +34,6 @@ import {
   Navigation,
   Paperclip,
   Pencil,
-  PhoneCall,
   Sparkles,
   Square,
   Trash2,
@@ -138,6 +137,8 @@ import {
 } from "@/contexts/ComposeContext"
 import { msg, T, useT, Var } from "@/i18n"
 import { useLiveMode } from "@/contexts/LiveModeContext"
+import { liveDockObstacleRef } from "@/lib/liveDockObstacles"
+import { LiveModeButton } from "@/components/live/LiveModeDock"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
@@ -252,6 +253,11 @@ import {
   writeChatAppRecallPreference,
 } from "@/lib/memorySourcePreferences"
 import { onGenUIResponse } from "@/lib/genUIEvents"
+import {
+  type LivePromptControl,
+  onLivePromptRequest,
+} from "@/lib/livePromptEvents"
+import { createAsideQueue, runAside } from "@/lib/composerAside"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
@@ -260,6 +266,9 @@ import {
 } from "@/lib/genUIProvenance"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
+import { usePromptAutocomplete } from "@/hooks/usePromptAutocompletePreference"
+import { usePromptSuggestions } from "@/hooks/usePromptSuggestions"
+import { PromptSuggestionGhost } from "@/components/composer/PromptSuggestionGhost"
 import {
   CODE_NEW_TASK_DRAFT_AGENT,
   codeTaskDraft,
@@ -729,7 +738,6 @@ function waitForEnqueueAck(
 interface SendMessageProps {
   onCameraOpen: () => void
   onImageCapture: (handler: (imageDataURL: string) => void) => void
-  onTemporaryChatOpen: () => void
   scrollToBottomControl?: ScrollToBottomControl | null
 }
 
@@ -1395,6 +1403,7 @@ export default function SendMessage(props: SendMessageProps) {
     approvePendingModerationResponse,
     revealPendingModerationResponse,
     flagOptimisticInputForAndroidModeration,
+    setAutoDecision,
     finalizeOptimisticMessage,
     rollbackOptimisticMessage,
     setImagePartial,
@@ -1454,9 +1463,6 @@ export default function SendMessage(props: SendMessageProps) {
       resolveThreadTitlePending(threadID, false)
     }
   }
-  // True on the Temporary Chats surface, where the composer's Temporary button
-  // reads as toggled on: it is no longer an action you still have to take.
-  const isTemporaryContext = createMemo(() => temporaryComposerActive())
   const { viewArtifact } = useArtifactViewer()
   const {
     message,
@@ -1845,6 +1851,20 @@ export default function SendMessage(props: SendMessageProps) {
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
   const [mentionOpenedFromMenu, setMentionOpenedFromMenu] = createSignal(false)
+  const [mentionAppsExpanded, setMentionAppsExpanded] = createSignal(false)
+  createEffect(
+    on(
+      () => [
+        contextPickerActive(),
+        mentionQuery(),
+        authUser()?.uid,
+        accountScopedStateVersion(),
+        activeThreadId(),
+        activeKgID(),
+      ],
+      () => setMentionAppsExpanded(false)
+    )
+  )
   const [composerMentions, setComposerMentions] = createSignal<
     ComposerContextMention[]
   >([])
@@ -2247,8 +2267,8 @@ export default function SendMessage(props: SendMessageProps) {
       "mcp_server",
       "repository",
     ]
-    return kinds.flatMap((kind) =>
-      mentionItems()
+    return kinds.flatMap((kind) => {
+      const matching = mentionItems()
         .filter(
           (item) =>
             item.kind === kind &&
@@ -2264,8 +2284,53 @@ export default function SendMessage(props: SendMessageProps) {
               fuzzyFileScore(q, `${b.label} ${b.detail}`)
             : 0
         )
-        .slice(0, maxPerGroup)
-    )
+      if (kind !== "app") return matching.slice(0, maxPerGroup)
+      const expanded = mentionAppsExpanded()
+      const apps = expanded ? matching : matching.slice(0, maxPerGroup)
+      // A next page may contain eligible matches even when this page has none.
+      // Only connected-app tools grant discovery of additional app pages;
+      // generic MCP/native connection IDs do not imply vendor app access.
+      const policy = mentionPolicy()
+      const appTools =
+        agentToolCatalog.status === "success"
+          ? untrackedQueryData(agentToolCatalog)?.tools
+          : undefined
+      const morePages =
+        composioApps.hasNextPage &&
+        (policy.kind === "unrestricted" ||
+          (policy.kind === "restricted" &&
+            appTools?.some(
+              (tool) =>
+                (tool.group === "composio" || tool.group === "app") &&
+                policy.connections.has(tool.connectionId)
+            )))
+      if (expanded && morePages) {
+        apps.push({
+          key: "app-action:more",
+          kind: "app",
+          action: "more_apps",
+          label: composioApps.isFetchingNextPage
+            ? t(msg("Loading apps…"))
+            : composioApps.isFetchNextPageError
+              ? t(msg("Retry loading apps"))
+              : t(msg("Load more apps")),
+          detail: "",
+          token: "",
+          disabled: composioApps.isFetchingNextPage,
+        })
+      }
+      if (matching.length > maxPerGroup || morePages || expanded) {
+        apps.push({
+          key: expanded ? "app-action:collapse" : "app-action:expand",
+          kind: "app",
+          action: expanded ? "collapse_apps" : "expand_apps",
+          label: expanded ? t(msg("Show fewer apps")) : t(msg("View all apps")),
+          detail: "",
+          token: "",
+        })
+      }
+      return apps
+    })
   })
 
   const contextMentionsForMessage = (
@@ -2307,6 +2372,21 @@ export default function SendMessage(props: SendMessageProps) {
     serializeComposerMentions(value, composerMentions())
 
   const handleMentionSelect = (item: MentionOption) => {
+    if (item.action) {
+      if (item.disabled) return
+      if (item.action === "more_apps") {
+        if (!composioApps.isFetchingNextPage) {
+          void composioApps.fetchNextPage()
+        }
+      } else {
+        setMentionIndex(0)
+        setMentionAppsExpanded(item.action === "expand_apps")
+      }
+      // Touch sheets keep their search field focused; desktop keeps typing in
+      // the composer. These controls never insert a token or close the picker.
+      if (!isPhoneComposer()) scheduleMentionTextareaFocus({ force: true })
+      return
+    }
     const msg = composerText()
     const start = mentionStartPos()
     const before = msg.slice(0, start)
@@ -4425,6 +4505,8 @@ export default function SendMessage(props: SendMessageProps) {
       if (!sameQueueAccount())
         return { status: "queued", turnID: result.command?.turnID }
       applyQueueCommandEvent(result.event)
+      if (!a2uiAction && !codeChromeActive() && !codeThreadComposerActive())
+        promptSuggestions.markSent(targetAgentID, target.kgID)
       toast.success(t(msg("Queued for this agent")))
       return {
         status: "queued",
@@ -4946,6 +5028,7 @@ export default function SendMessage(props: SendMessageProps) {
           // The stream can outlive an account switch; the notice is for the
           // account that sent the message.
           if (authUser()?.uid !== queuedByUID) return
+          setAutoDecision(routing)
           announceStrongestModel(routing, t)
         },
         onPairID: (id) => {
@@ -5533,6 +5616,52 @@ export default function SendMessage(props: SendMessageProps) {
           }
         }
       }
+      // Home and old /chat/main links can address a Space's Main before its
+      // directory metadata has loaded. Resolve that alias before uploads,
+      // optimistic rows and stream subscriptions capture a different chat ID.
+      if (
+        target.kgID &&
+        (targetThreadId === MAIN_SESSION_ID ||
+          (!targetThreadId &&
+            (!pendingAgent || draftWritesMain || homePlacement === "main")))
+      ) {
+        const resolvingThread = activeThreadId()
+        const resolvingDraft = pendingAgentThread()
+        const ensured = await ensureSpaceMain(userID, target.kgID)
+        if (
+          !sameSubmissionAccount() ||
+          !activeGraphTargetMatches(target, activeGraph()) ||
+          activeThreadId() !== resolvingThread ||
+          pendingAgentThread() !== resolvingDraft
+        ) {
+          if (
+            !composerRevisions.owns(
+              submissionRevision,
+              observeComposerRevision()
+            )
+          ) {
+            retainFailedSubmission(
+              submissionRevision,
+              submittedDraft,
+              submittedMentions
+            )
+          }
+          return {
+            status: "blocked",
+            reason:
+              "The chat target changed before the message was sent. Your original draft is kept for recovery.",
+          }
+        }
+        if (ensured.err || !ensured.ok) {
+          notifyError(ensured.err, t, {
+            operation: t(msg("Couldn't start the chat")),
+            where: "Chat composer",
+          })
+          return { status: "blocked", reason: "Couldn't start the chat." }
+        }
+        targetThreadId = ensured.ok.id
+        registerThreadMetadata(ensured.ok)
+      }
       // The turn starts a new conversation in a thread that already holds one,
       // so the feed marks where it begins.
       const conversationStart: ConversationStart | undefined = homePlacement
@@ -5632,28 +5761,6 @@ export default function SendMessage(props: SendMessageProps) {
       if (homePlacement) {
         // Placed: the target is an existing thread, so nothing is created.
       } else if (pendingAgent && draftWritesMain) {
-        if (target.kgID) {
-          const ensured = await ensureSpaceMain(userID, target.kgID)
-          if (ensured.err || !ensured.ok) {
-            notifyError(ensured.err, t, {
-              operation: t(msg("Couldn't start the chat")),
-              where: "Chat composer",
-            })
-            return { status: "blocked", reason: "Couldn't start the chat." }
-          }
-          if (
-            authUser()?.uid !== userID ||
-            !activeGraphTargetMatches(target, activeGraph()) ||
-            pendingAgentThread() !== pendingAgent
-          ) {
-            return {
-              status: "blocked",
-              reason: "The chat target changed before the message was sent.",
-            }
-          }
-          targetThreadId = ensured.ok.id
-          registerThreadMetadata(ensured.ok)
-        }
         // Personal Main stays the `main` alias; that send creates its row.
         clearPendingAgentThread()
         queryClient.invalidateQueries({ queryKey: ["sessions"] })
@@ -6130,6 +6237,8 @@ export default function SendMessage(props: SendMessageProps) {
           setRollbackData(null)
           dispatchMemoryUpdated({ action: "created" })
           if (!user.isLoading) user.refetch()
+          if (!submittedGenUIAction && !messageEdit && !submittedCodeThreadID)
+            promptSuggestions.markSent(targetAgentID, target.kgID)
           return {
             status:
               result.command.disposition === "starting" ? "started" : "queued",
@@ -6173,6 +6282,7 @@ export default function SendMessage(props: SendMessageProps) {
           },
           onModelRouting: (routing) => {
             if (!sameSubmissionAccount()) return
+            setAutoDecision(routing)
             announceStrongestModel(routing, t)
           },
           onPairID: (id) => {
@@ -6255,6 +6365,8 @@ export default function SendMessage(props: SendMessageProps) {
         }
         // Invalidate conversation count so frontend stays in sync
         dispatchMemoryUpdated({ action: "created" })
+        if (!submittedGenUIAction && !messageEdit && !submittedCodeThreadID)
+          promptSuggestions.markSent(targetAgentID, target.kgID)
         receipt = { status: "completed" }
       } catch (error) {
         if (!sameSubmissionAccount())
@@ -6587,26 +6699,56 @@ export default function SendMessage(props: SendMessageProps) {
   // it to draft a report (file_feedback_for_team). Same out-of-band submit as
   // card responses above: the person's draft and attachments are set aside
   // and restored, never sent or consumed.
+  // One aside at a time, each once the composer is free: a second request, or
+  // one arriving mid-reply, would otherwise hit handleSubmit's busy guards
+  // and be dropped. The draft is swapped only when it is this aside's turn.
+  // An open message edit also holds asides back: submitting during it would
+  // take the edit path and replace the message being edited.
+  const enqueueAside = createAsideQueue({
+    isBusy: () =>
+      submitInFlight ||
+      !!editingMessage() ||
+      (!canUseThreadQueue() && isWaitingForResponse()),
+  })
+  const asideComposer = {
+    message,
+    setMessage,
+    mentions: composerMentions,
+    setMentions: (value: ComposerContextMention[]) =>
+      setComposerMentions(value),
+    images,
+    setImages,
+    documents,
+    setDocuments,
+    audios,
+    setAudios,
+    isEditing: () => !!editingMessage(),
+    submit: (options?: { targetThreadID?: string }) =>
+      handleSubmit(undefined, options),
+  }
+  const submitAside = (
+    text: string,
+    options?: { targetThreadID?: string },
+    control?: LivePromptControl
+  ): Promise<ComposeSubmitReceipt> =>
+    enqueueAside(() => runAside(asideComposer, text, options, control))
   onMount(() => {
-    const stopListening = onErrorFeedbackRequest(async ({ prompt }) => {
-      const draft = message()
-      const pendingImages = images()
-      const pendingDocuments = documents()
-      const pendingAudios = audios()
-      try {
-        setImages([])
-        setDocuments([])
-        setAudios([])
-        setMessage(prompt)
-        await Promise.resolve()
-        return await handleSubmit()
-      } finally {
-        setMessage(draft)
-        setImages(pendingImages)
-        setDocuments(pendingDocuments)
-        setAudios(pendingAudios)
-      }
-    })
+    const stopListening = onErrorFeedbackRequest(({ prompt }) =>
+      submitAside(prompt)
+    )
+    onCleanup(stopListening)
+  })
+
+  // Live Mode prompting an agent by voice: the same out-of-band submit, so the
+  // message appears in the feed as the user's own and the draft survives.
+  onMount(() => {
+    const stopListening = onLivePromptRequest(({ text, threadId }, control) =>
+      submitAside(
+        text,
+        threadId ? { targetThreadID: threadId } : undefined,
+        control
+      )
+    )
     onCleanup(stopListening)
   })
 
@@ -6775,6 +6917,28 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.isComposing || promptComposing()) return
+    if (
+      !mentionActive() &&
+      e.key === "Tab" &&
+      !e.shiftKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      acceptPromptSuggestion()
+    ) {
+      e.preventDefault()
+      return
+    }
+    if (
+      !mentionActive() &&
+      e.key === "Escape" &&
+      promptSuggestions.suggestion()
+    ) {
+      e.preventDefault()
+      promptSuggestions.dismiss()
+      return
+    }
     // Escape also dismisses an empty or loading skill picker.
     if (mentionActive() && e.key === "Escape") {
       e.preventDefault()
@@ -6913,6 +7077,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
     const val = e.currentTarget.value
     setComposerText(val)
+    updatePromptSelection(e.currentTarget)
     setComposerMentions((current) =>
       activeComposerContextMentions(val, current)
     )
@@ -7261,11 +7426,6 @@ export default function SendMessage(props: SendMessageProps) {
     setIsVoiceRecording(true)
   }
 
-  const startLiveMode = () => {
-    if (isSimulator) return gate()
-    liveMode.startLiveMode()
-  }
-
   const startMeetingMode = () => {
     if (isSimulator) return gate()
     liveMode.startMeetingMode()
@@ -7304,6 +7464,64 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   // Memoize expensive class computation
+  const promptAutocompleteEnabled = usePromptAutocomplete()
+  const [promptSelection, setPromptSelection] = createSignal<
+    readonly [number, number]
+  >([0, 0])
+  const [promptComposing, setPromptComposing] = createSignal(false)
+  const [promptGhostHeight, setPromptGhostHeight] = createSignal(0)
+  const updatePromptSelection = (textarea: HTMLTextAreaElement) => {
+    const start = textarea.selectionStart ?? 0
+    const end = textarea.selectionEnd ?? start
+    setPromptSelection((previous) =>
+      previous[0] === start && previous[1] === end ? previous : [start, end]
+    )
+  }
+  const promptSuggestions = usePromptSuggestions({
+    user: authUser,
+    accountVersion: accountScopedStateVersion,
+    agentId: () => pendingAgentThread()?.agentId ?? activeAgentId(),
+    kgId: activeKgID,
+    enabled: promptAutocompleteEnabled,
+    blocked: () =>
+      !aiDataConsentAccepted() ||
+      !!composerWriteBlockedReason() ||
+      temporaryComposerActive() ||
+      codeChromeActive() ||
+      codeThreadComposerActive() ||
+      !!editingMessage() ||
+      mentionActive() ||
+      isVoiceRecording() ||
+      images().length > 0 ||
+      documents().length > 0 ||
+      audios().length > 0 ||
+      visibleComposerMentions(composerText()).length > 0,
+    busy: () =>
+      isUploading() ||
+      (!pendingAgentThread() &&
+        (isVisibleAgentStreaming() ||
+          isThreadWaiting(activeAgentId()) ||
+          activeQueuedCount() > 0)),
+    focused: isTextareaFocused,
+    text: composerText,
+    selection: promptSelection,
+    composing: promptComposing,
+    newThread: () => !!pendingAgentThread(),
+    skipMemories: () => !memoryRecallEnabled(),
+    memorySourceProviders,
+  })
+  const acceptPromptSuggestion = () => {
+    const accepted = promptSuggestions.accept()
+    if (accepted === null) return false
+    setComposerText(accepted)
+    const textarea = textAreaRef
+    if (canFocusTextareaNode(textarea)) {
+      textarea.focus({ preventScroll: true })
+      textarea.setSelectionRange(accepted.length, accepted.length)
+      updatePromptSelection(textarea)
+    }
+    return true
+  }
   const textareaClass = createMemo(() =>
     cn(
       "resize-none w-full px-3 py-2.5 pr-12 rounded-lg transition-all", // Added pr-12 for button space
@@ -7871,6 +8089,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   return (
     <div
+      ref={liveDockObstacleRef}
       class="composer-shell-root relative w-full z-200 border-t border-border"
       style={{
         background: "var(--footer-background)",
@@ -7918,6 +8137,7 @@ export default function SendMessage(props: SendMessageProps) {
           class="composer-form-body px-3 py-2 relative w-full"
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={v2ComposerLayout()}
+          data-voice-recording={isVoiceRecording() ? "true" : undefined}
           style={{
             "--v2-picker-viewport-height": composerDrawerViewportHeight()
               ? `${composerDrawerViewportHeight()}px`
@@ -8552,7 +8772,7 @@ export default function SendMessage(props: SendMessageProps) {
                 <div
                   id="message-edit-status"
                   role="status"
-                  class="mb-2 flex min-h-11 items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"
+                  class="message-edit-status mb-2 flex min-h-11 items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"
                 >
                   <div class="flex min-w-0 items-center gap-2 text-sm">
                     <Pencil class="h-4 w-4 shrink-0 text-primary" />
@@ -8702,6 +8922,17 @@ export default function SendMessage(props: SendMessageProps) {
                     isMac
                   )}
                   onKeyDown={handleKeyDown}
+                  onKeyUp={(event) =>
+                    updatePromptSelection(event.currentTarget)
+                  }
+                  onSelect={(event) =>
+                    updatePromptSelection(event.currentTarget)
+                  }
+                  onCompositionStart={() => setPromptComposing(true)}
+                  onCompositionEnd={(event) => {
+                    setPromptComposing(false)
+                    updatePromptSelection(event.currentTarget)
+                  }}
                   on:pointerdown={{
                     handleEvent: focusNativeComposerOnPointerDown,
                     capture: true,
@@ -8710,6 +8941,7 @@ export default function SendMessage(props: SendMessageProps) {
                   data-has-composer-mentions={
                     visibleComposerMentions(composerText()).length > 0
                   }
+                  data-has-prompt-suggestion={!!promptSuggestions.suggestion()}
                   aria-autocomplete="list"
                   aria-controls={
                     mentionActive() ? "composer-mention-listbox" : undefined
@@ -8729,8 +8961,9 @@ export default function SendMessage(props: SendMessageProps) {
                   onScroll={(event) =>
                     setComposerScrollTop(event.currentTarget.scrollTop)
                   }
-                  onFocus={() => {
+                  onFocus={(event) => {
                     setIsTextareaFocused(true)
+                    updatePromptSelection(event.currentTarget)
                     requestAnimationFrame(scrollTextareaIntoView)
                   }}
                   onBlur={(event) => {
@@ -8759,19 +8992,21 @@ export default function SendMessage(props: SendMessageProps) {
                     scheduleMentionTextareaFocus({ force: true })
                   }}
                   placeholder={
-                    shouldQueueSubmit()
-                      ? composerHasText()
-                        ? t(msg("Queue a follow-up..."))
-                        : activeQueuedCount() > 0
-                          ? t(msg("{{count}} queued"), {
-                              count: activeQueuedCount(),
-                            })
-                          : isVisibleAgentStreaming()
-                            ? t(msg("Ditto is typing..."))
-                            : defaultComposerPlaceholder()
-                      : isVisibleAgentStreaming() && !composerHasText()
-                        ? t(msg("Ditto is typing..."))
-                        : defaultComposerPlaceholder()
+                    promptSuggestions.suggestion()
+                      ? ""
+                      : shouldQueueSubmit()
+                        ? composerHasText()
+                          ? t(msg("Queue a follow-up..."))
+                          : activeQueuedCount() > 0
+                            ? t(msg("{{count}} queued"), {
+                                count: activeQueuedCount(),
+                              })
+                            : isVisibleAgentStreaming()
+                              ? t(msg("Ditto is typing..."))
+                              : defaultComposerPlaceholder()
+                        : isVisibleAgentStreaming() && !composerHasText()
+                          ? t(msg("Ditto is typing..."))
+                          : defaultComposerPlaceholder()
                   }
                   disabled={isUploading()}
                   class={cn(
@@ -8780,6 +9015,12 @@ export default function SendMessage(props: SendMessageProps) {
                       "relative z-10 bg-transparent text-transparent caret-primary selection:bg-primary/25"
                   )}
                   style={{
+                    "--prompt-suggestion-height": promptGhostHeight()
+                      ? `${promptGhostHeight()}px`
+                      : undefined,
+                    "min-height": promptGhostHeight()
+                      ? `${promptGhostHeight()}px`
+                      : undefined,
                     "background-color":
                       visibleComposerMentions(composerText()).length > 0
                         ? "transparent"
@@ -8793,6 +9034,14 @@ export default function SendMessage(props: SendMessageProps) {
                         : 1,
                     cursor: isUploading() ? "not-allowed" : "text",
                   }}
+                />
+                <PromptSuggestionGhost
+                  suggestion={promptSuggestions.suggestion()}
+                  textarea={textAreaRef}
+                  scrollTop={composerScrollTop()}
+                  onHeight={setPromptGhostHeight}
+                  onAccept={acceptPromptSuggestion}
+                  onDismiss={promptSuggestions.dismiss}
                 />
               </div>
 
@@ -9306,17 +9555,6 @@ export default function SendMessage(props: SendMessageProps) {
                           >
                             <Show when={hasAudioInput()}>
                               <DropdownMenuItem
-                                onClick={startLiveMode}
-                                disabled={
-                                  isUploading() || isWaitingForResponse()
-                                }
-                                onPointerDown={vibrateLight}
-                                class="v2-composer-menu-item"
-                              >
-                                <PhoneCall class="v2-icon" />
-                                <span>Live mode</span>
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
                                 onClick={startMeetingMode}
                                 disabled={
                                   isUploading() || isWaitingForResponse()
@@ -9521,30 +9759,6 @@ export default function SendMessage(props: SendMessageProps) {
                                   <Button
                                     variant="ghost"
                                     size="icon"
-                                    onClick={startLiveMode}
-                                    disabled={
-                                      isUploading() || isWaitingForResponse()
-                                    }
-                                    aria-label={t(msg("Live mode"))}
-                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                                    onPointerDown={vibrateLight}
-                                  >
-                                    <PhoneCall class="h-5 w-5" />
-                                  </Button>
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                  {isUploading()
-                                    ? t(msg("Uploading files..."))
-                                    : isWaitingForResponse()
-                                      ? t(msg("Waiting for response..."))
-                                      : t(msg("Live mode"))}
-                                </TooltipContent>
-                              </Tooltip>
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
                                     onClick={startMeetingMode}
                                     disabled={
                                       isUploading() || isWaitingForResponse()
@@ -9607,19 +9821,6 @@ export default function SendMessage(props: SendMessageProps) {
                             </Tooltip>
                             <DropdownMenuContent align="end">
                               <DropdownMenuItem
-                                onClick={startLiveMode}
-                                disabled={
-                                  isUploading() || isWaitingForResponse()
-                                }
-                                onPointerDown={vibrateLight}
-                                class="h-12"
-                              >
-                                <PhoneCall class="mr-2 h-4 w-4" />
-                                <span>
-                                  <T>Live Mode</T>
-                                </span>
-                              </DropdownMenuItem>
-                              <DropdownMenuItem
                                 onClick={startMeetingMode}
                                 disabled={
                                   isUploading() || isWaitingForResponse()
@@ -9648,45 +9849,6 @@ export default function SendMessage(props: SendMessageProps) {
                         </Show>
                       </Show>
 
-                      <Show when={!codeChromeActive()}>
-                        <div class="v2-composer-temporary-slot">
-                          <Tooltip>
-                            <TooltipTrigger
-                              type="button"
-                              data-testid="composer-temporary-chat"
-                              classList={{ "is-active": isTemporaryContext() }}
-                              aria-label={t(msg("Temporary chat"))}
-                              aria-pressed={isTemporaryContext()}
-                              data-active={isTemporaryContext()}
-                              onClick={() => {
-                                // A toggle: on the surface already, pressing it
-                                // again returns to Chats instead of re-opening
-                                // what is already open.
-                                if (temporaryComposerActive()) {
-                                  track("temporary_chat", {
-                                    action: "close",
-                                    entry: "composer",
-                                  })
-                                  composerSurfaces.openNewChat()
-                                  return
-                                }
-                                track("temporary_chat", {
-                                  action: "view",
-                                  entry: "composer",
-                                })
-                                props.onTemporaryChatOpen()
-                              }}
-                              onPointerDown={vibrateLight}
-                            >
-                              <V2Icon name="temporary-chat" />
-                            </TooltipTrigger>
-                            <TooltipContent>
-                              <T>Temporary chat. Not saved to memory.</T>
-                            </TooltipContent>
-                          </Tooltip>
-                        </div>
-                      </Show>
-
                       {/* Keep Stop reachable beside a follow-up or file draft.
                           An empty streaming composer retains its single Stop. */}
                       <div
@@ -9713,6 +9875,29 @@ export default function SendMessage(props: SendMessageProps) {
                                 <T>Stop generation</T>
                               </TooltipContent>
                             </Tooltip>
+                          </Show>
+                          {/* Live mode sits just left of Send (temporary
+                              chat moved to the header). It steps aside for a
+                              separate Stop so the row never holds three. */}
+                          <Show
+                            when={
+                              !codeChromeActive() &&
+                              !showSeparateStop() &&
+                              hasAudioInput()
+                            }
+                          >
+                            {/* Live may start mid-reply: voice prompts queue
+                                until the composer is free. Not mid-upload: a
+                                voice prompt sets the draft and attachments
+                                aside, which would race the upload. */}
+                            <LiveModeButton
+                              placement="composer"
+                              disabledReason={
+                                isUploading()
+                                  ? t(msg("Uploading files..."))
+                                  : undefined
+                              }
+                            />
                           </Show>
                           <Tooltip>
                             <TooltipTrigger

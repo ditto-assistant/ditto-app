@@ -1,10 +1,11 @@
 import { batch, createSignal } from "solid-js"
 import { registerSW } from "virtual:pwa-register"
-import { version as appVersion } from "../../package.json"
 import {
   flushRegisteredDrafts,
   hasUnflushedDrafts,
 } from "@/lib/draftFlushRegistry"
+import { APP_VERSION as appVersion } from "@/lib/appVersion"
+import { activateWorker } from "@/lib/pwaActivation"
 
 // Configure update check intervals and retry parameters
 const CONFIG = {
@@ -15,7 +16,6 @@ const CONFIG = {
   RETRY_BACKOFF_MULTIPLIER: 2, // Double delay each retry
   MAX_RETRIES: 5,
   UPDATE_TIMEOUT_MS: 5000, // Max time for update check
-  RELOAD_DELAY_MS: 500, // Delay before reload to ensure SW activation
   // How long the app gets to signal that it rendered before a waiting worker
   // is activated WITHOUT consent. This is the anti-deadlock escape hatch: if
   // the cached build never starts, there is no composer to protect and no
@@ -214,27 +214,6 @@ const safeLocalStorage = {
   },
 }
 
-const clearBuildCaches = async () => {
-  if (!("caches" in window)) return
-
-  const staleCachePattern = /vite|workbox|js-assets|styles/i
-  const cacheNames = await caches.keys()
-  await Promise.all(
-    cacheNames
-      .filter((cacheName) => staleCachePattern.test(cacheName))
-      .map((cacheName) => {
-        logger.info(`Clearing cache: ${cacheName}`)
-        return caches.delete(cacheName)
-      })
-  )
-}
-
-const clearBuildCachesWithLogging = () => {
-  clearBuildCaches().catch((err) => {
-    logger.error("Failed to clear build caches", err)
-  })
-}
-
 // Attempt to check for updates with retry logic
 const checkForUpdatesWithRetry = (
   registration: ServiceWorkerRegistration,
@@ -376,9 +355,8 @@ export const initUpdateService = () => {
       state.lastCheckedVersion = storedVersion
       logger.info("Update detected", { from: storedVersion, to: appVersion })
 
-      // Force clear webpack/vite chunk cache to reload all lazy components
-      clearBuildCachesWithLogging()
-
+      // Workbox owns precache revisions, including the newly installed shell.
+      // Deleting its cache here destroys the build we just activated.
       // Set flag to force reload lazy components
       safeLocalStorage.setItem("force-reload-lazy", "true")
       logger.info("Lazy components will be refreshed on next access")
@@ -391,11 +369,19 @@ export const initUpdateService = () => {
     if (validateVersion(appVersion)) {
       safeLocalStorage.setItem("app-version", appVersion)
     } else {
-      logger.error("Invalid app version in package.json", appVersion)
+      logger.error("Invalid app version", appVersion)
     }
 
+    const runningWorker = navigator.serviceWorker?.controller
+    let workerRegistration: ServiceWorkerRegistration | undefined
     // Register service worker with update detection
     const updateSW = registerSW({
+      onNeedReload() {
+        // The activation attempt below owns reloads. The plugin otherwise
+        // reloads every client when another tab activates a worker, including
+        // after a timed-out attempt has already offered Retry.
+        if (!workerRegistration) window.location.reload()
+      },
       onNeedRefresh() {
         state.status = "update-ready"
         state.needsRefresh = true
@@ -411,6 +397,7 @@ export const initUpdateService = () => {
           return
         }
 
+        workerRegistration = registration
         logger.info("Service worker registered successfully")
 
         // Setup offline/online detection and update checks
@@ -459,30 +446,34 @@ export const initUpdateService = () => {
     activateWaitingWorker = async () => {
       logger.info("Applying update")
       safeLocalStorage.setItem("force-reload-lazy", "true")
-      clearBuildCachesWithLogging()
       const attempt = activationAttempt
-      // Keep the fallback independent of updateSW's promise: a worker which
-      // never responds must not strand the user on a pending button forever.
-      const reloadTimer = setTimeout(() => {
-        if (attempt !== activationAttempt) return
-        try {
-          logger.info("Forcing complete page reload")
-          window.location.reload()
-        } catch (error) {
-          failActivation(attempt, error)
+      if (workerRegistration) {
+        const worker = workerRegistration.waiting
+        if (!worker) {
+          // Another client may already have activated the offered worker.
+          if (
+            workerRegistration.active &&
+            workerRegistration.active !== runningWorker
+          ) {
+            await activateWorker(workerRegistration.active, async () => {})
+            if (attempt === activationAttempt) window.location.reload()
+          } else {
+            state.status = "idle"
+            state.needsRefresh = false
+            clearActivationTimeout()
+            setApplying(false)
+            window.dispatchEvent(createUpdateEvent(UPDATE_READY, { ...state }))
+          }
+          return
         }
-      }, CONFIG.RELOAD_DELAY_MS * 4)
-      try {
-        // Prompt mode reloads when the new worker takes control.
-        await updateSW(true)
-      } catch (error) {
-        clearTimeout(reloadTimer)
-        if (attempt !== activationAttempt) return
-        logger.error("Failed to activate the waiting worker", error)
-        // Preserve the hard-reload recovery for a failed worker activation.
-        // If navigation is blocked, the shared timeout exposes Retry update.
-        window.location.reload()
+        // A successful postMessage is not a successful activation. Never
+        // reload back into the old worker on a fixed two-second timer.
+        await activateWorker(worker, () => updateSW(true))
+        if (attempt === activationAttempt) window.location.reload()
+        return
       }
+      // Registration can still be starting on the broken-build recovery path.
+      await updateSW(true)
     }
     window.__updateSW = activateWaitingWorker
     startBootWatchdog()
@@ -600,13 +591,13 @@ const activateNow = async (attempt?: number): Promise<void> => {
       await window.__updateSW()
     } else {
       logger.warn("Update function not available, falling back to hard reload")
-      clearBuildCachesWithLogging()
       window.location.reload()
     }
   } catch (error) {
     if (attempt !== undefined && attempt !== activationAttempt) return
     logger.error("Failed to apply update", error)
-    window.location.reload()
+    if (attempt !== undefined) failActivation(attempt, error)
+    else window.location.reload()
   }
 }
 

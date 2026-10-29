@@ -67,6 +67,15 @@ export const SessionMetadataSchema = z
     // their endpoint identity here. This — not the "inference:<slug>" default
     // title — is what identifies the thread, so renames never break it.
     kind: z.string().optional(),
+    remoteControl: z
+      .object({
+        sessionId: z.string(),
+        harness: z.string().optional(),
+        inference: z.enum(["router", "native"]),
+        transport: z.enum(["cli", "channels"]),
+      })
+      .optional()
+      .catch(undefined),
     inference: z
       .object({
         endpointId: z.string().optional(),

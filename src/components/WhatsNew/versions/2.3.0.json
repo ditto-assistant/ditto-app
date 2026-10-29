@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Authorize Pay-As-You-Go Refills",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Confirm refills during checkout",
+          "description": "Pay-as-you-go refills now include the required payment authorization in checkout, so you can complete setup in one flow without a separate card-setup step."
+        },
+        {
+          "type": "fixed",
+          "title": "Clearer refill and payment notices",
+          "description": "Billing now applies your refill settings consistently and surfaces notices in the app when a payment or refill needs attention."
+        }
+      ]
+    }
+  ]
+}

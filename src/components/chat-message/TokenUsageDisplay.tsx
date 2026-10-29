@@ -1,13 +1,31 @@
-import { ChevronDown, Coins } from "@/components/v2/V2AppIcons"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { ChevronDown } from "@/components/v2/V2AppIcons"
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
 
 import type { TokenUsage } from "@/api/LLM"
-import { msg, T, useT, Var } from "@/i18n"
+import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
 import { formatCompactTokens, formatMessageCost } from "@/lib/billingFormat"
+import { autoEffortName, autoTierLevel, autoTierName } from "@/lib/autoDecision"
 import { cn } from "@/lib/utils"
 
 interface TokenUsageDisplayProps {
   usage: TokenUsage
+  /** Only the breakdown, always open: for a dialog that is its own surface. */
+  detailsOnly?: boolean
+}
+
+/**
+ * The one-line price of a reply: its cost, or why there is none to show.
+ * Shared by the inline line and the reply's ⋯ menu.
+ */
+export function usageCostLabel(usage: TokenUsage, t: TranslateFn): string {
+  if (usage.byok) return t(msg("Billed by your provider"))
+  if (usage.coveredByDitto)
+    return t(msg("{{cost}} covered by Ditto"), {
+      cost: formatMessageCost(usage.coveredCostCredits),
+    })
+  if (!usage.billed) return t(msg("No Ditto charge"))
+  if (!usage.costAvailable) return t(msg("Cost unavailable"))
+  return formatMessageCost(usage.costCredits)
 }
 
 const exactCountFormatter = new Intl.NumberFormat("en-US", {
@@ -36,16 +54,7 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
     )
   })
 
-  const costLabel = createMemo(() => {
-    if (props.usage.byok) return t(msg("Billed by your provider"))
-    if (props.usage.coveredByDitto)
-      return t(msg("{{cost}} covered by Ditto"), {
-        cost: formatMessageCost(props.usage.coveredCostCredits),
-      })
-    if (!props.usage.billed) return t(msg("No Ditto charge"))
-    if (!props.usage.costAvailable) return t(msg("Cost unavailable"))
-    return formatMessageCost(props.usage.costCredits)
-  })
+  const costLabel = createMemo(() => usageCostLabel(props.usage, t))
 
   const breakdown = () => props.usage.estimatedInputBreakdown
   const execution = () => props.usage.execution
@@ -125,255 +134,332 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
       provenance.requestedModel !== provenance.finalModel
     )
   })
+  // The single model line repeats what one clean attempt would say, so the
+  // attempt list appears only when there is a story to tell: a retry, a
+  // failure, a fallback, or attempts the backend did not list.
+  const showAttempts = createMemo(() => {
+    const provenance = execution()
+    const attempts = provenance?.attempts ?? []
+    if ((provenance?.totalAttempts ?? attempts.length) > 1) return true
+    return attempts.some(
+      (attempt) =>
+        attempt.outcome !== "succeeded" ||
+        attempt.errorSummary ||
+        attempt.fallbackReason
+    )
+  })
+  const answeredModel = () => execution()?.finalModel ?? props.usage.model
+  const seconds = (ms: number) =>
+    t(msg("{{seconds}} s"), { seconds: (ms / 1000).toFixed(1) })
 
   return (
-    <div class="chat-token-usage mt-1.5 text-[11px] text-muted-foreground/70">
-      <button
-        type="button"
-        aria-expanded={expanded()}
-        onClick={() => setExpanded((v) => !v)}
-        class="chat-token-usage-trigger flex items-center gap-1 rounded px-1 py-0.5 -mx-1 hover:text-muted-foreground hover:bg-muted/40 transition-colors"
-        title={t(msg("Token usage and billing for this message"))}
-      >
-        <Coins class="h-3 w-3" />
-        <span class="chat-token-usage-summary font-medium tabular-nums text-muted-foreground">
-          {costLabel()}
-        </span>
-        <Show when={routing()}>
-          <span
-            class="chat-token-usage-auto text-muted-foreground"
-            data-testid="token-usage-auto-summary"
-            title={t(msg("Auto picked the model for this reply"))}
-          >
-            {autoPickedModel()
-              ? t(msg("· Auto picked {{model}}"), { model: autoPickedModel() })
-              : t(msg("· Auto picked the model"))}
+    <div
+      class={cn(
+        "min-w-0",
+        props.detailsOnly
+          ? "chat-token-usage-details text-sm text-muted-foreground"
+          : "chat-token-usage mt-1.5 text-[11px] text-muted-foreground/70"
+      )}
+      data-expanded={expanded() ? "" : undefined}
+    >
+      <Show when={!props.detailsOnly}>
+        <button
+          type="button"
+          aria-expanded={expanded()}
+          onClick={() => setExpanded((v) => !v)}
+          class="chat-token-usage-trigger relative -mx-1 flex max-w-[calc(100%+0.5rem)] min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left whitespace-nowrap transition-colors before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] hover:bg-muted/40 hover:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+          title={t(msg("Token usage and billing for this message"))}
+        >
+          <span class="chat-token-usage-summary min-w-0 truncate font-medium tabular-nums text-muted-foreground">
+            {costLabel()}
           </span>
-        </Show>
-        <ChevronDown
-          class={cn(
-            "chat-token-usage-chevron h-3 w-3 transition-transform",
-            expanded() && "rotate-180"
-          )}
-        />
-      </button>
-      <Show when={expanded()}>
-        <div class="mt-1 max-w-[min(34rem,calc(100vw-2rem))] overflow-hidden rounded-md border border-border/50 bg-muted/30 px-2.5 py-2 space-y-1 dark:bg-muted/20">
-          <Show when={requestedMismatch() && execution()}>
-            {(provenance) => (
-              <p class="mb-1 rounded bg-muted/60 px-2 py-1 text-muted-foreground">
-                <T>
-                  Requested <Var>{provenance().requestedModel}</Var>; completed
-                  with <Var>{provenance().finalModel}</Var> after provider
-                  fallback.
-                </T>
-              </p>
-            )}
-          </Show>
-          <Show when={execution()}>
-            {(provenance) => (
-              <section
-                aria-label={t(msg("Model execution attempts"))}
-                class="space-y-1 border-b border-border/40 pb-1"
-              >
-                <Show when={routing()}>
-                  <div
-                    class="flex flex-wrap justify-between gap-x-3"
-                    data-testid="token-usage-auto"
-                  >
-                    <span>
-                      {autoLevelLabel()
-                        ? t(msg("Auto · {{level}}"), {
-                            level: autoLevelLabel(),
-                          })
-                        : t(msg("Auto"))}
-                    </span>
-                    <span class="font-medium">{autoReasonLabel()}</span>
-                  </div>
-                </Show>
-                <div class="flex flex-wrap justify-between gap-x-3">
-                  <span>
-                    <T>Requested</T>
-                  </span>
-                  <span class="break-all font-medium">
-                    {provenance().requestedModel}
-                  </span>
-                </div>
-                <div class="flex flex-wrap justify-between gap-x-3">
-                  <span>
-                    <T>Completed</T>
-                  </span>
-                  <span class="break-all font-medium">
-                    {provenance().finalModel ?? props.usage.model} ·{" "}
-                    {provenance().finalProvider ??
-                      t(msg("provider unavailable"))}
-                  </span>
-                </div>
-                <ol class="space-y-1 pt-1">
-                  <For each={provenance().attempts}>
-                    {(attempt) => (
-                      <li class="rounded border border-border/30 px-2 py-1">
-                        <div class="flex flex-wrap items-baseline justify-between gap-x-2">
-                          <strong>
-                            <T>
-                              Try <Var>{attempt.ordinal}</Var>
-                            </T>
-                            <Show when={attempt.finalBilled}>
-                              {" · "}
-                              <T>Final billed attempt</T>
-                            </Show>
-                          </strong>
-                          <span>
-                            {attempt.outcome.replaceAll("_", " ")}
-                            {attempt.durationMs != null
-                              ? ` · ${attempt.durationMs} ms`
-                              : ""}
-                          </span>
-                        </div>
-                        <div class="break-words text-muted-foreground/70">
-                          {attempt.canonicalModel} · {attempt.provider}
-                          {attempt.apiSurface ? ` · ${attempt.apiSurface}` : ""}
-                        </div>
-                        <Show
-                          when={attempt.errorSummary || attempt.fallbackReason}
-                        >
-                          <div class="max-h-20 overflow-auto break-words text-muted-foreground/70">
-                            {attempt.errorSummary ?? attempt.fallbackReason}
-                          </div>
-                        </Show>
-                      </li>
-                    )}
-                  </For>
-                </ol>
-              </section>
-            )}
-          </Show>
-          {/* A measured 0ms is still a time; only a turn with none is hidden. */}
-          <Show when={totalDurationMs() !== undefined}>
-            <div
-              class="flex items-baseline justify-between gap-3"
-              data-testid="token-usage-time"
+          <Show when={routing()}>
+            {/* Only the model's name: the composer already says Auto is on,
+              and the details say why it chose. It gives way first on a
+              narrow rail so the cost stays whole. */}
+            <span
+              class="chat-token-usage-auto min-w-0 shrink-[999] truncate"
+              data-testid="token-usage-auto-summary"
+              title={t(msg("Chosen by Auto"))}
             >
-              <span>
-                <T>Time</T>
-              </span>
-              <span class="tabular-nums">
-                {t(msg("{{seconds}} s"), {
-                  seconds: ((totalDurationMs() ?? 0) / 1000).toFixed(1),
-                })}
-              </span>
-            </div>
+              {"· "}
+              {autoPickedModel() || t(msg("Auto"))}
+            </span>
           </Show>
-          <UsageRow label={t(msg("Total tokens"))} value={totalTokens()} />
-          <Show when={execution()?.totalAttempts}>
-            {(count) => (
-              <div>
-                {count() === 1
-                  ? t(msg("1 try"))
-                  : t(msg("{{count}} tries"), { count: count() })}
-              </div>
+          <ChevronDown
+            class={cn(
+              "chat-token-usage-chevron h-3 w-3 flex-none transition-transform",
+              expanded() && "rotate-180"
             )}
-          </Show>
-          <UsageRow
-            label={t(msg("Input"))}
-            value={props.usage.inputTokens}
-            note={
-              cachePercent() > 0
-                ? t(msg("{{pct}}% from cache"), { pct: cachePercent() })
-                : undefined
-            }
           />
-          <UsageRow
-            label={t(msg("Output"))}
-            value={props.usage.outputTokens}
-            note={
-              props.usage.reasoningTokens
-                ? t(msg("incl. {{count}} reasoning"), {
-                    count: exactCountFormatter.format(
-                      props.usage.reasoningTokens
-                    ),
-                  })
-                : undefined
-            }
-          />
-          <Show when={(props.usage.embeddingCharacters ?? 0) > 0}>
-            <UsageRow
-              label={t(msg("Embedding billable characters"))}
-              value={props.usage.embeddingCharacters}
-            />
-          </Show>
-          <div class="flex items-baseline justify-between gap-3 border-t border-border/40 pt-1">
-            <span>
-              {props.usage.coveredByDitto ? (
-                <T>Would have cost</T>
-              ) : (
-                <T>Cost</T>
+        </button>
+      </Show>
+      <Show when={props.detailsOnly || expanded()}>
+        <div
+          class={cn(
+            "chat-token-usage-panel w-full divide-y divide-border/40",
+            props.detailsOnly
+              ? "[&>*]:py-2.5"
+              : "mt-1.5 max-w-[34rem] rounded-md border border-border/50 bg-muted/30 px-3 text-xs dark:bg-muted/20 [&>*]:py-2"
+          )}
+        >
+          <section
+            aria-label={t(msg("Model execution attempts"))}
+            class="space-y-1.5"
+          >
+            <Show when={requestedMismatch() && execution()}>
+              {(provenance) => (
+                <div class="text-muted-foreground">
+                  <T>
+                    Requested <Var>{provenance().requestedModel}</Var>;
+                    completed with <Var>{provenance().finalModel}</Var> after
+                    provider fallback.
+                  </T>
+                </div>
               )}
-            </span>
-            <span class="tabular-nums font-medium text-muted-foreground">
-              {props.usage.coveredByDitto
-                ? formatMessageCost(props.usage.coveredCostCredits)
-                : costLabel()}
-            </span>
-          </div>
-          <Show when={props.usage.coveredByDitto}>
-            <div class="flex items-baseline justify-between gap-3 font-medium text-emerald-600 dark:text-emerald-400">
-              <span>
-                <T>You paid</T>
+            </Show>
+            <DetailRow label={t(msg("Model"))}>
+              <span class="font-medium text-muted-foreground">
+                {answeredModel()}
               </span>
-              <span>
-                <T>$0 · Covered by Ditto</T>
-              </span>
-            </div>
-          </Show>
-          <Show when={props.usage.agentTurns > 1}>
-            <div class="text-muted-foreground/60">
-              <T>
-                <Var>{props.usage.agentTurns}</Var> model calls, with input
-                re-sent (and re-counted) each step
-              </T>
-            </div>
-          </Show>
-          <Show when={breakdown()}>
-            {(b) => (
-              <div class="border-t border-border/40 pt-1 text-muted-foreground/60">
-                <div class="mb-0.5">
-                  <T>First-call input (estimated):</T>
+              {/* With provenance but no provider, say so rather than leave
+                  it looking like the provider was simply not shown. */}
+              <Show
+                when={execution()?.finalProvider}
+                fallback={
+                  <Show when={execution()}>
+                    <span class="text-muted-foreground/60">
+                      {" · "}
+                      {t(msg("provider unavailable"))}
+                    </span>
+                  </Show>
+                }
+              >
+                {(provider) => (
+                  <span class="text-muted-foreground/60"> · {provider()}</span>
+                )}
+              </Show>
+            </DetailRow>
+            <Show when={routing()}>
+              <div data-testid="token-usage-auto">
+                <div class="font-medium text-muted-foreground">
+                  {autoLevelLabel()
+                    ? t(msg("Tuned by Auto · {{level}}"), {
+                        level: autoLevelLabel(),
+                      })
+                    : t(msg("Tuned by Auto"))}
                 </div>
-                <div class="flex flex-wrap gap-x-3">
-                  <span>
-                    <T>
-                      system{" "}
-                      <Var>{formatCompactTokens(b().systemPromptTokens)}</Var>
-                    </T>
-                  </span>
-                  <span>
-                    <T>
-                      tools{" "}
-                      <Var>{formatCompactTokens(b().toolSchemaTokens)}</Var>
-                    </T>
-                  </span>
-                  <span>
-                    <T>
-                      history{" "}
-                      <Var>{formatCompactTokens(b().historyTokens)}</Var>
-                    </T>
-                  </span>
-                </div>
+                <div class="text-muted-foreground/70">{autoReasonLabel()}</div>
               </div>
-            )}
-          </Show>
-          <div class="text-muted-foreground/50">{props.usage.model}</div>
+            </Show>
+            <Show when={autoTierName(routing()?.tier, t)}>
+              {(tier) => (
+                <DetailRow label={t(msg("Capability"))}>
+                  <span
+                    class="chat-auto-decision-tier"
+                    data-testid="token-usage-tier"
+                    data-tier={autoTierLevel(routing()?.tier)}
+                    data-label={tier()}
+                  >
+                    {tier()}
+                  </span>
+                </DetailRow>
+              )}
+            </Show>
+            <Show when={autoEffortName(routing()?.effort, t)}>
+              {(effort) => (
+                <DetailRow label={t(msg("Reasoning"))}>
+                  <span class="font-medium text-muted-foreground">
+                    {effort()}
+                  </span>
+                </DetailRow>
+              )}
+            </Show>
+            <Show when={showAttempts() && execution()}>
+              {(provenance) => (
+                <div class="space-y-1.5 pt-0.5">
+                  <Show when={(provenance().totalAttempts ?? 0) > 1}>
+                    <div class="text-muted-foreground/60">
+                      {t(msg("{{count}} tries"), {
+                        count: provenance().totalAttempts,
+                      })}
+                    </div>
+                  </Show>
+                  <ol class="space-y-1.5">
+                    <For each={provenance().attempts}>
+                      {(attempt) => (
+                        <li class="min-w-0">
+                          <div class="flex flex-wrap items-baseline justify-between gap-x-3">
+                            <span class="font-medium text-muted-foreground">
+                              <T>
+                                Try <Var>{attempt.ordinal}</Var>
+                              </T>
+                              <Show when={attempt.finalBilled}>
+                                {" · "}
+                                <T>Final billed attempt</T>
+                              </Show>
+                            </span>
+                            <span class="tabular-nums">
+                              {attempt.outcome.replaceAll("_", " ")}
+                              {attempt.durationMs != null
+                                ? ` · ${seconds(attempt.durationMs)}`
+                                : ""}
+                            </span>
+                          </div>
+                          <div class="[overflow-wrap:anywhere] text-muted-foreground/60">
+                            {attempt.canonicalModel} · {attempt.provider}
+                            {attempt.apiSurface
+                              ? ` · ${attempt.apiSurface}`
+                              : ""}
+                          </div>
+                          <Show
+                            when={
+                              attempt.errorSummary || attempt.fallbackReason
+                            }
+                          >
+                            <div class="max-h-20 overflow-auto [overflow-wrap:anywhere] text-muted-foreground/60">
+                              {attempt.errorSummary ?? attempt.fallbackReason}
+                            </div>
+                          </Show>
+                        </li>
+                      )}
+                    </For>
+                  </ol>
+                </div>
+              )}
+            </Show>
+          </section>
+          <div class="space-y-1">
+            {/* A measured 0ms is still a time; only a turn with none is hidden. */}
+            <Show when={totalDurationMs() !== undefined}>
+              <DetailRow label={t(msg("Time"))} testId="token-usage-time">
+                <span class="tabular-nums">
+                  {seconds(totalDurationMs() ?? 0)}
+                </span>
+              </DetailRow>
+            </Show>
+            <UsageRow label={t(msg("Total tokens"))} value={totalTokens()} />
+            <UsageRow
+              label={t(msg("Input"))}
+              value={props.usage.inputTokens}
+              note={
+                cachePercent() > 0
+                  ? t(msg("{{pct}}% from cache"), { pct: cachePercent() })
+                  : undefined
+              }
+            />
+            <UsageRow
+              label={t(msg("Output"))}
+              value={props.usage.outputTokens}
+              note={
+                props.usage.reasoningTokens
+                  ? t(msg("incl. {{count}} reasoning"), {
+                      count: exactCountFormatter.format(
+                        props.usage.reasoningTokens
+                      ),
+                    })
+                  : undefined
+              }
+            />
+            <Show when={(props.usage.embeddingCharacters ?? 0) > 0}>
+              <UsageRow
+                label={t(msg("Embedding billable characters"))}
+                value={props.usage.embeddingCharacters}
+              />
+            </Show>
+            <Show when={breakdown()}>
+              {(b) => (
+                <div class="pt-1 text-muted-foreground/60">
+                  <div>
+                    <T>First-call input (estimated):</T>
+                  </div>
+                  <div class="flex flex-wrap gap-x-3 tabular-nums">
+                    <span>
+                      <T>
+                        system{" "}
+                        <Var>{formatCompactTokens(b().systemPromptTokens)}</Var>
+                      </T>
+                    </span>
+                    <span>
+                      <T>
+                        tools{" "}
+                        <Var>{formatCompactTokens(b().toolSchemaTokens)}</Var>
+                      </T>
+                    </span>
+                    <span>
+                      <T>
+                        history{" "}
+                        <Var>{formatCompactTokens(b().historyTokens)}</Var>
+                      </T>
+                    </span>
+                  </div>
+                </div>
+              )}
+            </Show>
+          </div>
+          <div class="space-y-1">
+            <DetailRow
+              label={
+                props.usage.coveredByDitto
+                  ? t(msg("Would have cost"))
+                  : t(msg("Cost"))
+              }
+            >
+              <span class="font-medium tabular-nums text-muted-foreground">
+                {props.usage.coveredByDitto
+                  ? formatMessageCost(props.usage.coveredCostCredits)
+                  : costLabel()}
+              </span>
+            </DetailRow>
+            <Show when={props.usage.coveredByDitto}>
+              <DetailRow label={t(msg("You paid"))} tone="covered">
+                <T>$0 · Covered by Ditto</T>
+              </DetailRow>
+            </Show>
+            <Show when={props.usage.agentTurns > 1}>
+              <div class="text-muted-foreground/60">
+                <T>
+                  <Var>{props.usage.agentTurns}</Var> model calls, with input
+                  re-sent (and re-counted) each step
+                </T>
+              </div>
+            </Show>
+          </div>
         </div>
       </Show>
     </div>
   )
 }
 
+// A label and its value on one line. The label keeps its width; a long value
+// (a model id, a provider) wraps on its own side instead of pushing it out.
+function DetailRow(props: {
+  label: string
+  testId?: string
+  tone?: "covered"
+  children: JSX.Element
+}) {
+  return (
+    <div
+      class={cn(
+        "flex items-baseline justify-between gap-x-4",
+        props.tone === "covered" &&
+          "font-medium text-emerald-600 dark:text-emerald-400"
+      )}
+      data-testid={props.testId}
+    >
+      <span class="flex-none">{props.label}</span>
+      <span class="min-w-0 text-right [overflow-wrap:anywhere]">
+        {props.children}
+      </span>
+    </div>
+  )
+}
+
 function UsageRow(props: { label: string; value?: number; note?: string }) {
   return (
-    <div class="flex items-baseline justify-between gap-3">
-      <span>
+    <div class="flex items-baseline justify-between gap-x-4">
+      <span class="min-w-0">
         {props.label}
         <Show when={props.note}>
           <span class="text-muted-foreground/50"> ({props.note})</span>

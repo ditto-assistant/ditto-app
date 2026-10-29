@@ -946,6 +946,17 @@ button.v2-connector-attachment-state {
   gap: 6px;
 }
 
+/* Quick choices size themselves to their actual targets, including the larger
+   touch targets. A fixed eight-column grid both left empty slots and let 44px
+   buttons overlap 34px columns. Keep a long quick list scrollable beside More. */
+.v2-connector-reaction-picker:not(.is-expanded) .v2-connector-reaction-grid {
+  min-width: 0;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  overflow-x: auto;
+}
+
 .v2-connector-reaction-search input {
   width: 100%;
   min-height: 40px;
@@ -1613,6 +1624,14 @@ button.v2-connector-attachment-state {
     border-color: color-mix(in srgb, var(--v2-ink) 42%, var(--v2-line));
   }
 
+  /* The inline desktop shell draws its border on the shared frame. Keep the
+     error visible through that frame's important border and focus rules. */
+  .v2-product-shell
+    .has-inline-connector
+    .v2-composer-frame:has(.v2-connector-composer-field[aria-invalid="true"]) {
+    border-color: var(--destructive) !important;
+  }
+
   .v2-connector-composer-attach,
   .v2-connector-composer-send {
     border-color: transparent;
@@ -1853,7 +1872,7 @@ button.v2-connector-attachment-state {
 /* Everything reachable by thumb on a touch screen. 44px is the platform
    minimum on both iOS and Android, and these are the controls a mis-tap
    punishes most — a stray Delete is not undoable. */
-@media (pointer: coarse) {
+@media (any-pointer: coarse) {
   .v2-connector-message-menu {
     min-width: 216px;
   }
@@ -1868,6 +1887,13 @@ button.v2-connector-attachment-state {
     width: 44px;
     height: 44px;
   }
+  .v2-connector-reaction-search input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .v2-connector-reaction-picker.is-expanded .v2-connector-reaction-grid {
+    grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  }
   /* The pills under a bubble are toggles, not decoration. */
   .v2-connector-reaction {
     min-height: 32px;
@@ -1877,16 +1903,28 @@ button.v2-connector-attachment-state {
 
 /* The full picker on a phone: a bottom-anchored sheet rather than a tooltip
    pinned to a bubble that may be at the top of the screen. */
-@media (max-width: 640px) {
-  .v2-connector-reaction-picker.is-expanded {
+@media (max-width: 640px), (max-height: 500px) and (any-pointer: coarse) {
+  .v2-connector-reaction-picker {
+    width: max-content;
+  }
+
+  .v2-connector-reaction-picker,
+  .connector-message.is-own .v2-connector-reaction-picker {
     position: fixed;
-    left: 50%;
+    left: var(--v2-connector-picker-left, 50%);
     right: auto;
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    bottom: var(
+      --v2-connector-picker-bottom,
+      calc(12px + env(safe-area-inset-bottom, 0px))
+    );
     transform: translateX(-50%);
-    width: min(360px, calc(100vw - 24px));
-    max-height: min(50dvh, 420px);
+    max-width: var(--v2-connector-picker-width, calc(100vw - 24px));
     z-index: 60;
+  }
+
+  .v2-connector-reaction-picker.is-expanded {
+    width: min(360px, var(--v2-connector-picker-width, calc(100vw - 24px)));
+    max-height: var(--v2-connector-picker-max-height, min(50dvh, 420px));
   }
 }
 

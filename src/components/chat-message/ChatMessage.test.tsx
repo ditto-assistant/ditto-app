@@ -103,10 +103,12 @@ vi.mock("./MessagePartsRenderer", () => ({
   isGenUIPart: () => false,
   default: (props: {
     parts?: Array<{ type: string; content: string }>
+    header?: JSX.Element
     footer?: JSX.Element
   }) => (
     <div data-testid="message-parts">
-      <span>
+      {props.header}
+      <span data-testid="message-parts-text">
         {props.parts
           ?.filter((part) => part.type === "text")
           .map((part) => part.content)
@@ -468,6 +470,98 @@ describe("ChatMessage", () => {
     ))
 
     expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+  })
+
+  it("heads a starting reply with its start line, and not a finished one", () => {
+    const decision = {
+      model: "openai/gpt-6-luna",
+      effort: "low",
+      candidates: ["openai/gpt-6-luna"],
+      level: "quick",
+      tier: "fast",
+      reason: "simple",
+    }
+    const { unmount } = render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[{ type: "text", content: "Hel" }]}
+        autoDecision={decision}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    const status = screen.getByTestId("reply-start-line")
+    // Passed as the renderer's header, which it draws above Details and the
+    // answer (covered in MessagePartsRenderer.test).
+    expect(
+      status.compareDocumentPosition(screen.getByTestId("message-parts-text")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    unmount()
+
+    // A finished reply keeps the details in its ⋯ menu, not on the reply.
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        outputParts={[{ type: "text", content: "Hello" }]}
+        autoDecision={decision}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.queryByTestId("reply-start-line")).toBeNull()
+  })
+
+  it("shows Auto's choice before the reply's first part", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[]}
+        autoDecision={{
+          model: "openai/gpt-6-luna",
+          effort: "low",
+          candidates: ["openai/gpt-6-luna"],
+          level: "quick",
+          tier: "fast",
+          reason: "simple",
+        }}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.getByTestId("reply-start-line")).toHaveTextContent(
+      "GPT-6 Luna"
+    )
+  })
+
+  it("starts a reply with typing dots before anything else arrives", () => {
+    // A hand-picked model sends no Auto notice: the dots alone say Ditto is
+    // on it, so the pending reply is never an empty card.
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[]}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.getByTestId("reply-start-dots")).toBeInTheDocument()
+    expect(screen.queryByTestId("auto-decision-tier")).toBeNull()
+  })
+
+  it("draws no start line on a finished reply", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        outputParts={[{ type: "text", content: "Hello" }]}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.queryByTestId("reply-start-line")).toBeNull()
   })
 
   it("offers Edit on the latest user message pair", () => {

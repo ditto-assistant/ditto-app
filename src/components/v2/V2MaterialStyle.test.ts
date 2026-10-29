@@ -215,14 +215,14 @@ describe("V2 material style contract", () => {
     expect(desktopComposer).toMatch(
       /\.composer-form-body,[\s\S]*?width: min\(calc\(100% - 24px\), var\(--v2-chat-rail\)\) !important;[\s\S]*?border-radius: 28px;[\s\S]*?background: var\(--v2-surface\) !important;/
     )
+    // Add | field | Live + Send: the send slot carries the live button, and
+    // Temporary chat moved to the header.
     expect(desktopComposer).toMatch(
-      /grid-template-columns:[\s\S]*?var\(--v2-composer-control\) minmax\(0, 1fr\)[\s\S]*?var\(--v2-composer-control\)\s+auto;/
+      /grid-template-columns: var\(--v2-composer-control\) minmax\(0, 1fr\) auto;/
     )
+    expect(desktopComposer).not.toContain("v2-composer-temporary-slot")
     expect(desktopComposer).toMatch(
-      /\.v2-composer-temporary-slot \{[\s\S]*?grid-column: 3;[\s\S]*?display: block !important;/
-    )
-    expect(desktopComposer).toMatch(
-      /\.v2-composer-send-slot \{\s*grid-column: 4;/
+      /\.v2-composer-send-slot \{\s*grid-column: 3;/
     )
     expect(desktopComposer).toMatch(
       /\.composer-form-body:is\([\s\S]*?data-v2-composer-layout="model"[\s\S]*?\) \{[\s\S]*?border-top-color: transparent;[\s\S]*?border-radius: 0 0 28px 28px;/

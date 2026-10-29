@@ -225,11 +225,12 @@ async function run(page: Page, result: Result) {
     })
   })
 
-  // Execution is disclosed above the answer; pricing remains beneath it.
-  const usageButton = response.locator(
-    'button[title="Token usage and billing for this message"]'
+  // Execution is disclosed above the answer; pricing lives in the reply's ⋯
+  // menu, so nothing about cost is drawn on the reply itself.
+  const inlinePricing = response.locator(
+    ".chat-token-usage, .chat-response-billing-row"
   )
-  assert.equal(await usageButton.isVisible(), true, "Pricing footer is hidden")
+  assert.equal(await inlinePricing.count(), 0, "Pricing was drawn inline")
   assert.equal(
     await response
       .getByRole("button", { name: "Like response", exact: true })
@@ -247,7 +248,7 @@ async function run(page: Page, result: Result) {
     page,
     result,
     "answer",
-    "Details above the answer; one quiet pricing footer beneath it."
+    "Details above the answer; pricing in the reply's menu."
   )
   const readerBeforeDetails = await page.evaluate(() =>
     window.__dittoReadChatScroll?.()
@@ -256,29 +257,22 @@ async function run(page: Page, result: Result) {
     .getByRole("heading", { name: answerTitle })
     .boundingBox()
   await details.click()
-  assert.equal(await usageButton.count(), 1, "Pricing footer was duplicated")
+  assert.equal(await inlinePricing.count(), 0, "Details drew inline pricing")
   assert.equal(await response.locator(".chat-response-details").count(), 1)
   assert(
     await response.evaluate((element) => {
       const details = element.querySelector(".chat-response-details")
       const answer = element.querySelector(".markdown-content")
-      const pricing = element.querySelector(".chat-token-usage")
       return (
         !!details &&
         !!answer &&
-        !!pricing &&
         !!(
           details.compareDocumentPosition(answer) &
           Node.DOCUMENT_POSITION_FOLLOWING
-        ) &&
-        !!(
-          answer.compareDocumentPosition(pricing) &
-          Node.DOCUMENT_POSITION_FOLLOWING
-        ) &&
-        !pricing.closest(".chat-response-details")
+        )
       )
     }),
-    "Details, answer, and pricing are out of order"
+    "Details and answer are out of order"
   )
   const headingAfter = await response
     .getByRole("heading", { name: answerTitle })

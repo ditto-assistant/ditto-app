@@ -156,6 +156,11 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
 
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 
+// Details fields render normally; subject extraction is unrelated network work.
+vi.mock("@/components/artifacts/ArtifactSubjectsSection", () => ({
+  ArtifactSubjectsSection: () => <div data-testid="artifact-subjects" />,
+}))
+
 vi.mock("@/components/MarkdownRenderer", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/MarkdownRenderer")>()),
   default: (props: { children: string }) => <div>{props.children}</div>,
@@ -290,6 +295,88 @@ describe("V2FilePreview", () => {
     cleanup()
     vi.useRealTimers()
     vi.restoreAllMocks()
+  })
+
+  it.each([
+    ["video/mp4", "video"],
+    ["audio/mp4", "audio"],
+    ["application/octet-stream", "audio"],
+  ])("renders %s MP4 with the correct media controls", async (mime, tag) => {
+    const file = {
+      ...artifact,
+      title: "Synthetic clip",
+      path: "synthetic.mp4",
+      artifactType: "attachment",
+      fileType: "mp4",
+      contentType: mime,
+      editable: false,
+      downloadURL: "https://cdn.example.com/synthetic.mp4",
+    }
+    mocks.read.data = { artifact: file, content: "", revision: 1 }
+    render(() => (
+      <V2FilePreview
+        target={{ artifactId: file.id, agentId: file.agentId, artifact: file }}
+        onBack={vi.fn()}
+      />
+    ))
+    await waitFor(() => expect(document.querySelector(tag)).not.toBeNull())
+    const media = document.querySelector(tag)!
+    expect(media).toHaveAttribute("src", file.downloadURL)
+    expect(media).toHaveAttribute("controls")
+    expect(media).toHaveAttribute("preload", "metadata")
+    expect(media).not.toHaveAttribute("autoplay")
+    expect(
+      document.querySelector(tag === "video" ? "audio" : "video")
+    ).toBeNull()
+    if (tag === "video") expect(media).toHaveAttribute("playsinline")
+  })
+
+  it("labels read-MIME-only generic video as Video in actual file details", async () => {
+    const file = {
+      ...artifact,
+      title: "Generic clip",
+      path: "generic.bin",
+      artifactType: "attachment",
+      fileType: "attachment",
+      contentType: "application/octet-stream",
+      content: "",
+      editable: false,
+    }
+    mocks.read.data = {
+      artifact: file,
+      content: "",
+      revision: 1,
+      attachment: {
+        kind: "file",
+        contentType: "video/mp4",
+        fileType: "mp4",
+        filename: "generic.bin",
+        url: "https://cdn.example.com/generic.bin",
+        fileURL: "",
+        previewURL: "",
+        modelReadable: false,
+        hint: "",
+      },
+    }
+    render(() => (
+      <V2FilePreview
+        target={{ artifactId: file.id, agentId: file.agentId, artifact: file }}
+        onBack={vi.fn()}
+      />
+    ))
+    await waitFor(() => expect(document.querySelector("video")).not.toBeNull())
+    expect(document.querySelector("audio")).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Details" }))
+    const dialog = await screen.findByRole("dialog")
+    const typeField = within(dialog).getByText("Type", {
+      exact: true,
+    }).parentElement!
+    expect(
+      within(typeField).getByText("Video", { exact: true })
+    ).toBeInTheDocument()
+    expect(
+      within(typeField).queryByText("Attachment", { exact: true })
+    ).toBeNull()
   })
 
   // The point of the redesign: chrome is one bar, not header + segmented
@@ -1786,6 +1873,136 @@ describe("V2FilePreview", () => {
     expect(
       screen.getByText("This file could not be opened.")
     ).toBeInTheDocument()
+  })
+
+  // A file preview must never run artifact HTML as the app: with
+  // allow-scripts, allow-same-origin on an app-origin frame would let the file
+  // read the app's storage, including the Firebase refresh token.
+  describe("HTML frame origin (DITTO-400)", () => {
+    const htmlFile = (
+      previewURL: string,
+      content = "",
+      metadata?: Record<string, unknown>
+    ) =>
+      ({
+        ...artifact,
+        title: "page.html",
+        path: "site/page.html",
+        artifactType: "html",
+        fileType: "html",
+        contentType: "text/html",
+        content,
+        previewURL,
+        ...(metadata ? { metadata } : {}),
+      }) as AgentArtifact
+
+    const showHtmlFile = async (file: AgentArtifact) => {
+      mocks.read = {
+        ...mocks.read,
+        data: { artifact: file, content: file.content, revision: 3 },
+      }
+      render(() => (
+        <V2FilePreview
+          target={{
+            artifactId: file.id,
+            agentId: file.agentId,
+            artifact: file,
+          }}
+          onBack={vi.fn()}
+        />
+      ))
+      return waitFor(() => {
+        const frames = document.querySelectorAll("iframe.v2-html-preview")
+        expect(frames).toHaveLength(1)
+        return frames[0]!
+      })
+    }
+    const sandboxTokens = (frame: Element) =>
+      (frame.getAttribute("sandbox") ?? "").split(/\s+/).filter(Boolean)
+
+    it("renders stored HTML without the app's origin", async () => {
+      const frame = await showHtmlFile(
+        htmlFile("", "<script>void parent.localStorage.length</script>")
+      )
+      expect(frame.hasAttribute("srcdoc")).toBe(true)
+      expect(sandboxTokens(frame)).toContain("allow-scripts")
+      expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
+    })
+
+    it.each([
+      ["an app-origin URL", `${window.location.origin}/files/page.html`],
+      ["a relative path", "/files/page.html"],
+      ["a blob: URL", `blob:${window.location.origin}/0b3c5f1e`],
+    ])("never gives %s the app's origin", async (_label, previewURL) => {
+      const frame = await showHtmlFile(htmlFile(previewURL))
+      expect(frame.getAttribute("src")).toBe(
+        new URL(previewURL, window.location.href).href
+      )
+      expect(sandboxTokens(frame)).toContain("allow-scripts")
+      expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
+    })
+
+    it("keeps a generic file on another origin opaque", async () => {
+      const frame = await showHtmlFile(
+        htmlFile("https://files.example/site/page.html")
+      )
+      expect(frame).toHaveAttribute(
+        "src",
+        "https://files.example/site/page.html"
+      )
+      expect(sandboxTokens(frame)).toContain("allow-scripts")
+      expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
+    })
+
+    // metadata.serviceUrl is client-writable and wins over the file's own
+    // preview URL, so it must go through the same origin check. The preview
+    // URL here is on another origin: a frame that took its sandbox from it, or
+    // that special-cased the service URL, would keep allow-same-origin.
+    const OTHER_ORIGIN_PREVIEW = "https://files.example/site/page.html"
+    it.each([
+      ["serviceUrl", "an app-origin URL", `${window.location.origin}/app/`],
+      ["serviceUrl", "a relative path", "/__/auth/handler"],
+      ["serviceUrl", "a blob: URL", `blob:${window.location.origin}/0b3c5f1e`],
+      ["serviceURL", "an app-origin URL", `${window.location.origin}/app/`],
+      [
+        "serviceUrl",
+        "an arbitrary external URL",
+        "https://attacker.example/app",
+      ],
+      [
+        "serviceUrl",
+        "a same-site URL",
+        "https://share.heyditto.ai/artifact/page",
+      ],
+      [
+        "serviceURL",
+        "an arbitrary external URL",
+        "https://attacker.example/app",
+      ],
+    ])(
+      "never gives metadata.%s set to %s the app's origin",
+      async (key, _label, serviceUrl) => {
+        const frame = await showHtmlFile(
+          htmlFile(OTHER_ORIGIN_PREVIEW, "", { [key]: serviceUrl })
+        )
+        expect(frame.getAttribute("src")).toBe(
+          new URL(serviceUrl, window.location.href).href
+        )
+        expect(sandboxTokens(frame)).toContain("allow-scripts")
+        expect(sandboxTokens(frame)).not.toContain("allow-same-origin")
+      }
+    )
+
+    it("lets a deployed app in metadata.serviceUrl keep its own origin", async () => {
+      const live = "https://ditto-app-0123456789ab-uc.a.run.app/"
+      const frame = await showHtmlFile(
+        htmlFile(OTHER_ORIGIN_PREVIEW, "", { serviceUrl: live })
+      )
+      expect(frame).toHaveAttribute("src", live)
+      expect(sandboxTokens(frame)).toEqual(
+        expect.arrayContaining(["allow-scripts", "allow-same-origin"])
+      )
+    })
   })
 
   it("tells the directory which file resolved, so Recents can record it", () => {

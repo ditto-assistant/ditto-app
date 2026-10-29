@@ -25,11 +25,14 @@ import {
   installDraftUnloadFlush,
   pruneDraftsOutsideAccount,
   readLocalDraft,
+  reconcileConfirmedConnectorDraft,
+  rememberConfirmedConnectorIntent,
   resolveDraftHydration,
   saveDraft,
   setDraftWriteGuard,
 } from "@/lib/composerDrafts"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { useQueryCacheRevision } from "@/lib/untrackedQueryData"
 
 export interface UseComposerDraftOptions {
   /** Thread/agent id this composer writes for. */
@@ -66,6 +69,10 @@ export interface ComposerDraft {
   save: (prompt: string, meta?: DraftMeta) => void
   /** Confirmed send or explicit discard: remove the draft everywhere. */
   discard: () => void
+  /** Clear only the captured connector intent, even after changing threads. */
+  discardSent: (captured: DraftScope, actionId: string) => boolean
+  /** Retire only a rejected send's identity, after mirroring its metadata. */
+  retireRejected: (captured: DraftScope, actionId: string) => boolean
 }
 
 /** Query key for one composer's draft (useDittoQuery appends the uid segment). */
@@ -77,6 +84,11 @@ const composerDraftKey = (scope: DraftScope) =>
     scope.agentID,
     scope.kgID ?? "__thread__",
   ] as const
+
+// Failed mirrors still own the latest explicitly composed input in this app
+// session. Query identity scopes it and lets the existing cache/GC own its
+// lifetime; it is never a claim of reload-safe storage.
+const failedMirrorDrafts = new WeakMap<object, DraftRecord>()
 
 /**
  * Durable composer-draft storage for ONE composer.
@@ -176,12 +188,45 @@ export function useComposerDraft(
     refetchOnMount: false, // only fetch on initial load per composer
   })
 
+  const cachedDraft = (current: DraftScope) =>
+    queryClient.getQueryCache().find({
+      queryKey: [...composerDraftKey(current), current.uid],
+      exact: true,
+    })
+  const failedMirror = (current: DraftScope) => {
+    const cached = cachedDraft(current)
+    return cached ? failedMirrorDrafts.get(cached) : undefined
+  }
+  const rememberMirrorResult = (
+    current: DraftScope,
+    record: DraftRecord,
+    mirrored: boolean
+  ): void => {
+    const cached = cachedDraft(current)
+    if (mirrored) {
+      if (cached) failedMirrorDrafts.delete(cached)
+      return
+    }
+    const owner =
+      cached ??
+      queryClient.getQueryCache().build(queryClient, {
+        queryKey: [...composerDraftKey(current), current.uid],
+      })
+    failedMirrorDrafts.set(owner, { ...record, dirty: true })
+  }
+  const cacheRevision = useQueryCacheRevision(() => {
+    const current = scope()
+    return current
+      ? [...composerDraftKey(current), current.uid]
+      : ["agentDraft", "anonymous"]
+  })
   const [localRevision, setLocalRevision] = createSignal(0)
   const localRecord = createMemo<DraftRecord | null>(() => {
     const current = scope()
     if (!current) return null
     // Depend on the save counter so a fresh mirror is observed after a write.
     localRevision()
+    cacheRevision()
     // And re-read when fresh server data arrives. A successful server write
     // clears the record's `dirty` flag in STORAGE, from `runWrite`, which has
     // no reactivity — so without this the memo keeps the unsynced copy until
@@ -190,11 +235,18 @@ export function useComposerDraft(
     //
     // `dataUpdatedAt` only, never `.data`: this memo is read where a Suspense
     // registration would evict the composer, and that is the whole point of
-    // the pattern documented on `serverDraft` below. This adds no invalidation
-    // that did not already happen — server data changing already recomputes
-    // hydration — so it costs no extra churn.
+    // the pattern documented on `serverDraft` below. The cache revision also
+    // observes explicit failed writes from another mounted consumer, even when
+    // those writes share one dataUpdatedAt clock value.
     void query.dataUpdatedAt
-    return readLocalDraft(current)
+    return failedMirror(current) ?? readLocalDraft(current)
+  })
+  createEffect(() => {
+    const current = scope()
+    localRecord()
+    // A successful write by any consumer of this exact Query retires its
+    // failed mirror, so every consumer must recover its durability status.
+    setDurable(!current || !failedMirror(current))
   })
 
   /**
@@ -229,16 +281,46 @@ export function useComposerDraft(
     }
   })
 
-  const hydration = createMemo<DraftHydration | undefined>(() => {
-    if (!scope()) return undefined
+  const resolvedDraft = createMemo(() => {
+    const current = scope()
+    if (!current) return undefined
     const local = localRecord()
     const server = serverDraft()
     // Nothing to say yet: no mirror on this device AND no answer from the
     // server. Returning undefined (not an empty draft) is what stops a
     // composer from being "hydrated to empty" before its draft arrives.
     if (!local && server === undefined) return undefined
-    return resolveDraftHydration(local, server)
+    const original = resolveDraftHydration(local, server)
+    const reconciled = reconcileConfirmedConnectorDraft(current, original)
+    return { original, reconciled }
   })
+  const hydration = () => resolvedDraft()?.reconciled
+
+  const draftSyncOwnership = (captured: DraftScope) => {
+    const principal = user()
+    const canSync = () =>
+      user() === principal &&
+      captured.uid === user()?.uid &&
+      captured.accountVersion === accountScopedStateVersion() &&
+      failedMirror(captured) === undefined
+    return {
+      canSync,
+      onSynced: (record: DraftRecord): void => {
+        if (!canSync()) return
+        const key = [...composerDraftKey(captured), captured.uid]
+        // The store invokes this only after the matching local mirror persists.
+        // Cancel older snapshots at the ACK boundary before publishing that row.
+        void queryClient.cancelQueries({ queryKey: key, exact: true })
+        queryClient.setQueryData<AgentDraft>(key, {
+          agentID: captured.agentID,
+          kgID: captured.kgID ?? "",
+          prompt: record.prompt,
+          updatedAt: record.updatedAt,
+          ...(record.meta ? { metadata: record.meta } : {}),
+        })
+      },
+    }
+  }
 
   const save = (prompt: string, meta?: DraftMeta) => {
     const current = scope()
@@ -248,7 +330,9 @@ export function useComposerDraft(
       updatedAt: Date.now(),
       ...(meta ? { meta } : {}),
     }
-    setDurable(saveDraft(current, record))
+    const mirrored = saveDraft(current, record, draftSyncOwnership(current))
+    rememberMirrorResult(current, record, mirrored)
+    setDurable(mirrored)
     setLocalRevision((value) => value + 1)
     // Reflect the draft in this composer's cache so switching away and back
     // restores the in-progress text immediately, without waiting for the
@@ -268,7 +352,23 @@ export function useComposerDraft(
   const discard = () => {
     const current = scope()
     if (!current) return
-    discardDraft(current)
+    const previous = failedMirror(current) ?? readLocalDraft(current)
+    const outstanding = previous
+      ? reconcileConfirmedConnectorDraft(current, previous).meta
+      : undefined
+    const retry = outstanding?.connectorRetry ?? outstanding?.connectorSend
+    const mirrored = discardDraft(current)
+    // A refused clear must not make an unchanged uncertain send a fresh
+    // operation when the user retypes it. Keep only retry identity, never the
+    // sent text, ownership marker, attachments or reply. Known receipts above
+    // have already retired their identity.
+    const record: DraftRecord = {
+      prompt: "",
+      updatedAt: Date.now(),
+      ...(!mirrored && retry ? { meta: { connectorRetry: retry } } : {}),
+    }
+    rememberMirrorResult(current, record, mirrored)
+    setDurable(mirrored)
     setLocalRevision((value) => value + 1)
     queryClient.setQueryData<AgentDraft>(
       [...composerDraftKey(current), current.uid],
@@ -276,10 +376,145 @@ export function useComposerDraft(
         agentID: current.agentID,
         kgID: current.kgID ?? "",
         prompt: "",
-        updatedAt: Date.now(),
+        updatedAt: record.updatedAt,
+        ...(record.meta ? { metadata: record.meta } : {}),
       }
     )
   }
+
+  const discardSent = (captured: DraftScope, actionId: string): boolean => {
+    rememberConfirmedConnectorIntent(captured, actionId)
+    // A completed request must never recreate a pruned account's mirror or
+    // dispatch a draft DELETE under the newly selected account.
+    if (
+      captured.uid !== user()?.uid ||
+      captured.accountVersion !== accountScopedStateVersion()
+    )
+      return false
+    // An explicitly failed write is newer by ownership, including same-clock
+    // text that replaced an in-flight send. A stale GET cannot supersede it.
+    const local = failedMirror(captured) ?? readLocalDraft(captured)
+    // Without a known failed write, retain the existing mirror-first rule.
+    const cached = local
+      ? undefined
+      : queryClient.getQueryData<AgentDraft>([
+          ...composerDraftKey(captured),
+          captured.uid,
+        ])
+    const record =
+      local ??
+      (cached && {
+        prompt: cached.prompt,
+        updatedAt: cached.updatedAt,
+        meta: cached.metadata,
+      })
+    if (!record) return false
+    const reconciled = reconcileConfirmedConnectorDraft(captured, record)
+    if (reconciled === record) return false
+    const cleared = !reconciled.prompt && !reconciled.meta
+    const mirrored = cleared
+      ? discardDraft(captured)
+      : saveDraft(captured, reconciled, draftSyncOwnership(captured))
+    rememberMirrorResult(captured, reconciled, mirrored)
+    if (draftStorageKey(captured) === scopeKey()) setDurable(mirrored)
+    queryClient.setQueryData<AgentDraft>(
+      [...composerDraftKey(captured), captured.uid],
+      {
+        agentID: captured.agentID,
+        kgID: captured.kgID ?? "",
+        prompt: reconciled.prompt,
+        updatedAt: reconciled.updatedAt,
+        ...(reconciled.meta ? { metadata: reconciled.meta } : {}),
+      }
+    )
+    setLocalRevision((value) => value + 1)
+    return cleared
+  }
+
+  const retireRejected = (captured: DraftScope, actionId: string): boolean => {
+    if (
+      !actionId ||
+      captured.uid !== user()?.uid ||
+      captured.accountVersion !== accountScopedStateVersion()
+    )
+      return false
+    const failed = failedMirror(captured)
+    const local = failed ?? readLocalDraft(captured)
+    const key = [...composerDraftKey(captured), captured.uid]
+    const cached = queryClient.getQueryData<AgentDraft>(key)
+    if (!local && !cached) return false
+    const resolved = resolveDraftHydration(
+      local,
+      cached && {
+        prompt: cached.prompt,
+        updatedAt: cached.updatedAt,
+        meta: cached.metadata,
+      }
+    )
+    const original: DraftRecord = {
+      prompt: resolved.prompt,
+      updatedAt: resolved.updatedAt,
+      ...(resolved.meta ? { meta: resolved.meta } : {}),
+    }
+    const meta = { ...original.meta }
+    let matched = false
+    if (meta.connectorSend?.actionId === actionId) {
+      delete meta.connectorSend
+      matched = true
+    }
+    if (meta.connectorRetry?.actionId === actionId) {
+      delete meta.connectorRetry
+      matched = true
+    }
+    if (!matched) return false
+    const retired = { ...original, meta, updatedAt: Date.now() }
+    const mirrored = saveDraft(captured, retired, {
+      requireLocalMirror: true,
+      ...draftSyncOwnership(captured),
+    })
+    const record = mirrored ? retired : original
+    rememberMirrorResult(captured, record, mirrored)
+    if (draftStorageKey(captured) === scopeKey()) setDurable(mirrored)
+    if (mirrored) void queryClient.cancelQueries({ queryKey: key, exact: true })
+    queryClient.setQueryData<AgentDraft>(key, {
+      agentID: captured.agentID,
+      kgID: captured.kgID ?? "",
+      prompt: record.prompt,
+      updatedAt: record.updatedAt,
+      metadata: record.meta,
+    })
+    setLocalRevision((value) => value + 1)
+    return mirrored
+  }
+
+  // Hydration already hides acknowledged content; reconcile the durable/server
+  // copies only once their exact owner is active again.
+  let lastRepairObservation: string | undefined
+  createEffect(() => {
+    const current = scope()
+    const resolved = resolvedDraft()
+    if (!current || !resolved || resolved.original === resolved.reconciled) {
+      lastRepairObservation = undefined
+      return
+    }
+    // A refused mirror write leaves the same acknowledged record in storage.
+    // Our cache/local revision updates must not repeatedly repair that record.
+    // Reconciliation generates updatedAt, so only its semantic result belongs
+    // in this observation; a new draft, owner or receipt result can retry.
+    const observation = JSON.stringify([
+      draftStorageKey(current),
+      resolved.original,
+      resolved.reconciled.prompt,
+      resolved.reconciled.meta,
+    ])
+    if (observation === lastRepairObservation) return
+    lastRepairObservation = observation
+    untrack(() => {
+      const record = resolved.reconciled
+      if (!record.prompt && !record.meta) discard()
+      else save(record.prompt, record.meta)
+    })
+  })
 
   return {
     scope,
@@ -289,5 +524,7 @@ export function useComposerDraft(
     isDurable: durable,
     save,
     discard,
+    discardSent,
+    retireRejected,
   }
 }

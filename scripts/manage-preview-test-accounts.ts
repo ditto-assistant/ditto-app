@@ -1140,6 +1140,7 @@ async function seed() {
     loginURL,
     rosterSource,
     databaseMode,
+    prTitle: process.env.PR_TITLE,
   })
   if (!target) {
     writeCommentFallback(comment, "no token for the target PR")

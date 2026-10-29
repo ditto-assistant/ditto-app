@@ -30,6 +30,7 @@ import { Button } from "@/components/ui/button"
 import { getV2NotificationScopeRevision } from "@/components/v2/v2Notifications"
 import { closeBrowser } from "@/hooks/useHomeScreen"
 import { toast } from "@/lib/toast"
+import { registerComposerOccluder } from "@/lib/liveDockObstacles"
 
 // A floating window earns its separation from the page with elevation, not a
 // frame: one hairline ring plus a soft drop, both mixed from the theme's own
@@ -51,6 +52,8 @@ export default function BrowserSurface() {
   const [knownTabIDs, setKnownTabIDs] = createSignal(new Set<string>())
   const [switchingTab, setSwitchingTab] = createSignal(false)
   const [minimized, setMinimized] = createSignal(false)
+  // Open, the window sits over the composer and its live button.
+  registerComposerOccluder(() => !minimized())
   const [maximized, setMaximized] = createSignal(false)
   const [position, setPosition] = createSignal<{ x: number; y: number }>()
   const [session] = createResource(generation, async () => {

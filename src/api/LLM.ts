@@ -16,7 +16,11 @@ import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
-import { addSimulatorConversation } from "@/simulator/mockChatState"
+import {
+  addSimulatorConversation,
+  simulatorSeedMemories,
+} from "@/simulator/mockChatState"
+import { simulatorScenario } from "@/simulator/simulatorScenario"
 import {
   isWorkflowFromChatPrompt,
   runWorkflowFromChatTurn,
@@ -33,7 +37,7 @@ import {
   ModerationBlockedError,
   ProblemDetailError,
 } from "@/types/errors"
-import type { ContentSafety, ToolCallResponse } from "@/types/memory"
+import type { ContentSafety, ContentV2, ToolCallResponse } from "@/types/memory"
 
 type TextCallback = (text: string) => void
 
@@ -141,8 +145,12 @@ export interface TokenUsage {
  * picked the model.
  */
 export interface ModelRouting {
-  /** The model the turn went to. Only on the notice sent before the reply. */
+  /** The model Auto sent the turn to. On the notice and in saved provenance. */
   model?: string
+  /** The reasoning effort Auto asked for. On the notice and in saved provenance. */
+  effort?: string
+  /** Every model the user's level could have given the turn, fastest first. Only on the notice. */
+  candidates?: string[]
   mode: string
   level: string
   tier: string
@@ -741,8 +749,8 @@ export async function prompt(opts: {
   revealTextCallback?: TextCallback | null
   inputModerationCallback?: (payload: Record<string, unknown>) => void
   /**
-   * The raw `model.routing` notice: sent before the reply starts when Auto
-   * gave this turn to the strongest model.
+   * The raw `model.routing` notice: sent before the reply starts on every
+   * Auto turn (older backends: only when Auto chose the strongest model).
    */
   onModelRouting?: (routing: unknown) => void
   onPairID?: (pairID: string) => void
@@ -856,6 +864,20 @@ export async function prompt(opts: {
       await new Promise((resolve) => setTimeout(resolve, 120))
       const text = `Got it, noted: ${inputText.slice(0, 120)}`
       opts.textCallback?.(text)
+      const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+      opts.onPairID?.(memory.id)
+      return text
+    }
+
+    // This scenario tests the actual send -> empty composer -> followup
+    // lifecycle. Keep its reply bounded instead of the long scroll fixture.
+    if (simulatorScenario() === "prompt-autocomplete") {
+      const text =
+        "The plan has three decisions: freeze the scope today, ask Maya to confirm the checklist, and have Sam verify the release build. The remaining question is who owns the final review."
+      for (const chunk of text.match(/[\s\S]{1,32}/g) ?? [text]) {
+        await new Promise((resolve) => setTimeout(resolve, 35))
+        opts.textCallback?.(chunk)
+      }
       const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
       opts.onPairID?.(memory.id)
       return text
@@ -1012,6 +1034,42 @@ export async function prompt(opts: {
       return text
     }
 
+    // A reply that works through many steps before answering, for QA of the
+    // bounded Details box (its height cap and following the newest step).
+    if (inputText.toLowerCase().includes("many tool steps")) {
+      const pairId = `sim-many-tool-steps-${Date.now()}`
+      const output: ContentV2[] = []
+      for (let step = 1; step <= 14; step++) {
+        const id = `sim-step-${step}`
+        const name = step % 2 ? "search_web" : "run_code"
+        const args = JSON.stringify({ query: `step ${step}` })
+        await new Promise((resolve) => setTimeout(resolve, 220))
+        opts.onToolCallProgress?.({ id, name, arguments: args })
+        opts.onToolCallCompleted?.(id, name)
+        const result = JSON.stringify({ result: `Result for step ${step}` })
+        opts.onToolResult?.({ id, output: result })
+        output.push(
+          { type: "tool_call", content: "", toolCall: { id, name, args } },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: { id, output: result },
+          }
+        )
+      }
+      const text = "Here is the answer after fourteen steps of work."
+      opts.textCallback?.(text)
+      const memory = recordSimulatorTurn(
+        opts.sessionId,
+        opts.input,
+        text,
+        pairId
+      )
+      memory.output = [...output, { type: "text", content: text }]
+      opts.onPairID?.(memory.id)
+      return text
+    }
+
     const simulatorStreamConfig =
       typeof window === "undefined"
         ? undefined
@@ -1025,6 +1083,27 @@ export async function prompt(opts: {
       (_, index) =>
         `Simulator streamed response paragraph ${index + 1}: this text is intentionally long so the assistant message grows over several seconds. Use DevTools (__dittoSampleScroll(200)) while opening and closing the right Files sidebar to confirm scroll position is not reset to the top. Reflow from sidebar width changes should preserve relative position when you are not pinned to the bottom.`
     ).join("\n\n")
+    // Auto's decision arrives before the first token, as the backend's
+    // `model.routing` notice does, so the reply shows the choice being made.
+    const routing: ModelRouting = {
+      mode: "auto",
+      model: "openai/gpt-5.6-luna",
+      effort: "low",
+      level: "balanced",
+      tier: "fast",
+      reason: "simple",
+      decisionMs: 140,
+    }
+    opts.onModelRouting?.({
+      ...routing,
+      candidates: [
+        "openai/gpt-5.6-luna",
+        "anthropic/claude-sonnet-5",
+        "anthropic/claude-opus-5",
+      ],
+    })
+    // Then the memories Ditto recalled, as the backend's `seed.memories`.
+    opts.onSeedMemories?.({ memories: simulatorSeedMemories })
     const chunks = text.match(/.{1,32}(?:\s|$)/g) ?? [text]
     for (const chunk of chunks) {
       await new Promise((resolve) =>
@@ -1033,6 +1112,29 @@ export async function prompt(opts: {
       opts.textCallback?.(chunk)
     }
     const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+    // The saved pair keeps what it recalled, as the backend's does.
+    memory.seedMemories = simulatorSeedMemories
+    // As the backend does, the reply's usage (live `chat.usage`, and the saved
+    // pair) keeps Auto's choice in its routing, so the finished reply reads the
+    // same header back.
+    memory.tokenUsage = {
+      pairID: memory.id,
+      model: routing.model!,
+      agentTurns: 1,
+      inputTokens: 0,
+      outputTokens: 0,
+      costCredits: 0,
+      billed: false,
+      costAvailable: false,
+      execution: {
+        routing,
+        requestedModel: "ditto/auto",
+        finalModel: routing.model,
+        totalAttempts: 1,
+        attempts: [],
+      },
+    }
+    opts.onUsage?.(memory.tokenUsage)
     opts.onPairID?.(memory.id)
     return text
   }

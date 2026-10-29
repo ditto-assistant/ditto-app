@@ -2,10 +2,64 @@
   "development": {
     "keyEnv": "FIREBASE_DEV_API_KEY_NAME",
     "expectedAllowedReferrers": [
-      "http://localhost:*/*",
-      "https://localhost:*/*",
-      "http://127.0.0.1:*/*",
-      "https://127.0.0.1:*/*",
+      "http://localhost:3000/*",
+      "https://localhost:3000/*",
+      "http://localhost:3001/*",
+      "https://localhost:3001/*",
+      "http://localhost:3002/*",
+      "https://localhost:3002/*",
+      "http://localhost:3003/*",
+      "https://localhost:3003/*",
+      "http://localhost:3004/*",
+      "https://localhost:3004/*",
+      "http://localhost:3005/*",
+      "https://localhost:3005/*",
+      "http://localhost:3006/*",
+      "https://localhost:3006/*",
+      "http://localhost:3007/*",
+      "https://localhost:3007/*",
+      "http://localhost:3008/*",
+      "https://localhost:3008/*",
+      "http://localhost:3009/*",
+      "https://localhost:3009/*",
+      "http://localhost:3010/*",
+      "https://localhost:3010/*",
+      "http://127.0.0.1:3000/*",
+      "https://127.0.0.1:3000/*",
+      "http://127.0.0.1:3001/*",
+      "https://127.0.0.1:3001/*",
+      "http://127.0.0.1:3002/*",
+      "https://127.0.0.1:3002/*",
+      "http://127.0.0.1:3003/*",
+      "https://127.0.0.1:3003/*",
+      "http://127.0.0.1:3004/*",
+      "https://127.0.0.1:3004/*",
+      "http://127.0.0.1:3005/*",
+      "https://127.0.0.1:3005/*",
+      "http://127.0.0.1:3006/*",
+      "https://127.0.0.1:3006/*",
+      "http://127.0.0.1:3007/*",
+      "https://127.0.0.1:3007/*",
+      "http://127.0.0.1:3008/*",
+      "https://127.0.0.1:3008/*",
+      "http://127.0.0.1:3009/*",
+      "https://127.0.0.1:3009/*",
+      "http://127.0.0.1:3010/*",
+      "https://127.0.0.1:3010/*",
+      "http://localhost:4173/*",
+      "https://localhost:4173/*",
+      "http://127.0.0.1:4173/*",
+      "https://127.0.0.1:4173/*"
+    ]
+  },
+  "production": {
+    "keyEnv": "FIREBASE_PROD_API_KEY_ID",
+    "expectedAllowedReferrers": [],
+    "allowMissingBrowserRestrictions": true
+  },
+  "localQa": {
+    "keyEnv": "FIREBASE_LOCAL_QA_API_KEY_ID",
+    "expectedAllowedReferrers": [
       "http://localhost:3000/*",
       "https://localhost:3000/*",
       "http://localhost:3001/*",
@@ -54,13 +108,7 @@
       "https://localhost:4173/*",
       "http://127.0.0.1:4173/*",
       "https://127.0.0.1:4173/*",
-      "https://ditto-app-dev.firebaseapp.com/*",
-      "https://staging-app.heyditto.ai/*"
+      "https://ditto-app-dev.firebaseapp.com/*"
     ]
-  },
-  "production": {
-    "keyEnv": "FIREBASE_PROD_API_KEY_ID",
-    "expectedAllowedReferrers": [],
-    "allowMissingBrowserRestrictions": true
   }
 }

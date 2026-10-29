@@ -1867,7 +1867,7 @@
       "Ready",
       "Error"
     ],
-    "selector": ".v2-connection-views",
+    "selector": ".v2-connector-status-pills",
     "line": 289,
     "endLine": 1415,
     "route": "/connections/apps",

@@ -33,5 +33,6 @@
     "src/**/*.jsx",
     "src/**/*.d.ts",
     "scripts/**/*.ts"
-  ]
+  ],
+  "exclude": ["**/node_modules/**", "scripts/release/tools"]
 }

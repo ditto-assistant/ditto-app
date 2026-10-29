@@ -2041,7 +2041,7 @@
         "schedule a meeting"
       ],
       "howTo": [
-        "Open Connections → Apps & services and toggle Google Calendar on",
+        "Open Connections → Connectors and toggle Google Calendar on",
         "Approve access in the Google sign-in popup",
         "Ask Ditto things like 'what's on my calendar Friday?' or 'schedule a 3pm sync tomorrow'"
       ],
@@ -2076,7 +2076,7 @@
         "summarize my doc"
       ],
       "howTo": [
-        "Connect Docs in Connections → Apps & services"
+        "Connect Docs in Connections → Connectors"
       ],
       "keywords": [
         "documents",
@@ -2107,7 +2107,7 @@
         "let Ditto work on my repo"
       ],
       "howTo": [
-        "Open Connections → Apps & services and connect GitHub",
+        "Open Connections → Connectors and connect GitHub",
         "Authorize Ditto for the repos you want it to work on",
         "Start a Ditto Code task and pick the repo (or paste its github.com URL in chat)",
         "Review and approve the task card to let it run"
@@ -2143,7 +2143,7 @@
         "can you email someone for me"
       ],
       "howTo": [
-        "Open Connections → Apps & services and toggle Gmail on",
+        "Open Connections → Connectors and toggle Gmail on",
         "Approve access in the Google sign-in popup",
         "In chat, ask Ditto to draft or send an email — it'll show you before sending"
       ],
@@ -2177,7 +2177,7 @@
         "update my sheet"
       ],
       "howTo": [
-        "Connect Sheets in Connections → Apps & services"
+        "Connect Sheets in Connections → Connectors"
       ],
       "keywords": [
         "spreadsheets",
@@ -2452,7 +2452,7 @@
     },
     {
       "id": "settings.apps",
-      "title": "Apps & services",
+      "title": "Connectors",
       "summary": "Browse and connect the full app catalog, alongside chat apps whose history syncs into your memory and GitHub for Ditto Code, so Ditto can act across the services you use.",
       "availability": "conditional",
       "constraints": [],
@@ -2472,7 +2472,7 @@
         "how do I connect a chat app"
       ],
       "howTo": [
-        "Open Connections → Apps & services",
+        "Open Connections → Connectors",
         "Search or filter the catalog and pick the app you want; its status says whether it is connected",
         "For catalog apps, approve access in Composio's hosted connection flow, then return to Ditto",
         "Open it to connect or change what Ditto can do there (chat apps sync history and can host a /ditto bot; Google exposes per-service tools; GitHub scopes to the repositories you install it on)",
@@ -2481,8 +2481,9 @@
         "Back in chat, just ask Ditto to use it — e.g. 'add lunch to my calendar tomorrow at noon'"
       ],
       "keywords": [
-        "apps & services",
+        "connectors",
         "apps",
+        "Apps & services",
         "applications",
         "extensions",
         "integrations",
@@ -2500,7 +2501,6 @@
         "workspace",
         "gmail",
         "composio",
-        "connectors",
         "calendar",
         "docs",
         "sheets",

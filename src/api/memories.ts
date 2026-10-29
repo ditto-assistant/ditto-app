@@ -173,6 +173,10 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
           // block: one unparseable pair would fail the whole conversations page.
           routing: z
             .object({
+              // Auto's own choice, so a finished reply's header matches the
+              // one announced while it streamed.
+              model: z.string().optional(),
+              effort: z.string().optional(),
               mode: z.string().default(""),
               level: z.string().default(""),
               tier: z.string().default(""),

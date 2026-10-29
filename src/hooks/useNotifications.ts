@@ -224,6 +224,26 @@ export function handleIncomingNotification(
       actionLabel: "View",
       onAction: () => openFileNotification(notification),
     })
+  } else if (
+    [
+      "billing_low_balance",
+      "auto_topup_started",
+      "auto_topup_succeeded",
+      "auto_topup_needs_attention",
+    ].includes(notification.kind || notification.type)
+  ) {
+    if (!notification.read) {
+      bumpUnreadCount(1)
+      presentForegroundNotification({
+        id: notification.notificationId,
+        kind: notification.kind || notification.type,
+        eyebrow: "Billing",
+        title: notification.title || "Billing update",
+        body: notification.body,
+        severity: notification.severity,
+      })
+    }
+    refreshUnreadCount()
   } else if (notification.type === "friend_request") {
     const actor = notification.actorName || "Someone"
     const title = notification.title || "Friend request"

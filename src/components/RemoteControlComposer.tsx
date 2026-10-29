@@ -1,5 +1,13 @@
 import { Loader2, Paperclip, Square, X } from "lucide-solid"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import type { User } from "firebase/auth"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+  untrack,
+} from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   commandUnavailable,
@@ -9,7 +17,6 @@ import {
   placementLabel,
   REMOTE_CONTROL_TIER,
   type SessionCommand,
-  type SessionControl,
   type SubmitTurnParams,
 } from "@/api/sessionControl"
 import { inferenceHarnessLabel, type Session } from "@/api/sessions"
@@ -18,13 +25,17 @@ import { uploadFile } from "@/api/userContent"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { usePlanTierName } from "@/hooks/usePlanTierName"
 import {
-  useAnswerSessionPrompt,
-  useInterruptSessionTurn,
-  useSessionCommands,
-  useSubmitSessionTurn,
-} from "@/hooks/useSessionControl"
+  noRemoteSessionCapabilities,
+  type RemoteSessionControl,
+  validTrustedSessionText,
+} from "@/api/remoteSessionAccess"
+import { useComposerDraft } from "@/hooks/useComposerDraft"
+import type { RemoteSessionController } from "@/hooks/useRemoteSession"
+import RemoteSessionAccessDialog from "@/components/RemoteSessionAccessDialog"
+import { notifyError } from "@/lib/errors"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
+import { sessionConnectionLabel } from "@/lib/remoteSessions"
 
 type PendingAttachment = {
   key: string
@@ -33,8 +44,10 @@ type PendingAttachment = {
 
 export type RemoteControlComposerProps = {
   threadId: string
+  /** Host launch id; the visible thread id remains the history/draft key. */
+  controlId?: string
   session: Session | undefined
-  control: SessionControl
+  remote: RemoteSessionController
 }
 
 /**
@@ -56,16 +69,78 @@ export default function RemoteControlComposer(
   const [hostOffline, setHostOffline] = createSignal(false)
   const [continuing, setContinuing] = createSignal(false)
   const tierName = usePlanTierName(REMOTE_CONTROL_TIER)
-  const submit = useSubmitSessionTurn(() => props.threadId)
-  const interrupt = useInterruptSessionTurn(() => props.threadId)
-  const commands = useSessionCommands(() => props.threadId)
-  const answer = useAnswerSessionPrompt(() => props.threadId)
+  const control = (): RemoteSessionControl =>
+    props.remote.control() ?? {
+      threadId: props.threadId,
+      graphKgId: props.remote.scope()?.graphKgId ?? "",
+      controlId: props.controlId ?? "",
+      placement: { kind: "none" as const },
+      capabilities: noRemoteSessionCapabilities,
+      permissionReason: "not_shared" as const,
+    }
+  const canPrompt = () => control().capabilities.canPrompt
+  const canAttach = () => canPrompt() && control().permissionReason === "owner"
+  const submit = {
+    get isPending() {
+      return props.remote.pending()
+    },
+    mutateAsync: (params: SubmitTurnParams) => props.remote.submit(params),
+  }
+  const interrupt = {
+    get isPending() {
+      return props.remote.pending()
+    },
+    mutateAsync: () => props.remote.interrupt(),
+  }
+  const commands = { catalog: () => props.remote.catalog() }
+  const answer = {
+    get isPending() {
+      return props.remote.pending()
+    },
+    mutateAsync: (params: { promptId: string; value: string }) =>
+      props.remote.answer(params.promptId, params.value),
+  }
   let fileInput: HTMLInputElement | undefined
   let textarea: HTMLTextAreaElement | undefined
+  let inputRevision = 0
+  let hydratedDraftKey = ""
+  const draft = useComposerDraft({
+    // Remote terminal input is a distinct compose mode from a Ditto chat draft.
+    agentID: () => `remote-control:${props.threadId}`,
+    kgID: () => props.remote.scope()?.graphKgId ?? "",
+    localOnly: true,
+    enabled: () => !!props.remote.scope(),
+  })
+  createEffect(() => {
+    const key = draft.scopeKey()
+    if (key === hydratedDraftKey) return
+    hydratedDraftKey = key
+    inputRevision++
+    setText(untrack(() => draft.hydration()?.prompt ?? ""))
+    setAttachments([])
+    setHostOffline(false)
+    setTierLocked(false)
+    setPromptAnswer("")
+    setAnsweredPromptId(null)
+    setDismissedTurnId(null)
+    setPaletteDismissedFor(null)
+  })
+  const editText = (value: string) => {
+    if (!canPrompt()) return
+    inputRevision++
+    setText(value)
+    draft.save(value)
+  }
+  const invalidTrustedText = () =>
+    control().permissionReason === "granted" && !validTrustedSessionText(text())
 
   // Command palette: `/` at the start of an otherwise empty line opens it,
   // fed by the session's command + skill catalog.
-  const catalog = createMemo(() => commands.catalog()?.commands ?? [])
+  const catalog = createMemo(() =>
+    control().capabilities.canRunCommands
+      ? (commands.catalog()?.commands ?? [])
+      : []
+  )
   const paletteQuery = createMemo(() => {
     const match = text().match(/^\/(\S*)$/)
     return match ? match[1] : null
@@ -86,14 +161,15 @@ export default function RemoteControlComposer(
     setPaletteIndex(0)
   })
   const unavailable = (command: SessionCommand) =>
-    commandUnavailable(command, props.control.mode)
+    commandUnavailable(command, control().mode)
   const unavailableReason = (command: SessionCommand) =>
     unavailable(command)
       ? t(msg("Needs the TUI; this session is headless"))
       : ""
   const insertCommand = (command: SessionCommand) => {
     if (unavailable(command)) return
-    setText(`/${command.name} `)
+    if (!control().capabilities.canRunCommands) return
+    editText(`/${command.name} `)
     textarea?.focus()
   }
 
@@ -103,20 +179,23 @@ export default function RemoteControlComposer(
     null
   )
   const pendingPrompt = () => {
-    const prompt = props.control.pendingPrompt
+    if (!control().capabilities.canAnswerPrompts) return undefined
+    const prompt = control().pendingPrompt
     return prompt && prompt.promptId !== answeredPromptId() ? prompt : undefined
   }
   const [promptAnswer, setPromptAnswer] = createSignal("")
   const respond = async (promptId: string, value: string) => {
-    if (answer.isPending) return
+    if (answer.isPending || !control().capabilities.canAnswerPrompts) return
+    const scope = props.remote.scope()
+    if (!scope) return
     try {
       await answer.mutateAsync({ promptId, value })
+      if (!props.remote.isCurrent(scope)) return
       setAnsweredPromptId(promptId)
       setPromptAnswer("")
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t(msg("Could not answer"))
-      )
+      if (props.remote.isCurrent(scope))
+        notifyError(error, t, { operation: t(msg("Could not answer")) })
     }
   }
 
@@ -126,7 +205,7 @@ export default function RemoteControlComposer(
     null
   )
   const unsupportedTurn = () => {
-    const turn = props.control.lastTurn
+    const turn = control().lastTurn
     return turn?.status === "unsupported" && turn.turnId !== dismissedTurnId()
       ? turn
       : undefined
@@ -135,23 +214,30 @@ export default function RemoteControlComposer(
   const harness = createMemo(
     () =>
       inferenceHarnessLabel(
-        props.control.harness ?? props.session?.metadata?.inference?.harness
+        control().harness ?? props.session?.metadata?.inference?.harness
       ) || t(msg("harness"))
   )
-  const isLocal = () => props.control.placement.kind === "local"
-  const online = () => (isLocal() ? props.control.host?.online === true : true)
+  const isLocal = () => control().placement.kind === "local"
+  const channels = () =>
+    props.session?.metadata?.remoteControl?.transport === "channels"
+  const online = () => (isLocal() ? control().host?.online === true : true)
   const turnRunning = () =>
-    props.control.lastTurn?.status === "running" ||
-    props.control.lastTurn?.status === "delivered" ||
+    control().lastTurn?.status === "running" ||
+    (!channels() && control().lastTurn?.status === "delivered") ||
     submit.isPending
   const capsuleId = () =>
     props.session?.metadata?.inference?.teleport?.capsuleId
   const canSend = () =>
+    canPrompt() &&
+    !invalidTrustedText() &&
+    (attachments().length === 0 || canAttach()) &&
     !uploading() &&
+    !turnRunning() &&
     !submit.isPending &&
     (text().trim().length > 0 || attachments().length > 0)
 
   const addFiles = (files: Iterable<File>) => {
+    if (!canAttach()) return
     const next = Array.from(files).map((file) => ({
       key: `${file.name}-${file.size}-${file.lastModified}-${Math.random()}`,
       file,
@@ -161,19 +247,28 @@ export default function RemoteControlComposer(
   const removeAttachment = (key: string) =>
     setAttachments((prev) => prev.filter((a) => a.key !== key))
 
-  const uploadAll = async (): Promise<string[] | null> => {
+  const uploadAll = async (
+    user: User
+  ): Promise<{
+    ids: string[]
+    consumed: string[]
+  } | null> => {
     const pending = attachments()
-    if (!pending.length) return []
+    if (!pending.length) return { ids: [], consumed: [] }
     setUploading(true)
     try {
       const results = await Promise.all(
-        pending.map((a) => uploadFile(a.file, "remote-control"))
+        pending.map((a) => uploadFile(a.file, "remote-control", { user }))
       )
       const ids: string[] = []
+      const consumed: string[] = []
       const failed: string[] = []
       results.forEach((r, i) => {
         if (r instanceof Error) failed.push(pending[i].file.name)
-        else ids.push(r.fileID)
+        else {
+          ids.push(r.fileID)
+          consumed.push(pending[i].key)
+        }
       })
       if (failed.length === pending.length) {
         toast.error(t(msg("Attachments failed to upload")))
@@ -185,7 +280,7 @@ export default function RemoteControlComposer(
             names: failed.join(", "),
           })
         )
-      return ids
+      return { ids, consumed }
     } finally {
       setUploading(false)
     }
@@ -193,11 +288,20 @@ export default function RemoteControlComposer(
 
   const send = async () => {
     if (!canSend()) return
+    const scope = props.remote.scope()
+    if (!scope) return
+    const revision = inputRevision
+    const body = text().trim()
     setTierLocked(false)
     setHostOffline(false)
-    const attachmentIds = await uploadAll()
-    if (attachmentIds === null) return
-    const body = text().trim()
+    const uploaded = await uploadAll(scope.user)
+    if (uploaded === null || !props.remote.isCurrent(scope) || !canPrompt())
+      return
+    if (uploaded.ids.length > 0 && !canAttach()) {
+      toast.error(t(msg("Remove attachments to send text to this session")))
+      return
+    }
+    const attachmentIds = uploaded.ids
     const parsed = parseCommandInput(body)
     const known = parsed
       ? catalog().find((c) => c.name === parsed.name)
@@ -221,64 +325,88 @@ export default function RemoteControlComposer(
         : { text: body, attachmentIds, kind: "prompt" }
     try {
       const res = await submit.mutateAsync(params)
+      if (!props.remote.isCurrent(scope)) return
       if (res.status === "host_offline") {
         setHostOffline(true)
         return
       }
-      setText("")
-      setAttachments([])
-      threads.touchSession(props.threadId)
+      if (inputRevision === revision) {
+        setText("")
+        draft.discard()
+      }
+      setAttachments((current) =>
+        current.filter((item) => !uploaded.consumed.includes(item.key))
+      )
+      threads.touchSession(scope.threadId)
       if (res.status === "queued")
         toast.message(t(msg("Queued — it runs when the host is free")))
     } catch (error) {
+      if (!props.remote.isCurrent(scope)) return
       if (isRemoteControlTierError(error)) {
         setTierLocked(true)
         return
       }
-      toast.error(
-        error instanceof Error ? error.message : t(msg("Could not send turn"))
-      )
+      notifyError(error, t, { operation: t(msg("Could not send turn")) })
     }
   }
 
   const stop = async () => {
+    if (!control().capabilities.canInterrupt) return
+    const scope = props.remote.scope()
+    if (!scope) return
     try {
       await interrupt.mutateAsync()
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t(msg("Could not interrupt"))
-      )
+      if (props.remote.isCurrent(scope))
+        notifyError(error, t, { operation: t(msg("Could not interrupt")) })
     }
   }
 
   const continueInCloud = async () => {
     const capsule = capsuleId()
-    if (!capsule) return
+    const scope = props.remote.scope()
+    if (!capsule || !scope || !control().capabilities.canContinueInCloud) return
+    const revision = inputRevision
+    const prompt =
+      text().trim() || t(msg("Continue where the local session left off."))
     setContinuing(true)
     try {
-      const attachmentIds = await uploadAll()
-      if (attachmentIds === null) return
-      const res = await continueSessionInCloud(capsule, {
-        prompt:
-          text().trim() || t(msg("Continue where the local session left off.")),
-        harness:
-          props.control.harness ?? props.session?.metadata?.inference?.harness,
-      })
-      setText("")
-      setAttachments([])
+      const uploaded = await uploadAll(scope.user)
+      if (
+        uploaded === null ||
+        !props.remote.isCurrent(scope) ||
+        !control().capabilities.canContinueInCloud
+      )
+        return
+      const res = await continueSessionInCloud(
+        capsule,
+        {
+          prompt,
+          harness:
+            control().harness ?? props.session?.metadata?.inference?.harness,
+        },
+        scope.user
+      )
+      if (!props.remote.isCurrent(scope)) return
+      if (inputRevision === revision) {
+        setText("")
+        draft.discard()
+      }
+      setAttachments((current) =>
+        current.filter((item) => !uploaded.consumed.includes(item.key))
+      )
       setHostOffline(false)
       toast.success(t(msg("Continuing in the cloud")))
       if (res.threadId) threads.setActiveThreadId(res.threadId)
     } catch (error) {
+      if (!props.remote.isCurrent(scope)) return
       if (isRemoteControlTierError(error)) {
         setTierLocked(true)
         return
       }
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : t(msg("Could not start the cloud session"))
-      )
+      notifyError(error, t, {
+        operation: t(msg("Could not start the cloud session")),
+      })
     } finally {
       setContinuing(false)
     }
@@ -290,7 +418,8 @@ export default function RemoteControlComposer(
   }
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (paletteOpen()) {
+    if (!canPrompt()) return
+    if (canPrompt() && control().capabilities.canRunCommands && paletteOpen()) {
       const items = paletteItems()
       if (event.key === "ArrowDown" && items.length) {
         event.preventDefault()
@@ -337,41 +466,148 @@ export default function RemoteControlComposer(
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
     >
-      <div
-        class="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
-        data-testid="remote-control-strip"
-      >
-        <span
-          class="inline-block h-2 w-2 rounded-full"
-          classList={{
-            "bg-emerald-500": online(),
-            "bg-zinc-400": !online(),
-          }}
-          aria-hidden="true"
-        />
-        <span class="font-medium text-foreground">
-          <Show when={isLocal()} fallback={<T>Controlling Ditto Code</T>}>
-            {t(msg("Controlling {{host}}"), {
-              host: placementLabel(props.control),
-            })}
-          </Show>
-        </span>
-        <span aria-hidden="true">·</span>
-        <span>{harness()}</span>
-        <Show when={props.control.mode}>
-          <span aria-hidden="true">·</span>
-          <span>{props.control.mode === "headless" ? "headless" : "TUI"}</span>
-        </Show>
-        <span aria-hidden="true">·</span>
-        <span>{online() ? t(msg("online")) : t(msg("offline"))}</span>
-        <Show when={turnRunning()}>
-          <span aria-hidden="true">·</span>
-          <span class="inline-flex items-center gap-1">
-            <Loader2 class="h-3 w-3 animate-spin" />
-            <T>running</T>
+      <Show when={!canPrompt()}>
+        <div
+          id="remote-control-permission-status"
+          class="mb-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
+          role="status"
+          data-testid={
+            props.remote.query.isPending
+              ? "remote-control-connecting"
+              : props.remote.query.isError || !props.remote.control()
+                ? "remote-control-unavailable"
+                : "remote-control-permission-denied"
+          }
+        >
+          <span>
+            {props.remote.query.isPending
+              ? t(msg("Connecting to the remote session…"))
+              : props.remote.query.isError || !props.remote.control()
+                ? t(msg("Remote control is unavailable for this session."))
+                : control().permissionReason === "not_shared"
+                  ? t(
+                      msg(
+                        "The session owner has not shared remote control with you."
+                      )
+                    )
+                  : t(msg("Your access to this session has changed."))}
           </span>
-        </Show>
-      </div>
+          <Show when={!props.remote.query.isPending}>
+            <button
+              type="button"
+              class="min-h-11 underline"
+              onClick={() => void props.remote.refetch()}
+            >
+              <T>Check access</T>
+            </button>
+          </Show>
+        </div>
+      </Show>
+      <Show when={control().capabilities.canManageAccess}>
+        <button
+          type="button"
+          class="mb-2 min-h-11 text-sm underline"
+          onClick={() => props.remote.setAccessOpen(true)}
+        >
+          <T>Remote control access</T>
+        </button>
+      </Show>
+      <RemoteSessionAccessDialog
+        remote={props.remote}
+        sessionTitle={props.session?.title || props.threadId}
+      />
+      <Show when={canPrompt() && control().permissionReason === "granted"}>
+        <p class="mb-2 text-xs text-muted-foreground">
+          <T>
+            Trusted terminal remote control. Input may interact with native
+            permission dialogs. Shared input is text-only.
+          </T>
+        </p>
+      </Show>
+      <Show when={canPrompt() && invalidTrustedText()}>
+        <p
+          id="remote-control-input-restriction"
+          class="mb-2 text-sm text-muted-foreground"
+          role="status"
+        >
+          <T>
+            Use regular text here. Commands and terminal control characters are
+            not supported in shared input.
+          </T>
+        </p>
+      </Show>
+      <Show when={canPrompt()}>
+        <div
+          class="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"
+          data-testid="remote-control-strip"
+        >
+          <span
+            class="inline-block h-2 w-2 rounded-full"
+            classList={{
+              "bg-emerald-500": online(),
+              "bg-zinc-400": !online(),
+            }}
+            aria-hidden="true"
+          />
+          <span class="font-medium text-foreground">
+            <Show
+              when={isLocal()}
+              fallback={
+                <Show
+                  when={control().placement.kind === "cloud"}
+                  fallback={<T>Remote session</T>}
+                >
+                  <T>Controlling Ditto Code</T>
+                </Show>
+              }
+            >
+              {t(msg("Controlling {{host}}"), {
+                host: placementLabel(control()),
+              })}
+            </Show>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>{harness()}</span>
+          <Show when={control().mode}>
+            <span aria-hidden="true">·</span>
+            <span>{control().mode === "headless" ? "headless" : "TUI"}</span>
+          </Show>
+          <span aria-hidden="true">·</span>
+          <span>{online() ? t(msg("online")) : t(msg("offline"))}</span>
+          <Show when={control().lastTurn?.status === "running"}>
+            <span aria-hidden="true">·</span>
+            <span class="inline-flex items-center gap-1">
+              <Loader2 class="h-3 w-3 animate-spin" />
+              <T>running</T>
+            </span>
+          </Show>
+        </div>
+      </Show>
+
+      <Show when={props.session && sessionConnectionLabel(props.session)}>
+        {(label) => <p class="mb-2 text-xs text-muted-foreground">{label()}</p>}
+      </Show>
+      <Show when={channels() && control().lastTurn?.status === "delivered"}>
+        <p class="mb-2 text-xs text-muted-foreground" role="status">
+          <T>Sent to Channels. Waiting for Claude to acknowledge receipt.</T>
+        </p>
+      </Show>
+      <Show when={channels() && control().lastTurn?.status === "running"}>
+        <p class="mb-2 text-xs text-muted-foreground" role="status">
+          <T>Claude is working. Press Escape in its terminal to interrupt.</T>
+        </p>
+      </Show>
+      <Show when={!turnRunning() && control().lastTurn?.response}>
+        {(response) => (
+          <div
+            class="mb-3 whitespace-pre-wrap text-sm"
+            data-testid="remote-session-response"
+            aria-live="polite"
+          >
+            {response()}
+          </div>
+        )}
+      </Show>
 
       <Show when={tierLocked()}>
         <div
@@ -396,18 +632,18 @@ export default function RemoteControlComposer(
         </div>
       </Show>
 
-      <Show when={hostOffline() || (isLocal() && !online())}>
+      <Show when={canPrompt() && (hostOffline() || (isLocal() && !online()))}>
         <div
           class="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
           data-testid="remote-control-host-offline"
         >
           <span>
             {t(msg("{{host}} is offline."), {
-              host: placementLabel(props.control),
+              host: placementLabel(control()),
             })}
           </span>
           <Show
-            when={capsuleId()}
+            when={capsuleId() && control().capabilities.canContinueInCloud}
             fallback={
               <span class="text-muted-foreground">
                 <T>
@@ -618,6 +854,15 @@ export default function RemoteControlComposer(
           </For>
         </ul>
       </Show>
+      <Show when={canPrompt() && attachments().length > 0 && !canAttach()}>
+        <p
+          class="mb-2 text-sm text-muted-foreground"
+          role="status"
+          data-testid="remote-control-attachment-restriction"
+        >
+          <T>Remove attachments to send text to this session.</T>
+        </p>
+      </Show>
 
       <div class="flex min-w-0 items-end gap-2">
         <input
@@ -635,7 +880,8 @@ export default function RemoteControlComposer(
         />
         <button
           type="button"
-          class="rounded-md p-2 text-muted-foreground hover:bg-muted"
+          disabled={!canAttach()}
+          class="rounded-md p-2 text-muted-foreground hover:bg-muted disabled:opacity-50"
           aria-label={t(msg("Attach files"))}
           onClick={() => fileInput?.click()}
         >
@@ -646,23 +892,41 @@ export default function RemoteControlComposer(
             textarea = el
           }}
           id="remote-control-input"
-          aria-autocomplete="list"
+          aria-autocomplete={
+            control().capabilities.canRunCommands ? "list" : "none"
+          }
           aria-expanded={paletteOpen()}
+          aria-describedby={
+            !canPrompt()
+              ? "remote-control-permission-status"
+              : invalidTrustedText()
+                ? "remote-control-input-restriction"
+                : undefined
+          }
           class="max-h-40 min-h-[40px] min-w-0 flex-1 resize-none rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           rows={1}
           placeholder={t(
-            msg("Tell {{harness}} what to do next, or / for commands…"),
+            channels()
+              ? msg("Tell {{harness}} what to do next…")
+              : msg("Tell {{harness}} what to do next, or / for commands…"),
             {
               harness: harness(),
             }
           )}
           value={text()}
-          onInput={(e) => setText(e.currentTarget.value)}
+          readOnly={!canPrompt()}
+          aria-disabled={!canPrompt()}
+          onInput={(e) => editText(e.currentTarget.value)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
         <Show
-          when={turnRunning() && !submit.isPending}
+          when={
+            turnRunning() &&
+            !submit.isPending &&
+            !channels() &&
+            control().capabilities.canInterrupt
+          }
           fallback={
             <button
               type="button"

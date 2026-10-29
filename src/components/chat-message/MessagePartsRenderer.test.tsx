@@ -9,6 +9,10 @@ import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
 } from "@/lib/androidModeration"
 
+vi.mock("@/hooks/useComposioApps", () => ({
+  useComposioApps: () => ({ isPending: true }),
+  useConnectComposioApp: () => ({ mutate: vi.fn() }),
+}))
 const mockViewArtifact = vi.fn()
 vi.mock("./GenUIBillingControl", () => ({
   GenUIBillingControl: () => <button>Local billing consent controls</button>,
@@ -1561,6 +1565,34 @@ describe("MessagePartsRenderer Android explicit content placeholder", () => {
     ).toBeInTheDocument()
   })
 
+  it("keeps the reply's header when Android hides its content", () => {
+    platformMock.info.isAndroid = true
+    platformMock.isNativePlatform = true
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          {
+            type: "text",
+            content: "Unsafe stored response",
+            safety: {
+              flagged: true,
+              explicit: true,
+              androidDisplayBlocked: true,
+              code: "moderation_blocked",
+            },
+          },
+        ]}
+        keyPrefix="android-explicit-header"
+        compactAssistant
+        header={<div data-testid="reply-header">GPT-6 Luna</div>}
+      />
+    ))
+    expect(
+      screen.getByTestId("android-explicit-message-placeholder")
+    ).toBeInTheDocument()
+    expect(screen.getByTestId("reply-header")).toBeInTheDocument()
+  })
+
   it("hides backend-flagged stored content on native Android while preserving message actions", async () => {
     const onMore = vi.fn()
     platformMock.info.isAndroid = true
@@ -2821,6 +2853,20 @@ describe("compact assistant transcript", () => {
       memories: [{ pairID: "memory-1", preview: "Source text" }],
     }),
   }
+  // One finished agent step, so Details has something to hold: recalled
+  // memories are not a step and stay out of it.
+  const step: ContentV2[] = [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id: "step-1", name: "run_code", args: "{}" },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "step-1", output: "{}" },
+    },
+  ]
   const usage: ContentV2 = {
     type: "token_usage",
     content: JSON.stringify({
@@ -2897,7 +2943,12 @@ describe("compact assistant transcript", () => {
   it("puts closed execution Details before the answer and pricing after it", async () => {
     const { container } = render(() => (
       <MessagePartsRenderer
-        parts={[recall, { type: "text", content: "The useful answer." }, usage]}
+        parts={[
+          recall,
+          ...step,
+          { type: "text", content: "The useful answer." },
+          usage,
+        ]}
         keyPrefix="compact-answer"
         compactAssistant
       />
@@ -2927,18 +2978,190 @@ describe("compact assistant transcript", () => {
     expect(pricing.closest(".chat-response-details")).toBeNull()
     expect(screen.queryByText("Worked")).not.toBeInTheDocument()
     await fireEvent.click(details)
-    expect(screen.getByText("Recalled Memories (1)")).toBeInTheDocument()
+    // A chat reply shows what it recalled at its head, not as a step.
+    expect(screen.queryByText("Recalled Memories (1)")).toBeNull()
     expect(container.querySelectorAll(".chat-token-usage")).toHaveLength(1)
     expect(
       screen.getAllByRole("button", { name: /^Details(?:\s|$)/ })
     ).toHaveLength(1)
   })
 
+  it("opens Details into a bounded box of its own", async () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[...step, { type: "text", content: "Answer" }]}
+        keyPrefix="bounded"
+        compactAssistant
+      />
+    ))
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Details(?:\s|$)/ })
+    )
+    expect(screen.getByTestId("details-scroll")).toHaveClass(
+      "chat-details-scroll"
+    )
+    expect(screen.getByTestId("details-scroll")).toHaveAttribute(
+      "tabindex",
+      "0"
+    )
+    expect(screen.getByRole("region", { name: "Details" })).toBe(
+      screen.getByTestId("details-scroll")
+    )
+  })
+
+  it("follows the newest step while streaming, until the reader scrolls up", async () => {
+    let resized: (() => void) | undefined
+    const observed = new Set<Element>()
+    const original = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      constructor(callback: () => void) {
+        resized = callback
+      }
+      observe(target: Element) {
+        observed.add(target)
+      }
+      disconnect() {}
+      unobserve() {}
+    } as unknown as typeof ResizeObserver
+    try {
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          parts={[...step]}
+          keyPrefix="follow"
+          compactAssistant
+          isMessageStreaming
+        />
+      ))
+      await fireEvent.click(
+        container.querySelector<HTMLElement>(".chat-activity-group-trigger")!
+      )
+      const box = screen.getByTestId("details-scroll")
+      let height = 900
+      let boxHeight = 300
+      Object.defineProperty(box, "scrollHeight", { get: () => height })
+      Object.defineProperty(box, "clientHeight", { get: () => boxHeight })
+      resized?.()
+      expect(box.scrollTop).toBe(box.scrollHeight - box.clientHeight)
+
+      // The follower's own scroll event, delivered after more content landed,
+      // does not stop following.
+      height = 950
+      await fireEvent.scroll(box)
+      height = 1000
+      resized?.()
+      expect(box.scrollTop).toBe(700)
+
+      // A reader scroll that lands before its scroll event still wins.
+      box.scrollTop = 200
+      height = 1000
+      resized?.()
+      expect(box.scrollTop).toBe(200)
+      // Back at the tail, the box follows again.
+      box.scrollTop = 700
+      await fireEvent.scroll(box)
+      height = 1100
+      resized?.()
+      expect(box.scrollTop).toBe(800)
+
+      // The box itself shortens while the content stays put: it re-pins.
+      expect(observed.has(box)).toBe(true)
+      boxHeight = 200
+      resized?.()
+      expect(box.scrollTop).toBe(900)
+      boxHeight = 300
+      box.scrollTop = 800
+
+      // A shrink clamps the box to its new tail; growth after it still follows.
+      height = 500
+      box.scrollTop = 200
+      await fireEvent.scroll(box)
+      height = 1300
+      resized?.()
+      expect(box.scrollTop).toBe(1000)
+
+      // The reader scrolls up to an earlier step: new steps leave them there.
+      box.scrollTop = 100
+      await fireEvent.scroll(box)
+      height = 1200
+      resized?.()
+      expect(box.scrollTop).toBe(100)
+
+      // Once opened, Details stays mounted: closing and reopening it keeps
+      // the same box, so the reader comes back to the step they were on.
+      const trigger = container.querySelector<HTMLElement>(
+        ".chat-activity-group-trigger"
+      )!
+      await fireEvent.click(trigger)
+      await fireEvent.click(trigger)
+      expect(screen.getByTestId("details-scroll")).toBe(box)
+      height = 1500
+      resized?.()
+      expect(box.scrollTop).toBe(100)
+    } finally {
+      globalThis.ResizeObserver = original
+    }
+  })
+
+  it("keeps recalled memories out of Details and the answer", async () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[recall, { type: "text", content: "Answer" }]}
+        keyPrefix="recall-only"
+        compactAssistant
+      />
+    ))
+    expect(screen.getByText("Answer")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /^Details(?:\s|$)/ })
+    ).toBeNull()
+    expect(screen.queryByText(/Recalled Memories/)).toBeNull()
+  })
+
+  it("draws its header above Details and the answer", () => {
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={[recall, ...step, { type: "text", content: "Answer" }]}
+        keyPrefix="header-order"
+        compactAssistant
+        header={<div data-testid="reply-header">Auto</div>}
+      />
+    ))
+    const header = screen.getByTestId("reply-header")
+    const details = container.querySelector(".chat-response-details")!
+    expect(details).not.toBeNull()
+    expect(
+      header.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      header.compareDocumentPosition(screen.getByText("Answer")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it.each([true, false])(
+    "leaves pricing to the reply's menu while streaming=%s",
+    (streaming) => {
+      const { container } = render(() => (
+        <MessagePartsRenderer
+          parts={[recall, { type: "text", content: "Answer" }, usage]}
+          keyPrefix="menu-owned-usage"
+          compactAssistant
+          usageInMenu
+          isMessageStreaming={streaming}
+          footer={streaming ? undefined : <button>Copy answer</button>}
+        />
+      ))
+      expect(container.querySelector(".chat-response-billing-row")).toBeNull()
+      expect(container.querySelector(".chat-token-usage")).toBeNull()
+      expect(screen.getByText("Answer")).toBeVisible()
+    }
+  )
+
   it("keeps message actions after the answer and outside expanded Details", async () => {
     const onCopy = vi.fn()
     render(() => (
       <MessagePartsRenderer
-        parts={[recall, { type: "text", content: "Answer" }, usage]}
+        parts={[recall, ...step, { type: "text", content: "Answer" }, usage]}
         keyPrefix="utility-row"
         compactAssistant
         footer={<button onClick={onCopy}>Copy answer</button>}
@@ -3541,3 +3764,454 @@ it.each([false, true])(
     }
   }
 )
+
+describe("chat app connection actions", () => {
+  const offer = {
+    slug: "outlook",
+    name: "Outlook",
+    source: "composio",
+    connectionStatus: "available",
+    connectUrl: "/connections/apps?connect=outlook&connectSource=composio",
+  }
+  const result = (app = offer) => ({
+    kind: "chat_discovery",
+    showConnectActions: true,
+    apps: [app],
+  })
+  const parts = (
+    tool = "search_tools",
+    output: unknown = result()
+  ): ContentV2[] => [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id: "discovery", name: tool, args: '{"query":"outlook"}' },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "discovery", output: JSON.stringify(output) },
+    },
+    {
+      type: "text",
+      content: "Outlook is available. Use the button to connect.",
+    },
+  ]
+  beforeEach(() => setTestFlags({ chat_app_discovery: true }))
+  afterEach(() => setTestFlags({}))
+
+  it.each(["search_tools", "discover_apps"])(
+    "shows Connect Outlook outside collapsed details for %s",
+    (tool) => {
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts(tool)}
+          keyPrefix="connect"
+          compactAssistant
+        />
+      ))
+      const link = screen.getByRole("button", { name: "Connect Outlook" })
+      expect(link).toBeVisible()
+      expect(link).not.toHaveAttribute("href")
+      expect(link.closest('[data-testid="chat-app-connections"]')).toBeTruthy()
+      const details = screen.getByRole("button", { name: /Details/i })
+      expect(details).toHaveAttribute("aria-expanded", "false")
+    }
+  )
+
+  it.each([
+    (value: unknown) => ({ result: value }),
+    (value: unknown) => ({
+      content: [{ type: "text", text: JSON.stringify(value) }],
+    }),
+    (value: unknown) => JSON.stringify(value),
+  ])("renders verified offers through supported transport wrappers", (wrap) => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts("search_tools", wrap(result()))}
+        keyPrefix="wrapped"
+        compactAssistant
+      />
+    ))
+    expect(
+      screen.getByRole("button", { name: "Connect Outlook" })
+    ).toBeVisible()
+  })
+
+  it.each(["search_tools", "mcp__other__search_tools"])(
+    "retains generic result details when no card is admitted for %s",
+    (tool) => {
+      setTestFlags({ chat_app_discovery: tool !== "search_tools" })
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts(tool)}
+          keyPrefix="fallback"
+          compactAssistant
+        />
+      ))
+      fireEvent.click(screen.getByRole("button", { name: /Details/i }))
+      fireEvent.click(screen.getByRole("button", { expanded: false }))
+      expect(screen.getByText(/showConnectActions/)).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Connect Outlook" })
+      ).toBeNull()
+    }
+  )
+
+  it("hides a replayed action immediately when the flag turns off", () => {
+    render(() => (
+      <MessagePartsRenderer parts={parts()} keyPrefix="flag" compactAssistant />
+    ))
+    expect(
+      screen.getByRole("button", { name: "Connect Outlook" })
+    ).toBeVisible()
+    setTestFlags({})
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
+  })
+
+  it("does not show the action with the flag off initially", () => {
+    setTestFlags({})
+    render(() => (
+      <MessagePartsRenderer parts={parts()} keyPrefix="off" compactAssistant />
+    ))
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
+  })
+
+  it("does not trust a lookalike tool or its claimed origin", () => {
+    const forged = parts("mcp__other__search_tools")
+    forged[1].toolCallResponse!.originToolName = "search_tools"
+    render(() => (
+      <MessagePartsRenderer
+        parts={forged}
+        keyPrefix="forged"
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
+  })
+
+  it.each(["connected", "unknown", "connecting", "needs_attention"])(
+    "never offers a connection for %s",
+    (status) => {
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts(
+            "search_tools",
+            result({ ...offer, connectionStatus: status })
+          )}
+          keyPrefix="state"
+          compactAssistant
+        />
+      ))
+      expect(
+        screen.queryByRole("button", { name: "Connect Outlook" })
+      ).toBeNull()
+    }
+  )
+
+  it("renders a verified mixed-state lookup with a connected receipt and one connection action", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts("search_tools", {
+          kind: "chat_discovery",
+          showConnectActions: true,
+          apps: [
+            offer,
+            {
+              slug: "notion",
+              name: "Notion",
+              source: "composio",
+              connectionStatus: "connected",
+            },
+          ],
+        })}
+        keyPrefix="mixed-states"
+        compactAssistant
+      />
+    ))
+    expect(
+      screen.getByRole("button", { name: "Connect Outlook" })
+    ).toBeVisible()
+    const connected = screen.getByRole("group", { name: "Notion, connected" })
+    expect(connected).toBeVisible()
+    expect(
+      connected.closest('[data-testid="chat-app-connections"]')
+    ).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Connect Notion" })).toBeNull()
+    expect(screen.getByRole("button", { name: /Details/i })).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    )
+  })
+
+  const notion = {
+    slug: "notion",
+    name: "Notion",
+    source: "composio",
+    connectionStatus: "connected",
+  }
+  const lookup = (
+    id: string,
+    apps: unknown[],
+    tool = "search_tools",
+    show = true
+  ): ContentV2[] => [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id, name: tool, args: "{}" },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: {
+        id,
+        output: JSON.stringify({
+          kind:
+            tool === "present_connector_panel"
+              ? "connector_panel"
+              : "chat_discovery",
+          showConnectActions: show,
+          apps,
+        }),
+      },
+    },
+  ]
+
+  it("combines overlapping lookups into one heading and one tile per app", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="dedupe"
+        compactAssistant
+        parts={[
+          ...lookup("first", [notion, offer]),
+          ...lookup("second", [notion]),
+          ...lookup("third", [offer, offer], "discover_apps"),
+          {
+            type: "text",
+            content: "Notion is connected; Outlook can be connected.",
+          },
+        ]}
+      />
+    ))
+    expect(screen.getAllByTestId("chat-app-connections")).toHaveLength(1)
+    expect(screen.getAllByText("Apps for this request")).toHaveLength(1)
+    expect(
+      screen.getAllByRole("group", { name: "Notion, connected" })
+    ).toHaveLength(1)
+    expect(
+      screen.getAllByRole("button", { name: "Connect Outlook" })
+    ).toHaveLength(1)
+  })
+
+  it("keeps new lookups silent and presents only the agent's selected apps", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="explicit"
+        compactAssistant
+        parts={[
+          ...lookup("lookup", [notion, offer], "search_tools", false),
+          ...lookup("panel", [offer], "present_connector_panel"),
+        ]}
+      />
+    ))
+    expect(screen.getAllByTestId("chat-app-connections")).toHaveLength(1)
+    expect(
+      screen.getByRole("button", { name: "Connect Outlook" })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("group", { name: "Notion, connected" })
+    ).toBeNull()
+  })
+
+  it("does not draw a panel merely because a lookup finds an unconnected app", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="silent"
+        compactAssistant
+        parts={lookup("lookup", [offer], "search_tools", false)}
+      />
+    ))
+    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
+  })
+
+  it("requires the presentation tool's real provenance and flag", () => {
+    const forged = lookup("forged", [offer], "present_connector_panel")
+    forged[0].toolCall!.name = "mcp__other__present_connector_panel"
+    forged[1].toolCallResponse!.originToolName = "present_connector_panel"
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="forged-panel"
+        parts={forged}
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
+    cleanup()
+    setTestFlags({})
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="off-panel"
+        parts={lookup("panel", [offer], "present_connector_panel")}
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByTestId("chat-app-connections")).toBeNull()
+  })
+
+  it("dedupes within each response, without hiding the app in a later response", () => {
+    render(() => (
+      <>
+        <MessagePartsRenderer
+          keyPrefix="reply-one"
+          parts={lookup("one", [notion, notion], "present_connector_panel")}
+        />
+        <MessagePartsRenderer
+          keyPrefix="reply-two"
+          parts={lookup("two", [notion], "present_connector_panel")}
+        />
+      </>
+    ))
+    expect(screen.getAllByTestId("chat-app-connections")).toHaveLength(2)
+    expect(
+      screen.getAllByRole("group", { name: "Notion, connected" })
+    ).toHaveLength(2)
+  })
+
+  it("uses the latest verified state and prefers the native connector", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="latest"
+        parts={[
+          ...lookup("first", [offer, { ...notion, source: "ditto" }]),
+          ...lookup("second", [
+            { ...offer, connectionStatus: "connected" },
+            notion,
+          ]),
+        ]}
+      />
+    ))
+    expect(screen.getAllByTestId("chat-app-connections")).toHaveLength(1)
+    expect(
+      screen.getByRole("group", { name: "Outlook, connected" })
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
+    expect(
+      screen.getAllByRole("group", { name: "Notion, connected" })
+    ).toHaveLength(1)
+  })
+
+  it.each([false, true])(
+    "preserves a connection across duplicate sources (reverse=%s)",
+    (reverse) => {
+      const entries = [
+        {
+          ...offer,
+          source: "ditto",
+          connectUrl: "/connections/apps?connect=outlook&connectSource=ditto",
+        },
+        { ...offer, connectionStatus: "connected" },
+      ]
+      if (reverse) entries.reverse()
+      render(() => (
+        <MessagePartsRenderer
+          keyPrefix="sources"
+          parts={entries.flatMap((app, i) => lookup(`source-${i}`, [app]))}
+        />
+      ))
+      expect(
+        screen.getAllByRole("group", { name: "Outlook, connected" })
+      ).toHaveLength(1)
+      expect(
+        screen.queryByRole("button", { name: "Connect Outlook" })
+      ).toBeNull()
+    }
+  )
+
+  it.each([
+    ["unknown", false],
+    ["unknown", true],
+    ["connecting", false],
+    ["connecting", true],
+    ["needs_attention", false],
+    ["needs_attention", true],
+  ] as const)(
+    "keeps verified availability over a non-actionable duplicate (%s, reverse=%s)",
+    (connectionStatus, reverse) => {
+      const entries = [{ ...offer, source: "ditto", connectionStatus }, offer]
+      if (reverse) entries.reverse()
+      render(() => (
+        <MessagePartsRenderer
+          keyPrefix="unknown-source"
+          parts={entries.flatMap((app, i) => lookup(`unknown-${i}`, [app]))}
+        />
+      ))
+      expect(
+        screen.getAllByRole("button", { name: "Connect Outlook" })
+      ).toHaveLength(1)
+      expect(
+        screen.queryByRole("group", { name: "Outlook: Status unavailable" })
+      ).toBeNull()
+    }
+  )
+
+  it("retains an unchanged tile and its focus when a later lookup streams in", () => {
+    const [current, setCurrent] = createSignal<ContentV2[]>(
+      lookup("first", [offer])
+    )
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="stream"
+        parts={current()}
+        compactAssistant
+      />
+    ))
+    const button = screen.getByRole("button", { name: "Connect Outlook" })
+    button.focus()
+    setCurrent([
+      ...current(),
+      ...lookup("second", [offer, notion]),
+      { type: "text", content: "Ready." },
+    ])
+    expect(screen.getAllByTestId("chat-app-connections")).toHaveLength(1)
+    expect(screen.getByRole("button", { name: "Connect Outlook" })).toBe(button)
+    expect(document.activeElement).toBe(button)
+    expect(
+      screen.getByRole("group", { name: "Notion, connected" })
+    ).toBeVisible()
+  })
+
+  it.each([
+    { ...offer, connectUrl: "https://evil.example/connect" },
+    {
+      ...offer,
+      connectUrl: "/connections/apps?connect=gmail&connectSource=composio",
+    },
+    { ...offer, source: "other" },
+    { ...offer, slug: "../outlook" },
+    { ...offer, slug: "Outlook" },
+  ])("rejects invalid connection routes and catalog identities: %j", (app) => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts("search_tools", result(app))}
+        keyPrefix="invalid"
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
+  })
+
+  it("requires the backend action contract on historical discovery results", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts("search_tools", {
+          ...result(),
+          showConnectActions: undefined,
+        })}
+        keyPrefix="old"
+        compactAssistant
+      />
+    ))
+    expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
+  })
+})

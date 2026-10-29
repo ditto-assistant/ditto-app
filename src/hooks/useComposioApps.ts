@@ -1,6 +1,6 @@
 import {
-  assertNoPendingComposioConnection,
   useComposioConnectionCompletion,
+  withComposioConnectionRequest,
 } from "./useComposioConnectionCompletion"
 import {
   useInfiniteQuery,
@@ -9,6 +9,7 @@ import {
 } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import {
+  checkComposioConnection,
   type ComposioAppsParams,
   type ComposioAppsResponse,
   type ComposioConnectRequest,
@@ -18,10 +19,12 @@ import {
   connectComposioApp,
   disconnectComposioApp,
   listComposioApps,
+  reconnectComposioConnection,
   setComposioDefaultConnection,
   updateComposioConnectionAlias,
 } from "@/api/composio"
 import { useAuth } from "@/hooks/useAuth"
+import { APP_RECOMMENDATIONS_QUERY_KEY } from "@/lib/appRecommendationKeys"
 
 export const COMPOSIO_APPS_QUERY_KEY = "composio-apps"
 
@@ -103,6 +106,8 @@ export function useComposioApps(
 }
 
 export interface ConnectComposioAppVariables extends ComposioConnectRequest {
+  connectionId?: string
+  verifyReconnect?: boolean
   slug: string
 }
 
@@ -122,6 +127,9 @@ function useInvalidateComposioCaches() {
 
   return () => {
     void queryClient.invalidateQueries({
+      queryKey: [APP_RECOMMENDATIONS_QUERY_KEY],
+    })
+    void queryClient.invalidateQueries({
       queryKey: [COMPOSIO_APPS_QUERY_KEY],
     })
     void queryClient.invalidateQueries({ queryKey: ["automation-tools"] })
@@ -129,8 +137,11 @@ function useInvalidateComposioCaches() {
   }
 }
 
-export function useConnectComposioApp() {
-  const trackCompletion = useComposioConnectionCompletion()
+export function useConnectComposioApp(
+  completionEnabled?: Accessor<boolean>,
+  completionName?: Accessor<string>
+) {
+  const trackCompletion = useComposioConnectionCompletion(completionEnabled)
   const { user } = useAuth()
   const invalidateCaches = useInvalidateComposioCaches()
 
@@ -139,16 +150,33 @@ export function useConnectComposioApp() {
     Error,
     ConnectComposioAppVariables
   >(() => ({
-    mutationFn: async ({ slug, alias }) => {
-      assertNoPendingComposioConnection(user()!.uid, slug)
-      return unwrap(
-        await connectComposioApp(user()!.uid, slug, {
-          ...(alias ? { alias } : {}),
-        })
-      )
+    mutationFn: async ({ slug, alias, connectionId, verifyReconnect }) => {
+      const uid = user()?.uid
+      if (!uid) throw new Error("Sign in to connect an app.")
+      const name = completionName?.()
+      return withComposioConnectionRequest(uid, slug, async () => {
+        const result = unwrap(
+          await (connectionId
+            ? reconnectComposioConnection(uid, slug, connectionId)
+            : connectComposioApp(uid, slug, {
+                ...(alias ? { alias } : {}),
+              }))
+        )
+        // Do not enqueue the previous account's authorization under a new user.
+        if (user()?.uid !== uid)
+          throw new Error("The signed-in account changed.")
+        // An existing ACTIVE ledger entry is not proof that reauthorization
+        // finished. Reconnect is checked after the hosted window returns.
+        if (connectionId && verifyReconnect) {
+          trackCompletion(slug, result.connectedAccountId, name, true)
+        } else if (!connectionId) {
+          if (name) trackCompletion(slug, result.connectedAccountId, name)
+          else trackCompletion(slug, result.connectedAccountId)
+        }
+        return result
+      })
     },
-    onSuccess: (result, variables) => {
-      trackCompletion(variables.slug, result.connectedAccountId)
+    onSuccess: () => {
       invalidateCaches()
     },
   }))
@@ -165,6 +193,27 @@ export function useDisconnectComposioApp() {
   >(() => ({
     mutationFn: async ({ slug, connectionId }) =>
       unwrap(await disconnectComposioApp(user()!.uid, slug, connectionId)),
+    onSuccess: invalidateCaches,
+  }))
+}
+
+export function useCheckComposioConnection() {
+  const { user } = useAuth()
+  const invalidateCaches = useInvalidateComposioCaches()
+  return useMutation<
+    { status: "valid" | "reconnect_required" },
+    Error,
+    DisconnectComposioAppVariables
+  >(() => ({
+    mutationFn: async ({ slug, connectionId }) => {
+      const uid = user()?.uid
+      if (!uid) throw new Error("Sign in to check a connection.")
+      const result = unwrap(
+        await checkComposioConnection(uid, slug, connectionId)
+      )
+      if (user()?.uid !== uid) throw new Error("The signed-in account changed.")
+      return result
+    },
     onSuccess: invalidateCaches,
   }))
 }

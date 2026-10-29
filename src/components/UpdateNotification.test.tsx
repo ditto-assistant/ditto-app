@@ -12,6 +12,12 @@ const mocks = vi.hoisted(() => ({
   upsert: vi.fn(),
   remove: vi.fn(),
   scope: vi.fn(),
+  notes: new Set<string>(["2.1.0", "2.2.0"]),
+}))
+vi.mock("@/components/WhatsNew/versionsList", () => ({
+  get VERSION_COMPONENTS_BY_VERSION() {
+    return Object.fromEntries([...mocks.notes].map((v) => [v, () => null]))
+  },
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "reader" }) }),
@@ -37,11 +43,31 @@ beforeEach(() => {
     needsRefresh: false,
     justUpdated: false,
   })
+  mocks.notes = new Set(["2.1.0", "2.2.0"])
+  localStorage.clear()
   vi.clearAllMocks()
 })
 afterEach(cleanup)
 
 describe("update notifications", () => {
+  it("clears an earlier pending update on an ordinary same-version load", () => {
+    render(() => <UpdateNotification />)
+    expect(mocks.remove).toHaveBeenCalledWith("app-update:pending")
+    expect(mocks.upsert).not.toHaveBeenCalled()
+  })
+
+  it("keeps a genuinely pending update even when the installed version just changed", () => {
+    Object.assign(mocks.state, { justUpdated: true, needsRefresh: true })
+    render(() => <UpdateNotification />)
+    expect(mocks.remove).not.toHaveBeenCalled()
+    expect(mocks.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "app-update:pending",
+        action: "apply_update",
+      })
+    )
+  })
+
   it("publishes ready and required updates to one actionable row without a separate popup", () => {
     const { container } = render(() => <UpdateNotification />)
     window.dispatchEvent(
@@ -118,6 +144,40 @@ describe("update notifications", () => {
         detail: { ...mocks.state, needsRefresh: true },
       })
     )
+    expect(mocks.upsert).not.toHaveBeenCalled()
+  })
+
+  it("holds the notes offer when a release ships before its notes", () => {
+    mocks.notes = new Set()
+    render(() => <UpdateNotification />)
+    window.dispatchEvent(
+      new CustomEvent("update-completed", {
+        detail: { ...mocks.state, currentVersion: "2.3.0", justUpdated: true },
+      })
+    )
+    const updated = mocks.upsert.mock.lastCall?.[0]
+    expect(updated).toMatchObject({
+      id: "app-updated:2.3.0",
+      body: "You’re on version 2.3.0.",
+    })
+    expect(updated).not.toHaveProperty("releaseNotesVersion")
+    expect(localStorage.getItem("whats-new-pending-version")).toBe("2.3.0")
+  })
+
+  it("offers held notes once on a later load that has them", () => {
+    localStorage.setItem("whats-new-pending-version", "2.1.0")
+    render(() => <UpdateNotification />)
+    expect(mocks.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "release-notes-ready:2.1.0",
+        title: "Release notes are ready",
+        releaseNotesVersion: "2.1.0",
+      })
+    )
+    expect(localStorage.getItem("whats-new-pending-version")).toBeNull()
+    cleanup()
+    vi.clearAllMocks()
+    render(() => <UpdateNotification />)
     expect(mocks.upsert).not.toHaveBeenCalled()
   })
 })

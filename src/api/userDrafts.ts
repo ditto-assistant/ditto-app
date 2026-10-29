@@ -18,6 +18,7 @@ const DraftMetadataSchema = z.object({
         name: z.string(),
         size: z.number().optional().default(0),
         type: z.string().optional().default(""),
+        sha256: z.string().optional(),
       })
     )
     .optional(),
@@ -29,6 +30,19 @@ const DraftMetadataSchema = z.object({
     })
     .optional(),
   editingMessageId: z.string().optional(),
+  // Local editor context for an owned target outside the currently loaded page.
+  // Keep only identity/ownership/time; never persist attachment URLs or bodies.
+  editingMessage: z
+    .object({
+      id: z.string(),
+      messageId: z.string(),
+      isFromSelf: z.literal(true),
+      sentAt: z.string(),
+      senderId: z.string(),
+      senderName: z.string(),
+      editedAt: z.string(),
+    })
+    .optional(),
   mentions: z
     .array(z.object({ userId: z.string(), label: z.string() }))
     .optional(),
@@ -41,6 +55,17 @@ const DraftMetadataSchema = z.object({
    * that posts to that chat — so the mode is part of the draft.
    */
   composerMode: z.enum(["thread", "ditto"]).optional(),
+  // Written before a connector send starts, so a lost response or reload
+  // retries the original operation rather than posting another message.
+  connectorSend: z
+    .object({ actionId: z.string(), payload: z.string() })
+    .optional(),
+  // A changed composer no longer belongs to the send, but may return to its
+  // exact payload before the receipt is known. Keep its retry identity apart
+  // from the ownership marker above.
+  connectorRetry: z
+    .object({ actionId: z.string(), payload: z.string() })
+    .optional(),
 })
 
 export const AgentDraftSchema = z.object({

@@ -1,8 +1,17 @@
-import { cleanup, render, waitFor } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { afterEach, expect, it, vi } from "vitest"
 import { useAppScopedThreads } from "./useAppScopedThreads"
+import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
+
+const api = vi.hoisted(() => ({ fetch: vi.fn() }))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "user" }) }),
@@ -11,14 +20,68 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
-  fetchDittoAPIOrThrow: async () => ({
-    items: [],
-    nextCursor: "",
-    pinned: { items: [], nextCursor: "" },
-  }),
+  fetchDittoAPIOrThrow: (...args: unknown[]) =>
+    api.fetch(...args) ??
+    Promise.resolve({
+      items: [],
+      nextCursor: "",
+      pinned: { items: [], nextCursor: "" },
+    }),
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  api.fetch.mockReset()
+})
+
+it("advances the GroupMe catalog cursor through the shared pagination control", async () => {
+  const urls: URL[] = []
+  api.fetch.mockImplementation(async (builder: (uid: string) => string) => {
+    const url = new URL(builder("user"), "https://fixture.invalid")
+    urls.push(url)
+    const offset = url.searchParams.get("cursor") === "next-30" ? 30 : 0
+    return {
+      items: Array.from({ length: 30 }, (_, i) => ({
+        id: `groupme-${offset + i}`,
+      })),
+      nextCursor: offset ? "" : "next-30",
+      pinned: { items: [], nextCursor: "" },
+    }
+  })
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  let lane!: ReturnType<typeof useAppScopedThreads>
+  function Catalog() {
+    lane = useAppScopedThreads({ provider: () => "groupme", search: () => "" })
+    return (
+      <InfiniteListSentinel
+        hasMore={lane.hasNextPage}
+        isFetching={lane.isFetching}
+        fetchNext={() => void lane.fetchNextPage()}
+        label="GroupMe chats"
+        quiet
+      />
+    )
+  }
+  const view = render(() => (
+    <QueryClientProvider client={client}>
+      <Catalog />
+    </QueryClientProvider>
+  ))
+  await waitFor(() => expect(lane.sessions()).toHaveLength(30))
+  expect(urls).toHaveLength(1)
+  fireEvent.click(
+    screen.getByRole("button", { name: "Load older GroupMe chats" })
+  )
+  await waitFor(() => expect(lane.sessions()).toHaveLength(60))
+  expect(urls).toHaveLength(2)
+  expect(urls[1].searchParams.get("provider")).toBe("groupme")
+  expect(urls[1].searchParams.get("cursor")).toBe("next-30")
+  expect(lane.hasNextPage()).toBe(false)
+  view.unmount()
+  client.clear()
+})
 
 it("does not re-read an expired owner accessor during cache teardown events", async () => {
   const client = new QueryClient({

@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer"
+import { readFileSync } from "node:fs"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -415,6 +417,63 @@ function DirectoryHarness() {
 }
 
 describe("V2FilesDirectory", () => {
+  it.each([
+    ["declared", "synthetic.mp4", "video/mp4"],
+    ["empty", "synthetic.mp4", ""],
+    ["generic", "synthetic.bin", "application/octet-stream"],
+  ])(
+    "keeps video with %s browser MIME visible using the created artifact",
+    async (_label, name, browserType) => {
+      let directory!: ReturnType<typeof useV2FilesDirectory>
+      const Probe = () => {
+        directory = useV2FilesDirectory()
+        return <div />
+      }
+      render(() => (
+        <V2FilesDirectoryProvider>
+          <Probe />
+        </V2FilesDirectoryProvider>
+      ))
+      directory.selectCategory("docs")
+      const bytes = new Uint8Array(
+        readFileSync("src/components/v2/testdata/video.mp4")
+      )
+      expect(bytes).toHaveLength(2254)
+      mocks.createArtifact.mockResolvedValueOnce({
+        ...artifact,
+        artifactType: "attachment",
+        path: name,
+        title: name,
+        originalFilename: name,
+        fileType: "mp4",
+        contentType: "video/mp4",
+        sizeBytes: bytes.length,
+      })
+      const file = new File([bytes], name, { type: browserType })
+      Object.defineProperty(file, "arrayBuffer", {
+        value: async () => bytes.buffer,
+      })
+      await fireEvent.change(
+        screen.getByLabelText("Upload files from device"),
+        {
+          target: { files: [file] },
+        }
+      )
+      await waitFor(() => expect(directory.category()).toBe("all"))
+      expect(mocks.createArtifact).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agentId: "main",
+          path: name,
+          originalFilename: name,
+          artifactType: "attachment",
+          fileType: name.split(".").pop(),
+          contentType: browserType || "application/octet-stream",
+          contentBase64: Buffer.from(bytes).toString("base64"),
+        })
+      )
+    }
+  )
+
   it.each([
     ["notes.txt", "text/plain", "markdown", "notes.txt.md"],
     ["data.json", "application/json", "markdown", "data.json.md"],
@@ -1027,6 +1086,11 @@ describe("V2FilesDirectory", () => {
   })
 
   beforeEach(() => {
+    mocks.createArtifact.mockReset()
+    mocks.createArtifact.mockImplementation(async (input) => ({
+      ...artifact,
+      ...input,
+    }))
     mocks.projectsError = false
     mocks.artifactsError = false
     mocks.libraryError = false

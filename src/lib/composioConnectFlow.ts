@@ -148,15 +148,31 @@ export const composioBundleCurrentSlug = (
  * value it already had, and two steps of one run can finish in the same
  * millisecond.
  */
-export function signalComposioConnectionComplete(): void {
-  writeStorage(
-    COMPOSIO_CONNECTION_COMPLETE_KEY,
-    `${new Date().toISOString()}:${Math.random().toString(36).slice(2)}`
+export function signalComposioConnectionComplete(
+  target: Window = window
+): void {
+  const connectionId = new URL(target.location.href).searchParams.get(
+    "composio_reconnect_id"
   )
+  const completed = {
+    completedAt: Date.now(),
+    nonce: `${new Date().toISOString()}:${Math.random().toString(36).slice(2)}`,
+    ...(connectionId ? { connectionId } : {}),
+  }
+  writeStorage(COMPOSIO_CONNECTION_COMPLETE_KEY, JSON.stringify(completed))
+  try {
+    const channel = new BroadcastChannel(COMPOSIO_CONNECTION_COMPLETE_KEY)
+    channel.postMessage(completed)
+    channel.close()
+  } catch {
+    /* Storage remains the fallback on older browsers. */
+  }
 }
 
 /** Subscribes to connection completions and bundle-run progress. */
-export function onComposioConnectionComplete(listener: () => void): () => void {
+export function onComposioConnectionComplete(
+  listener: (connectionId?: string) => void
+): () => void {
   const handle = (event: StorageEvent) => {
     if (
       event.key !== COMPOSIO_CONNECTION_COMPLETE_KEY &&
@@ -164,7 +180,22 @@ export function onComposioConnectionComplete(listener: () => void): () => void {
     ) {
       return
     }
-    listener()
+    let connectionId: string | undefined
+    if (event.key === COMPOSIO_CONNECTION_COMPLETE_KEY && event.newValue) {
+      try {
+        const value: unknown = JSON.parse(event.newValue)
+        if (
+          value &&
+          typeof value === "object" &&
+          "connectionId" in value &&
+          typeof value.connectionId === "string"
+        )
+          connectionId = value.connectionId
+      } catch {
+        /* Legacy callbacks carry only a timestamp. */
+      }
+    }
+    listener(connectionId)
   }
   window.addEventListener("storage", handle)
   return () => window.removeEventListener("storage", handle)
@@ -322,6 +353,7 @@ export function isComposioCallbackPage(target: Window = window): boolean {
 export function clearComposioCallbackParam(target: Window = window): void {
   const cleanURL = new URL(target.location.href)
   cleanURL.searchParams.delete(COMPOSIO_CALLBACK_PARAM)
+  cleanURL.searchParams.delete("composio_reconnect_id")
   target.history.replaceState(
     target.history.state,
     "",

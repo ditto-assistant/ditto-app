@@ -13,6 +13,7 @@ import { useRecoverPassphrase, useRotatePassphrase } from "@/hooks/useSecrets"
 import { T } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
+import RecoveryScanner from "./RecoveryScanner"
 
 const MIN_PASSPHRASE_LENGTH = 12
 
@@ -151,6 +152,12 @@ export default function RotatePassphraseDialog(
                   value={recoveryCode()}
                   onInput={(e) => setRecoveryCode(e.currentTarget.value)}
                   disabled={pending()}
+                  autocomplete="off"
+                  spellcheck={false}
+                />
+                <RecoveryScanner
+                  disabled={pending()}
+                  onScan={setRecoveryCode}
                 />
               </div>
             }

@@ -13,6 +13,28 @@ import servedViews from "@/components/chat-message/served-views.json"
 
 export const simulatorTimestamp = "2026-04-30T00:00:00.000Z"
 
+/**
+ * The memories a simulated turn recalls before its prompt goes out, as the
+ * backend's `seed.memories` notice carries them.
+ */
+export const simulatorSeedMemories = [
+  {
+    pairID: "sim-memory-garden",
+    preview: "User: Planning a raised-bed garden this spring",
+    timestamp: "2026-04-12T15:04:00Z",
+  },
+  {
+    pairID: "sim-memory-allergy",
+    preview: "User: I'm allergic to tomato leaves",
+    timestamp: "2026-03-30T09:12:00Z",
+  },
+  {
+    pairID: "sim-memory-recipes",
+    preview: "User: Save my favorite pasta sauce recipes",
+    timestamp: "2026-02-02T18:40:00Z",
+  },
+]
+
 const makeText = (content: string): PromptV2Content => ({
   type: "text",
   content,
@@ -1785,7 +1807,8 @@ export const addSimulatorConversation = (
 // ---------------------------------------------------------------------------
 
 export type SimulatorConnectorAttachment = {
-  type: "image" | "video" | "audio" | "file"
+  type: "image" | "video" | "audio" | "file" | "poll" | "event" | "album"
+  sourceId?: string
   name?: string
   url?: string
 }
@@ -2253,6 +2276,20 @@ if (
       text: "Synthetic availability context from GroupMe",
       sentAt: simulatorTimestamp,
       isFromSelf: false,
+      attachments: [
+        { type: "poll", sourceId: "101", name: "Synthetic lunch poll" },
+        { type: "event", sourceId: "201", name: "Synthetic planning event" },
+        { type: "album", sourceId: "301", name: "Synthetic photos" },
+      ],
+    },
+    {
+      id: "groupme-own-row-1",
+      messageId: "groupme-own-message-1",
+      senderId: "U-self",
+      senderName: "You",
+      text: "Your synthetic message for reply, pin and edit checks",
+      sentAt: new Date().toISOString(),
+      isFromSelf: true,
     },
   ])
 }
@@ -2335,6 +2372,15 @@ export const listSimulatorConnectorMessages = (
       : {}),
   }
 }
+
+/** Resolve selected rows in one loaded thread, independently of history pages. */
+export const selectSimulatorConnectorMessages = (
+  sessionId: string,
+  messageIds: ReadonlySet<string>
+): SimulatorConnectorMessage[] =>
+  (simulatorConnectorThreadMessages.get(sessionId) ?? [])
+    .filter((message) => messageIds.has(message.messageId))
+    .sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt))
 
 // Opt-in GroupMe fixture: listing exposes metadata, and only an explicit page
 // action populates the normal connector-message store.

@@ -4,6 +4,10 @@ import ConnectionAccountIdentity, {
   connectionAccountName,
   maskEmail,
 } from "./ConnectionAccountIdentity"
+import CatalogCategoryPicker from "./CatalogCategoryPicker"
+import { createAppRecommendationFilter } from "./appRecommendations"
+import { useAppRecommendations } from "@/hooks/useAppRecommendations"
+import { useFeature } from "@/hooks/useFeatures"
 import NativeAppConnectionDialog from "./NativeAppConnectionDialog"
 import { nativeAppConnectAccess } from "@/api/nativeApps"
 import {
@@ -60,6 +64,7 @@ import {
 } from "solid-js"
 import { createMutable, modifyMutable, reconcile } from "solid-js/store"
 import { toast } from "@/lib/toast"
+import { notifyError } from "@/lib/errors"
 import type {
   ComposioApp,
   ComposioAppConnectionStatus,
@@ -67,6 +72,7 @@ import type {
   ComposioConnection,
 } from "@/api/composio"
 import {
+  useCheckComposioConnection,
   useComposioApps,
   useConnectComposioApp,
   useDisconnectComposioApp,
@@ -128,6 +134,8 @@ type StatusFilter = "" | ComposioAppConnectionStatus
 type CatalogIcon = Component<LucideProps>
 
 export type NativeCatalogApp = {
+  /** Catalog services already covered by this native connection. */
+  recommendationSlugs?: string[]
   slug: string
   name: string
   description: string
@@ -218,6 +226,7 @@ type ActiveConnectionPopup = {
   connectionId: string
   slug: string
   pollTimer: number
+  verifyReconnect?: () => void
 }
 
 const CatalogFilterMenu: Component<{
@@ -430,19 +439,24 @@ export const AppCatalog: Component<{
   const { showConfirmationDialog } = useConfirmationDialog()
   const [searchInput, setSearchInput] = createSignal("")
   const [query, setQuery] = createSignal("")
-  const [status, setStatus] = createSignal<StatusFilter>(
-    props.connectionDirectory ? "connected" : ""
-  )
+  const [status, setStatus] = createSignal<StatusFilter>("")
   const [category, setCategory] = createSignal("")
+  const recommendationsEnabled = useFeature("app_recommendations")
+  const [suggestedSelection, setSuggested] = createSignal(false)
+  createEffect(() => {
+    if (!recommendationsEnabled()) setSuggested(false)
+  })
+  const suggested = () => recommendationsEnabled() && suggestedSelection()
+  const recommendations = useAppRecommendations(
+    () => !!props.connectionDirectory && suggested()
+  )
+  const recommendationData = useRetainedQueryData(recommendations)
+  const visibleAppRecommendations = createAppRecommendationFilter()
   const [sort, setSort] = createSignal<ComposioCatalogSort>("popular")
   const [featured, setFeatured] = createSignal(false)
   const [storedView, setViewSignal] = createSignal<CatalogView>(readView())
   const view = (): CatalogView =>
-    props.connectionDirectory
-      ? status() === ""
-        ? "cards"
-        : "list"
-      : storedView()
+    props.connectionDirectory ? "list" : storedView()
   const directoryView = (): ConnectionDirectoryView =>
     status() === "needs_attention"
       ? "attention"
@@ -450,6 +464,7 @@ export const AppCatalog: Component<{
         ? "connected"
         : "browse"
   const setDirectoryView = (value: ConnectionDirectoryView) => {
+    setSuggested(false)
     setStatus(
       value === "browse"
         ? ""
@@ -588,6 +603,7 @@ export const AppCatalog: Component<{
     }
   })
   const refreshCatalogs = () => {
+    if (suggested()) void recommendations.refetch()
     void catalog.refetch()
     if (connectRequest()) void connectLookup.refetch()
     if (!props.connectionDirectory) return
@@ -595,8 +611,9 @@ export const AppCatalog: Component<{
     if (showingConnectedIssues()) void connectedIssues.refetch()
   }
   const hasNextPage = () =>
-    catalog.hasNextPage ||
-    (showingConnectedIssues() && connectedIssues.hasNextPage)
+    !suggested() &&
+    (catalog.hasNextPage ||
+      (showingConnectedIssues() && connectedIssues.hasNextPage))
   const fetchingNextPage = () =>
     catalog.isFetchingNextPage ||
     (showingConnectedIssues() && connectedIssues.isFetchingNextPage)
@@ -651,26 +668,53 @@ export const AppCatalog: Component<{
   })
   const connect = useConnectComposioApp()
   const disconnect = useDisconnectComposioApp()
+  const checkConnection = useCheckComposioConnection()
+  function handleCheckConnection(
+    app: ComposioApp,
+    connection: ComposioConnection
+  ) {
+    checkConnection.mutate(
+      { slug: app.slug, connectionId: connection.id },
+      {
+        onError: (error) =>
+          notifyError(error, t, {
+            operation: t(msg("Couldn't check the connection")),
+            where: "Apps & services",
+            onRetry: () => handleCheckConnection(app, connection),
+          }),
+      }
+    )
+  }
   const updateAlias = useUpdateComposioConnectionAlias()
   const setDefault = useSetComposioDefaultConnection()
   let activeConnectionPopup: ActiveConnectionPopup | undefined
 
   onMount(() => {
-    const unsubscribe = onComposioConnectionComplete(() => {
-      const completedSlug = activeConnectionPopup?.slug
-      if (activeConnectionPopup) {
-        window.clearInterval(activeConnectionPopup.pollTimer)
-        releaseComposioAuthorization(
-          authUser()?.uid ?? "",
-          activeConnectionPopup.connectionId
-        )
-        activeConnectionPopup = undefined
+    const unsubscribe = onComposioConnectionComplete(
+      (completedConnectionId) => {
+        if (
+          activeConnectionPopup?.verifyReconnect &&
+          completedConnectionId !== activeConnectionPopup.connectionId
+        ) {
+          refreshCatalogs()
+          return
+        }
+        const completedSlug = activeConnectionPopup?.slug
+        if (activeConnectionPopup) {
+          window.clearInterval(activeConnectionPopup.pollTimer)
+          releaseComposioAuthorization(
+            authUser()?.uid ?? "",
+            activeConnectionPopup.connectionId
+          )
+          activeConnectionPopup.verifyReconnect?.()
+          activeConnectionPopup = undefined
+        }
+        refreshCatalogs()
+        if (completedSlug && isGoogleWorkspaceSlug(completedSlug)) {
+          props.onComposioGoogleConnected?.()
+        }
       }
-      refreshCatalogs()
-      if (completedSlug && isGoogleWorkspaceSlug(completedSlug)) {
-        props.onComposioGoogleConnected?.()
-      }
-    })
+    )
     onCleanup(() => {
       unsubscribe()
       if (!activeConnectionPopup) return
@@ -758,7 +802,7 @@ export const AppCatalog: Component<{
     for (const slug of appCache.keys())
       if (!live.has(slug)) appCache.delete(slug)
 
-    return query()
+    return query() && !props.connectionDirectory
       ? presented.toSorted((left, right) =>
           compareCatalogSearchResults(query(), left, right)
         )
@@ -805,7 +849,60 @@ export const AppCatalog: Component<{
     })
   })
   const total = createMemo(() => pages()[0]?.total ?? 0)
-  const categories = createMemo(() => pages()[0]?.categories ?? [])
+  // Catalog responses carry the complete taxonomy. Retain it through filtered
+  // query transitions so the picker never shrinks to native-only categories.
+  const [categories, setCategories] = createSignal<string[]>([])
+  let categoriesUID = authUser()?.uid
+  createEffect(() => {
+    const uid = authUser()?.uid
+    if (uid !== categoriesUID) {
+      categoriesUID = uid
+      setCategories([])
+    }
+    const values = pages()[0]?.categories
+    if (values) setCategories(values)
+  })
+  const entryCache = new WeakMap<
+    object,
+    | { kind: "native"; app: NativeCatalogApp }
+    | { kind: "composio"; app: ComposioApp }
+  >()
+  const directoryEntries = createMemo(() => {
+    const entry = (
+      kind: "native" | "composio",
+      app: NativeCatalogApp | ComposioApp
+    ) => {
+      let value = entryCache.get(app)
+      if (!value) {
+        value =
+          kind === "native"
+            ? { kind, app: app as NativeCatalogApp }
+            : { kind, app: app as ComposioApp }
+        entryCache.set(app, value)
+      }
+      return value
+    }
+    if (props.connectionDirectory && suggested()) {
+      const suggestedApps = recommendations.isError
+        ? []
+        : (recommendationData()?.apps ?? [])
+      return visibleAppRecommendations(
+        authUser()?.uid,
+        suggestedApps.map(presentComposioApp),
+        apps(),
+        allNativeApps(),
+        query(),
+        category()
+      ).map((app) => entry("composio", app))
+    }
+    const native = nativeApps().map((app) => entry("native", app))
+    const composio = apps().map((app) => entry("composio", app))
+    // The API ranks the complete catalog before pagination. Keep that order,
+    // including renamed apps, and show unranked native entries after it.
+    return props.connectionDirectory
+      ? [...composio, ...native]
+      : [...native, ...composio]
+  })
   const managedApp = createMemo(
     () =>
       (linkedApp()?.slug === managedAppSlug() ? linkedApp() : undefined) ??
@@ -838,6 +935,7 @@ export const AppCatalog: Component<{
     ]
   })
   const visibleCount = createMemo(() => {
+    if (suggested()) return directoryEntries().length
     const issueSlugs = new Set(
       issuePages().flatMap((page) => page.apps.map((app) => app.slug))
     )
@@ -861,6 +959,12 @@ export const AppCatalog: Component<{
   // reloads; use router navigation so Back/Forward and same-surface links agree.
   const [searchParams, setSearchParams] = useSearchParams()
   const rawConnectRequest = () => searchParams.connect
+  const connectSource = () => {
+    const value = searchParams.connectSource
+    return value === undefined || value === "ditto" || value === "composio"
+      ? value
+      : "invalid"
+  }
   const connectRequest = () =>
     normalizeConnectSlug(
       typeof rawConnectRequest() === "string"
@@ -872,18 +976,29 @@ export const AppCatalog: Component<{
   >()
   const [openedConnectRequest, setOpenedConnectRequest] = createSignal("")
   const dismissConnectRequest = () => {
-    setSearchParams({ connect: undefined }, { replace: true, scroll: false })
+    setSearchParams(
+      { connect: undefined, connectSource: undefined },
+      { replace: true, scroll: false }
+    )
   }
   const connectLookup = useComposioApps(() => ({
     slugs: [
       ...new Set([connectRequest(), connectRequest().replace(/-/g, "_")]),
     ],
     limit: 2,
-    enabled: !!connectRequest() && !isComposioCallbackPage(),
+    enabled:
+      !!connectRequest() &&
+      connectSource() !== "ditto" &&
+      connectSource() !== "invalid" &&
+      !isComposioCallbackPage(),
   }))
   let connectRequestKey = ""
   createEffect(() => {
-    const key = JSON.stringify([authUser()?.uid, rawConnectRequest()])
+    const key = JSON.stringify([
+      authUser()?.uid,
+      rawConnectRequest(),
+      connectSource(),
+    ])
     if (key === connectRequestKey) return
     const hadRequest =
       connectRequestKey !== "" && untrack(openedConnectRequest) !== ""
@@ -901,12 +1016,16 @@ export const AppCatalog: Component<{
       if (props.connectionDirectory) setDirectoryView("browse")
       setSearchInput(connectRequest().replace(/_/g, " "))
     }
-    if (rawConnectRequest() !== undefined && !connectRequest())
+    if (
+      rawConnectRequest() !== undefined &&
+      (!connectRequest() || connectSource() === "invalid")
+    )
       setConnectIssue("invalid")
   })
   createEffect(() => {
     const requested = connectRequest()
-    if (!requested || isComposioCallbackPage()) return
+    if (!requested || connectSource() === "invalid" || isComposioCallbackPage())
+      return
     if (openedConnectRequest()) {
       // A slug lookup may be the manager's only source while filtered or paged
       // results omit it. Keep account edits/disconnects live after opening.
@@ -940,14 +1059,22 @@ export const AppCatalog: Component<{
     // Chat apps and their feature flags can arrive after the catalog. Resolve
     // the normal directory entry first, never a second OAuth representation.
     if (
-      props.nativePending ||
-      ownedAppsQuery.isPending ||
-      ownedAppsQuery.isPlaceholderData
+      connectSource() !== "composio" &&
+      (props.nativePending ||
+        ownedAppsQuery.isPending ||
+        ownedAppsQuery.isPlaceholderData)
     )
       return
-    const native = allNativeApps().find((app) =>
-      matchesComposioConnectSlug(app.slug, requested)
-    )
+    const native =
+      connectSource() === "composio"
+        ? undefined
+        : allNativeApps().find(
+            (app) =>
+              matchesComposioConnectSlug(app.slug, requested) ||
+              (connectSource() === "ditto" &&
+                requested === "github" &&
+                app.slug === "__github")
+          )
     if (native) {
       if (!native.onManage || native.status === "coming-soon") {
         setConnectIssue("unavailable")
@@ -958,7 +1085,17 @@ export const AppCatalog: Component<{
       untrack(() => native.onManage?.())
       return
     }
-    if (props.nativeError || ownedAppsQuery.isError || connectLookup.isError) {
+    if (connectSource() === "ditto") {
+      setConnectIssue(
+        props.nativeError || ownedAppsQuery.isError ? "error" : "unavailable"
+      )
+      return
+    }
+    if (
+      (connectSource() !== "composio" &&
+        (props.nativeError || ownedAppsQuery.isError)) ||
+      connectLookup.isError
+    ) {
       setConnectIssue("error")
       return
     }
@@ -996,14 +1133,24 @@ export const AppCatalog: Component<{
     }
   }
 
-  const handleConnect = (app: ComposioApp, alias = "") => {
+  const handleConnect = (
+    app: ComposioApp,
+    alias = "",
+    connection?: ComposioConnection
+  ) => {
     // No-auth toolkits are already usable and must never enter Composio's
     // connected-account flow.
-    if (app.noAuth || app.connectionStatus === "setup_required") return
+    if (
+      app.noAuth ||
+      app.connectionStatus === "setup_required" ||
+      (connection && app.slug !== "confluence")
+    )
+      return
 
     // The window is created inside the click's own call stack so popup blockers
     // recognize it as user-initiated; the async mutation only decides where
     // that already-open window navigates.
+    const initiatingUID = authUser()?.uid
     const popup = openComposioConnectPopup(app.slug)
     if (!popup) {
       toast.error(
@@ -1013,7 +1160,11 @@ export const AppCatalog: Component<{
     }
 
     connect.mutate(
-      { slug: app.slug, ...(alias.trim() ? { alias: alias.trim() } : {}) },
+      {
+        slug: app.slug,
+        ...(connection ? { connectionId: connection.id } : {}),
+        ...(alias.trim() ? { alias: alias.trim() } : {}),
+      },
       {
         onSuccess: ({ redirectUrl, connectedAccountId }) => {
           popup.location.href = redirectUrl
@@ -1022,6 +1173,13 @@ export const AppCatalog: Component<{
             connectionId: connectedAccountId,
             slug: app.slug,
             pollTimer: 0,
+            verifyReconnect:
+              connection && app.slug === "confluence"
+                ? () => {
+                    if (authUser()?.uid === initiatingUID)
+                      handleCheckConnection(app, connection)
+                  }
+                : undefined,
           }
           flow.pollTimer = window.setInterval(() => {
             if (!popup.closed) return
@@ -1031,7 +1189,9 @@ export const AppCatalog: Component<{
               authUser()?.uid ?? "",
               connectedAccountId
             )
-            if (activeConnectionPopup === flow) {
+            // COOP can make a still-authorizing popup appear closed. Retain
+            // reconnect correlation for its later same-origin callback.
+            if (activeConnectionPopup === flow && !connection) {
               activeConnectionPopup = undefined
             }
             // A successful provider callback can close the hosted window before
@@ -1040,6 +1200,9 @@ export const AppCatalog: Component<{
             // completed connection. Refresh status instead; the backend hides
             // genuinely abandoned pending accounts after its bounded timeout.
             refreshCatalogs()
+            // Closing a cancelled window is not success. Only the exact-account
+            // validator can clear its reconnect warning and notification.
+            flow.verifyReconnect?.()
           }, 250)
           activeConnectionPopup = flow
         },
@@ -1097,7 +1260,7 @@ export const AppCatalog: Component<{
     <section
       class="space-y-4 v2-studio-catalog"
       data-directory={props.connectionDirectory ? "true" : undefined}
-      data-view={props.connectionDirectory ? directoryView() : view()}
+      data-view={props.connectionDirectory ? "directory" : view()}
       aria-label={
         props.connectionDirectory ? t(msg("Connection directory")) : undefined
       }
@@ -1232,62 +1395,6 @@ export const AppCatalog: Component<{
         </header>
       </Show>
 
-      <Show when={props.connectionDirectory}>
-        <div
-          class="v2-connection-views flex flex-wrap gap-1"
-          role="group"
-          aria-label={t(msg("Connection views"))}
-        >
-          <For
-            each={
-              [
-                { id: "connected", label: t(msg("Connected")) },
-                { id: "browse", label: t(msg("Browse")) },
-              ] as const
-            }
-          >
-            {(item) => (
-              <button
-                type="button"
-                ref={(element) => {
-                  if (item.id === "connected") connectedViewButton = element
-                }}
-                aria-pressed={directoryView() === item.id}
-                onClick={() => setDirectoryView(item.id)}
-                class={cn(
-                  "min-h-11 min-w-0 flex-1 rounded-full px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  directoryView() === item.id
-                    ? "bg-accent text-accent-foreground"
-                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
-                )}
-              >
-                {item.label}
-              </button>
-            )}
-          </For>
-          <Show when={attentionCount() > 0}>
-            <button
-              ref={(element) => {
-                attentionViewButton = element
-              }}
-              type="button"
-              aria-pressed={directoryView() === "attention"}
-              onClick={() => setDirectoryView("attention")}
-              class={cn(
-                "min-h-11 min-w-0 flex-1 rounded-full px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                directoryView() === "attention"
-                  ? "bg-accent text-accent-foreground"
-                  : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
-              )}
-            >
-              <T>
-                Needs attention (<Var>{attentionCount()}</Var>)
-              </T>
-            </button>
-          </Show>
-        </div>
-      </Show>
-
       <div class="v2-connection-filters flex flex-col gap-2 sm:flex-row sm:flex-wrap xl:flex-nowrap">
         <V2DirectorySearch
           value={searchInput()}
@@ -1299,11 +1406,18 @@ export const AppCatalog: Component<{
           }
           placeholder={
             props.connectionDirectory
-              ? t(msg("Search connections…"))
+              ? t(msg("Search apps to connect…"))
               : t(msg("Search thousands of apps…"))
           }
           class="min-w-0 flex-1"
         />
+        <Show when={props.connectionDirectory}>
+          <CatalogCategoryPicker
+            value={category()}
+            options={categoryOptions()}
+            onChange={setCategory}
+          />
+        </Show>
         <Show when={!props.connectionDirectory}>
           <Button
             variant={featured() ? "secondary" : "outline"}
@@ -1345,23 +1459,87 @@ export const AppCatalog: Component<{
 
       <Show when={props.connectionDirectory}>
         <div
-          class="v2-connection-category-chips"
+          class="v2-connector-status-pills flex flex-wrap gap-2"
           role="group"
-          aria-label={t(msg("App category"))}
+          aria-label={t(msg("Connection views"))}
         >
-          <For each={categoryOptions()}>
-            {(option) => (
+          <For
+            each={
+              [
+                { id: "browse", label: t(msg("All apps")) },
+                { id: "connected", label: t(msg("Connected")) },
+              ] as const
+            }
+          >
+            {(item) => (
               <button
                 type="button"
-                aria-pressed={category() === option.value}
-                onClick={() => setCategory(option.value)}
+                ref={(element) => {
+                  if (item.id === "connected") connectedViewButton = element
+                }}
+                aria-pressed={!suggested() && directoryView() === item.id}
+                onClick={() =>
+                  setDirectoryView(
+                    directoryView() === item.id ? "browse" : item.id
+                  )
+                }
+                class={cn(
+                  "v2-connector-status-pill min-h-11 min-w-0 rounded-full px-3 py-2 text-sm! font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  !suggested() && directoryView() === item.id
+                    ? "bg-foreground text-background!"
+                    : "bg-muted text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                )}
               >
-                {option.value ? option.label : t(msg("All"))}
+                {item.label}
               </button>
             )}
           </For>
+          <Show when={recommendationsEnabled()}>
+            <button
+              type="button"
+              aria-pressed={suggested()}
+              onClick={() => {
+                const next = !suggested()
+                setDirectoryView("browse")
+                setSuggested(next)
+              }}
+              class={cn(
+                "v2-connector-status-pill min-h-11 min-w-0 rounded-full px-3 py-2 text-sm! font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                suggested()
+                  ? "bg-foreground text-background!"
+                  : "bg-muted text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+              )}
+            >
+              <T>Suggested</T>
+            </button>
+          </Show>
+          <Show when={attentionCount() > 0}>
+            <button
+              ref={(element) => {
+                attentionViewButton = element
+              }}
+              type="button"
+              aria-pressed={directoryView() === "attention"}
+              onClick={() =>
+                setDirectoryView(
+                  directoryView() === "attention" ? "browse" : "attention"
+                )
+              }
+              class={cn(
+                "v2-connector-status-pill min-h-11 min-w-0 rounded-full px-3 py-2 text-sm! font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                directoryView() === "attention"
+                  ? "bg-foreground text-background!"
+                  : "bg-muted text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+              )}
+            >
+              <T>
+                Needs attention (<Var>{attentionCount()}</Var>)
+              </T>
+            </button>
+          </Show>
         </div>
       </Show>
+
       <Show when={reviewApp()}>
         {(app) => (
           <section
@@ -1437,6 +1615,33 @@ export const AppCatalog: Component<{
             </Button>
           </section>
         )}
+      </Show>
+      <Show when={suggested()}>
+        <p class="text-sm text-muted-foreground" role="status">
+          {recommendations.isPending ? (
+            <T>Finding apps for you…</T>
+          ) : recommendations.isError ? (
+            <T>Suggestions couldn't load. Try All apps.</T>
+          ) : recommendationData()?.basis === "personalized" ? (
+            <T>Based on your memories and work with Ditto.</T>
+          ) : (
+            <T>
+              Popular apps to try. Connect apps you use to give Ditto more
+              context.
+            </T>
+          )}
+        </p>
+        <Show
+          when={
+            !recommendations.isPending &&
+            !recommendations.isError &&
+            directoryEntries().length === 0
+          }
+        >
+          <p class="text-sm text-muted-foreground">
+            <T>No suggestions match these filters. Try All apps.</T>
+          </p>
+        </Show>
       </Show>
       <div class="text-xs text-muted-foreground">
         <p aria-live="polite" aria-atomic="true">
@@ -1576,10 +1781,7 @@ export const AppCatalog: Component<{
                 </p>
                 <Show
                   when={
-                    props.connectionDirectory &&
-                    directoryView() === "connected" &&
-                    !query() &&
-                    !category()
+                    props.connectionDirectory && directoryView() !== "browse"
                   }
                 >
                   <Button
@@ -1587,7 +1789,7 @@ export const AppCatalog: Component<{
                     variant="outline"
                     onClick={() => setDirectoryView("browse")}
                   >
-                    <T>Browse connections</T>
+                    <T>Search all apps</T>
                   </Button>
                 </Show>
               </div>
@@ -1616,112 +1818,106 @@ export const AppCatalog: Component<{
                   <Skeleton class="h-14 w-full" />
                 </div>
               </Show>
-              <For each={nativeApps()}>
-                {(app) => (
-                  <Show
-                    when={props.connectionDirectory}
-                    fallback={<NativeCatalogAppRow app={app} view={view()} />}
-                  >
-                    <SettingsAppRow
-                      icon={
-                        app.icon ?? (
-                          <ConnectorLogo
-                            avatar
-                            logoKey={app.logoKey}
-                            provider={app.slug}
-                            size={22}
+              <For each={directoryEntries()}>
+                {(entry) =>
+                  entry.kind === "native"
+                    ? ((app: NativeCatalogApp) => (
+                        <Show
+                          when={props.connectionDirectory}
+                          fallback={
+                            <NativeCatalogAppRow app={app} view={view()} />
+                          }
+                        >
+                          <SettingsAppRow
+                            statusInSummary
+                            icon={
+                              app.icon ?? (
+                                <ConnectorLogo
+                                  avatar
+                                  logoKey={app.logoKey}
+                                  provider={app.slug}
+                                  size={22}
+                                />
+                              )
+                            }
+                            name={app.name}
+                            summary={app.description}
+                            action={
+                              !app.connected && app.onConnect ? (
+                                <Button
+                                  variant="outline"
+                                  class="relative z-10 min-h-11"
+                                  disabled={app.connecting}
+                                  onClick={app.onConnect}
+                                >
+                                  {app.connecting ? (
+                                    <T>Connecting</T>
+                                  ) : app.checkConnection ? (
+                                    <T>Check connection</T>
+                                  ) : (
+                                    <T>Connect</T>
+                                  )}
+                                </Button>
+                              ) : (
+                                <span
+                                  class="v2-connection-action-label"
+                                  aria-hidden="true"
+                                >
+                                  {app.manageOnly
+                                    ? t(msg("Manage"))
+                                    : app.status === "attention"
+                                      ? app.attentionCountedInCatalog
+                                        ? t(msg("Review connection"))
+                                        : t(msg("Reconnect"))
+                                      : app.connected
+                                        ? t(msg("Manage"))
+                                        : t(msg("Set up"))}
+                                </span>
+                              )
+                            }
+                            status={
+                              app.status ??
+                              (app.connected ? "connected" : "available")
+                            }
+                            ariaLabel={
+                              app.manageOnly
+                                ? t(msg("Manage {{name}}"), { name: app.name })
+                                : app.status === "attention"
+                                  ? app.attentionCountedInCatalog
+                                    ? t(msg("Review {{name}} connection"), {
+                                        name: app.name,
+                                      })
+                                    : t(msg("Reconnect {{name}}"), {
+                                        name: app.name,
+                                      })
+                                  : undefined
+                            }
+                            onOpen={app.onManage}
                           />
-                        )
-                      }
-                      name={app.name}
-                      summary={
-                        <>
-                          {app.description}
-                          <Show when={app.status === "attention"}>
-                            <span class="block text-foreground min-[480px]:hidden">
-                              {app.manageOnly
-                                ? t(msg("Manage"))
-                                : app.attentionCountedInCatalog
-                                  ? t(msg("Review connection"))
-                                  : t(msg("Reconnect"))}
-                            </span>
-                          </Show>
-                        </>
-                      }
-                      action={
-                        !app.connected && app.onConnect ? (
-                          <Button
-                            variant="outline"
-                            class="relative z-10 min-h-11"
-                            disabled={app.connecting}
-                            onClick={app.onConnect}
-                          >
-                            {app.connecting ? (
-                              <T>Connecting</T>
-                            ) : app.checkConnection ? (
-                              <T>Check connection</T>
-                            ) : (
-                              <T>Connect</T>
-                            )}
-                          </Button>
-                        ) : (
-                          <span
-                            class="v2-connection-action-label"
-                            aria-hidden="true"
-                          >
-                            {app.manageOnly
-                              ? t(msg("Manage"))
-                              : app.status === "attention"
-                                ? app.attentionCountedInCatalog
-                                  ? t(msg("Review connection"))
-                                  : t(msg("Reconnect"))
-                                : app.connected
-                                  ? t(msg("Manage"))
-                                  : t(msg("Set up"))}
-                          </span>
-                        )
-                      }
-                      status={
-                        app.status ??
-                        (app.connected ? "connected" : "available")
-                      }
-                      ariaLabel={
-                        app.manageOnly
-                          ? t(msg("Manage {{name}}"), { name: app.name })
-                          : app.status === "attention"
-                            ? app.attentionCountedInCatalog
-                              ? t(msg("Review {{name}} connection"), {
-                                  name: app.name,
-                                })
-                              : t(msg("Reconnect {{name}}"), { name: app.name })
-                            : undefined
-                      }
-                      onOpen={app.onManage}
-                    />
-                  </Show>
-                )}
-              </For>
-              <For each={apps()}>
-                {(app) => (
-                  <CatalogApp
-                    app={app}
-                    view={view()}
-                    directory={props.connectionDirectory}
-                    connecting={
-                      connect.isPending && connect.variables?.slug === app.slug
-                    }
-                    disconnecting={
-                      disconnect.isPending &&
-                      disconnect.variables?.slug === app.slug
-                    }
-                    onConnect={() =>
-                      props.connectionDirectory
-                        ? reviewConnection(app)
-                        : handleConnect(app)
-                    }
-                    onManage={() => setManagedAppSlug(app.slug)}
-                  />
-                )}
+                        </Show>
+                      ))(entry.app)
+                    : ((app: ComposioApp) => (
+                        <CatalogApp
+                          app={app}
+                          view={view()}
+                          directory={props.connectionDirectory}
+                          connecting={
+                            connect.isPending &&
+                            connect.variables?.slug === app.slug
+                          }
+                          disconnecting={
+                            disconnect.isPending &&
+                            disconnect.variables?.slug === app.slug
+                          }
+                          onConnect={() =>
+                            props.connectionDirectory
+                              ? reviewConnection(app)
+                              : handleConnect(app)
+                          }
+                          onManage={() => setManagedAppSlug(app.slug)}
+                        />
+                      ))(entry.app)
+                }
               </For>
             </div>
           </Show>
@@ -1782,8 +1978,30 @@ export const AppCatalog: Component<{
                 }
               )
             }
-            onOpenChange={(open) => !open && setManagedAppSlug(undefined)}
+            onOpenChange={(open) => {
+              if (!open) {
+                checkConnection.reset()
+                setManagedAppSlug(undefined)
+              }
+            }}
             onAddAccount={() => handleConnect(app)}
+            onReconnect={(connection) => handleConnect(app, "", connection)}
+            checkingId={
+              checkConnection.isPending &&
+              checkConnection.variables?.slug === app.slug
+                ? checkConnection.variables.connectionId
+                : undefined
+            }
+            checkResult={
+              checkConnection.isSuccess &&
+              checkConnection.variables?.slug === app.slug
+                ? {
+                    connectionId: checkConnection.variables.connectionId,
+                    status: checkConnection.data.status,
+                  }
+                : undefined
+            }
+            onCheck={(connection) => handleCheckConnection(app, connection)}
             onDisconnect={(connection) => handleDisconnect(app, connection)}
             onUpdateAlias={(connection, alias) =>
               updateAlias.mutate(
@@ -2090,6 +2308,7 @@ const CatalogApp: Component<{
       }
     >
       <SettingsAppRow
+        statusInSummary
         icon={
           <AppIcon url={props.app.iconUrl} alt="" class="v2-connection-logo" />
         }
@@ -2108,11 +2327,19 @@ const CatalogApp: Component<{
                   .join(" · ")}
               </span>
             </Show>
-            <Show when={needsAttention()} fallback={props.app.description}>
+            <Show
+              when={needsAttention()}
+              fallback={
+                props.app.recommendationReason === "mentioned" ? (
+                  <T>You mentioned this app in your memories.</T>
+                ) : props.app.recommendationReason === "workflow" ? (
+                  <T>Fits the work you do with Ditto.</T>
+                ) : (
+                  props.app.description
+                )
+              }
+            >
               <span class="block text-destructive">{issueReason()}</span>
-              <span class="block text-foreground min-[480px]:hidden">
-                <T>Review connection</T>
-              </span>
             </Show>
             <span class="block">
               <T>
@@ -2162,6 +2389,10 @@ const AccountManagerDialog: Component<{
   settingDefaultId?: string
   onOpenChange: (open: boolean) => void
   onAddAccount: () => void
+  onReconnect: (connection: ComposioConnection) => void
+  checkingId?: string
+  checkResult?: { connectionId: string; status: "valid" | "reconnect_required" }
+  onCheck: (connection: ComposioConnection) => void
   onDisconnect: (connection: ComposioConnection) => void
   onUpdateAlias: (connection: ComposioConnection, alias: string) => void
   onMakeDefault: (connection: ComposioConnection) => void
@@ -2170,7 +2401,11 @@ const AccountManagerDialog: Component<{
   const activeConnections = () =>
     props.app.connections.filter((connection) => connection.status === "ACTIVE")
   // A default only matters once there is a choice to make.
-  const choosesDefault = () => activeConnections().length > 1
+  const choosesDefault = () =>
+    activeConnections().length > 1 ||
+    props.app.connections.some(
+      (connection) => connection.isDefault && connection.needsReconnect
+    )
   const atAccountLimit = () =>
     activeConnections().length >= props.app.maxConnections
 
@@ -2212,6 +2447,16 @@ const AccountManagerDialog: Component<{
             {(connection, index) => (
               <ConnectionAccountRow
                 appName={props.app.name}
+                canCheck={props.app.slug === "confluence"}
+                checking={props.checkingId === connection.id}
+                checkStatus={
+                  props.checkResult?.connectionId === connection.id
+                    ? props.checkResult.status
+                    : undefined
+                }
+                onCheck={() => props.onCheck(connection)}
+                onReconnect={() => props.onReconnect(connection)}
+                reconnecting={props.connecting}
                 connection={connection}
                 fallbackLabel={
                   index() === 0
@@ -2231,6 +2476,7 @@ const AccountManagerDialog: Component<{
                 canMakeDefault={
                   choosesDefault() &&
                   connection.status === "ACTIVE" &&
+                  !connection.needsReconnect &&
                   connection.isDefault !== true
                 }
                 settingDefault={props.settingDefaultId === connection.id}
@@ -2292,6 +2538,12 @@ const AccountManagerDialog: Component<{
 
 const ConnectionAccountRow: Component<{
   appName: string
+  canCheck: boolean
+  checking: boolean
+  checkStatus?: "valid" | "reconnect_required"
+  onCheck: () => void
+  onReconnect: () => void
+  reconnecting: boolean
   connection: ComposioConnection
   fallbackLabel: string
   updating: boolean
@@ -2340,9 +2592,12 @@ const ConnectionAccountRow: Component<{
         </Show>
       </ConnectionAccountIdentity>
       <Show
-        when={["EXPIRED", "FAILED", "INACTIVE", "REVOKED"].includes(
-          props.connection.status
-        )}
+        when={
+          !props.connection.needsReconnect &&
+          ["EXPIRED", "FAILED", "INACTIVE", "REVOKED"].includes(
+            props.connection.status
+          )
+        }
       >
         <p class="text-xs leading-5 text-muted-foreground" role="status">
           <T>
@@ -2352,7 +2607,45 @@ const ConnectionAccountRow: Component<{
           </T>
         </p>
       </Show>
+      <Show when={props.connection.needsReconnect}>
+        <p class="text-sm text-destructive" role="status">
+          <T>
+            This sign-in was rejected. Reconnect this account to restore access
+            for the agents and workflows that use it.
+          </T>
+        </p>
+      </Show>
+      <Show
+        when={props.checkStatus === "valid" && !props.connection.needsReconnect}
+      >
+        <p class="text-sm text-muted-foreground" role="status">
+          <T>Connection checked: ready to use.</T>
+        </p>
+      </Show>
       <div class="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
+        <Show when={props.canCheck}>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={props.checking || props.disconnecting}
+            onClick={props.onCheck}
+          >
+            <Show when={props.checking} fallback={<T>Check connection</T>}>
+              <T>Checking connection</T>
+            </Show>
+          </Button>
+        </Show>
+        <Show when={props.connection.needsReconnect && props.canCheck}>
+          <Button
+            type="button"
+            disabled={props.reconnecting || props.disconnecting}
+            onClick={props.onReconnect}
+          >
+            <T>
+              Reconnect <Var>{props.appName}</Var>
+            </T>
+          </Button>
+        </Show>
         <Show when={props.canMakeDefault && !editing()}>
           <Button
             type="button"

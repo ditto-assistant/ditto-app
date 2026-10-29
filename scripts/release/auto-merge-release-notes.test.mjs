@@ -1,0 +1,977 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { execFileSync } from "node:child_process"
+import { join } from "node:path"
+import { tmpdir } from "node:os"
+import { createHash } from "node:crypto"
+import {
+  act,
+  assess,
+  candidates,
+  eligible,
+  loadSnapshot,
+  recoveryTitle,
+  RELEASE_BOT,
+  REQUIRED_CHECKS,
+  REVIEW_BOT,
+  untrustedJSON,
+} from "./auto-merge-release-notes.mjs"
+
+const head = "a".repeat(40),
+  base = "b".repeat(40),
+  main = "c".repeat(40)
+const filename = "src/components/WhatsNew/versions/2.5.2.json"
+const pkg = (version) =>
+  `{\n  "name": "ditto-pwa",\n  "version": "${version}",\n  "private": true\n}\n`
+const notes = {
+  sections: [
+    {
+      title: "Chat",
+      features: [
+        {
+          type: "fixed",
+          title: "App connections",
+          description: "Start authorization from the chat card.",
+        },
+      ],
+    },
+  ],
+}
+function fixture() {
+  return {
+    pr: {
+      number: 123,
+      state: "open",
+      draft: false,
+      changed_files: 2,
+      mergeable: true,
+      user: { id: RELEASE_BOT, type: "Bot", login: "ditto-release-notes[bot]" },
+      title: "chore(release): v2.5.2 release notes and backfill",
+      head: {
+        ref: "release-notes/backfill-v2.5.2",
+        sha: head,
+        repo: { id: 433285336 },
+      },
+      base: {
+        ref: "main",
+        sha: base,
+        repo: { id: 433285336, full_name: "ditto-assistant/ditto-app" },
+      },
+    },
+    files: [
+      { filename: "package.json", status: "modified" },
+      { filename, status: "added" },
+    ],
+    baseSha: base,
+    behind: 0,
+    basePackage: pkg("2.1.5"),
+    headPackage: pkg("2.5.2"),
+    mainPackage: pkg("2.1.5"),
+    releaseTag: "refs/tags/v2.5.2",
+    notesTags: ["2.5.2"],
+    notes: { [filename]: structuredClone(notes) },
+    reviews: [
+      {
+        id: 1,
+        commit_id: head,
+        state: "APPROVED",
+        user: { id: REVIEW_BOT, type: "Bot", login: "ditto-code[bot]" },
+        body: `<!-- ditto-review-verdict:v1:APPROVE:${head} -->`,
+      },
+    ],
+    checks: [...REQUIRED_CHECKS].map(([name, id], i) => ({
+      id: i + 1,
+      name,
+      app: { id },
+      head_sha: head,
+      status: "completed",
+      conclusion: "success",
+    })),
+    statuses: [],
+    unresolved: 0,
+    mergeState: "CLEAN",
+    comments: [],
+  }
+}
+
+test("complete generated translations merge with notes or on their own; malformed data stays blocked", () => {
+  const s = fixture()
+  s.translationConfig = { sourceLocale: "en", targetLocales: ["es"] }
+  s.translations = {
+    "src/locales/en.json": { Hello: "Hello" },
+    "src/locales/es.json": { Hello: "Hola" },
+    "src/locales/.solid-translate.lock": {
+      version: 1,
+      sourceLocale: "en",
+      keys: {
+        Hello: {
+          source: "Hello",
+          hash: createHash("sha256").update("Hello").digest("hex").slice(0, 16),
+        },
+      },
+    },
+  }
+  s.files.push({ filename: "src/locales/es.json", status: "modified" })
+  s.pr.changed_files++
+  assert.equal(assess(s).action, "merge")
+  const partial = structuredClone(s)
+  partial.translations["src/locales/es.json"] = {}
+  assert.equal(assess(partial).action, "ignore")
+  s.files = s.files.slice(2)
+  s.pr.changed_files = 1
+  s.basePackage = s.headPackage = s.mainPackage = pkg("2.5.2")
+  assert.equal(assess(s).action, "merge")
+  s.files.push({ filename: "src/locales/evil.ts", status: "added" })
+  s.pr.changed_files++
+  assert.equal(assess(s).action, "ignore")
+})
+
+test("the controller's own running check cannot deadlock the merge", () => {
+  const s = fixture()
+  s.mergeState = "UNSTABLE"
+  s.checks.push({
+    id: 99,
+    head_sha: head,
+    app: { id: 15368 },
+    name: "Release notes auto-merge",
+    status: "in_progress",
+  })
+  assert.equal(assess(s).action, "merge")
+  for (const state of ["UNKNOWN", "BLOCKED", "DRAFT"]) {
+    s.mergeState = state
+    assert.equal(assess(s).action, "wait")
+  }
+})
+
+test("workflow executes trusted code and keeps App writes separate from read-only classification", () => {
+  const workflow = readFileSync(
+    new URL(
+      "../../.github/workflows/release-notes-auto-merge.yml",
+      import.meta.url
+    ),
+    "utf8"
+  )
+  assert.doesNotMatch(workflow, /^  pull_request_target:/m)
+  assert.match(workflow, /ref: main/)
+  assert.match(workflow, /persist-credentials: false/)
+  assert.match(
+    workflow,
+    /bun test \.\/scripts\/release\/auto-merge-release-notes\.test\.mjs/
+  )
+  assert.match(workflow, /contents: read/)
+  assert.match(workflow, /pull-requests: read/)
+  assert.match(
+    workflow,
+    /MERGE_GITHUB_TOKEN: \$\{\{ steps\.app\.outputs\.token \}\}/
+  )
+  assert.doesNotMatch(
+    workflow,
+    /contents: write|pull-requests: write|pull_request_review:|secrets: inherit/
+  )
+})
+
+test("only a real first-party notes PR can enter automation", () => {
+  assert.equal(eligible(fixture().pr), true)
+  for (const change of [
+    (s) => {
+      s.pr.head.repo.id = 999
+    },
+    (s) => {
+      s.pr.user.id = 999
+    },
+    (s) => {
+      s.pr.user.login = "lookalike[bot]"
+    },
+    (s) => {
+      s.pr.user.type = "User"
+    },
+    (s) => {
+      s.pr.head.ref = "codex/feature"
+    },
+    (s) => {
+      s.pr.base.ref = "v2"
+    },
+    (s) => {
+      s.pr.state = "closed"
+    },
+    (s) => {
+      s.pr.draft = true
+    },
+  ]) {
+    const s = fixture()
+    change(s)
+    assert.equal(assess(s).action, "ignore")
+  }
+})
+
+test("all scope boundaries are checked even for the trusted author", () => {
+  for (const change of [
+    (s) => {
+      s.files.push({ filename: ".github/workflows/evil.yml", status: "added" })
+      s.pr.changed_files++
+    },
+    (s) => {
+      s.files[1].status = "modified"
+    },
+    (s) => {
+      s.files[1].filename = "src/components/WhatsNew/versions/../../evil.json"
+    },
+    (s) => {
+      s.headPackage = s.headPackage.replace(
+        '"private": true',
+        '"private": false'
+      )
+    },
+    (s) => {
+      s.pr.changed_files++
+    },
+    (s) => {
+      s.releaseTag = "refs/tags/v2.5.1"
+    },
+    (s) => {
+      s.notesTags = []
+    },
+    (s) => {
+      s.notes[filename].sections = []
+    },
+    (s) => {
+      s.notes[filename].sections[0].features[0].type = "internal"
+    },
+    (s) => {
+      s.notes[filename].script = "unreviewed metadata"
+    },
+  ]) {
+    const s = fixture()
+    change(s)
+    assert.equal(assess(s).action, "ignore")
+  }
+})
+
+test("no notes means no automatic version-only merge", () => {
+  const s = fixture()
+  s.files.pop()
+  s.pr.changed_files = 1
+  assert.equal(assess(s).action, "ignore")
+})
+
+test("notes-only backfill works without downgrading a newer package", () => {
+  const s = fixture()
+  s.files.shift()
+  s.pr.changed_files = 1
+  s.basePackage = s.headPackage = s.mainPackage = pkg("2.5.2")
+  assert.equal(assess(s).action, "merge")
+})
+
+test("every named CI job is required; absent checks never mean green", () => {
+  for (const [name] of REQUIRED_CHECKS) {
+    const s = fixture()
+    s.checks = s.checks.filter((check) => check.name !== name)
+    assert.notEqual(assess(s).action, "merge", name)
+  }
+})
+
+test("same check name from the wrong App cannot authorize a merge", () => {
+  const s = fixture()
+  s.checks[0].app.id = 999
+  assert.equal(assess(s).action, "wait")
+})
+
+test("neutral or pending reviews/checks cannot masquerade as passing", () => {
+  for (const change of [
+    (s) => {
+      s.reviews[0].commit_id = base
+    },
+    (s) => {
+      s.reviews[0].user.id = 999
+    },
+    (s) => {
+      s.reviews[0].body = "approved"
+    },
+    (s) => {
+      s.reviews[0].state = "DISMISSED"
+    },
+    (s) => {
+      s.checks[0].head_sha = base
+    },
+    (s) => {
+      s.checks[0].status = "in_progress"
+    },
+    (s) => {
+      s.checks[0].conclusion = "neutral"
+    },
+    (s) => {
+      s.unresolved = 1
+    },
+    (s) => {
+      s.mergeState = "UNKNOWN"
+    },
+    (s) => {
+      s.pr.mergeable = false
+    },
+    (s) => {
+      s.statuses = [{ id: 1, context: "external", state: "pending" }]
+    },
+    (s) => {
+      s.checks.push({
+        ...s.checks[0],
+        id: 99,
+        name: "another test",
+        conclusion: "failure",
+      })
+    },
+  ]) {
+    const s = fixture()
+    change(s)
+    assert.notEqual(assess(s).action, "merge")
+  }
+})
+
+test("the latest rerun and latest trusted verdict win", () => {
+  const s = fixture()
+  s.checks.push({ ...s.checks[0], id: 99, conclusion: "failure" })
+  assert.equal(assess(s).action, "wait")
+  s.checks.push({ ...s.checks[0], id: 100 })
+  assert.equal(assess(s).action, "merge")
+  s.reviews.push({ ...s.reviews[0], id: 2, state: "CHANGES_REQUESTED" })
+  assert.equal(assess(s).action, "wait")
+})
+
+test("a skipped preview build requires a successfully published current-head preview", () => {
+  const s = fixture()
+  s.checks.find((c) => c.name.endsWith("build_and_preview")).conclusion =
+    "skipped"
+  assert.equal(assess(s).action, "merge")
+  s.checks = s.checks.filter((c) => c.name !== "Deploy Preview")
+  assert.equal(assess(s).action, "wait")
+})
+
+test("per-head review requests are deduplicated by trusted identity", () => {
+  const s = fixture()
+  s.reviews = []
+  s.checks = s.checks.filter((c) => c.name !== "Ditto Review")
+  assert.equal(assess(s).action, "review")
+  s.comments = [
+    { user: { id: 123 }, body: `<!-- release-notes-auto-review:${head} -->` },
+  ]
+  assert.equal(assess(s).action, "review")
+  s.comments[0].user.id = RELEASE_BOT
+  assert.equal(assess(s).action, "wait")
+})
+
+test("writes are an exact-head merge only after fresh guards pass", async () => {
+  const sent = [],
+    s = fixture()
+  const result = await act(123, head, {
+    writeToken: "test-only-token",
+    load: () => s,
+    attempts: 1,
+    send: (endpoint, options) => {
+      sent.push({ endpoint, options })
+      return endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr
+    },
+  })
+  assert.equal(result.action, "merged")
+  assert.equal(sent.length, 2)
+  assert.deepEqual(sent[1].options.body, { sha: head, merge_method: "squash" })
+  assert.equal(sent[1].options.token, "test-only-token")
+})
+
+test("a push between the initial gate and final API read aborts the merge", async () => {
+  const sent = [],
+    s = fixture()
+  const result = await act(123, head, {
+    load: () => s,
+    attempts: 1,
+    send: (endpoint) => {
+      sent.push(endpoint)
+      return { ...s.pr, head: { ...s.pr.head, sha: base } }
+    },
+  })
+  assert.equal(result.action, "ignore")
+  assert.equal(sent.length, 1)
+})
+
+test("invalid scope and non-green CI never invoke a write", async () => {
+  for (const change of [
+    (s) => {
+      s.pr.head.sha = base
+    },
+    (s) => {
+      s.pr.user.id = 999
+    },
+    (s) => {
+      s.checks[0].conclusion = "failure"
+    },
+  ]) {
+    const s = fixture()
+    change(s)
+    const sent = []
+    const result = await act(123, head, {
+      load: () => s,
+      attempts: 1,
+      send: (...args) => sent.push(args),
+    })
+    assert.notEqual(result.action, "merged")
+    assert.equal(sent.length, 0)
+  }
+})
+
+test("a review is requested once, and the wait resumes through real gates", async () => {
+  const s = fixture(),
+    sent = []
+  let count = 0
+  const result = await act(123, head, {
+    writeToken: "test-only-token",
+    attempts: 2,
+    pause: async () => {},
+    load: () => {
+      const value = structuredClone(s)
+      if (count++ === 0) {
+        value.reviews = []
+        value.checks = value.checks.filter((c) => c.name !== "Ditto Review")
+      }
+      return value
+    },
+    send: (endpoint, options) => {
+      sent.push({ endpoint, options })
+      return endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr
+    },
+  })
+  assert.equal(result.action, "merged")
+  assert.equal(
+    sent[0].options.body.body,
+    `@ditto review\n\n<!-- release-notes-auto-review:${head} -->`
+  )
+  assert.equal(
+    sent.filter((request) => request.endpoint.endsWith("/comments")).length,
+    1
+  )
+})
+
+test("GitHub rejection is never reported as a merge", async () => {
+  await assert.rejects(
+    act(123, head, {
+      load: fixture,
+      attempts: 1,
+      send: (endpoint) =>
+        endpoint.endsWith("/merge") ? { merged: false } : fixture().pr,
+    }),
+    /refused/
+  )
+})
+
+test("complete REST inventories and all GraphQL thread pages are inspected", () => {
+  const s = fixture(),
+    queried = []
+  const request = (endpoint, options) => {
+    queried.push([endpoint, options])
+    if (endpoint === "graphql")
+      return {
+        data: {
+          repository: {
+            pullRequest: {
+              mergeStateStatus: "CLEAN",
+              reviewThreads: options.body.variables.endCursor
+                ? {
+                    nodes: [{ isResolved: false }],
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                  }
+                : {
+                    nodes: Array.from({ length: 100 }, () => ({
+                      isResolved: true,
+                    })),
+                    pageInfo: { hasNextPage: true, endCursor: "next" },
+                  },
+            },
+          },
+        },
+      }
+    if (endpoint.endsWith("/pulls/123")) return s.pr
+    if (endpoint.includes("/files?")) {
+      assert.equal(options.paginate, true)
+      return [[s.files[0]], [s.files[1]]]
+    }
+    if (endpoint.includes("/compare/"))
+      return { behind_by: 0, merge_base_commit: { sha: base } }
+    if (endpoint.endsWith("/git/ref/heads/main"))
+      return { object: { sha: main } }
+    if (endpoint.includes("/git/ref/tags/")) return { ref: "refs/tags/v2.5.2" }
+    if (endpoint.includes("/git/blobs/"))
+      return {
+        encoding: "base64",
+        content: Buffer.from(s.headPackage).toString("base64"),
+      }
+    if (endpoint.includes("/contents/")) {
+      if (endpoint.includes("package.json") && endpoint.endsWith(head))
+        return { encoding: "none", sha: head }
+      const value = endpoint.includes("solid-translate.config.json")
+        ? JSON.stringify({ sourceLocale: "en", targetLocales: ["es"] })
+        : endpoint.includes("package.json")
+          ? endpoint.endsWith(head)
+            ? s.headPackage
+            : s.basePackage
+          : JSON.stringify(notes)
+      return {
+        encoding: "base64",
+        content: Buffer.from(value).toString("base64"),
+      }
+    }
+    if (endpoint.includes("/reviews?")) return [s.reviews]
+    if (endpoint.includes("/check-runs?")) return [{ check_runs: s.checks }]
+    if (endpoint.includes("/statuses?")) return [[]]
+    if (endpoint.includes("/comments?")) return [[]]
+    throw new Error(endpoint)
+  }
+  const result = loadSnapshot(123, request)
+  assert.equal(
+    queried.filter(([endpoint]) => endpoint.includes("/git/blobs/")).length,
+    1
+  )
+  assert.equal(result.unresolved, 1)
+  assert.equal(queried.filter(([endpoint]) => endpoint === "graphql").length, 2)
+  assert.equal(assess(result).action, "wait")
+})
+
+test("missing release/note tags are ignored; other API failures stay fatal", () => {
+  for (const missingCall of [1, 2, 0]) {
+    const s = fixture()
+    let tagCalls = 0
+    const request = (endpoint) => {
+      if (endpoint.endsWith("/pulls/123")) return s.pr
+      if (endpoint.includes("/files?")) return [s.files]
+      if (endpoint.includes("/compare/"))
+        return { behind_by: 0, merge_base_commit: { sha: base } }
+      if (endpoint.endsWith("/git/ref/heads/main"))
+        return { object: { sha: main } }
+      if (endpoint.includes("/contents/")) {
+        const value = endpoint.includes("solid-translate.config.json")
+          ? JSON.stringify({ sourceLocale: "en", targetLocales: ["es"] })
+          : endpoint.includes("package.json")
+            ? endpoint.endsWith(head)
+              ? s.headPackage
+              : s.basePackage
+            : JSON.stringify(notes)
+        return {
+          encoding: "base64",
+          content: Buffer.from(value).toString("base64"),
+        }
+      }
+      if (endpoint.includes("/git/ref/tags/")) {
+        tagCalls++
+        if (!missingCall || tagCalls === missingCall) {
+          const error = new Error("GitHub API error")
+          error.stderr = `gh: Reference does not exist (HTTP ${missingCall ? 404 : 500})`
+          throw error
+        }
+        return { ref: "refs/tags/v2.5.2" }
+      }
+      throw new Error(`Unexpected request: ${endpoint}`)
+    }
+    if (!missingCall)
+      assert.throws(() => loadSnapshot(123, request), /GitHub API error/)
+    else {
+      const result = assess(loadSnapshot(123, request))
+      assert.equal(result.action, "ignore")
+      assert.match(result.reason, missingCall === 1 ? /no tag/ : /untagged/)
+    }
+  }
+})
+
+test("event PR numbers come from data, never shell interpolation", () => {
+  assert.deepEqual(
+    candidates("workflow_dispatch", { inputs: { pr: "123" } }),
+    [123]
+  )
+  assert.deepEqual(
+    candidates("pull_request_target", { pull_request: { number: 123 } }),
+    [123]
+  )
+  assert.deepEqual(
+    candidates("issue_comment", { issue: { number: 123, pull_request: {} } }),
+    [123]
+  )
+  assert.deepEqual(candidates("issue_comment", { issue: { number: 123 } }), [])
+})
+
+test("missing and malformed contributor data rejects one PR without swallowing API outages", async () => {
+  for (const request of [
+    () => ({
+      encoding: "base64",
+      content: Buffer.from("invalid JSON").toString("base64"),
+    }),
+    () => {
+      const error = new Error("missing")
+      error.status = 404
+      throw error
+    },
+  ]) {
+    const data = untrustedJSON(head, "src/locales/es.json", request)
+    assert.equal(data, null)
+    const invalid = fixture()
+    invalid.notes[filename] = data
+    const written = []
+    for (const number of [123, 124]) {
+      await act(number, head, {
+        attempts: 1,
+        writeToken: "fixture",
+        load: () => (number === 123 ? invalid : fixture()),
+        send: (endpoint) => {
+          written.push(endpoint)
+          return endpoint.endsWith("/merge")
+            ? { merged: true, sha: base }
+            : fixture().pr
+        },
+      })
+    }
+    assert.equal(written.length, 2)
+    assert.ok(written.every((endpoint) => endpoint.includes("/124")))
+  }
+  assert.throws(
+    () =>
+      untrustedJSON(head, "src/locales/es.json", () => {
+        const error = new Error("API unavailable")
+        error.status = 503
+        throw error
+      }),
+    /API unavailable/
+  )
+})
+
+test("behind generated branches update with a head guard and never reuse approval", async () => {
+  const s = fixture(),
+    sent = []
+  s.behind = 1
+  s.checks.push({
+    id: 90,
+    head_sha: head,
+    name: "Entire Gates",
+    app: { id: 2626939 },
+    status: "completed",
+    conclusion: "failure",
+  })
+  assert.equal(assess(s).action, "update")
+  const result = await act(123, head, {
+    load: () => s,
+    attempts: 1,
+    writeToken: "test-token",
+    send: (endpoint, options) => {
+      sent.push({ endpoint, options })
+      return endpoint.endsWith("/update-branch")
+        ? { message: "Updating pull request branch." }
+        : s.pr
+    },
+  })
+  assert.equal(result.action, "update-requested")
+  assert.equal(sent.length, 2)
+  assert.match(sent[1].endpoint, /update-branch$/)
+  assert.deepEqual(sent[1].options.body, { expected_head_sha: head })
+  assert.equal(sent[1].options.token, "test-token")
+  const next = structuredClone(s)
+  next.behind = 0
+  next.pr.head.sha = main
+  assert.notEqual(assess(next).action, "merge")
+  s.pr.user.id = 999
+  assert.equal(assess(s).action, "ignore")
+})
+
+test("a concurrent push aborts branch update and a main advance aborts merge", async () => {
+  for (const updating of [true, false]) {
+    const s = fixture(),
+      sent = []
+    s.behind = updating ? 1 : 0
+    const result = await act(123, head, {
+      load: () => s,
+      attempts: 1,
+      send: (endpoint) => {
+        sent.push(endpoint)
+        const live = structuredClone(s.pr)
+        if (updating) live.head.sha = main
+        else live.base.sha = main
+        return live
+      },
+    })
+    assert.equal(result.action, "ignore")
+    assert.equal(sent.length, 1)
+  }
+})
+
+test("missing or invalid base comparison never permits a write", () => {
+  for (const value of [undefined, null, -1, 0.5]) {
+    const s = fixture()
+    s.behind = value
+    assert.equal(assess(s).action, "ignore")
+  }
+})
+
+test("immutable contents cache is scoped to commit and authenticated client", () => {
+  let calls = 0
+  const request = () => ({
+    encoding: "base64",
+    content: Buffer.from(JSON.stringify({ value: ++calls })).toString("base64"),
+  })
+  assert.deepEqual(untrustedJSON(head, "a.json", request), { value: 1 })
+  assert.deepEqual(untrustedJSON(head, "a.json", request), { value: 1 })
+  assert.deepEqual(untrustedJSON(base, "a.json", request), { value: 2 })
+  assert.deepEqual(
+    untrustedJSON(head, "a.json", () => request()),
+    { value: 3 }
+  )
+  assert.equal(calls, 3)
+})
+
+test("behind merge conflicts never request an update or block later PRs", async () => {
+  const dirty = fixture()
+  dirty.behind = 1
+  dirty.mergeState = "DIRTY"
+  dirty.pr.mergeable = false
+  const writes = []
+  for (const s of [dirty, fixture()])
+    await act(123, head, {
+      load: () => s,
+      attempts: 1,
+      send: (endpoint) => {
+        writes.push(endpoint)
+        return endpoint.endsWith("/merge") ? { merged: true, sha: base } : s.pr
+      },
+    })
+  assert.equal(writes.filter((e) => e.endsWith("update-branch")).length, 0)
+  assert.equal(writes.filter((e) => e.endsWith("/merge")).length, 1)
+})
+
+test("a 422 update refusal is per-PR; permission and server outages stay fatal", async () => {
+  for (const status of [422, 403, 500]) {
+    const s = fixture()
+    s.behind = 1
+    const run = () =>
+      act(123, head, {
+        load: () => s,
+        attempts: 1,
+        send: (endpoint) => {
+          if (!endpoint.endsWith("update-branch")) return s.pr
+          const error = new Error("GitHub refusal")
+          error.stderr = `gh: refusal (HTTP ${status})`
+          throw error
+        },
+      })
+    if (status === 422) assert.equal((await run()).action, "ignore")
+    else await assert.rejects(run(), /GitHub refusal/)
+  }
+})
+
+test("a GitHub-carried approval with an old signed marker needs a fresh review", () => {
+  const s = fixture()
+  // GitHub retargets an APPROVED review's commit_id after a base-only merge,
+  // while its body still names the commit Ditto actually reviewed.
+  s.reviews[0].body = `<!-- ditto-review-verdict:v1:APPROVE:${base} -->`
+  s.checks = s.checks.filter((c) => c.name !== "Ditto Review")
+  assert.equal(assess(s).action, "review")
+})
+
+test("conflicts and superseded versions regenerate instead of merging stale data", async () => {
+  for (const superseded of [false, true]) {
+    const s = fixture(),
+      sent = []
+    if (superseded) s.mainPackage = pkg("2.6.0")
+    else {
+      s.mergeState = "DIRTY"
+      s.pr.mergeable = false
+    }
+    assert.equal(assess(s).action, "regenerate")
+    const result = await act(123, head, {
+      load: () => s,
+      attempts: 1,
+      send: (endpoint, options) => {
+        sent.push({ endpoint, options })
+        return s.pr
+      },
+    })
+    assert.equal(result.action, "regeneration-requested")
+    assert.equal(sent.length, 2)
+    assert.match(sent[1].endpoint, /release-notes.yml\/dispatches$/)
+    assert.deepEqual(sent[1].options.body, {
+      ref: "main",
+      inputs: { regenerate_pr: "123", regenerate_head: head },
+    })
+    s.files.push({ filename: "src/evil.ts", status: "added" })
+    s.pr.changed_files++
+    assert.equal(assess(s).action, "ignore")
+  }
+})
+
+test("recovery deduplicates active jobs and bounds failures on each main revision", () => {
+  const s = fixture()
+  s.pr.mergeable = false
+  const run = {
+    head_branch: "main",
+    head_sha: base,
+    display_title: recoveryTitle(123, head),
+    status: "in_progress",
+  }
+  s.recoveryRuns = [run]
+  assert.equal(assess(s).action, "recovering")
+  run.status = "completed"
+  run.conclusion = "cancelled"
+  s.recoveryRuns = [run, { ...run }, { ...run }]
+  assert.equal(assess(s).action, "regenerate")
+  s.recoveryRuns = s.recoveryRuns.map((r) => ({ ...r, conclusion: "failure" }))
+  assert.equal(assess(s).action, "ignore")
+  s.baseSha = main
+  assert.equal(assess(s).action, "regenerate")
+})
+
+test("a changed head aborts recovery before dispatch", async () => {
+  const s = fixture(),
+    sent = []
+  s.pr.mergeable = false
+  const result = await act(123, head, {
+    load: () => s,
+    attempts: 1,
+    send: (endpoint) => {
+      sent.push(endpoint)
+      return { ...s.pr, head: { ...s.pr.head, sha: main } }
+    },
+  })
+  assert.equal(result.action, "ignore")
+  assert.equal(sent.length, 1)
+})
+
+test("the actual workflow gate lets the newest conflicted PR recover before older pending releases", () => {
+  const workflow = readFileSync(
+    new URL("../../.github/workflows/release-notes.yml", import.meta.url),
+    "utf8"
+  )
+  const block = workflow
+    .split("      - name: Gate combined generation")[1]
+    .split("      # v4 artifacts")[0]
+  const shell = block
+    .split("        run: |\n")[1]
+    .split("\n")
+    .map((line) => line.slice(10))
+    .join("\n")
+  const cwd = mkdtempSync(join(tmpdir(), "release-gate-"))
+  try {
+    mkdirSync(join(cwd, "release-notes-input"))
+    writeFileSync(
+      join(cwd, "package.json"),
+      JSON.stringify({ version: "2.1.5" })
+    )
+    const pulls = ["2.5.2", "2.6.0"].map((version, i) => ({
+      number: 123 + i,
+      user: { id: RELEASE_BOT },
+      head: { ref: `release-notes/v${version}`, repo: { id: 433285336 } },
+      base: { repo: { id: 433285336 } },
+    }))
+    writeFileSync(join(cwd, "pulls.json"), JSON.stringify([pulls]))
+    writeFileSync(join(cwd, "gh"), '#!/bin/sh\ncat "$RUNNER_TEMP/pulls.json"\n')
+    chmodSync(join(cwd, "gh"), 0o755)
+    const run = (number, branch, recovery = "true") => {
+      const output = join(cwd, "output")
+      writeFileSync(output, "")
+      writeFileSync(
+        join(cwd, "release-notes-input/plan.json"),
+        JSON.stringify({ recovery: { number, branch } })
+      )
+      execFileSync("bash", ["-c", shell], {
+        cwd,
+        env: {
+          ...process.env,
+          PATH: `${cwd}:${process.env.PATH}`,
+          RUNNER_TEMP: cwd,
+          GITHUB_OUTPUT: output,
+          GITHUB_REPOSITORY: "fixture",
+          RECOVERY: recovery,
+          RECOVERY_PR: String(number),
+          NOTES: "true",
+          STALE: "true",
+          VERSION: "2.6.0",
+          OBSOLETE: "false",
+        },
+      })
+      return readFileSync(output, "utf8")
+    }
+    assert.match(run(124, "release-notes/v2.6.0"), /run=true/)
+    assert.match(run(123, "release-notes/v2.5.2"), /run=false/)
+    assert.match(run(0, "", "false"), /run=false/)
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
+test("a verified empty generated PR can regenerate or retire, but never merge", () => {
+  const s = fixture()
+  s.files = []
+  s.pr.changed_files = 0
+  s.notes = {}
+  s.basePackage = s.headPackage = s.mainPackage = pkg("2.5.2")
+  assert.equal(assess(s).action, "regenerate")
+  s.pr.changed_files = 1
+  assert.equal(assess(s).action, "ignore")
+  s.pr.changed_files = 0
+  s.releaseTag = null
+  assert.equal(assess(s).action, "ignore")
+})
+
+test("release workflow completion uses its stable path despite a dynamic run name", () => {
+  const workflow = readFileSync(
+    new URL(
+      "../../.github/workflows/release-notes-auto-merge.yml",
+      import.meta.url
+    ),
+    "utf8"
+  )
+  assert.match(
+    workflow,
+    /github\.event\.workflow_run\.path == '\.github\/workflows\/release-notes\.yml'/
+  )
+  assert.doesNotMatch(workflow, /workflow_run\.name == 'Release Notes'/)
+  for (const name of ["Release content generation", recoveryTitle(123, head)]) {
+    const queried = []
+    assert.deepEqual(
+      candidates(
+        "workflow_run",
+        {
+          workflow_run: {
+            name,
+            path: ".github/workflows/release-notes.yml",
+            head_branch: "main",
+            pull_requests: [],
+          },
+        },
+        (endpoint, options) => {
+          queried.push(endpoint)
+          assert.equal(options.paginate, true)
+          return [[fixture().pr]]
+        }
+      ),
+      [123]
+    )
+    assert.deepEqual(queried, [
+      "repos/ditto-assistant/ditto-app/pulls?state=open&base=main&per_page=100",
+    ])
+  }
+  assert.deepEqual(
+    candidates(
+      "workflow_run",
+      {
+        workflow_run: {
+          name: "Release Notes",
+          path: ".github/workflows/other.yml",
+          head_branch: "main",
+          pull_requests: [],
+        },
+      },
+      () => {
+        throw new Error("Unexpected inventory")
+      }
+    ),
+    []
+  )
+})

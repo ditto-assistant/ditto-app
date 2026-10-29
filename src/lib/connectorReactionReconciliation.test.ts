@@ -41,6 +41,88 @@ describe("connector reaction reconciliation", () => {
     vi.spyOn(console, "debug").mockImplementation(() => {})
   })
 
+  it("keeps custom buckets distinct and acknowledges their typed identity through transport failure", () => {
+    const beer = {
+      emoji: "",
+      customEmojiId: "groupme:emoji:1:52",
+      count: 2,
+      byMe: false,
+    }
+    const other = {
+      emoji: "",
+      customEmojiId: "groupme:emoji:1:53",
+      count: 3,
+      byMe: false,
+    }
+    const pending = beginConnectorReactionIntent(
+      scope,
+      message([beer, other]),
+      beer.customEmojiId,
+      "custom-add",
+      1000
+    )
+    const expected = [{ ...beer, count: 3, byMe: true }, other]
+    expect(pending.message.reactions).toEqual(expected)
+    expect(
+      reconcileConnectorReactionMessage(
+        scope,
+        message(expected),
+        "socket",
+        undefined,
+        1100
+      )?.reactions
+    ).toEqual(expected)
+    expect(failConnectorReactionIntent(scope, pending.sequence, 1200)).toEqual({
+      acknowledged: true,
+      rollback: null,
+    })
+    expect(
+      reconcileConnectorReactionMessage(
+        scope,
+        message([beer, other]),
+        "refetch",
+        undefined,
+        1300
+      )?.reactions
+    ).toEqual(expected)
+    expect(
+      reconcileConnectorReactionMessage(
+        scope,
+        message([beer, other]),
+        "socket",
+        undefined,
+        1400
+      )?.reactions
+    ).toEqual(expected)
+    const replaced = beginConnectorReactionIntent(
+      scope,
+      message(expected),
+      other.customEmojiId,
+      "custom-replace",
+      1500
+    )
+    expect(replaced.message.reactions).toEqual([
+      beer,
+      { ...other, count: 4, byMe: true },
+    ])
+    const removed = beginConnectorReactionIntent(
+      scope,
+      replaced.message,
+      "",
+      "custom-remove",
+      1600
+    )
+    expect(removed.message.reactions).toEqual([beer, other])
+    const added = beginConnectorReactionIntent(
+      scope,
+      message([]),
+      beer.customEmojiId,
+      "custom-new",
+      1700
+    )
+    expect(added.message.reactions).toEqual([{ ...beer, count: 1, byMe: true }])
+  })
+
   it("keeps the optimistic reaction through a stale HTTP response and reconnect refetch", () => {
     const pending = beginConnectorReactionIntent(
       scope,

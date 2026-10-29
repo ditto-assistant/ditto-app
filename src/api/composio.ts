@@ -41,6 +41,7 @@ export const ComposioCatalogSortSchema = z.enum([
 export type ComposioCatalogSort = z.infer<typeof ComposioCatalogSortSchema>
 
 export const ComposioConnectionSchema = z.object({
+  needsReconnect: z.boolean().optional(),
   id: z.string(),
   status: ComposioConnectedAccountStatusSchema,
   alias: z.string(),
@@ -58,6 +59,10 @@ export const ComposioConnectionSchema = z.object({
 export type ComposioConnection = z.infer<typeof ComposioConnectionSchema>
 
 export const ComposioAppSchema = z.object({
+  recommendationReason: z
+    .enum(["mentioned", "workflow"])
+    .optional()
+    .catch(undefined),
   slug: z.string(),
   name: z.string(),
   description: z.string(),
@@ -203,6 +208,30 @@ export function connectComposioApp(
       method: "POST",
       body: request.alias ? { alias: request.alias } : {},
     }
+  )
+}
+
+export function reconnectComposioConnection(
+  userId: string,
+  slug: string,
+  connectionId: string
+): Promise<Result<ComposioConnectResponse>> {
+  return fetchDittoAPI(
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/reconnect`,
+    ComposioConnectResponseSchema,
+    { method: "POST" }
+  )
+}
+
+export function checkComposioConnection(
+  userId: string,
+  slug: string,
+  connectionId: string
+) {
+  return fetchDittoAPI(
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/check`,
+    z.object({ status: z.enum(["valid", "reconnect_required"]) }),
+    { method: "POST" }
   )
 }
 

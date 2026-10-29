@@ -74,33 +74,31 @@ Ditto's backend is a Go 1.26 monolith in the [`backend`](https://github.com/ditt
 
 - [Bun](https://bun.sh/)
 - [Google Cloud SDK](https://cloud.google.com/sdk/docs/install) (`gcloud`)
-- [Firebase CLI](https://firebase.google.com/docs/cli) (`npm install -g firebase-tools`)
 - [Just](https://github.com/casey/just) command runner (optional)
-- Access to the `ditto-app-dev` GCP project and its Secret Manager env secret (for team members)
+- An Omniaura Google account with access to the dedicated local-QA config secret
 
 ### Setup
 
 ```bash
 # Authenticate with Google Cloud
-gcloud auth login
-gcloud auth application-default login
+gcloud auth login YOUR_NAME@omniaura.ai
 
 # Install dependencies
-bun install
+bun install --frozen-lockfile
 
-# Pull team env files from Secret Manager and refresh Firebase config
-just dev-setup
+# Pull the dedicated local-QA Firebase config from Secret Manager
+just setup-local-qa
 
 # Start the dev server
-just start
+just
 ```
 
 Without Just:
 
 ```bash
-bun install
-./scripts/setup-dev.sh
-bun run start
+bun install --frozen-lockfile
+./scripts/setup-local-qa.sh
+bun run vite --mode staging
 ```
 
 ### Useful commands
@@ -108,8 +106,8 @@ bun run start
 ```bash
 just start          # Vite dev server
 just build          # Production build
-just dev-setup      # Pull env files from GCP Secret Manager
-just show-firebase-config  # Display current Firebase keys and restrictions
+just setup-local-qa # Refresh local-QA Firebase config without printing the key
+just dev-setup      # Compatibility alias for local-QA config setup
 just lint           # oxlint
 just test           # vitest run
 just format         # oxfmt
@@ -126,6 +124,11 @@ bun test
 
 ### For external contributors
 
+See [local QA setup](docs/local-qa.md) for supported ports, Google popup
+sign-in, account selection and troubleshooting. Local-QA setup does not require
+Firebase CLI, API Keys admin access or Application Default Credentials. A local
+backend has its own bootstrap requirements.
+
 If you do not have access to the team's Firebase project:
 
 1. Create your own Firebase project at [Firebase Console](https://console.firebase.google.com/).
@@ -140,7 +143,9 @@ Real security is enforced server-side, not by hiding client-side API keys.
 
 1. **Firebase Security Rules** are the primary enforcement layer for data access.
 2. **Firebase Auth** gates sign-in and identity.
-3. **API key restrictions** separate development (localhost-only) from production (`*.heyditto.ai`) keys.
+3. **API key restrictions** separate a development key (localhost referrers only) from the production key.
+   The production web key ships in every web build, including PWAs cached in the field, so it has
+   no referrer allowlist; it is restricted to the Firebase Auth, token and messaging APIs instead.
 4. **Domain / referrer checks** add friction but are bypassable, so they are treated as defense-in-depth only.
 
 Team members can refresh local env files from GCP Secret Manager:
