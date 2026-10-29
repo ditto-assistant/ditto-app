@@ -142,3 +142,52 @@ test("busy projects cannot hide another project's older history", t => {
   assert.equal(runs[0].response, "original output");
   assert.equal(Object.hasOwn(runs[0], "error"), false, "private diagnostics must not cross IPC");
 });
+
+test("the selected project survives a full restart of the runtime", async t => {
+  const f = fixture(t);
+  f.host.selectWorkspace(f.project);
+  await f.host.close();
+  const reopened = new LocalRuntime({ home: path.join(f.root, "state"), providers: () => [] });
+  t.after(() => reopened.close());
+  assert.equal(reopened.status().workspace, f.project);
+  assert.equal(reopened.status().workspaceReplaced, false);
+});
+
+for (const [name, replace] of [
+  ["deleted and recreated", (f) => { fs.rmSync(f.project, { recursive: true }); fs.mkdirSync(f.project); }],
+  ["swapped for a symlink", (f) => {
+    fs.mkdirSync(path.join(f.root, "elsewhere"));
+    fs.rmSync(f.project, { recursive: true });
+    fs.symlinkSync(path.join(f.root, "elsewhere"), f.project);
+  }],
+  ["removed", (f) => fs.rmSync(f.project, { recursive: true })],
+]) {
+  test(`a project folder ${name} while closed must be chosen again`, async t => {
+    const f = fixture(t);
+    f.host.selectWorkspace(f.project);
+    await f.host.close();
+    replace(f);
+    const reopened = new LocalRuntime({ home: path.join(f.root, "state"), providers: () => [] });
+    t.after(() => reopened.close());
+    assert.equal(reopened.status().workspace, null);
+    assert.equal(reopened.status().workspaceReplaced, true);
+    assert.throws(() => reopened.run("claude", "x"), /Choose a project/);
+    // The stale record is cleared, so a later restart does not re-flag it.
+    await reopened.close();
+    const again = new LocalRuntime({ home: path.join(f.root, "state"), providers: () => [] });
+    t.after(() => again.close());
+    assert.equal(again.status().workspaceReplaced, false);
+  });
+}
+
+test("a project replaced while open is refused before a task starts", async t => {
+  let started = 0;
+  const f = fixture(t, { start() { started++; throw new Error("unreachable"); } });
+  f.host.selectWorkspace(f.project);
+  fs.rmSync(f.project, { recursive: true });
+  fs.mkdirSync(f.project);
+  assert.throws(() => f.host.run("claude", "x"), /Choose the project folder again/);
+  assert.equal(started, 0);
+  assert.equal(f.host.status().workspace, null);
+  assert.equal(f.host.currentWorkspace(), null);
+});
