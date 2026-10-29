@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron"
 import type { IpcRendererEvent } from "electron"
+import { identityBridge } from "./identity/preload"
 
 type DesktopCommand = "new-chat" | "settings"
 type ExternalOpenResult = { ok: true } | { error: string; ok: false }
@@ -10,6 +11,7 @@ const DESKTOP_COMMANDS = new Set<DesktopCommand>(["new-chat", "settings"])
 
 contextBridge.exposeInMainWorld("dittoDesktop", {
   platform: "electron",
+  identity: identityBridge,
   channels: {
     messagesSettings: () => channelCall("messages-settings", "imessage"),
     channelStatus: (service: string) => channelCall("status", service),

@@ -9,6 +9,29 @@ const {
 } = require("./src/code-providers.cjs")
 const { cancelLocalTask } = require("./src/local-task.cjs")
 
+const WORKSPACE_SETTING = "selectedWorkspace"
+
+// A project is identified by its resolved path AND the directory itself. A folder
+// deleted and recreated (or swapped for a symlink to elsewhere) at the same path
+// is a different project and must be chosen again, never silently reused.
+function workspaceIdentity(folder) {
+  const resolved = projectFolder(folder)
+  if (!resolved) return null
+  const stat = fs.statSync(resolved, { bigint: true })
+  return { path: resolved, dev: String(stat.dev), ino: String(stat.ino) }
+}
+
+function sameWorkspace(saved) {
+  if (!saved || typeof saved.path !== "string") return false
+  const current = workspaceIdentity(saved.path)
+  return Boolean(
+    current &&
+    current.path === saved.path &&
+    current.dev === saved.dev &&
+    current.ino === saved.ino
+  )
+}
+
 // The host owns one isolated data directory. Imported legacy data is never opened here.
 class LocalRuntime {
   constructor({
@@ -31,6 +54,17 @@ class LocalRuntime {
     this.active = new Map()
     this.closing = false
     this.workspace = null
+    this.workspaceIdentity = null
+    this.workspaceReplaced = false
+    const saved = this.store.getSetting(WORKSPACE_SETTING, null)
+    if (saved && sameWorkspace(saved)) {
+      this.workspace = saved.path
+      this.workspaceIdentity = saved
+    } else if (saved) {
+      // Keep the record out of the way, but tell the person why it is gone.
+      this.store.setSetting(WORKSPACE_SETTING, null)
+      this.workspaceReplaced = true
+    }
     // Reopening never reruns a task, including one interrupted before its first output.
     this.store.db
       .prepare(
@@ -38,9 +72,15 @@ class LocalRuntime {
       )
       .run(new Date().toISOString())
   }
+  /** The selected project, revalidated; null when it was removed or replaced. */
+  currentWorkspace() {
+    if (this.workspace && !sameWorkspace(this.workspaceIdentity)) return null
+    return this.workspace
+  }
   status() {
     return {
       workspace: this.workspace,
+      workspaceReplaced: this.workspaceReplaced,
       providers: this.providers(),
       runs: this.workspace
         ? this.store.db
@@ -55,9 +95,12 @@ class LocalRuntime {
   selectWorkspace(folder) {
     if (this.active.size)
       throw new Error("Stop local tasks before changing project.")
-    const resolved = projectFolder(folder)
-    if (!resolved) throw new Error("Choose a project folder.")
-    this.workspace = resolved
+    const identity = workspaceIdentity(folder)
+    if (!identity) throw new Error("Choose a project folder.")
+    this.workspace = identity.path
+    this.workspaceIdentity = identity
+    this.workspaceReplaced = false
+    this.store.setSetting(WORKSPACE_SETTING, identity)
     return this.status()
   }
   run(provider, question, sessionId = randomUUID()) {
@@ -86,8 +129,13 @@ class LocalRuntime {
     if ([...this.active.values()].some((task) => task.sessionId === sessionId))
       throw new Error("Wait for this conversation's current task.")
     // A removed/replaced project must not silently run against another folder.
-    if (projectFolder(this.workspace) !== this.workspace)
+    if (!sameWorkspace(this.workspaceIdentity)) {
+      this.workspace = null
+      this.workspaceIdentity = null
+      this.workspaceReplaced = true
+      this.store.setSetting(WORKSPACE_SETTING, null)
       throw new Error("Choose the project folder again.")
+    }
     const workspace = this.workspace
     const id = this.store.startPiRun(workspace, question, provider, sessionId)
     const resumeKey = `provider-session:${sessionId}`
