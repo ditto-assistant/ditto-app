@@ -1062,18 +1062,6 @@
     "contextDepth": 1
   },
   {
-    "id": "element-subject-surface-subject-rows",
-    "label": "Subject Rows",
-    "group": "Shared",
-    "source": "src/components/SubjectSurface.tsx",
-    "kind": "composite",
-    "exportName": "SubjectRows",
-    "line": 77,
-    "endLine": 147,
-    "screenId": "memory-subject",
-    "route": "/files/memories"
-  },
-  {
     "id": "element-subject-surface-subject-browser",
     "label": "Subject Browser",
     "group": "Shared",

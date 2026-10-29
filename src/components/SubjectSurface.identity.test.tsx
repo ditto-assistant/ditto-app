@@ -1,13 +1,9 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal, Show } from "solid-js"
+import { Show } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Subject } from "@/types/common"
-import {
-  SubjectBrowser,
-  SubjectRows,
-  V2SubjectDirectory,
-} from "./SubjectSurface"
+import { SubjectBrowser, V2SubjectDirectory } from "./SubjectSurface"
 import {
   activeSubjectData,
   mainSurface,
@@ -51,32 +47,6 @@ const subject = (name: string, pairCount: number): Subject => ({
   subjectText: name,
   description: `description-${pairCount}`,
   pairCount,
-})
-
-describe("SubjectRows identity", () => {
-  it("retains the row, reads current metadata, and removes safely", async () => {
-    const [subjects, setSubjects] = createSignal([subject("Original", 1)])
-    const onSelect = vi.fn()
-    render(() => <SubjectRows subjects={subjects()} onSelect={onSelect} />)
-
-    const row = screen.getByRole("button", { name: "View subject: Original" })
-    setSubjects([subject("Updated", 2)])
-
-    const updated = screen.getByRole("button", {
-      name: "View subject: Updated",
-    })
-    expect(updated).toBe(row)
-    await fireEvent.click(updated)
-    expect(onSelect).toHaveBeenCalledWith({
-      id: "subject-1",
-      name: "Updated",
-      description: "description-2",
-      pairCount: 2,
-    })
-
-    setSubjects([])
-    expect(screen.queryByRole("button", { name: /View subject:/ })).toBeNull()
-  })
 })
 
 describe("Library subject navigation", () => {
@@ -161,7 +131,7 @@ it.each([true, false])(
     const view = render(() => (
       <QueryClientProvider client={client}>
         <Show when={activeSubjectData()} fallback={<h1>Knowledge graphs</h1>}>
-          <SubjectBrowser v2 onBack={() => setActiveSubject(null)} />
+          <SubjectBrowser onBack={() => setActiveSubject(null)} />
         </Show>
       </QueryClientProvider>
     ))

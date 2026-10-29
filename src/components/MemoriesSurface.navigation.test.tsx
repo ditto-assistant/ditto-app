@@ -64,7 +64,7 @@ vi.mock("@/components/SubjectSurface", () => {
     return <div>{subjects()}</div>
   }
   return {
-    SubjectBrowser: (props: { onBack?: () => void; v2?: boolean }) => (
+    SubjectBrowser: (props: { onBack?: () => void }) => (
       <div>
         <div>Subject browser</div>
         <Show when={activeSubjectData()} fallback={<SubjectList />}>

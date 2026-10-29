@@ -503,7 +503,7 @@ function SubjectFixture() {
   return (
     <ThreadProvider directoryOnly>
       <Panel>
-        <SubjectBrowser v2 onBack={noop} />
+        <SubjectBrowser onBack={noop} />
       </Panel>
     </ThreadProvider>
   )
