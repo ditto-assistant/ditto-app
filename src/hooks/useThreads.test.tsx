@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, type Setter, Suspense } from "solid-js"
+import { createSignal, type JSX, type Setter, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
@@ -9,6 +9,8 @@ import {
   publishChatSocketConnected,
 } from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
+import V2RemoteSessions from "@/components/v2/V2RemoteSessions"
+import { v2ChatHeaderTitle } from "@/components/v2/v2ChatHeaderTitle"
 import {
   CONNECTOR_SESSIONS_RECOVERY_POLL_MS,
   connectorSessionsRecoveryInterval,
@@ -24,23 +26,35 @@ const authMocks = vi.hoisted(() => ({
 
 const threadMocks = vi.hoisted(() => ({
   activeKgID: vi.fn<() => string | undefined>(() => ""),
+  resetGraphState: () => {},
   fetchWithDittoHeaders: vi.fn(),
-  fetchDittoAPIOrThrow: vi.fn<(urlFactory: unknown) => Promise<unknown>>(
-    async () => ({
+  fetchDittoAPIOrThrow: vi.fn<
+    (
+      urlFactory: unknown,
+      schema?: unknown,
+      options?: { signal?: AbortSignal }
+    ) => Promise<unknown>
+  >(async () => ({
+    items: [],
+    nextCursor: "",
+    agents: [],
+    agentNextCursor: "",
+    pinned: {
       items: [],
       nextCursor: "",
-      agents: [],
-      agentNextCursor: "",
-      pinned: {
-        items: [],
-        nextCursor: "",
-        total: 0,
-        returned: 0,
-        hasMore: false,
-      },
-      warnings: [],
-    })
-  ),
+      total: 0,
+      returned: 0,
+      hasMore: false,
+    },
+    warnings: [],
+  })),
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openThread: vi.fn() }),
+}))
+vi.mock("@/components/connectors/ConnectorLogo", () => ({
+  default: () => null,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -48,6 +62,14 @@ vi.mock("@/hooks/useAuth", () => ({
     user: authMocks.user,
     accountScopedStateVersion: authMocks.accountScopedStateVersion,
   }),
+}))
+
+vi.mock("@/hooks/activeGraphParam", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/activeGraphParam")>()),
+  registerGraphScopedStateReset: (reset: () => void) => {
+    threadMocks.resetGraphState = reset
+    return () => {}
+  },
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
@@ -147,12 +169,15 @@ const recentKey = (kgID = "", uid = "user-1") =>
 const unreadKey = (kgID = "", uid = "user-1") =>
   ["sessions", kgID, uid, "unread", ""] as const
 
-function renderThreadProvider(directoryOnly: () => boolean = () => false) {
+function renderThreadProvider(
+  directoryOnly: () => boolean = () => false,
+  children?: (threads: ThreadsContext) => JSX.Element
+) {
   let threads!: ThreadsContext
 
   const Harness = () => {
     threads = useThreads()
-    return null
+    return children?.(threads) ?? null
   }
 
   render(() => (
@@ -227,6 +252,475 @@ function deferSelectedItems(sessionId: string) {
 }
 
 describe("ThreadProvider", () => {
+  it("publishes directory refresh titles into the open header without replacing focused draft or reading nodes", async () => {
+    const row = { ...makeSession("remote"), pinned: true }
+    let directoryTitle = "Work"
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(async (url) => {
+      if (String(url).includes("/sessions/active"))
+        return {
+          sessions: [
+            {
+              threadId: row.id,
+              sessionId: "launch",
+              title: directoryTitle,
+              kgID: "",
+              harness: "claude-code",
+              host: "Mac",
+              online: true,
+              metadata: { inference: { session: "launch" } },
+            },
+          ],
+        }
+      return { item: row, agents: [] }
+    })
+    const threads = renderThreadProvider(
+      () => true,
+      (context) => (
+        <>
+          <h1>
+            {v2ChatHeaderTitle(
+              context.activeThreadId(),
+              context.sessions(),
+              context.sidebarAgents(),
+              ""
+            )}
+          </h1>
+          <textarea aria-label="Draft" />
+          <div data-testid="reading-position" />
+          <V2RemoteSessions />
+        </>
+      )
+    )
+    threads().registerThreadMetadata(row)
+    threads().setActiveThreadId(row.id)
+    await screen.findByRole("button", { name: /Work.*Router/ })
+    const draft = screen.getByRole("textbox") as HTMLTextAreaElement
+    const reading = screen.getByTestId("reading-position")
+    draft.value = "Unsent remote prompt"
+    draft.focus()
+    reading.scrollTop = 137
+    const removed: Node[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records) removed.push(...record.removedNodes)
+    })
+    observer.observe(draft.parentNode!, { childList: true, subtree: true })
+    directoryTitle = "Investigate native title updates"
+    await queryClient.invalidateQueries({
+      queryKey: ["remoteSessionDirectory"],
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("heading").textContent).toBe(directoryTitle)
+    )
+    expect(
+      screen.getByRole("button", { name: /Investigate native title updates/ })
+    ).toBeTruthy()
+    expect(
+      threads()
+        .sessions()
+        .find((session) => session.id === row.id)
+    ).toMatchObject({
+      ...row,
+      title: directoryTitle,
+    })
+    expect(screen.getByRole("textbox")).toBe(draft)
+    expect(draft.value).toBe("Unsent remote prompt")
+    expect(document.activeElement).toBe(draft)
+    expect(screen.getByTestId("reading-position")).toBe(reading)
+    expect(reading.scrollTop).toBe(137)
+    expect(removed.some((node) => node === draft || node.contains(draft))).toBe(
+      false
+    )
+    observer.disconnect()
+  })
+
+  it("rejects a late directory title after manual rename, including a poll begun during the rename", async () => {
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("remote"))
+    const beforeRename = threads().captureDirectoryTitleUpdate()
+    let finish!: (value: unknown) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const rename = threads().updateThread("remote", { title: "My manual name" })
+    const duringRename = threads().captureDirectoryTitleUpdate()
+    finish({ ok: true })
+    await rename
+    for (const publish of [beforeRename, duringRename])
+      publish([{ threadId: "remote", title: "Stale native name", kgID: "" }])
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("My manual name")
+    // A later authoritative read remains usable; the manual write does not lock polling forever.
+    threads().captureDirectoryTitleUpdate()([
+      { threadId: "remote", title: "My manual name", kgID: "" },
+    ])
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("My manual name")
+  })
+
+  it("allows a new directory title after a failed manual rename settles", async () => {
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("remote"))
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({ ok: false })
+    await expect(
+      threads().updateThread("remote", { title: "Failed manual name" })
+    ).rejects.toThrow()
+    threads().captureDirectoryTitleUpdate()([
+      { threadId: "remote", title: "Authoritative native title", kgID: "" },
+    ])
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("Authoritative native title")
+  })
+
+  it("retains a directory title when an older selected metadata request finishes later", async () => {
+    const selected = deferSelectedItems("remote")
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("remote"))
+    threads().setActiveThreadId("remote")
+    await waitFor(() => expect(selected.length).toBeGreaterThan(0))
+    threads().captureDirectoryTitleUpdate()([
+      { threadId: "remote", title: "Fresh native title", kgID: "" },
+    ])
+    for (const resolve of selected)
+      resolve({ item: makeSession("remote"), agents: [] })
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData([
+          "sessions",
+          "",
+          "user-1",
+          "selected",
+          "remote",
+        ])
+      ).toMatchObject({ item: { title: "Fresh native title" } })
+    )
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("Fresh native title")
+  })
+
+  it("preserves a directory title against a late terminal metadata refresh while applying other fresh fields", async () => {
+    const row = makeSession("remote")
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([row])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("remote")
+    await waitFor(() =>
+      expect(
+        threads()
+          .sessions()
+          .some((item) => item.id === "remote")
+      ).toBe(true)
+    )
+    const selected = deferSelectedItems("remote")
+    const refresh = threads().refreshSelectedThreadMetadata(
+      "remote",
+      "",
+      "user-1"
+    )
+    await waitFor(() => expect(selected).toHaveLength(1))
+    threads().captureDirectoryTitleUpdate()([
+      { threadId: "remote", title: "Fresh native title", kgID: "" },
+    ])
+    selected[0]!({ item: { ...row, pinned: true }, agents: [] })
+    await refresh
+    expect(
+      threads()
+        .sessions()
+        .find((item) => item.id === "remote")
+    ).toMatchObject({ title: "Fresh native title", pinned: true })
+  })
+
+  it.each(["selected", "terminal"])(
+    "preserves a newer %s metadata title against a previously started directory request",
+    async (source) => {
+      const row = makeSession("remote")
+      if (source === "terminal")
+        queryClient.setQueryData(recentKey(), {
+          pages: [sidebarListResponse([row])],
+          pageParams: [""],
+        })
+      const selected = deferSelectedItems("remote")
+      const threads = renderThreadProvider(() => source === "selected")
+      threads().registerThreadMetadata(row)
+      threads().setActiveThreadId("remote")
+      const staleDirectory = threads().captureDirectoryTitleUpdate()
+      const refresh =
+        source === "terminal"
+          ? threads().refreshSelectedThreadMetadata("remote", "", "user-1")
+          : undefined
+      await waitFor(() => expect(selected).toHaveLength(1))
+      selected[0]!({
+        item: { ...row, title: "Newer manual title from server" },
+        agents: [],
+      })
+      await refresh
+      await waitFor(() =>
+        expect(
+          threads()
+            .sessions()
+            .find((item) => item.id === "remote")?.title
+        ).toBe("Newer manual title from server")
+      )
+      staleDirectory([
+        { threadId: "remote", title: "Older native title", kgID: "" },
+      ])
+      expect(
+        threads()
+          .sessions()
+          .find((item) => item.id === "remote")?.title
+      ).toBe("Newer manual title from server")
+    }
+  )
+
+  it("does not publish a held manual rename into a graph returned to after an A to B to A switch", async () => {
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("remote"))
+    let finish!: (value: unknown) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const rename = threads().updateThread("remote", {
+      title: "Old graph rename",
+    })
+    threadMocks.activeKgID.mockReturnValue("other")
+    threadMocks.resetGraphState()
+    threadMocks.activeKgID.mockReturnValue("")
+    threads().registerThreadMetadata({
+      ...makeSession("remote"),
+      title: "New title after return",
+    })
+    finish({ ok: true })
+    await rename
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("New title after return")
+  })
+
+  it("does not cancel a newer selected GET when an old graph rename finishes", async () => {
+    const threads = renderThreadProvider(
+      () => true,
+      () => (
+        <>
+          <textarea aria-label="Returned graph draft" />
+          <div data-testid="returned-reading-position" />
+        </>
+      )
+    )
+    threads().registerThreadMetadata(makeSession("remote"))
+    let finish!: (value: unknown) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const rename = threads().updateThread("remote", {
+      title: "Old graph rename",
+    })
+    threadMocks.activeKgID.mockReturnValue("other")
+    threadMocks.resetGraphState()
+    threadMocks.activeKgID.mockReturnValue("")
+    threads().registerThreadMetadata({
+      ...makeSession("remote"),
+      title: "New title after return",
+    })
+    const selected = deferSelectedItems("remote")
+    threads().setActiveThreadId("remote")
+    await waitFor(() => expect(selected).toHaveLength(1))
+    const selectedSignal = threadMocks.fetchDittoAPIOrThrow.mock.calls.find(
+      ([url]) =>
+        typeof url === "function" && String(url()).includes("/items/remote")
+    )?.[2]?.signal
+    expect(selectedSignal).toBeDefined()
+    const draft = screen.getByRole("textbox", {
+      name: "Returned graph draft",
+    }) as HTMLTextAreaElement
+    const reading = screen.getByTestId("returned-reading-position")
+    draft.value = "Keep this new graph draft"
+    draft.focus()
+    reading.scrollTop = 91
+    finish({ ok: true })
+    await rename
+    expect(selectedSignal!.aborted).toBe(false)
+    expect(screen.getByRole("textbox", { name: "Returned graph draft" })).toBe(
+      draft
+    )
+    expect(draft.value).toBe("Keep this new graph draft")
+    expect(document.activeElement).toBe(draft)
+    expect(screen.getByTestId("returned-reading-position")).toBe(reading)
+    expect(reading.scrollTop).toBe(91)
+    expect(
+      queryClient.getQueryState([
+        "sessions",
+        "",
+        "user-1",
+        "selected",
+        "remote",
+      ])?.isInvalidated
+    ).toBe(true)
+    expect(
+      queryClient.getQueryState([
+        "sessions",
+        "",
+        "user-1",
+        "selected",
+        "remote",
+      ])?.fetchStatus
+    ).toBe("fetching")
+    selected[0]!({
+      item: { ...makeSession("remote"), title: "New live metadata title" },
+      agents: [],
+    })
+    await waitFor(() =>
+      expect(
+        threads()
+          .sessions()
+          .find((row) => row.id === "remote")?.title
+      ).toBe("New live metadata title")
+    )
+    expect(draft.value).toBe("Keep this new graph draft")
+    expect(document.activeElement).toBe(draft)
+    expect(reading.scrollTop).toBe(91)
+  })
+
+  it("invalidates the captured sessions cache after an out-of-scope successful PATCH without refetching", async () => {
+    const row = makeSession("remote")
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([row])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(row)
+    let finish!: (value: unknown) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const rename = threads().updateThread("remote", {
+      title: "Saved in old graph",
+    })
+    threadMocks.activeKgID.mockReturnValue("other")
+    threadMocks.resetGraphState()
+    threads().registerThreadMetadata({ ...row, title: "Current graph title" })
+    const requestsBefore = threadMocks.fetchDittoAPIOrThrow.mock.calls.length
+    finish({ ok: true })
+    await rename
+    expect(queryClient.getQueryState(recentKey())?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryData(recentKey())).toMatchObject({
+      pages: [{ items: [{ title: "Work" }] }],
+    })
+    expect(
+      threads()
+        .sessions()
+        .find((session) => session.id === "remote")?.title
+    ).toBe("Current graph title")
+    expect(threadMocks.fetchDittoAPIOrThrow.mock.calls.length).toBe(
+      requestsBefore
+    )
+    threadMocks.activeKgID.mockReturnValue("")
+  })
+
+  it.each(["before", "during"])(
+    "accepts fresh metadata when a failed rename overlaps a GET started %s the PATCH",
+    async (timing) => {
+      const selected = deferSelectedItems("remote")
+      const threads = renderThreadProvider(() => true)
+      threads().registerThreadMetadata(makeSession("remote"))
+      if (timing === "before") {
+        threads().setActiveThreadId("remote")
+        await waitFor(() => expect(selected).toHaveLength(1))
+      }
+      let finish!: (value: unknown) => void
+      threadMocks.fetchWithDittoHeaders.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          })
+      )
+      const rename = threads().updateThread("remote", {
+        title: "Failed local rename",
+      })
+      const rejected = expect(rename).rejects.toThrow("Failed to update thread")
+      if (timing === "during") {
+        threads().setActiveThreadId("remote")
+        await waitFor(() => expect(selected).toHaveLength(1))
+      }
+      finish({ ok: false })
+      await rejected
+      selected[0]!({
+        item: { ...makeSession("remote"), title: "Fresh server title" },
+        agents: [],
+      })
+      await waitFor(() =>
+        expect(
+          threads()
+            .sessions()
+            .find((row) => row.id === "remote")?.title
+        ).toBe("Fresh server title")
+      )
+    }
+  )
+
+  it("isolates directory title updates by graph and account generation", () => {
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("remote"))
+    const publish = threads().captureDirectoryTitleUpdate()
+    publish([{ threadId: "remote", title: "Other graph", kgID: "other" }])
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("Work")
+    threadMocks.activeKgID.mockReturnValue("other")
+    publish([{ threadId: "remote", title: "Wrong graph", kgID: "" }])
+    threadMocks.resetGraphState()
+    threadMocks.activeKgID.mockReturnValue("")
+    threads().registerThreadMetadata({
+      ...makeSession("remote"),
+      title: "Returned graph",
+    })
+    publish([{ threadId: "remote", title: "Old graph generation", kgID: "" }])
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("Returned graph")
+    setAccountScopedStateVersion(1)
+    threads().registerThreadMetadata({
+      ...makeSession("remote"),
+      title: "Replacement account",
+    })
+    publish([{ threadId: "remote", title: "Old account", kgID: "" }])
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("Replacement account")
+  })
+
   it("loads only selected metadata until Recents is explicitly enabled, then disables the global lanes again", async () => {
     const [directoryOnly, setDirectoryOnly] = createSignal(true)
     const threads = renderThreadProvider(directoryOnly)
