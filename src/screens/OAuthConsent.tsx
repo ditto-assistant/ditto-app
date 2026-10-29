@@ -564,17 +564,21 @@ export default function OAuthConsent() {
         ? [...new Set([...current, scope])]
         : current.filter((s) => s !== scope)
     )
-  // A tick is one account holder's consent: switching the acting account
-  // starts over rather than carrying it to the next account.
+  const [dailySpendTokens, setDailySpendTokens] = createSignal(
+    DEFAULT_DAILY_SPEND_TOKENS
+  )
+  // Optional access is one account holder's consent: switching the acting
+  // account starts over rather than carrying a tick or a cap to the next one.
   createEffect(
     on(
       () => user()?.uid,
-      () => setConfirmedOptIns([]),
+      () => {
+        setConfirmedOptIns([])
+        setSpendingEnabled(false)
+        setDailySpendTokens(DEFAULT_DAILY_SPEND_TOKENS)
+      },
       { defer: true }
     )
-  )
-  const [dailySpendTokens, setDailySpendTokens] = createSignal(
-    DEFAULT_DAILY_SPEND_TOKENS
   )
 
   // Connection fields: name defaults to the client, 7 days recommended.

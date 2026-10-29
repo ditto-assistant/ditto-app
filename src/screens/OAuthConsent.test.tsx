@@ -844,6 +844,30 @@ describe("OAuth spending consent UI", () => {
     })
   })
 
+  it("clears the spending opt-in and its cap when the acting account changes", async () => {
+    mocks.profile = {
+      appID: "example-app",
+      name: "Example App",
+      enabled: true,
+      rationale: {},
+      endpoints: [],
+    }
+    mocks.params.scope = "openid credits:spend"
+    render(withQuery(() => <OAuthConsent />))
+    const spend = () =>
+      screen.getByRole("checkbox", { name: "Spend your Ditto credits" })
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "Spend your Ditto credits" })
+    )
+    fireEvent.change(screen.getByLabelText("Daily spending limit (USD)"), {
+      target: { value: "5" },
+    })
+    mocks.setUid("work-uid")
+    await waitFor(() => expect(spend()).not.toBeChecked())
+    fireEvent.click(spend())
+    expect(screen.getByLabelText("Daily spending limit (USD)")).toHaveValue("1")
+  })
+
   it("adds an account and returns to the full consent URL", async () => {
     render(withQuery(() => <OAuthConsent />))
 
