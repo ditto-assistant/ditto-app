@@ -7,7 +7,7 @@
 //   bun run desktop:build && node scripts/tests/desktop-identity-smoke.mjs
 //   DITTO_DESKTOP_EXECUTABLE=<.app/Contents/MacOS/Ditto> node scripts/tests/desktop-identity-smoke.mjs
 import { strict as assert } from "node:assert"
-import { spawn, execFileSync } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import {
   createHash,
   createPublicKey,
@@ -37,7 +37,6 @@ if (!executable && !existsSync(mainEntry))
   throw new Error("Run `bun run desktop:build` first.")
 
 const KEY_A = `ditto_mcp_smoke_${randomBytes(12).toString("hex")}`
-const KEY_B = `ditto_mcp_smoke_${randomBytes(12).toString("hex")}`
 const results = []
 const record = (name, detail = "") => {
   results.push({ name, detail })
