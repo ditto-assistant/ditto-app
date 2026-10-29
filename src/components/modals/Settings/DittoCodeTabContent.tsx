@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
+import DesktopLegacyImport from "@/components/desktop/DesktopLegacyImport"
 import DesktopLocalTasks from "@/components/desktop/DesktopLocalTasks"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
@@ -391,6 +392,9 @@ const DittoCodeTabContent: Component = () => {
   return (
     <V2SettingsPage>
       <div class="v2-settings-stack">
+        <Show when={window.dittoDesktop?.legacyImport}>
+          <DesktopLegacyImport />
+        </Show>
         <Show when={window.dittoDesktop?.local}>
           <DesktopLocalTasks />
         </Show>

@@ -33,8 +33,8 @@
     "source": "desktop/main.ts",
     "destination": "desktop/main.ts",
     "sha256": "8ac4a799810e1e0a26e36fe210fe47f11062dc860992d8a9385b2aead1faa123",
-    "destinationSha256": "adbc802f728d1830ae047ad790650e71e99bd314dc7a750ab099d54b4b4dace5",
-    "adaptation": "Integrate trusted native task IPC, owned runtime drain and explicit approval dialogs; resolve packaged/dev runtime paths; canonical Carbon background. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging."
+    "destinationSha256": "ed3498a93db8a4c9f1070664326b1b8ed4132033eb07ebba6ef570c4db646f20",
+    "adaptation": "Integrate trusted native task IPC, owned runtime drain and explicit approval dialogs; resolve packaged/dev runtime paths; canonical Carbon background. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. Register the reviewed ditto-desktop data import IPC and run a pending import before any local runtime opens its databases."
   },
   {
     "repository": "ditto-assistant/ditto-app",
@@ -61,8 +61,8 @@
     "source": "desktop/preload.ts",
     "destination": "desktop/preload.ts",
     "sha256": "ac9a12d16fac5b05cd2477d5a4c7cc5ce6dc1c80715ccbbad4d40245b9b3d937",
-    "destinationSha256": "ecf86eb561e93bc9f403c697b47ece1a30e8aa239aa29e6a44207f5d7b333433",
-    "adaptation": "Expose bounded local-task and read-only network IPC methods. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging."
+    "destinationSha256": "1bc81df04785ff69744283c5df39f8332bea873a22fb55f51a87c0a527a35ffa",
+    "adaptation": "Expose bounded local-task and read-only network IPC methods. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. Expose the bounded legacy-import inspect/schedule/restart bridge."
   },
   {
     "repository": "ditto-assistant/ditto-app",
@@ -304,8 +304,8 @@
     "source": "src/types/desktop.d.ts",
     "destination": "src/types/desktop.d.ts",
     "sha256": "0228b6e4806154a53633f87e471d45ba0294b6a85a606c86a7309cab502c4fc4",
-    "destinationSha256": "61ab296b4d0866eccbc97daf77225ce441aeb6bfba57d34fcbe25053d07caae0",
-    "adaptation": "Type bounded local task/status/event/continuation and read-only network bridge. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging."
+    "destinationSha256": "28ba6ef40ec4bffe33345672503e2c9e01d8259d5c4c61ce4782ebdae2f4af5e",
+    "adaptation": "Type bounded local task/status/event/continuation and read-only network bridge. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. Type the legacy-import status and bridge."
   },
   {
     "repository": "ditto-assistant/ditto-app",
