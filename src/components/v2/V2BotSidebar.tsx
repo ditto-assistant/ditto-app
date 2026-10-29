@@ -214,7 +214,9 @@ export default function V2BotSidebar(props: { onNavigate?: () => void }) {
                         />
                       </Show>
                     </button>
-                    <Show when={agent().threadCount > 1}>
+                    {/* Always offered (shown on hover): a bot with only its
+                        main chat still needs a way to start another. */}
+                    <Show when={agent().id}>
                       <button
                         type="button"
                         class="v2-bot-row__threads"
@@ -477,6 +479,7 @@ function V2BotThreads(props: {
                 <button
                   type="button"
                   class="v2-bot-thread__open"
+                  data-chat-thread-id={session().id}
                   aria-current={
                     threads.activeThreadId() === session().id
                       ? "page"
