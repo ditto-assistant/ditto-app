@@ -26,6 +26,7 @@ import { V2GroupMeAvatar } from "./V2GroupMeAvatar"
 import V2MobileAppMenu from "@/components/v2/V2MobileAppMenu"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import V2StudioSidebar from "./V2StudioSidebar"
+import V2Launcher from "./V2Launcher"
 import V2StudioHeaderCard from "./V2StudioHeaderCard"
 import V2SettingsHeaderSwitcher from "./V2SettingsHeaderSwitcher"
 import type { NavigationSpace } from "@/lib/navigationSpaces"
@@ -830,6 +831,9 @@ export default function V2Shell(props: V2ShellProps) {
               >
                 <V2Icon name="chat-plus" />
               </button>
+              {/* Library, Code and Customize stay one click away while the
+                  pane is folded: there is no icon rail any more. */}
+              <V2Launcher placement="bottom-start" />
             </Show>
           </div>
         </Show>

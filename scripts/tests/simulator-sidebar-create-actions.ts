@@ -3,16 +3,16 @@ import type { Page } from "playwright"
 import { openMobileAppMenu } from "./simulator-agent-chats"
 
 /**
- * Bots-first sidebar: configure a bot from its drill-in, create one from the
- * list, start a chat with it and find that chat under the bot once it is
- * saved. Only run against the simulator: sends one mocked message.
+ * Agents-only pane (DITTO-1753): configure an agent from its history, create
+ * one from the list heading, start a chat with it and find that chat under
+ * the agent once it is saved. Only run against the simulator: sends one mocked message.
  */
 export async function runSidebarCreateActions(page: Page) {
   const mobile = (page.viewportSize()?.width ?? 1600) < 1024
-  const bots = page.getByRole("list", { name: "Bots", exact: true })
+  const bots = page.getByRole("list", { name: "Agents", exact: true })
   const openSidebar = async () => {
     if (mobile) await openMobileAppMenu(page)
-    const back = page.getByRole("button", { name: "Back to bots", exact: true })
+    const back = page.getByRole("button", { name: "Back to agents", exact: true })
     if (await back.isVisible()) await back.click()
     await expect(bots).toBeVisible()
   }
@@ -26,7 +26,7 @@ export async function runSidebarCreateActions(page: Page) {
     return lane
   }
 
-  // Configure opens the agent form for that bot.
+  // Configure opens the agent form for that agent.
   const research = await drillInto("Research agent")
   await research
     .getByRole("button", {
@@ -41,18 +41,18 @@ export async function runSidebarCreateActions(page: Page) {
   ).toHaveValue("Research agent")
   await edit.getByRole("button", { name: "Cancel", exact: true }).click()
 
-  // New bot opens the same form with fresh state, and cancelling keeps the page.
+  // New agent opens the same form with fresh state, and cancelling keeps the page.
   const shell = await page.locator("#main-content").elementHandle()
-  const openNewBot = async () => {
+  const openNewAgent = async () => {
     await openSidebar()
-    const newBot = page.getByRole("button", { name: "New bot", exact: true })
+    const newAgent = page.getByRole("button", { name: "New agent", exact: true })
     if (mobile) {
-      const box = await newBot.boundingBox()
+      const box = await newAgent.boundingBox()
       expect(Math.round(box!.height)).toBeGreaterThanOrEqual(44)
     }
-    await newBot.click()
+    await newAgent.click()
   }
-  await openNewBot()
+  await openNewAgent()
   const dialog = page.getByRole("dialog", { name: "New agent", exact: true })
   const nameInput = dialog.getByRole("textbox", {
     name: "Agent name",
@@ -67,7 +67,7 @@ export async function runSidebarCreateActions(page: Page) {
       (node) => node === document.querySelector("#main-content")
     )
   ).toBe(true)
-  await openNewBot()
+  await openNewAgent()
   await expect(nameInput).toHaveValue("")
   const name = `Sidebar agent ${mobile ? "mobile" : "desktop"}`
   await nameInput.fill(name)
@@ -76,7 +76,7 @@ export async function runSidebarCreateActions(page: Page) {
     .click()
   await expect(dialog).toHaveCount(0)
 
-  // Creating a bot opens its own chat, addressed to it rather than Main.
+  // Creating an agent opens its own chat, addressed to it rather than Main.
   await page.waitForFunction(() => {
     const chat = window.__dittoSimulator!.activeChat()
     return !!chat.threadId && chat.threadId !== "main" && !!chat.agentId
@@ -92,7 +92,7 @@ export async function runSidebarCreateActions(page: Page) {
   await expect(composer).toHaveValue("")
   const saved = await page.evaluate(() => window.__dittoSimulator!.activeChat())
 
-  // The chat is listed under the bot.
+  // The chat is listed under the agent.
   const lane = await drillInto(name)
   const savedRow = lane.locator(
     `button[data-chat-thread-id="${saved.threadId}"]`

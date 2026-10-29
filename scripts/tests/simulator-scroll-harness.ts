@@ -3722,7 +3722,7 @@ async function main() {
         run: () => runSidebarCreateActions(page),
       },
       {
-        // Folding the panel changes only the panel: the rail and the page's
+        // Folding the pane changes only the pane: the top-bar controls and the page's
         // vertical layout stay put on every desktop destination.
         id: "v2-desktop-sidebar-fold-keeps-layout",
         run: () => runSidebarFoldLayout(page, viewport.id),

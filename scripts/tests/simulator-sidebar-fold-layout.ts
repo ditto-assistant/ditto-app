@@ -3,19 +3,32 @@ import { join } from "node:path"
 import type { Page } from "playwright"
 
 /**
- * Folding the desktop sidebar panel reclaims its width and changes nothing
- * else: the icon rail keeps its exact geometry and stroke, and the page's
- * content keeps its vertical position (no strip is inserted above it).
+ * Folding the desktop pane reclaims all of its width and changes nothing
+ * else: the top-bar sidebar toggle keeps its exact geometry, New chat and the
+ * launcher stay beside it, and the page's content keeps its vertical
+ * position (no strip is inserted above it). There is no icon rail
+ * (DITTO-1753); pages are reached through the launcher.
  *
- * Regressions this pins: the legacy collapsed padding pushed the rail 6px
- * into its own track (with a horizontal scrollbar under it) and swapped its
- * divider for the stage edge; Settings and Customize inserted a section
- * picker above the page while folded, moving every row down 50-64px.
+ * Regressions this pins: folding left a strip or a horizontal scrollbar
+ * where the pane was; Settings and Customize inserted a section picker above
+ * the page while folded, moving every row down 50-64px; the folded launcher
+ * covered the chat title.
  */
 export async function runSidebarFoldLayout(page: Page, viewport: string) {
   if (viewport !== "desktop") return { skipped: "desktop sidebar panel" }
   const toggle = page.locator(".v2-shell-sidebar-toggle")
-  const rail = page.locator("nav.v2-studio-rail")
+  const launch = async (item: string) => {
+    await page.locator(".v2-studio-panel-head .v2-launcher__trigger").click()
+    await page.getByRole("menuitem", { name: item, exact: true }).click()
+  }
+  const backToAgents = async () => {
+    const back = page
+      .getByRole("button", { name: "Back to agents", exact: true })
+      .filter({ visible: true })
+    if (await back.count()) await back.first().click()
+    const exit = page.getByRole("button", { name: "Exit settings" })
+    if (await exit.isVisible()) await exit.click()
+  }
   const state = () =>
     page
       .locator(".v2-desktop-sidebar")
@@ -40,10 +53,16 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
           (value) => Math.round(value * 10) / 10
         )
       }
-      const railNode =
-        document.querySelector<HTMLElement>("nav.v2-studio-rail")!
-      const style = getComputedStyle(railNode)
-      const sidebar = railNode.closest<HTMLElement>(".v2-studio-sidebar")!
+      const sidebar = document.querySelector<HTMLElement>(
+        ".v2-desktop-sidebar"
+      )!
+      const controls = [
+        ...document.querySelectorAll(".v2-shell-sidebar-controls > *"),
+      ]
+      const header = document.querySelector<HTMLElement>(
+        ".v2-shell-header[data-device]"
+      )
+      const title = document.querySelector(".v2-studio-header-leading")
       // Content rows directly under the top bar: their vertical position is
       // what a user sees jump. Horizontal movement is the reclaimed width.
       // Surfaces stay mounted while hidden, so only a rendered pane counts.
@@ -53,15 +72,19 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
         ) ?? null
       const content =
         visible("#studio-settings-content") ?? visible("#main-content")
+      const lastControl = controls.at(-1)?.getBoundingClientRect().right ?? 0
       return {
-        rail: box(railNode),
-        railStroke: `${style.borderRightWidth} ${style.borderRightStyle}`,
-        railButtons: [
-          ...railNode.querySelectorAll(
-            ":scope > a, :scope > button, :scope > .v2-studio-account"
-          ),
-        ].map(box),
-        railScrollbar: sidebar.scrollWidth - sidebar.clientWidth,
+        toggle: box(controls[0] ?? null),
+        controls: controls.length,
+        sidebarWidth: box(sidebar)?.[2] ?? null,
+        pageScrollbar:
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+        titleCovered:
+          !!title &&
+          title.getClientRects().length > 0 &&
+          lastControl > title.getBoundingClientRect().x + 1,
+        headerPad: header ? getComputedStyle(header).paddingLeft : null,
         contentTop: box(content)?.[1] ?? null,
         headerHeight: box(document.querySelector(".v2-shell-header"))?.[3],
         inPagePicker: !!visible("#main-content .v2-studio-settings-picker"),
@@ -71,28 +94,29 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
   // measurement of the previous page would pass vacuously.
   const pages = [
     {
-      name: "Chats",
-      open: () => rail.getByRole("link", { name: "Chats" }),
+      name: "Agents",
+      open: backToAgents,
       ready: ".v2-studio-panel-home:not([hidden]) .v2-studio-create",
     },
     {
       name: "Code",
-      open: () => rail.getByRole("link", { name: "Code" }),
+      open: () => launch("Ditto Code"),
       ready: ".v2-studio-panel .v2-code-panel",
     },
     {
       name: "Library",
-      open: () => rail.getByRole("link", { name: "Library" }),
-      ready: ".v2-studio-panel-home:not([hidden]) .v2-studio-sidebar-scroll",
+      open: () => launch("Library"),
+      ready: ".v2-studio-panel .v2-studio-sidebar-scroll",
     },
     {
       name: "Customize",
-      open: () => rail.getByRole("link", { name: "Customize" }),
+      open: () => launch("Customize"),
       ready: "#studio-settings-content",
     },
     {
       name: "Settings",
-      open: () => rail.getByRole("button", { name: "Settings", exact: true }),
+      open: () =>
+        page.getByRole("button", { name: "Settings", exact: true }).click(),
       ready: "#studio-settings-content",
     },
   ]
@@ -100,7 +124,7 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
   try {
     for (const entry of pages) {
       await setState("expanded")
-      await entry.open().click()
+      await entry.open()
       await page
         .locator(entry.ready)
         .filter({ visible: true })
@@ -115,11 +139,11 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
       const same = (left: unknown, right: unknown) =>
         JSON.stringify(left) === JSON.stringify(right)
       const failures = [
-        !same(expanded.rail, collapsed.rail) && "rail box moved",
-        expanded.railStroke !== collapsed.railStroke && "rail stroke changed",
-        !same(expanded.railButtons, collapsed.railButtons) &&
-          "rail buttons moved",
-        collapsed.railScrollbar > 0 && "rail overflows its track",
+        !same(expanded.toggle, collapsed.toggle) && "sidebar toggle moved",
+        collapsed.controls < 3 && "folded controls lost New chat or launcher",
+        collapsed.sidebarWidth !== 0 && "folded pane kept a strip",
+        collapsed.pageScrollbar > 0 && "folding added a horizontal scrollbar",
+        collapsed.titleCovered && "folded controls cover the chat title",
         expanded.contentTop !== collapsed.contentTop && "content moved down",
         expanded.headerHeight !== collapsed.headerHeight &&
           "top bar changed height",

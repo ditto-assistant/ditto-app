@@ -1,5 +1,6 @@
-/* Bots-first chats sidebar (V2BotSidebar). Rows follow the Grok Bot reference:
-   one avatar, one name, one quiet line, nothing else until hover. */
+/* The agents-only pane (V2BotSidebar, DITTO-1753). Rows follow the Grok Bot
+   reference: one avatar, one name, one quiet line, nothing else until hover.
+   Today's threads sit indented under the agent they belong to. */
 .v2-bot-sidebar {
   display: flex;
   flex-direction: column;
@@ -8,25 +9,24 @@
 }
 
 .v2-bot-primary {
-  position: relative;
   display: flex;
-  justify-content: center;
-  padding: 8px 0 12px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 8px;
 }
 
 .v2-bot-primary__card {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 120px;
-  height: 120px;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 12px;
   border: 1px solid var(--v2-line);
-  border-radius: 16px;
+  border-radius: 14px;
   background: transparent;
   color: var(--v2-ink);
-  font-size: 14px;
+  text-align: left;
   transition: background var(--v2-motion-state) var(--v2-ease-out-quart);
 }
 
@@ -39,10 +39,23 @@
   background: color-mix(in srgb, var(--v2-ink) 10%, transparent);
 }
 
-.v2-bot-primary__threads,
+.v2-bot-primary__copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.v2-bot-primary__name {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
 .v2-bot-row__threads,
 .v2-bot-threads__new {
   display: inline-grid;
+  flex: none;
   place-items: center;
   width: 32px;
   height: 32px;
@@ -50,40 +63,24 @@
   color: var(--v2-muted);
 }
 
-.v2-bot-primary__threads {
-  position: absolute;
-  top: 12px;
-  left: calc(50% + 28px);
-  width: 28px;
-  height: 28px;
+/* Older threads live in the agent's history, one quiet link away. */
+.v2-bot-history {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 8px 4px 60px;
+  border-radius: 10px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  text-align: left;
 }
 
-.v2-bot-primary__avatar {
-  position: relative;
-  display: inline-grid;
+.v2-bot-history:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
 }
 
-.v2-bot-primary__badge {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 2px solid var(--v2-raised);
-  border-radius: 999px;
-  background: #f0a43a;
-  color: #fff;
-}
-
-.v2-bot-primary__name {
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 20px;
-}
-
-.v2-bot-primary__threads:hover,
 .v2-bot-row__threads:hover,
 .v2-bot-threads__back:hover,
 .v2-bot-threads__new:hover {
@@ -91,25 +88,30 @@
   color: var(--v2-ink);
 }
 
-.v2-bot-new {
-  color: var(--v2-muted);
-}
-
-.v2-bot-new__icon {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border: 1px dashed var(--v2-line);
-  border-radius: 999px;
-}
-
 .v2-bot-heading {
-  margin: 12px 8px 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0 4px 8px;
   color: var(--v2-muted);
   font-size: 12px;
   font-weight: 500;
+}
+
+.v2-bot-heading__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+
+.v2-bot-heading__action:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
 }
 
 .v2-bot-list {
@@ -121,7 +123,12 @@
   list-style: none;
 }
 
-.v2-bot-row,
+.v2-bot-row {
+  display: flex;
+  flex-direction: column;
+}
+
+.v2-bot-row__line,
 .v2-bot-thread {
   position: relative;
   display: flex;
@@ -129,11 +136,41 @@
   border-radius: 12px;
 }
 
-.v2-bot-row:hover,
+.v2-bot-row__line:hover,
 .v2-bot-thread:hover,
-.v2-bot-row:has([aria-current="page"]),
+.v2-bot-row__line:has(> [aria-current="page"]),
 .v2-bot-thread:has([aria-current="page"]) {
   background: var(--v2-control-hover);
+}
+
+/* Today's threads, indented to the agent's name. */
+.v2-bot-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0 0 4px;
+  padding: 0 0 0 48px;
+  list-style: none;
+}
+
+.v2-bot-recent .v2-bot-thread__open {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 6px 10px;
+  color: var(--v2-muted);
+  font-size: 13px;
+}
+
+.v2-bot-recent .v2-bot-thread__open > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.v2-bot-recent .v2-bot-thread__open[aria-current="page"],
+.v2-bot-recent .v2-bot-thread__open:hover {
+  color: var(--v2-ink);
 }
 
 .v2-bot-row__open {
@@ -173,19 +210,22 @@
   white-space: nowrap;
 }
 
-.v2-bot-row__threads {
-  margin-right: 4px;
+.v2-bot-row__line .v2-bot-row__threads {
   opacity: 0;
   transition: opacity var(--v2-motion-state) var(--v2-ease-out-quart);
 }
 
-.v2-bot-row:hover .v2-bot-row__threads,
-.v2-bot-row__threads:focus-visible {
+.v2-bot-row__line .v2-bot-row__threads:last-child {
+  margin-right: 4px;
+}
+
+.v2-bot-row__line:hover .v2-bot-row__threads,
+.v2-bot-row__line .v2-bot-row__threads:focus-visible {
   opacity: 1;
 }
 
 @media (hover: none) {
-  .v2-bot-row__threads {
+  .v2-bot-row__line .v2-bot-row__threads {
     opacity: 1;
   }
 }
@@ -378,10 +418,6 @@
   background: var(--v2-control-hover);
   color: var(--v2-ink);
 }
-.v2-bot-primary__badge svg {
-  fill: currentColor;
-}
-
 .v2-bot-threads__spacer {
   flex: 1;
 }
@@ -397,4 +433,30 @@
   color: var(--v2-muted);
   font-size: 12px;
   line-height: 16px;
+}
+
+/* Touch and the phone drawer: every pane action is a 44px target. */
+@media (pointer: coarse) {
+  .v2-bot-row__threads,
+  .v2-bot-threads__new {
+    width: 44px;
+    height: 44px;
+  }
+  .v2-bot-history,
+  .v2-bot-heading__action,
+  .v2-bot-recent .v2-bot-thread__open {
+    min-height: 44px;
+  }
+}
+.v2-studio-sidebar.is-mobile :is(.v2-bot-row__threads, .v2-bot-threads__new) {
+  width: 44px;
+  height: 44px;
+}
+.v2-studio-sidebar.is-mobile
+  :is(
+    .v2-bot-history,
+    .v2-bot-heading__action,
+    .v2-bot-recent .v2-bot-thread__open
+  ) {
+  min-height: 44px;
 }
