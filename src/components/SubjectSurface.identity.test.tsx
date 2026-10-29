@@ -10,6 +10,7 @@ import {
   requestFiles,
   setActiveSubject,
   setSubjectsFilter,
+  subjectsFilter,
 } from "@/hooks/useHomeScreen"
 
 vi.mock("@/hooks/useTopSubjects", () => ({
@@ -86,6 +87,39 @@ describe("Library subject navigation", () => {
       setSubjectsFilter("all")
     }
   )
+
+  it("returns from the ingesting view to the full subject list", async () => {
+    setActiveSubject(null)
+    ingestion.pending = true
+    ingestion.pendingId = "pending-subject"
+    setSubjectsFilter("ingesting")
+    render(() => <V2SubjectDirectory />)
+    expect(
+      screen.getByRole("button", {
+        name: "View memory subject: Pending subject",
+      })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", {
+        name: "View memory subject: Library subject",
+      })
+    ).toBeNull()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show all subjects" })
+    )
+
+    expect(subjectsFilter()).toBe("all")
+    expect(
+      screen.getByRole("button", {
+        name: "View memory subject: Library subject",
+      })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Show all subjects" })
+    ).toBeNull()
+    ingestion.pending = false
+  })
 
   it("keeps embedded sidebar selection on its current surface", async () => {
     requestFiles()

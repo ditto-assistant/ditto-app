@@ -33,6 +33,7 @@ import {
   activeSubjectData,
   requestSubjectView,
   setActiveSubject,
+  setSubjectsFilter,
   subjectsFilter,
 } from "@/hooks/useHomeScreen"
 import { Subject } from "@/types/common"
@@ -251,6 +252,22 @@ const SubjectList: Component<{
     >
       <Show when={props.chrome}>
         <div class="v2-memory-directory-controls">{props.chrome}</div>
+      </Show>
+      {/* The atlas pill narrows this list to ingesting subjects; this is the
+          way back to the full directory. */}
+      <Show when={isIngesting()}>
+        <div class="flex shrink-0 items-center justify-between gap-2 px-3 pt-2 text-xs text-muted-foreground">
+          <span>
+            <T>Showing subjects still ingesting</T>
+          </span>
+          <button
+            type="button"
+            onClick={() => setSubjectsFilter("all")}
+            class="min-h-11 rounded-md px-2 font-medium text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
+          >
+            <T>Show all subjects</T>
+          </button>
+        </div>
       </Show>
 
       <div

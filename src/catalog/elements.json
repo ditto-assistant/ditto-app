@@ -1069,8 +1069,8 @@
     "kind": "composite",
     "exportName": "SubjectBrowser",
     "selector": ".v2-subject-browser",
-    "line": 180,
-    "endLine": 294,
+    "line": 99,
+    "endLine": 179,
     "screenId": "memory-subject",
     "route": "/files/memories"
   },
@@ -1081,8 +1081,8 @@
     "source": "src/components/SubjectSurface.tsx",
     "kind": "composite",
     "exportName": "V2SubjectDirectory",
-    "line": 300,
-    "endLine": 302,
+    "line": 185,
+    "endLine": 187,
     "screenId": "memory-subject",
     "route": "/files/memories"
   },
@@ -1103,8 +1103,8 @@
     ],
     "fixture": "{\"localComponent\":\"SubjectList\"}",
     "selector": ".v2-memory-directory-controls",
-    "line": 304,
-    "endLine": 628,
+    "line": 189,
+    "endLine": 396,
     "screenId": "memory-subject",
     "route": "/files/memories"
   },
@@ -1116,8 +1116,8 @@
     "kind": "composite",
     "states": ["Enabled", "Disabled", "Loading", "Ready", "Error"],
     "fixture": "{\"localComponent\":\"SubjectDetail\"}",
-    "line": 634,
-    "endLine": 1088,
+    "line": 402,
+    "endLine": 835,
     "screenId": "memory-subject",
     "route": "/files/memories"
   },
