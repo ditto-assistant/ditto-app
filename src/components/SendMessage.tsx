@@ -9371,9 +9371,13 @@ export default function SendMessage(props: SendMessageProps) {
                             ]}
                           >
                             <V2Icon name="bookmark" />
-                            <span class="v2-composer-recall-label">
-                              Memory {memoryRecallEnabled() ? "on" : "off"}
-                            </span>
+                            {/* Recall on is the norm, so it rests as an icon;
+                                only the exception earns a word. */}
+                            <Show when={!memoryRecallEnabled()}>
+                              <span class="v2-composer-recall-label">
+                                <T>Memory off</T>
+                              </span>
+                            </Show>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent
                             onEscapeKeyDown={() => setIsV2ContextFocused(true)}
@@ -9432,19 +9436,8 @@ export default function SendMessage(props: SendMessageProps) {
                             cancelV2ComposerContextTap(event)
                           }}
                         >
-                          <Show
-                            when={
-                              !fusionActive() &&
-                              currentModelButtonState() === "ready" &&
-                              availableReasoningLevels().length > 0
-                            }
-                          >
-                            <span class="v2-composer-model-reasoning">
-                              {t(msg("Reasoning: {{level}}"), {
-                                level: currentReasoningLabel(),
-                              })}
-                            </span>
-                          </Show>
+                          {/* Reasoning lives in the drawer this chip opens;
+                              the resting composer shows only the model. */}
                           <span
                             class="v2-composer-model-logo"
                             aria-hidden="true"

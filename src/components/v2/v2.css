@@ -13366,11 +13366,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   font-weight: 500;
 }
 
-.v2-composer-model-reasoning {
-  flex: none;
-  margin-inline-end: auto;
-}
-
 .v2-composer-model-logo {
   display: inline-flex;
   width: 16px;
@@ -13383,6 +13378,12 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 .v2-composer-recall-chip {
   color: var(--v2-muted);
   font-weight: 500;
+}
+
+.v2-composer-recall-chip:not(:has(.v2-composer-recall-label)) {
+  width: var(--v2-target-min);
+  justify-content: center;
+  padding: 0;
 }
 
 @media (max-width: 1023px) {

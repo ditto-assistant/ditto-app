@@ -392,7 +392,15 @@ html .v2-product-shell.v2-studio-shell .chat-message-row .chat-message-meta {
   justify-content: center;
   gap: 8px;
   margin-top: 24px;
+  transition:
+    opacity var(--v2-motion-state, 140ms) ease-out,
+    visibility var(--v2-motion-state, 140ms);
 }
+.v2-chat-starters[data-drafting] {
+  opacity: 0;
+  visibility: hidden;
+}
+
 .v2-chat-starters button {
   display: flex;
   align-items: center;

@@ -376,7 +376,6 @@ function V2BotThreads(props: {
     surfaces.openNewChat({ agentId: current.id, agentName: current.name })
     props.onNavigate?.()
   }
-  let backButton: HTMLButtonElement | undefined
   const { locale } = useAppLocale()
   const isMainThread = (session: Session): boolean => {
     const current = agent()
@@ -398,7 +397,6 @@ function V2BotThreads(props: {
     <section class="v2-bot-threads" aria-label={title()}>
       <header class="v2-bot-threads__head">
         <button
-          ref={backButton}
           type="button"
           class="v2-bot-threads__back"
           aria-label={t(msg("Back to bots"))}

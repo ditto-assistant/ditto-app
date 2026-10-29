@@ -4809,7 +4809,8 @@ describe("SendMessage", () => {
 
         it("opens inline options and returns focus after changing reasoning", async () => {
           const { textarea, deck, trigger } = renderModelDrawer()
-          expect(within(trigger).getByText("Reasoning: Med")).toBeVisible()
+          // Reasoning is named in the label, not repeated on the chip.
+          expect(within(trigger).queryByText(/Reasoning:/)).toBeNull()
           fireEvent.pointerDown(trigger, {
             button: 0,
             pointerId: 7,

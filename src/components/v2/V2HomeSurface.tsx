@@ -176,59 +176,62 @@ export function V2ThreadEmptyState(props: { heading?: string } = {}) {
           <Show when={botDescription()}>
             <p class="v2-thread-zero-bot">{botDescription()}</p>
           </Show>
-          <Show when={!compose.message().trim()}>
-            <div
-              class="v2-chat-starters"
-              role="group"
-              aria-label="Start with a prompt"
-            >
-              <For each={starters()}>
-                {(starter, index) => (
+          {/* Starters step aside while a draft exists but keep their space,
+              so the greeting does not jump on the first keystroke. */}
+          <div
+            class="v2-chat-starters"
+            role="group"
+            aria-label="Start with a prompt"
+            data-drafting={compose.message().trim() ? "true" : undefined}
+            aria-hidden={compose.message().trim() ? "true" : undefined}
+            inert={!!compose.message().trim()}
+          >
+            <For each={starters()}>
+              {(starter, index) => (
+                <button
+                  type="button"
+                  onClick={() => {
+                    // User supplies the subject; nothing is sent until they submit.
+                    if (compose.message().trim()) return
+                    compose.setMessage(starter.prompt)
+                    compose.focusMainInput()
+                  }}
+                >
+                  <V2Icon
+                    name={starterIcons[index()] ?? "memory-dropdown"}
+                    size={16}
+                  />
+                  <span>{starter.label}</span>
+                </button>
+              )}
+            </For>
+            <Show when={suggestedWorkflow()}>
+              {(recommendation) => (
+                // One chip, two buttons: the prompt, and a small × that
+                // closes it for good (remembered for this suggestion).
+                <span class="v2-chat-starter-dismissible">
                   <button
                     type="button"
-                    onClick={() => {
-                      // User supplies the subject; nothing is sent until they submit.
-                      if (compose.message().trim()) return
-                      compose.setMessage(starter.prompt)
-                      compose.focusMainInput()
-                    }}
+                    data-workflow-starter
+                    onClick={() => workflowStarter.open(recommendation())}
                   >
-                    <V2Icon
-                      name={starterIcons[index()] ?? "memory-dropdown"}
-                      size={16}
-                    />
-                    <span>{starter.label}</span>
+                    <V2Icon name="workflow" size={16} />
+                    <span>{starterLabel(recommendation().title, t)}</span>
                   </button>
-                )}
-              </For>
-              <Show when={suggestedWorkflow()}>
-                {(recommendation) => (
-                  // One chip, two buttons: the prompt, and a small × that
-                  // closes it for good (remembered for this suggestion).
-                  <span class="v2-chat-starter-dismissible">
-                    <button
-                      type="button"
-                      data-workflow-starter
-                      onClick={() => workflowStarter.open(recommendation())}
-                    >
-                      <V2Icon name="workflow" size={16} />
-                      <span>{starterLabel(recommendation().title, t)}</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="v2-chat-starter-dismiss"
-                      data-workflow-starter-dismiss
-                      aria-label={t(msg("Don't show this suggestion"))}
-                      title={t(msg("Don't show this suggestion"))}
-                      onClick={() => workflowStarter.dismiss(recommendation())}
-                    >
-                      <V2Icon name="close" size={12} />
-                    </button>
-                  </span>
-                )}
-              </Show>
-            </div>
-          </Show>
+                  <button
+                    type="button"
+                    class="v2-chat-starter-dismiss"
+                    data-workflow-starter-dismiss
+                    aria-label={t(msg("Don't show this suggestion"))}
+                    title={t(msg("Don't show this suggestion"))}
+                    onClick={() => workflowStarter.dismiss(recommendation())}
+                  >
+                    <V2Icon name="close" size={12} />
+                  </button>
+                </span>
+              )}
+            </Show>
+          </div>
           <Show when={canResumeSetup()}>
             <button
               type="button"

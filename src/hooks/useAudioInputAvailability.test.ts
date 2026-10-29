@@ -1,7 +1,10 @@
 import { flush } from "solid-js"
 import { renderHook, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { useAudioInputAvailability } from "./useAudioInputAvailability"
+import {
+  resetAudioInputAvailabilityForTests,
+  useAudioInputAvailability,
+} from "./useAudioInputAvailability"
 
 function audioInputDevice(): MediaDeviceInfo {
   return {
@@ -19,6 +22,8 @@ describe("useAudioInputAvailability", () => {
   let removeEventListener: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
+    resetAudioInputAvailabilityForTests()
+    localStorage.clear()
     enumerateDevices = vi.fn().mockResolvedValue([])
     deviceChangeHandler = undefined
     removeEventListener = vi.fn()
@@ -44,6 +49,20 @@ describe("useAudioInputAvailability", () => {
 
     await waitFor(() => expect(enumerateDevices).toHaveBeenCalledOnce())
     flush()
+    expect(result.hasAudioInput()).toBe(false)
+  })
+
+  it("starts from the last answer so a mic-less machine never flashes voice controls", async () => {
+    const first = renderHook(useAudioInputAvailability)
+    await waitFor(() => expect(enumerateDevices).toHaveBeenCalledOnce())
+    flush()
+    expect(first.result.hasAudioInput()).toBe(false)
+    first.cleanup()
+
+    // A fresh page load reads the stored answer before enumeration settles.
+    resetAudioInputAvailabilityForTests()
+    enumerateDevices.mockReturnValue(new Promise<MediaDeviceInfo[]>(() => {}))
+    const { result } = renderHook(useAudioInputAvailability)
     expect(result.hasAudioInput()).toBe(false)
   })
 

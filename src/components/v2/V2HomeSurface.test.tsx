@@ -342,6 +342,17 @@ it("prepares a starter without submitting or replacing an existing draft", async
   expect(composeMocks.focusMainInput).toHaveBeenCalled()
 })
 
+it("keeps the starters' space while drafting so the greeting does not jump", () => {
+  composeMocks.draft = "Plan a trip"
+  render(() => <V2ThreadEmptyState />)
+  const starters = document.querySelector(".v2-chat-starters") as HTMLElement
+  expect(starters).toBeInTheDocument()
+  expect(starters).toHaveAttribute("data-drafting", "true")
+  expect(starters).toHaveAttribute("aria-hidden", "true")
+  expect(starters).toHaveAttribute("inert")
+  composeMocks.draft = ""
+})
+
 it("renders exactly three personalized suggestions in the narrow mobile home", () => {
   mocks.desktop = false
   render(() => <V2HomeSurface />)

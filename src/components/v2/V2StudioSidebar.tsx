@@ -13,7 +13,6 @@ import {
 } from "solid-js"
 import { Portal } from "@solidjs/web"
 import type { Session } from "@/api/sessions"
-import type { V2ChatContact } from "./v2ChatContacts"
 import type { ChatSection } from "@/api/chatSections"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { V2GroupMeAvatar } from "./V2GroupMeAvatar"
@@ -49,7 +48,6 @@ import {
   loadStudioRailPrefs,
   persistStudioRailPrefs,
   type StudioRailSort,
-  type StudioRailView,
 } from "./v2StudioRailPrefs"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
