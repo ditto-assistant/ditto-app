@@ -298,7 +298,9 @@ describe("RemoteControlComposer", () => {
         { text: "read notes.txt", attachmentIds: ["file-1"], kind: "prompt" }
       )
     )
-    expect(mocks.uploadFile).toHaveBeenCalledWith(file, "remote-control")
+    expect(mocks.uploadFile).toHaveBeenCalledWith(file, "remote-control", {
+      user: mocks.authUser,
+    })
     await waitFor(() => expect(input().value).toBe(""))
     expect(mocks.touchSession).toHaveBeenCalledWith("external:inference-abc")
   })

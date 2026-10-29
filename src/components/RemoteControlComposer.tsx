@@ -1,4 +1,5 @@
 import { Loader2, Paperclip, Square, X } from "lucide-solid"
+import type { User } from "firebase/auth"
 import {
   createEffect,
   createMemo,
@@ -245,7 +246,9 @@ export default function RemoteControlComposer(
   const removeAttachment = (key: string) =>
     setAttachments((prev) => prev.filter((a) => a.key !== key))
 
-  const uploadAll = async (): Promise<{
+  const uploadAll = async (
+    user: User
+  ): Promise<{
     ids: string[]
     consumed: string[]
   } | null> => {
@@ -254,7 +257,7 @@ export default function RemoteControlComposer(
     setUploading(true)
     try {
       const results = await Promise.all(
-        pending.map((a) => uploadFile(a.file, "remote-control"))
+        pending.map((a) => uploadFile(a.file, "remote-control", { user }))
       )
       const ids: string[] = []
       const consumed: string[] = []
@@ -290,7 +293,7 @@ export default function RemoteControlComposer(
     const body = text().trim()
     setTierLocked(false)
     setHostOffline(false)
-    const uploaded = await uploadAll()
+    const uploaded = await uploadAll(scope.user)
     if (uploaded === null || !props.remote.isCurrent(scope) || !canPrompt())
       return
     const attachmentIds = uploaded.ids
@@ -360,7 +363,7 @@ export default function RemoteControlComposer(
       text().trim() || t(msg("Continue where the local session left off."))
     setContinuing(true)
     try {
-      const uploaded = await uploadAll()
+      const uploaded = await uploadAll(scope.user)
       if (
         uploaded === null ||
         !props.remote.isCurrent(scope) ||

@@ -168,6 +168,42 @@ it("keeps an old send bound to its captured account without cancelling the new G
   )
 })
 
+it("does not cancel a newer active GET when an old same-account send settles after A → B → A", async () => {
+  const sent = deferred<{ turnId: string; status: "delivered" }>()
+  mocks.submit.mockReturnValue(sent.promise)
+  const h = mount()
+  await waitFor(() =>
+    expect(h.remote.control()?.capabilities.canPrompt).toBe(true)
+  )
+  const oldScope = h.remote.scope()!
+  const sending = h.remote.submit({ text: "Owned prompt", attachmentIds: [] })
+  await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1))
+  h.setSelected({ ...target, graphKgId: "app_other" })
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
+  h.setSelected({ ...target })
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(3))
+  await waitFor(() => expect(h.remote.query.fetchStatus).toBe("idle"))
+  expect(h.remote.scope()?.generation).not.toBe(oldScope.generation)
+
+  // A refetch with existing data can be cancelled by active invalidation.
+  // Holding an initial GET alone would not discriminate the broken behavior.
+  const next = deferred<RemoteSessionControl>()
+  mocks.getControl.mockReturnValueOnce(next.promise)
+  const fetching = h.remote.refetch()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(4))
+  const signal = mocks.getControl.mock.calls[3][2] as AbortSignal
+  sent.resolve({ turnId: "turn", status: "delivered" })
+  await sending
+  expect(signal.aborted).toBe(false)
+  expect(mocks.getControl).toHaveBeenCalledTimes(4)
+  expect(h.remote.query.fetchStatus).toBe("fetching")
+  next.resolve(control(target, false))
+  await fetching
+  await waitFor(() =>
+    expect(h.remote.control()?.permissionReason).toBe("not_shared")
+  )
+})
+
 it("separates a prompt grant from owner actions and explicit slash commands", async () => {
   mocks.getControl.mockImplementation(async (value) => ({
     ...control(value, false),
