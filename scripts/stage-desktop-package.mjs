@@ -33,6 +33,20 @@ copy("desktop/runtime", join(app, "desktop/runtime"), {
     ),
 })
 copy("desktop/runtime/native/bin", join(resources, "channel-sidecars"))
+if (existsSync("desktop/runtime/native/licenses"))
+  copy("desktop/runtime/native/licenses", join(resources, "licenses"))
+// The terminal's pseudo-terminal is a native addon and cannot be bundled; ship
+// the package and this platform's prebuild unpacked beside the ASAR.
+for (const dependency of [
+  "@lydell/node-pty",
+  `@lydell/node-pty-${process.platform}-${process.arch}`,
+]) {
+  const directory = resolve("node_modules", dependency)
+  if (existsSync(directory))
+    copy(directory, join(app, "node_modules", dependency), {
+      dereference: true,
+    })
+}
 for (const service of ["discord", "telegram"]) {
   const source = resolve(`desktop/runtime/native-src/${service}-sidecar`)
   copy(source, join(resources, "licenses", service), {
@@ -76,6 +90,7 @@ for (const dependency of [
   "yazl",
   "buffer-crc32",
   "@anthropic-ai/claude-agent-sdk",
+  "@lydell/node-pty",
 ]) {
   const directory = resolve("node_modules", dependency)
   for (const name of ["LICENSE", "LICENSE.md", "LICENSE.txt"]) {
@@ -95,6 +110,7 @@ const beforeBuild = join(snapshot, "before-build.cjs")
 writeFileSync(beforeBuild, "module.exports = async () => false\n")
 config.npmRebuild = true
 config.beforeBuild = beforeBuild
+config.asarUnpack = ["node_modules/@lydell/**"]
 config.extraResources = [
   { from: join(resources, "channel-sidecars"), to: "channel-sidecars" },
   { from: join(resources, "licenses"), to: "channel-sidecars/licenses" },

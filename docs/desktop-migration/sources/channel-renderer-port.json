@@ -15,9 +15,9 @@
     "source": "apps/desktop/renderer/local-chat-model.ts",
     "destination": "src/desktop/local-chat-model.ts",
     "sourceSha256": "bf6f0791fd5be76ac1da7f78249c5ca22b8ee285ab2f4f8d2f69b17f2442b63a",
-    "destinationSha256": "42a7778e43c7300bcf2cebb329360b3714578800b2125438a395d46a89ff9b06",
+    "destinationSha256": "f24dd0cdc0054fc7db998a06d7d586b20b38fe422d7a71910c27015fa2b5037d",
     "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
-    "adaptation": "Enable visible native services only when bridge is present; preserve stable send intent and captured local account ID."
+    "adaptation": "Enable visible native services only when bridge is present; preserve stable send intent and captured local account ID. DITTO-1606: offer Google Messages, and iMessage on macOS, as local services."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

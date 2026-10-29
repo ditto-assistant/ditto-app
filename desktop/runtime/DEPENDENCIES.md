@@ -20,6 +20,31 @@ licensing-policy decision or authorization to distribute a release.
   BSD-3-Clause; the AGPL adaptation attribution is to mautrix-discord at
   c62165a46109d7c824bc0b4bb067ba02ea6528f1. See the native source NOTICE.
 
+Local capabilities (DITTO-1606 activation):
+
+- Terminal: @lydell/node-pty 1.2.0-beta.15 (MIT, Simon Lydell) and its
+  platform prebuild. A native addon, so packaging copies it unpacked beside the
+  ASAR with its LICENSE instead of bundling it.
+- Google Messages: ditto-assistant/google-messages-bridge (AGPL-3.0-only) at
+  b54fea6374c65b8d06efbdf7139ea92761046a37, the merge of bridge#4. A separate
+  executable built only by `desktop:build:google-messages`; that step copies
+  its LICENSE, NOTICE, SOURCE.txt and a source archive into the packaged
+  licenses folder. The app talks to it over a loopback HTTP port with a
+  per-launch token, never by linking its code.
+- Memory engine: ditto-assistant/ditto-harness (MIT, Omni Aura LLC) Node
+  binding at b2c647b6e061ba415c9846fd2fafa5cb34cf3d98, built only by
+  `desktop:build:memory-harness`. Optional at runtime.
+- Grok: the official xAI Grok Build CLI is bundled only when
+  `@xai-official/grok` or `DITTO_GROK_BINARY` is present. ditto-app does not
+  add that dependency; shipping a third-party proprietary binary belongs to
+  the DITTO-1273 distribution review.
+- Ditto Code (Pi): @earendil-works/pi-coding-agent 1.0.0 (MIT) and typebox
+  (MIT) are already app dependencies. Development runs use them from
+  node_modules; the private package does not include the Pi runtime yet.
+- OmniSynth tools are a port of Omar Barazanji's ditto-desktop PR #29
+  (d734e95d), MIT with the rest of that fork. OmniSynth itself is a separate
+  app (omniaura/omnisynth); nothing from it is bundled.
+
 The top-level desktop `native/discord-sidecar/LICENSE` MIT copy was introduced
 by Peyton Spencer in 1e10c5e3cf1746c5befc33d8ae7daec872c1b41f (PR #5,
 August 30). The active `apps/desktop/native/local-channels/discord-sidecar`

@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron"
 import type { IpcRendererEvent } from "electron"
+import { capabilitiesBridge } from "./capabilitiesPreload"
 
 type DesktopCommand = "new-chat" | "settings"
 type ExternalOpenResult = { ok: true } | { error: string; ok: false }
@@ -10,6 +11,7 @@ const DESKTOP_COMMANDS = new Set<DesktopCommand>(["new-chat", "settings"])
 
 contextBridge.exposeInMainWorld("dittoDesktop", {
   platform: "electron",
+  capabilities: capabilitiesBridge,
   channels: {
     messagesSettings: () => channelCall("messages-settings", "imessage"),
     channelStatus: (service: string) => channelCall("status", service),
@@ -17,7 +19,8 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       channelCall("conversations", service),
     channelMessages: (service: string, id: string, limit: number) =>
       channelCall("messages", service, id, limit),
-    channelLogin: (service: string) => channelCall("login", service),
+    channelLogin: (service: string, method?: string) =>
+      channelCall("login", service, method),
     channelCancelLogin: (service: string) =>
       channelCall("cancel-login", service),
     channelLogout: (service: string) => channelCall("logout", service),
@@ -25,10 +28,10 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       service: string,
       id: string,
       text: string,
-      _handle: unknown,
+      handle: string | undefined,
       actionId: string,
       accountId: string
-    ) => channelCall("send", service, id, text, actionId, accountId),
+    ) => channelCall("send", service, id, text, actionId, accountId, handle),
     createPacket: (service: string, id: string) =>
       channelCall("packet", service, id),
     chatSyncStatus: (uid: string) => syncCall("status", uid),
