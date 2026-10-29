@@ -1,4 +1,12 @@
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { ChevronLeft } from "lucide-solid"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
@@ -35,6 +43,15 @@ const agentDescription = (agent: ChatAgent): string => {
   return typeof value === "string" ? value.trim() : ""
 }
 
+/**
+ * Directory pages the pane loads by itself. The first page can hold nothing
+ * listable (Ditto Code, connector agents and coding clients are filtered out,
+ * and Ditto may sort later), so the pane keeps reading until the directory
+ * ends rather than showing a "Load older" button. Bounded so a huge directory
+ * cannot download forever; search still reaches the rest.
+ */
+const AUTO_DIRECTORY_PAGES = 10
+
 /** Recent threads shown under Ditto and under every other agent. */
 const MAIN_RECENT_LIMIT = 5
 const AGENT_RECENT_LIMIT = 3
@@ -59,6 +76,21 @@ export default function V2BotSidebar(props: { onNavigate?: () => void }) {
   const { isThreadStreaming } = useThreadStreaming()
   const pane = useV2AgentPaneDirectory()
   const { directory, agents, primary, others } = pane
+
+  let autoPages = 0
+  createEffect(
+    () => ({
+      more: directory.hasNextPage(),
+      busy: directory.isFetching(),
+      failed: directory.isError(),
+    }),
+    (state) => {
+      if (!state.more || state.busy || state.failed) return
+      if (autoPages >= AUTO_DIRECTORY_PAGES) return
+      autoPages += 1
+      void directory.fetchNextPage()
+    }
+  )
 
   const recent = createMemo(() =>
     recentThreadsByAgent(threads.sessions(), agents(), Date.now(), (agent) =>
@@ -303,14 +335,6 @@ export default function V2BotSidebar(props: { onNavigate?: () => void }) {
                 )}
               </For>
             </ul>
-            <InfiniteListSentinel
-              hasMore={directory.hasNextPage}
-              isFetching={directory.isFetching}
-              isError={directory.isError}
-              fetchNext={() => void directory.fetchNextPage()}
-              label={t(msg("agents"))}
-              quiet
-            />
           </Show>
         </Match>
       </Switch>

@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => ({
   agents: (() => []) as () => ChatAgent[],
   pending: false,
   error: false,
+  hasMore: false,
   counts: null as null | {
     providers: { provider: string; total: number; unread?: number }[]
   },
@@ -58,7 +59,7 @@ vi.mock("@/hooks/useChatAgentDirectory", () => ({
     isPending: () => mocks.pending,
     isError: () => mocks.error,
     isFetching: () => false,
-    hasNextPage: () => false,
+    hasNextPage: () => mocks.hasMore,
     fetchNextPage: mocks.fetchNextPage,
     refetch: mocks.refetch,
   }),
@@ -153,6 +154,7 @@ describe("V2BotSidebar", () => {
     ]
     mocks.pending = false
     mocks.error = false
+    mocks.hasMore = false
     mocks.counts = null
     mocks.sessions = []
     mocks.laneOptions = []
@@ -263,6 +265,19 @@ describe("V2BotSidebar", () => {
     setSidebarDrill({ kind: "agent", agent: mocks.agents()[3]! })
     flush()
     expect(screen.getByText("remote sessions for claude-code")).toBeVisible()
+  })
+
+  it("keeps loading the directory itself when a page has nothing to list, with no Load older button", () => {
+    // A real account's first page: only things the pane filters out.
+    mocks.agents = () => [
+      agent("code", { name: "Ditto Code", metadata: { system: "ditto-code" } }),
+      agent("telegram-bridge", { kind: "connector", name: "Telegram" }),
+    ]
+    mocks.hasMore = true
+    render(() => <V2BotSidebar />)
+    flush()
+    expect(mocks.fetchNextPage).toHaveBeenCalled()
+    expect(screen.queryByRole("button", { name: /Load older/ })).toBeNull()
   })
 
   it("creates an agent from the list heading", async () => {
