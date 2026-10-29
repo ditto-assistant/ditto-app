@@ -1,0 +1,1881 @@
+<!doctype html>
+<!--
+  mockup-picker HTML shell (heyditto-stack .agents/skills/mockup-picker).
+  Set: agents-first left pane [DITTO-1753]. Mockup only; never merged.
+
+  Builds on the DITTO-1659 stack (#3564 bots-first sidebar, #3568 shell,
+  #3572 Paper avatars). The Paper sprites below are a literal port of
+  src/components/v2/V2PaperAvatar.tsx; logos are the app's brand-icons.
+
+  URL: #/<slug>  (reload-safe). Keys: ←/→ switch, Space play/pause.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Mockups</title>
+    <style>
+      :root {
+        --bg: oklch(0.985 0.003 250);
+        --fg: oklch(0.22 0.01 250);
+        --muted: oklch(0.52 0.01 250);
+        --line: oklch(0.9 0.005 250);
+        --accent: oklch(0.55 0.15 255);
+        --accent-fg: white;
+        color-scheme: light dark;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: oklch(0.17 0.005 250);
+          --fg: oklch(0.94 0.005 250);
+          --muted: oklch(0.68 0.01 250);
+          --line: oklch(0.3 0.008 250);
+          --accent: oklch(0.72 0.13 255);
+          --accent-fg: oklch(0.17 0.005 250);
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      body {
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+        display: flex;
+        flex-direction: column;
+      }
+      .mp-bar {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        align-items: center;
+        padding: 10px 16px;
+        border-bottom: 1px solid var(--line);
+        background: color-mix(in oklch, var(--bg) 92%, transparent);
+        backdrop-filter: blur(10px);
+        font-size: 13px;
+      }
+      .mp-title {
+        font-weight: 600;
+      }
+      .mp-versions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-inline: auto;
+      }
+      .mp-bar button,
+      .mp-bar select,
+      .mp-bar a.mp-v {
+        min-height: 32px;
+        padding: 4px 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+        text-decoration: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .mp-bar a.mp-v[aria-current="page"],
+      .mp-play {
+        background: var(--accent) !important;
+        border-color: var(--accent) !important;
+        color: var(--accent-fg) !important;
+      }
+      .mp-idea {
+        flex-basis: 100%;
+        margin: 0;
+        color: var(--muted);
+      }
+      .mp-time {
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        min-width: 90px;
+      }
+      .mp-stage {
+        flex: 1;
+        overflow: auto;
+      }
+      .mp-frame {
+        margin-inline: auto;
+        min-height: 100%;
+      }
+      body[data-viewport="mobile"] .mp-frame {
+        width: 390px;
+        max-width: 100%;
+        border-inline: 1px solid var(--line);
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+    </style>
+
+    <!-- SET styles: a faithful-enough V2 shell. Tokens follow the app's dark/light canvas. -->
+    <style>
+      .mp-frame:has(> .ax) {
+        height: 100%;
+      }
+      .ax {
+        --c-canvas: oklch(0.15 0.004 260);
+        --c-pane: oklch(0.2 0.005 260);
+        --c-raise: oklch(0.25 0.006 260);
+        --c-hover: oklch(0.27 0.006 260);
+        --c-line: oklch(0.3 0.006 260);
+        --c-fg: oklch(0.95 0.003 260);
+        --c-muted: oklch(0.7 0.008 260);
+        --c-faint: oklch(0.55 0.008 260);
+        --c-tide: oklch(0.78 0.11 215);
+        --c-tide-ink: oklch(0.2 0.04 230);
+        --c-new: oklch(0.72 0.17 145);
+        --mark-bg: oklch(0.96 0.004 90);
+        --mark-ink: oklch(0.17 0.01 260);
+        display: grid;
+        grid-template-columns: 288px 1fr;
+        height: 100%;
+        min-height: 620px;
+        background: var(--c-canvas);
+        color: var(--c-fg);
+        font:
+          14px/1.4 "Inter",
+          system-ui,
+          sans-serif;
+        position: relative;
+        overflow: hidden;
+      }
+      .ax:has(> .rail) {
+        grid-template-columns: 56px 288px 1fr;
+      }
+      @media (prefers-color-scheme: light) {
+        .ax {
+          --c-canvas: oklch(0.99 0.002 90);
+          --c-pane: oklch(0.965 0.003 90);
+          --c-raise: oklch(1 0 0);
+          --c-hover: oklch(0.93 0.004 90);
+          --c-line: oklch(0.89 0.004 90);
+          --c-fg: oklch(0.2 0.01 260);
+          --c-muted: oklch(0.45 0.01 260);
+          --c-faint: oklch(0.6 0.01 260);
+          --c-tide: oklch(0.55 0.13 225);
+          --c-tide-ink: white;
+          --mark-bg: oklch(0.2 0.01 260);
+          --mark-ink: oklch(0.98 0 0);
+        }
+      }
+      .ax button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        cursor: pointer;
+        text-align: left;
+      }
+      .ax svg.i {
+        width: 18px;
+        height: 18px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .ax .rail {
+        width: 56px;
+        border-right: 1px solid var(--c-line);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 10px 0;
+        background: var(--c-pane);
+      }
+      .ax .rail button {
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+        display: grid;
+        place-items: center;
+        color: var(--c-muted);
+      }
+      .ax .rail button[aria-current] {
+        background: var(--c-raise);
+        color: var(--c-fg);
+      }
+      .ax .rail .sp {
+        flex: 1;
+      }
+      .ax .pane {
+        background: var(--c-pane);
+        border-right: 1px solid var(--c-line);
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        position: relative;
+      }
+      .ax .pane-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 12px 12px 8px 14px;
+      }
+      .ax .pane-head .t {
+        font-weight: 600;
+        font-size: 15px;
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .ax .icon-btn {
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+        display: grid;
+        place-items: center;
+        color: var(--c-muted);
+        position: relative;
+      }
+      .ax .icon-btn:hover,
+      .ax .icon-btn[aria-expanded="true"] {
+        background: var(--c-hover);
+        color: var(--c-fg);
+      }
+      .ax kbd {
+        font:
+          11px/1 ui-monospace,
+          monospace;
+        color: var(--c-faint);
+        border: 1px solid var(--c-line);
+        border-radius: 5px;
+        padding: 3px 5px;
+      }
+      .ax .scroll {
+        flex: 1;
+        overflow: auto;
+        padding: 0 8px 12px;
+        min-height: 0;
+      }
+      .ax .label {
+        font-size: 12px;
+        color: var(--c-faint);
+        padding: 14px 8px 6px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .ax .label button {
+        color: var(--c-faint);
+        font-size: 12px;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        min-height: 28px;
+      }
+      .ax .label button:hover {
+        color: var(--c-fg);
+      }
+      .ax .row {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 7px 8px;
+        border-radius: 10px;
+        min-height: 44px;
+        position: relative;
+      }
+      .ax .row:hover {
+        background: var(--c-hover);
+      }
+      .ax .row[aria-current="true"] {
+        background: var(--c-raise);
+      }
+      .ax .row .txt {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .ax .row .n {
+        font-size: 14px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .ax .row .s {
+        font-size: 12px;
+        color: var(--c-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .ax .row .meta {
+        font-size: 11px;
+        color: var(--c-faint);
+      }
+      .ax .row .plus {
+        opacity: 0;
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        display: grid;
+        place-items: center;
+        color: var(--c-muted);
+      }
+      .ax .row:hover .plus,
+      .ax .row:focus-within .plus {
+        opacity: 1;
+      }
+      .ax .row .plus:hover {
+        background: var(--c-line);
+        color: var(--c-fg);
+      }
+      .ax .badge {
+        min-width: 18px;
+        height: 18px;
+        padding: 0 5px;
+        border-radius: 9px;
+        background: var(--c-tide);
+        color: var(--c-tide-ink);
+        font-size: 11px;
+        font-weight: 600;
+        display: inline-grid;
+        place-items: center;
+      }
+      .ax .live {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--c-new);
+        box-shadow: 0 0 0 3px color-mix(in oklch, var(--c-new) 25%, transparent);
+      }
+      .ax .thread {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 8px 5px 46px;
+        border-radius: 8px;
+        font-size: 13px;
+        color: var(--c-muted);
+        min-height: 32px;
+      }
+      .ax .thread:hover {
+        background: var(--c-hover);
+        color: var(--c-fg);
+      }
+      .ax .thread[aria-current="true"] {
+        background: var(--c-raise);
+        color: var(--c-fg);
+      }
+      .ax .thread .n {
+        flex: 1;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .ax .thread .meta {
+        font-size: 11px;
+        color: var(--c-faint);
+      }
+      .ax .thread.fresh {
+        animation: ax-in 0.45s ease-out;
+      }
+      .ax .older {
+        padding: 2px 8px 6px 46px;
+        font-size: 12px;
+        color: var(--c-faint);
+      }
+      .ax .older:hover {
+        color: var(--c-fg);
+      }
+      @keyframes ax-in {
+        from {
+          opacity: 0;
+          transform: translateY(-4px);
+          background: color-mix(in oklch, var(--c-tide) 30%, transparent);
+        }
+      }
+
+      .ax .ditto-card {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px;
+        border-radius: 14px;
+        background: var(--c-raise);
+        border: 1px solid var(--c-line);
+        width: 100%;
+      }
+      .ax .ditto-card .txt {
+        flex: 1;
+        min-width: 0;
+      }
+      .ax .ditto-card .n {
+        font-weight: 600;
+        font-size: 15px;
+      }
+      .ax .ditto-card .s {
+        font-size: 12px;
+        color: var(--c-muted);
+      }
+      .ax .newchat {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        width: 100%;
+        height: 40px;
+        border-radius: 11px;
+        background: var(--c-fg);
+        color: var(--c-canvas) !important;
+        font-weight: 600;
+        font-size: 14px;
+        text-align: center !important;
+      }
+      .ax .newchat.pulse {
+        animation: ax-pulse 0.6s ease-out;
+      }
+      @keyframes ax-pulse {
+        50% {
+          transform: scale(0.97);
+          box-shadow: 0 0 0 6px
+            color-mix(in oklch, var(--c-tide) 35%, transparent);
+        }
+      }
+      .ax .newchat .hint {
+        font-weight: 400;
+        opacity: 0.6;
+        font-size: 12px;
+      }
+      .ax .ghost-btn {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px;
+        border-radius: 10px;
+        color: var(--c-muted);
+        width: 100%;
+        font-size: 13px;
+        min-height: 40px;
+      }
+      .ax .ghost-btn:hover {
+        background: var(--c-hover);
+        color: var(--c-fg);
+      }
+
+      .ax .foot {
+        border-top: 1px solid var(--c-line);
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .ax .connect {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        padding: 10px 12px;
+        border-radius: 12px;
+        background: color-mix(in oklch, var(--c-tide) 14%, var(--c-raise));
+        border: 1px solid color-mix(in oklch, var(--c-tide) 35%, var(--c-line));
+        min-height: 52px;
+      }
+      .ax .connect[aria-current="true"] {
+        outline: 2px solid var(--c-tide);
+        outline-offset: -1px;
+      }
+      .ax .connect .txt {
+        flex: 1;
+        min-width: 0;
+      }
+      .ax .connect .n {
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .ax .connect .s {
+        font-size: 12px;
+        color: var(--c-muted);
+      }
+      .ax .logos {
+        display: flex;
+      }
+      .ax .logos > * {
+        margin-left: -6px;
+        border-radius: 50%;
+        background: var(--c-raise);
+        padding: 2px;
+        box-shadow: 0 0 0 2px var(--c-raise);
+        display: grid;
+      }
+      .ax .logos > *:first-child {
+        margin-left: 0;
+      }
+      .ax .me {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 4px 4px 0;
+      }
+      .ax .me .av {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        background: oklch(0.45 0.08 30);
+        color: white;
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .ax .me .n {
+        flex: 1;
+        font-size: 13px;
+      }
+
+      .ax .seg {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 2px;
+        padding: 3px;
+        margin: 0 12px 4px;
+        border-radius: 11px;
+        background: var(--c-canvas);
+        border: 1px solid var(--c-line);
+      }
+      .ax .seg button {
+        text-align: center;
+        padding: 6px 0;
+        border-radius: 8px;
+        font-size: 13px;
+        color: var(--c-muted);
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 6px;
+        min-height: 34px;
+      }
+      .ax .seg button[aria-pressed="true"] {
+        background: var(--c-raise);
+        color: var(--c-fg);
+        box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+      }
+      .ax .seg .badge {
+        height: 16px;
+        min-width: 16px;
+        font-size: 10px;
+      }
+      .ax .dock {
+        display: flex;
+        gap: 2px;
+      }
+      .ax .dock button {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        padding: 6px 0;
+        border-radius: 10px;
+        font-size: 11px;
+        color: var(--c-muted);
+        min-height: 48px;
+        text-align: center;
+      }
+      .ax .dock button:hover {
+        background: var(--c-hover);
+        color: var(--c-fg);
+      }
+
+      .ax .grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+        padding: 0 4px;
+      }
+      .ax .tile {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 12px 4px 10px;
+        border-radius: 14px;
+        position: relative;
+        text-align: center;
+        min-height: 96px;
+      }
+      .ax .tile:hover {
+        background: var(--c-hover);
+      }
+      .ax .tile[aria-current="true"] {
+        background: var(--c-raise);
+      }
+      .ax .tile .n {
+        font-size: 12px;
+        line-height: 1.2;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        padding: 0 2px;
+      }
+      .ax .tile .dot {
+        position: absolute;
+        top: 10px;
+        right: 14px;
+      }
+      .ax .tile.add {
+        color: var(--c-muted);
+        border: 1px dashed var(--c-line);
+      }
+      .ax .tile.add .ring {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        border: 1px dashed var(--c-line);
+      }
+
+      .ax .pop {
+        position: absolute;
+        z-index: 20;
+        background: var(--c-raise);
+        border: 1px solid var(--c-line);
+        border-radius: 14px;
+        box-shadow: 0 16px 40px rgb(0 0 0 / 0.35);
+        padding: 10px;
+      }
+      .ax .pop h4 {
+        margin: 6px 6px 4px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--c-faint);
+      }
+      .ax .pop .cells {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 4px;
+      }
+      .ax .pop .cell {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 10px 4px;
+        border-radius: 10px;
+        font-size: 12px;
+        text-align: center;
+        position: relative;
+      }
+      .ax .pop .cell:hover {
+        background: var(--c-hover);
+      }
+      .ax .pop .cell .ic {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        display: grid;
+        place-items: center;
+        background: var(--c-pane);
+      }
+      .ax .pop .cell .badge {
+        position: absolute;
+        top: 4px;
+        right: 14px;
+      }
+      .ax .pop .search {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        background: var(--c-pane);
+        color: var(--c-faint);
+        margin-bottom: 4px;
+        font-size: 13px;
+      }
+      .ax .menu {
+        min-width: 236px;
+        padding: 6px;
+      }
+      .ax .menu button {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+        border-radius: 9px;
+        min-height: 40px;
+      }
+      .ax .menu button:hover,
+      .ax .menu button[aria-current="true"] {
+        background: var(--c-hover);
+      }
+      .ax .menu .txt {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+      }
+      .ax .menu .s {
+        font-size: 11px;
+        color: var(--c-faint);
+      }
+      .ax .menu hr {
+        border: 0;
+        border-top: 1px solid var(--c-line);
+        margin: 6px 4px;
+      }
+
+      .ax .main {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+      }
+      .ax .main-head {
+        height: 52px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 0 18px;
+        border-bottom: 1px solid var(--c-line);
+        font-size: 14px;
+      }
+      .ax .main-head .crumb {
+        color: var(--c-muted);
+      }
+      .ax .main-body {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding: 24px;
+        text-align: center;
+        overflow: auto;
+      }
+      .ax .main-body h2 {
+        margin: 0;
+        font-size: 26px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      .ax .main-body p {
+        margin: 0;
+        color: var(--c-muted);
+        max-width: 440px;
+      }
+      .ax .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: center;
+      }
+      .ax .chip {
+        border: 1px solid var(--c-line);
+        border-radius: 10px;
+        padding: 8px 14px;
+        font-size: 13px;
+      }
+      .ax .composer {
+        margin: 0 auto 22px;
+        width: min(720px, calc(100% - 40px));
+        border: 1px solid var(--c-line);
+        border-radius: 20px;
+        background: var(--c-pane);
+        padding: 14px 16px;
+        color: var(--c-faint);
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .ax .composer .ph {
+        flex: 1;
+      }
+      .ax .note {
+        position: absolute;
+        left: 50%;
+        bottom: 96px;
+        transform: translateX(-50%);
+        background: var(--c-raise);
+        border: 1px solid var(--c-line);
+        border-radius: 12px;
+        padding: 10px 14px;
+        font-size: 13px;
+        box-shadow: 0 10px 30px rgb(0 0 0 / 0.3);
+        max-width: 420px;
+        animation: ax-in 0.4s ease-out;
+      }
+      .ax .note b {
+        color: var(--c-tide);
+      }
+
+      .ax .dir {
+        width: 100%;
+        max-width: 760px;
+        text-align: left;
+        align-self: center;
+      }
+      .ax .dir .tabs {
+        display: flex;
+        gap: 6px;
+        margin: 4px 0 16px;
+        flex-wrap: wrap;
+      }
+      .ax .dir .tabs span {
+        border: 1px solid var(--c-line);
+        border-radius: 999px;
+        padding: 4px 12px;
+        font-size: 12px;
+        color: var(--c-muted);
+      }
+      .ax .dir .tabs span:first-child {
+        background: var(--c-fg);
+        color: var(--c-canvas);
+        border-color: var(--c-fg);
+      }
+      .ax .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+        gap: 10px;
+      }
+      .ax .card {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px;
+        border: 1px solid var(--c-line);
+        border-radius: 14px;
+        background: var(--c-pane);
+      }
+      .ax .card .txt {
+        flex: 1;
+        min-width: 0;
+      }
+      .ax .card .n {
+        font-size: 14px;
+        font-weight: 500;
+      }
+      .ax .card .s {
+        font-size: 12px;
+        color: var(--c-muted);
+      }
+      .ax .card .go {
+        border: 1px solid var(--c-line);
+        border-radius: 9px;
+        padding: 5px 10px;
+        font-size: 12px;
+      }
+      .ax .card .ok {
+        color: var(--c-new);
+        font-size: 12px;
+      }
+
+      .ax .av {
+        flex: none;
+        display: inline-grid;
+        place-items: center;
+      }
+      .ax .logo-sq {
+        display: grid;
+        place-items: center;
+        border-radius: 8px;
+        color: white;
+        font-weight: 700;
+      }
+
+      .v2-paper-avatar {
+        --pa-fill: oklch(85% 0.06 220);
+        --pa-fold: oklch(91% 0.032 88);
+        --pa-ink: oklch(20% 0.045 245);
+        display: block;
+        overflow: visible;
+      }
+      .v2-paper-avatar[data-tint="signal"] {
+        --pa-fill: oklch(84% 0.08 155);
+        --pa-fold: oklch(89% 0.06 153);
+        --pa-ink: oklch(18% 0.03 164);
+      }
+      .v2-paper-avatar[data-tint="vermilion"] {
+        --pa-fill: oklch(86% 0.035 30);
+        --pa-fold: oklch(91% 0.025 68);
+        --pa-ink: oklch(19% 0.012 30);
+      }
+      .v2-paper-avatar[data-tint="parchment"] {
+        --pa-fill: oklch(86% 0.04 72);
+        --pa-fold: oklch(93% 0.024 75);
+        --pa-ink: oklch(21% 0.028 52);
+      }
+      .v2-paper-avatar[data-tint="carbon"] {
+        --pa-fill: oklch(86% 0.007 270);
+        --pa-fold: oklch(93% 0.004 85);
+        --pa-ink: oklch(18% 0.008 60);
+      }
+
+      /* Phone: the pane is the open drawer, full width. */
+      body[data-viewport="mobile"] .ax {
+        grid-template-columns: 1fr;
+      }
+      body[data-viewport="mobile"] .ax .main,
+      body[data-viewport="mobile"] .ax .rail {
+        display: none;
+      }
+      body[data-viewport="mobile"] .ax .pane {
+        border-right: 0;
+      }
+      body[data-viewport="mobile"] .ax .row .plus {
+        opacity: 1;
+      }
+      @media (max-width: 760px) {
+        .ax,
+        .ax:has(> .rail) {
+          grid-template-columns: 1fr;
+        }
+        .ax .main,
+        .ax .rail {
+          display: none;
+        }
+        .ax .row .plus {
+          opacity: 1;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .ax * {
+          animation: none !important;
+        }
+      }
+    </style>
+
+    <script>
+      // Shared mockup data and renderers. Every version reads the same
+      // fixture so differences are the design's, not the data's.
+      ;(() => {
+        const TINTS = ["tide", "signal", "vermilion", "parchment", "carbon"]
+        const BODY = [
+          '<rect x="13" y="7" width="74" height="86" rx="7"/>',
+          '<path d="M11 7h58l20 20v64H11Z"/><path d="M69 7v20h20" fill="var(--pa-fold)"/>',
+          '<path d="M16 6h68v88L50 79 16 94Z"/>',
+          '<path d="m10 12 18-5 17 6 18-6 26 8v73l-20 5-19-6-18 6-22-7Z"/><path d="M28 8v83m35-82v80" fill="none" opacity=".18"/>',
+          '<path d="M17 16h66v68H17Z"/><rect x="8" y="6" width="84" height="19" rx="9.5" fill="var(--pa-fold)"/><rect x="8" y="75" width="84" height="19" rx="9.5" fill="var(--pa-fold)"/>',
+          '<path d="M10 9h80v28c-10 0-10 22 0 22v32H10V59c10 0 10-22 0-22Z"/>',
+          '<path d="m24 4 69 15-16 76L7 79Z" fill="var(--pa-fold)"/><path d="m11 15 67-7 11 77-70 9Z"/>',
+        ]
+        const HEAD = [
+          "",
+          '<path d="M50 24V13m0 5C38 18 37 9 37 7c9 0 13 3 13 11Zm0-2C50 8 56 5 63 5c0 9-7 11-13 11Z"/>',
+          '<path d="M18 24C23 5 42 5 54 9c15 1 22 8 23 17Z"/><path d="M15 24c22-4 45-3 70 3-17 5-41 2-70-3Z" fill="var(--pa-fold)"/>',
+          '<path d="M20 23C20 6 36 3 50 6c18-4 30 4 30 17Z"/><rect x="17" y="19" width="66" height="12" rx="5" fill="var(--pa-fold)"/><circle cx="50" cy="5" r="6"/>',
+          '<path d="M68 18 55 8q-9 17 9 20l4-10 12-10q9 17-9 20Z"/><circle cx="68" cy="20" r="4" fill="var(--pa-fold)"/>',
+          '<ellipse cx="50" cy="6" rx="23" ry="5" fill="none" stroke-width="2.5"/>',
+          '<path d="m28 22-3-17 15 9L50 2l10 12 15-9-3 17Z"/>',
+        ]
+        const EXTRA = [
+          "",
+          '<path d="M11 49C7 8 91 8 89 49" fill="none" stroke-width="4"/><rect x="6" y="40" width="10" height="24" rx="5" fill="var(--pa-ink)"/><rect x="84" y="40" width="10" height="24" rx="5" fill="var(--pa-ink)"/>',
+          '<g fill="var(--pa-ink)" stroke="none" opacity=".5"><circle cx="22" cy="62" r="1.4"/><circle cx="27" cy="59" r="1.4"/><circle cx="73" cy="59" r="1.4"/><circle cx="78" cy="62" r="1.4"/></g>',
+          '<path d="m80 66 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z" fill="var(--pa-fold)" stroke-width="1.6"/>',
+        ]
+        const EYES = [34.5, 65.5]
+        function paper(look, size) {
+          const face =
+            (look.eyewear !== 3
+              ? '<g fill="var(--pa-ink)" stroke="none">' +
+                EYES.map(
+                  (x) =>
+                    `<ellipse cx="${x}" cy="48" rx="6.4" ry="7.6"/><circle cx="${x + 2}" cy="45" r="2" fill="var(--pa-fill)"/>`
+                ).join("") +
+                "</g>"
+              : "") +
+            '<path d="M27 34q6-4 12-1M61 33q6-3 12 1" fill="none" stroke-width="3.4"/><path d="M42 63q8 7 16 0" fill="none" stroke-width="3.4"/>'
+          const eyewear =
+            look.eyewear > 0
+              ? `<g fill="${look.eyewear === 3 ? "var(--pa-ink)" : "none"}">` +
+                EYES.map((x) =>
+                  look.eyewear === 2
+                    ? `<circle cx="${x}" cy="48" r="13"/>`
+                    : `<rect x="${x - 13}" y="35" width="26" height="26" rx="${look.eyewear === 3 ? 5 : 9}"/>`
+                ).join("") +
+                '<path d="M47.5 46q2.5-2.5 5 0" fill="none"/></g>'
+              : ""
+          return `<svg class="v2-paper-avatar" data-tint="${TINTS[look.tint]}" viewBox="-4 -4 108 108" width="${size}" height="${size}" fill="var(--pa-fill)" stroke="var(--pa-ink)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${BODY[look.body]}${face}${HEAD[look.headwear]}${eyewear}${EXTRA[look.extra]}</svg>`
+        }
+        const dittoMark = (size) =>
+          `<svg width="${size}" height="${size}" viewBox="0 0 1024 1024" aria-hidden="true"><circle cx="512" cy="512" r="512" fill="var(--mark-bg)"/><g transform="translate(203.25 184.32) scale(7.5025) translate(-11.8615 -6.8)"><path fill="var(--mark-ink)" fill-rule="evenodd" d="M 12 26 C 10 10 30 4 50 8 C 80 14 96 30 94 54 C 92 78 70 96 46 94 C 24 92 14 80 14 62 Z M 78 52 A 22 22 0 1 0 34 52 A 22 22 0 1 0 78 52 Z"/></g></svg>`
+
+        const LOGO = {
+          slack:
+            '<path fill="#36C5F0" d="M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zM6.313 15.165a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313z"/><path fill="#2EB67D" d="M8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zM8.834 6.313a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312z"/><path fill="#ECB22E" d="M18.956 8.834a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zM17.688 8.834a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312z"/><path fill="#E01E5A" d="M15.165 18.956a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zM15.165 17.688a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z"/>',
+          telegram:
+            '<path fill="#26A5E4" d="M24 12a12 12 0 1 1-24 0 12 12 0 0 1 24 0z"/><path fill="#fff" d="M5.49 11.87c3.5-1.52 5.83-2.53 7-3.020 3.33-1.39 4.03-1.63 4.48-1.64.1 0 .32.02.46.14.12.1.15.23.17.33.02.09.04.31.02.48-.18 1.930-.97 6.600-1.37 8.750-.17.91-.5 1.21-.82 1.24-.7.07-1.23-.46-1.91-.9-1.06-.7-1.66-1.13-2.69-1.81-1.19-.78-.42-1.21.26-1.91.18-.18 3.25-2.98 3.31-3.23.01-.03.01-.15-.06-.21-.07-.06-.17-.04-.25-.02-.11.02-1.79 1.14-5.06 3.35-.48.33-.91.49-1.3.48-.43-.01-1.25-.24-1.86-.44-.75-.24-1.35-.37-1.3-.79.03-.21.33-.43.9-.66z"/>',
+          googlemessages:
+            '<path fill="#1A73E8" d="M12 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0zM4.911 7.089h11.456a2.197 2.197 0 0 1 2.165 2.19v5.863a2.213 2.213 0 0 1-2.177 2.178H8.04c-1.174 0-2.040-.99-2.040-2.178v-4.639L4.503 7.905c-.31-.42-.05-.816.408-.816zm3.415 2.19c-.347 0-.68.21-.68.544 0 .334.333.544.68.544h7.905c.346 0 .68-.21.68-.544 0-.334-.334-.545-.68-.545zm0 2.177c-.347 0-.68.21-.68.544 0 .334.333.544.68.544h7.905c.346 0 .68-.21.68-.544 0-.334-.334-.544-.68-.544zm-.013 2.19c-.346 0-.68.21-.68.544 0 .334.334.544.68.544h5.728c.347 0 .68-.21.68-.544 0-.334-.333-.545-.68-.545z"/>',
+          whatsapp:
+            '<path fill="#25D366" d="M.057 24l1.687-6.163a11.867 11.867 0 0 1-1.587-5.946C.16 5.335 5.495 0 12.05 0a11.817 11.817 0 0 1 8.413 3.488 11.824 11.824 0 0 1 3.480 8.414c-.003 6.557-5.338 11.892-11.893 11.892a11.9 11.9 0 0 1-5.688-1.448L.057 24z"/><path fill="#fff" d="M18.04 14.73c-.07-.12-.27-.2-.57-.35-.3-.15-1.76-.87-2.03-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.94 1.17-.17.2-.35.22-.64.07-.3-.15-1.26-.46-2.39-1.47-.88-.79-1.48-1.76-1.65-2.06-.17-.3-.02-.46.13-.61.13-.13.3-.35.45-.52.15-.17.2-.3.3-.5.1-.2.05-.37-.03-.52-.07-.15-.67-1.61-.92-2.21-.24-.58-.49-.5-.67-.51h-.57c-.2 0-.52.07-.79.37-.27.3-1.04 1.02-1.04 2.48s1.07 2.88 1.21 3.07c.15.2 2.1 3.2 5.08 4.49.71.31 1.26.49 1.69.63.71.23 1.36.19 1.87.12.57-.09 1.76-.72 2.01-1.41.25-.7.25-1.29.17-1.41z"/>',
+          claude:
+            '<path fill="#D97757" d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.970 2.970 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.030.456.898.243.832.091.255h.158V9.010l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.700-.79 1.360.073.110.188-.020 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.030.049.061 1.549.146.662.036h1.622l3.020.225.79.522.474.638-.079.485-1.215.620-1.640-.389-3.829-.910-1.312-.329h-.182v.110l1.093 1.068 2.006 1.810 2.509 2.330.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.620h-.128v.170l.444.649 2.345 3.521.122 1.080-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.080-.674 7.254-.316.370-.729.280-.607-.461-.322-.747.322-1.476.389-1.924.315-1.530.286-1.900.170-.632-.012-.042-.140.018-1.434 1.967-2.180 2.945-1.726 1.845-.414.164-.717-.370.067-.662.401-.589 2.388-3.036 1.440-1.882.930-1.087-.006-.158h-.055L4.132 18.560l-1.130.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"/>',
+        }
+        const logo = (key, size) => {
+          if (key === "codex")
+            return `<span class="logo-sq" style="width:${size}px;height:${size}px;background:#111;border-radius:${Math.round(size / 3.4)}px"><svg viewBox="0 0 24 24" width="${Math.round(size * 0.62)}" height="${Math.round(size * 0.62)}" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 8 4 4-4 4M12 16h6"/></svg></span>`
+          if (key === "dittocode")
+            return `<span class="logo-sq" style="width:${size}px;height:${size}px;background:var(--c-tide);color:var(--c-tide-ink);border-radius:${Math.round(size / 3.4)}px"><svg viewBox="0 0 24 24" width="${Math.round(size * 0.6)}" height="${Math.round(size * 0.6)}" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg></span>`
+          if (LOGO[key])
+            return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${LOGO[key]}</svg>`
+          const letters = {
+            gmail: ["M", "#EA4335"],
+            github: ["", "#24292F"],
+            calendar: ["31", "#1A73E8"],
+            notion: ["N", "#111"],
+            linear: ["L", "#5E6AD2"],
+          }[key] || ["?", "#666"]
+          return `<span class="logo-sq" style="width:${size}px;height:${size}px;background:${letters[1]};font-size:${Math.round(size * 0.42)}px">${letters[0] || "GH"}</span>`
+        }
+
+        const ICON = {
+          search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+          plus: '<path d="M12 5v14M5 12h14"/>',
+          grid: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>',
+          chev: '<path d="m9 6 6 6-6 6"/>',
+          down: '<path d="m6 9 6 6 6-6"/>',
+          up: '<path d="m6 15 6-6 6 6"/>',
+          chats: '<path d="M4 5h16v11H9l-5 4Z"/>',
+          code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>',
+          library:
+            '<path d="M5 4h4v16H5zM10 4h4v16h-4zM15.5 4.5l3.8 1 -3.9 15-3.8-1z"/>',
+          customize:
+            '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+          studio:
+            '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.8"/><path d="m20 15-4-4-9 9"/>',
+          people:
+            '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16 4.5a3.2 3.2 0 0 1 0 6.3M21 20c0-2.8-1.7-5-4-5.7"/>',
+          temp: '<circle cx="12" cy="12" r="8" stroke-dasharray="3 3"/><path d="M12 8v4l3 2"/>',
+          flow: '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H14a3 3 0 0 1 3 3v6.5"/>',
+          memory:
+            '<path d="M12 4a5 5 0 0 0-5 5c-2 .4-3 2-3 3.7A3.8 3.8 0 0 0 8 16.5V20h8v-3.5a3.8 3.8 0 0 0 4-3.8c0-1.7-1-3.3-3-3.7a5 5 0 0 0-5-5Z"/>',
+          settings:
+            '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
+          more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+          pin: '<path d="M9 4h6l-1 5 3 3H7l3-3zM12 12v8"/>',
+          plug: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/>',
+          clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+          send: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+          attach: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+          sidebar:
+            '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9 4.5v15"/>',
+        }
+        const i = (name, size = 18) =>
+          `<svg class="i" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${ICON[name]}</svg>`
+
+        // Ditto agents only. Coding clients and messaging apps are listed
+        // separately in APPS / CODE — the point of this round.
+        const AGENTS = [
+          {
+            id: "ditto",
+            name: "Ditto",
+            main: true,
+            desc: "Your main agent · remembers everything",
+          },
+          {
+            id: "ops",
+            name: "Ops agent",
+            desc: "Runs the weekly ops review",
+            look: { body: 1, tint: 0, eyewear: 0, headwear: 0, extra: 0 },
+            chats: 38,
+          },
+          {
+            id: "research",
+            name: "Research agent",
+            desc: "Synthesizes research into briefs",
+            look: { body: 0, tint: 0, eyewear: 1, headwear: 0, extra: 0 },
+            chats: 12,
+          },
+          {
+            id: "planning",
+            name: "Planning agent",
+            desc: "Keeps the roadmap honest",
+            look: { body: 4, tint: 3, eyewear: 0, headwear: 2, extra: 0 },
+            chats: 6,
+          },
+          {
+            id: "launch",
+            name: "Launch",
+            desc: "Ships the Q4 launch checklist",
+            look: { body: 5, tint: 2, eyewear: 2, headwear: 0, extra: 2 },
+            chats: 9,
+          },
+          {
+            id: "inbox",
+            name: "Inbox triage",
+            desc: "Sorts mail and drafts replies",
+            look: { body: 2, tint: 1, eyewear: 0, headwear: 1, extra: 0 },
+            chats: 21,
+          },
+          {
+            id: "scratch",
+            name: "Scratch agent",
+            desc: "Throwaway experiments",
+            look: { body: 6, tint: 4, eyewear: 0, headwear: 0, extra: 1 },
+            chats: 3,
+          },
+          {
+            id: "coach",
+            name: "Running coach",
+            desc: "Plans training weeks",
+            look: { body: 3, tint: 1, eyewear: 3, headwear: 0, extra: 0 },
+            chats: 4,
+          },
+        ]
+        // Threads active in the last 24h. Older threads stay in each agent's history.
+        const RECENT = {
+          ditto: [
+            { id: "t1", name: "Q4 hiring plan", age: "2h" },
+            { id: "t2", name: "Flight options to Austin", age: "6h" },
+          ],
+          research: [
+            { id: "t3", name: "Grok bot onboarding teardown", age: "40m" },
+          ],
+          inbox: [{ id: "t4", name: "Reply to Acme renewal", age: "3h" }],
+        }
+        const OLDER = {
+          ditto: 214,
+          ops: 37,
+          research: 11,
+          planning: 6,
+          launch: 9,
+          inbox: 20,
+          scratch: 3,
+          coach: 4,
+        }
+        const APPS = [
+          {
+            key: "slack",
+            name: "Slack",
+            sub: "#launch · Peyton: shipped the stack",
+            unread: 3,
+          },
+          {
+            key: "googlemessages",
+            name: "Google Messages",
+            sub: "Mom: call me when you land",
+            unread: 1,
+          },
+          {
+            key: "telegram",
+            name: "Telegram",
+            sub: "Ditto community · 12 new",
+            unread: 12,
+          },
+          {
+            key: "whatsapp",
+            name: "WhatsApp",
+            sub: "Family · photo",
+            unread: 0,
+          },
+        ]
+        const CODE = [
+          {
+            key: "claude",
+            name: "Claude Code",
+            sub: "ditto-app · sidebar scroll fix",
+            live: true,
+          },
+          {
+            key: "codex",
+            name: "Codex",
+            sub: "backend · router retries",
+            live: true,
+          },
+          {
+            key: "dittocode",
+            name: "Ditto Code",
+            sub: "2 tasks · 1 waiting for review",
+            live: false,
+          },
+        ]
+        const TOOLS = [
+          {
+            icon: "library",
+            name: "Library",
+            sub: "Files, folders, documents",
+          },
+          {
+            icon: "customize",
+            name: "Customize",
+            sub: "Agents, models, tools",
+          },
+          { icon: "flow", name: "Workflows", sub: "Scheduled and triggered" },
+          { icon: "memory", name: "Memory", sub: "What Ditto knows" },
+          { icon: "studio", name: "Studio", sub: "Images and docs" },
+          { icon: "people", name: "Friends", sub: "Shared context" },
+          {
+            icon: "temp",
+            name: "Temporary chat",
+            sub: "Never saved to memory",
+          },
+        ]
+        const DIRECTORY = [
+          {
+            key: "slack",
+            name: "Slack",
+            s: "Connected · 4 channels",
+            ok: true,
+          },
+          {
+            key: "googlemessages",
+            name: "Google Messages",
+            s: "Connected · Pixel 9",
+            ok: true,
+          },
+          { key: "telegram", name: "Telegram", s: "Connected", ok: true },
+          { key: "whatsapp", name: "WhatsApp", s: "Read and reply from Ditto" },
+          { key: "gmail", name: "Gmail", s: "Triage and draft mail" },
+          {
+            key: "calendar",
+            name: "Google Calendar",
+            s: "Plan around your week",
+          },
+          {
+            key: "claude",
+            name: "Claude Code",
+            s: "Paired · 1 live session",
+            ok: true,
+          },
+          { key: "codex", name: "Codex", s: "Paired · 1 running", ok: true },
+          {
+            key: "github",
+            name: "GitHub",
+            s: "Repos for Ditto Code",
+            ok: true,
+          },
+          { key: "notion", name: "Notion", s: "Docs and wikis" },
+          { key: "linear", name: "Linear", s: "Issues and cycles" },
+        ]
+
+        const face = (agent, size) =>
+          agent.main ? dittoMark(size) : paper(agent.look, size)
+        const byId = (id) => AGENTS.find((a) => a.id === id)
+        const esc = (s) =>
+          String(s).replace(
+            /[&<>"]/g,
+            (c) =>
+              ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]
+          )
+
+        // ---- main column (shared) ----
+        function main(state) {
+          if (state.view === "connect") {
+            return `<section class="main"><header class="main-head">${i("plug")}<b>Connect apps</b><span class="crumb">· Settings › Apps & services</span></header>
+              <div class="main-body" style="justify-content:flex-start"><div class="dir">
+                <h2>Connect apps</h2><p style="margin:6px 0 4px">Bring your chats, mail and code into Ditto. Connected apps show up under <b>Apps</b> and <b>Code</b>, never as agents.</p>
+                <div class="tabs"><span>All</span><span>Messaging</span><span>Mail & calendar</span><span>Code</span><span>Docs</span></div>
+                <div class="cards">${DIRECTORY.map((d) => `<div class="card">${logo(d.key, 30)}<div class="txt"><div class="n">${d.name}</div><div class="s">${d.s}</div></div>${d.ok ? '<span class="ok">✓</span>' : '<button class="go">Connect</button>'}</div>`).join("")}</div>
+              </div></div></section>`
+          }
+          if (state.view === "app" || state.view === "code") {
+            const item = (state.view === "app" ? APPS : CODE).find(
+              (x) => x.key === state.open
+            )
+            return `<section class="main"><header class="main-head">${logo(item.key, 22)}<b>${item.name}</b><span class="crumb">· ${state.view === "app" ? "App" : "Coding client"}, not an agent</span></header>
+              <div class="main-body">${logo(item.key, 56)}<h2>${item.name}</h2><p>${esc(item.sub)}</p><p style="font-size:13px">Opens in its own surface. Ditto can still read and act on it when you ask.</p></div>
+              <div class="composer">${i("attach", 22)}<span class="ph">${state.view === "app" ? "Reply in " + item.name : "Message " + item.name + " session"}</span>${i("send", 22)}</div></section>`
+          }
+          const agent = byId(state.agent)
+          const thread = state.thread
+            ? [...(RECENT[agent.id] || []), ...state.created].find(
+                (t) => t.id === state.thread
+              )
+            : null
+          return `<section class="main"><header class="main-head"><span class="av">${face(agent, 24)}</span><b>${agent.name}</b>${thread ? `<span class="crumb">· ${esc(thread.name)}</span>` : agent.main ? '<span class="crumb">· New chat</span>' : '<span class="crumb">· Main chat</span>'}</header>
+            <div class="main-body"><span class="av">${face(agent, 64)}</span><h2>${agent.main ? "What can I help with?" : "Message " + agent.name}</h2><p>${esc(agent.desc)}</p>
+            <div class="chips">${agent.main ? '<span class="chip">Prioritize a project decision</span><span class="chip">Plan my week</span><span class="chip">Catch me up on Slack</span>' : '<span class="chip">What can you do?</span><span class="chip">Try a first task</span><span class="chip">Pick up where we left off</span>'}</div></div>
+            <div class="composer">${i("attach", 22)}<span class="ph">Message ${agent.name}</span>${i("send", 22)}</div>
+            ${state.note ? `<div class="note">${state.note}</div>` : ""}</section>`
+        }
+
+        // ---- reusable pane pieces ----
+        const threadRows = (state, agentId) => {
+          const created = agentId === "ditto" ? state.created : []
+          const rows = [...created, ...(RECENT[agentId] || [])]
+          return (
+            rows
+              .map(
+                (t) =>
+                  `<button class="thread${t.fresh ? " fresh" : ""}" data-act="thread" data-agent="${agentId}" data-id="${t.id}" aria-current="${state.view === "chat" && state.thread === t.id}"><span class="n">${esc(t.name)}</span><span class="meta">${t.age}</span></button>`
+              )
+              .join("") +
+            (agentId === "ditto"
+              ? `<button class="older" data-act="history">${i("clock", 12)} All Ditto chats · ${OLDER.ditto}</button>`
+              : "")
+          )
+        }
+        const agentRow = (state, a, opts = {}) => `
+          <div class="row" aria-current="${state.view === "chat" && state.agent === a.id && !state.thread}">
+            <button data-act="agent" data-id="${a.id}" style="display:flex;align-items:center;gap:10px;flex:1;min-width:0">
+              <span class="av">${face(a, 32)}</span><span class="txt"><span class="n">${a.name}</span>${opts.sub === false ? "" : `<span class="s">${(RECENT[a.id] || []).length ? "Active today" : esc(a.desc)}</span>`}</span>
+            </button>
+            <button class="plus" data-act="newthread" data-id="${a.id}" title="New thread with ${a.name}" aria-label="New thread with ${a.name}">${i("plus", 16)}</button>
+          </div>${threadRows(state, a.id)}`
+        const dittoCard = (state, opts = {}) => {
+          const d = AGENTS[0]
+          return `<button class="ditto-card" data-act="agent" data-id="ditto" aria-current="${state.view === "chat" && state.agent === "ditto" && !state.thread}">
+            <span class="av">${dittoMark(opts.size || 40)}</span><span class="txt"><div class="n">Ditto</div><div class="s">${esc(d.desc)}</div></span>
+          </button>`
+        }
+        const newChat = (hint = "") =>
+          `<button class="newchat" data-act="newchat">${i("plus", 16)} New chat${hint ? ` <span class="hint">${hint}</span>` : ""}</button>`
+        const connectedLogos = () =>
+          `<span class="logos">${["slack", "googlemessages", "telegram"].map((k) => `<span>${logo(k, 16)}</span>`).join("")}</span>`
+        const connectBtn = (
+          state,
+          compact
+        ) => `<button class="connect" data-act="connect" aria-current="${state.view === "connect"}">
+            ${connectedLogos()}<span class="txt"><div class="n">Connect apps</div>${compact ? "" : '<div class="s">3 connected · add WhatsApp, Gmail…</div>'}</span>${i("chev", 16)}
+          </button>`
+        const me = (extra = "") =>
+          `<div class="me"><span class="av">OB</span><span class="n">Omar</span>${extra}<button class="icon-btn" aria-label="Settings">${i("settings")}</button></div>`
+        const appRow = (state, x) =>
+          `<button class="row" data-act="open-app" data-id="${x.key}" aria-current="${state.view === "app" && state.open === x.key}"><span class="av">${logo(x.key, 30)}</span><span class="txt"><span class="n">${x.name}</span><span class="s">${esc(x.sub)}</span></span>${x.unread ? `<span class="badge">${x.unread}</span>` : ""}</button>`
+        const codeRow = (state, x) =>
+          `<button class="row" data-act="open-code" data-id="${x.key}" aria-current="${state.view === "code" && state.open === x.key}"><span class="av">${logo(x.key, 30)}</span><span class="txt"><span class="n">${x.name}</span><span class="s">${esc(x.sub)}</span></span>${x.live ? '<span class="live" title="Live"></span>' : ""}</button>`
+
+        // ---- versions ----
+        const V = {}
+
+        // Today: the tip of the DITTO-1659 stack (#3575) with #3572 avatars,
+        // drawn from V2StudioSidebar + V2BotSidebar.
+        V.today = (s) => `
+          <nav class="rail" aria-label="Primary navigation">
+            <button aria-current="page" title="Chats">${i("chats", 20)}</button>
+            <button title="Code">${i("code", 20)}</button>
+            <button title="Library">${i("library", 20)}</button>
+            <button title="Customize">${i("customize", 20)}</button>
+            <button title="More">${i("more", 20)}</button>
+            <span class="sp"></span>
+            <button title="Settings">${i("settings", 20)}</button>
+            <button title="Account"><span class="me" style="padding:0"><span class="av">OB</span></span></button>
+          </nav>
+          <aside class="pane">
+            <div class="pane-head"><span class="t">Chats</span><button class="icon-btn" aria-label="Search">${i("search")}</button></div>
+            <div class="scroll">
+              <button class="ghost-btn" data-act="newchat">${i("plus", 16)} New chat <span style="margin-left:auto">${i("more", 16)}</span></button>
+              <div class="label"><span>${i("pin", 12)} Pinned</span></div>
+              <button class="ghost-btn" data-act="agent" data-id="ops">${i("chats", 14)} Ops agent</button>
+              ${s.created.map((t) => `<button class="ghost-btn fresh" style="animation:ax-in .45s">${i("chats", 14)} ${esc(t.name)} <span class="meta" style="margin-left:auto;font-size:11px">Chats</span></button>`).join("")}
+              <div class="label">Bots</div>
+              <button class="ditto-card" data-act="agent" data-id="ditto" style="flex-direction:column;width:128px;margin:0 auto 8px;text-align:center" aria-current="${s.view === "chat" && s.agent === "ditto"}"><span class="av">${dittoMark(56)}</span><span class="n" style="font-size:14px;font-weight:500">Main Ditto</span></button>
+              ${AGENTS.slice(1, 6)
+                .map(
+                  (a) =>
+                    `<button class="row" data-act="agent" data-id="${a.id}" aria-current="${s.view === "chat" && s.agent === a.id}"><span class="av">${paper(a.look, 32)}</span><span class="txt"><span class="n">${a.name}</span><span class="s">${a.chats} chats</span></span>${i("chev", 16)}</button>`
+                )
+                .join("")}
+              ${CODE.slice(0, 2)
+                .map(
+                  (x) =>
+                    `<button class="row" data-act="open-code" data-id="${x.key}"><span class="av">${logo(x.key, 30)}</span><span class="txt"><span class="n">${x.name}</span><span class="s">Bot · ${esc(x.sub)}</span></span>${i("chev", 16)}</button>`
+                )
+                .join("")}
+              ${APPS.slice(0, 3)
+                .map(
+                  (x) =>
+                    `<button class="row" data-act="open-app" data-id="${x.key}"><span class="av">${logo(x.key, 30)}</span><span class="txt"><span class="n">${x.name}</span><span class="s">${x.unread} chats</span></span>${i("chev", 16)}</button>`
+                )
+                .join("")}
+              <button class="ghost-btn">${i("plus", 16)} New bot</button>
+            </div>
+            <div class="foot"><button class="connect" data-act="connect" style="justify-content:center;border-radius:999px;min-height:44px"><span class="n" style="font-weight:500">Connect apps</span>${connectedLogos()}</button></div>
+          </aside>${main(s)}`
+
+        // A · One list + launcher: the pane is only agents; Apps, Code and
+        // tools are one ⌘K launcher away (a grid button in the pane header).
+        V.launcher = (s) => `
+          <aside class="pane">
+            <div class="pane-head"><span class="t">${dittoMark(22)} Agents</span>
+              <button class="icon-btn" aria-label="Search">${i("search")}</button>
+              <button class="icon-btn" data-act="toggle-launcher" aria-expanded="${!!s.launcher}" aria-label="Apps, code and tools" title="Apps, code and tools  ⌘K">${i("grid")}${APPS.some((a) => a.unread) ? '<span class="badge" style="position:absolute;top:0;right:-2px;height:14px;min-width:14px;font-size:9px">16</span>' : ""}</button>
+            </div>
+            <div style="padding:0 12px 8px">${newChat()}</div>
+            <div class="scroll">
+              ${dittoCard(s)}${threadRows(s, "ditto")}
+              <div class="label"><span>Your agents</span><button data-act="newagent">${i("plus", 12)} New agent</button></div>
+              ${AGENTS.slice(1)
+                .map((a) => agentRow(s, a))
+                .join("")}
+            </div>
+            <div class="foot">${connectBtn(s)}${me()}</div>
+            ${
+              s.launcher
+                ? `<div class="pop" style="top:52px;left:12px;right:-212px;max-width:480px">
+              <div class="search">${i("search", 16)} Jump to an app, code session or tool <kbd style="margin-left:auto">⌘K</kbd></div>
+              <h4>Apps</h4><div class="cells">${APPS.slice(0, 3)
+                .map(
+                  (x) =>
+                    `<button class="cell" data-act="open-app" data-id="${x.key}"><span class="ic">${logo(x.key, 22)}</span>${x.name}${x.unread ? `<span class="badge">${x.unread}</span>` : ""}</button>`
+                )
+                .join("")}</div>
+              <h4>Code</h4><div class="cells">${CODE.map((x) => `<button class="cell" data-act="open-code" data-id="${x.key}"><span class="ic">${logo(x.key, 22)}</span>${x.name}${x.live ? '<span class="live" style="position:absolute;top:8px;right:18px"></span>' : ""}</button>`).join("")}</div>
+              <h4>Tools</h4><div class="cells">${TOOLS.slice(0, 6)
+                .map(
+                  (x) =>
+                    `<button class="cell"><span class="ic">${i(x.icon, 18)}</span>${x.name}</button>`
+                )
+                .join("")}</div>
+            </div>`
+                : ""
+            }
+          </aside>${main(s)}`
+
+        // B · Agents | Apps | Code: one visible three-way toggle at the top
+        // of the pane; tools live in a small dock above the account row.
+        V.tabs = (s) => {
+          const tab = s.tab || "agents"
+          const body =
+            tab === "apps"
+              ? `<div class="label">Messaging</div>${APPS.map((x) => appRow(s, x)).join("")}
+                 <div class="label">Mail & calendar</div><button class="row" data-act="connect"><span class="av">${logo("gmail", 30)}</span><span class="txt"><span class="n">Gmail</span><span class="s">Not connected</span></span><span class="s" style="color:var(--c-tide);font-size:12px">Connect</span></button>`
+              : tab === "code"
+                ? `<div class="label">Sessions</div>${CODE.map((x) => codeRow(s, x)).join("")}
+                   <button class="ghost-btn">${i("plus", 16)} New code task</button>`
+                : `${dittoCard(s)}${threadRows(s, "ditto")}
+                   <div class="label"><span>Your agents</span><button data-act="newagent">${i("plus", 12)} New agent</button></div>
+                   ${AGENTS.slice(1)
+                     .map((a) => agentRow(s, a))
+                     .join("")}`
+          const unread = APPS.reduce((n, a) => n + a.unread, 0)
+          return `
+          <aside class="pane">
+            <div class="pane-head"><span class="t">${dittoMark(22)} Ditto</span><button class="icon-btn" aria-label="Search">${i("search")}</button></div>
+            <div class="seg" role="group" aria-label="Show">
+              <button data-act="tab" data-id="agents" aria-pressed="${tab === "agents"}">Agents</button>
+              <button data-act="tab" data-id="apps" aria-pressed="${tab === "apps"}">Apps <span class="badge">${unread}</span></button>
+              <button data-act="tab" data-id="code" aria-pressed="${tab === "code"}">Code <span class="live"></span></button>
+            </div>
+            ${tab === "agents" ? `<div style="padding:6px 12px 6px">${newChat("in Ditto")}</div>` : ""}
+            <div class="scroll">${body}</div>
+            <div class="foot">${connectBtn(s, true)}
+              <div class="dock">${TOOLS.slice(0, 4)
+                .map((x) => `<button>${i(x.icon, 18)}${x.name}</button>`)
+                .join("")}<button>${i("more", 18)}More</button></div>
+              ${me()}</div>
+          </aside>${main(s)}`
+        }
+
+        // C · Crew grid + switcher: agents as a grid of Paper characters with
+        // Ditto as the hero; a bottom-left switcher swaps the whole pane to
+        // Apps, Code or a tool, the way a workspace switcher does.
+        V.crew = (s) => {
+          const mode = s.mode || "agents"
+          const MODES = [
+            {
+              id: "agents",
+              icon: "chats",
+              name: "Agents",
+              sub: "Ditto and your agents",
+            },
+            {
+              id: "apps",
+              icon: "plug",
+              name: "Apps",
+              sub: "Slack, Messages, Telegram…",
+              badge: 16,
+            },
+            {
+              id: "code",
+              icon: "code",
+              name: "Code",
+              sub: "Claude Code, Codex, Ditto Code",
+              live: true,
+            },
+          ]
+          const current = MODES.find((m) => m.id === mode)
+          const recent = [
+            ...s.created.map((t) => ({ ...t, agent: "ditto" })),
+            ...Object.entries(RECENT).flatMap(([agent, ts]) =>
+              ts.map((t) => ({ ...t, agent }))
+            ),
+          ]
+          const body =
+            mode === "apps"
+              ? APPS.map((x) => appRow(s, x)).join("")
+              : mode === "code"
+                ? CODE.map((x) => codeRow(s, x)).join("")
+                : `<div style="display:flex;flex-direction:column;gap:8px;padding:0 4px">${dittoCard(s, { size: 48 })}${newChat()}</div>
+                   <div class="label"><span>Your crew</span></div>
+                   <div class="grid">${AGENTS.slice(1)
+                     .map(
+                       (a) =>
+                         `<button class="tile" data-act="agent" data-id="${a.id}" aria-current="${s.view === "chat" && s.agent === a.id && !s.thread}">${paper(a.look, 44)}<span class="n">${a.name}</span>${(RECENT[a.id] || []).length ? '<span class="live dot" title="Active today"></span>' : ""}</button>`
+                     )
+                     .join("")}
+                     <button class="tile add" data-act="newagent"><span class="ring">${i("plus", 18)}</span><span class="n">New agent</span></button></div>
+                   <div class="label"><span>Today</span><span>${recent.length}</span></div>
+                   ${recent.map((t) => `<button class="row${t.fresh ? " thread fresh" : ""}" style="min-height:38px;padding:5px 8px" data-act="thread" data-agent="${t.agent}" data-id="${t.id}" aria-current="${s.view === "chat" && s.thread === t.id}"><span class="av">${face(byId(t.agent), 22)}</span><span class="txt"><span class="n" style="font-size:13px">${esc(t.name)}</span></span><span class="meta">${t.age}</span></button>`).join("")}`
+          return `
+          <aside class="pane">
+            <div class="pane-head"><span class="t">${i(current.icon)} ${current.name}</span><button class="icon-btn" aria-label="Search">${i("search")}</button></div>
+            <div class="scroll">${body}</div>
+            <div class="foot">${connectBtn(s)}
+              <div class="me"><button class="row" data-act="toggle-menu" aria-expanded="${!!s.menu}" style="min-height:40px;padding:6px 8px;border:1px solid var(--c-line);flex:1">${i(current.icon, 16)}<span class="txt"><span class="n" style="font-size:13px">${current.name}</span></span>${i("up", 14)}</button><span class="av">OB</span></div>
+            </div>
+            ${
+              s.menu
+                ? `<div class="pop menu" style="bottom:56px;left:10px">
+              ${MODES.map((m) => `<button data-act="mode" data-id="${m.id}" aria-current="${m.id === mode}">${i(m.icon)}<span class="txt"><span>${m.name}</span><span class="s">${m.sub}</span></span>${m.badge ? `<span class="badge">${m.badge}</span>` : m.live ? '<span class="live"></span>' : ""}</button>`).join("")}
+              <hr/>${TOOLS.slice(0, 5)
+                .map(
+                  (x) =>
+                    `<button>${i(x.icon)}<span class="txt"><span>${x.name}</span></span></button>`
+                )
+                .join("")}
+              <hr/><button>${i("settings")}<span class="txt"><span>Settings</span></span><kbd>⌘,</kbd></button>
+            </div>`
+                : ""
+            }
+          </aside>${main(s)}`
+        }
+
+        // ---- mount + interaction ----
+        let seq = 0
+        window.MOCK = {
+          mount(version) {
+            const frame = document.getElementById("mp-frame")
+            const root = document.createElement("div")
+            root.className = "ax"
+            frame.replaceChildren(root)
+            const state = {
+              agent: "ditto",
+              thread: null,
+              view: "chat",
+              created: [],
+              note: "",
+            }
+            const draw = () => (root.innerHTML = V[version](state))
+            const set = (patch) => (Object.assign(state, patch), draw())
+            root.addEventListener("click", (e) => {
+              const el = e.target.closest("[data-act]")
+              if (!el) {
+                if (state.launcher || state.menu)
+                  set({ launcher: false, menu: false })
+                return
+              }
+              const { act, id } = el.dataset
+              const close = { launcher: false, menu: false, note: "" }
+              if (act === "agent")
+                set({ ...close, view: "chat", agent: id, thread: null })
+              else if (act === "thread")
+                set({
+                  ...close,
+                  view: "chat",
+                  agent: el.dataset.agent,
+                  thread: id,
+                })
+              else if (act === "newchat") MOCK.newChat()
+              else if (act === "newthread")
+                set({
+                  ...close,
+                  view: "chat",
+                  agent: id,
+                  thread: null,
+                  note: `New thread with <b>${byId(id).name}</b>, on purpose. A plain <b>New chat</b> always goes to Ditto.`,
+                })
+              else if (act === "newagent")
+                set({
+                  ...close,
+                  note: "New agent opens the agent builder (Customize › Agents).",
+                })
+              else if (act === "connect") set({ ...close, view: "connect" })
+              else if (act === "open-app")
+                set({ ...close, view: "app", open: id })
+              else if (act === "open-code")
+                set({ ...close, view: "code", open: id })
+              else if (act === "toggle-launcher")
+                set({ launcher: !state.launcher })
+              else if (act === "toggle-menu") set({ menu: !state.menu })
+              else if (act === "tab") set({ tab: id })
+              else if (act === "mode") set({ ...close, mode: id })
+              else if (act === "history")
+                set({
+                  ...close,
+                  note: "Older threads live in each agent's history: open the agent, or search. Nothing older than a day crowds the pane.",
+                })
+            })
+            MOCK.newChat = () => {
+              const t = {
+                id: `n${++seq}`,
+                name: "New chat",
+                age: "now",
+                fresh: true,
+              }
+              state.created.forEach((c) => (c.fresh = false))
+              set({
+                view: "chat",
+                agent: "ditto",
+                thread: t.id,
+                created: [t, ...state.created],
+                tab: "agents",
+                mode: "agents",
+                launcher: false,
+                menu: false,
+                note:
+                  version === "today"
+                    ? ""
+                    : "<b>New chat</b> started in Ditto. Threads stay visible for a day, then move to Ditto's history.",
+              })
+            }
+            MOCK.set = set
+            MOCK.root = root
+            draw()
+          },
+        }
+        // Same script for every version: press New chat, then peek at what
+        // the version does with non-agent surfaces.
+        window.MOCK_TIMELINE = (version) => [
+          {
+            at: 700,
+            run: () =>
+              MOCK.root
+                .querySelector('[data-act="newchat"]')
+                ?.classList.add("pulse"),
+          },
+          { at: 1200, run: () => MOCK.newChat() },
+          ...(version === "launcher"
+            ? [
+                { at: 3600, run: () => MOCK.set({ launcher: true, note: "" }) },
+                { at: 6200, run: () => MOCK.set({ launcher: false }) },
+              ]
+            : []),
+          ...(version === "tabs"
+            ? [
+                { at: 3600, run: () => MOCK.set({ tab: "apps", note: "" }) },
+                { at: 5400, run: () => MOCK.set({ tab: "code" }) },
+                { at: 7200, run: () => MOCK.set({ tab: "agents" }) },
+              ]
+            : []),
+          ...(version === "crew"
+            ? [
+                { at: 3600, run: () => MOCK.set({ menu: true, note: "" }) },
+                { at: 6200, run: () => MOCK.set({ menu: false }) },
+              ]
+            : []),
+          {
+            at: version === "today" ? 3200 : 7600,
+            run: () =>
+              MOCK.set({
+                view: "connect",
+                note: "",
+                launcher: false,
+                menu: false,
+              }),
+          },
+          {
+            at: version === "today" ? 5600 : 10000,
+            run: () => MOCK.set({ view: "chat" }),
+          },
+        ]
+      })()
+    </script>
+  </head>
+  <body>
+    <header class="mp-bar">
+      <span class="mp-title" id="mp-title">Mockups</span>
+      <nav class="mp-versions" id="mp-versions" aria-label="Versions"></nav>
+      <span id="mp-playback" hidden>
+        <button type="button" class="mp-play" id="mp-play">Play</button>
+        <button type="button" id="mp-restart">Restart</button>
+        <span class="mp-time" id="mp-time"></span>
+      </span>
+      <button type="button" id="mp-viewport" aria-pressed="false">
+        Desktop
+      </button>
+      <p class="mp-idea" id="mp-idea"></p>
+    </header>
+    <main class="mp-stage"><div class="mp-frame" id="mp-frame"></div></main>
+
+    <!-- SET: title, then one <template data-version> per version. -->
+    <script>
+      window.MOCKUP_TITLE = "Agents-first left pane · DITTO-1753"
+    </script>
+    <template
+      data-version="today"
+      data-label="Today (stack tip)"
+      data-idea="Peyton's DITTO-1659 stack today: icon rail with Code, Library and Customize; Pinned chats; bots list that still includes Claude Code, Codex and messaging apps; Connect apps pill."
+    >
+      <script>
+        MOCK.mount("today")
+        window.mockup.timeline = () => MOCK_TIMELINE("today")
+      </script>
+    </template>
+    <template
+      data-version="launcher"
+      data-label="A · One list + launcher"
+      data-idea="Pane is only agents: Ditto on top with New chat, today's threads tucked under their agent, + on an agent for an intentional thread. Apps, Code and tools are one grid button / ⌘K away. Connect apps owns the bottom-left."
+    >
+      <script>
+        MOCK.mount("launcher")
+        window.mockup.timeline = () => MOCK_TIMELINE("launcher")
+      </script>
+    </template>
+    <template
+      data-version="tabs"
+      data-label="B · Agents | Apps | Code"
+      data-idea="A visible three-way toggle at the top of the pane keeps agents, messaging apps and coding clients apart. Tools move to a small dock above your account. New chat lives on the Agents tab and always goes to Ditto."
+    >
+      <script>
+        MOCK.mount("tabs")
+        window.mockup.timeline = () => MOCK_TIMELINE("tabs")
+      </script>
+    </template>
+    <template
+      data-version="crew"
+      data-label="C · Crew grid + switcher"
+      data-idea="Grok-style character grid: Ditto is the hero card, agents are Paper sprites in a 3-up grid, and only today's threads are listed. A bottom-left switcher swaps the whole pane to Apps, Code or a tool, like a workspace switcher."
+    >
+      <script>
+        MOCK.mount("crew")
+        window.mockup.timeline = () => MOCK_TIMELINE("crew")
+      </script>
+    </template>
+    <!-- /SET -->
+
+    <script>
+      ;(() => {
+        const versions = [
+          ...document.querySelectorAll("template[data-version]"),
+        ]
+        const frame = document.getElementById("mp-frame")
+        const nav = document.getElementById("mp-versions")
+        const play = document.getElementById("mp-play")
+        const time = document.getElementById("mp-time")
+        document.getElementById("mp-title").textContent =
+          window.MOCKUP_TITLE || "Mockups"
+        document.title = `${window.MOCKUP_TITLE || "Mockups"} · Mockups`
+        let steps = [],
+          next = 0,
+          elapsed = 0,
+          playing = false,
+          last = 0,
+          raf = 0,
+          duration = 0,
+          current = 0
+
+        const slug = () =>
+          decodeURIComponent(location.hash.replace(/^#\/?/, ""))
+        const index = () =>
+          Math.max(
+            0,
+            versions.findIndex((v) => v.dataset.version === slug())
+          )
+        versions.forEach((v, i) => {
+          const a = document.createElement("a")
+          a.className = "mp-v"
+          a.href = `#/${v.dataset.version}`
+          a.innerHTML = `<span style="opacity:.6">${i + 1}</span> ${v.dataset.label || v.dataset.version}`
+          nav.append(a)
+        })
+
+        const stop = () => {
+          clearTimeout(raf)
+          playing = false
+          play.textContent = "Play"
+        }
+        const render = () => {
+          stop()
+          window.mockup = {}
+          frame.replaceChildren(versions[current].content.cloneNode(true))
+          frame.querySelectorAll("script").forEach((old) => {
+            const s = document.createElement("script")
+            s.textContent = old.textContent
+            old.replaceWith(s)
+          })
+          steps = (window.mockup.timeline?.(frame) || []).sort(
+            (a, b) => a.at - b.at
+          )
+          duration = (steps.at(-1)?.at || 0) + 600
+          next = 0
+          elapsed = 0
+          document.getElementById("mp-playback").hidden = steps.length === 0
+          tick0()
+        }
+        const tick0 = () => {
+          time.textContent = `${(elapsed / 1000).toFixed(1)}s / ${(duration / 1000).toFixed(1)}s`
+        }
+        const tick = () => {
+          const now = performance.now()
+          elapsed += now - last
+          last = now
+          while (next < steps.length && steps[next].at <= elapsed)
+            steps[next++].run()
+          tick0()
+          if (elapsed >= duration) return stop()
+          raf = setTimeout(tick, 16)
+        }
+        const start = () => {
+          if (playing || !steps.length) return
+          if (elapsed >= duration) render()
+          playing = true
+          play.textContent = "Pause"
+          last = performance.now()
+          raf = setTimeout(tick, 16)
+        }
+        const show = () => {
+          current = index()
+          nav.querySelectorAll("a").forEach((a, i) => {
+            if (i === current) a.setAttribute("aria-current", "page")
+            else a.removeAttribute("aria-current")
+          })
+          document.getElementById("mp-idea").textContent =
+            versions[current].dataset.idea || ""
+          render()
+          start()
+        }
+        play.onclick = () => (playing ? stop() : start())
+        document.getElementById("mp-restart").onclick = () => {
+          render()
+          start()
+        }
+        document.getElementById("mp-viewport").onclick = (e) => {
+          const mobile = document.body.dataset.viewport !== "mobile"
+          document.body.dataset.viewport = mobile ? "mobile" : "desktop"
+          e.currentTarget.textContent = mobile ? "Mobile 390" : "Desktop"
+          e.currentTarget.setAttribute("aria-pressed", String(mobile))
+        }
+        addEventListener("keydown", (e) => {
+          if (e.target.closest?.("input, textarea, select, [contenteditable]"))
+            return
+          const go = (d) =>
+            (location.hash = `#/${versions[(current + d + versions.length) % versions.length].dataset.version}`)
+          if (e.key === "ArrowRight") go(1)
+          if (e.key === "ArrowLeft") go(-1)
+          if (e.key === " " && steps.length) {
+            e.preventDefault()
+            playing ? stop() : start()
+          }
+        })
+        addEventListener("hashchange", show)
+        show()
+      })()
+    </script>
+  </body>
+</html>
