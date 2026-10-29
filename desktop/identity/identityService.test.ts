@@ -252,3 +252,21 @@ describe("DesktopIdentity account boundary for devices, remote and Teleport", ()
     ).rejects.toThrow(/Choose a project/)
   })
 })
+
+describe("DesktopIdentity unlink", () => {
+  it("forgets the link but keeps the account active", async () => {
+    const dir = tempDir("ditto-identity-")
+    try {
+      const h = harness({ dir: dir.path })
+      h.vault.saveKey("uid-a", KEY_A, "x")
+      await h.identity.dispatch("account.set-active", ["uid-a"])
+      await h.identity.dispatch("devices.start", [])
+      const status = await h.identity.dispatch("account.unlink", [])
+      expect(status).toMatchObject({ account: "signed-in", linked: false })
+      expect(h.devices[0].stopped).toBe(1)
+      expect(h.vault.readKey("uid-a")).toBeNull()
+    } finally {
+      dir.remove()
+    }
+  })
+})

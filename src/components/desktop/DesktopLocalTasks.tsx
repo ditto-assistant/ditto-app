@@ -94,6 +94,14 @@ export default function DesktopLocalTasks() {
               {status()?.workspace}
             </span>
           </div>
+          <Show when={status()?.workspaceReplaced}>
+            <p role="status" class="text-sm text-muted-foreground">
+              <T>
+                Your last project folder was moved, removed or replaced. Choose
+                it again to keep working.
+              </T>
+            </p>
+          </Show>
           <label class="block space-y-2">
             <span class="text-sm font-semibold">
               <T>Coding engine</T>

@@ -17,6 +17,7 @@ export interface DittoDesktopAPI {
   platform: "electron"
   channels?: DesktopChannelBridge & DesktopSyncBridge
   local?: DittoDesktopLocalAPI
+  identity?: DittoDesktopIdentityAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
   persistWindowStateForSmoke(): Promise<DittoDesktopSmokeHookResult>
@@ -35,6 +36,8 @@ export interface DesktopLocalRun {
 
 export interface DesktopLocalStatus {
   workspace: string | null
+  /** The saved project was removed or replaced while Ditto was closed. */
+  workspaceReplaced?: boolean
   providers: { id: string; name: string; available: boolean; detail: string }[]
   runs: DesktopLocalRun[]
   active: number[]
@@ -63,6 +66,116 @@ export interface DittoDesktopLocalAPI {
   onEvent(
     callback: (event: { id: number; type: string; text?: string }) => void
   ): () => void
+}
+
+export type DesktopIdentityResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string; message?: string }
+
+/** What the desktop shell reports; it never includes a key, token or device code. */
+export interface DesktopIdentityStatus {
+  account: "none" | "signed-in"
+  linked: boolean
+  link: {
+    userCode: string
+    verificationUrl: string
+    intervalSeconds: number
+    expiresAt: number
+  } | null
+  deviceNetworkEnabled: boolean
+  tailnet: {
+    enrolled: boolean
+    servePort: number
+    peers: { id: string; label: string; pairedAt: string }[]
+    grants: { id: string; label: string; pairedAt: string }[]
+  }
+}
+
+export interface DesktopDeviceStatus {
+  online?: boolean
+  enabled?: boolean
+  detail?: string
+  hostId?: string | null
+  pairedCount?: number
+}
+
+export interface DesktopRemoteStatus {
+  running?: boolean
+  provider?: string
+  detail?: string
+  available?: boolean
+}
+
+export interface DesktopTailnetNetwork {
+  magicDnsName: string | null
+  tailnetIpv4Addresses: readonly string[]
+  httpsServeEnabled: boolean | null
+}
+
+export type DesktopIdentityEvent =
+  | { type: "status"; status: DesktopIdentityStatus }
+  | { type: "devices"; status: DesktopDeviceStatus }
+  | { type: "remote"; status: DesktopRemoteStatus }
+  | { type: "teleport-progress"; progress: string }
+
+type IdentityCall<T> = Promise<DesktopIdentityResult<T>>
+
+export interface DittoDesktopIdentityAPI {
+  setActiveAccount(uid: string | null): IdentityCall<DesktopIdentityStatus>
+  status(): IdentityCall<DesktopIdentityStatus>
+  signOut(uid: string): IdentityCall<DesktopIdentityStatus>
+  unlink(): IdentityCall<DesktopIdentityStatus>
+  startLink(): IdentityCall<DesktopIdentityStatus>
+  pollLink(): IdentityCall<{
+    kind: "linked" | "pending" | "slow-down" | "expired" | "denied"
+  }>
+  cancelLink(): IdentityCall<DesktopIdentityStatus>
+  openLinkInBrowser(): IdentityCall<boolean>
+  devicesStatus(): IdentityCall<DesktopDeviceStatus>
+  startDevices(): IdentityCall<DesktopDeviceStatus>
+  stopDevices(): IdentityCall<DesktopDeviceStatus>
+  listDevices(): IdentityCall<
+    { id: string; name?: string; online?: boolean; paired?: boolean }[]
+  >
+  devicePairCode(): IdentityCall<{ code?: string; expiresAt?: string }>
+  claimDevice(code: string): IdentityCall<unknown>
+  unpairDevice(peer: string): IdentityCall<unknown>
+  requestDevice(
+    peer: string,
+    method: string,
+    params?: unknown
+  ): IdentityCall<unknown>
+  remoteStatus(): IdentityCall<DesktopRemoteStatus>
+  startRemote(
+    provider: string,
+    endpoint?: string
+  ): IdentityCall<DesktopRemoteStatus>
+  stopRemote(): IdentityCall<DesktopRemoteStatus>
+  remoteEndpoints(): IdentityCall<
+    { id?: string; slug?: string; name?: string }[]
+  >
+  teleportPlan(): IdentityCall<unknown>
+  teleportList(): IdentityCall<unknown>
+  teleportPush(launchCloud: boolean, endpoint?: string): IdentityCall<unknown>
+  tailnetStatus(): IdentityCall<DesktopTailnetNetwork>
+  enrollTailnet(consent: string): IdentityCall<DesktopIdentityStatus>
+  disenrollTailnet(): IdentityCall<DesktopIdentityStatus>
+  tailnetPairingLink(): IdentityCall<{
+    pairingUrl: string
+    expiresInSeconds: number
+  }>
+  pairTailnet(pairingUrl: string): IdentityCall<DesktopIdentityStatus>
+  unpairTailnet(peerId: string): IdentityCall<DesktopIdentityStatus>
+  revokeTailnet(peerId: string): IdentityCall<DesktopIdentityStatus>
+  reconnectTailnet(
+    peerId: string
+  ): IdentityCall<{ online: boolean; status?: unknown }>
+  requestTailnet(
+    peerId: string,
+    method: string,
+    params?: unknown
+  ): IdentityCall<unknown>
+  onEvent(callback: (event: DesktopIdentityEvent) => void): () => void
 }
 
 declare global {

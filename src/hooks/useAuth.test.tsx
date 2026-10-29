@@ -190,6 +190,43 @@ describe("AuthProvider signOut", () => {
     })
   })
 
+  it("declares the signed-in account to the desktop shell and clears its link on sign out", async () => {
+    const identity = {
+      setActiveAccount: vi.fn(async () => ({ ok: true, value: {} })),
+      signOut: vi.fn(async () => ({ ok: true, value: {} })),
+    }
+    const clearAuthSession = vi.fn(async () => ({ ok: true }))
+    window.dittoDesktop = { identity, clearAuthSession } as never
+    firebaseMocks.state.emittedUser = {
+      uid: "user-desktop",
+      email: "desktop@example.com",
+      getIdToken: async () => "token",
+    }
+    firebaseMocks.state.sessions = [
+      { id: "default", uid: "user-desktop", email: "desktop@example.com" },
+    ]
+    try {
+      render(() => (
+        <AuthProvider>
+          <SignOutButton />
+        </AuthProvider>
+      ))
+      await waitFor(() =>
+        expect(identity.setActiveAccount).toHaveBeenCalledWith("user-desktop")
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }))
+      await waitFor(() =>
+        expect(identity.signOut).toHaveBeenCalledWith("user-desktop")
+      )
+      // The link is cleared before the provider session is torn down.
+      expect(identity.signOut.mock.invocationCallOrder[0]).toBeLessThan(
+        clearAuthSession.mock.invocationCallOrder[0]
+      )
+    } finally {
+      delete window.dittoDesktop
+    }
+  })
+
   it("resets the Capacitor native auth bridge before adding another account on native", async () => {
     capacitorMocks.isNativePlatform = true
 

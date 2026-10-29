@@ -9,6 +9,7 @@ export const identityBridge = {
   setActiveAccount: (uid: string | null) => call("account.set-active", uid),
   status: () => call("account.status"),
   signOut: (uid: string) => call("account.sign-out", uid),
+  unlink: () => call("account.unlink"),
   startLink: () => call("link.start"),
   pollLink: () => call("link.poll"),
   cancelLink: () => call("link.cancel"),
