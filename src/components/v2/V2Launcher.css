@@ -14,8 +14,9 @@
   height: 16px;
   padding: 0 4px;
   border-radius: 999px;
-  background: var(--v2-action, #4c8dff);
-  color: #fff;
+  background: var(--v2-action);
+  /* The action token's own text colour: legible in light and dark. */
+  color: var(--v2-action-ink);
   font-size: 10px;
   font-weight: 600;
   line-height: 1;
@@ -91,8 +92,9 @@
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--v2-action, #4c8dff);
-  color: #fff;
+  background: var(--v2-action);
+  /* The action token's own text colour: legible in light and dark. */
+  color: var(--v2-action-ink);
   font-size: 10px;
   font-weight: 600;
 }
