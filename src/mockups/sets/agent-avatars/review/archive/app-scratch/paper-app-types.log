@@ -1,0 +1,2 @@
+$ tsgo -p .
+src/mockups/sets/agent-avatars/PaperAppPreview.tsx(168,21): error TS2322: Type '"settings"' is not assignable to type 'V2IconName'.

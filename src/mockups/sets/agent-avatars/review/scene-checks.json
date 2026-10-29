@@ -1,0 +1,122 @@
+[
+  {
+    "name": "Conductor",
+    "expected": "conductor",
+    "pass": true,
+    "activity": "orchestrate",
+    "hands": 2,
+    "motion": "running",
+    "rect": {
+      "height": 455,
+      "width": 570.6640625,
+      "x": 312,
+      "y": 137.6875
+    },
+    "scene": "conductor"
+  },
+  {
+    "name": "Ground crew",
+    "expected": "marshaller",
+    "pass": true,
+    "activity": "orchestrate",
+    "hands": 2,
+    "motion": "running",
+    "rect": {
+      "height": 455,
+      "width": 570.6640625,
+      "x": 312,
+      "y": 137.6875
+    },
+    "scene": "marshaller"
+  },
+  {
+    "name": "Mail run",
+    "expected": "mail",
+    "pass": true,
+    "activity": "slack-sending",
+    "hands": 1,
+    "motion": "running",
+    "rect": {
+      "height": 455,
+      "width": 570.6640625,
+      "x": 312,
+      "y": 137.6875
+    },
+    "scene": "mail"
+  },
+  {
+    "name": "At the computer",
+    "expected": "computer",
+    "pass": true,
+    "activity": "typing",
+    "hands": 2,
+    "motion": "running",
+    "rect": {
+      "height": 455,
+      "width": 570.6640625,
+      "x": 312,
+      "y": 137.6875
+    },
+    "scene": "computer"
+  },
+  {
+    "name": "Pen & paper",
+    "expected": "notebook",
+    "pass": true,
+    "activity": "write",
+    "hands": 2,
+    "motion": "running",
+    "rect": {
+      "height": 455,
+      "width": 570.6640625,
+      "x": 312,
+      "y": 137.6875
+    },
+    "scene": "notebook"
+  },
+  {
+    "name": "Scholar",
+    "expected": "scholar",
+    "pass": true,
+    "activity": "browse",
+    "hands": 2,
+    "motion": "running",
+    "rect": {
+      "height": 455,
+      "width": 570.6640625,
+      "x": 312,
+      "y": 137.6875
+    },
+    "scene": "scholar"
+  },
+  {
+    "name": "Surveyor",
+    "expected": "surveyor",
+    "pass": true,
+    "activity": "memory",
+    "hands": 2,
+    "motion": "running",
+    "rect": {
+      "height": 455,
+      "width": 570.6640625,
+      "x": 312,
+      "y": 137.6875
+    },
+    "scene": "surveyor"
+  },
+  {
+    "name": "Teacher",
+    "expected": "teacher",
+    "pass": true,
+    "activity": "typing",
+    "hands": 1,
+    "motion": "running",
+    "rect": {
+      "height": 455,
+      "width": 570.6640625,
+      "x": 312,
+      "y": 137.6875
+    },
+    "scene": "teacher"
+  }
+]

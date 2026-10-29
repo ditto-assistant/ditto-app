@@ -1,0 +1,60 @@
+{
+  "measured": 6,
+  "failures": 0,
+  "states": [
+    {
+      "label": "Sending to Slack",
+      "checks": 0,
+      "clocks": 0,
+      "delivery": "sending",
+      "driverBody": "Turned corner",
+      "driverWidth": 66.94952392578125,
+      "overflow": false
+    },
+    {
+      "label": "Waiting for Slack",
+      "checks": 0,
+      "clocks": 1,
+      "delivery": "waiting",
+      "driverBody": "Turned corner",
+      "driverWidth": 68.31793212890625,
+      "overflow": false
+    },
+    {
+      "label": "Slack confirmed",
+      "checks": 1,
+      "clocks": 0,
+      "delivery": "confirmed",
+      "driverBody": "Turned corner",
+      "driverWidth": 68.31793212890625,
+      "overflow": false
+    },
+    {
+      "label": "Sending to Telegram",
+      "checks": 0,
+      "clocks": 0,
+      "delivery": "sending",
+      "driverBody": "Turned corner",
+      "driverWidth": 67.5928955078125,
+      "overflow": false
+    },
+    {
+      "label": "Waiting for Telegram",
+      "checks": 0,
+      "clocks": 1,
+      "delivery": "waiting",
+      "driverBody": "Turned corner",
+      "driverWidth": 68.3179931640625,
+      "overflow": false
+    },
+    {
+      "label": "Telegram confirmed",
+      "checks": 1,
+      "clocks": 0,
+      "delivery": "confirmed",
+      "driverBody": "Turned corner",
+      "driverWidth": 68.31793212890625,
+      "overflow": false
+    }
+  ]
+}

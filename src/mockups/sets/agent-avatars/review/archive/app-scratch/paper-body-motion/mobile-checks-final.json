@@ -1,0 +1,102 @@
+{
+  "measured": 8,
+  "failures": 0,
+  "scenes": [
+    {
+      "clip": {
+        "height": 360,
+        "width": 316,
+        "x": 482,
+        "y": 207
+      },
+      "overflow": false,
+      "scene": "conductor",
+      "width": 316,
+      "name": "Conductor"
+    },
+    {
+      "clip": {
+        "height": 360,
+        "width": 316,
+        "x": 482,
+        "y": 207
+      },
+      "overflow": false,
+      "scene": "marshaller",
+      "width": 316,
+      "name": "Ground crew"
+    },
+    {
+      "clip": {
+        "height": 360,
+        "width": 316,
+        "x": 482,
+        "y": 207
+      },
+      "overflow": false,
+      "scene": "mail",
+      "width": 316,
+      "name": "Mail run"
+    },
+    {
+      "clip": {
+        "height": 360,
+        "width": 316,
+        "x": 482,
+        "y": 207
+      },
+      "overflow": false,
+      "scene": "computer",
+      "width": 316,
+      "name": "At the computer"
+    },
+    {
+      "clip": {
+        "height": 360,
+        "width": 316,
+        "x": 482,
+        "y": 207
+      },
+      "overflow": false,
+      "scene": "notebook",
+      "width": 316,
+      "name": "Pen & paper"
+    },
+    {
+      "clip": {
+        "height": 360,
+        "width": 316,
+        "x": 482,
+        "y": 207
+      },
+      "overflow": false,
+      "scene": "scholar",
+      "width": 316,
+      "name": "Scholar"
+    },
+    {
+      "clip": {
+        "height": 360,
+        "width": 316,
+        "x": 482,
+        "y": 207
+      },
+      "overflow": false,
+      "scene": "surveyor",
+      "width": 316,
+      "name": "Surveyor"
+    },
+    {
+      "clip": {
+        "height": 360,
+        "width": 316,
+        "x": 482,
+        "y": 207
+      },
+      "overflow": false,
+      "scene": "teacher",
+      "width": 316,
+      "name": "Teacher"
+    }
+  ]
+}

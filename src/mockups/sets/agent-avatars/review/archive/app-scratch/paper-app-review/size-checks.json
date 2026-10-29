@@ -1,0 +1,742 @@
+{
+  "measured": 32,
+  "failures": 0,
+  "cases": [
+    {
+      "chat": [
+        24,
+        24,
+        24
+      ],
+      "layoutOverflow": false,
+      "rendering": "Full scene",
+      "rows": 6,
+      "scene": "conductor",
+      "side": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "sizes": [
+        20,
+        24
+      ]
+    },
+    {
+      "chat": [
+        24,
+        24,
+        24
+      ],
+      "layoutOverflow": false,
+      "rendering": "Full scene",
+      "rows": 6,
+      "scene": "marshaller",
+      "side": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "sizes": [
+        20,
+        24
+      ]
+    },
+    {
+      "chat": [
+        24,
+        24,
+        24
+      ],
+      "layoutOverflow": false,
+      "rendering": "Full scene",
+      "rows": 6,
+      "scene": "mail",
+      "side": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "sizes": [
+        20,
+        24
+      ]
+    },
+    {
+      "chat": [
+        24,
+        24,
+        24
+      ],
+      "layoutOverflow": false,
+      "rendering": "Full scene",
+      "rows": 6,
+      "scene": "computer",
+      "side": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "sizes": [
+        20,
+        24
+      ]
+    },
+    {
+      "chat": [
+        24,
+        24,
+        24
+      ],
+      "layoutOverflow": false,
+      "rendering": "Full scene",
+      "rows": 6,
+      "scene": "notebook",
+      "side": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "sizes": [
+        20,
+        24
+      ]
+    },
+    {
+      "chat": [
+        24,
+        24,
+        24
+      ],
+      "layoutOverflow": false,
+      "rendering": "Full scene",
+      "rows": 6,
+      "scene": "scholar",
+      "side": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "sizes": [
+        20,
+        24
+      ]
+    },
+    {
+      "chat": [
+        24,
+        24,
+        24
+      ],
+      "layoutOverflow": false,
+      "rendering": "Full scene",
+      "rows": 6,
+      "scene": "surveyor",
+      "side": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "sizes": [
+        20,
+        24
+      ]
+    },
+    {
+      "chat": [
+        24,
+        24,
+        24
+      ],
+      "layoutOverflow": false,
+      "rendering": "Full scene",
+      "rows": 6,
+      "scene": "teacher",
+      "side": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "sizes": [
+        20,
+        24
+      ]
+    },
+    {
+      "chat": [
+        40,
+        40,
+        40
+      ],
+      "layoutOverflow": false,
+      "rendering": "Full scene",
+      "rows": 6,
+      "scene": "conductor",
+      "side": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sizes": [
+        32,
+        40
+      ]
+    },
+    {
+      "chat": [
+        40,
+        40,
+        40
+      ],
+      "layoutOverflow": false,
+      "rendering": "Full scene",
+      "rows": 6,
+      "scene": "marshaller",
+      "side": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sizes": [
+        32,
+        40
+      ]
+    },
+    {
+      "chat": [
+        40,
+        40,
+        40
+      ],
+      "layoutOverflow": false,
+      "rendering": "Full scene",
+      "rows": 6,
+      "scene": "mail",
+      "side": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sizes": [
+        32,
+        40
+      ]
+    },
+    {
+      "chat": [
+        40,
+        40,
+        40
+      ],
+      "layoutOverflow": false,
+      "rendering": "Full scene",
+      "rows": 6,
+      "scene": "computer",
+      "side": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sizes": [
+        32,
+        40
+      ]
+    },
+    {
+      "chat": [
+        40,
+        40,
+        40
+      ],
+      "layoutOverflow": false,
+      "rendering": "Full scene",
+      "rows": 6,
+      "scene": "notebook",
+      "side": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sizes": [
+        32,
+        40
+      ]
+    },
+    {
+      "chat": [
+        40,
+        40,
+        40
+      ],
+      "layoutOverflow": false,
+      "rendering": "Full scene",
+      "rows": 6,
+      "scene": "scholar",
+      "side": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sizes": [
+        32,
+        40
+      ]
+    },
+    {
+      "chat": [
+        40,
+        40,
+        40
+      ],
+      "layoutOverflow": false,
+      "rendering": "Full scene",
+      "rows": 6,
+      "scene": "surveyor",
+      "side": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sizes": [
+        32,
+        40
+      ]
+    },
+    {
+      "chat": [
+        40,
+        40,
+        40
+      ],
+      "layoutOverflow": false,
+      "rendering": "Full scene",
+      "rows": 6,
+      "scene": "teacher",
+      "side": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sizes": [
+        32,
+        40
+      ]
+    },
+    {
+      "chat": [
+        24,
+        24,
+        24
+      ],
+      "layoutOverflow": false,
+      "rendering": "Compact action",
+      "rows": 6,
+      "scene": "conductor",
+      "side": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "sizes": [
+        20,
+        24
+      ]
+    },
+    {
+      "chat": [
+        24,
+        24,
+        24
+      ],
+      "layoutOverflow": false,
+      "rendering": "Compact action",
+      "rows": 6,
+      "scene": "marshaller",
+      "side": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "sizes": [
+        20,
+        24
+      ]
+    },
+    {
+      "chat": [
+        24,
+        24,
+        24
+      ],
+      "layoutOverflow": false,
+      "rendering": "Compact action",
+      "rows": 6,
+      "scene": "mail",
+      "side": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "sizes": [
+        20,
+        24
+      ]
+    },
+    {
+      "chat": [
+        24,
+        24,
+        24
+      ],
+      "layoutOverflow": false,
+      "rendering": "Compact action",
+      "rows": 6,
+      "scene": "computer",
+      "side": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "sizes": [
+        20,
+        24
+      ]
+    },
+    {
+      "chat": [
+        24,
+        24,
+        24
+      ],
+      "layoutOverflow": false,
+      "rendering": "Compact action",
+      "rows": 6,
+      "scene": "notebook",
+      "side": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "sizes": [
+        20,
+        24
+      ]
+    },
+    {
+      "chat": [
+        24,
+        24,
+        24
+      ],
+      "layoutOverflow": false,
+      "rendering": "Compact action",
+      "rows": 6,
+      "scene": "scholar",
+      "side": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "sizes": [
+        20,
+        24
+      ]
+    },
+    {
+      "chat": [
+        24,
+        24,
+        24
+      ],
+      "layoutOverflow": false,
+      "rendering": "Compact action",
+      "rows": 6,
+      "scene": "surveyor",
+      "side": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "sizes": [
+        20,
+        24
+      ]
+    },
+    {
+      "chat": [
+        24,
+        24,
+        24
+      ],
+      "layoutOverflow": false,
+      "rendering": "Compact action",
+      "rows": 6,
+      "scene": "teacher",
+      "side": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "sizes": [
+        20,
+        24
+      ]
+    },
+    {
+      "chat": [
+        40,
+        40,
+        40
+      ],
+      "layoutOverflow": false,
+      "rendering": "Compact action",
+      "rows": 6,
+      "scene": "conductor",
+      "side": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sizes": [
+        32,
+        40
+      ]
+    },
+    {
+      "chat": [
+        40,
+        40,
+        40
+      ],
+      "layoutOverflow": false,
+      "rendering": "Compact action",
+      "rows": 6,
+      "scene": "marshaller",
+      "side": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sizes": [
+        32,
+        40
+      ]
+    },
+    {
+      "chat": [
+        40,
+        40,
+        40
+      ],
+      "layoutOverflow": false,
+      "rendering": "Compact action",
+      "rows": 6,
+      "scene": "mail",
+      "side": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sizes": [
+        32,
+        40
+      ]
+    },
+    {
+      "chat": [
+        40,
+        40,
+        40
+      ],
+      "layoutOverflow": false,
+      "rendering": "Compact action",
+      "rows": 6,
+      "scene": "computer",
+      "side": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sizes": [
+        32,
+        40
+      ]
+    },
+    {
+      "chat": [
+        40,
+        40,
+        40
+      ],
+      "layoutOverflow": false,
+      "rendering": "Compact action",
+      "rows": 6,
+      "scene": "notebook",
+      "side": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sizes": [
+        32,
+        40
+      ]
+    },
+    {
+      "chat": [
+        40,
+        40,
+        40
+      ],
+      "layoutOverflow": false,
+      "rendering": "Compact action",
+      "rows": 6,
+      "scene": "scholar",
+      "side": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sizes": [
+        32,
+        40
+      ]
+    },
+    {
+      "chat": [
+        40,
+        40,
+        40
+      ],
+      "layoutOverflow": false,
+      "rendering": "Compact action",
+      "rows": 6,
+      "scene": "surveyor",
+      "side": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sizes": [
+        32,
+        40
+      ]
+    },
+    {
+      "chat": [
+        40,
+        40,
+        40
+      ],
+      "layoutOverflow": false,
+      "rendering": "Compact action",
+      "rows": 6,
+      "scene": "teacher",
+      "side": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sizes": [
+        32,
+        40
+      ]
+    }
+  ]
+}

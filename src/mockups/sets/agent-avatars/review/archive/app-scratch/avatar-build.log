@@ -1,0 +1,43 @@
+$ VITE_SIMULATOR=true vite build --config vite.config.mockups.ts --mode simulator
+(node:53873) [DEP0205] DeprecationWarning: `module.register()` is deprecated. Use `module.registerHooks()` instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+vite v8.0.16 building client environment for simulator...
+[2Ktransforming...Browserslist: browsers data (caniuse-lite) is 10 months old. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+✓ 2567 modules transformed.
+rendering chunks...
+computing gzip size...
+build/mockups/mockups.html                                      0.67 kB │ gzip:     0.37 kB
+build/mockups/assets/ort-wasm-simd-threaded-Blof5Tg3.mjs       24.18 kB
+build/mockups/assets/ort-wasm-simd-threaded-CDsxkEtH.wasm  13,022.40 kB │ gzip: 3,391.83 kB
+build/mockups/assets/agent-avatars-CB9KootE.css                19.59 kB │ gzip:     4.43 kB
+build/mockups/assets/mockups-D8xkiiMu.css                     717.89 kB │ gzip:   102.90 kB
+build/mockups/assets/example-BNQFx6JI.js                        2.05 kB │ gzip:     0.90 kB
+build/mockups/assets/timeline-CuoCgq8D.js                       2.70 kB │ gzip:     1.15 kB
+build/mockups/assets/preload-helper-Q_6mJyuo.js                 4.25 kB │ gzip:     1.81 kB
+build/mockups/assets/agent-avatars-rOnTb6N-.js                216.10 kB │ gzip:    58.89 kB
+build/mockups/assets/dist-B3a4if5o.js                         559.08 kB │ gzip:   131.44 kB
+build/mockups/assets/zh-CN-CVRwcV1i.js                        627.53 kB │ gzip:   212.76 kB
+build/mockups/assets/en-DgVKyDL0.js                           653.71 kB │ gzip:   131.15 kB
+build/mockups/assets/pt-BR-B2E4PneK.js                        693.57 kB │ gzip:   206.83 kB
+build/mockups/assets/it-QDVGvNOb.js                           696.10 kB │ gzip:   206.79 kB
+build/mockups/assets/es-CPtj-qs8.js                           698.86 kB │ gzip:   208.79 kB
+build/mockups/assets/de-CZgM0oPI.js                           716.76 kB │ gzip:   216.43 kB
+build/mockups/assets/ko-BEWmJG1i.js                           723.37 kB │ gzip:   214.55 kB
+build/mockups/assets/fr-CAz_x3xf.js                           726.80 kB │ gzip:   214.33 kB
+build/mockups/assets/ja-qJEbiOeG.js                           799.54 kB │ gzip:   225.14 kB
+build/mockups/assets/mockups-CYHSioet.js                    2,400.76 kB │ gzip:   538.82 kB
+
+[33m[INEFFECTIVE_DYNAMIC_IMPORT] [0msrc/simulator/mockFetch.ts is dynamically imported by src/api/connectors.ts but also statically imported by src/api/accessibleKnowledgeGraphs.ts, src/api/agentArtifacts.ts, src/api/auth.ts, src/api/connectors.ts, src/api/passport.ts, ..., dynamic import will not move module into another chunk.
+
+[33m[INEFFECTIVE_DYNAMIC_IMPORT] [0msrc/simulator/mockFetchDittoAPI.ts is dynamically imported by src/simulator/routes/agentsRecipes.ts but also statically imported by src/api/LLM.ts, src/api/agentArtifacts.ts, src/api/agentSkills.ts, src/api/aiDataConsent.ts, src/api/artifactShares.ts, ..., dynamic import will not move module into another chunk.
+
+[33m[INEFFECTIVE_DYNAMIC_IMPORT] [0msrc/api/chatSocket.ts is dynamically imported by src/simulator/scenarios/workflowFromChat.ts but also statically imported by src/contexts/ChatSocketContext.tsx, src/hooks/useConversationHistory.tsx, src/hooks/useThreads.tsx, src/lib/chatSocketBridge.ts, src/lib/liveClientActions.ts, dynamic import will not move module into another chunk.
+
+[33m[PLUGIN_TIMINGS] [0mYour build spent significant time in plugins. Here is a breakdown:
+  - solid (92%)
+  - solid-translate (8%)
+See https://rolldown.rs/options/checks#plugintimings for more details.
+
+✓ built in 3.48s

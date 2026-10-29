@@ -1,0 +1,16 @@
+[
+  {
+    "animation": "none",
+    "caption": "Writing a reply",
+    "motion": "paused",
+    "reduced": true,
+    "rendering": "Full scene"
+  },
+  {
+    "animation": "none",
+    "caption": "Writing a reply",
+    "motion": "paused",
+    "reduced": true,
+    "rendering": "Compact action"
+  }
+]

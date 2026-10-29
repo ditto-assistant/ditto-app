@@ -1,0 +1,34 @@
+[
+  {
+    "rendering": "Full scene",
+    "closed": {
+      "chatSlots": [32, 32, 32],
+      "frame": 390,
+      "layoutWidth": 352,
+      "overflow": false,
+      "sidebarVisible": false
+    },
+    "opened": {
+      "overflow": false,
+      "rows": 6,
+      "sideSlots": [24, 24, 24, 24, 24, 24],
+      "sidebarVisible": true
+    }
+  },
+  {
+    "rendering": "Compact action",
+    "closed": {
+      "chatSlots": [32, 32, 32],
+      "frame": 390,
+      "layoutWidth": 352,
+      "overflow": false,
+      "sidebarVisible": false
+    },
+    "opened": {
+      "overflow": false,
+      "rows": 6,
+      "sideSlots": [24, 24, 24, 24, 24, 24],
+      "sidebarVisible": true
+    }
+  }
+]

@@ -1,0 +1,44 @@
+[
+  {
+    "activity": "slack-sending",
+    "checks": 0,
+    "clocks": 0,
+    "delivery": "sending",
+    "scene": "mail"
+  },
+  {
+    "activity": "slack-waiting",
+    "checks": 0,
+    "clocks": 1,
+    "delivery": "waiting",
+    "scene": "mail"
+  },
+  {
+    "activity": "slack-sent",
+    "checks": 1,
+    "clocks": 0,
+    "delivery": "confirmed",
+    "scene": "mail"
+  },
+  {
+    "activity": "telegram-sending",
+    "checks": 0,
+    "clocks": 0,
+    "delivery": "sending",
+    "scene": "mail"
+  },
+  {
+    "activity": "telegram-waiting",
+    "checks": 0,
+    "clocks": 1,
+    "delivery": "waiting",
+    "scene": "mail"
+  },
+  {
+    "activity": "telegram-sent",
+    "checks": 1,
+    "clocks": 0,
+    "delivery": "confirmed",
+    "scene": "mail"
+  }
+]

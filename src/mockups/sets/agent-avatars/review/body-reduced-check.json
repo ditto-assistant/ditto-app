@@ -1,0 +1,7 @@
+{
+  "bodyAnimation": "none",
+  "bodyPose": "matrix3d(0.984808, -0.129046, -0.116193, 0, 0.173648, 0.731855, 0.658965, 0, 0, -0.669131, 0.743145, 0, 13, 34, 0, 1)",
+  "caption": "Writing a note",
+  "motion": "paused",
+  "reduced": true
+}
