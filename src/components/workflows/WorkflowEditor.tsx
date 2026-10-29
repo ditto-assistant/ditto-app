@@ -535,7 +535,7 @@ export const WorkflowEditor: Component<{
   const [toolsNotInTrace, setToolsNotInTrace] = createSignal(
     props.toolsNotInTrace ?? []
   )
-  // Drafting takes a while: it can be cancelled, and gives up after a minute.
+  // Drafting can be cancelled and has a bounded wait.
   let genAttempt:
     | { abort: AbortController; stopped?: "cancelled" | "timeout" }
     | undefined
@@ -630,7 +630,7 @@ export const WorkflowEditor: Component<{
         setGenError(
           t(
             msg(
-              "Drafting took more than a minute, so it was stopped. Nothing changed. Try again."
+              "Drafting took too long, so it was stopped. Nothing changed. Try again."
             )
           )
         )

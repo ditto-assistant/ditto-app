@@ -67,7 +67,8 @@ import {
 import { cn } from "@/lib/utils"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { stepKindLabel, triggerLabel } from "./recipeLabels"
-import { RecipeForm } from "./RecipeForm"
+import { WorkflowEditor } from "@/components/workflows/WorkflowEditor"
+import { workflowEditSeed } from "@/components/workflows/workflowEditSeed"
 import { RecipeIssues } from "./RecipeIssues"
 import {
   RecipeCanvas,
@@ -200,7 +201,24 @@ export const RecipeDetail: Component<{
     <Show
       when={!editing()}
       fallback={
-        <RecipeForm recipe={editSnapshot() ?? recipe()} onDone={stopEdit} />
+        <Show when={editSnapshot()}>
+          {(snapshot) => {
+            const seed = workflowEditSeed(snapshot())
+            return (
+              <WorkflowEditor
+                seedName={seed.name}
+                seedSteps={seed.steps}
+                seedInputs={seed.inputs}
+                seedDescription={seed.description}
+                seedAdvancedSpec={seed.advancedSpec}
+                seedSchedule={seed.schedule}
+                seedRunsInChat={seed.runsInChat}
+                existing={seed.existing}
+                onDone={stopEdit}
+              />
+            )
+          }}
+        </Show>
       }
     >
       <div class={viewStack}>

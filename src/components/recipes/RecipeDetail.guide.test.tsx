@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
-import { render, screen, within } from "@solidjs/testing-library"
-
+import { fireEvent, render, screen, within } from "@solidjs/testing-library"
+import type { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Recipe } from "@/api/recipes"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   detailFailed: false,
   runs: [] as unknown[],
   runsState: "success" as "success" | "pending" | "error",
+  editorProps: undefined as unknown,
 }))
 
 vi.mock("@/i18n", () => ({
@@ -61,7 +62,12 @@ vi.mock("@/components/workflows/startGuide", () => ({
 vi.mock("@/components/MarkdownRenderer", () => ({
   default: (props: { children: string }) => <div>{props.children}</div>,
 }))
-vi.mock("./RecipeForm", () => ({ RecipeForm: () => null }))
+vi.mock("@/components/workflows/WorkflowEditor", () => ({
+  WorkflowEditor: (props: unknown) => {
+    mocks.editorProps = props
+    return <div data-testid="workflow-editor" />
+  },
+}))
 vi.mock("./RecipeIssues", () => ({ RecipeIssues: () => null }))
 vi.mock("./RecipeCanvas", () => ({
   RecipeCanvas: () => null,
@@ -129,6 +135,7 @@ describe("a guide's page", () => {
     mocks.detailFailed = false
     mocks.runs = []
     mocks.runsState = "success"
+    mocks.editorProps = undefined
   })
 
   it("reads as a guide while only the list row is loaded", () => {
@@ -199,5 +206,17 @@ describe("a guide's page", () => {
     expect(screen.queryByTestId("guide-instructions")).toBeNull()
     expect(section("Steps").classList.contains("hidden")).toBe(false)
     expect(section("Run history").classList.contains("hidden")).toBe(false)
+  })
+
+  it("opens the prompt-capable editor with the full saved workflow", () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    show(row({ runsInChat: false }))
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    expect(screen.getByTestId("workflow-editor")).toBeTruthy()
+    expect(mocks.editorProps).toMatchObject({
+      existing: { recipeId: "r1" },
+      seedSteps: [{ backendId: "s1", goal: "Read my email" }],
+      seedSchedule: { runMode: "manual" },
+    })
   })
 })

@@ -426,7 +426,7 @@ describe("SuggestedWorkflows", () => {
       "Drafting took too long",
       {
         description:
-          "It was stopped after a minute. Nothing was saved. Try again.",
+          "Drafting took too long and was stopped. Nothing was saved. Try again.",
       }
     )
     expect(screen.getByRole("button", { name: "Review" })).not.toBeDisabled()
