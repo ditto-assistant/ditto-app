@@ -2,13 +2,15 @@ import type { User } from "firebase/auth"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   getRemoteSessionControl,
-  grantRemoteSessionPrompt,
+  grantRemoteSessionControl,
   noRemoteSessionCapabilities,
+  normalizeTrustedSessionText,
   RemoteSessionCapabilitiesSchema,
   RemoteSessionControlSchema,
   remoteSessionPath,
-  revokeRemoteSessionPrompt,
+  revokeRemoteSessionControl,
   submitRemoteSessionTurn,
+  validTrustedSessionText,
 } from "./remoteSessionAccess"
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }))
@@ -74,14 +76,14 @@ describe("explicit remote session scope", () => {
 
   it("grants and revokes only an immutable selected UID on the exact session", async () => {
     mocks.fetch.mockResolvedValue(undefined)
-    await grantRemoteSessionPrompt(target, "selected/uid", user)
-    await revokeRemoteSessionPrompt(target, "selected/uid", user)
+    await grantRemoteSessionControl(target, "selected/uid", user)
+    await revokeRemoteSessionControl(target, "selected/uid", user)
     expect(
       mocks.fetch.mock.calls.map(([url, , options]) => [url, options])
     ).toEqual([
       [
         remoteSessionPath(target, "/access/selected%2Fuid"),
-        { method: "PUT", body: {}, user },
+        { method: "PUT", body: { action: "remote_session.control" }, user },
       ],
       [
         remoteSessionPath(target, "/access/selected%2Fuid"),
@@ -121,5 +123,37 @@ describe("server capabilities", () => {
         canPrompt: true,
       })
     ).toEqual({ ...noRemoteSessionCapabilities, canPrompt: true })
+  })
+})
+
+describe("trusted terminal text syntax", () => {
+  it.each([
+    "  /compact",
+    "\t!whoami",
+    "\n$command",
+    "text\u001b[A",
+    "text\rmore",
+    "text\u007f",
+    "text\u0085more",
+  ])("rejects terminal syntax or control bytes: %j", (value) => {
+    expect(validTrustedSessionText(value)).toBe(false)
+  })
+  it.each([
+    "1",
+    "yes",
+    "Please fix this",
+    "first\nsecond\tcolumn",
+    "first\r\nsecond",
+    "See /tmp/example",
+  ])(
+    "allows ordinary trusted text without claiming native-dialog isolation: %j",
+    (value) => {
+      expect(validTrustedSessionText(value)).toBe(true)
+    }
+  )
+  it("normalizes CRLF without silently accepting a bare carriage return", () => {
+    expect(normalizeTrustedSessionText("one\r\ntwo\rthree")).toBe(
+      "one\ntwo\rthree"
+    )
   })
 })

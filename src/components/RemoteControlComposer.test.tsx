@@ -3,14 +3,33 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import {
   QueryClient,
   QueryClientProvider,
+  useMutation,
   useQuery,
 } from "@tanstack/solid-query"
+import type { User } from "firebase/auth"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SessionControl } from "@/api/sessionControl"
 import type { Session } from "@/api/sessions"
+import {
+  noRemoteSessionCapabilities,
+  type RemoteSessionControl,
+} from "@/api/remoteSessionAccess"
+import type {
+  RemoteSessionController,
+  RemoteSessionScope,
+} from "@/hooks/useRemoteSession"
+import {
+  cancelDraftWrites,
+  clearAllLocalDrafts,
+  readLocalDraft,
+  writeLocalDraft,
+} from "@/lib/composerDrafts"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import RemoteControlComposer from "./RemoteControlComposer"
 
 const mocks = vi.hoisted(() => ({
+  authUser: { uid: "test-user" },
   submitSessionTurn: vi.fn(),
   interruptSessionTurn: vi.fn(),
   continueSessionInCloud: vi.fn(),
@@ -21,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   setActiveThreadId: vi.fn(),
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
+  fileErrorNotification: vi.fn(),
   toast: {
     error: vi.fn(),
     warning: vi.fn(),
@@ -67,7 +87,10 @@ vi.mock("@/api/userContent", () => ({
   uploadFile: (...args: unknown[]) => mocks.uploadFile(...args),
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "test-user" }) }),
+  useAuth: () => ({
+    user: () => mocks.authUser as User,
+    accountScopedStateVersion: () => 1,
+  }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
@@ -83,6 +106,11 @@ vi.mock("@/hooks/usePlanTierName", () => ({
   usePlanTierName: () => () => "Hero",
 }))
 vi.mock("@/lib/toast", () => ({ toast: mocks.toast }))
+vi.mock("@/lib/errors/errorInbox", () => ({
+  fileErrorNotification: (...args: unknown[]) =>
+    mocks.fileErrorNotification(...args),
+  userFacingErrorFromEntry: vi.fn(),
+}))
 
 const localOnline: SessionControl = {
   placement: { kind: "local", hostId: "laptop" },
@@ -116,24 +144,91 @@ const session = {
 
 function renderComposer(
   control: SessionControl,
-  s: Session | undefined = session
+  s: Session | undefined = session,
+  access?: () => Pick<RemoteSessionControl, "capabilities" | "permissionReason">
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
+  function Probe() {
+    const scope: RemoteSessionScope = {
+      threadId: "external:inference-abc",
+      controlId: "abc",
+      graphKgId: "",
+      user: mocks.authUser as User,
+      accountVersion: 1,
+      generation: 1,
+    }
+    const submit = useMutation(() => ({
+      mutationFn: (params: unknown) =>
+        mocks.submitSessionTurn(scope.threadId, params),
+    }))
+    const interrupt = useMutation(() => ({
+      mutationFn: () => mocks.interruptSessionTurn(scope.threadId),
+    }))
+    const answer = useMutation(() => ({
+      mutationFn: (params: { promptId: string; value: string }) =>
+        mocks.answerSessionPrompt(
+          scope.threadId,
+          params.promptId,
+          params.value
+        ),
+    }))
+    const catalog = useQuery(() => ({
+      queryKey: ["composer-test-commands"],
+      queryFn: () => mocks.getSessionCommands(),
+    }))
+    const [accessOpen, setAccessOpen] = createSignal(false)
+    const remote = {
+      scope: () => scope,
+      isCurrent: (candidate: RemoteSessionScope) => candidate === scope,
+      control: (): RemoteSessionControl => ({
+        ...scope,
+        ...control,
+        capabilities: Object.fromEntries(
+          Object.keys(noRemoteSessionCapabilities).map((k) => [k, true])
+        ) as RemoteSessionControl["capabilities"],
+        permissionReason: "owner",
+        ...access?.(),
+      }),
+      pending: () =>
+        submit.isPending || interrupt.isPending || answer.isPending,
+      submit: (params: unknown) => submit.mutateAsync(params),
+      interrupt: () => interrupt.mutateAsync(),
+      answer: (promptId: string, value: string) =>
+        answer.mutateAsync({ promptId, value }),
+      catalog: () => untrackedQueryData(catalog),
+      query: { isPending: false, isError: false },
+      refetch: vi.fn(),
+      accessOpen,
+      setAccessOpen,
+      grants: () => [],
+      grantsQuery: { isPending: false, isError: false, refetch: vi.fn() },
+      grant: vi.fn(),
+      revoke: vi.fn(),
+    } as unknown as RemoteSessionController
+    return (
+      <RemoteControlComposer
+        threadId={scope.threadId}
+        session={s}
+        remote={remote}
+      />
+    )
+  }
   return render(() => (
     <QueryClientProvider client={client}>
-      <RemoteControlComposer
-        threadId="external:inference-abc"
-        session={s}
-        control={control}
-      />
+      <Probe />
     </QueryClientProvider>
   ))
 }
 
 const input = () =>
   screen.getByPlaceholderText(/Tell Claude Code/) as HTMLTextAreaElement
+
+beforeEach(() => {
+  cancelDraftWrites()
+  clearAllLocalDrafts()
+})
 
 describe("RemoteControlComposer", () => {
   beforeEach(() => {
@@ -264,10 +359,14 @@ describe("RemoteControlComposer", () => {
     )
     fireEvent.click(screen.getByTestId("remote-control-continue-cloud"))
     await waitFor(() =>
-      expect(mocks.continueSessionInCloud).toHaveBeenCalledWith("cap-1", {
-        prompt: "keep going",
-        harness: "claude-code",
-      })
+      expect(mocks.continueSessionInCloud).toHaveBeenCalledWith(
+        "cap-1",
+        {
+          prompt: "keep going",
+          harness: "claude-code",
+        },
+        mocks.authUser
+      )
     )
     expect(mocks.setActiveThreadId).toHaveBeenCalledWith(
       "external:inference-cloud"
@@ -500,4 +599,150 @@ it("does not offer an unsupported Channels interrupt", () => {
   expect(
     (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
   ).toBe(true)
+})
+
+it("retains the same draft, caret, focus and textarea when control is revoked", async () => {
+  const [access, setAccess] = createSignal<
+    Pick<RemoteSessionControl, "capabilities" | "permissionReason">
+  >({
+    capabilities: { ...noRemoteSessionCapabilities, canPrompt: true },
+    permissionReason: "granted",
+  })
+  const view = renderComposer(localOnline, session, access)
+  const field = input()
+  fireEvent.input(field, { target: { value: "Keep this unsent draft" } })
+  field.focus()
+  field.setSelectionRange(5, 5)
+  view.container.scrollTop = 137
+  expect(
+    readLocalDraft({
+      uid: "test-user",
+      accountVersion: 1,
+      agentID: "remote-control:external:inference-abc",
+      kgID: "",
+      localOnly: true,
+    })?.prompt
+  ).toBe("Keep this unsent draft")
+  const removed: Node[] = []
+  const observer = new MutationObserver((records) => {
+    for (const record of records) removed.push(...record.removedNodes)
+  })
+  observer.observe(view.container, { childList: true, subtree: true })
+  setAccess({
+    capabilities: { ...noRemoteSessionCapabilities },
+    permissionReason: "not_shared",
+  })
+  await waitFor(() => expect(field.readOnly).toBe(true))
+  await Promise.resolve()
+  observer.disconnect()
+  expect(input()).toBe(field)
+  expect(field.value).toBe("Keep this unsent draft")
+  expect(field.selectionStart).toBe(5)
+  expect(document.activeElement).toBe(field)
+  expect(view.container.scrollTop).toBe(137)
+  expect(removed.some((node) => node === field || node.contains(field))).toBe(
+    false
+  )
+  expect(
+    (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
+  ).toBe(true)
+  expect(
+    screen.getByTestId("remote-control-permission-denied").textContent
+  ).toContain("not shared")
+  expect(screen.queryByTestId("remote-control-host-offline")).toBeNull()
+  fireEvent.keyDown(field, { key: "Enter" })
+  expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+})
+
+it("does not clear newly retyped identical text after an older send succeeds", async () => {
+  let finish!: (value: unknown) => void
+  mocks.submitSessionTurn.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve
+    })
+  )
+  renderComposer(localOnline)
+  fireEvent.input(input(), { target: { value: "same prompt" } })
+  fireEvent.click(screen.getByTestId("remote-control-send"))
+  await waitFor(() => expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1))
+  fireEvent.input(input(), { target: { value: "" } })
+  fireEvent.input(input(), { target: { value: "same prompt" } })
+  finish({ turnId: "finished", status: "delivered" })
+  await waitFor(() => expect(mocks.touchSession).toHaveBeenCalled())
+  expect(
+    readLocalDraft({
+      uid: "test-user",
+      accountVersion: 1,
+      agentID: "remote-control:external:inference-abc",
+      kgID: "",
+      localOnly: true,
+    })?.prompt
+  ).toBe("same prompt")
+  expect(input().value).toBe("same prompt")
+})
+
+it("keeps invalid trusted-terminal input as a draft and hides owner-only controls", async () => {
+  renderComposer(
+    {
+      ...localOnline,
+      pendingPrompt: {
+        promptId: "permission",
+        kind: "permission",
+        text: "Permission",
+      },
+    },
+    session,
+    () => ({
+      capabilities: { ...noRemoteSessionCapabilities, canPrompt: true },
+      permissionReason: "granted",
+    })
+  )
+  fireEvent.input(input(), { target: { value: "  /compact" } })
+  expect(
+    (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
+  ).toBe(true)
+  expect(input().value).toBe("  /compact")
+  expect(screen.queryByTestId("remote-control-palette")).toBeNull()
+  expect(screen.queryByTestId("remote-control-prompt")).toBeNull()
+  expect(screen.queryByText("Remote control access")).toBeNull()
+  expect(
+    (screen.getByLabelText("Attach files") as HTMLButtonElement).disabled
+  ).toBe(true)
+  fireEvent.keyDown(input(), { key: "Enter" })
+  expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+})
+
+it("keeps failed submissions and raw backend details out of the user-facing notice", async () => {
+  mocks.submitSessionTurn.mockRejectedValue({
+    status: 403,
+    code: "session_prompt_denied",
+    message: "PRIVATE_BACKEND_SENTINEL",
+  })
+  renderComposer(localOnline)
+  fireEvent.input(input(), { target: { value: "Retain denied draft" } })
+  fireEvent.click(screen.getByTestId("remote-control-send"))
+  await waitFor(() => expect(mocks.fileErrorNotification).toHaveBeenCalled())
+  expect(input().value).toBe("Retain denied draft")
+  const facing = mocks.fileErrorNotification.mock.calls[0][0]
+  expect(
+    JSON.stringify({ title: facing.title, message: facing.message })
+  ).not.toContain("PRIVATE_BACKEND_SENTINEL")
+})
+
+it("does not restore an ordinary Ditto-chat draft into terminal input", () => {
+  const scope = {
+    uid: "test-user",
+    accountVersion: 1,
+    agentID: "external:inference-abc",
+    kgID: "",
+  }
+  expect(
+    writeLocalDraft(scope, {
+      prompt: "Private Ditto compose intent",
+      updatedAt: Date.now(),
+    })
+  ).toBe(true)
+  expect(readLocalDraft(scope)?.prompt).toBe("Private Ditto compose intent")
+  renderComposer(localOnline)
+  expect(input().value).toBe("")
 })

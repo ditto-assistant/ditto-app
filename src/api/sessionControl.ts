@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { User } from "firebase/auth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { ErrorPaymentRequired } from "@/types/errors"
 
@@ -276,13 +277,14 @@ export type CloudSessionResponse = z.infer<typeof CloudSessionResponseSchema>
 
 export async function continueSessionInCloud(
   capsuleId: string,
-  params: { prompt: string; harness?: string; endpointId?: string }
+  params: { prompt: string; harness?: string; endpointId?: string },
+  user?: User
 ): Promise<CloudSessionResponse> {
   try {
     return await fetchDittoAPIOrThrow(
       `/api/v5/teleport/capsules/${encodeURIComponent(capsuleId)}/cloud-session`,
       CloudSessionResponseSchema,
-      { method: "POST", body: params }
+      { method: "POST", body: params, user }
     )
   } catch (error) {
     if (error === ErrorPaymentRequired) throw new RemoteControlTierError()

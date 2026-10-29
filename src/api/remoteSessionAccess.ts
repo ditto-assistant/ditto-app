@@ -52,6 +52,7 @@ export const RemoteSessionControlSchema = SessionControlSchema.extend({
 export type RemoteSessionControl = z.infer<typeof RemoteSessionControlSchema>
 
 export const RemoteSessionGrantSchema = z.object({
+  action: z.literal("remote_session.control"),
   id: z.string(),
   granteeUid: z.string(),
   username: z.string(),
@@ -60,6 +61,19 @@ export const RemoteSessionGrantSchema = z.object({
   expiresAt: z.string().nullish(),
 })
 export type RemoteSessionGrant = z.infer<typeof RemoteSessionGrantSchema>
+
+export function normalizeTrustedSessionText(text: string): string {
+  return text.replace(/\r\n/g, "\n")
+}
+
+/** This restricts terminal syntax; trusted input can still answer a native dialog. */
+export function validTrustedSessionText(text: string): boolean {
+  const normalized = normalizeTrustedSessionText(text)
+  return (
+    !/^[/!$]/u.test(normalized.trimStart()) &&
+    !/\p{Cc}/u.test(normalized.replace(/[\n\t]/g, ""))
+  )
+}
 
 export function sameRemoteSessionTarget(
   left: RemoteSessionTarget,
@@ -111,7 +125,7 @@ export async function listRemoteSessionGrants(
   return response.grants
 }
 
-export async function grantRemoteSessionPrompt(
+export async function grantRemoteSessionControl(
   target: RemoteSessionTarget,
   granteeUid: string,
   user: User
@@ -119,11 +133,11 @@ export async function grantRemoteSessionPrompt(
   await fetchDittoAPIOrThrow(
     remoteSessionPath(target, `/access/${encodeURIComponent(granteeUid)}`),
     z.unknown(),
-    { method: "PUT", body: {}, user }
+    { method: "PUT", body: { action: "remote_session.control" }, user }
   )
 }
 
-export async function revokeRemoteSessionPrompt(
+export async function revokeRemoteSessionControl(
   target: RemoteSessionTarget,
   granteeUid: string,
   user: User
