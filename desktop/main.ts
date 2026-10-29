@@ -11,6 +11,7 @@ import {
 import type { WebContents } from "electron"
 import { createRequire } from "node:module"
 import { readDeviceNetworkStatus } from "./transport/status"
+import { registerComputerLive } from "./computerLive"
 import {
   appendFileSync,
   existsSync,
@@ -248,6 +249,14 @@ ipcMain.handle(
     return { ok: false, code: "invalid-operation" }
   }
 )
+
+registerComputerLive({
+  desktopMainDir,
+  nativeRequire,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
 
 let drained = false
 let quitting = false

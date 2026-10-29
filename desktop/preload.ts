@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron"
 import type { IpcRendererEvent } from "electron"
+import { computerLivePreload } from "./preloadComputerLive"
 
 type DesktopCommand = "new-chat" | "settings"
 type ExternalOpenResult = { ok: true } | { error: string; ok: false }
@@ -52,6 +53,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       return () => ipcRenderer.removeListener("desktop:channel-event", listener)
     },
   },
+  computerLive: computerLivePreload,
   local: {
     networkStatus: () => ipcRenderer.invoke("desktop:local", "network-status"),
     status: () => ipcRenderer.invoke("desktop:local", "status"),
