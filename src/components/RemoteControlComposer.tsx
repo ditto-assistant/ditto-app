@@ -873,7 +873,12 @@ export default function RemoteControlComposer(
       }
       if ((event.key === "Enter" || event.key === "Tab") && items.length) {
         event.preventDefault()
-        insertCommand(items[paletteIndex()] ?? items[0])
+        const item = items[paletteIndex()] ?? items[0]
+        if (unavailable(item)) {
+          toast.error(unavailableReason(item))
+          return
+        }
+        insertCommand(item)
         return
       }
     }
