@@ -28,6 +28,20 @@ export type ConnectorPrivateThreadsPage = z.infer<
 const privateThreadsURL = (uid: string, sessionId: string) =>
   `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionId)}/private-threads`
 
+/** Restore the parent and anchor for a previously opened private thread. */
+export function getConnectorPrivateThread(
+  principal: User,
+  threadId: string,
+  signal?: AbortSignal
+): Promise<Result<ConnectorPrivateThread>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/private-threads/${encodeURIComponent(threadId)}`,
+    ConnectorPrivateThreadSchema,
+    { user: principal, signal }
+  )
+}
+
 /** Capture the principal and retry key at submission; do not send to a provider. */
 export function createConnectorPrivateThread(
   principal: User,

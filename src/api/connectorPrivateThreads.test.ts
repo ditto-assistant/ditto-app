@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest"
 import type { User } from "firebase/auth"
 import {
   createConnectorPrivateThread,
+  getConnectorPrivateThread,
   listConnectorPrivateThreads,
 } from "./connectorPrivateThreads"
 
@@ -15,6 +16,35 @@ vi.mock("@/lib/fetch", () => ({
 beforeEach(() => {
   fetchForUser.mockReset()
   fetchAmbient.mockReset()
+})
+
+it("restores a private thread under the captured principal and preserves its anchor", async () => {
+  const principal = { uid: "owner" } as User
+  const signal = new AbortController().signal
+  fetchForUser.mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        id: "private/id",
+        connectorSessionId: "channel/a",
+        anchorMessageId: "anchor",
+        anchorSentAt: "2026-10-28T12:00:00Z",
+        createdAt: "2026-10-28T12:01:00Z",
+      }),
+      { status: 200 }
+    )
+  )
+  const result = await getConnectorPrivateThread(
+    principal,
+    "private/id",
+    signal
+  )
+  expect(result.ok?.connectorSessionId).toBe("channel/a")
+  expect(result.ok?.anchorMessageId).toBe("anchor")
+  const [user, url, init] = fetchForUser.mock.calls[0]
+  expect(user).toBe(principal)
+  expect(url("owner")).toContain("/users/owner/private-threads/private%2Fid")
+  expect(init.signal).toBe(signal)
+  expect(fetchAmbient).not.toHaveBeenCalled()
 })
 
 it("creates a private thread under the captured account with the original retry key and anchor", async () => {
