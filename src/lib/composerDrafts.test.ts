@@ -34,6 +34,7 @@ import {
   localDraftAgentIDs,
   pruneDraftsOutsideAccount,
   readLocalDraft,
+  REMOTE_TURN_RECOVERY_DRAFT_PREFIX,
   rememberConfirmedConnectorIntent,
   reconcileConfirmedConnectorDraft,
   resolveDraftHydration,
@@ -1044,7 +1045,11 @@ it.each(["confirmed text", "newer text"])(
 
 describe("quota preservation of unresolved connector operations", () => {
   afterEach(() => vi.unstubAllGlobals())
-  it.each(["connectorSend", "connectorRetry"] as const)(
+  it.each([
+    "connectorSend",
+    "connectorRetry",
+    "remoteRecoveryTerminal",
+  ] as const)(
     "evicts ordinary drafts without losing an older %s record",
     (marker) => {
       const protectedScope = scope({ agentID: "uncertain-operation" })
@@ -1091,7 +1096,11 @@ describe("quota preservation of unresolved connector operations", () => {
       vi.unstubAllGlobals()
     }
   )
-  it.each(["connectorSend", "connectorRetry"] as const)(
+  it.each([
+    "connectorSend",
+    "connectorRetry",
+    "remoteRecoveryTerminal",
+  ] as const)(
     "fails closed when the only quota candidates carry %s, including malformed presence",
     (marker) => {
       const first = scope({ agentID: "valid-uncertain" })
@@ -1173,5 +1182,60 @@ it.each(["unavailable", "throw", "noop", "success"])(
     expect(readLocalDraft(current)?.prompt).toBe(
       outcome === "success" ? undefined : "Keep until removed"
     )
+  }
+)
+
+it.each([false, true])(
+  "preserves an admitted remote backup during ordinary quota eviction (terminal=%s)",
+  (terminal) => {
+    const backup = scope({
+      agentID:
+        REMOTE_TURN_RECOVERY_DRAFT_PREFIX +
+        JSON.stringify(["https://preview-api", "thread", "control", "turn"]),
+      localOnly: true,
+    })
+    const ordinary = scope({ agentID: "ordinary-old" })
+    writeLocalDraft(
+      backup,
+      {
+        prompt: "Only recovery copy",
+        updatedAt: 1,
+        ...(terminal
+          ? { meta: { remoteRecoveryTerminal: true } as never }
+          : {}),
+      },
+      { evictOnQuota: false }
+    )
+    writeLocalDraft(ordinary, { prompt: "Ordinary old draft", updatedAt: 2 })
+    const original = localStorage.getItem(draftStorageKey(backup))
+    const backing = localStorage
+    let first = true
+    vi.stubGlobal("localStorage", {
+      get length() {
+        return backing.length
+      },
+      key: (index: number) => backing.key(index),
+      getItem: (key: string) => backing.getItem(key),
+      removeItem: (key: string) => backing.removeItem(key),
+      setItem: (key: string, value: string) => {
+        if (first) {
+          first = false
+          throw new DOMException("QuotaExceededError")
+        }
+        backing.setItem(key, value)
+      },
+    })
+    try {
+      expect(
+        writeLocalDraft(scope({ agentID: "active-new" }), {
+          prompt: "New input",
+          updatedAt: 3,
+        })
+      ).toBe(true)
+      expect(backing.getItem(draftStorageKey(backup))).toBe(original)
+      expect(readLocalDraft(ordinary)).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   }
 )

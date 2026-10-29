@@ -44,6 +44,7 @@ const mocks = vi.hoisted(() => ({
   setSettingsSurfaceTab: vi.fn(),
   fileErrorNotification: vi.fn(),
   afterStage: undefined as (() => void) | undefined,
+  rejectRestore: false,
   toast: {
     error: vi.fn(),
     warning: vi.fn(),
@@ -100,6 +101,8 @@ vi.mock("@/hooks/useRemoteAttachments", async (importOriginal) => {
       const files = actual.useRemoteAttachments(...args)
       return {
         ...files,
+        restore: (...args: Parameters<typeof files.restore>) =>
+          mocks.rejectRestore ? false : files.restore(...args),
         stage: async (...stageArgs: Parameters<typeof files.stage>) => {
           const result = await files.stage(...stageArgs)
           if (mocks.afterStage) queueMicrotask(mocks.afterStage)
@@ -270,6 +273,7 @@ beforeEach(() => {
   cancelDraftWrites()
   clearAllLocalDrafts()
   mocks.afterStage = undefined
+  mocks.rejectRestore = false
   mocks.api = "https://pr-test-api.heyditto.ai"
 })
 
@@ -1547,4 +1551,72 @@ describe("blob-backed remote input", () => {
       blocked.mockRestore()
     }
   })
+})
+
+it("reports an unsuccessful recovery restore without focusing or overwriting the draft", async () => {
+  mocks.submitSessionTurn.mockResolvedValue({
+    turnId: "restore-failed",
+    status: "delivered",
+  })
+  const [control, setControl] = createSignal<SessionControl>(localOnline)
+  renderComposer(localOnline, session, undefined, () => true, control)
+  const picker = document.getElementById(
+    "remote-control-file-input"
+  ) as HTMLInputElement
+  Object.defineProperty(picker, "files", {
+    configurable: true,
+    value: [new File(["image"], "restore-failed.png")],
+  })
+  fireEvent.change(picker)
+  fireEvent.input(input(), { target: { value: "Recover this original" } })
+  fireEvent.click(screen.getByTestId("remote-control-send"))
+  await waitFor(() => expect(input().value).toBe(""))
+  setControl({
+    ...localOnline,
+    lastTurn: { turnId: "restore-failed", status: "failed" },
+  })
+  const restore = await screen.findByTestId("remote-control-restore-failed")
+  mocks.rejectRestore = true
+  const focus = vi.spyOn(input(), "focus")
+  fireEvent.click(restore)
+  expect(mocks.toast.error).toHaveBeenCalledWith(
+    "Could not restore the message. Reattach the files and try again."
+  )
+  expect(focus).not.toHaveBeenCalled()
+  expect(input().value).toBe("")
+  expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+  mocks.rejectRestore = false
+  fireEvent.click(restore)
+  expect(input().value).toBe("Recover this original")
+  expect(screen.getByText("restore-failed.png")).toBeTruthy()
+  expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+})
+
+it("reports staging invalidated by the API without sending or losing input", async () => {
+  let finish!: (receipt: EagerUpload) => void
+  mocks.uploadFile.mockReturnValue(
+    new Promise<EagerUpload>((resolve) => (finish = resolve))
+  )
+  renderComposer(localOnline)
+  const picker = document.getElementById(
+    "remote-control-file-input"
+  ) as HTMLInputElement
+  Object.defineProperty(picker, "files", {
+    configurable: true,
+    value: [new File(["image"], "old-api.png")],
+  })
+  fireEvent.change(picker)
+  fireEvent.input(input(), { target: { value: "Keep this snapshot" } })
+  fireEvent.click(screen.getByTestId("remote-control-send"))
+  await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1))
+  mocks.api = "https://different-preview-api.heyditto.ai"
+  finish(blobReceipt)
+  await waitFor(() =>
+    expect(mocks.toast.message).toHaveBeenCalledWith(
+      "Could not send. Review the composer and try again."
+    )
+  )
+  expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+  expect(input().value).toBe("Keep this snapshot")
+  expect(screen.getByText("old-api.png")).toBeTruthy()
 })

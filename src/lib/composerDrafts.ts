@@ -34,6 +34,8 @@ import { registerDraftFlush } from "@/lib/draftFlushRegistry"
 
 /** Namespace for every mirrored draft. Bump on an incompatible shape change. */
 const DRAFT_KEY_PREFIX = "ditto:composer-draft:v1:"
+/** Local-only backups of admitted remote turns, including unknown/live turns. */
+export const REMOTE_TURN_RECOVERY_DRAFT_PREFIX = "remote-recovery:"
 const CONFIRMED_KEY_PREFIX = "ditto:composer-confirmed:v1:"
 const CONFIRMED_SWEEP_KEY = "ditto:composer-confirmed-sweep:v1"
 const CONFIRMED_SWEEP_BUDGET = 64
@@ -258,13 +260,28 @@ const evictOldestDrafts = (store: Storage, keepKey: string): boolean => {
   for (let index = 0; index < store.length; index += 1) {
     const key = store.key(index)
     if (!key || !key.startsWith(DRAFT_KEY_PREFIX) || key === keepKey) continue
+    // Live ACK backups predate the terminal marker. Protect their reserved
+    // identity too, so an ordinary draft write cannot evict the only retry copy.
+    try {
+      const parts: unknown = JSON.parse(key.slice(DRAFT_KEY_PREFIX.length))
+      if (
+        Array.isArray(parts) &&
+        parts.length === 4 &&
+        typeof parts[2] === "string" &&
+        parts[2].startsWith(REMOTE_TURN_RECOVERY_DRAFT_PREFIX)
+      )
+        continue
+    } catch {
+      // An unrelated malformed key is still an ordinary eviction candidate.
+    }
     const record = parseDraftRecord(store.getItem(key))
     // These markers may be the only proof of an uncertain provider operation.
     // Even malformed marker values are not evidence that it is safe to resend.
     if (
       record?.meta &&
       (Object.hasOwn(record.meta, "connectorSend") ||
-        Object.hasOwn(record.meta, "connectorRetry"))
+        Object.hasOwn(record.meta, "connectorRetry") ||
+        Object.hasOwn(record.meta, "remoteRecoveryTerminal"))
     )
       continue
     entries.push({ key, updatedAt: record?.updatedAt ?? 0 })

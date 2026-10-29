@@ -340,14 +340,26 @@ export default function RemoteControlComposer(
       files.revision() !== fileRevision
     )
       return
+    let restored = false
     batch(() => {
       if (saved.refs.length > 0 && !files.restore(saved.files, saved.refs))
         return
+      restored = true
       inputRevision++
       setRetainedAdmission(null)
       setText(saved.prompt)
       persistDraft(saved.prompt)
     })
+    if (!restored) {
+      toast.error(
+        t(
+          msg(
+            "Could not restore the message. Reattach the files and try again."
+          )
+        )
+      )
+      return
+    }
     textarea?.focus()
   }
 
@@ -382,12 +394,13 @@ export default function RemoteControlComposer(
       toast.error(t(msg("Remove attachments to send text to this session")))
       return
     }
-    if (
-      uploaded.kind !== "ready" ||
-      !canPrompt() ||
-      uploaded.api !== getAPIBaseURL()
-    )
+    if (!canPrompt()) return
+    if (uploaded.kind !== "ready" || uploaded.api !== getAPIBaseURL()) {
+      toast.message(
+        t(msg("Could not send. Review the composer and try again."))
+      )
       return
+    }
     if (uploaded.ids.length > 0 && !canAttach()) {
       toast.error(t(msg("Remove attachments to send text to this session")))
       return

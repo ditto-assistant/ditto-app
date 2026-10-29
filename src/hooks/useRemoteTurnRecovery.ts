@@ -16,10 +16,11 @@ import {
   type DraftScope,
   localDraftAgentIDs,
   readLocalDraft,
+  REMOTE_TURN_RECOVERY_DRAFT_PREFIX,
   writeLocalDraft,
 } from "@/lib/composerDrafts"
 
-const RECOVERY_PREFIX = "remote-recovery:"
+const RECOVERY_PREFIX = REMOTE_TURN_RECOVERY_DRAFT_PREFIX
 const terminalRecoveryStatus = (status: string) =>
   ["failed", "finished", "unsupported", "interrupted"].includes(status)
 // Local-only lifecycle proof for this record's exact turn, never server draft
