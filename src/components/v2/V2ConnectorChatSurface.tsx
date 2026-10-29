@@ -47,6 +47,7 @@ import {
   setConnectorTyping,
 } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
+import type { ConnectorPrivateThread } from "@/api/connectorPrivateThreads"
 import type { Memory } from "@/api/memories"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
 import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
@@ -66,6 +67,8 @@ import {
 } from "@/components/v2/V2AppIcons"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import ConnectorRecoveryDialog from "./ConnectorRecoveryDialog"
+import ConnectorPrivateThreadCard from "./ConnectorPrivateThreadCard"
+import { placeConnectorPrivateThreads } from "./connectorPrivateThreadPlacement"
 import GroupMeConversationTools, {
   type GroupMeToolRequest,
 } from "./GroupMeConversationTools"
@@ -391,6 +394,9 @@ interface V2ConnectorChatSurfaceProps {
   onLoadOlderPrivateMessages?: () => Promise<unknown>
   privateMessages?: Memory[]
   renderPrivateMessage?: (message: Memory) => JSX.Element
+  /** Owner-only private sessions positioned in the connected conversation. */
+  privateThreads?: ConnectorPrivateThread[]
+  onOpenPrivateThread?: (threadID: string) => void
   /**
    * Short qualifier ("Group", "Channel", a short id suffix) appended to the
    * header title when this thread shares its name with another in the same
@@ -3226,6 +3232,13 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     }
     toast.error(t(msg("Couldn't copy the Discord invite link")))
   }
+  const privateThreadPlacement = createMemo(() =>
+    placeConnectorPrivateThreads(
+      thread.messages(),
+      props.privateThreads ?? [],
+      thread.hasMore() || thread.isPending()
+    )
+  )
   // <For> uses object identity. Polling rebuilds the decorated wrappers, so
   // reconcile them by durable identity to preserve focus and open menus while
   // still updating edited messages, reactions, and sender-run decoration.
@@ -3262,8 +3275,18 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     for (let index = 0; index < timeline.length; index++) {
       const item = timeline[index]
       if (item.kind !== "platform") continue
-      if (timeline[index - 1]?.kind === "private") item.continuation = false
-      if (timeline[index + 1]?.kind === "private") item.endOfRun = true
+      const previous = timeline[index - 1]
+      if (
+        previous?.kind === "private" ||
+        (previous?.kind === "platform" &&
+          privateThreadPlacement().after.has(previous.message.id))
+      )
+        item.continuation = false
+      if (
+        timeline[index + 1]?.kind === "private" ||
+        privateThreadPlacement().after.has(item.message.id)
+      )
+        item.endOfRun = true
     }
     setStableItems(reconcile(structuredClone(unwrap(timeline)), { key: "id" }))
   })
@@ -4596,6 +4619,16 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           role="log"
           aria-label={`${providerLabel()} conversation in ${chatLabel()}`}
         >
+          <For each={privateThreadPlacement().before}>
+            {(privateThread) => (
+              <li>
+                <ConnectorPrivateThreadCard
+                  thread={privateThread}
+                  onOpen={props.onOpenPrivateThread}
+                />
+              </li>
+            )}
+          </For>
           <For each={items()}>
             {(item) => (
               <li>
@@ -4619,6 +4652,20 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                         onJumpToParent={jumpToMessage}
                         scopeKey={`${user()?.uid ?? ""}\u0000${accountScopedStateVersion()}\u0000${props.session.id}`}
                       />
+                      <For
+                        each={
+                          privateThreadPlacement().after.get(
+                            item().message.id
+                          ) ?? []
+                        }
+                      >
+                        {(privateThread) => (
+                          <ConnectorPrivateThreadCard
+                            thread={privateThread}
+                            onOpen={props.onOpenPrivateThread}
+                          />
+                        )}
+                      </For>
                     </>
                   )}
                 </Show>

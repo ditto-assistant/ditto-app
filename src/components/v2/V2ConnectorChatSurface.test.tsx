@@ -427,6 +427,56 @@ beforeEach(() => {
   mocks.threadOnSendError = undefined
 })
 
+describe("private thread cards", () => {
+  it("opens the chosen private thread at its saved channel position", () => {
+    mocks.messages = [
+      { ...platformMessage, text: "First message" },
+      {
+        ...platformMessage,
+        id: "m2",
+        messageId: "p2",
+        text: "Later message",
+        sentAt: "2026-08-29T09:01:00Z",
+      },
+    ]
+    const open = vi.fn()
+    render(() => (
+      <V2ConnectorChatSurface
+        session={session()}
+        privateThreads={[
+          {
+            id: "private-1",
+            connectorSessionId: "external:telegram-test",
+            anchorMessageId: "m1",
+            anchorSentAt: "2026-08-29T09:00:00Z",
+            createdAt: "2026-08-29T09:00:10Z",
+          },
+          {
+            id: "private-2",
+            connectorSessionId: "external:telegram-test",
+            anchorMessageId: "m1",
+            anchorSentAt: "2026-08-29T09:00:00Z",
+            createdAt: "2026-08-29T09:00:20Z",
+          },
+        ]}
+        onOpenPrivateThread={open}
+      />
+    ))
+    const log = screen.getByRole("log")
+    const text = log.textContent ?? ""
+    expect(text.indexOf("First message")).toBeLessThan(
+      text.indexOf("Private Ask")
+    )
+    expect(text.indexOf("Private Ask")).toBeLessThan(
+      text.indexOf("Later message")
+    )
+    const cards = screen.getAllByRole("button", { name: /Open private thread/ })
+    expect(cards).toHaveLength(2)
+    fireEvent.click(cards[1])
+    expect(open).toHaveBeenCalledExactlyOnceWith("private-2")
+  })
+})
+
 describe("V2ConnectorChatSurface title ownership", () => {
   it.each(["slack", "discord"])(
     "leaves the %s title to the shared shell while retaining conversation controls",
