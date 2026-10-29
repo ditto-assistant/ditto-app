@@ -7,6 +7,7 @@ import {
   useQuery,
 } from "@tanstack/solid-query"
 import type { User } from "firebase/auth"
+import type { EagerUpload } from "@/api/eagerUploads"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SessionControl } from "@/api/sessionControl"
@@ -30,6 +31,7 @@ import RemoteControlComposer from "./RemoteControlComposer"
 
 const mocks = vi.hoisted(() => ({
   authUser: { uid: "test-user" },
+  api: "https://pr-test-api.heyditto.ai",
   submitSessionTurn: vi.fn(),
   interruptSessionTurn: vi.fn(),
   continueSessionInCloud: vi.fn(),
@@ -41,6 +43,8 @@ const mocks = vi.hoisted(() => ({
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
   fileErrorNotification: vi.fn(),
+  afterStage: undefined as (() => void) | undefined,
+  rejectRestore: false,
   toast: {
     error: vi.fn(),
     warning: vi.fn(),
@@ -83,8 +87,33 @@ vi.mock("@/lib/useDittoQuery", () => ({
       }
     }),
 }))
-vi.mock("@/api/userContent", () => ({
-  uploadFile: (...args: unknown[]) => mocks.uploadFile(...args),
+vi.mock("@/api/eagerUploads", () => ({
+  uploadEagerFile: (...args: unknown[]) => mocks.uploadFile(...args),
+}))
+vi.mock("@/hooks/useRemoteAttachments", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/hooks/useRemoteAttachments")>()
+  return {
+    ...actual,
+    useRemoteAttachments: (
+      ...args: Parameters<typeof actual.useRemoteAttachments>
+    ) => {
+      const files = actual.useRemoteAttachments(...args)
+      return {
+        ...files,
+        restore: (...args: Parameters<typeof files.restore>) =>
+          mocks.rejectRestore ? false : files.restore(...args),
+        stage: async (...stageArgs: Parameters<typeof files.stage>) => {
+          const result = await files.stage(...stageArgs)
+          if (mocks.afterStage) queueMicrotask(mocks.afterStage)
+          return result
+        },
+      }
+    },
+  }
+})
+vi.mock("@/firebaseConfig", () => ({
+  getAPIBaseURL: () => mocks.api,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -124,6 +153,15 @@ const localOnline: SessionControl = {
   harness: "claude-code",
   mode: "tui",
 }
+const blobReceipt: EagerUpload = {
+  contentId: "62a0b3c9-50a6-44bd-a755-ff1a772106e1",
+  hash: "a".repeat(64),
+  storageKey: "qa/blob",
+  url: "https://storage.example.test/qa",
+  mime: "image/png",
+  size: 3,
+  deduped: false,
+}
 
 const session = {
   id: "external:inference-abc",
@@ -149,7 +187,8 @@ function renderComposer(
     RemoteSessionControl,
     "capabilities" | "permissionReason"
   >,
-  scopeActive: () => boolean = () => true
+  scopeActive: () => boolean = () => true,
+  viewControl?: () => SessionControl
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -189,7 +228,7 @@ function renderComposer(
         candidate === scope && scopeActive(),
       control: (): RemoteSessionControl => ({
         ...scope,
-        ...control,
+        ...(viewControl?.() ?? control),
         capabilities: Object.fromEntries(
           Object.keys(noRemoteSessionCapabilities).map((k) => [k, true])
         ) as RemoteSessionControl["capabilities"],
@@ -233,6 +272,9 @@ const input = () =>
 beforeEach(() => {
   cancelDraftWrites()
   clearAllLocalDrafts()
+  mocks.afterStage = undefined
+  mocks.rejectRestore = false
+  mocks.api = "https://pr-test-api.heyditto.ai"
 })
 
 describe("RemoteControlComposer", () => {
@@ -240,7 +282,7 @@ describe("RemoteControlComposer", () => {
     Object.values(mocks).forEach((m) => {
       if (typeof m === "function") (m as ReturnType<typeof vi.fn>).mockReset()
     })
-    mocks.uploadFile.mockResolvedValue({ fileID: "file-1" })
+    mocks.uploadFile.mockResolvedValue(blobReceipt)
     mocks.getSessionCommands.mockResolvedValue({
       mode: "tui",
       commands: [
@@ -300,11 +342,17 @@ describe("RemoteControlComposer", () => {
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledWith(
         "external:inference-abc",
-        { text: "read notes.txt", attachmentIds: ["file-1"], kind: "prompt" }
+        {
+          text: "read notes.txt",
+          attachmentIds: [blobReceipt.contentId],
+          attachments: [{ id: blobReceipt.contentId, name: "notes.txt" }],
+          kind: "prompt",
+        }
       )
     )
-    expect(mocks.uploadFile).toHaveBeenCalledWith(file, "remote-control", {
+    expect(mocks.uploadFile).toHaveBeenCalledWith(file, {
       user: mocks.authUser,
+      signal: expect.any(AbortSignal),
     })
     await waitFor(() => expect(input().value).toBe(""))
     expect(mocks.touchSession).toHaveBeenCalledWith("external:inference-abc")
@@ -608,6 +656,46 @@ it("does not offer an unsupported Channels interrupt", () => {
   ).toBe(true)
 })
 
+it.each(["cli", "channels"])(
+  "keeps unknown %s receipts pending without losing supported Stop",
+  async (transport) => {
+    const native =
+      transport === "channels"
+        ? ({
+            ...session,
+            metadata: {
+              remoteControl: {
+                sessionId: "native",
+                transport: "channels",
+                inference: "native",
+              },
+            },
+          } as Session)
+        : session
+    renderComposer(
+      { ...localOnline, lastTurn: { turnId: "future", status: "unknown" } },
+      native
+    )
+    fireEvent.input(input(), { target: { value: "keep pending draft" } })
+    const sendButton = screen.queryByTestId(
+      "remote-control-send"
+    ) as HTMLButtonElement | null
+    expect(sendButton === null || sendButton.disabled).toBe(true)
+    expect(
+      screen.getByText("Waiting for the host to confirm this message's status.")
+    ).toBeTruthy()
+    fireEvent.keyDown(input(), { key: "Enter" })
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    if (transport === "cli") {
+      fireEvent.click(screen.getByTestId("remote-control-interrupt"))
+      await waitFor(() =>
+        expect(mocks.interruptSessionTurn).toHaveBeenCalledTimes(1)
+      )
+    } else expect(screen.queryByTestId("remote-control-interrupt")).toBeNull()
+    expect(input().value).toBe("keep pending draft")
+  }
+)
+
 it("retains the same draft, caret, focus and textarea when control is revoked", async () => {
   const [access, setAccess] = createSignal<
     Pick<RemoteSessionControl, "capabilities" | "permissionReason">
@@ -756,9 +844,9 @@ it("does not restore an ordinary Ditto-chat draft into terminal input", () => {
 
 it("rechecks owner attachment permission after a held upload", async () => {
   const [owner, setOwner] = createSignal(true)
-  let finish!: (value: { fileID: string }) => void
+  let finish!: (value: EagerUpload) => void
   mocks.uploadFile.mockReturnValue(
-    new Promise<{ fileID: string }>((resolve) => {
+    new Promise<EagerUpload>((resolve) => {
       finish = resolve
     })
   )
@@ -781,7 +869,7 @@ it("rechecks owner attachment permission after a held upload", async () => {
   fireEvent.click(screen.getByTestId("remote-control-send"))
   await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalled())
   setOwner(false)
-  finish({ fileID: "owner-upload" })
+  finish(blobReceipt)
   await waitFor(() =>
     expect(screen.getByTestId("remote-control-send").textContent).toContain(
       "Send"
@@ -834,4 +922,773 @@ it("does not surface a stale Stop failure after the viewed scope changed", async
     ).toBe(false)
   )
   expect(mocks.fileErrorNotification).not.toHaveBeenCalled()
+})
+
+describe("blob-backed remote input", () => {
+  const mirror = () =>
+    readLocalDraft({
+      uid: "test-user",
+      accountVersion: 1,
+      agentID: "remote-control:external:inference-abc",
+      kgID: "",
+      localOnly: true,
+    })
+  const select = (...files: File[]) => {
+    const picker = document.getElementById(
+      "remote-control-file-input"
+    ) as HTMLInputElement
+    Object.defineProperty(picker, "files", {
+      configurable: true,
+      value: files,
+    })
+    fireEvent.change(picker)
+  }
+  const send = () => fireEvent.click(screen.getByTestId("remote-control-send"))
+  beforeEach(() => {
+    mocks.uploadFile.mockReset().mockResolvedValue(blobReceipt)
+    mocks.submitSessionTurn.mockReset().mockResolvedValue({
+      turnId: "blob-turn",
+      status: "delivered",
+    })
+    mocks.getSessionCommands.mockResolvedValue({ mode: "tui", commands: [] })
+  })
+
+  it("waits for every file and retries only failed uploads before one native submission", async () => {
+    const a = new File(["a"], "a.png", { type: "image/png" })
+    const b = new File(["b"], "b.png", { type: "image/png" })
+    const second = {
+      ...blobReceipt,
+      contentId: "1caa950d-d595-4f39-8276-b44f3ff9f005",
+    }
+    let fail = true
+    mocks.uploadFile.mockImplementation(async (file: File) => {
+      if (file === b && fail) throw new Error("upload failed")
+      return file === a ? blobReceipt : second
+    })
+    renderComposer(localOnline)
+    select(a, b)
+    fireEvent.input(input(), { target: { value: "compare both" } })
+    send()
+    await waitFor(() => expect(mocks.fileErrorNotification).toHaveBeenCalled())
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    expect(input().value).toBe("compare both")
+    expect(mirror()?.meta?.attachments?.map((file) => file.name)).toEqual([
+      "a.png",
+      "b.png",
+    ])
+    fail = false
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    expect(mocks.uploadFile.mock.calls.map(([file]) => file.name)).toEqual([
+      "a.png",
+      "b.png",
+      "b.png",
+    ])
+    expect(mocks.submitSessionTurn.mock.calls[0][1]).toMatchObject({
+      text: "compare both",
+      attachmentIds: [blobReceipt.contentId, second.contentId],
+      attachments: [
+        { id: blobReceipt.contentId, name: "a.png" },
+        { id: second.contentId, name: "b.png" },
+      ],
+    })
+    await waitFor(() => expect(input().value).toBe(""))
+    expect(mirror()).toBeNull()
+  })
+
+  it("retains staged IDs after native admission fails without uploading them twice", async () => {
+    mocks.submitSessionTurn.mockRejectedValueOnce(new Error("admission failed"))
+    renderComposer(localOnline)
+    select(new File(["image"], "diagram.png", { type: "image/png" }))
+    fireEvent.input(input(), { target: { value: "inspect diagram" } })
+    send()
+    await waitFor(() => expect(mocks.fileErrorNotification).toHaveBeenCalled())
+    expect(input().value).toBe("inspect diagram")
+    expect(screen.getByText("diagram.png")).toBeTruthy()
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(2)
+    )
+    expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+    expect(mocks.submitSessionTurn.mock.calls[1][1]).toEqual(
+      mocks.submitSessionTurn.mock.calls[0][1]
+    )
+  })
+
+  it("does not submit a snapshot after the selected files change during an upload", async () => {
+    let finish!: (receipt: EagerUpload) => void
+    mocks.uploadFile.mockReturnValue(
+      new Promise((resolve) => (finish = resolve))
+    )
+    renderComposer(localOnline)
+    select(new File(["a"], "old.png"))
+    fireEvent.input(input(), { target: { value: "review files" } })
+    send()
+    await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1))
+    select(new File(["b"], "new.png"))
+    finish(blobReceipt)
+    await waitFor(() =>
+      expect(mocks.toast.message).toHaveBeenCalledWith(
+        "Attachments changed. Review and send again."
+      )
+    )
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    expect(mirror()?.meta?.attachments?.map((file) => file.name)).toEqual([
+      "old.png",
+      "new.png",
+    ])
+    expect(input().value).toBe("review files")
+  })
+
+  it("rechecks selected-file revision after awaiting a ready upload batch", async () => {
+    renderComposer(localOnline)
+    select(new File(["old"], "staged.png"))
+    fireEvent.input(input(), { target: { value: "review current selection" } })
+    mocks.afterStage = () => select(new File(["new"], "not-staged.png"))
+    send()
+    await waitFor(() =>
+      expect(mocks.toast.message).toHaveBeenCalledWith(
+        "Attachments changed. Review and send again."
+      )
+    )
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+    expect(mirror()?.meta?.attachments?.map((file) => file.name)).toEqual([
+      "staged.png",
+      "not-staged.png",
+    ])
+    expect(input().value).toBe("review current selection")
+  })
+
+  it("keeps reselected files and newer text when an older delivered receipt arrives", async () => {
+    let finish!: (result: unknown) => void
+    mocks.submitSessionTurn.mockReturnValue(
+      new Promise((resolve) => (finish = resolve))
+    )
+    renderComposer(localOnline)
+    const file = new File(["same image"], "same.png")
+    select(file)
+    fireEvent.input(input(), { target: { value: "old text" } })
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Remove same.png" }))
+    select(file)
+    fireEvent.input(input(), { target: { value: "new text" } })
+    finish({ turnId: "old", status: "delivered" })
+    await waitFor(() => expect(mocks.touchSession).toHaveBeenCalled())
+    expect(input().value).toBe("new text")
+    expect(screen.getByText("same.png")).toBeTruthy()
+    expect(mirror()?.prompt).toBe("new text")
+    expect(mirror()?.meta?.attachments?.map((file) => file.name)).toEqual([
+      "same.png",
+    ])
+  })
+
+  it("restores file names as reattachment requests and fences a disposed receipt", async () => {
+    let finish!: (result: unknown) => void
+    mocks.submitSessionTurn.mockReturnValue(
+      new Promise((resolve) => (finish = resolve))
+    )
+    const old = renderComposer(localOnline)
+    select(new File(["private bytes"], "restore.png", { type: "image/png" }))
+    fireEvent.input(input(), { target: { value: "restore my draft" } })
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    expect(JSON.stringify(mirror())).not.toContain(blobReceipt.contentId)
+    expect(JSON.stringify(mirror())).not.toContain(blobReceipt.url)
+    old.unmount()
+    renderComposer(localOnline)
+    expect(mirror()?.prompt).toBe("restore my draft")
+    expect(mirror()?.meta?.attachments?.[0].name).toBe("restore.png")
+    expect(input().value).toBe("restore my draft")
+    expect(screen.getByText("Reattach")).toBeTruthy()
+    expect(
+      (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
+    ).toBe(true)
+    fireEvent.input(input(), { target: { value: "new mounted draft" } })
+    finish({ turnId: "disposed", status: "delivered" })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mirror()?.prompt).toBe("new mounted draft")
+    expect(mirror()?.meta?.attachments?.[0].name).toBe("restore.png")
+    expect(input().value).toBe("new mounted draft")
+    expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+  })
+
+  it("blocks cloud continuation while selected attachments cannot be carried", () => {
+    renderComposer({
+      ...localOnline,
+      host: { ...localOnline.host!, online: false },
+    })
+    select(new File(["image"], "local.png"))
+    fireEvent.input(input(), { target: { value: "keep both" } })
+    expect(
+      (screen.getByTestId("remote-control-continue-cloud") as HTMLButtonElement)
+        .disabled
+    ).toBe(true)
+    expect(
+      screen.getByText("Remove attachments before continuing in the cloud.")
+    ).toBeTruthy()
+    fireEvent.click(screen.getByTestId("remote-control-continue-cloud"))
+    expect(mocks.continueSessionInCloud).not.toHaveBeenCalled()
+    expect(mocks.uploadFile).not.toHaveBeenCalled()
+    expect(mirror()?.prompt).toBe("keep both")
+    expect(mirror()?.meta?.attachments?.[0].name).toBe("local.png")
+  })
+
+  it("keeps granted text-only sends working without upload permission", async () => {
+    renderComposer(localOnline, session, () => ({
+      capabilities: { ...noRemoteSessionCapabilities, canPrompt: true },
+      permissionReason: "granted",
+    }))
+    fireEvent.input(input(), { target: { value: "trusted plain text" } })
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    expect(mocks.submitSessionTurn.mock.calls[0][1]).toEqual({
+      text: "trusted plain text",
+      attachmentIds: [],
+      kind: "prompt",
+    })
+    expect(mocks.uploadFile).not.toHaveBeenCalled()
+  })
+
+  it("submits a long Unicode prompt intact alongside its file", async () => {
+    renderComposer(localOnline)
+    const text = "Screenshot context 🖼️\n".repeat(4096) + "last line"
+    select(new File(["image"], "long-context.png"))
+    fireEvent.input(input(), { target: { value: text } })
+    expect(mirror()?.prompt).toBe(text)
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    expect(mocks.submitSessionTurn.mock.calls[0][1].text).toBe(text)
+    expect(mocks.submitSessionTurn.mock.calls[0][1].attachmentIds).toEqual([
+      blobReceipt.contentId,
+    ])
+  })
+
+  it.each(["delivered", "queued"])(
+    "restores an admitted %s message only after explicit action on a failed host receipt",
+    async (status) => {
+      mocks.submitSessionTurn.mockResolvedValue({
+        turnId: "host-failed",
+        status,
+      })
+      const [control, setControl] = createSignal<SessionControl>(localOnline)
+      renderComposer(localOnline, session, undefined, () => true, control)
+      select(new File(["image"], "retry.png"))
+      fireEvent.input(input(), { target: { value: "inspect this image" } })
+      send()
+      await waitFor(() => expect(input().value).toBe(""))
+      expect(screen.queryByText("retry.png")).toBeNull()
+      setControl({
+        ...localOnline,
+        lastTurn: {
+          turnId: "host-failed",
+          status: "failed",
+          reason: "PRIVATE_SIGNED_URL_SENTINEL",
+        },
+      })
+      await waitFor(() =>
+        expect(screen.getByTestId("remote-control-failed")).toBeTruthy()
+      )
+      expect(input().value).toBe("")
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      expect(document.body.textContent).not.toContain(
+        "PRIVATE_SIGNED_URL_SENTINEL"
+      )
+      expect(
+        JSON.stringify(mocks.fileErrorNotification.mock.calls)
+      ).not.toContain("PRIVATE_SIGNED_URL_SENTINEL")
+      fireEvent.click(screen.getByTestId("remote-control-restore-failed"))
+      expect(input().value).toBe("inspect this image")
+      expect(screen.getByText("retry.png")).toBeTruthy()
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      expect(mirror()?.prompt).toBe("inspect this image")
+      expect(mirror()?.meta?.attachments?.[0].name).toBe("retry.png")
+      mocks.submitSessionTurn.mockResolvedValue({
+        turnId: "retry",
+        status: "delivered",
+      })
+      send()
+      await waitFor(() =>
+        expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(2)
+      )
+      expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+      expect(mocks.submitSessionTurn.mock.calls[1][1].attachmentIds).toEqual([
+        blobReceipt.contentId,
+      ])
+    }
+  )
+
+  it.each(["text", "file", "both"])(
+    "keeps newer %s data when an older admitted message later fails",
+    async (kind) => {
+      let finish!: (receipt: unknown) => void
+      mocks.submitSessionTurn.mockReturnValue(
+        new Promise((resolve) => (finish = resolve))
+      )
+      const [control, setControl] = createSignal<SessionControl>(localOnline)
+      renderComposer(localOnline, session, undefined, () => true, control)
+      select(new File(["old"], "old.png"))
+      fireEvent.input(input(), { target: { value: "old body" } })
+      send()
+      await waitFor(() =>
+        expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      )
+      const newerText = kind === "file" ? "" : "new body"
+      fireEvent.input(input(), { target: { value: newerText } })
+      if (kind !== "text") select(new File(["new"], "new.png"))
+      const field = input()
+      field.focus()
+      field.setSelectionRange(
+        Math.min(3, newerText.length),
+        Math.min(3, newerText.length)
+      )
+      finish({ turnId: "old-turn", status: "delivered" })
+      await waitFor(() => expect(screen.queryByText("old.png")).toBeNull())
+      setControl({
+        ...localOnline,
+        lastTurn: { turnId: "old-turn", status: "failed" },
+      })
+      await waitFor(() =>
+        expect(screen.getByTestId("remote-control-failed")).toBeTruthy()
+      )
+      expect(
+        (
+          screen.getByTestId(
+            "remote-control-restore-failed"
+          ) as HTMLButtonElement
+        ).disabled
+      ).toBe(true)
+      fireEvent.click(screen.getByTestId("remote-control-restore-failed"))
+      expect(input()).toBe(field)
+      expect(field.value).toBe(newerText)
+      expect(field.selectionStart).toBe(Math.min(3, newerText.length))
+      expect(document.activeElement).toBe(field)
+      if (kind !== "text") expect(screen.getByText("new.png")).toBeTruthy()
+      expect(mirror()?.prompt).toBe(newerText)
+      expect(
+        (mirror()?.meta?.attachments ?? []).map((file) => file.name)
+      ).toEqual(kind === "text" ? [] : ["new.png"])
+    }
+  )
+
+  it("restores an ACKed recovery after remount with explicit file reattachment", async () => {
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "after-reload",
+      status: "delivered",
+    })
+    const view = renderComposer(localOnline)
+    select(new File(["image"], "reattach.png"))
+    fireEvent.input(input(), { target: { value: "recover after reload" } })
+    send()
+    await waitFor(() => expect(input().value).toBe(""))
+    view.unmount()
+    renderComposer({
+      ...localOnline,
+      lastTurn: { turnId: "after-reload", status: "failed" },
+    })
+    expect(input().value).toBe("")
+    fireEvent.click(screen.getByTestId("remote-control-restore-failed"))
+    expect(mirror()?.prompt).toBe("recover after reload")
+    expect(mirror()?.meta?.attachments?.[0].name).toBe("reattach.png")
+    expect(input().value).toBe("recover after reload")
+    expect(screen.getByText("Reattach")).toBeTruthy()
+    expect(
+      (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
+    ).toBe(true)
+    expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows a failed host receipt before the admission response without automatically restoring", async () => {
+    let finish!: (receipt: unknown) => void
+    mocks.submitSessionTurn.mockReturnValue(
+      new Promise((resolve) => (finish = resolve))
+    )
+    const [control, setControl] = createSignal<SessionControl>(localOnline)
+    renderComposer(localOnline, session, undefined, () => true, control)
+    fireEvent.input(input(), { target: { value: "failed before ACK" } })
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    setControl({
+      ...localOnline,
+      lastTurn: { turnId: "early-failure", status: "failed" },
+    })
+    expect(screen.getByTestId("remote-control-failed")).toBeTruthy()
+    finish({ turnId: "early-failure", status: "delivered" })
+    await waitFor(() => expect(input().value).toBe(""))
+    expect(screen.getByTestId("remote-control-restore-failed")).toBeTruthy()
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not clear a current draft when the API changes during admission", async () => {
+    let finish!: (receipt: unknown) => void
+    mocks.submitSessionTurn.mockReturnValue(
+      new Promise((resolve) => (finish = resolve))
+    )
+    renderComposer(localOnline)
+    select(new File(["image"], "keep.png"))
+    fireEvent.input(input(), { target: { value: "keep this draft" } })
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    mocks.api = "https://other-api.example.test"
+    finish({ turnId: "old-api", status: "delivered" })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(input().value).toBe("keep this draft")
+    expect(screen.getByText("keep.png")).toBeTruthy()
+    expect(mirror()?.prompt).toBe("keep this draft")
+    expect(mirror()?.meta?.attachments?.[0].name).toBe("keep.png")
+    expect(mocks.touchSession).not.toHaveBeenCalled()
+    expect(mocks.toast.warning).not.toHaveBeenCalled()
+  })
+
+  it("blocks an unchanged admitted draft after quota failure, including a finished receipt", async () => {
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "admitted",
+      status: "delivered",
+    })
+    const [control, setControl] = createSignal<SessionControl>(localOnline)
+    renderComposer(localOnline, session, undefined, () => true, control)
+    select(new File(["image"], "keep-quota.png"))
+    fireEvent.input(input(), { target: { value: "already submitted" } })
+    const blocked = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError")
+    })
+    try {
+      send()
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("remote-control-retained-admission")
+        ).toBeTruthy()
+      )
+      expect(
+        (screen.getByTestId("remote-control-send") as HTMLButtonElement)
+          .disabled
+      ).toBe(true)
+      setControl({
+        ...localOnline,
+        lastTurn: { turnId: "admitted", status: "finished" },
+      })
+      expect(input().value).toBe("already submitted")
+      expect(screen.getByText("keep-quota.png")).toBeTruthy()
+      fireEvent.keyDown(input(), { key: "Enter" })
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      fireEvent.input(input(), {
+        target: { value: "a new intentional message" },
+      })
+      expect(
+        (screen.getByTestId("remote-control-send") as HTMLButtonElement)
+          .disabled
+      ).toBe(false)
+      expect(
+        screen.queryByTestId("remote-control-retained-admission")
+      ).toBeNull()
+    } finally {
+      blocked.mockRestore()
+    }
+  })
+
+  it("allows explicit retry only for the retained admission's failed receipt and reuses its upload", async () => {
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "admitted",
+      status: "delivered",
+    })
+    const [control, setControl] = createSignal<SessionControl>(localOnline)
+    renderComposer(localOnline, session, undefined, () => true, control)
+    select(new File(["image"], "retry-quota.png"))
+    fireEvent.input(input(), { target: { value: "retry only on failure" } })
+    const blocked = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError")
+    })
+    try {
+      send()
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("remote-control-retained-admission")
+        ).toBeTruthy()
+      )
+      setControl({
+        ...localOnline,
+        lastTurn: { turnId: "different", status: "failed" },
+      })
+      expect(
+        (screen.getByTestId("remote-control-send") as HTMLButtonElement)
+          .disabled
+      ).toBe(true)
+      setControl({
+        ...localOnline,
+        lastTurn: { turnId: "admitted", status: "failed" },
+      })
+      expect(
+        (screen.getByTestId("remote-control-send") as HTMLButtonElement)
+          .disabled
+      ).toBe(false)
+      mocks.submitSessionTurn.mockResolvedValue({
+        turnId: "retry",
+        status: "delivered",
+      })
+      send()
+      await waitFor(() =>
+        expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(2)
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("remote-control-retained-admission")
+        ).toBeTruthy()
+      )
+      expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+      expect(mocks.submitSessionTurn.mock.calls[1][1].attachmentIds).toEqual([
+        blobReceipt.contentId,
+      ])
+      setControl({
+        ...localOnline,
+        lastTurn: { turnId: "admitted", status: "failed" },
+      })
+      expect(
+        (screen.getByTestId("remote-control-send") as HTMLButtonElement)
+          .disabled
+      ).toBe(true)
+      expect(input().value).toBe("retry only on failure")
+    } finally {
+      blocked.mockRestore()
+    }
+  })
+
+  it("unlocks an explicit restored draft after a different retained admission and a cloud handoff without navigation", async () => {
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "quota-A",
+      status: "delivered",
+    })
+    mocks.continueSessionInCloud.mockResolvedValue({ jobId: "cloud-job" })
+    const [control, setControl] = createSignal<SessionControl>(localOnline)
+    renderComposer(localOnline, session, undefined, () => true, control)
+    fireEvent.input(input(), {
+      target: { value: "A retained after backup failure" },
+    })
+    const blocked = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError")
+    })
+    try {
+      send()
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("remote-control-retained-admission")
+        ).toBeTruthy()
+      )
+    } finally {
+      blocked.mockRestore()
+    }
+    setControl({
+      ...localOnline,
+      host: { ...localOnline.host!, online: false },
+      lastTurn: { turnId: "quota-A", status: "failed" },
+    })
+    fireEvent.click(screen.getByTestId("remote-control-continue-cloud"))
+    await waitFor(() => expect(input().value).toBe(""))
+    expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
+    writeLocalDraft(
+      {
+        uid: "test-user",
+        accountVersion: 1,
+        kgID: "",
+        agentID: `remote-recovery:${JSON.stringify([mocks.api, "external:inference-abc", "abc", "other-tab-B"])}`,
+        localOnly: true,
+      },
+      { prompt: "B explicitly restored", updatedAt: Date.now() }
+    )
+    setControl({
+      ...localOnline,
+      lastTurn: { turnId: "other-tab-B", status: "failed" },
+    })
+    expect(screen.getByTestId("remote-control-retained-admission")).toBeTruthy()
+    fireEvent.click(screen.getByTestId("remote-control-restore-failed"))
+    expect(input().value).toBe("B explicitly restored")
+    expect(
+      (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
+    ).toBe(false)
+    expect(screen.queryByTestId("remote-control-retained-admission")).toBeNull()
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(2)
+    )
+  })
+
+  it("keeps the draft and files if an admitted message's recovery mirror cannot be saved", async () => {
+    renderComposer(localOnline)
+    select(new File(["image"], "quota.png"))
+    fireEvent.input(input(), { target: { value: "keep on quota failure" } })
+    const blocked = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError")
+    })
+    try {
+      send()
+      await waitFor(() =>
+        expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      )
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(input().value).toBe("keep on quota failure")
+      expect(screen.getByText("quota.png")).toBeTruthy()
+      expect(mirror()?.prompt).toBe("keep on quota failure")
+      expect(mirror()?.meta?.attachments?.[0].name).toBe("quota.png")
+      expect(mocks.toast.warning).toHaveBeenCalledWith(
+        "Message submitted. Your draft is kept because recovery could not be saved."
+      )
+    } finally {
+      blocked.mockRestore()
+    }
+  })
+})
+
+it("reports an unsuccessful recovery restore without focusing or overwriting the draft", async () => {
+  mocks.submitSessionTurn.mockResolvedValue({
+    turnId: "restore-failed",
+    status: "delivered",
+  })
+  const [control, setControl] = createSignal<SessionControl>(localOnline)
+  renderComposer(localOnline, session, undefined, () => true, control)
+  const picker = document.getElementById(
+    "remote-control-file-input"
+  ) as HTMLInputElement
+  Object.defineProperty(picker, "files", {
+    configurable: true,
+    value: [new File(["image"], "restore-failed.png")],
+  })
+  fireEvent.change(picker)
+  fireEvent.input(input(), { target: { value: "Recover this original" } })
+  fireEvent.click(screen.getByTestId("remote-control-send"))
+  await waitFor(() => expect(input().value).toBe(""))
+  setControl({
+    ...localOnline,
+    lastTurn: { turnId: "restore-failed", status: "failed" },
+  })
+  const restore = await screen.findByTestId("remote-control-restore-failed")
+  mocks.rejectRestore = true
+  const focus = vi.spyOn(input(), "focus")
+  fireEvent.click(restore)
+  expect(mocks.toast.error).toHaveBeenCalledWith(
+    "Could not restore the message. Reattach the files and try again."
+  )
+  expect(focus).not.toHaveBeenCalled()
+  expect(input().value).toBe("")
+  expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+  mocks.rejectRestore = false
+  fireEvent.click(restore)
+  expect(input().value).toBe("Recover this original")
+  expect(screen.getByText("restore-failed.png")).toBeTruthy()
+  expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+})
+
+it("reports staging invalidated by the API without sending or losing input", async () => {
+  let finish!: (receipt: EagerUpload) => void
+  mocks.uploadFile.mockReturnValue(
+    new Promise<EagerUpload>((resolve) => (finish = resolve))
+  )
+  renderComposer(localOnline)
+  const picker = document.getElementById(
+    "remote-control-file-input"
+  ) as HTMLInputElement
+  Object.defineProperty(picker, "files", {
+    configurable: true,
+    value: [new File(["image"], "old-api.png")],
+  })
+  fireEvent.change(picker)
+  fireEvent.input(input(), { target: { value: "Keep this snapshot" } })
+  fireEvent.click(screen.getByTestId("remote-control-send"))
+  await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1))
+  mocks.api = "https://different-preview-api.heyditto.ai"
+  finish(blobReceipt)
+  await waitFor(() =>
+    expect(mocks.toast.message).toHaveBeenCalledWith(
+      "Could not send. Review the composer and try again."
+    )
+  )
+  expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+  expect(input().value).toBe("Keep this snapshot")
+  expect(screen.getByText("old-api.png")).toBeTruthy()
+})
+
+it("warns when protected-only quota prevents saving the current draft, without deleting backups or losing input", async () => {
+  const backup = {
+    uid: "test-user",
+    accountVersion: 1,
+    agentID:
+      'remote-recovery:["https://pr-test-api.heyditto.ai","external:inference-abc","abc","unresolved"]',
+    kgID: "",
+    localOnly: true,
+  }
+  writeLocalDraft(
+    backup,
+    { prompt: "Only uncertain backup", updatedAt: 1 },
+    { evictOnQuota: false }
+  )
+  const original = readLocalDraft(backup)
+  renderComposer(localOnline)
+  const field = input()
+  const reject = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new DOMException("QuotaExceededError")
+  })
+  try {
+    fireEvent.input(field, { target: { value: "Latest unsaved text" } })
+    const picker = document.getElementById(
+      "remote-control-file-input"
+    ) as HTMLInputElement
+    Object.defineProperty(picker, "files", {
+      configurable: true,
+      value: [new File(["image"], "keep-local.png")],
+    })
+    fireEvent.change(picker)
+    expect(
+      screen.getByTestId("remote-control-draft-unsaved").textContent
+    ).toContain("aren't saved")
+    expect(
+      screen.getByTestId("remote-control-draft-unsaved").textContent
+    ).toContain("before reloading")
+    expect(input()).toBe(field)
+    expect(input().value).toBe("Latest unsaved text")
+    expect(screen.getByText("keep-local.png")).toBeTruthy()
+    expect(readLocalDraft(backup)).toEqual(original)
+    expect(
+      readLocalDraft({
+        uid: "test-user",
+        accountVersion: 1,
+        agentID: "remote-control:external:inference-abc",
+        kgID: "",
+        localOnly: true,
+      })
+    ).toBeNull()
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+  } finally {
+    reject.mockRestore()
+  }
+  fireEvent.input(field, { target: { value: "Latest saved text" } })
+  await waitFor(() =>
+    expect(screen.queryByTestId("remote-control-draft-unsaved")).toBeNull()
+  )
+  expect(input()).toBe(field)
+  expect(input().value).toBe("Latest saved text")
+  expect(readLocalDraft(backup)).toEqual(original)
+  expect(
+    readLocalDraft({
+      uid: "test-user",
+      accountVersion: 1,
+      agentID: "remote-control:external:inference-abc",
+      kgID: "",
+      localOnly: true,
+    })?.prompt
+  ).toBe("Latest saved text")
+  expect(screen.getByText("keep-local.png")).toBeTruthy()
 })

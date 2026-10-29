@@ -1,10 +1,12 @@
-import { Loader2, Paperclip, Square, X } from "lucide-solid"
-import type { User } from "firebase/auth"
+import { Check, CircleAlert, Loader2, Paperclip, Square, X } from "lucide-solid"
+import { Key } from "@solid-primitives/keyed"
 import {
+  batch,
   createEffect,
   createMemo,
   createSignal,
   For,
+  onCleanup,
   Show,
   untrack,
 } from "solid-js"
@@ -21,7 +23,9 @@ import {
 } from "@/api/sessionControl"
 import { inferenceHarnessLabel, type Session } from "@/api/sessions"
 import { continueSessionInCloud } from "@/api/sessionControl"
-import { uploadFile } from "@/api/userContent"
+import { getAPIBaseURL } from "@/firebaseConfig"
+import { useRemoteAttachments } from "@/hooks/useRemoteAttachments"
+import { useRemoteTurnRecovery } from "@/hooks/useRemoteTurnRecovery"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { usePlanTierName } from "@/hooks/usePlanTierName"
 import {
@@ -30,17 +34,15 @@ import {
   validTrustedSessionText,
 } from "@/api/remoteSessionAccess"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
-import type { RemoteSessionController } from "@/hooks/useRemoteSession"
+import type {
+  RemoteSessionController,
+  RemoteSessionScope,
+} from "@/hooks/useRemoteSession"
 import RemoteSessionAccessDialog from "@/components/RemoteSessionAccessDialog"
 import { notifyError } from "@/lib/errors"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { sessionConnectionLabel } from "@/lib/remoteSessions"
-
-type PendingAttachment = {
-  key: string
-  file: File
-}
 
 export type RemoteControlComposerProps = {
   threadId: string
@@ -63,8 +65,13 @@ export default function RemoteControlComposer(
   const t = useT()
   const threads = useThreads()
   const [text, setText] = createSignal("")
-  const [attachments, setAttachments] = createSignal<PendingAttachment[]>([])
-  const [uploading, setUploading] = createSignal(false)
+  const files = useRemoteAttachments({
+    scope: props.remote.scope,
+    canUpload: () => canAttach(),
+    onChange: () => persistDraft(),
+  })
+  const attachments = files.selected
+  const uploading = files.uploading
   const [tierLocked, setTierLocked] = createSignal(false)
   const [hostOffline, setHostOffline] = createSignal(false)
   const [continuing, setContinuing] = createSignal(false)
@@ -80,6 +87,10 @@ export default function RemoteControlComposer(
     }
   const canPrompt = () => control().capabilities.canPrompt
   const canAttach = () => canPrompt() && control().permissionReason === "owner"
+  const recovery = useRemoteTurnRecovery({
+    scope: props.remote.scope,
+    lastTurn: () => control().lastTurn,
+  })
   const submit = {
     get isPending() {
       return props.remote.pending()
@@ -103,7 +114,23 @@ export default function RemoteControlComposer(
   let fileInput: HTMLInputElement | undefined
   let textarea: HTMLTextAreaElement | undefined
   let inputRevision = 0
+  const [retainedAdmission, setRetainedAdmission] = createSignal<{
+    scope: RemoteSessionScope
+    api: string
+    turnId: string
+    inputRevision: number
+    fileRevision: number
+  } | null>(null)
   let hydratedDraftKey = ""
+  let hydratedScope: ReturnType<RemoteSessionController["scope"]> = null
+  let disposed = false
+  let sendGeneration = 0
+  onCleanup(() => {
+    disposed = true
+  })
+  const stillCurrent = (
+    scope: NonNullable<ReturnType<RemoteSessionController["scope"]>>
+  ) => !disposed && props.remote.isCurrent(scope)
   const draft = useComposerDraft({
     // Remote terminal input is a distinct compose mode from a Ditto chat draft.
     agentID: () => `remote-control:${props.threadId}`,
@@ -111,15 +138,22 @@ export default function RemoteControlComposer(
     localOnly: true,
     enabled: () => !!props.remote.scope(),
   })
+  const persistDraft = (prompt = text()) =>
+    draft.save(prompt, { attachments: files.draftRefs() })
   createEffect(() => {
     const key = draft.scopeKey()
-    if (key === hydratedDraftKey) return
+    const scope = props.remote.scope()
+    if (key === hydratedDraftKey && scope === hydratedScope) return
     hydratedDraftKey = key
+    hydratedScope = scope
     inputRevision++
-    setText(untrack(() => draft.hydration()?.prompt ?? ""))
-    setAttachments([])
+    const restored = untrack(() => draft.hydration())
+    setText(restored?.prompt ?? "")
+    setRetainedAdmission(null)
+    files.hydrate(restored?.meta?.attachments ?? [])
     setHostOffline(false)
     setTierLocked(false)
+    setContinuing(false)
     setPromptAnswer("")
     setAnsweredPromptId(null)
     setDismissedTurnId(null)
@@ -128,8 +162,9 @@ export default function RemoteControlComposer(
   const editText = (value: string) => {
     if (!canPrompt()) return
     inputRevision++
+    setRetainedAdmission(null)
     setText(value)
-    draft.save(value)
+    persistDraft(value)
   }
   const invalidTrustedText = () =>
     control().permissionReason === "granted" && !validTrustedSessionText(text())
@@ -190,11 +225,11 @@ export default function RemoteControlComposer(
     if (!scope) return
     try {
       await answer.mutateAsync({ promptId, value })
-      if (!props.remote.isCurrent(scope)) return
+      if (!stillCurrent(scope)) return
       setAnsweredPromptId(promptId)
       setPromptAnswer("")
     } catch (error) {
-      if (props.remote.isCurrent(scope))
+      if (stillCurrent(scope))
         notifyError(error, t, { operation: t(msg("Could not answer")) })
     }
   }
@@ -223,85 +258,155 @@ export default function RemoteControlComposer(
   const online = () => (isLocal() ? control().host?.online === true : true)
   const turnRunning = () =>
     control().lastTurn?.status === "running" ||
+    control().lastTurn?.status === "unknown" ||
     (!channels() && control().lastTurn?.status === "delivered") ||
     submit.isPending
   const capsuleId = () =>
     props.session?.metadata?.inference?.teleport?.capsuleId
+  const unchangedAdmission = () => {
+    const retained = retainedAdmission()
+    if (
+      !retained ||
+      !stillCurrent(retained.scope) ||
+      retained.api !== getAPIBaseURL() ||
+      retained.inputRevision !== inputRevision ||
+      retained.fileRevision !== files.revision()
+    )
+      return false
+    const turn = control().lastTurn
+    return turn?.turnId !== retained.turnId || turn.status !== "failed"
+  }
   const canSend = () =>
     canPrompt() &&
+    !unchangedAdmission() &&
     !invalidTrustedText() &&
-    (attachments().length === 0 || canAttach()) &&
+    files.missing().length === 0 &&
+    (files.count() === 0 || canAttach()) &&
     !uploading() &&
     !turnRunning() &&
     !submit.isPending &&
-    (text().trim().length > 0 || attachments().length > 0)
+    (text().trim().length > 0 || files.count() > 0)
 
-  const addFiles = (files: Iterable<File>) => {
-    if (!canAttach()) return
-    const next = Array.from(files).map((file) => ({
-      key: `${file.name}-${file.size}-${file.lastModified}-${Math.random()}`,
-      file,
-    }))
-    if (next.length) setAttachments((prev) => [...prev, ...next])
+  const failedTurn = () => {
+    const turn = control().lastTurn
+    return turn?.status === "failed" ? turn : undefined
   }
-  const removeAttachment = (key: string) =>
-    setAttachments((prev) => prev.filter((a) => a.key !== key))
-
-  const uploadAll = async (
-    user: User
-  ): Promise<{
-    ids: string[]
-    consumed: string[]
-  } | null> => {
-    const pending = attachments()
-    if (!pending.length) return { ids: [], consumed: [] }
-    setUploading(true)
-    try {
-      const results = await Promise.all(
-        pending.map((a) => uploadFile(a.file, "remote-control", { user }))
-      )
-      const ids: string[] = []
-      const consumed: string[] = []
-      const failed: string[] = []
-      results.forEach((r, i) => {
-        if (r instanceof Error) failed.push(pending[i].file.name)
-        else {
-          ids.push(r.fileID)
-          consumed.push(pending[i].key)
-        }
-      })
-      if (failed.length === pending.length) {
-        toast.error(t(msg("Attachments failed to upload")))
-        return null
-      }
-      if (failed.length)
-        toast.warning(
-          t(msg("Some attachments failed: {{names}}"), {
-            names: failed.join(", "),
-          })
+  const reportedFailures = new Set<string>()
+  createEffect(() => {
+    const scope = props.remote.scope()
+    const turn = failedTurn()
+    if (!scope || !turn) return
+    const key = JSON.stringify([
+      scope.user.uid,
+      scope.accountVersion,
+      scope.graphKgId,
+      scope.threadId,
+      scope.controlId,
+      turn.turnId,
+    ])
+    if (reportedFailures.has(key)) return
+    reportedFailures.add(key)
+    // The host's free-form reason can contain private signed URLs. The wire
+    // carries no structured request ref here; retain the turn identity for
+    // normal feedback instead of guessing one from that text.
+    notifyError({ status: 502, code: "remote_host_turn_failed" }, t, {
+      operation: t(msg("Remote message failed")),
+      where: `Remote session ${scope.threadId}, turn ${turn.turnId}`,
+      id: `remote-host-failure:${key}`,
+    })
+  })
+  const canRestoreFailure = () => {
+    const saved = recovery.failure()
+    return (
+      !!saved &&
+      stillCurrent(saved.scope) &&
+      saved.api === getAPIBaseURL() &&
+      canPrompt() &&
+      !text() &&
+      files.count() === 0 &&
+      !submit.isPending &&
+      (saved.refs.length === 0 || canAttach())
+    )
+  }
+  const restoreFailure = () => {
+    const saved = recovery.failure()
+    if (!saved || !canRestoreFailure()) return
+    const revision = inputRevision
+    const fileRevision = files.revision()
+    if (
+      !stillCurrent(saved.scope) ||
+      recovery.failure() !== saved ||
+      inputRevision !== revision ||
+      files.revision() !== fileRevision
+    )
+      return
+    let restored = false
+    batch(() => {
+      if (saved.refs.length > 0 && !files.restore(saved.files, saved.refs))
+        return
+      restored = true
+      inputRevision++
+      setRetainedAdmission(null)
+      setText(saved.prompt)
+      persistDraft(saved.prompt)
+    })
+    if (!restored) {
+      toast.error(
+        t(
+          msg(
+            "Could not restore the message. Reattach the files and try again."
+          )
         )
-      return { ids, consumed }
-    } finally {
-      setUploading(false)
+      )
+      return
     }
+    textarea?.focus()
   }
+
+  const addFiles = files.add
+  const removeAttachment = files.remove
 
   const send = async () => {
     if (!canSend()) return
     const scope = props.remote.scope()
     if (!scope) return
+    const sending = ++sendGeneration
     const revision = inputRevision
     const body = text().trim()
     setTierLocked(false)
     setHostOffline(false)
-    const uploaded = await uploadAll(scope.user)
-    if (uploaded === null || !props.remote.isCurrent(scope) || !canPrompt())
+    const uploaded = await files.stage(scope)
+    if (!stillCurrent(scope) || sending !== sendGeneration) return
+    if (uploaded.kind === "failed") {
+      notifyError(uploaded.error, t, {
+        operation: t(msg("Could not upload attachments")),
+      })
       return
+    }
+    if (
+      uploaded.kind === "changed" ||
+      (uploaded.kind === "ready" && files.revision() !== uploaded.revision)
+    ) {
+      toast.message(t(msg("Attachments changed. Review and send again.")))
+      return
+    }
+    if (canPrompt() && files.count() > 0 && !canAttach()) {
+      toast.error(t(msg("Remove attachments to send text to this session")))
+      return
+    }
+    if (!canPrompt()) return
+    if (uploaded.kind !== "ready" || uploaded.api !== getAPIBaseURL()) {
+      toast.message(
+        t(msg("Could not send. Review the composer and try again."))
+      )
+      return
+    }
     if (uploaded.ids.length > 0 && !canAttach()) {
       toast.error(t(msg("Remove attachments to send text to this session")))
       return
     }
     const attachmentIds = uploaded.ids
+    const stagedFiles = files.snapshot(uploaded.keys)
     const parsed = parseCommandInput(body)
     const known = parsed
       ? catalog().find((c) => c.name === parsed.name)
@@ -319,29 +424,63 @@ export default function RemoteControlComposer(
         ? {
             text: body,
             attachmentIds,
+            ...(uploaded.names.length ? { attachments: uploaded.names } : {}),
             kind: "command",
             command: { name: known.name, args: parsed.args },
           }
-        : { text: body, attachmentIds, kind: "prompt" }
+        : {
+            text: body,
+            attachmentIds,
+            ...(uploaded.names.length ? { attachments: uploaded.names } : {}),
+            kind: "prompt",
+          }
+    const recoveryAttempt = recovery.prepare(scope, uploaded.api)
+    if (!recoveryAttempt) return
     try {
       const res = await submit.mutateAsync(params)
-      if (!props.remote.isCurrent(scope)) return
+      if (!stillCurrent(scope) || uploaded.api !== getAPIBaseURL()) return
       if (res.status === "host_offline") {
         setHostOffline(true)
         return
       }
-      if (inputRevision === revision) {
-        setText("")
-        draft.discard()
-      }
-      setAttachments((current) =>
-        current.filter((item) => !uploaded.consumed.includes(item.key))
+      if (!["queued", "delivered", "running", "finished"].includes(res.status))
+        return
+      const saved = recovery.remember(
+        recoveryAttempt,
+        res.turnId,
+        body,
+        stagedFiles
       )
+      if (saved) {
+        setRetainedAdmission(null)
+        batch(() => {
+          const ownsDraft =
+            inputRevision === revision && files.revision() === uploaded.revision
+          if (ownsDraft) setText("")
+          files.consume(uploaded.keys)
+          if (ownsDraft && files.count() === 0) draft.discard()
+        })
+      } else {
+        setRetainedAdmission({
+          scope,
+          api: uploaded.api,
+          turnId: res.turnId,
+          inputRevision: revision,
+          fileRevision: uploaded.revision,
+        })
+        toast.warning(
+          t(
+            msg(
+              "Message submitted. Your draft is kept because recovery could not be saved."
+            )
+          )
+        )
+      }
       threads.touchSession(scope.threadId)
       if (res.status === "queued")
         toast.message(t(msg("Queued — it runs when the host is free")))
     } catch (error) {
-      if (!props.remote.isCurrent(scope)) return
+      if (!stillCurrent(scope)) return
       if (isRemoteControlTierError(error)) {
         setTierLocked(true)
         return
@@ -357,7 +496,7 @@ export default function RemoteControlComposer(
     try {
       await interrupt.mutateAsync()
     } catch (error) {
-      if (props.remote.isCurrent(scope))
+      if (stillCurrent(scope))
         notifyError(error, t, { operation: t(msg("Could not interrupt")) })
     }
   }
@@ -366,18 +505,17 @@ export default function RemoteControlComposer(
     const capsule = capsuleId()
     const scope = props.remote.scope()
     if (!capsule || !scope || !control().capabilities.canContinueInCloud) return
+    if (unchangedAdmission()) return
+    if (files.count() > 0) {
+      toast.message(t(msg("Remove attachments before continuing in the cloud")))
+      return
+    }
     const revision = inputRevision
+    const fileRevision = files.revision()
     const prompt =
       text().trim() || t(msg("Continue where the local session left off."))
     setContinuing(true)
     try {
-      const uploaded = await uploadAll(scope.user)
-      if (
-        uploaded === null ||
-        !props.remote.isCurrent(scope) ||
-        !control().capabilities.canContinueInCloud
-      )
-        return
       const res = await continueSessionInCloud(
         capsule,
         {
@@ -387,19 +525,20 @@ export default function RemoteControlComposer(
         },
         scope.user
       )
-      if (!props.remote.isCurrent(scope)) return
-      if (inputRevision === revision) {
+      if (!stillCurrent(scope)) return
+      if (
+        inputRevision === revision &&
+        files.revision() === fileRevision &&
+        files.count() === 0
+      ) {
         setText("")
         draft.discard()
       }
-      setAttachments((current) =>
-        current.filter((item) => !uploaded.consumed.includes(item.key))
-      )
       setHostOffline(false)
       toast.success(t(msg("Continuing in the cloud")))
       if (res.threadId) threads.setActiveThreadId(res.threadId)
     } catch (error) {
-      if (!props.remote.isCurrent(scope)) return
+      if (!stillCurrent(scope)) return
       if (isRemoteControlTierError(error)) {
         setTierLocked(true)
         return
@@ -408,7 +547,7 @@ export default function RemoteControlComposer(
         operation: t(msg("Could not start the cloud session")),
       })
     } finally {
-      setContinuing(false)
+      if (stillCurrent(scope)) setContinuing(false)
     }
   }
 
@@ -584,6 +723,25 @@ export default function RemoteControlComposer(
         </div>
       </Show>
 
+      <Show
+        when={
+          !!props.remote.scope() &&
+          !draft.isDurable() &&
+          (text().length > 0 || files.count() > 0)
+        }
+      >
+        <p
+          class="mb-2 rounded-md border border-border bg-muted px-3 py-2 text-sm text-foreground"
+          role="alert"
+          data-testid="remote-control-draft-unsaved"
+        >
+          <T>
+            Your latest draft changes aren't saved. Keep this page open and copy
+            your text before reloading.
+          </T>
+        </p>
+      </Show>
+
       <Show when={props.session && sessionConnectionLabel(props.session)}>
         {(label) => <p class="mb-2 text-xs text-muted-foreground">{label()}</p>}
       </Show>
@@ -595,6 +753,23 @@ export default function RemoteControlComposer(
       <Show when={channels() && control().lastTurn?.status === "running"}>
         <p class="mb-2 text-xs text-muted-foreground" role="status">
           <T>Claude is working. Press Escape in its terminal to interrupt.</T>
+        </p>
+      </Show>
+      <Show when={control().lastTurn?.status === "unknown"}>
+        <p class="mb-2 text-xs text-muted-foreground" role="status">
+          <T>Waiting for the host to confirm this message's status.</T>
+        </p>
+      </Show>
+      <Show when={unchangedAdmission() && canPrompt()}>
+        <p
+          class="mb-2 text-xs text-muted-foreground"
+          role="status"
+          data-testid="remote-control-retained-admission"
+        >
+          <T>
+            This message was already submitted. Edit the retained draft before
+            sending again.
+          </T>
         </p>
       </Show>
       <Show when={!turnRunning() && control().lastTurn?.response}>
@@ -656,7 +831,9 @@ export default function RemoteControlComposer(
             <button
               type="button"
               class="ml-auto rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
-              disabled={continuing()}
+              disabled={
+                continuing() || files.count() > 0 || unchangedAdmission()
+              }
               onClick={() => void continueInCloud()}
               data-testid="remote-control-continue-cloud"
             >
@@ -664,6 +841,11 @@ export default function RemoteControlComposer(
                 <T>Continue in the cloud</T>
               </Show>
             </button>
+            <Show when={files.count() > 0}>
+              <span class="basis-full text-muted-foreground" role="status">
+                <T>Remove attachments before continuing in the cloud.</T>
+              </span>
+            </Show>
           </Show>
         </div>
       </Show>
@@ -757,6 +939,40 @@ export default function RemoteControlComposer(
         )}
       </Show>
 
+      <Show when={failedTurn()}>
+        <div
+          class="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 px-3 py-2 text-sm"
+          data-testid="remote-control-failed"
+          role="alert"
+        >
+          <CircleAlert class="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            <T>
+              The remote message failed. Review the session before trying again.
+            </T>
+          </span>
+          <Show when={recovery.failure()}>
+            <button
+              type="button"
+              class="ml-auto min-h-11 underline disabled:opacity-50"
+              disabled={!canRestoreFailure()}
+              onClick={restoreFailure}
+              data-testid="remote-control-restore-failed"
+            >
+              <T>Restore to retry</T>
+            </button>
+            <Show when={text() || files.count() > 0}>
+              <span class="basis-full text-muted-foreground">
+                <T>
+                  Your current draft is kept. Clear it before restoring the
+                  failed message.
+                </T>
+              </span>
+            </Show>
+          </Show>
+        </div>
+      </Show>
+
       <Show when={unsupportedTurn()}>
         {(turn) => (
           <div
@@ -835,17 +1051,59 @@ export default function RemoteControlComposer(
         </ul>
       </Show>
 
-      <Show when={attachments().length > 0}>
+      <Show when={files.count() > 0}>
         <ul class="mb-2 flex flex-wrap gap-1.5" aria-label="Attachments">
-          <For each={attachments()}>
+          <Key each={attachments()} by="key">
             {(a) => (
               <li class="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs">
-                <span class="truncate">{a.file.name}</span>
+                <span class="truncate">{a().file.name}</span>
+                <span
+                  class="inline-flex w-4 shrink-0 justify-center"
+                  role="status"
+                  aria-label={
+                    a().failed
+                      ? t(msg("Upload failed"))
+                      : a().uploaded
+                        ? t(msg("Ready"))
+                        : t(msg("Not uploaded"))
+                  }
+                >
+                  <Show
+                    when={a().failed}
+                    fallback={
+                      <Show when={a().uploaded}>
+                        <Check class="h-3 w-3" />
+                      </Show>
+                    }
+                  >
+                    <CircleAlert class="h-3 w-3 text-destructive" />
+                  </Show>
+                </span>
                 <button
                   type="button"
                   class="rounded-full p-0.5 hover:bg-muted"
-                  aria-label={t(msg("Remove {{name}}"), { name: a.file.name })}
-                  onClick={() => removeAttachment(a.key)}
+                  aria-label={t(msg("Remove {{name}}"), {
+                    name: a().file.name,
+                  })}
+                  onClick={() => removeAttachment(a().key)}
+                >
+                  <X class="h-3 w-3" />
+                </button>
+              </li>
+            )}
+          </Key>
+          <For each={files.missing()}>
+            {(item) => (
+              <li class="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs">
+                <span class="truncate">{item.name}</span>
+                <span class="text-muted-foreground">
+                  <T>Reattach</T>
+                </span>
+                <button
+                  type="button"
+                  class="rounded-full p-0.5 hover:bg-muted"
+                  aria-label={t(msg("Remove {{name}}"), { name: item.name })}
+                  onClick={() => removeAttachment(item.key)}
                 >
                   <X class="h-3 w-3" />
                 </button>
@@ -854,7 +1112,14 @@ export default function RemoteControlComposer(
           </For>
         </ul>
       </Show>
-      <Show when={canPrompt() && attachments().length > 0 && !canAttach()}>
+      <Show when={files.missing().length > 0}>
+        <p class="mb-2 text-sm text-muted-foreground" role="status">
+          <T>
+            Reattach or remove the files from your saved draft before sending.
+          </T>
+        </p>
+      </Show>
+      <Show when={canPrompt() && files.count() > 0 && !canAttach()}>
         <p
           class="mb-2 text-sm text-muted-foreground"
           role="status"

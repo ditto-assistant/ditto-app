@@ -36,6 +36,9 @@ export const SessionTurnStatusSchema = z.enum([
   // The harness finished the turn without being able to run what was asked
   // (a command it does not know, or a TUI-only command in headless mode).
   "unsupported",
+  // Client-only fallback: retain placement/permission controls without treating
+  // a future wire status as successful completion or allowing a duplicate send.
+  "unknown",
 ])
 
 /**
@@ -64,7 +67,7 @@ export const SessionControlSchema = z.object({
   lastTurn: z
     .object({
       turnId: z.string(),
-      status: SessionTurnStatusSchema.catch("finished"),
+      status: SessionTurnStatusSchema.catch("unknown"),
       startedAt: z.string().optional(),
       reason: z.string().optional(),
       response: z.string().optional(),
@@ -154,8 +157,10 @@ export const sessionPath = (threadId: string) =>
 
 export type SubmitTurnParams = {
   text: string
-  /** Upload ids from the uploads API (`fileID`); any mime type. */
+  /** Content ids from POST /api/v5/uploads; legacy v2 fileIDs do not resolve. */
   attachmentIds: string[]
+  /** Preserve original display names; upload_blobs stores bytes, not filenames. */
+  attachments?: { id: string; name: string }[]
   /** `command` runs a harness command or skill; `prompt` (default) is text. */
   kind?: "prompt" | "command"
   command?: { name: string; args: string }
