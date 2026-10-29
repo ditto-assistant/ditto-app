@@ -293,6 +293,7 @@ import { TEMPORARY_CHAT_DRAFT_AGENT_ID } from "@/lib/composerDrafts"
 import {
   requestV2TemporaryChatSend,
   requestV2TemporaryChatStop,
+  v2TemporaryChatImageRestore,
   v2TemporaryChatStreaming,
 } from "@/components/v2/v2TemporaryChatComposer"
 import {
@@ -1487,6 +1488,18 @@ export default function SendMessage(props: SendMessageProps) {
     isThreadWaiting,
     isAnyThreadWaiting,
   } = useComposeContext()
+  // A temporary turn that couldn't upload its images hands them back; put
+  // them in front of anything attached since, while the surface is still open.
+  createEffect(
+    on(
+      v2TemporaryChatImageRestore,
+      (restore) => {
+        if (restore.seq === 0 || !temporaryComposerActive()) return
+        setImages((current) => [...restore.images, ...current])
+      },
+      { defer: true }
+    )
+  )
   const modal = useModal()
   const openUsageTab = () => {
     setSettingsSurfaceTab("usage")
@@ -5320,11 +5333,29 @@ export default function SendMessage(props: SendMessageProps) {
     // state machine — and the conversation store — out of it entirely.
     if (temporaryComposerActive()) {
       const text = currentComposerMessage().trim()
-      if (!text) {
+      const pendingImages = [...images()]
+      // Only images can be sent temporarily (they are stored apart from your
+      // files and deleted with the chat). Say so rather than drop the rest,
+      // even when nothing else is attached.
+      if (documents().length > 0 || audios().length > 0) {
+        const reason = t(
+          msg(
+            "Temporary chats can only send images. Remove other files to send."
+          )
+        )
+        toast.info(reason)
+        return { status: "blocked", reason }
+      }
+      if (!text && pendingImages.length === 0) {
         return { status: "blocked", reason: "There is no message to send." }
       }
-      requestV2TemporaryChatSend(text)
+      if (pendingImages.length > 0) {
+        const reason = imageInputDisabledReason()
+        if (rejectUnsupportedImageInput()) return { status: "blocked", reason }
+      }
+      requestV2TemporaryChatSend(text, pendingImages)
       setComposerText("")
+      setImages([])
       if (!isMobile) scheduleTextareaFocusBurst()
       return { status: "started" }
     }

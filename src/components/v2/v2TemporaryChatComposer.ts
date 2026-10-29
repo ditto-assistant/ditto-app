@@ -11,21 +11,45 @@ import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
  * in ChatFeed's chrome and the surface inside its Switch, so there is no
  * shared provider to hang this on — module-level signals carry the intent.
  */
+/** An image the composer attached: a picked File or a camera data URL. */
+export type TemporaryChatImage = File | string
+
 const [sendRequest, setSendRequest] = createSignal<{
   seq: number
   text: string
-}>({ seq: 0, text: "" })
+  images: readonly TemporaryChatImage[]
+}>({ seq: 0, text: "", images: [] })
 
 /**
  * Bumped when the composer submits on the Temporary Chats surface, carrying
- * the text it submitted. The text rides along rather than being re-read from
- * the draft because the composer clears itself on submit; reading the draft
- * afterwards would race that clear and send an empty message.
+ * the text and images it submitted. They ride along rather than being re-read
+ * from the composer because it clears itself on submit; reading afterwards
+ * would race that clear and send an empty message.
  */
 export const v2TemporaryChatSendRequest = sendRequest
 
-export function requestV2TemporaryChatSend(text: string): void {
-  setSendRequest((current) => ({ seq: current.seq + 1, text }))
+export function requestV2TemporaryChatSend(
+  text: string,
+  images: readonly TemporaryChatImage[] = []
+): void {
+  setSendRequest((current) => ({ seq: current.seq + 1, text, images }))
+}
+
+const [imageRestore, setImageRestore] = createSignal<{
+  seq: number
+  images: readonly TemporaryChatImage[]
+}>({ seq: 0, images: [] })
+
+/**
+ * Bumped when a temporary turn could not upload its images, carrying them back
+ * so the composer can re-attach what it cleared on submit.
+ */
+export const v2TemporaryChatImageRestore = imageRestore
+
+export function requestV2TemporaryChatImageRestore(
+  images: readonly TemporaryChatImage[]
+): void {
+  setImageRestore((current) => ({ seq: current.seq + 1, images }))
 }
 
 /** Bumped when the composer's Stop control is pressed on the surface. */

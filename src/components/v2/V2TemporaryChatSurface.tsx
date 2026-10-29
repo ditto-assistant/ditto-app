@@ -111,7 +111,7 @@ export default function V2TemporaryChatSurface() {
       v2TemporaryChatSendRequest,
       (request) => {
         if (request.seq === 0) return
-        void turn.send(request.text)
+        void turn.send(request.text, request.images)
       },
       { defer: true }
     )
