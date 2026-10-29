@@ -35,6 +35,9 @@ export function accessibleGraphAccessRefetchInterval(query: {
 // authoritative for access, so do not replace failures with guessed owner data.
 // Consumers guard pending reads; TanStack retains the last successful data when
 // a background refetch fails.
+/** How long one access answer serves a burst of components mounting. */
+export const ACCESS_REMOUNT_FRESH_MS = 10_000
+
 export function useAccessibleKnowledgeGraphs() {
   return useDittoQuery({
     queryKey: "accessibleKnowledgeGraphs",
@@ -44,7 +47,12 @@ export function useAccessibleKnowledgeGraphs() {
     // after another account changes this user's role must not reuse a fresh
     // viewer/editor snapshot for up to a minute.
     staleTime: 0,
-    refetchOnMount: "always",
+    // Every chat message, markdown block and artifact link reads the active
+    // graph, so "always" refetched once per message mounted while a reply
+    // streamed. A burst of mounts shares an answer this fresh; navigating
+    // after an access change (seconds later) still refetches.
+    refetchOnMount: (query) =>
+      Date.now() - query.state.dataUpdatedAt > ACCESS_REMOUNT_FRESH_MS,
     refetchOnWindowFocus: true,
     // Access changes happen in another user's browser, so local query
     // invalidation cannot observe them. Poll while any external/company graph
