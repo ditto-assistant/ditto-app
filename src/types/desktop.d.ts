@@ -92,8 +92,9 @@ export type DesktopLegacyImportStatus =
     }
 
 export interface DittoDesktopLegacyImportAPI {
-  inspect(): Promise<DesktopLocalResult<DesktopLegacyImportStatus>>
+  inspect(uid: string): Promise<DesktopLocalResult<DesktopLegacyImportStatus>>
   schedule(
+    uid: string,
     reviewID: string
   ): Promise<DesktopLocalResult<DesktopLegacyImportStatus>>
   restart(): Promise<DesktopLocalResult<undefined>>

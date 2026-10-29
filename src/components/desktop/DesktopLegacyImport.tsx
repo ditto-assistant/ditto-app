@@ -1,6 +1,15 @@
-import { createSignal, For, Match, onMount, Show, Switch } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  For,
+  Match,
+  on,
+  Show,
+  Switch,
+} from "solid-js"
 import { Button } from "@/components/ui/button"
 import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
 import type { DesktopLegacyImportStatus } from "@/types/desktop"
 
@@ -10,27 +19,41 @@ function megabytes(bytes: number): string {
 
 // Offers a one-time import of a Ditto Desktop install's local data. Nothing is
 // copied until the person reviews the exact list and restarts; the old app's
-// folder is only read, and data this app already has is kept aside.
+// folder is only read, and data this app already has is kept aside. Memory
+// and Pi sessions go to the signed-in account that consents.
 export default function DesktopLegacyImport() {
   const t = useT()
+  const { user } = useAuth()
   const api = window.dittoDesktop?.legacyImport
   const [status, setStatus] = createSignal<DesktopLegacyImportStatus>()
   const [busy, setBusy] = createSignal(false)
   const [failed, setFailed] = createSignal(false)
 
-  const refresh = async () => {
-    const result = await api?.inspect()
-    if (result?.ok) setStatus(result.value)
+  const refresh = async (uid = user()?.uid) => {
+    if (!api || !uid) return
+    const result = await api.inspect(uid)
+    if (uid !== user()?.uid) return
+    if (result.ok) setStatus(result.value)
     else setFailed(true)
   }
-  onMount(() => void refresh())
+  createEffect(
+    on(
+      () => user()?.uid,
+      (uid) => {
+        setStatus(undefined)
+        setFailed(false)
+        void refresh(uid)
+      }
+    )
+  )
 
   const schedule = async (reviewID: string) => {
-    if (!api || busy()) return
+    const uid = user()?.uid
+    if (!api || !uid || busy()) return
     setBusy(true)
     setFailed(false)
     try {
-      const result = await api.schedule(reviewID)
+      const result = await api.schedule(uid, reviewID)
       if (result.ok) {
         await api.restart()
         return
