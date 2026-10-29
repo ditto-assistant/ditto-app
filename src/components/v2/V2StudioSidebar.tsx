@@ -324,7 +324,9 @@ function V2BackToAgents(props: { onNavigate?: () => void }) {
       type="button"
       class="v2-studio-return-chats"
       onClick={() => {
-        surfaces.openChatDirectory()
+        // Like the old Chats destination: back to the chat that was open,
+        // or the chat home when none was.
+        surfaces.openPrimary("chats")
         props.onNavigate?.()
       }}
     >

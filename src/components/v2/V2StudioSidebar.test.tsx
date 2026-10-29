@@ -435,7 +435,7 @@ describe("Studio sidebar: the agents pane", () => {
       within(pane).getByRole("button", { name: "Back to agents" })
     )
     flush()
-    expect(mocks.openChatDirectory).toHaveBeenCalledOnce()
+    expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
     cleanup()
 
     mocks.surface = "agent-tasks"
@@ -610,7 +610,7 @@ describe("Studio sidebar: the agents pane", () => {
       screen.getByRole("button", { name: "Back to agents" })
     )
     flush()
-    expect(mocks.openChatDirectory).toHaveBeenCalledOnce()
+    expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
   })
   it("keeps temporary history, starting a new draft, reopening and deleting connected to the real local store", async () => {
     mocks.surface = "temporary"
@@ -640,6 +640,6 @@ describe("Studio sidebar: the agents pane", () => {
       screen.getByRole("button", { name: "Back to agents" })
     )
     flush()
-    expect(mocks.openChatDirectory).toHaveBeenCalledOnce()
+    expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
   })
 })

@@ -14,6 +14,8 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
+import { useUpdateChatAgent } from "@/hooks/useChatAgents"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -21,6 +23,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { formatChatTimeDistance } from "@/lib/chatTimeDistance"
+import { toast } from "@/lib/toast"
 import { isDittoCodeSession } from "./dittoCodeFilter"
 import V2AgentAvatar from "./V2AgentAvatar"
 import { V2Icon } from "./V2Brand"
@@ -52,6 +55,30 @@ const agentDescription = (agent: ChatAgent): string => {
  */
 const AUTO_DIRECTORY_PAGES = 10
 
+/** Agents whose recent threads the person folded, remembered per browser. */
+const COLLAPSED_KEY = "ditto.v2.agentPane.collapsed"
+function readCollapsed(): ReadonlySet<string> {
+  try {
+    const value: unknown = JSON.parse(
+      localStorage.getItem(COLLAPSED_KEY) ?? "[]"
+    )
+    return new Set(
+      Array.isArray(value)
+        ? value.filter((id): id is string => typeof id === "string")
+        : []
+    )
+  } catch {
+    return new Set()
+  }
+}
+function writeCollapsed(ids: ReadonlySet<string>): void {
+  try {
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...ids]))
+  } catch {
+    // Private windows and blocked storage just forget the fold.
+  }
+}
+
 /** Recent threads shown under Ditto and under every other agent. */
 const MAIN_RECENT_LIMIT = 5
 const AGENT_RECENT_LIMIT = 3
@@ -75,7 +102,24 @@ export default function V2BotSidebar(props: { onNavigate?: () => void }) {
   const modal = useModal()
   const { isThreadStreaming } = useThreadStreaming()
   const pane = useV2AgentPaneDirectory()
-  const { directory, agents, primary, others } = pane
+  const { directory, agents, primary } = pane
+  const updateAgent = useUpdateChatAgent()
+  const confirm = useConfirmationDialog()
+  // Hidden at once on archive, before the directory refetch lands.
+  const [archived, setArchived] = createSignal<ReadonlySet<string>>(new Set())
+  const others = createMemo(() =>
+    pane.others().filter((agent) => !archived().has(agent.id))
+  )
+  const [collapsed, setCollapsed] =
+    createSignal<ReadonlySet<string>>(readCollapsed())
+  const isCollapsed = (agent: ChatAgent) => collapsed().has(agent.id)
+  const toggleCollapsed = (agent: ChatAgent): void => {
+    const next = new Set(collapsed())
+    if (next.has(agent.id)) next.delete(agent.id)
+    else next.add(agent.id)
+    setCollapsed(next)
+    writeCollapsed(next)
+  }
 
   let autoPages = 0
   createEffect(
@@ -130,6 +174,60 @@ export default function V2BotSidebar(props: { onNavigate?: () => void }) {
     props.onNavigate?.()
   }
 
+  const setArchivedFlag = (id: string, on: boolean): void => {
+    const next = new Set(archived())
+    if (on) next.add(id)
+    else next.delete(id)
+    setArchived(next)
+  }
+  const restoreAgent = async (agent: ChatAgent): Promise<void> => {
+    try {
+      await updateAgent.mutate({
+        agentId: agent.id,
+        input: { status: "active" },
+      })
+      setArchivedFlag(agent.id, false)
+    } catch {
+      // useUpdateChatAgent reports the failure.
+    }
+  }
+  // Archive, not delete: the agent leaves the pane and its chats stay in
+  // Archive, so it can come back.
+  const archiveAgent = (agent: ChatAgent): void => {
+    confirm.showConfirmationDialog({
+      title: t(msg("Archive {{name}}?"), { name: agent.name }),
+      content: (
+        <p>
+          <T>
+            It leaves your agents. Its chats stay in Archive, and you can undo
+            this.
+          </T>
+        </p>
+      ),
+      confirmLabel: t(msg("Archive agent")),
+      variant: "destructive",
+      onConfirm: async () => {
+        try {
+          await updateAgent.mutate({
+            agentId: agent.id,
+            input: { status: "archived" },
+          })
+        } catch {
+          return
+        }
+        setArchivedFlag(agent.id, true)
+        if (isActive(agent)) surfaces.openMainAgent()
+        toast.success(t(msg("{{name}} archived"), { name: agent.name }), {
+          duration: 8_000,
+          action: {
+            label: t(msg("Undo")),
+            onClick: () => void restoreAgent(agent),
+          },
+        })
+      },
+    })
+  }
+
   const newBot = (): void => {
     threads.setEditingSession(null)
     modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
@@ -142,8 +240,30 @@ export default function V2BotSidebar(props: { onNavigate?: () => void }) {
       ? t(msg("{{count}} chats"), { count: agent.threadCount })
       : "")
 
-  const RecentThreads = (row: { agent: ChatAgent }) => (
+  // Folds an agent's recent threads. It sits on its own line above them,
+  // so it costs no width beside the agent's name, and only exists when the
+  // agent has threads to fold.
+  const CollapseToggle = (row: { agent: ChatAgent }) => (
     <Show when={recentOf(row.agent).length}>
+      <button
+        type="button"
+        class="v2-bot-row__toggle"
+        aria-expanded={isCollapsed(row.agent) ? "false" : "true"}
+        aria-label={t(msg("Recent {{name}} chats"), {
+          name: agentName(row.agent),
+        })}
+        onClick={() => toggleCollapsed(row.agent)}
+      >
+        <V2Icon name={isCollapsed(row.agent) ? "forward" : "down"} size={12} />
+        <span aria-hidden="true">
+          {t(msg("Today · {{count}}"), { count: recentOf(row.agent).length })}
+        </span>
+      </button>
+    </Show>
+  )
+
+  const RecentThreads = (row: { agent: ChatAgent }) => (
+    <Show when={recentOf(row.agent).length && !isCollapsed(row.agent)}>
       <ul
         class="v2-bot-recent"
         aria-label={t(msg("Recent {{name}} chats"), {
@@ -207,28 +327,40 @@ export default function V2BotSidebar(props: { onNavigate?: () => void }) {
           <Show when={primary()}>
             {(main) => (
               <div class="v2-bot-primary">
-                <button
-                  type="button"
-                  class="v2-bot-primary__card"
-                  aria-current={isActive(main()) ? "page" : undefined}
-                  onClick={() => openBot(main())}
-                >
-                  <V2AgentAvatar agent={main()} size={40} />
-                  <span class="v2-bot-primary__copy">
-                    <span class="v2-bot-primary__name">
-                      <T>Ditto</T>
-                    </span>{" "}
-                    <span class="v2-bot-row__subtitle">
-                      <T>Your main agent</T>
+                <div class="v2-bot-primary__line">
+                  <button
+                    type="button"
+                    class="v2-bot-primary__card"
+                    aria-current={isActive(main()) ? "page" : undefined}
+                    onClick={() => openBot(main())}
+                  >
+                    <V2AgentAvatar agent={main()} size={40} />
+                    <span class="v2-bot-primary__copy">
+                      <span class="v2-bot-primary__name">
+                        <T>Ditto</T>
+                      </span>{" "}
+                      <span class="v2-bot-row__subtitle">
+                        <T>Your main agent</T>
+                      </span>
                     </span>
-                  </span>
-                  <Show when={isThreadStreaming(mainThreadOf(main()))}>
-                    <span
-                      class="v2-bot-row__live"
-                      aria-label={t(msg("Replying"))}
-                    />
-                  </Show>
-                </button>
+                    <Show when={isThreadStreaming(mainThreadOf(main()))}>
+                      <span
+                        class="v2-bot-row__live"
+                        aria-label={t(msg("Replying"))}
+                      />
+                    </Show>
+                  </button>
+                  <V2AgentRowMenu
+                    agentId="main"
+                    agentName={t(msg("Ditto"))}
+                    mainThreadId={main().mainThreadId || undefined}
+                    onNavigate={props.onNavigate}
+                    onShowHistory={() =>
+                      setSidebarDrill({ kind: "agent", agent: main() })
+                    }
+                  />
+                </div>
+                <CollapseToggle agent={main()} />
                 <RecentThreads agent={main()} />
                 <button
                   type="button"
@@ -314,22 +446,20 @@ export default function V2BotSidebar(props: { onNavigate?: () => void }) {
                       >
                         <V2Icon name="plus" size={16} />
                       </button>
-                      <button
-                        type="button"
-                        class="v2-bot-row__threads"
-                        aria-label={t(msg("{{name}} chats"), {
-                          name: agent().name,
-                        })}
-                        title={t(msg("All {{name}} chats"), {
-                          name: agent().name,
-                        })}
-                        onClick={() =>
-                          setSidebarDrill({ kind: "agent", agent: agent() })
-                        }
-                      >
-                        <V2Icon name="forward" size={16} />
-                      </button>
+                      <span class="v2-bot-row__threads v2-bot-row__menu">
+                        <V2AgentRowMenu
+                          agentId={agent().id}
+                          agentName={agent().name}
+                          mainThreadId={agent().mainThreadId || undefined}
+                          onNavigate={props.onNavigate}
+                          onShowHistory={() =>
+                            setSidebarDrill({ kind: "agent", agent: agent() })
+                          }
+                          onArchive={() => archiveAgent(agent())}
+                        />
+                      </span>
                     </div>
+                    <CollapseToggle agent={agent()} />
                     <RecentThreads agent={agent()} />
                   </li>
                 )}
@@ -456,9 +586,10 @@ function V2BotThreads(props: {
                 type="button"
                 class="v2-bot-threads__new"
                 aria-label={t(msg("New chat with {{name}}"), { name: title() })}
+                title={t(msg("New chat with {{name}}"), { name: title() })}
                 onClick={newChat}
               >
-                <V2Icon name="edit" size={16} />
+                <V2Icon name="chat-plus" size={16} />
               </button>
               <V2AgentRowMenu
                 agentId={current().kind === "main" ? "main" : current().id}

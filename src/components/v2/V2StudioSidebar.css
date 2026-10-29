@@ -250,3 +250,16 @@
 .v2-connect-apps__logo:first-child {
   margin-left: 0;
 }
+
+/* Phone drawer header: Search, the launcher and the account row's Settings
+   are 44px touch targets, like the rest of the drawer. */
+.v2-studio-sidebar.is-mobile
+  :is(
+    .v2-studio-brand-row .v2-studio-icon-button,
+    .v2-studio-pane-account .v2-studio-icon-button
+  ) {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+}

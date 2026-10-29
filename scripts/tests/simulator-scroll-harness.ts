@@ -18,6 +18,7 @@ import { runMobileCompactionDrawer } from "./simulator-mobile-compaction-drawer"
 import { runMobileKeyboardDock } from "./simulator-mobile-keyboard-dock"
 import { runSidebarFoldLayout } from "./simulator-sidebar-fold-layout"
 import {
+  closeMobileAppMenu,
   navigateMobilePrimary,
   openAgentChatDirectory,
   openMobileAppMenu,
@@ -703,21 +704,24 @@ async function sendMessage(page: Page, text: string) {
 }
 
 /**
- * Leave and return through primary navigation without explicitly selecting a
- * thread (which intentionally resets its reader position). Studio exposes the
- * same Folders/Chats links in the desktop sidebar and the narrow app menu.
+ * Leave and return through the shell's own navigation without explicitly
+ * selecting a thread (which intentionally resets its reader position). There
+ * is no rail (DITTO-1753): Library is a launcher item, and the pane's "Back
+ * to agents" returns to chats, on the desktop panel and in the narrow app menu.
  */
 async function navigateChatSurfaceRoundTrip(
   page: Page,
   direction: "away" | "return"
 ) {
-  const label = direction === "away" ? "Library" : "Chats"
   if ((page.viewportSize()?.width ?? 1440) < 1024) {
+    if (direction === "away") {
+      await navigateMobilePrimary(page, "Library")
+      return
+    }
     await openMobileAppMenu(page)
     const menu = page.getByRole("dialog", { name: "App menu", exact: true })
     await menu
-      .getByRole("navigation", { name: "Primary navigation", exact: true })
-      .getByRole("link", { name: label, exact: true })
+      .getByRole("button", { name: "Back to agents", exact: true })
       .click()
     await menu.waitFor({ state: "detached" })
     return
@@ -730,59 +734,87 @@ async function navigateChatSurfaceRoundTrip(
     await exitSettings.click()
     return
   }
-  const tab = page
-    .getByRole("navigation", { name: "Primary navigation", exact: true })
-    .getByRole("link", { name: label, exact: true })
+  if (direction === "away") {
+    await openDesktopLauncherItem(page, "Library")
+    return
+  }
+  const back = page
+    .locator(".v2-studio-panel")
+    .getByRole("button", { name: "Back to agents", exact: true })
     .filter({ visible: true })
-  await tab.waitFor({ state: "visible", timeout: 15_000 })
-  await tab.click()
+  await back.waitFor({ state: "visible", timeout: 15_000 })
+  await back.click()
 }
 
-/** Studio app groups start collapsed; select Recents when testing the flat list. */
-/** Organize the studio rail as one Recents list (Organize sidebar ▸ One list). */
-async function selectStudioRecents(page: Page, sidebar: Locator) {
-  await sidebar
-    .getByRole("button", { name: "Chat navigation options", exact: true })
-    .click()
-  await page.getByRole("menuitem", { name: /Organize sidebar/ }).click()
-  const recents = page.getByRole("menuitemradio", {
-    name: "One list",
-    exact: true,
-  })
-  await recents.click()
-  await recents.waitFor({ state: "hidden" })
+/** Desktop destinations are launcher items in the panel header (DITTO-1753). */
+async function openDesktopLauncherItem(page: Page, item: string) {
+  const trigger = page
+    .locator(".v2-studio-panel-head, .v2-shell-sidebar-controls")
+    .getByRole("button", { name: /^Apps, code and tools/ })
+    .filter({ visible: true })
+    .first()
+  await trigger.waitFor({ state: "visible", timeout: 15_000 })
+  await trigger.click()
+  await page.getByRole("menuitem", { name: item, exact: true }).click()
 }
 
 /**
- * The studio rail shows Chats, Folders and Customize directly; Agents & AI
- * and Connections are the two halves of Customize, and Friends lives under
- * More. Settings is the footer gear.
+ * Open one agent's chat history in the pane (DITTO-1753 replaced the
+ * organize menu's flat Recents list with per-agent histories).
+ */
+async function openStudioAgentHistory(scope: Locator, agent: string) {
+  const back = scope.getByRole("button", {
+    name: "Back to agents",
+    exact: true,
+  })
+  if (await back.isVisible()) await back.click()
+  // An agent's history is "All chats" in its ··· menu.
+  await scope
+    .getByRole("list", { name: "Agents", exact: true })
+    .getByRole("button", { name: `Ditto actions for ${agent}`, exact: true })
+    .click()
+  await scope
+    .page()
+    .getByRole("menuitem", { name: "All chats", exact: true })
+    .click()
+  const history = scope.getByRole("list", { name: "Chats", exact: true })
+  await history.waitFor({ state: "visible", timeout: 15_000 })
+  return history
+}
+
+/**
+ * There is no rail (DITTO-1753). Library, Customize, Friends and Temporary
+ * chat are launcher items; Agents & AI and Connections are the two halves of
+ * Customize; Settings is the footer gear; Chats is the pane's "Back to
+ * agents". `scope` is the desktop sidebar or the narrow app menu.
  */
 async function clickStudioDestination(
   page: Page,
-  navigation: Locator,
+  scope: Locator,
   label: string
 ) {
   if (label === "Settings") {
-    await navigation
-      .getByRole("button", { name: "Settings", exact: true })
+    await scope.getByRole("button", { name: "Settings", exact: true }).click()
+    return
+  }
+  if (label === "Chats") {
+    await scope
+      .getByRole("button", { name: "Back to agents", exact: true })
+      .filter({ visible: true })
+      .first()
       .click()
     return
   }
-  if (label === "Friends" || label === "Temporary") {
-    await navigation.getByRole("button", { name: "More", exact: true }).click()
-    await page
-      .getByRole("menuitem", {
-        name: label === "Friends" ? "Friends" : "Temporary chat",
-        exact: true,
-      })
+  const launch = async (item: string) => {
+    await scope
+      .getByRole("button", { name: /^Apps, code and tools/ })
+      .filter({ visible: true })
+      .first()
       .click()
-    return
+    await page.getByRole("menuitem", { name: item, exact: true }).click()
   }
   if (label === "Agents & AI" || label === "Connections") {
-    await navigation
-      .getByRole("link", { name: "Customize", exact: true })
-      .click()
+    await launch("Customize")
     if (label === "Connections") {
       // Desktop lists both halves of Customize in the sidebar panel; the
       // mobile section picker lists them too.
@@ -800,7 +832,7 @@ async function clickStudioDestination(
     }
     return
   }
-  await navigation.getByRole("link", { name: label, exact: true }).click()
+  await launch(label === "Temporary" ? "Temporary chat" : label)
 }
 
 /** Top edge of the newest prompt row, relative to the top of the scroll view. */
@@ -1845,23 +1877,18 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       })
       if (label !== "Settings" && (await exitSettings.isVisible()))
         await exitSettings.click()
-      const navigation =
-        label === "Settings"
-          ? page.locator(".v2-studio-rail")
-          : page.locator(".v2-studio-rail, .v2-studio-primary-nav")
-      await clickStudioDestination(page, navigation, label)
+      await clickStudioDestination(
+        page,
+        page.locator(".v2-desktop-sidebar"),
+        label
+      )
     } else {
       const drawer = await openMobileMenu()
-      const navigation =
-        label === "Settings"
-          ? studioShell
-            ? page.locator(".v2-studio-rail")
-            : drawer.locator(".v2-mobile-app-menu__footer")
-          : drawer.getByRole("navigation", {
-              name: "Primary navigation",
-              exact: true,
-            })
-      await clickStudioDestination(page, navigation, label)
+      await clickStudioDestination(
+        page,
+        studioShell ? drawer : drawer.locator(".v2-mobile-app-menu__footer"),
+        label
+      )
       await drawer.waitFor({ state: "detached" })
     }
   }
@@ -1971,25 +1998,13 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     if (await nav.getByRole("tab", { name: "Agents", exact: true }).count())
       throw new Error("AI page duplicated in Settings")
     await openPrimary("Chats")
-    await page
-      .getByRole("button", { name: "Chat navigation options", exact: true })
-      .first()
-      .click()
-    await page.getByRole("menuitem", { name: "Archive", exact: true }).click()
-  } else {
-    await openAgentChatDirectory(page)
-    const contacts = page.getByRole("region", {
-      name: "Dittos and chats",
-      exact: true,
-    })
-    await contacts.getByRole("button", { name: /^Filter chats:/ }).click()
-    await page.getByRole("menuitem", { name: "Archive", exact: true }).click()
   }
+  // Archive is a launcher item on every width (DITTO-1753).
+  await openPrimary("Archive")
   await page
     .locator('[data-main-surface="archived"]')
     .waitFor({ state: "visible" })
   visits.push("chats/archive")
-  const primary = page.locator(".v2-studio-rail, .v2-studio-primary-nav")
   await openPrimary("Library")
   await page
     .locator('[data-main-surface="files"]')
@@ -2008,17 +2023,25 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
   await page
     .locator('[data-main-surface="agent-tasks"]')
     .waitFor({ state: "visible" })
-  const taskNavigation = desktop
-    ? primary
-    : (await openMobileMenu()).getByRole("navigation", {
-        name: "Primary navigation",
-        exact: true,
-      })
-  const selected = await taskNavigation
-    .locator('a[aria-current="page"]')
-    .getAttribute("aria-label")
-  if (selected !== "Library")
-    throw new Error(`Tasks left Folders navigation: ${selected}`)
+  // No rail marks the current destination any more: on desktop the panel
+  // still titles the Library; on every width the pane stays off the agents
+  // directory and offers its way back.
+  const taskScope = desktop
+    ? page.locator(".v2-desktop-sidebar")
+    : await openMobileMenu()
+  if (desktop) {
+    const selected = (
+      await page.locator(".v2-studio-panel-head").innerText()
+    ).trim()
+    if (!selected.startsWith("Library"))
+      throw new Error(`Tasks left Folders navigation: ${selected}`)
+  }
+  await taskScope
+    .getByRole("button", { name: "Back to agents", exact: true })
+    .filter({ visible: true })
+    .first()
+    .waitFor()
+  if (!desktop) await closeMobileAppMenu(page)
   visits.push("folders/tasks")
   await openPrimary("Friends")
   await page
@@ -3666,7 +3689,10 @@ async function main() {
               width: fullViewport.width,
               height: 450,
             })
-            await sidebar.locator(".v2-studio-primary-nav").hover()
+            // No rail (DITTO-1753): wheel over the agents list instead.
+            await sidebar
+              .getByRole("list", { name: "Agents", exact: true })
+              .hover()
             await page.mouse.wheel(0, 300)
             await page.waitForFunction(() => {
               const panel = document.querySelector(
@@ -3800,18 +3826,20 @@ async function main() {
                     }
                   }
                 ),
+                // No rail (DITTO-1753): the agents are the pane's rows.
                 destinations: [
                   ...sidebar.querySelectorAll(
-                    ".v2-studio-primary-nav .v2-sidebar-nav-button"
+                    'ul[aria-label="Agents"] .v2-bot-row__open'
                   ),
                 ].map((link) => {
-                  const label = link.querySelector<HTMLElement>("strong")!
+                  // Long names ellipsize by design, so the name's own box
+                  // (not its text run) must stay inside the row.
+                  const label =
+                    link.querySelector<HTMLElement>(".v2-bot-row__name")!
                   const box = link.getBoundingClientRect()
-                  const text = document.createRange()
-                  text.selectNodeContents(label)
-                  const textBox = text.getBoundingClientRect()
+                  const textBox = label.getBoundingClientRect()
                   return {
-                    label: link.getAttribute("aria-label"),
+                    label: label.textContent?.trim(),
                     left: box.left,
                     right: box.right,
                     labelLeft: textBox.left,
@@ -3884,16 +3912,15 @@ async function main() {
               )
             )
               throw new Error(
-                `Primary destinations are clipped at minimum sidebar width: ${JSON.stringify(layout.destinations)}`
+                `Agent rows are clipped at minimum sidebar width: ${JSON.stringify(layout.destinations)}`
               )
+            // The panel-header launcher replaced the organize menu.
             await sidebar
-              .getByRole("button", {
-                name: "Chat navigation options",
-                exact: true,
-              })
+              .locator(".v2-studio-panel-head")
+              .getByRole("button", { name: /^Apps, code and tools/ })
               .click()
             await page
-              .getByRole("menuitem", { name: "All chats", exact: true })
+              .getByRole("menuitem", { name: "Library", exact: true })
               .waitFor({ state: "visible" })
             metrics = { ...layout, menuOpened: true }
           } finally {
@@ -3916,7 +3943,10 @@ async function main() {
         },
       },
       {
-        // Studio keeps By app / One list in the chats section menu; All chats opens Chats home.
+        // The organize menu is gone (DITTO-1753). The panel header's
+        // launcher is the chat pane's one menu: it opens over an open chat
+        // without replacing it, Escape returns focus to it, and an item
+        // navigates (Archive here) while the chat shell stays mounted.
         id: "v2-desktop-chats-sidebar-menu",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop header" }
@@ -3924,51 +3954,49 @@ async function main() {
             window.__dittoSimulator!.openThread("sim-agent-ops-main")
           )
           const sidebar = page.locator(".v2-desktop-sidebar .v2-studio-sidebar")
-          const options = sidebar.getByRole("button", {
-            name: "Chat navigation options",
-            exact: true,
-          })
-          await options.waitFor({ state: "visible", timeout: 15_000 })
-          const organize = async (name: "By app" | "One list") => {
-            await options.click()
+          await sidebar
+            .getByRole("list", { name: "Agents", exact: true })
+            .waitFor({ state: "visible", timeout: 15_000 })
+          const main = await page.locator("#main-content").elementHandle()
+          if (!main) throw new Error("#main-content is missing")
+          const trigger = sidebar
+            .locator(".v2-studio-panel-head")
+            .getByRole("button", { name: /^Apps, code and tools/ })
+          await trigger.waitFor({ state: "visible", timeout: 15_000 })
+          await trigger.click()
+          const items = ["Library", "Customize", "Archive"]
+          for (const name of items)
             await page
-              .getByRole("menuitem", { name: /Organize sidebar/ })
-              .click()
-            const choice = page.getByRole("menuitemradio", {
-              name,
-              exact: true,
-            })
-            await choice.waitFor({ state: "visible" })
-            return choice
-          }
-          const apps = await organize("By app")
-          if ((await apps.getAttribute("aria-checked")) !== "true")
-            throw new Error("By app is not the default rail organization")
+              .getByRole("menuitem", { name, exact: true })
+              .waitFor({ state: "visible" })
+          await page.keyboard.press("Escape")
           await page
-            .getByRole("menuitemradio", { name: "One list", exact: true })
+            .getByRole("menuitem", { name: "Library", exact: true })
+            .waitFor({ state: "detached" })
+          if (
+            !(await trigger.evaluate((node) => node === document.activeElement))
+          )
+            throw new Error("Closing the launcher lost its trigger focus")
+          if (
+            (await page.evaluate(
+              () => window.__dittoSimulator!.activeChat().threadId
+            )) !== "sim-agent-ops-main"
+          )
+            throw new Error("Opening the launcher changed the open chat")
+          await trigger.click()
+          await page
+            .getByRole("menuitem", { name: "Archive", exact: true })
             .click()
-          await sidebar
-            .getByRole("region", { name: "Recents", exact: true })
-            .waitFor({ state: "visible" })
-          await (await organize("By app")).click()
-          await sidebar
-            .locator(".v2-studio-app-group-toggle")
-            .first()
+          await page
+            .locator('[data-main-surface="archived"]')
             .waitFor({ state: "visible" })
           if (
-            await sidebar
-              .getByRole("region", { name: "Recents", exact: true })
-              .count()
+            !(await main.evaluate(
+              (node) => node === document.getElementById("main-content")
+            ))
           )
-            throw new Error("By app did not replace the flat Recents view")
-          await options.click()
-          await page
-            .getByRole("menuitem", { name: "All chats", exact: true })
-            .click()
-          await page
-            .getByRole("region", { name: "Chats home", exact: true })
-            .waitFor({ state: "visible" })
-          return { allChatsMenu: true, filterChoices: ["By app", "One list"] }
+            throw new Error("Launcher navigation replaced #main-content")
+          return { launcherItems: items, focusReturned: true, sameMain: true }
         },
       },
       {
@@ -6580,12 +6608,10 @@ async function main() {
             await menu.waitFor({ state: "detached" })
             await selectMobileSettingsSection(page, "Appearance")
             await openMobileAppMenu(page)
+            // The drawer's "Back to agents" replaced the rail's Chats link
+            // (DITTO-1753); it must return to the open chat, not a new one.
             await menu
-              .getByRole("navigation", {
-                name: "Primary navigation",
-                exact: true,
-              })
-              .getByRole("link", { name: "Chats", exact: true })
+              .getByRole("button", { name: "Back to agents", exact: true })
               .click()
             await menu.waitFor({ state: "detached" })
           }
@@ -7011,14 +7037,10 @@ async function main() {
           await page
             .locator('[data-main-surface="agent-tasks"]')
             .waitFor({ state: "visible" })
-          if (viewport.id !== "desktop") await openMobileAppMenu(page)
-          await page
-            .getByRole("navigation", {
-              name: "Primary navigation",
-              exact: true,
-            })
-            .getByRole("link", { name: "Library", exact: true })
-            .click()
+          // Library is a launcher item now (DITTO-1753), not a rail link.
+          if (viewport.id !== "desktop")
+            await navigateMobilePrimary(page, "Library")
+          else await openDesktopLauncherItem(page, "Library")
           await page
             .locator('[data-main-surface="files"]')
             .waitFor({ state: "visible" })
@@ -10102,13 +10124,14 @@ async function main() {
           })
           const sidebar = menu.locator(".v2-studio-sidebar-scroll")
           await sidebar.waitFor({ state: "visible", timeout: 15_000 })
-          await selectStudioRecents(page, sidebar)
-          const recent = sidebar.getByRole("region", {
-            name: "Recents",
+          // The drawer lists agents now (DITTO-1753); the long agents list is
+          // the content that must scroll inside the drawer's one owner.
+          const recent = sidebar.getByRole("list", {
+            name: "Agents",
             exact: true,
           })
           await recent.waitFor({ state: "visible", timeout: 15_000 })
-          const lastChat = recent.locator(".v2-studio-recent").last()
+          const lastChat = recent.locator(".v2-bot-row__open").last()
           await lastChat.waitFor({ state: "visible", timeout: 15_000 })
           await lastChat.scrollIntoViewIfNeeded()
           await lastChat.focus()
@@ -10121,10 +10144,10 @@ async function main() {
               "#v2-mobile-sidebar .v2-studio-sidebar-scroll"
             )
             const chats = sidebar?.querySelector<HTMLElement>(
-              '[aria-label="Recents"]'
+              'ul[aria-label="Agents"]'
             )
             const rows =
-              chats?.querySelectorAll<HTMLElement>(".v2-studio-recent")
+              chats?.querySelectorAll<HTMLElement>(".v2-bot-row__open")
             const last = rows?.item((rows.length ?? 0) - 1) ?? null
             const stage = document.querySelector<HTMLElement>(".v2-shell-stage")
             if (!sidebar || !chats || !last || !stage) {
@@ -10748,18 +10771,12 @@ async function main() {
               exact: true,
             })
             await menu
-              .getByRole("navigation", {
-                name: "Primary navigation",
-                exact: true,
-              })
-              .getByRole("link", { name: "Chats", exact: true })
+              .getByRole("button", { name: "Back to agents", exact: true })
               .click()
             await menu.waitFor({ state: "detached", timeout: 15_000 })
             await openMobileAppMenu(page)
-            await selectStudioRecents(page, menu)
-            const recent = page
-              .locator("#v2-mobile-sidebar")
-              .getByRole("region", { name: "Recents", exact: true })
+            // The Launch agent's history replaces the old flat Recents list.
+            const recent = await openStudioAgentHistory(menu, "Launch")
             const launchChat = recent.locator(
               'button[data-chat-thread-id="sim-history-long"]'
             )

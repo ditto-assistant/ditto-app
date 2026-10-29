@@ -11832,7 +11832,7 @@ describe("local card submission", () => {
   it("creates a chat under the deliberately selected agent before sending", async () => {
     startNewAgentThread({ agentId: "research", agentName: "Research" })
     renderSendMessage()
-    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+    fireEvent.input(screen.getByPlaceholderText("Message Research"), {
       target: { value: "hello research" },
     })
     fireEvent.click(screen.getByLabelText("Send message"))
@@ -12494,7 +12494,7 @@ describe("local card submission", () => {
     agentThreads.create.mockReturnValueOnce(deferred.promise)
     startNewAgentThread({ agentId: "research", agentName: "Research" })
     renderSendMessage()
-    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+    fireEvent.input(screen.getByPlaceholderText("Message Research"), {
       target: { value: "stay private" },
     })
     fireEvent.click(screen.getByLabelText("Send message"))

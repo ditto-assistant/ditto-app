@@ -12,15 +12,20 @@ export async function runSidebarCreateActions(page: Page) {
   const bots = page.getByRole("list", { name: "Agents", exact: true })
   const openSidebar = async () => {
     if (mobile) await openMobileAppMenu(page)
-    const back = page.getByRole("button", { name: "Back to agents", exact: true })
+    const back = page.getByRole("button", {
+      name: "Back to agents",
+      exact: true,
+    })
     if (await back.isVisible()) await back.click()
     await expect(bots).toBeVisible()
   }
   const drillInto = async (name: string) => {
     await openSidebar()
+    // An agent's history is "All chats" in its ··· menu.
     await bots
-      .getByRole("button", { name: `${name} chats`, exact: true })
+      .getByRole("button", { name: `Ditto actions for ${name}`, exact: true })
       .click()
+    await page.getByRole("menuitem", { name: "All chats", exact: true }).click()
     const lane = page.getByRole("region", { name, exact: true })
     await expect(lane).toBeVisible()
     return lane
@@ -34,7 +39,7 @@ export async function runSidebarCreateActions(page: Page) {
       exact: true,
     })
     .click()
-  await page.getByRole("menuitem", { name: "Configure", exact: true }).click()
+  await page.getByRole("menuitem", { name: "Edit agent", exact: true }).click()
   const edit = page.getByRole("dialog", { name: "Edit agent", exact: true })
   await expect(
     edit.getByRole("textbox", { name: "Agent name", exact: true })
@@ -45,7 +50,10 @@ export async function runSidebarCreateActions(page: Page) {
   const shell = await page.locator("#main-content").elementHandle()
   const openNewAgent = async () => {
     await openSidebar()
-    const newAgent = page.getByRole("button", { name: "New agent", exact: true })
+    const newAgent = page.getByRole("button", {
+      name: "New agent",
+      exact: true,
+    })
     if (mobile) {
       const box = await newAgent.boundingBox()
       expect(Math.round(box!.height)).toBeGreaterThanOrEqual(44)

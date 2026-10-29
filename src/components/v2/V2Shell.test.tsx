@@ -11,6 +11,15 @@ vi.mock("@/hooks/useChatSections", () => ({
     unfile: async () => {},
   }),
 }))
+// The agents pane archives through the app's confirmation dialog, which
+// App.tsx provides above the shell; this suite renders the shell alone.
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
+}))
+vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useChatAgents")>()),
+  useUpdateChatAgent: () => ({ mutate: vi.fn(async () => ({})) }),
+}))
 vi.mock("@/hooks/useThreadStreaming", () => ({
   useThreadStreaming: () => ({ isThreadStreaming: () => false }),
 }))
@@ -1969,8 +1978,8 @@ describe("V2Shell desktop sidebar", () => {
       await fireEvent.click(
         within(pane).getByRole("button", { name: "Back to agents" })
       )
-      // openChatDirectory is mocked by openNewChat in this suite.
-      expect(mocks.openNewChat).toHaveBeenCalledOnce()
+      // Back to the chat that was open, like the old Chats destination.
+      expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
     }
   )
 
@@ -3244,8 +3253,8 @@ describe("V2Shell desktop sidebar", () => {
       await fireEvent.click(
         within(pane).getByRole("button", { name: "Back to agents" })
       )
-      // openChatDirectory is mocked by openNewChat in this suite.
-      expect(mocks.openNewChat).toHaveBeenCalledOnce()
+      // Back to the chat that was open, like the old Chats destination.
+      expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
       expect(screen.getByRole("main")).toHaveTextContent("Configuration canvas")
       expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
       expect(screen.getByText("Compact memory selector")).toBeVisible()

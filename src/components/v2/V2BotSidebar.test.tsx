@@ -51,6 +51,9 @@ const mocks = vi.hoisted(() => ({
   openModal: vi.fn(),
   fetchNextPage: vi.fn(),
   refetch: vi.fn(),
+  updateAgent: vi.fn(async () => ({})),
+  confirm: vi.fn(),
+  toastSuccess: vi.fn(),
 }))
 
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
@@ -118,9 +121,41 @@ vi.mock("./V2RemoteSessions", () => ({
   ),
 }))
 vi.mock("./V2AgentRowMenu", () => ({
-  default: (props: { agentName: string }) => (
-    <button aria-label={`Ditto actions for ${props.agentName}`}>Actions</button>
+  default: (props: {
+    agentName: string
+    onShowHistory?: () => void
+    onArchive?: () => void
+  }) => (
+    <>
+      <button aria-label={`Ditto actions for ${props.agentName}`}>
+        Actions
+      </button>
+      {props.onShowHistory && (
+        <button
+          aria-label={`${props.agentName} chats`}
+          onClick={() => props.onShowHistory?.()}
+        />
+      )}
+      {props.onArchive && (
+        <button
+          aria-label={`Archive ${props.agentName}`}
+          onClick={() => props.onArchive?.()}
+        />
+      )}
+    </>
   ),
+}))
+vi.mock("@/hooks/useChatAgents", () => ({
+  useUpdateChatAgent: () => ({ mutate: mocks.updateAgent }),
+}))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({
+    showConfirmationDialog: (config: { onConfirm?: () => unknown }) =>
+      mocks.confirm(config),
+  }),
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: { success: mocks.toastSuccess, error: vi.fn() },
 }))
 vi.mock("./V2ThreadRowMenu", () => ({ default: () => null }))
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
@@ -160,6 +195,7 @@ describe("V2BotSidebar", () => {
     mocks.laneOptions = []
     mocks.laneRows = []
     setSidebarDrill(null)
+    localStorage.removeItem("ditto.v2.agentPane.collapsed")
     vi.clearAllMocks()
   })
   afterEach(cleanup)
@@ -278,6 +314,67 @@ describe("V2BotSidebar", () => {
     flush()
     expect(mocks.fetchNextPage).toHaveBeenCalled()
     expect(screen.queryByRole("button", { name: /Load older/ })).toBeNull()
+  })
+
+  it("folds an agent's recent threads and remembers it", () => {
+    mocks.sessions = [
+      thread("ops-today", {
+        agentId: "ops",
+        lastActivityAt: new Date().toISOString(),
+      }),
+    ]
+    render(() => <V2BotSidebar />)
+    const toggle = screen.getByRole("button", {
+      name: "Recent Ops agent chats",
+    })
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(
+      screen.getByRole("list", { name: "Recent Ops agent chats" })
+    ).toBeVisible()
+    fireEvent.click(toggle)
+    flush()
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(
+      screen.queryByRole("list", { name: "Recent Ops agent chats" })
+    ).toBeNull()
+    cleanup()
+    render(() => <V2BotSidebar />)
+    expect(
+      screen.queryByRole("list", { name: "Recent Ops agent chats" })
+    ).toBeNull()
+  })
+
+  it("archives an agent after confirming, hides it at once and offers undo", async () => {
+    render(() => <V2BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Archive Ops agent" }))
+    expect(mocks.updateAgent).not.toHaveBeenCalled()
+    const config = mocks.confirm.mock.calls[0]![0] as {
+      onConfirm: () => Promise<void>
+    }
+    await config.onConfirm()
+    flush()
+    expect(mocks.updateAgent).toHaveBeenCalledWith({
+      agentId: "ops",
+      input: { status: "archived" },
+    })
+    expect(
+      screen.queryByRole("button", { name: /^Ops agent Keeps/ })
+    ).toBeNull()
+    const undo = mocks.toastSuccess.mock.calls[0]![1] as {
+      action: { onClick: () => void }
+    }
+    undo.action.onClick()
+    await Promise.resolve()
+    flush()
+    expect(mocks.updateAgent).toHaveBeenLastCalledWith({
+      agentId: "ops",
+      input: { status: "active" },
+    })
+    expect(
+      screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    ).toBeVisible()
+    // Ditto, the main agent, cannot be archived.
+    expect(screen.queryByRole("button", { name: "Archive Ditto" })).toBeNull()
   })
 
   it("creates an agent from the list heading", async () => {

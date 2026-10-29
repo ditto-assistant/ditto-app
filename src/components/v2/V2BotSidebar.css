@@ -460,3 +460,76 @@
   ) {
   min-height: 44px;
 }
+
+/* Ditto's card shares its line with the fold toggle and its menu. */
+.v2-bot-primary__line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.v2-bot-primary__line > .v2-bot-primary__card {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Folds an agent's recent threads: a quiet line above them, indented to
+   the agent's name. */
+.v2-bot-row__toggle {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  margin-left: 48px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.v2-bot-row__toggle:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+/* The agent's ··· menu sits in the hover slot; it stays while open. */
+.v2-bot-row__line .v2-bot-row__menu {
+  display: inline-grid;
+  place-items: center;
+  width: auto;
+  height: auto;
+  margin-right: 4px;
+}
+
+.v2-bot-row__line:has([data-expanded]) .v2-bot-row__threads {
+  opacity: 1;
+}
+
+.v2-agent-row-menu__danger {
+  color: var(--v2-danger, #e5484d);
+}
+
+@media (pointer: coarse) {
+  .v2-bot-row__toggle {
+    min-height: 44px;
+  }
+}
+.v2-studio-sidebar.is-mobile .v2-bot-row__toggle {
+  min-height: 44px;
+}
+.v2-studio-sidebar.is-mobile .v2-agent-row-menu {
+  width: 44px;
+  height: 44px;
+  flex-basis: 44px;
+}
+
+/* Phone drawer: the + is also the first item of the ··· menu, so the row
+   drops it and gives the agent's name the room. */
+.v2-studio-sidebar.is-mobile
+  .v2-bot-row__line
+  .v2-bot-row__threads:not(.v2-bot-row__menu) {
+  display: none;
+}

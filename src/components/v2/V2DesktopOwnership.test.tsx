@@ -182,6 +182,15 @@ vi.mock("@/hooks/useThreads", () => ({
 // These ownership tests render the shell without FullApp's conversation
 // provider. Streaming badges are outside the ownership contract, so keep the
 // sidebar's stream indicator inert instead of mounting the whole chat context.
+// The agents pane archives through the app's confirmation dialog, which
+// App.tsx provides above the shell; this suite renders the shell alone.
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
+}))
+vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useChatAgents")>()),
+  useUpdateChatAgent: () => ({ mutate: vi.fn(async () => ({})) }),
+}))
 vi.mock("@/hooks/useThreadStreaming", () => ({
   useThreadStreaming: () => ({ isThreadStreaming: () => false }),
 }))

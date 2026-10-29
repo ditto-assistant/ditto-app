@@ -108,7 +108,11 @@ describe("V2AgentRowMenu", () => {
       screen.getByRole("button", { name: "Ditto actions for Research" }),
       { button: 0, pointerType: "mouse" }
     )
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Configure" }))
+    // Select the way a real mouse does: the menu acts on pointer up and
+    // closes, so no click event ever reaches the item.
+    const edit = await screen.findByRole("menuitem", { name: "Edit agent" })
+    fireEvent.pointerDown(edit, { button: 0, pointerType: "mouse" })
+    fireEvent.pointerUp(edit, { button: 0, pointerType: "mouse" })
 
     await waitFor(() => expect(mocks.openEditor).toHaveBeenCalledOnce())
     expect(mocks.registerThreadMetadata).toHaveBeenCalledWith(session)

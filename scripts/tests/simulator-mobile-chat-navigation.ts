@@ -287,27 +287,48 @@ async function runStudioMobileChatNavigation(page: Page) {
   try {
     await openMobileAppMenu(page)
     const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-    const navigation = menu.getByRole("navigation", {
-      name: "Primary navigation",
-      exact: true,
-    })
-    for (const name of ["Chats", "Code", "Library", "Customize"]) {
-      await navigation.getByRole("link", { name, exact: true }).waitFor()
-    }
-    await navigation
-      .getByRole("button", { name: "More", exact: true })
-      .waitFor()
+    // The drawer is the agents pane (DITTO-1753): no destination list, and
+    // every destination behind the one launcher in the brand row.
     assert(
-      (await navigation.getByRole("link").count()) === 4,
-      "Studio mobile navigation duplicated a destination"
+      (await page
+        .getByRole("navigation", { name: "Primary navigation", exact: true })
+        .count()) === 0 &&
+        (await page
+          .locator(".v2-studio-rail, .v2-studio-primary-nav")
+          .count()) === 0,
+      "Studio mobile drawer still renders the destination rail"
     )
-    // Rows inside a folded app group stay mounted but hidden; any visible
-    // chat row (Pinned, Recents, or an open group) proves the list rendered.
-    await menu
-      .locator(".v2-studio-sidebar-scroll [data-chat-thread-id]")
-      .filter({ visible: true })
-      .first()
-      .waitFor()
+    await menu.getByRole("button", { name: /^Ditto Your main agent/ }).waitFor()
+    const agents = menu.getByRole("list", { name: "Agents", exact: true })
+    await agents.waitFor()
+    assert(
+      (await agents.getByRole("listitem").count()) > 0,
+      "Studio mobile drawer rendered no agents"
+    )
+    const launcher = menu.getByRole("button", {
+      name: /^Apps, code and tools/,
+    })
+    assert(
+      (await launcher.count()) === 1,
+      "Studio mobile drawer must expose exactly one launcher"
+    )
+    await launcher.click()
+    for (const name of ["Ditto Code", "Library", "Customize"])
+      await page.getByRole("menuitem", { name, exact: true }).waitFor()
+    assert(
+      (await page
+        .getByRole("menuitem", { name: "Library", exact: true })
+        .count()) === 1,
+      "Studio launcher duplicated a destination"
+    )
+    await page.keyboard.press("Escape")
+    await page
+      .getByRole("menuitem", { name: "Library", exact: true })
+      .waitFor({ state: "detached" })
+    assert(
+      await menu.isVisible(),
+      "Dismissing the launcher also dismissed the app menu"
+    )
     await closeMobileAppMenu(page)
     assert(
       (await composer.inputValue()) === "Keep the unsent Main draft" &&
@@ -326,6 +347,9 @@ async function runStudioMobileChatNavigation(page: Page) {
 }
 
 export async function runMobileChatNavigation(page: Page) {
+  // Branch on the shell only once it has mounted: right after
+  // domcontentloaded neither shell exists and the legacy path would run.
+  await page.locator("#main-content").waitFor({ timeout: 60_000 })
   if (await page.locator(".v2-studio-shell").count())
     return runStudioMobileChatNavigation(page)
   const composer = page.getByTestId("chat-composer-textarea")

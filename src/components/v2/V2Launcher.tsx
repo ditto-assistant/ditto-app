@@ -73,7 +73,7 @@ export default function V2Launcher(props: {
         !shouldShowV2ChatHistory(mainSurface()) ||
         mainSurface() === "temporary"
       )
-        surfaces.openChatDirectory()
+        surfaces.openPrimary("chats")
       setSidebarDrill(next)
     })
   const clientName = (agent: ChatAgent) => agent.name || t(msg("Coding client"))
