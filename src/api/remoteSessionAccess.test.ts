@@ -157,3 +157,79 @@ describe("trusted terminal text syntax", () => {
     )
   })
 })
+
+describe("exact-session prompt delivery capabilities", () => {
+  const owner = {
+    ...noRemoteSessionCapabilities,
+    canPrompt: true,
+    canInterrupt: true,
+  }
+  it("retains legacy Stop while new actions remain unadvertised", () => {
+    const parsed = RemoteSessionCapabilitiesSchema.parse(owner)
+    expect(parsed.canInterrupt).toBe(true)
+    expect(parsed.promptDelivery).toBeUndefined()
+  })
+  it("preserves independent queue/steer/interrupt declarations and defaults absent native scheduling", () => {
+    const parsed = RemoteSessionCapabilitiesSchema.parse({
+      ...owner,
+      promptDelivery: { queue: true, steer: true, interrupt: true },
+    })
+    expect(parsed.promptDelivery).toEqual({
+      queue: true,
+      steer: true,
+      interrupt: true,
+      nativeScheduling: false,
+    })
+  })
+  it("honestly represents Channels native scheduling without guaranteed queue or steering", () => {
+    const parsed = RemoteSessionCapabilitiesSchema.parse({
+      ...owner,
+      canInterrupt: false,
+      promptDelivery: {
+        queue: false,
+        steer: false,
+        interrupt: false,
+        nativeScheduling: true,
+      },
+    })
+    expect(parsed.promptDelivery).toEqual({
+      queue: false,
+      steer: false,
+      interrupt: false,
+      nativeScheduling: true,
+    })
+    expect(parsed.canInterrupt).toBe(false)
+  })
+  it.each([
+    null,
+    true,
+    { queue: "true", steer: true, interrupt: true },
+    { steer: true },
+  ])(
+    "fails closed for malformed new actions without losing valid legacy controls: %j",
+    (promptDelivery) => {
+      const parsed = RemoteSessionCapabilitiesSchema.parse({
+        ...owner,
+        promptDelivery,
+      })
+      expect(parsed.promptDelivery).toBeUndefined()
+      expect(parsed.canPrompt).toBe(true)
+      expect(parsed.canInterrupt).toBe(true)
+    }
+  )
+  it("forwards a typed scheduling request with the existing exact target and captured user", async () => {
+    mocks.fetch.mockResolvedValue({ turnId: "steered", status: "delivered" })
+    const params = {
+      text: "Change direction",
+      attachmentIds: [],
+      kind: "prompt" as const,
+      deliveryMode: "steer" as const,
+    }
+    await submitRemoteSessionTurn(target, params, user)
+    expect(mocks.fetch).toHaveBeenCalledWith(
+      remoteSessionPath(target, "/turns"),
+      expect.anything(),
+      { method: "POST", body: params, user }
+    )
+  })
+})

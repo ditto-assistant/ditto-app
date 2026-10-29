@@ -230,9 +230,14 @@ function renderComposer(
       control: (): RemoteSessionControl => ({
         ...scope,
         ...(viewControl?.() ?? control),
-        capabilities: Object.fromEntries(
-          Object.keys(noRemoteSessionCapabilities).map((k) => [k, true])
-        ) as RemoteSessionControl["capabilities"],
+        capabilities: {
+          canPrompt: true,
+          canManageAccess: true,
+          canInterrupt: true,
+          canRunCommands: true,
+          canAnswerPrompts: true,
+          canContinueInCloud: true,
+        },
         permissionReason: "owner",
         ...access?.(),
       }),
@@ -899,9 +904,14 @@ it("rechecks owner attachment permission after a held upload", async () => {
   )
   renderComposer(localOnline, session, () => ({
     capabilities: owner()
-      ? (Object.fromEntries(
-          Object.keys(noRemoteSessionCapabilities).map((k) => [k, true])
-        ) as RemoteSessionControl["capabilities"])
+      ? {
+          canPrompt: true,
+          canManageAccess: true,
+          canInterrupt: true,
+          canRunCommands: true,
+          canAnswerPrompts: true,
+          canContinueInCloud: true,
+        }
       : { ...noRemoteSessionCapabilities, canPrompt: true },
     permissionReason: owner() ? "owner" : "granted",
   }))

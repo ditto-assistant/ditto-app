@@ -49,9 +49,14 @@ const target: RemoteSessionTarget = {
   graphKgId: "app_team",
   controlId: "launcher-alias",
 }
-const ownerCapabilities = Object.fromEntries(
-  Object.keys(noRemoteSessionCapabilities).map((k) => [k, true])
-) as RemoteSessionControl["capabilities"]
+const ownerCapabilities = {
+  canPrompt: true,
+  canManageAccess: true,
+  canInterrupt: true,
+  canRunCommands: true,
+  canAnswerPrompts: true,
+  canContinueInCloud: true,
+}
 function control(
   value: RemoteSessionTarget = target,
   owner = true

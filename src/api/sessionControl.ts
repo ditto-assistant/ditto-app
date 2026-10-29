@@ -155,6 +155,8 @@ export function isRemoteControlTierError(
 export const sessionPath = (threadId: string) =>
   `/api/v5/sessions/${encodeURIComponent(threadId)}`
 
+export type PromptDeliveryMode = "queue" | "steer"
+
 export type SubmitTurnParams = {
   text: string
   /** Content ids from POST /api/v5/uploads; legacy v2 fileIDs do not resolve. */
@@ -163,6 +165,8 @@ export type SubmitTurnParams = {
   attachments?: { id: string; name: string }[]
   /** `command` runs a harness command or skill; `prompt` (default) is text. */
   kind?: "prompt" | "command"
+  /** Prompt transport scheduling; explicit commands keep their existing path. */
+  deliveryMode?: PromptDeliveryMode
   command?: { name: string; args: string }
 }
 
