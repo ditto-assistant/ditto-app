@@ -157,7 +157,7 @@ const MemoriesSurface: Component = () => {
           </header>
 
           <Show when={memoriesTab() !== "facts"}>
-            <AtlasPipeline v2 />
+            <AtlasPipeline />
           </Show>
 
           <div class="v2-memory-graph-body min-h-0 flex-1" role="tabpanel">
@@ -221,12 +221,7 @@ const MemoriesSurface: Component = () => {
               </Match>
               <Match when={memoriesTab() === "map"}>
                 <SidebarErrorBoundary context="memories_map">
-                  <MemoryMapView v2 />
-                </SidebarErrorBoundary>
-              </Match>
-              <Match when={memoriesTab() === "subjects"}>
-                <SidebarErrorBoundary context="memories_subjects">
-                  <SubjectBrowser onBack={() => setActiveSubject(null)} />
+                  <MemoryMapView />
                 </SidebarErrorBoundary>
               </Match>
               <Match when={memoriesTab() === "insights"}>
@@ -280,7 +275,6 @@ const MemoriesSurface: Component = () => {
             }
           >
             <SubjectBrowser
-              v2
               onBack={() => {
                 setActiveSubject(null)
                 focusSubjectsHeading()
