@@ -39485,6 +39485,14 @@
     "Your access to this session has changed.": {
       "hash": "dab8c0e97542be84",
       "source": "Your access to this session has changed."
+    },
+    "Memories are organized automatically. Ditto chooses the right agent and session within the permissions listed above.": {
+      "hash": "bc98ba3e2f39920b",
+      "source": "Memories are organized automatically. Ditto chooses the right agent and session within the permissions listed above."
+    },
+    "Saved memories are organized automatically. Related work stays together in MCP sessions.": {
+      "hash": "c2ec4c271e3b1553",
+      "source": "Saved memories are organized automatically. Related work stays together in MCP sessions."
     }
   }
 }
