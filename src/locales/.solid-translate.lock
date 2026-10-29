@@ -39365,6 +39365,126 @@
     "Titles for sessions you access remotely now refresh in the session list and in open chats. Your renamed chats stay intact when session details refresh.": {
       "hash": "cf6a46603e30cf5c",
       "source": "Titles for sessions you access remotely now refresh in the session list and in open chats. Your renamed chats stay intact when session details refresh."
+    },
+    "Access applies only to this session. Input may interact with native permission dialogs.": {
+      "hash": "aef3ba3a3de8bdc6",
+      "source": "Access applies only to this session. Input may interact with native permission dialogs."
+    },
+    "Add a person": {
+      "hash": "200395f505e59939",
+      "source": "Add a person"
+    },
+    "Check access": {
+      "hash": "abb9a172a69bbc43",
+      "source": "Check access"
+    },
+    "Could not grant session access": {
+      "hash": "9af64437a245e1c6",
+      "source": "Could not grant session access"
+    },
+    "Could not revoke session access": {
+      "hash": "6dc4a86e0fb77eff",
+      "source": "Could not revoke session access"
+    },
+    "Grant or revoke trusted remote control for individual people on a session. People you trust can send text to that session, and access stays limited to the session you shared.": {
+      "hash": "320e029add025446",
+      "source": "Grant or revoke trusted remote control for individual people on a session. People you trust can send text to that session, and access stays limited to the session you shared."
+    },
+    "Grant trusted control": {
+      "hash": "409a47fae00a2d94",
+      "source": "Grant trusted control"
+    },
+    "Loading access…": {
+      "hash": "a55b4d69fcfdff44",
+      "source": "Loading access…"
+    },
+    "No one else has access.": {
+      "hash": "dc515852d6067f79",
+      "source": "No one else has access."
+    },
+    "No people found.": {
+      "hash": "7dae8efd7ee605b8",
+      "source": "No people found."
+    },
+    "People could not be searched. Try again.": {
+      "hash": "85e7831c73e34601",
+      "source": "People could not be searched. Try again."
+    },
+    "People with access": {
+      "hash": "6ecf05a928e820f2",
+      "source": "People with access"
+    },
+    "Remote control access": {
+      "hash": "37407bf1a43fca9a",
+      "source": "Remote control access"
+    },
+    "Remote control is unavailable for this session.": {
+      "hash": "760a141b1595e3ba",
+      "source": "Remote control is unavailable for this session."
+    },
+    "Remote session": {
+      "hash": "391aef3637d82465",
+      "source": "Remote session"
+    },
+    "Remove attachments to send text to this session": {
+      "hash": "cf1d8adb51146bdd",
+      "source": "Remove attachments to send text to this session"
+    },
+    "Remove attachments to send text to this session.": {
+      "hash": "60c2466cc6e621d8",
+      "source": "Remove attachments to send text to this session."
+    },
+    "Revoke access for {{name}}": {
+      "hash": "dfc04384ea8e8207",
+      "source": "Revoke access for {{name}}"
+    },
+    "Search by username, name or exact email": {
+      "hash": "c74a08c98b80e835",
+      "source": "Search by username, name or exact email"
+    },
+    "Search results": {
+      "hash": "e978b00de465a271",
+      "source": "Search results"
+    },
+    "Session access could not be loaded.": {
+      "hash": "3facb0bda6e2144f",
+      "source": "Session access could not be loaded."
+    },
+    "Session access granted": {
+      "hash": "ecb904ecb0d392d6",
+      "source": "Session access granted"
+    },
+    "Session access revoked": {
+      "hash": "d21de68337e90173",
+      "source": "Session access revoked"
+    },
+    "Session: {{name}}": {
+      "hash": "0cc277f815964658",
+      "source": "Session: {{name}}"
+    },
+    "Share trusted terminal control by session": {
+      "hash": "6c426336510cf3fc",
+      "source": "Share trusted terminal control by session"
+    },
+    "The session owner has not shared remote control with you.": {
+      "hash": "7efa706368a85304",
+      "source": "The session owner has not shared remote control with you."
+    },
+    "Trusted terminal remote control": {
+      "hash": "95f5cd33646bfdb0",
+      "source": "Trusted terminal remote control"
+    },
+    "Trusted terminal remote control. Input may interact with native permission dialogs. Shared input is text-only.": {
+      "hash": "2fad42ee2a431983",
+      "source": "Trusted terminal remote control. Input may interact with native permission dialogs. Shared input is text-only."
+    },
+    "Use regular text here. Commands and terminal control characters are not supported in shared input.": {
+      "hash": "b26ca7a17c6a8758",
+      "source": "Use regular text here. Commands and terminal control characters are not supported in shared input."
+    },
+    "Your access to this session has changed.": {
+      "hash": "dab8c0e97542be84",
+      "source": "Your access to this session has changed."
     }
   }
 }
