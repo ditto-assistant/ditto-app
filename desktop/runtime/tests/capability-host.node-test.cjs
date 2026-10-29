@@ -134,6 +134,10 @@ test("memory index, roots and export stay inside the signed-in account", async (
   // Another Ditto account on the same Mac has its own empty index and roots.
   assert.deepEqual((await host.call("memory.status", "account-b")).roots, [])
   assert.equal((await host.call("memory.search", "account-b", "lighthouse cursor")).matches.length, 0)
+  await host.call("memory.add-root", "account-b", project)
+  await host.call("memory.remove-root", "account-b", fs.realpathSync(project))
+  assert.equal((await host.call("memory.search", "account-b", "lighthouse cursor")).matches.length, 0,
+    "account-b's own store has not indexed account-a's scan")
   const accounts = fs.readdirSync(path.join(host.home, "accounts")).sort()
   assert.deepEqual(accounts, [accountKey("account-a"), accountKey("account-b")].sort())
   assert.ok(accounts.every((name) => /^[a-f0-9]{32}$/.test(name)), "folder names do not disclose the uid")
@@ -143,6 +147,30 @@ test("memory index, roots and export stay inside the signed-in account", async (
   assert.ok(exported.folder.startsWith(path.join(host.home, "accounts", accountKey("account-a"))))
   assert.deepEqual(await host.call("memory.remove-root", "account-a", fs.realpathSync(project)), [])
   await assert.rejects(host.call("memory.search", "account-a", "x".repeat(501)), /shorter/)
+})
+
+test("status reads never create the account's memory store or Pi directory", async (t) => {
+  // ditto-desktop import claims an empty account folder; opening Settings first must not pre-empt it.
+  const { host } = runtime(t, {
+    host: { piModel: async ({ agentDir, prepare }) => {
+      if (prepare) fs.mkdirSync(agentDir, { recursive: true })
+      return { ready: false, model: "fixture", localModel: null }
+    } },
+  })
+  for (const method of ["memory.status", "pi.status", "omnisynth.status", "browser.status", "engines.status"])
+    await host.call(method, "account-a")
+  assert.deepEqual((await host.call("memory.search", "account-a", "anything")).matches, [])
+  await assert.rejects(host.call("memory.export", "account-a"), /Scan a folder/)
+  const dir = path.join(host.home, "accounts", accountKey("account-a"))
+  assert.equal(fs.existsSync(path.join(dir, "local-memory.sqlite")), false)
+  assert.equal(fs.existsSync(path.join(dir, "pi-agent")), false)
+  // An imported store placed afterwards is the one the account opens.
+  fs.mkdirSync(dir, { recursive: true })
+  const { MemoryStore } = require("../src/memory.cjs")
+  const imported = new MemoryStore(dir)
+  imported.setSetting("codeRoots", ["/imported/root"])
+  imported.close()
+  assert.deepEqual((await host.call("memory.status", "account-a")).roots, ["/imported/root"])
 })
 
 test("only enumerated operations and a real account cross the boundary", async (t) => {

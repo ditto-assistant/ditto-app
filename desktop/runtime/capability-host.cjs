@@ -38,7 +38,7 @@ function accountKey(uid) {
     .slice(0, 32)
 }
 
-async function ollamaModel(agentDir) {
+async function ollamaModel(agentDir, prepare) {
   try {
     const response = await fetch("http://127.0.0.1:11434/api/tags", {
       signal: AbortSignal.timeout(1500),
@@ -52,6 +52,7 @@ async function ollamaModel(agentDir) {
       .map((name) => data.models?.find((item) => item.name === name))
       .find(Boolean)
     if (!model) return null
+    if (!prepare) return model.name
     await fsp.mkdir(agentDir, { recursive: true, mode: 0o700 })
     await fsp.writeFile(
       path.join(agentDir, "models.json"),
@@ -78,7 +79,9 @@ async function ollamaModel(agentDir) {
 }
 
 function piSignedIn(execPath, piScript, agentDir) {
-  if (!fs.existsSync(piScript)) return Promise.resolve(false)
+  // No agent directory means no model sign-in yet; do not let a probe create it.
+  if (!fs.existsSync(piScript) || !fs.existsSync(agentDir))
+    return Promise.resolve(false)
   return new Promise((resolve) => {
     const child = spawn(
       execPath,
@@ -114,8 +117,8 @@ function piSignedIn(execPath, piScript, agentDir) {
   })
 }
 
-async function defaultPiModel({ execPath, piScript, agentDir }) {
-  const localModel = await ollamaModel(agentDir)
+async function defaultPiModel({ execPath, piScript, agentDir, prepare }) {
+  const localModel = await ollamaModel(agentDir, prepare)
   if (localModel)
     return { ready: true, model: `Local ${localModel}`, localModel }
   const signedIn = await piSignedIn(execPath, piScript, agentDir)
@@ -199,21 +202,36 @@ class CapabilityRuntime {
     let context = this.accounts.get(key)
     if (!context) {
       const dir = path.join(this.home, "accounts", key)
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-      const store = new this.Store(dir)
-      // Reopening never resumes a task interrupted by quit or crash.
-      store.db
-        .prepare(
-          "UPDATE pi_runs SET status='interrupted',finished_at=? WHERE status='running'"
-        )
-        .run(new Date().toISOString())
+      const Store = this.Store
+      // The store opens on the first write, never on a status read, so a
+      // ditto-desktop import can still claim this account's empty folder.
       context = {
         key,
         dir,
-        store,
+        opened: null,
         agentDir: path.join(dir, "pi-agent"),
         harness: null,
         browser: null,
+        get exists() {
+          return (
+            Boolean(this.opened) ||
+            fs.existsSync(path.join(dir, "local-memory.sqlite"))
+          )
+        },
+        get store() {
+          if (!this.opened) {
+            fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+            const store = new Store(dir)
+            // Reopening never resumes a task interrupted by quit or crash.
+            store.db
+              .prepare(
+                "UPDATE pi_runs SET status='interrupted',finished_at=? WHERE status='running'"
+              )
+              .run(new Date().toISOString())
+            this.opened = store
+          }
+          return this.opened
+        },
       }
       this.accounts.set(key, context)
     }
@@ -248,14 +266,18 @@ class CapabilityRuntime {
     if (!context.browser) throw new Error("Open Ditto in a window first.")
     return context.browser
   }
+  setting(context, key, fallback) {
+    return context.exists ? context.store.getSetting(key, fallback) : fallback
+  }
   workspace(context) {
-    const selected = context.store.getSetting("workspace", null)
+    const selected = this.setting(context, "workspace", null)
     const folder = resolveWorkspace(context.dir, selected)
-    if (selected !== folder) context.store.setSetting("workspace", folder)
+    if (context.exists && selected !== folder)
+      context.store.setSetting("workspace", folder)
     return folder
   }
   roots(context) {
-    return context.store.getSetting("codeRoots", [])
+    return this.setting(context, "codeRoots", [])
   }
   call(method, uid, ...args) {
     const operation = (async () => {
@@ -270,14 +292,21 @@ class CapabilityRuntime {
     return operation
   }
   async perform(method, context, ...args) {
-    const { store } = context
+    // Read through the getter: a destructured store would open it eagerly.
+    const store = {
+      get: () => context.store,
+    }
     switch (method) {
       case "memory.status":
         return {
-          stats: store.stats(),
+          stats: context.exists ? store.get().stats() : {},
           roots: this.roots(context),
           scanning: this.scans.has(context.key),
-          memoryEngine: Boolean(await this.harness(context)),
+          memoryEngine: context.exists
+            ? Boolean(await this.harness(context))
+            : Boolean(
+                this.harnessBinding && fs.existsSync(this.harnessBinding)
+              ),
         }
       case "memory.scan":
         return this.scan(context)
@@ -285,7 +314,8 @@ class CapabilityRuntime {
         const query = args[0]
         if (typeof query !== "string" || query.length > 500)
           throw new Error("Enter a shorter search.")
-        const matches = query.trim() ? store.search(query, 15) : []
+        if (!context.exists) return { matches: [], memories: [] }
+        const matches = query.trim() ? store.get().search(query, 15) : []
         const engine = await this.harness(context)
         let memories = []
         if (engine && query.trim())
@@ -312,16 +342,17 @@ class CapabilityRuntime {
         if (!roots.includes(folder) && roots.length >= MAX_ROOTS)
           throw new Error("Remove a folder before adding another.")
         const next = [...new Set([...roots, folder])]
-        store.setSetting("codeRoots", next)
+        store.get().setSetting("codeRoots", next)
         return next
       }
       case "memory.remove-root": {
         const next = this.roots(context).filter((root) => root !== args[0])
-        store.setSetting("codeRoots", next)
+        store.get().setSetting("codeRoots", next)
         return next
       }
       case "memory.export":
-        return store.exportDittoImport()
+        if (!context.exists) throw new Error("Scan a folder before exporting.")
+        return store.get().exportDittoImport()
       case "pi.status":
         return {
           workspace: this.workspace(context),
@@ -331,12 +362,13 @@ class CapabilityRuntime {
             execPath: this.execPath,
             piScript: this.piScript,
             agentDir: context.agentDir,
+            prepare: false,
           }),
-          omnisynthAccess: store.getSetting("omnisynthAccess", false) === true,
+          omnisynthAccess:
+            this.setting(context, "omnisynthAccess", false) === true,
           active:
             this.task?.context === context ? (this.task.id ?? null) : null,
-          runs: store
-            .recentPiRuns(20)
+          runs: (context.exists ? store.get().recentPiRuns(20) : [])
             .filter((run) => run.provider === "pi")
             .map(({ id, prompt, response, status, session_id }) => ({
               id,
@@ -357,7 +389,7 @@ class CapabilityRuntime {
           throw new Error(
             "Choose an existing project folder instead of your entire home directory."
           )
-        store.setSetting("workspace", folder)
+        store.get().setSetting("workspace", folder)
         return folder
       }
       case "pi.run":
@@ -448,15 +480,15 @@ class CapabilityRuntime {
       case "omnisynth.status":
         return {
           ...(await this.omnisynth.status({ includeTools: false })),
-          access: store.getSetting("omnisynthAccess", false) === true,
+          access: this.setting(context, "omnisynthAccess", false) === true,
         }
       case "omnisynth.set-access":
         if (typeof args[0] !== "boolean")
           throw new Error("Choose whether Ditto Code may use OmniSynth.")
-        store.setSetting("omnisynthAccess", args[0])
+        store.get().setSetting("omnisynthAccess", args[0])
         return args[0]
       case "omnisynth.launch":
-        if (store.getSetting("omnisynthAccess", false) !== true)
+        if (this.setting(context, "omnisynthAccess", false) !== true)
           throw new Error("Turn on OmniSynth access first.")
         return this.omnisynth.launch()
       default:
@@ -502,6 +534,7 @@ class CapabilityRuntime {
         execPath: this.execPath,
         piScript: this.piScript,
         agentDir: context.agentDir,
+        prepare: true,
       })
       const check = () => {
         if (task.cancelled || this.closing)
@@ -528,7 +561,7 @@ class CapabilityRuntime {
         harness: await this.harness(context),
         browser,
         omnisynth:
-          context.store.getSetting("omnisynthAccess", false) === true
+          this.setting(context, "omnisynthAccess", false) === true
             ? this.omnisynth
             : null,
         check,
@@ -564,7 +597,7 @@ class CapabilityRuntime {
         context.browser?.close?.()
         const harness = await context.harness
         await harness?.close?.()
-        context.store.close()
+        context.opened?.close()
       }
     })
     return this.closed
