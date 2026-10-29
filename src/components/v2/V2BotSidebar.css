@@ -22,15 +22,20 @@
   gap: 8px;
   width: 120px;
   height: 120px;
+  border: 1px solid var(--v2-line);
   border-radius: 16px;
-  background: color-mix(in srgb, var(--v2-ink) 6%, transparent);
+  background: transparent;
   color: var(--v2-ink);
   font-size: 14px;
   transition: background var(--v2-motion-state) var(--v2-ease-out-quart);
 }
 
-.v2-bot-primary__card:hover,
+.v2-bot-primary__card:hover {
+  background: color-mix(in srgb, var(--v2-ink) 5%, transparent);
+}
+
 .v2-bot-primary__card[aria-current="page"] {
+  border-color: transparent;
   background: color-mix(in srgb, var(--v2-ink) 10%, transparent);
 }
 
