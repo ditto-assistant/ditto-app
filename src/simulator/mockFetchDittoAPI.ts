@@ -4774,7 +4774,9 @@ const handleSimulatorRequest = (
     const sessionMatch = path.match(
       /^\/api\/v5\/sessions\/([^/]+)(\/turns|\/interrupt|\/commands|\/prompts\/[^/]+\/answer)?(\?.*)?$/
     )
-    if (sessionMatch) {
+    // "active" is the live-session directory (routes/agentsMisc.ts), not a
+    // thread id.
+    if (sessionMatch && sessionMatch[1] !== "active") {
       const threadId = decodeURIComponent(sessionMatch[1])
       const action = sessionMatch[2]
       const headless = threadId === "external:inference-sim-placeholder"
