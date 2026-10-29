@@ -21,10 +21,16 @@ extraResources:
     filter:
       - ditto-discord-sidecar
       - ditto-telegram-sidecar
+      # Computer Use (DITTO-1001). Unsigned: Developer ID signing, notarization
+      # and TCC entitlements are owner-gated and not configured here.
+      - ditto-computer-launcher
+      - ditto-computer-use
+      - "Ditto Computer Use.app/**"
   - from: desktop/runtime/native-src
     to: channel-sidecars/licenses
     filter:
       - "**/LICENSE"
+      - "**/ENGINE-LICENSE"
       - "**/NOTICE.md"
       - "**/THIRD_PARTY_LICENSES/**"
 mac:

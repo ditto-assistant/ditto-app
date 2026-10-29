@@ -23,6 +23,12 @@ import {
 import { v2ChatHeaderTitle } from "@/components/v2/v2ChatHeaderTitle"
 import { useLiveMode, useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { computerLiveBridge } from "@/desktop/desktopComputerLive"
+import {
+  desktopLiveActive,
+  desktopLiveRouted,
+  toggleDesktopLive,
+} from "@/desktop/liveLauncherState"
 import { useAuth } from "@/hooks/useAuth"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
@@ -201,10 +207,17 @@ export function LiveModeButton(props: {
   const binding = () => keyboardShortcut("toggle-live-mode")
   // Any session counts, meeting included: the launcher cannot start a second
   // one, so it must not offer to.
-  const running = () => live.isActive()
+  // On Ditto Desktop with `desktop_live_mode` the button drives the native
+  // aura (src/desktop/liveLauncherState.ts) and pressing it again ends Live.
+  const running = () =>
+    desktopLiveRouted() ? desktopLiveActive() : live.isActive()
   // aria-disabled rather than disabled, so the tooltip can still say why.
   const blocked = () => !running() && !!props.disabledReason
   const activate = () => {
+    if (desktopLiveRouted()) {
+      if (!blocked()) void toggleDesktopLive(computerLiveBridge())
+      return
+    }
     if (running()) {
       live.setLiveView("expanded")
       return
@@ -225,7 +238,11 @@ export function LiveModeButton(props: {
         aria-disabled={blocked() ? "true" : undefined}
         onClick={activate}
         aria-label={
-          running() ? t(msg("Show live mode")) : t(msg("Start live mode"))
+          running()
+            ? desktopLiveRouted()
+              ? t(msg("Stop live mode"))
+              : t(msg("Show live mode"))
+            : t(msg("Start live mode"))
         }
         aria-keyshortcuts={shortcutAriaKeyShortcuts(binding())}
       >
