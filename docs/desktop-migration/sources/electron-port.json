@@ -33,8 +33,8 @@
     "source": "desktop/main.ts",
     "destination": "desktop/main.ts",
     "sha256": "8ac4a799810e1e0a26e36fe210fe47f11062dc860992d8a9385b2aead1faa123",
-    "destinationSha256": "adbc802f728d1830ae047ad790650e71e99bd314dc7a750ab099d54b4b4dace5",
-    "adaptation": "Integrate trusted native task IPC, owned runtime drain and explicit approval dialogs; resolve packaged/dev runtime paths; canonical Carbon background. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging."
+    "destinationSha256": "c60abb41858d3414c5ab0fc3ebd02e6b0cbaab1e62a0de1146c2aebb39e9c707",
+    "adaptation": "Integrate trusted native task IPC, owned runtime drain and explicit approval dialogs; resolve packaged/dev runtime paths; canonical Carbon background. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. Registers the desktop identity IPC module (desktop/identity) with one call, adds a smoke-only choose-workspace folder hook and types LocalRuntime.currentWorkspace."
   },
   {
     "repository": "ditto-assistant/ditto-app",
@@ -61,8 +61,8 @@
     "source": "desktop/preload.ts",
     "destination": "desktop/preload.ts",
     "sha256": "ac9a12d16fac5b05cd2477d5a4c7cc5ce6dc1c80715ccbbad4d40245b9b3d937",
-    "destinationSha256": "ecf86eb561e93bc9f403c697b47ece1a30e8aa239aa29e6a44207f5d7b333433",
-    "adaptation": "Expose bounded local-task and read-only network IPC methods. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging."
+    "destinationSha256": "8f9b8dffb1d1e50c52087070342f4cdcd0ce7260b6e12bcd984429714289ca9c",
+    "adaptation": "Expose bounded local-task and read-only network IPC methods. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. Exposes the enumerated desktop identity bridge (desktop/identity/preload.ts)."
   },
   {
     "repository": "ditto-assistant/ditto-app",
@@ -118,7 +118,8 @@
     "source": "electron.vite.config.ts",
     "destination": "electron.vite.config.ts",
     "sha256": "24d9cfd168dddf4cc339c9688207c3c045a8b747fcfc158da002102c349bc279",
-    "destinationSha256": "24d9cfd168dddf4cc339c9688207c3c045a8b747fcfc158da002102c349bc279"
+    "destinationSha256": "a3418e60fd5275e361a42890b9b7fa6a635920de5a5b061ed10515006ba005e7",
+    "adaptation": "Defines __DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP__ for signed builds that enable Touch ID passkeys."
   },
   {
     "repository": "ditto-assistant/ditto-app",
@@ -304,8 +305,8 @@
     "source": "src/types/desktop.d.ts",
     "destination": "src/types/desktop.d.ts",
     "sha256": "0228b6e4806154a53633f87e471d45ba0294b6a85a606c86a7309cab502c4fc4",
-    "destinationSha256": "61ab296b4d0866eccbc97daf77225ce441aeb6bfba57d34fcbe25053d07caae0",
-    "adaptation": "Type bounded local task/status/event/continuation and read-only network bridge. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging."
+    "destinationSha256": "612ddb11544ba41669de6d1a41fe6e31da20d8af889b73277510c9a459885483",
+    "adaptation": "Type bounded local task/status/event/continuation and read-only network bridge. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. Types the desktop identity bridge, its status and events, and DesktopLocalStatus.workspaceReplaced."
   },
   {
     "repository": "ditto-assistant/ditto-app",
