@@ -506,12 +506,18 @@ export default function RemoteControlComposer(
     const scope = props.remote.scope()
     if (!scope) return
     const sending = ++sendGeneration
+    const api = getAPIBaseURL()
     const revision = inputRevision
     const body = text()
     setTierLocked(false)
     setHostOffline(false)
     const uploaded = await files.stage(scope)
-    if (!stillCurrent(scope) || sending !== sendGeneration) return
+    if (
+      !stillCurrent(scope) ||
+      api !== getAPIBaseURL() ||
+      sending !== sendGeneration
+    )
+      return
     if (uploaded.kind === "failed") {
       notifyError(uploaded.error, t, {
         operation: t(msg("Could not upload attachments")),
@@ -529,7 +535,18 @@ export default function RemoteControlComposer(
       toast.error(t(msg("Remove attachments to send text to this session")))
       return
     }
-    if (!canPrompt()) return
+    // Recheck the exact session after staging. Permission or mode loss must
+    // explain the unsent input without downgrading or losing its Ready files.
+    if (!canPrompt() || !deliveryAllowed(mode, body)) {
+      toast.message(
+        t(
+          msg(
+            "This session can no longer accept that delivery mode. Your draft is kept."
+          )
+        )
+      )
+      return
+    }
     if (uploaded.kind !== "ready" || uploaded.api !== getAPIBaseURL()) {
       toast.message(
         t(msg("Could not send. Review the composer and try again."))
@@ -540,9 +557,6 @@ export default function RemoteControlComposer(
       toast.error(t(msg("Remove attachments to send text to this session")))
       return
     }
-    // Recheck the exact session's latest mode after staging; a capability
-    // revoked during upload must not silently become normal queued input.
-    if (!deliveryAllowed(mode, body)) return
     const attachmentIds = uploaded.ids
     const stagedFiles = files.snapshot(uploaded.keys)
     const parsed = parseCommandInput(body)

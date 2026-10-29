@@ -1726,7 +1726,7 @@ it("reports an unsuccessful recovery restore without focusing or overwriting the
   expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
 })
 
-it("reports staging invalidated by the API without sending or losing input", async () => {
+it("fences staging invalidated by the API without feedback in its successor", async () => {
   let finish!: (receipt: EagerUpload) => void
   mocks.uploadFile.mockReturnValue(
     new Promise<EagerUpload>((resolve) => (finish = resolve))
@@ -1748,11 +1748,8 @@ it("reports staging invalidated by the API without sending or losing input", asy
   await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1))
   mocks.api = "https://different-preview-api.heyditto.ai"
   finish(blobReceipt)
-  await waitFor(() =>
-    expect(mocks.toast.message).toHaveBeenCalledWith(
-      "Could not send. Review the composer and try again."
-    )
-  )
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(mocks.toast.message).not.toHaveBeenCalled()
   expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
   expect(input().value).toBe("Keep this snapshot")
   expect(screen.getByText("old-api.png")).toBeTruthy()
@@ -1978,6 +1975,9 @@ describe("capability-driven Claude delivery modes", () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
     expect(input().value).toBe("keep my intent")
+    expect(mocks.toast.message).toHaveBeenCalledWith(
+      "This session can no longer accept that delivery mode. Your draft is kept."
+    )
     fireEvent.click(screen.getByTestId("remote-control-send"))
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
@@ -1985,6 +1985,49 @@ describe("capability-driven Claude delivery modes", () => {
     expect(mocks.submitSessionTurn.mock.calls[0][1].deliveryMode).toBe("queue")
     expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
   })
+
+  it.each(["permission", "api", "scope"])(
+    "keeps Ready input on %s loss during staging without stale feedback",
+    async (loss) => {
+      let upload!: (value: EagerUpload) => void
+      mocks.uploadFile.mockReturnValue(
+        new Promise<EagerUpload>((resolve) => {
+          upload = resolve
+        })
+      )
+      const [access, setAccess] = createSignal(owner())
+      const [active, setActive] = createSignal(true)
+      renderComposer(running, session, access, active)
+      choose(new File(["image"], "permission-change.png"))
+      const draft = "  retain exact intent\n"
+      fireEvent.input(input(), { target: { value: draft } })
+      fireEvent.click(screen.getByTestId("remote-control-send-now"))
+      await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1))
+      // The real upload finishes; interleave the change before send resumes
+      // its awaited stage(), after Ready and its content ID are retained.
+      mocks.afterStage = () => {
+        if (loss === "permission")
+          setAccess({
+            capabilities: noRemoteSessionCapabilities,
+            permissionReason: "not_shared",
+          })
+        else if (loss === "api")
+          mocks.api = "https://other-preview-api.heyditto.ai"
+        else setActive(false)
+      }
+      upload(blobReceipt)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+      if (loss === "permission") {
+        expect(input().value).toBe(draft)
+        expect(screen.getByRole("status", { name: "Ready" })).toBeTruthy()
+        expect(mocks.toast.message).toHaveBeenCalledWith(
+          "This session can no longer accept that delivery mode. Your draft is kept."
+        )
+      } else expect(mocks.toast.message).not.toHaveBeenCalled()
+      expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+    }
+  )
 
   it("preserves actual leading indentation and trailing whitespace in the submitted prompt", async () => {
     renderComposer(localOnline, session, () => owner())
