@@ -139,7 +139,7 @@ export default function WelcomeModal(props: {
             >
               <T>Meet Ditto</T>
             </DialogTitle>
-            <DialogDescription class="max-w-sm text-sm leading-6">
+            <DialogDescription class="max-w-sm text-center text-sm leading-6">
               <T>
                 One assistant that remembers you, works with your other agents
                 and plugs into the apps you use.
