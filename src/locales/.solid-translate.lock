@@ -39353,6 +39353,18 @@
     "Opening the reaction picker on a touch device no longer brings up the keyboard automatically, while keyboard users can still go straight to search. The picker stays in view as the keyboard opens or closes.": {
       "hash": "cd996e4ac7a4d7cf",
       "source": "Opening the reaction picker on a touch device no longer brings up the keyboard automatically, while keyboard users can still go straight to search. The picker stays in view as the keyboard opens or closes."
+    },
+    "Keep remote chat titles up to date": {
+      "hash": "63582132aad5fcba",
+      "source": "Keep remote chat titles up to date"
+    },
+    "Remote sessions": {
+      "hash": "9a3ac7e937a7ee5e",
+      "source": "Remote sessions"
+    },
+    "Titles for sessions you access remotely now refresh in the session list and in open chats. Your renamed chats stay intact when session details refresh.": {
+      "hash": "cf6a46603e30cf5c",
+      "source": "Titles for sessions you access remotely now refresh in the session list and in open chats. Your renamed chats stay intact when session details refresh."
     }
   }
 }
