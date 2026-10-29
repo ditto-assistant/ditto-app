@@ -263,6 +263,8 @@ registerDesktopIdentity({
   openExternal: openExternalAllowlisted,
   selectedWorkspace: () => getLocalRuntime().currentWorkspace(),
   smokeHooks: areSmokeHooksEnabled(),
+  desktopAppOrigin: desktopAppURL.origin,
+  authProviderOrigins: DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
 })
 
 let drained = false

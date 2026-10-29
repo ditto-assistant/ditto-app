@@ -1,4 +1,11 @@
-import { app, BrowserWindow, ipcMain, safeStorage } from "electron"
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  safeStorage,
+  session,
+} from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import * as Effect from "effect/Effect"
@@ -14,10 +21,85 @@ import {
 import { AccountVault, redactSecrets } from "./accountVault"
 import { resolveDesktopApiBase } from "./apiBase"
 import { DesktopIdentity, IdentityError } from "./identityService"
+import {
+  choosePasskeyAccount,
+  passkeyAccountLabel,
+  touchIdKeychainGroup,
+} from "./passkeys"
 import type { TailscaleControl } from "./tailnet"
 
 export const DESKTOP_IDENTITY_CHANNEL = "desktop:identity"
 export const DESKTOP_IDENTITY_EVENT = "desktop:identity-event"
+
+declare const __DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP__: string | undefined
+
+function installPasskeySupport(options: {
+  desktopAppOrigin: string
+  authProviderOrigins: readonly string[]
+  smokeHooks: boolean
+  log(message: string, error?: unknown): void
+}): void {
+  const group = touchIdKeychainGroup(
+    process.env.DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP ||
+      (typeof __DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP__ === "string"
+        ? __DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP__
+        : undefined)
+  )
+  if (process.platform === "darwin" && group) {
+    try {
+      app.configureWebAuthn({
+        touchID: { keychainAccessGroup: group, promptReason: "sign in to $1" },
+      })
+    } catch (error) {
+      options.log("Touch ID passkeys could not be enabled", error)
+    }
+  }
+  session.defaultSession.on(
+    "select-webauthn-account",
+    (_event, details, callback) => {
+      let settled = false
+      const settle = (credentialId?: string) => {
+        if (settled) return
+        settled = true
+        callback(credentialId)
+      }
+      void choosePasskeyAccount({
+        origin: details.frame?.origin,
+        relyingPartyId: details.relyingPartyId,
+        accounts: details.accounts,
+        desktopAppOrigin: options.desktopAppOrigin,
+        authProviderOrigins: options.authProviderOrigins,
+        ask: async (relyingPartyId, accounts) => {
+          // The disposable smoke profile cannot click a native dialog.
+          if (
+            options.smokeHooks &&
+            process.env.DITTO_DESKTOP_SMOKE_PASSKEY_CHOICE === "first"
+          )
+            return 0
+          const window =
+            BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+          const buttons = [...accounts.map(passkeyAccountLabel), "Cancel"]
+          const options_ = {
+            type: "question" as const,
+            title: "Choose a passkey",
+            message: `Sign in to ${relyingPartyId} with a passkey`,
+            buttons,
+            cancelId: buttons.length - 1,
+            defaultId: 0,
+            noLink: true,
+          }
+          const result = window
+            ? await dialog.showMessageBox(window, options_)
+            : await dialog.showMessageBox(options_)
+          return result.response === buttons.length - 1 ? null : result.response
+        },
+      }).then(settle, (error) => {
+        options.log("Passkey chooser failed", error)
+        settle()
+      })
+    }
+  )
+}
 
 export function registerDesktopIdentity(options: {
   trustedSender(event: IpcMainInvokeEvent): boolean
@@ -27,7 +109,10 @@ export function registerDesktopIdentity(options: {
   openExternal(url: string): Promise<boolean>
   selectedWorkspace(): string | null
   smokeHooks: boolean
+  desktopAppOrigin: string
+  authProviderOrigins: readonly string[]
 }): void {
+  void app.whenReady().then(() => installPasskeySupport(options))
   const runtimeDir = app.isPackaged
     ? join(app.getAppPath(), "desktop/runtime")
     : resolve(dirname(fileURLToPath(import.meta.url)), "../../desktop/runtime")
