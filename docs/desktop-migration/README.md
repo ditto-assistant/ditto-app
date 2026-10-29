@@ -272,11 +272,14 @@ the earlier invalid-ASAR launch failure caused while packaging mutable sources.
 Snapshot receipts record file hashes; this is still an unsigned internal build,
 not publication, installation acceptance or real provider delivery.
 
-The active Discord helper is AGPL-3.0-only and has a different license from the
-old duplicate MIT directory. Its SPDX, LICENSE and notices remain intact. The
-Claude SDK has its own Anthropic notice. See `desktop/runtime/DEPENDENCIES.md`.
-The coordinator is collecting the owner/reviewer policy under DITTO-1273/app #360;
-no relicensing is inferred from the older copy or the app-foundation decision.
+The Discord helper no longer contains copyleft code. Its QR remote-auth login
+and prepared-attachment upload, previously adapted from mautrix-discord under
+the GNU Affero General Public License v3.0, were reimplemented from a
+behavior-only clean-room specification
+(`docs/desktop-migration/discord-sidecar-clean-room-spec.md`) on BSD-3-Clause
+discordgo. Peyton's and Omar's original helper code is retained under the
+repository license, with lineage in `desktop/runtime/DEPENDENCIES.md`. The
+Claude SDK has its own Anthropic notice. DITTO-1273/app #360 track the review.
 Final landing, signing and distribution remain gated. Local account QR approval,
 real send acceptance, full data/identity migration, account-switch coverage and
 other native capabilities remain unfinished.

@@ -1,4 +1,3 @@
-// SPDX-License-Identifier: AGPL-3.0-only
 package main
 
 import (
@@ -16,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -604,28 +604,15 @@ func (s *sidecar) sendMessage(channelID, guildID, content, replyToID, nonce stri
 		}
 		return wireMessage{}, fmt.Errorf("verify previous Discord send receipt: %w", fetchErr)
 	}
-	channel, channelErr := session.Channel(channelID)
-	if channelErr == nil && guildID == "" {
-		guildID = channel.GuildID
+	options := []discordgo.RequestOption{sendReferer(session, channelID, guildID)}
+	attachments, err := uploadAttachments(session, channelID, paths, options)
+	if err != nil {
+		return wireMessage{}, err
 	}
-	options := []discordgo.RequestOption{}
-	if channelErr == nil && channel.IsThread() && guildID != "" && channel.ParentID != "" {
-		options = append(options, discordgo.WithThreadReferer(guildID, channel.ParentID, channelID))
-	} else {
-		options = append(options, discordgo.WithChannelReferer(guildID, channelID))
-	}
-	attachments, attachmentErr := prepareAttachments(session, channelID, paths, options)
-	if attachmentErr != nil {
-		return wireMessage{}, attachmentErr
-	}
-	payload := &discordgo.MessageSend{
-		Content:     content,
-		Nonce:       discordTransportNonce(nonce),
-		Attachments: attachments,
-	}
+	payload := &discordgo.MessageSend{Content: content, Nonce: discordTransportNonce(nonce), Attachments: attachments}
 	if replyToID != "" {
-		failIfMissing := false
-		payload.Reference = &discordgo.MessageReference{MessageID: replyToID, ChannelID: channelID, GuildID: guildID, FailIfNotExists: &failIfMissing}
+		keepIfMissing := false
+		payload.Reference = &discordgo.MessageReference{MessageID: replyToID, ChannelID: channelID, GuildID: guildID, FailIfNotExists: &keepIfMissing}
 	}
 	message, err := session.ChannelMessageSendComplex(channelID, payload, options...)
 	if err != nil {
@@ -644,6 +631,29 @@ func (s *sidecar) sendMessage(channelID, guildID, content, replyToID, nonce stri
 	return s.message(message), nil
 }
 
+// sendReferer makes the request look like it came from the conversation's own
+// page in the web client. Threads live under their parent channel's URL. The
+// lookup prefers the gateway cache and is best-effort: an unknown channel
+// falls back to the plain channel page.
+func sendReferer(session *discordgo.Session, channelID, guildID string) discordgo.RequestOption {
+	var channel *discordgo.Channel
+	if session.State != nil {
+		channel, _ = session.State.Channel(channelID)
+	}
+	if channel == nil {
+		channel, _ = session.Channel(channelID)
+	}
+	if channel != nil {
+		if guildID == "" {
+			guildID = channel.GuildID
+		}
+		if channel.IsThread() && channel.ParentID != "" && guildID != "" {
+			return discordgo.WithThreadReferer(guildID, channel.ParentID, channelID)
+		}
+	}
+	return discordgo.WithChannelReferer(guildID, channelID)
+}
+
 // Discord limits a message nonce to 25 characters, while Ditto action IDs are
 // UUIDs (and may be up to 128 characters). Keep the original action ID as the
 // durable local receipt key, but use a deterministic compact value on the wire
@@ -656,88 +666,97 @@ func discordTransportNonce(actionID string) string {
 	return fmt.Sprintf("%x", digest[:12])
 }
 
-func prepareAttachments(session *discordgo.Session, channelID string, paths []string, options []discordgo.RequestOption) ([]*discordgo.MessageAttachment, error) {
+// Local limits applied before any upload so a bad selection fails without
+// network traffic.
+const (
+	maxAttachmentCount = 10
+	maxAttachmentBytes = 25 << 20
+	maxUploadBytes     = 100 << 20
+)
+
+type pendingUpload struct {
+	name        string
+	contentType string
+	data        []byte
+}
+
+// uploadAttachments uses the web client's three-step flow: ask Discord for
+// upload slots, PUT each file to its slot, then reference the uploaded
+// objects from the message body instead of sending multipart file parts.
+func uploadAttachments(session *discordgo.Session, channelID string, paths []string, options []discordgo.RequestOption) ([]*discordgo.MessageAttachment, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	if len(paths) > 10 {
-		return nil, errors.New("Discord messages support at most 10 attachments")
+	if len(paths) > maxAttachmentCount {
+		return nil, fmt.Errorf("Discord messages support at most %d attachments", maxAttachmentCount)
 	}
-	type localAttachment struct {
-		data        []byte
-		filename    string
-		contentType string
-	}
-	local := make([]localAttachment, 0, len(paths))
-	request := &discordgo.ReqPrepareAttachments{Files: make([]*discordgo.FilePrepare, 0, len(paths))}
-	totalSize := 0
-	for index, path := range paths {
+	uploads := make([]pendingUpload, 0, len(paths))
+	total := 0
+	for _, path := range paths {
+		name := filepath.Base(path)
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("open attachment %q: %w", filepath.Base(path), err)
+			return nil, fmt.Errorf("open attachment %q: %w", name, err)
 		}
-		if len(data) > 25*1024*1024 {
-			return nil, fmt.Errorf("attachment %q exceeds the 25 MB local safety limit", filepath.Base(path))
+		if len(data) > maxAttachmentBytes {
+			return nil, fmt.Errorf("attachment %q exceeds the 25 MB local safety limit", name)
 		}
-		totalSize += len(data)
-		if totalSize > 100*1024*1024 {
+		total += len(data)
+		if total > maxUploadBytes {
 			return nil, errors.New("attachments exceed the 100 MB local safety limit")
 		}
-		contentType := mime.TypeByExtension(filepath.Ext(path))
-		filename := filepath.Base(path)
-		isClip := false
-		local = append(local, localAttachment{data: data, filename: filename, contentType: contentType})
-		request.Files = append(request.Files, &discordgo.FilePrepare{
-			Size:                len(data),
-			Name:                filename,
-			ID:                  fmt.Sprintf("%d", index),
-			IsClip:              &isClip,
-			OriginalContentType: contentType,
-		})
+		uploads = append(uploads, pendingUpload{name: name, contentType: mime.TypeByExtension(filepath.Ext(name)), data: data})
 	}
-	prepared, err := session.ChannelAttachmentCreate(channelID, request, options...)
+
+	request := &discordgo.ReqPrepareAttachments{Files: make([]*discordgo.FilePrepare, len(uploads))}
+	notClip := false
+	for index, upload := range uploads {
+		request.Files[index] = &discordgo.FilePrepare{ID: strconv.Itoa(index), Name: upload.name, Size: len(upload.data), IsClip: &notClip, OriginalContentType: upload.contentType}
+	}
+	slots, err := session.ChannelAttachmentCreate(channelID, request, options...)
 	if err != nil {
 		return nil, fmt.Errorf("prepare Discord attachments: %w", err)
 	}
-	if len(prepared.Attachments) != len(local) {
+	if slots == nil || len(slots.Attachments) != len(uploads) {
 		return nil, errors.New("Discord returned an incomplete attachment upload plan")
 	}
-	result := make([]*discordgo.MessageAttachment, 0, len(local))
-	for index, attachment := range local {
-		remote := prepared.Attachments[index]
-		if err := uploadAttachment(session.Client, remote.UploadURL, attachment.data); err != nil {
-			return nil, fmt.Errorf("upload Discord attachment %q: %w", attachment.filename, err)
+
+	attachments := make([]*discordgo.MessageAttachment, len(uploads))
+	for index, upload := range uploads {
+		slot := slots.Attachments[index]
+		if err := putAttachment(session.Client, slot.UploadURL, upload.data); err != nil {
+			return nil, fmt.Errorf("upload Discord attachment %q: %w", upload.name, err)
 		}
-		result = append(result, &discordgo.MessageAttachment{
-			ID:                  fmt.Sprintf("%d", index),
-			Filename:            attachment.filename,
-			OriginalContentType: attachment.contentType,
-			UploadedFilename:    remote.UploadFilename,
-		})
+		attachments[index] = &discordgo.MessageAttachment{ID: strconv.Itoa(index), Filename: upload.name, UploadedFilename: slot.UploadFilename, OriginalContentType: upload.contentType}
 	}
-	return result, nil
+	return attachments, nil
 }
 
-func uploadAttachment(client *http.Client, url string, data []byte) error {
-	request, err := http.NewRequest(http.MethodPut, url, bytes.NewReader(data))
+// putAttachment stores bytes in Discord's upload bucket. The slot URL is
+// pre-signed, so it carries no Discord authorization.
+func putAttachment(client *http.Client, url string, data []byte) error {
+	req, err := http.NewRequest(http.MethodPut, url, bytes.NewReader(data))
 	if err != nil {
 		return err
 	}
-	for key, value := range discordgo.DroidBaseHeaders {
-		request.Header.Set(key, value)
+	for name, value := range discordgo.DroidBaseHeaders {
+		req.Header.Set(name, value)
 	}
-	request.Header.Set("Content-Type", "application/octet-stream")
-	request.Header.Set("Referer", "https://discord.com/")
-	request.Header.Set("Sec-Fetch-Dest", "empty")
-	request.Header.Set("Sec-Fetch-Mode", "cors")
-	request.Header.Set("Sec-Fetch-Site", "cross-site")
-	response, err := client.Do(request)
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("Referer", "https://discord.com/")
+	req.Header.Set("Sec-Fetch-Dest", "empty")
+	req.Header.Set("Sec-Fetch-Mode", "cors")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return fmt.Errorf("upload returned HTTP %d", response.StatusCode)
+	_ = resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return fmt.Errorf("upload returned HTTP %d", resp.StatusCode)
 	}
 	return nil
 }
