@@ -1172,7 +1172,14 @@ export default function OAuthConsent() {
                           id="oauth-optional-access-description"
                           class="text-xs leading-relaxed text-muted-foreground"
                         >
-                          {optInConsentFields(scope(), []) === null ? (
+                          {optInConsentFields(
+                            spendingConsentFields(
+                              scope(),
+                              spendingEnabled(),
+                              dailySpendTokens()
+                            )?.scope,
+                            []
+                          ) === null ? (
                             <T>
                               This app asked only for this access. Turn on what
                               you want to allow.
