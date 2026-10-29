@@ -20,9 +20,11 @@ function browserUrl(raw) {
 }
 
 class DesktopBrowser {
-  constructor(window, onState) {
+  constructor(window, onState, partition = "persist:ditto-browser") {
     this.window = window;
     this.onState = onState;
+    // Ditto-app scopes each account's cookies and storage to its own partition.
+    this.partition = partition;
     this.view = null;
     this.visible = false;
     this.error = "";
@@ -32,7 +34,7 @@ class DesktopBrowser {
     if (this.view) return this.view;
     const view = new WebContentsView({
       webPreferences: {
-        partition: "persist:ditto-browser",
+        partition: this.partition,
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,

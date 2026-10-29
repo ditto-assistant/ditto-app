@@ -1,0 +1,574 @@
+const fs = require("node:fs")
+const fsp = require("node:fs/promises")
+const os = require("node:os")
+const path = require("node:path")
+const { spawn } = require("node:child_process")
+const { createHash } = require("node:crypto")
+const { MemoryStore } = require("./src/memory.cjs")
+const {
+  projectFolder,
+  defaultWorkspace,
+  resolveWorkspace,
+} = require("./src/workspace.cjs")
+const { binaryFor } = require("./src/code-providers.cjs")
+const { cancelLocalTask } = require("./src/local-task.cjs")
+const { EngineMaintenance } = require("./src/maintenance.cjs")
+const { DesktopTerminal } = require("./src/terminal.cjs")
+const { OmniSynth } = require("./src/omnisynth.cjs")
+const { startPiTask } = require("./pi-runner.cjs")
+
+const LOGIN_ARGS = {
+  codex: ["login"],
+  claude: ["auth", "login"],
+  cursor: ["login"],
+  grok: ["login"],
+}
+const quote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`
+const MAX_ROOTS = 20
+
+// Every account gets its own directory, keyed by a hash of the Ditto uid so the
+// folder name does not disclose the account. Index, settings, Pi runs and Pi
+// model sign-in live there; nothing is read across accounts.
+function accountKey(uid) {
+  if (typeof uid !== "string" || !uid || uid.length > 256)
+    throw new Error("Sign in with Ditto first.")
+  return createHash("sha256")
+    .update(`ditto-desktop-account\0${uid}`)
+    .digest("hex")
+    .slice(0, 32)
+}
+
+async function ollamaModel(agentDir) {
+  try {
+    const response = await fetch("http://127.0.0.1:11434/api/tags", {
+      signal: AbortSignal.timeout(1500),
+    })
+    const data = await response.json()
+    const model = [
+      "qwen2.5:14b-instruct-q4_K_M",
+      "qwen2.5:7b-instruct-q4_K_M",
+      "qwen2.5:7b",
+    ]
+      .map((name) => data.models?.find((item) => item.name === name))
+      .find(Boolean)
+    if (!model) return null
+    await fsp.mkdir(agentDir, { recursive: true, mode: 0o700 })
+    await fsp.writeFile(
+      path.join(agentDir, "models.json"),
+      JSON.stringify(
+        {
+          providers: {
+            ollama: {
+              baseUrl: "http://127.0.0.1:11434/v1",
+              api: "openai-completions",
+              apiKey: "ollama",
+              models: [{ id: model.name }],
+            },
+          },
+        },
+        null,
+        2
+      ),
+      { mode: 0o600 }
+    )
+    return model.name
+  } catch {
+    return null
+  }
+}
+
+function piSignedIn(execPath, piScript, agentDir) {
+  if (!fs.existsSync(piScript)) return Promise.resolve(false)
+  return new Promise((resolve) => {
+    const child = spawn(
+      execPath,
+      [
+        piScript,
+        "auth",
+        "check",
+        "--provider",
+        "openai-codex",
+        "--json",
+        "--no-refresh",
+      ],
+      {
+        env: {
+          ...process.env,
+          ELECTRON_RUN_AS_NODE: "1",
+          PI_CODING_AGENT_DIR: agentDir,
+          DITTO_CODING_AGENT_DIR: agentDir,
+        },
+        stdio: ["ignore", "pipe", "ignore"],
+      }
+    )
+    let output = ""
+    child.stdout.on("data", (chunk) => (output += chunk))
+    child.on("error", () => resolve(false))
+    child.on("exit", (code) => {
+      try {
+        resolve(code === 0 && JSON.parse(output).status === "ready")
+      } catch {
+        resolve(code === 0)
+      }
+    })
+  })
+}
+
+async function defaultPiModel({ execPath, piScript, agentDir }) {
+  const localModel = await ollamaModel(agentDir)
+  if (localModel)
+    return { ready: true, model: `Local ${localModel}`, localModel }
+  const signedIn = await piSignedIn(execPath, piScript, agentDir)
+  return {
+    ready: signedIn,
+    model: signedIn ? "Ditto Code account model" : "Model sign-in needed",
+    localModel: null,
+  }
+}
+
+// Optional Rust harness (ditto-assistant/ditto-harness, pinned b2c647b in the
+// source build). Absent from a build, the keyword index still works.
+async function openRustHarness(bindingPath, dir) {
+  if (!bindingPath || !fs.existsSync(bindingPath)) return null
+  const { Harness } = require(bindingPath)
+  const harness = await Harness.open(path.join(dir, "ditto-harness.sqlite"), {
+    embedder: "hash",
+  })
+  await harness.seedUser("local")
+  return harness
+}
+
+// Named local capability operations only. The renderer never names a path to
+// read, a command to run or a URL to fetch except through these validated verbs.
+class CapabilityRuntime {
+  constructor({
+    home,
+    execPath = process.execPath,
+    piScript,
+    harnessBinding,
+    emit = () => {},
+    Store = MemoryStore,
+    openHarness = openRustHarness,
+    piModel = defaultPiModel,
+    runPi = startPiTask,
+    createBrowser = () => null,
+    createTerminal = (onEvent) => new DesktopTerminal({ onEvent }),
+    maintenance,
+    omnisynth = new OmniSynth(),
+    externalBusy = () => false,
+    resolveBinary = binaryFor,
+    writeCommand = (file, text) => fsp.writeFile(file, text, { mode: 0o700 }),
+  }) {
+    fs.mkdirSync(home, { recursive: true, mode: 0o700 })
+    this.home = fs.realpathSync(home)
+    Object.assign(this, {
+      execPath,
+      piScript,
+      harnessBinding,
+      emit,
+      Store,
+      openHarness,
+      piModel,
+      runPi,
+      createBrowser,
+      omnisynth,
+      externalBusy,
+      resolveBinary,
+      writeCommand,
+    })
+    this.accounts = new Map()
+    this.active = null
+    this.task = null
+    this.scans = new Map()
+    this.operations = new Set()
+    this.closing = false
+    this.terminal = createTerminal((event) => {
+      const [owner, ...rest] = event.key.split(":")
+      if (owner !== this.active?.key.slice(0, 12)) return
+      this.emit({ scope: "terminal", ...event, key: rest.join(":") })
+    })
+    this.maintenance =
+      maintenance ??
+      new EngineMaintenance({
+        busy: () => Boolean(this.task) || this.externalBusy(),
+        onStatus: (status) => this.emit({ scope: "engines", ...status }),
+      })
+  }
+  account(uid) {
+    const key = accountKey(uid)
+    let context = this.accounts.get(key)
+    if (!context) {
+      const dir = path.join(this.home, "accounts", key)
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+      const store = new this.Store(dir)
+      // Reopening never resumes a task interrupted by quit or crash.
+      store.db
+        .prepare(
+          "UPDATE pi_runs SET status='interrupted',finished_at=? WHERE status='running'"
+        )
+        .run(new Date().toISOString())
+      context = {
+        key,
+        dir,
+        store,
+        agentDir: path.join(dir, "pi-agent"),
+        harness: null,
+        browser: null,
+      }
+      this.accounts.set(key, context)
+    }
+    if (this.active && this.active !== context) this.deactivate(this.active)
+    this.active = context
+    return context
+  }
+  // Switching accounts stops the previous account's live surfaces; its stored
+  // data stays in its own directory for when that account returns.
+  deactivate(context) {
+    if (this.task?.context === context) {
+      this.task.cancelled = true
+      cancelLocalTask(this.task.child)
+    }
+    for (const key of [...this.terminal.sessions.keys()])
+      if (key.startsWith(`${context.key.slice(0, 12)}:`))
+        this.terminal.close(key)
+    context.browser?.hide()
+  }
+  harness(context) {
+    context.harness ||= this.openHarness(
+      this.harnessBinding,
+      context.dir
+    ).catch(() => null)
+    return context.harness
+  }
+  browser(context) {
+    context.browser ||= this.createBrowser(
+      `persist:ditto-browser-${context.key}`,
+      (status) => this.emit({ scope: "browser", status })
+    )
+    if (!context.browser) throw new Error("Open Ditto in a window first.")
+    return context.browser
+  }
+  workspace(context) {
+    const selected = context.store.getSetting("workspace", null)
+    const folder = resolveWorkspace(context.dir, selected)
+    if (selected !== folder) context.store.setSetting("workspace", folder)
+    return folder
+  }
+  roots(context) {
+    return context.store.getSetting("codeRoots", [])
+  }
+  call(method, uid, ...args) {
+    const operation = (async () => {
+      if (this.closing) throw new Error("Local capabilities are closing.")
+      if (typeof method !== "string")
+        throw new Error("Unsupported local operation.")
+      return this.perform(method, this.account(uid), ...args)
+    })()
+    this.operations.add(operation)
+    const done = () => this.operations.delete(operation)
+    operation.then(done, done)
+    return operation
+  }
+  async perform(method, context, ...args) {
+    const { store } = context
+    switch (method) {
+      case "memory.status":
+        return {
+          stats: store.stats(),
+          roots: this.roots(context),
+          scanning: this.scans.has(context.key),
+          memoryEngine: Boolean(await this.harness(context)),
+        }
+      case "memory.scan":
+        return this.scan(context)
+      case "memory.search": {
+        const query = args[0]
+        if (typeof query !== "string" || query.length > 500)
+          throw new Error("Enter a shorter search.")
+        const matches = query.trim() ? store.search(query, 15) : []
+        const engine = await this.harness(context)
+        let memories = []
+        if (engine && query.trim())
+          memories = await engine
+            .searchMemories("local", query, { limit: 6, minSimilarity: 0.1 })
+            .catch(() => [])
+        return {
+          matches: matches.map(({ source, title, path: file, body }) => ({
+            source,
+            title,
+            path: file,
+            excerpt: String(body).slice(0, 600),
+          })),
+          memories,
+        }
+      }
+      case "memory.add-root": {
+        const folder = projectFolder(args[0])
+        if (!folder)
+          throw new Error(
+            "Choose an existing folder instead of your entire home directory."
+          )
+        const roots = this.roots(context)
+        if (!roots.includes(folder) && roots.length >= MAX_ROOTS)
+          throw new Error("Remove a folder before adding another.")
+        const next = [...new Set([...roots, folder])]
+        store.setSetting("codeRoots", next)
+        return next
+      }
+      case "memory.remove-root": {
+        const next = this.roots(context).filter((root) => root !== args[0])
+        store.setSetting("codeRoots", next)
+        return next
+      }
+      case "memory.export":
+        return store.exportDittoImport()
+      case "pi.status":
+        return {
+          workspace: this.workspace(context),
+          defaultWorkspace: defaultWorkspace(context.dir),
+          available: Boolean(this.piScript && fs.existsSync(this.piScript)),
+          model: await this.piModel({
+            execPath: this.execPath,
+            piScript: this.piScript,
+            agentDir: context.agentDir,
+          }),
+          omnisynthAccess: store.getSetting("omnisynthAccess", false) === true,
+          active:
+            this.task?.context === context ? (this.task.id ?? null) : null,
+          runs: store
+            .recentPiRuns(20)
+            .filter((run) => run.provider === "pi")
+            .map(({ id, prompt, response, status, session_id }) => ({
+              id,
+              prompt,
+              response,
+              status,
+              sessionId: session_id,
+            })),
+        }
+      case "pi.set-workspace": {
+        if (this.task)
+          throw new Error("Stop the local task before changing folders.")
+        const folder =
+          args[0] === null
+            ? defaultWorkspace(context.dir)
+            : projectFolder(args[0])
+        if (!folder)
+          throw new Error(
+            "Choose an existing project folder instead of your entire home directory."
+          )
+        store.setSetting("workspace", folder)
+        return folder
+      }
+      case "pi.run":
+        return this.runPiTask(context, args[0], args[1])
+      case "pi.cancel":
+        if (this.task?.context !== context) return false
+        if (!this.task.child) {
+          this.task.cancelled = true
+          return true
+        }
+        return cancelLocalTask(this.task.child)
+      case "pi.login": {
+        if (!this.piScript || !fs.existsSync(this.piScript))
+          throw new Error("Ditto Code is not included in this build.")
+        fs.mkdirSync(context.agentDir, { recursive: true, mode: 0o700 })
+        const file = path.join(context.dir, "Set up Ditto Code model.command")
+        await this.writeCommand(
+          file,
+          `#!/bin/zsh\ncd ${quote(os.homedir())}\nPI_CODING_AGENT_DIR=${quote(context.agentDir)} DITTO_CODING_AGENT_DIR=${quote(context.agentDir)} ELECTRON_RUN_AS_NODE=1 ${quote(this.execPath)} ${quote(this.piScript)}\n`
+        )
+        return { command: file }
+      }
+      case "engines.status":
+        return this.maintenance.status()
+      case "engines.update":
+        if (typeof args[0] !== "string")
+          throw new Error("Unsupported coding engine.")
+        return this.maintenance.update(args[0])
+      case "engines.login": {
+        const provider = args[0]
+        if (!Object.hasOwn(LOGIN_ARGS, provider))
+          throw new Error("Unsupported coding engine.")
+        const binary = this.resolveBinary(provider)
+        if (!binary) throw new Error("This coding engine is not installed.")
+        // The engine's own sign-in runs in Terminal under its own credential
+        // store; Ditto never sees or stores the provider credential.
+        const file = path.join(context.dir, `Sign in to ${provider}.command`)
+        await this.writeCommand(
+          file,
+          `#!/bin/zsh\ncd ${quote(os.homedir())}\n${[binary, ...LOGIN_ARGS[provider]].map(quote).join(" ")}\n`
+        )
+        return { command: file }
+      }
+      case "terminal.open": {
+        const [key, cols, rows] = args
+        const opened = this.terminal.open(
+          this.terminalKey(context, key),
+          this.workspace(context),
+          cols,
+          rows
+        )
+        return { ...opened, key }
+      }
+      case "terminal.write":
+        return this.terminal.write(this.terminalKey(context, args[0]), args[1])
+      case "terminal.resize":
+        return this.terminal.resize(
+          this.terminalKey(context, args[0]),
+          args[1],
+          args[2]
+        )
+      case "terminal.close":
+        return this.terminal.close(this.terminalKey(context, args[0]))
+      case "browser.status":
+        return context.browser?.status() ?? { visible: false, url: "" }
+      case "browser.show": {
+        const bounds = args[0]
+        if (
+          !bounds ||
+          !["x", "y", "width", "height"].every((side) =>
+            Number.isFinite(bounds[side])
+          )
+        )
+          throw new Error("Place the browser panel first.")
+        return this.browser(context).show(bounds)
+      }
+      case "browser.hide":
+        context.browser?.hide()
+        return true
+      case "browser.navigate":
+        return this.browser(context).navigate(args[0])
+      case "browser.back":
+      case "browser.forward":
+      case "browser.reload":
+        return this.browser(context)[method.slice(8)]()
+      case "browser.snapshot":
+        return this.browser(context).snapshot()
+      case "omnisynth.status":
+        return {
+          ...(await this.omnisynth.status({ includeTools: false })),
+          access: store.getSetting("omnisynthAccess", false) === true,
+        }
+      case "omnisynth.set-access":
+        if (typeof args[0] !== "boolean")
+          throw new Error("Choose whether Ditto Code may use OmniSynth.")
+        store.setSetting("omnisynthAccess", args[0])
+        return args[0]
+      case "omnisynth.launch":
+        if (store.getSetting("omnisynthAccess", false) !== true)
+          throw new Error("Turn on OmniSynth access first.")
+        return this.omnisynth.launch()
+      default:
+        throw new Error("Unsupported local operation.")
+    }
+  }
+  terminalKey(context, key) {
+    if (typeof key !== "string" || !/^[\w-]{1,80}$/.test(key))
+      throw new Error("Invalid terminal conversation.")
+    return `${context.key.slice(0, 12)}:${key}`
+  }
+  scan(context) {
+    if (this.scans.has(context.key)) return this.scans.get(context.key)
+    const scan = (async () => {
+      const progress = (message) =>
+        this.emit({ scope: "memory", type: "progress", message })
+      const result = await context.store.scan({
+        roots: this.roots(context),
+        progress,
+      })
+      const engine = await this.harness(context)
+      if (engine) {
+        progress("Turning trajectories into local memories…")
+        result.memoriesAdded = await context.store.syncHarness(engine, progress)
+      }
+      this.emit({ scope: "memory", type: "done" })
+      return { ...result, stats: context.store.stats() }
+    })().finally(() => this.scans.delete(context.key))
+    this.scans.set(context.key, scan)
+    return scan
+  }
+  async runPiTask(context, question, sessionId) {
+    if (this.task) throw new Error("Ditto Code is already working.")
+    if (this.maintenance.active)
+      throw new Error("Wait for the coding engine update to finish first.")
+    if (!this.piScript || !fs.existsSync(this.piScript))
+      throw new Error("Ditto Code is not included in this build.")
+    const task = { context, child: null, cancelled: false, id: null }
+    this.task = task
+    try {
+      const workspace = this.workspace(context)
+      const model = await this.piModel({
+        execPath: this.execPath,
+        piScript: this.piScript,
+        agentDir: context.agentDir,
+      })
+      const check = () => {
+        if (task.cancelled || this.closing)
+          throw new Error("Local task stopped before starting.")
+      }
+      check()
+      let browser = null
+      try {
+        browser = this.browser(context)
+      } catch {
+        browser = null
+      }
+      const started = await this.runPi({
+        store: context.store,
+        question,
+        sessionId: sessionId ?? undefined,
+        workspace,
+        defaultWorkspace: defaultWorkspace(context.dir),
+        agentDir: context.agentDir,
+        dataDir: context.dir,
+        execPath: this.execPath,
+        piScript: this.piScript,
+        model,
+        harness: await this.harness(context),
+        browser,
+        omnisynth:
+          context.store.getSetting("omnisynthAccess", false) === true
+            ? this.omnisynth
+            : null,
+        check,
+        onBrowserOpen: () => this.emit({ scope: "browser", type: "open" }),
+        onEvent: (event) => {
+          if (this.active === context) this.emit({ scope: "pi", ...event })
+        },
+      })
+      task.child = started.child
+      task.id = started.id
+      task.settled = started.result
+        .catch(() => {})
+        .finally(() => {
+          if (this.task === task) this.task = null
+        })
+      if (task.cancelled) cancelLocalTask(task.child)
+      return { id: started.id }
+    } catch (error) {
+      if (this.task === task) this.task = null
+      throw error
+    }
+  }
+  close() {
+    if (this.closed) return this.closed
+    this.closing = true
+    if (this.task?.child) cancelLocalTask(this.task.child)
+    this.terminal.closeAll()
+    this.closed = Promise.allSettled([
+      this.task?.settled,
+      ...this.operations,
+    ]).then(async () => {
+      for (const context of this.accounts.values()) {
+        context.browser?.close?.()
+        const harness = await context.harness
+        await harness?.close?.()
+        context.store.close()
+      }
+    })
+    return this.closed
+  }
+}
+
+module.exports = { CapabilityRuntime, accountKey }

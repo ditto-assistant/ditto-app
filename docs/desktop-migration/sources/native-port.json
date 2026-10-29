@@ -15,7 +15,8 @@
     "destination": "desktop/runtime/src/browser.cjs",
     "sha256": "e65de2693e2b0ebf61fc60fd5da4b6872580ed50e318045cfaf17d8f81071ec0",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "e65de2693e2b0ebf61fc60fd5da4b6872580ed50e318045cfaf17d8f81071ec0"
+    "destinationSha256": "b52afd403b9f7918a6e54bfaa7de81f2f9d576999f910d87202e4e0b4840894a",
+    "adaptation": "DITTO-1606: accept a per-account session partition (default unchanged) so each Ditto account keeps its own browser cookies and storage."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
