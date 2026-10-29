@@ -1172,10 +1172,17 @@ export default function OAuthConsent() {
                           id="oauth-optional-access-description"
                           class="text-xs leading-relaxed text-muted-foreground"
                         >
-                          <T>
-                            Off unless you turn it on. You can connect without
-                            it.
-                          </T>
+                          {optInConsentFields(scope(), []) === null ? (
+                            <T>
+                              This app asked only for this access. Turn on what
+                              you want to allow.
+                            </T>
+                          ) : (
+                            <T>
+                              Off unless you turn it on. You can connect without
+                              it.
+                            </T>
+                          )}
                         </p>
                         <For each={offeredOptIns()}>
                           {(s) => (
