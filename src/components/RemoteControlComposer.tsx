@@ -7,6 +7,7 @@ import {
   flush,
   For,
   onCleanup,
+  onMount,
   Show,
 } from "solid-js"
 import { toast } from "@/lib/toast"
@@ -43,7 +44,14 @@ import { notifyError } from "@/lib/errors"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { sessionConnectionLabel } from "@/lib/remoteSessions"
-import { getErrorCode } from "@/types/errors"
+import { getErrorCode, getErrorStatus } from "@/types/errors"
+import {
+  prepareRemoteSubmissionIntent,
+  releaseRemoteSubmissionIntent,
+  type RemoteSubmissionIntent,
+  remoteSubmissionIntents,
+  remoteSubmissionPayload,
+} from "@/lib/remoteSubmissionIntent"
 
 export type RemoteControlComposerProps = {
   threadId: string
@@ -126,6 +134,19 @@ export default function RemoteControlComposer(
   let hydratedScope: ReturnType<RemoteSessionController["scope"]> = null
   let disposed = false
   let sendGeneration = 0
+  let retryGeneration = 0
+  const [intentRevision, setIntentRevision] = createSignal(0)
+  const [preparingId, setPreparingId] = createSignal<number | null>(null)
+  const [acknowledging, setAcknowledging] = createSignal(false)
+  const [preparationFailed, setPreparationFailed] = createSignal(false)
+  const refreshIntents = () => setIntentRevision((value) => value + 1)
+  onMount(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key?.includes("remote-submission:")) refreshIntents()
+    }
+    window.addEventListener("storage", changed)
+    onCleanup(() => window.removeEventListener("storage", changed))
+  })
   onCleanup(() => {
     disposed = true
   })
@@ -151,6 +172,10 @@ export default function RemoteControlComposer(
       hydratedDraftKey = key
       hydratedScope = scope
       inputRevision++
+      retryGeneration++
+      setPreparingId(null)
+      setAcknowledging(false)
+      setPreparationFailed(false)
       setText(restored?.prompt ?? "")
       setRetainedAdmission(null)
       files.hydrate(restored?.meta?.attachments ?? [])
@@ -169,6 +194,60 @@ export default function RemoteControlComposer(
     setRetainedAdmission(null)
     setText(value)
     persistDraft(value)
+  }
+  const pendingSubmissions = createMemo(() => {
+    intentRevision()
+    const scope = props.remote.scope()
+    return scope ? remoteSubmissionIntents(scope, getAPIBaseURL()) : []
+  })
+  const payload = () => remoteSubmissionPayload(text(), files.draftRefs())
+  const matchingSubmissions = createMemo(() => {
+    const pending = pendingSubmissions()
+    if (!pending.length) return []
+    const current = payload()
+    return pending.filter(
+      (intent) => intent.payload === null || intent.payload === current
+    )
+  })
+  const allowRetry = async () => {
+    const scope = props.remote.scope()
+    if (
+      !scope ||
+      !canPrompt() ||
+      submit.isPending ||
+      preparingId() !== null ||
+      acknowledging()
+    )
+      return
+    const api = getAPIBaseURL()
+    const capturedPayload = payload()
+    const revision = inputRevision
+    const fileRevision = files.revision()
+    const current = () =>
+      stillCurrent(scope) &&
+      api === getAPIBaseURL() &&
+      inputRevision === revision &&
+      files.revision() === fileRevision &&
+      payload() === capturedPayload
+    const attempts = remoteSubmissionIntents(scope, api).filter(
+      (intent) => intent.payload === null || intent.payload === capturedPayload
+    )
+    const operation = ++retryGeneration
+    setAcknowledging(true)
+    try {
+      let cleared = true
+      for (const intent of attempts)
+        cleared =
+          (await releaseRemoteSubmissionIntent(intent, current)) && cleared
+      if (!current()) return
+      refreshIntents()
+      if (!cleared)
+        toast.warning(
+          t(msg("Could not save your retry choice. Your draft is kept."))
+        )
+    } finally {
+      if (operation === retryGeneration) setAcknowledging(false)
+    }
   }
   const invalidTrustedText = () =>
     control().permissionReason === "granted" && !validTrustedSessionText(text())
@@ -315,6 +394,9 @@ export default function RemoteControlComposer(
   const canSend = (mode: PromptDeliveryMode = "queue") =>
     canPrompt() &&
     !unchangedAdmission() &&
+    matchingSubmissions().length === 0 &&
+    preparingId() === null &&
+    !acknowledging() &&
     !invalidTrustedText() &&
     files.missing().length === 0 &&
     (files.count() === 0 || canAttach()) &&
@@ -485,6 +567,61 @@ export default function RemoteControlComposer(
     // Staging awaited uploads: another controller action may have started
     // meanwhile, and two must never overlap.
     if (props.remote.pending()) return
+    const capturedPayload = remoteSubmissionPayload(body, files.draftRefs())
+    if (
+      remoteSubmissionIntents(scope, uploaded.api).some(
+        (intent) =>
+          intent.payload === null || intent.payload === capturedPayload
+      )
+    ) {
+      refreshIntents()
+      return
+    }
+    let intent: RemoteSubmissionIntent | undefined
+    setPreparationFailed(false)
+    if (mode === "steer") {
+      setPreparingId(sending)
+      try {
+        const prepared = await prepareRemoteSubmissionIntent(
+          scope,
+          uploaded.api,
+          capturedPayload,
+          { inputRevision: revision, fileRevision: uploaded.revision },
+          () =>
+            stillCurrent(scope) &&
+            sending === sendGeneration &&
+            uploaded.api === getAPIBaseURL() &&
+            inputRevision === revision &&
+            files.revision() === uploaded.revision
+        )
+        if (
+          !stillCurrent(scope) ||
+          sending !== sendGeneration ||
+          uploaded.api !== getAPIBaseURL()
+        )
+          return
+        refreshIntents()
+        if (prepared.kind !== "ready") {
+          if (prepared.kind === "unavailable") setPreparationFailed(true)
+          return
+        }
+        intent = prepared.intent
+        if (
+          inputRevision !== revision ||
+          files.revision() !== uploaded.revision ||
+          !deliveryAllowed(mode, body)
+        ) {
+          await releaseRemoteSubmissionIntent(
+            intent,
+            () => stillCurrent(scope) && uploaded.api === getAPIBaseURL()
+          )
+          refreshIntents()
+          return
+        }
+      } finally {
+        if (preparingId() === sending) setPreparingId(null)
+      }
+    }
     try {
       const res = await submit.mutate(params)
       if (!stillCurrent(scope) || uploaded.api !== getAPIBaseURL()) return
@@ -501,6 +638,14 @@ export default function RemoteControlComposer(
         stagedFiles
       )
       if (saved) {
+        if (intent) {
+          await releaseRemoteSubmissionIntent(
+            intent,
+            () => stillCurrent(scope) && uploaded.api === getAPIBaseURL()
+          )
+          if (!stillCurrent(scope) || uploaded.api !== getAPIBaseURL()) return
+          refreshIntents()
+        }
         setRetainedAdmission(null)
         const ownsDraft =
           inputRevision === revision && files.revision() === uploaded.revision
@@ -538,7 +683,22 @@ export default function RemoteControlComposer(
           )
         )
     } catch (error) {
-      if (!stillCurrent(scope)) return
+      if (!stillCurrent(scope) || uploaded.api !== getAPIBaseURL()) return
+      const status = getErrorStatus(error)
+      const definiteRefusal =
+        status !== undefined &&
+        status >= 400 &&
+        status < 500 &&
+        status !== 408 &&
+        getErrorCode(error) !== "session_delivery_unconfirmed"
+      if (intent && definiteRefusal) {
+        await releaseRemoteSubmissionIntent(
+          intent,
+          () => stillCurrent(scope) && uploaded.api === getAPIBaseURL()
+        )
+        if (!stillCurrent(scope) || uploaded.api !== getAPIBaseURL()) return
+        refreshIntents()
+      }
       if (isRemoteControlTierError(error)) {
         setTierLocked(true)
         return
@@ -571,7 +731,12 @@ export default function RemoteControlComposer(
     const capsule = capsuleId()
     const scope = props.remote.scope()
     if (!capsule || !scope || !control().capabilities.canContinueInCloud) return
-    if (unchangedAdmission()) return
+    if (
+      unchangedAdmission() ||
+      matchingSubmissions().length > 0 ||
+      preparingId() !== null
+    )
+      return
     if (files.count() > 0) {
       toast.message(t(msg("Remove attachments before continuing in the cloud")))
       return
@@ -633,7 +798,16 @@ export default function RemoteControlComposer(
       !event.isComposing
     ) {
       event.preventDefault()
-      void send("steer")
+      if (offerSteer() && deliveryAllowed("steer", text())) void send("steer")
+      else if (!turnActive()) void send()
+      else
+        toast.message(
+          t(
+            msg(
+              "Send now isn't supported for this session. Use its normal Send action."
+            )
+          )
+        )
       return
     }
     if (canPrompt() && control().capabilities.canRunCommands && paletteOpen()) {
@@ -824,6 +998,46 @@ export default function RemoteControlComposer(
         </p>
       </Show>
 
+      <Show when={matchingSubmissions().length > 0}>
+        <div
+          class="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted px-3 py-2 text-sm"
+          role="alert"
+          data-testid="remote-control-unconfirmed"
+        >
+          <p>
+            <T>
+              The terminal may already have this message. Check it before
+              sending again; retrying could duplicate input.
+            </T>
+          </p>
+          <button
+            type="button"
+            class="min-h-11 rounded-md border border-border px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            disabled={
+              !canPrompt() ||
+              submit.isPending ||
+              preparingId() !== null ||
+              acknowledging()
+            }
+            onClick={() => void allowRetry()}
+            data-testid="remote-control-allow-retry"
+          >
+            <T>I checked the terminal—allow retry</T>
+          </button>
+        </div>
+      </Show>
+      <Show when={preparationFailed()}>
+        <p
+          class="mb-2 text-sm text-muted-foreground"
+          role="alert"
+          data-testid="remote-control-prepare-failed"
+        >
+          <T>
+            Send now couldn't be prepared safely. Your draft and attachments are
+            kept. Check browser storage before trying again.
+          </T>
+        </p>
+      </Show>
       <Show when={props.session && sessionConnectionLabel(props.session)}>
         {(label) => <p class="mb-2 text-xs text-muted-foreground">{label()}</p>}
       </Show>
@@ -1283,7 +1497,11 @@ export default function RemoteControlComposer(
           class="flex w-full min-w-0 flex-wrap items-center justify-end gap-2 sm:w-auto"
           data-testid="remote-control-actions"
         >
-          <Show when={turnRunning() && offerStop()}>
+          <Show
+            when={
+              (turnRunning() || matchingSubmissions().length > 0) && offerStop()
+            }
+          >
             <button
               type="button"
               class="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"

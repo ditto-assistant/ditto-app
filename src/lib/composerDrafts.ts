@@ -36,6 +36,8 @@ import { registerDraftFlush } from "@/lib/draftFlushRegistry"
 const DRAFT_KEY_PREFIX = "ditto:composer-draft:v1:"
 /** Local-only backups of admitted remote turns, including unknown/live turns. */
 export const REMOTE_TURN_RECOVERY_DRAFT_PREFIX = "remote-recovery:"
+/** Pre-delivery uncertainty records; only a receipt or explicit retry retires them. */
+export const REMOTE_SUBMISSION_DRAFT_PREFIX = "remote-submission:"
 const CONFIRMED_KEY_PREFIX = "ditto:composer-confirmed:v1:"
 const CONFIRMED_SWEEP_KEY = "ditto:composer-confirmed-sweep:v1"
 const CONFIRMED_SWEEP_BUDGET = 64
@@ -268,7 +270,8 @@ const evictOldestDrafts = (store: Storage, keepKey: string): boolean => {
         Array.isArray(parts) &&
         parts.length === 4 &&
         typeof parts[2] === "string" &&
-        parts[2].startsWith(REMOTE_TURN_RECOVERY_DRAFT_PREFIX)
+        (parts[2].startsWith(REMOTE_TURN_RECOVERY_DRAFT_PREFIX) ||
+          parts[2].startsWith(REMOTE_SUBMISSION_DRAFT_PREFIX))
       )
         continue
     } catch {
