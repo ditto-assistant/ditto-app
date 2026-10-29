@@ -1117,8 +1117,10 @@ function V2ShellHeader(props: {
       ? session
       : null
   })
+  // A connector chat is named by its own room or contact, not the bridge bot
+  // that carries it ("Telegram"); only Ditto's own bots lead the header.
   const activeBot = createMemo(() =>
-    isThread()
+    isThread() && !connectorSession()
       ? activeBotFor(activeThreadId(), sessions(), sidebarAgents())
       : undefined
   )

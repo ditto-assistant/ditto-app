@@ -18,7 +18,14 @@ export function activeBotFor(
     session?.agentId ?? agents.find((row) => row.mainThreadId === threadId)?.id
   if (!agentId || agentId === "main") return undefined
   const agent = agents.find((row) => row.id === agentId)
-  return agent && agent.kind !== "main" && agent.name.trim() ? agent : undefined
+  // A connector agent is the bridge for an outside chat (Telegram, Slack),
+  // not a bot you talk to; that chat is named by its own room or contact.
+  return agent &&
+    agent.kind !== "main" &&
+    agent.kind !== "connector" &&
+    agent.name.trim()
+    ? agent
+    : undefined
 }
 
 /** True when the thread is the bot's own main chat, not one of its others. */

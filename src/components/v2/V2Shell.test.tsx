@@ -2374,6 +2374,8 @@ describe("V2Shell desktop sidebar", () => {
         id: "external:slack-launch",
         type: "external",
         title: "#launch-week",
+        // The bridge agent that carries the chat never renames it.
+        agentId: "slack-bridge",
         metadata: {
           connector: "Slack",
           provider: "slack",
@@ -2382,6 +2384,14 @@ describe("V2Shell desktop sidebar", () => {
       },
     ]
 
+    mocks.agents = [
+      ChatAgentSchema.parse({
+        id: "slack-bridge",
+        kind: "connector",
+        name: "Slack",
+        mainThreadId: "slack-bridge-main",
+      }),
+    ]
     render(() => <V2Shell chatFeed={<div>Connector transcript</div>} />)
 
     const header = screen.getByRole("banner")
