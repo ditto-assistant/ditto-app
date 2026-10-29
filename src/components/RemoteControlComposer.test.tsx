@@ -1736,6 +1736,8 @@ it("reports staging invalidated by the API without sending or losing input", asy
   expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
   expect(input().value).toBe("Keep this snapshot")
   expect(screen.getByText("old-api.png")).toBeTruthy()
+})
+
 describe("capability-driven Claude delivery modes", () => {
   const tuiDelivery = {
     queue: true,
@@ -1945,14 +1947,17 @@ describe("capability-driven Claude delivery modes", () => {
     await waitFor(() =>
       expect(screen.getByRole("status", { name: "Ready" })).toBeTruthy()
     )
-    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
-    expect(input().value).toBe("keep my intent")
     await waitFor(() =>
       expect(
         (screen.getByTestId("remote-control-send") as HTMLButtonElement)
           .disabled
       ).toBe(false)
     )
+    // Ready and uploading=false publish before the caller resumes stage().
+    // Drain its continuation before asserting it never submitted revoked input.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    expect(input().value).toBe("keep my intent")
     fireEvent.click(screen.getByTestId("remote-control-send"))
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
