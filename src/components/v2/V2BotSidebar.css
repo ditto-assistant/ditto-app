@@ -1,0 +1,362 @@
+/* Bots-first chats sidebar (V2BotSidebar). Rows follow the Grok Bot reference:
+   one avatar, one name, one quiet line, nothing else until hover. */
+.v2-bot-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 8px 12px;
+}
+
+.v2-bot-primary {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 12px;
+}
+
+.v2-bot-primary__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 120px;
+  height: 120px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--v2-ink) 6%, transparent);
+  color: var(--v2-ink);
+  font-size: 14px;
+  transition: background var(--v2-motion-state) var(--v2-ease-out-quart);
+}
+
+.v2-bot-primary__card:hover,
+.v2-bot-primary__card[aria-current="page"] {
+  background: color-mix(in srgb, var(--v2-ink) 10%, transparent);
+}
+
+.v2-bot-primary__threads,
+.v2-bot-row__threads,
+.v2-bot-threads__new {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  color: var(--v2-muted);
+}
+
+.v2-bot-primary__threads {
+  position: absolute;
+  top: 12px;
+  left: calc(50% + 28px);
+  width: 28px;
+  height: 28px;
+}
+
+.v2-bot-primary__avatar {
+  position: relative;
+  display: inline-grid;
+}
+
+.v2-bot-primary__badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--v2-raised);
+  border-radius: 999px;
+  background: #f0a43a;
+  color: #fff;
+}
+
+.v2-bot-primary__name {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.v2-bot-primary__threads:hover,
+.v2-bot-row__threads:hover,
+.v2-bot-threads__back:hover,
+.v2-bot-threads__new:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.v2-bot-new {
+  color: var(--v2-muted);
+}
+
+.v2-bot-new__icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px dashed var(--v2-line);
+  border-radius: 999px;
+}
+
+.v2-bot-heading {
+  margin: 12px 8px 4px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.v2-bot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.v2-bot-row,
+.v2-bot-thread {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 12px;
+}
+
+.v2-bot-row:hover,
+.v2-bot-thread:hover,
+.v2-bot-row:has([aria-current="page"]),
+.v2-bot-thread:has([aria-current="page"]) {
+  background: var(--v2-control-hover);
+}
+
+.v2-bot-row__open {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px;
+  text-align: left;
+}
+
+.v2-bot-row__copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.v2-bot-row__name {
+  overflow: hidden;
+  color: var(--v2-ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-bot-row__subtitle {
+  overflow: hidden;
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-bot-row__threads {
+  margin-right: 4px;
+  opacity: 0;
+  transition: opacity var(--v2-motion-state) var(--v2-ease-out-quart);
+}
+
+.v2-bot-row:hover .v2-bot-row__threads,
+.v2-bot-row__threads:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .v2-bot-row__threads {
+    opacity: 1;
+  }
+}
+
+.v2-bot-row__logo {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--v2-raised);
+}
+
+.v2-bot-row__live,
+.v2-bot-row__unread {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--v2-action, #4c8dff);
+}
+
+.v2-bot-row__live {
+  animation: v2-bot-live 1.4s ease-in-out infinite;
+}
+
+@keyframes v2-bot-live {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-bot-row__live {
+    animation: none;
+  }
+}
+
+.v2-agent-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+  background: hsl(var(--agent-hue) 38% 30%);
+  color: hsl(var(--agent-hue) 80% 86%);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.v2-agent-avatar[data-kind="main"] {
+  background: var(--v2-ink);
+  color: var(--v2-canvas);
+}
+
+.v2-bot-status {
+  margin: 8px;
+  color: var(--v2-muted);
+  font-size: 13px;
+}
+
+.v2-bot-status button {
+  text-decoration: underline;
+}
+
+.v2-bot-threads {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.v2-bot-threads__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.v2-bot-threads__identity h3 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--v2-ink);
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-bot-threads__search {
+  height: 36px;
+  margin: 0 4px 4px;
+  padding: 0 12px;
+  border: 1px solid var(--v2-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-ink);
+  font-size: 14px;
+}
+
+.v2-bot-thread__open {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  color: var(--v2-ink);
+  font-size: 14px;
+  text-align: left;
+}
+
+.v2-bot-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.v2-bot-skeleton__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px;
+}
+
+.v2-bot-skeleton__avatar,
+.v2-bot-skeleton__line {
+  background: var(--v2-raised);
+  animation: v2-bot-live 1.6s ease-in-out infinite;
+}
+
+.v2-bot-skeleton__avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+}
+
+.v2-bot-skeleton__line {
+  width: 55%;
+  height: 12px;
+  border-radius: 6px;
+}
+
+.v2-bot-threads__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 10px 0 6px;
+  border-radius: 999px;
+  color: var(--v2-muted);
+  font-size: 13px;
+}
+
+.v2-bot-threads__back:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+.v2-bot-primary__badge svg {
+  fill: currentColor;
+}
+
+.v2-bot-threads__spacer {
+  flex: 1;
+}
+
+.v2-bot-threads__identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px 8px;
+}
+
+.v2-bot-thread__when {
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 16px;
+}

@@ -7,10 +7,6 @@ const shellSource = readFileSync(
   resolve("src/components/v2/V2Shell.tsx"),
   "utf8"
 )
-const sidebarContextSource = readFileSync(
-  resolve("src/components/v2/V2SidebarContext.tsx"),
-  "utf8"
-)
 const mobileMenuSource = readFileSync(
   resolve("src/components/v2/V2MobileAppMenu.tsx"),
   "utf8"
@@ -122,15 +118,5 @@ describe("V2 desktop sidebar style contract", () => {
     expect(studioStyles).toMatch(
       /\.v2-studio-primary-nav \{[^}]*display: flex;[^}]*flex-direction: column;/
     )
-  })
-
-  it("styles the Settings group trigger class rendered by the sidebar", () => {
-    expect(sidebarContextSource).toContain(
-      'class="v2-sidebar-settings-group-trigger"'
-    )
-    expect(styles).toMatch(
-      /\.v2-sidebar-settings-group-trigger \{[\s\S]*?display: grid;[\s\S]*?grid-template-columns: minmax\(0, 1fr\) auto 16px;/
-    )
-    expect(styles).not.toContain(".v2-sidebar-settings-group-label")
   })
 })

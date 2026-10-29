@@ -1,23 +1,17 @@
-import { FLAG_MCP_AUTO_ROUTING } from "@/api/features"
-import { useFeature } from "@/hooks/useFeatures"
 import { LogOut, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
 import {
   type Accessor,
-  createEffect,
   createMemo,
   createSignal,
   flush,
   For,
   Loading,
-  Match,
   Show,
-  Switch,
 } from "solid-js"
 import { Portal } from "@solidjs/web"
-import { dedupeAgents, dedupeSessions } from "@/api/chatSidebar"
 import type { Session } from "@/api/sessions"
 import type { V2ChatContact } from "./v2ChatContacts"
 import type { ChatSection } from "@/api/chatSections"
@@ -25,16 +19,11 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { V2GroupMeAvatar } from "./V2GroupMeAvatar"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { V2AppMark, V2Icon, V2Wordmark } from "./V2Brand"
-import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
 import { isDittoCodeSession } from "./dittoCodeFilter"
-import V2AgentRowMenu from "./V2AgentRowMenu"
-import V2DittoGroupMenu from "./V2DittoGroupMenu"
-import { buildV2ChatContacts } from "./v2ChatContacts"
 import { V2DestinationButton } from "./V2MobileNavigation"
 import { V2ThreadTitle } from "./V2ThreadTitle"
 import V2ThreadRowMenu from "./V2ThreadRowMenu"
 import V2TemporaryChatsSidebar from "./V2TemporaryChatsSidebar"
-import V2RemoteSessions from "./V2RemoteSessions"
 import { V2WhatsAppConversationAvatar } from "./V2WhatsAppConversationAvatar"
 import { useV2ProfileIdentity } from "./V2ProfileMenu"
 import { V2TelegramAvatar } from "./V2TelegramAvatar"
@@ -53,14 +42,9 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { v2DestinationForSurface } from "@/lib/v2Shell"
-import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
-import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useThreads } from "@/hooks/useThreads"
-import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { showAllV2Chats } from "@/hooks/useV2ChatsSidebarPrefs"
 import {
   loadStudioRailPrefs,
   persistStudioRailPrefs,
@@ -68,10 +52,7 @@ import {
   type StudioRailView,
 } from "./v2StudioRailPrefs"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
-import {
-  isChatSidebarConnectorProvider,
-  normalizeChatSidebarProvider,
-} from "@/lib/chatSidebarProviders"
+import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import {
   shouldShowV2ChatHistory,
   V2_MORE_DESTINATIONS,
@@ -84,9 +65,9 @@ import { useChatSections } from "@/hooks/useChatSections"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./V2StudioSettingsLayout"
 import V2StudioSettingsNav from "./V2StudioSettingsNav"
+import V2BotSidebar from "./V2BotSidebar"
 import { getSettingsTabSpace } from "@/lib/navigationSpaces"
-import { remoteSessionId, sessionConnectionLabel } from "@/lib/remoteSessions"
-import { mcpHarnessIdentity } from "@/lib/mcpHarness"
+import { sessionConnectionLabel } from "@/lib/remoteSessions"
 import { V2FilesSidebarDirectory } from "./V2FilesSurface"
 import "./V2StudioSidebar.css"
 import type { JSX } from "@solidjs/web"
@@ -754,32 +735,21 @@ function V2StudioRecentChats(props: {
   optionsMount?: () => HTMLElement | undefined
 }) {
   const t = useT()
-  const onNavigate = props.onNavigate
   const threads = useThreads()
   const { isThreadStreaming } = useThreadStreaming()
   const surfaces = useSurfaceCoordinator()
   const initialPrefs = loadStudioRailPrefs()
-  // "all" is a navigation, not a layout: it is never persisted, so a reload
-  // returns to the organization the user actually chose.
-  const [view, setViewSignal] = createSignal<StudioRailView | "all">(
-    initialPrefs.view
-  )
   const [sort, setSortSignal] = createSignal<StudioRailSort>(initialPrefs.sort)
   const [collapsedSections, setCollapsedSections] = createSignal<
     ReadonlySet<string>
   >(new Set(initialPrefs.collapsedSections))
   const persistPrefs = () => {
     flush()
-    const current = view()
     persistStudioRailPrefs({
-      view: current === "all" ? "apps" : current,
+      view: "apps",
       sort: sort(),
       collapsedSections: [...collapsedSections()],
     })
-  }
-  const setView = (next: StudioRailView | "all") => {
-    setViewSignal(next)
-    if (next !== "all") persistPrefs()
   }
   const setSort = (next: StudioRailSort) => {
     setSortSignal(next)
@@ -789,8 +759,6 @@ function V2StudioRecentChats(props: {
   const [renamingSection, setRenamingSection] = createSignal<string | null>(
     null
   )
-  const inCustomSection = (session: Session) =>
-    !!chatSections.sectionOf(session.id)
   const newSection = async () => {
     const created = await chatSections.create(t(msg("New section")))
     if (!created) return
@@ -824,33 +792,6 @@ function V2StudioRecentChats(props: {
         activityAt(right) - activityAt(left) ||
         left.id.localeCompare(right.id)
     )
-  const [expandedApps, setExpandedApps] = createSignal<ReadonlySet<string>>(
-    new Set()
-  )
-  const [expandedAgents, setExpandedAgents] = createSignal<ReadonlySet<string>>(
-    new Set(["ditto:main"])
-  )
-  const mcpBrandingEnabled = useFeature(FLAG_MCP_AUTO_ROUTING)
-  const kgID = useActiveGraphKgID()
-  // Branded clients are peers of Ditto, so discover them even while Ditto is
-  // collapsed. The directory retains its existing account/Space isolation.
-  const directory = useChatAgentDirectory(
-    () =>
-      view() === "apps" &&
-      (mcpBrandingEnabled() || expandedApps().has("ditto")),
-    () => ""
-  )
-  const agents = createMemo(() =>
-    dedupeAgents([...directory.agents(), ...(threads.sidebarAgents?.() ?? [])])
-  )
-  const pendingThread = () =>
-    mainSurface() === "new-chat" ? pendingAgentThread() : null
-  // Run once for each new draft (also when the mobile drawer remounts).
-  // A user's subsequent manual collapse must remain respected.
-  createEffect(pendingThread, (pending) => {
-    if (!pending) return
-    setExpandedApps((current) => new Set([...current, "ditto"]))
-  })
   const rows = createMemo(() =>
     threads
       .sessions()
@@ -862,101 +803,6 @@ function V2StudioRecentChats(props: {
       )
   )
   const pinned = createMemo(() => rows().filter((session) => session.pinned))
-  const contactsForDitto = (sessions: readonly Session[]) =>
-    buildV2ChatContacts(
-      sessions,
-      [],
-      undefined,
-      agents(),
-      kgID(),
-      mcpBrandingEnabled()
-    ).filter((contact) => contact.kind === "ditto" || contact.kind === "agent")
-  const clientContacts = createMemo(() =>
-    contactsForDitto(rows()).filter((contact) => !!contact.logoKey)
-  )
-  const clientHarness = (contact: V2ChatContact) => {
-    const metadata = agents().find(
-      (agent) => agent.id === contact.agentId
-    )?.metadata
-    if (!mcpHarnessIdentity(metadata)) return undefined
-    return (metadata?.mcpHarness as { id: string } | undefined)?.id
-  }
-  const remoteHarnessForContact = (contact: V2ChatContact) => {
-    const harness = clientHarness(contact)
-    return harness &&
-      clientContacts().find((candidate) => clientHarness(candidate) === harness)
-        ?.id === contact.id
-      ? harness
-      : undefined
-  }
-  // One list means ONE list: Ditto chats and connected conversations share a
-  // single order, the way Codex and Claude present Recents.
-  const recent = createMemo(() =>
-    sortRows(
-      rows().filter((session) => !session.pinned && !inCustomSection(session))
-    )
-  )
-  const appGroups = createMemo(() => {
-    const groups = new Map<
-      string,
-      {
-        id: string
-        label: string
-        provider?: string
-        rows: Session[]
-        total: number
-      }
-    >()
-    // Main Ditto and creation stay reachable before the first saved chat,
-    // including when every existing chat is pinned or filed in a section.
-    groups.set("ditto", { id: "ditto", label: "Ditto", rows: [], total: 1 })
-    for (const session of rows().filter(
-      (row) => !row.pinned && !inCustomSection(row)
-    )) {
-      const provider = normalizeChatSidebarProvider(session.metadata?.provider)
-      const id = provider || "ditto"
-      const group = groups.get(id) ?? {
-        id,
-        label: provider ? appLabel(provider) : "Ditto",
-        provider: provider || undefined,
-        rows: [],
-        total: 0,
-      }
-      group.rows.push(session)
-      group.total = group.rows.length
-      groups.set(id, group)
-    }
-    // The recent lane stops at one page, while provider totals cover the whole
-    // selected Space. Keep an app visible even when none of its conversations
-    // have reached the client yet and no connection row is available.
-    const providerCounts =
-      typeof threads.sidebarCounts === "function"
-        ? (threads.sidebarCounts()?.providers ?? [])
-        : []
-    for (const count of providerCounts) {
-      const provider = normalizeChatSidebarProvider(count.provider)
-      const id = provider === "ditto" ? "ditto" : provider
-      if (
-        count.total <= 0 ||
-        (id !== "ditto" && !isChatSidebarConnectorProvider(provider))
-      )
-        continue
-      const group = groups.get(id) ?? {
-        id,
-        label: id === "ditto" ? "Ditto" : appLabel(provider),
-        provider: id === "ditto" ? undefined : provider,
-        rows: [],
-        total: 0,
-      }
-      group.total = Math.max(group.total, count.total)
-      groups.set(id, group)
-    }
-    return [...groups.values()].sort(
-      (left, right) =>
-        Number(right.id === "ditto") - Number(left.id === "ditto") ||
-        left.label.localeCompare(right.label)
-    )
-  })
   const connectorLabels = createMemo(() =>
     disambiguateConnectorTitles(
       rows().filter((session) => session.type === "external")
@@ -969,22 +815,6 @@ function V2StudioRecentChats(props: {
   const open = (session: Session) => {
     surfaces.openThread(session.id)
     props.onNavigate?.()
-  }
-  const toggleAppGroup = (id: string) => {
-    setExpandedApps((current) => {
-      const next = new Set(current)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }
-  const toggleAgent = (id: string) => {
-    setExpandedAgents((current) => {
-      const next = new Set(current)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
   }
   /**
    * The rail's organize menu. It belongs to the chats SECTION, not to
@@ -1017,29 +847,6 @@ function V2StudioRecentChats(props: {
           <DropdownMenuSub>
             <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
               <span>
-                <T>Organize sidebar</T>
-              </span>
-              <span class="v2-composer-menu-value">
-                {view() === "recent" ? t(msg("One list")) : t(msg("By app"))}
-              </span>
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent class="v2-floating-menu v2-portal-scope">
-              <DropdownMenuRadioGroup
-                value={view() === "all" ? "apps" : view()}
-                onChange={(value) => setView(value as StudioRailView)}
-              >
-                <DropdownMenuRadioItem value="apps" closeOnSelect>
-                  <T>By app</T>
-                </DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="recent" closeOnSelect>
-                  <T>One list</T>
-                </DropdownMenuRadioItem>
-              </DropdownMenuRadioGroup>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
-              <span>
                 <T>Sort chats by</T>
               </span>
               <span class="v2-composer-menu-value">
@@ -1068,19 +875,6 @@ function V2StudioRecentChats(props: {
               <T>New section</T>
             </DropdownMenuItem>
           </Show>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onSelect={() => {
-              // "All chats" must undo an app-only directory view; otherwise
-              // Main Ditto and the user's agents disappear from the directory.
-              showAllV2Chats()
-              setView("all")
-              surfaces.openChatDirectory()
-              props.onNavigate?.()
-            }}
-          >
-            <T>All chats</T>
-          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     )
@@ -1401,417 +1195,6 @@ function V2StudioRecentChats(props: {
       </div>
     )
   }
-  const DittoAgent = (props: {
-    contact: Accessor<V2ChatContact>
-    topLevel?: boolean
-  }) => {
-    const expanded = () => expandedAgents().has(props.contact().id)
-    const [liveRemoteThreadIds, setLiveRemoteThreadIds] = createSignal<
-      string[]
-    >([])
-    const selectedRemoteContact = createMemo(() => {
-      const active = threads
-        .sessions()
-        .find((session) => session.id === threads.activeThreadId())
-      const harness = remoteHarnessForContact(props.contact())
-      if (!active || !props.topLevel || !harness || !remoteSessionId(active))
-        return ""
-      return (active.metadata?.remoteControl?.harness ??
-        active.metadata?.inference?.harness) === harness
-        ? `${props.contact().id}:${active.id}`
-        : ""
-    })
-    createEffect(selectedRemoteContact, (selected) => {
-      if (selected)
-        setExpandedAgents(
-          (current) => new Set([...current, props.contact().id])
-        )
-    })
-    const ownsPendingThread = () =>
-      !!pendingThread() && pendingThread()?.agentId === props.contact().agentId
-    const hasMainChatRow = () =>
-      props.contact().kind === "ditto" &&
-      props.contact().threads?.[0]?.id === null
-    // A draft that will write this Ditto's unused Main IS its Main chat, so
-    // it selects that row instead of adding a "New thread" beside it.
-    const draftIsMainChat = () =>
-      ownsPendingThread() && surfaces.mainDraftWritesMain()
-    createEffect(pendingThread, (pending) => {
-      if (pending && pending.agentId === props.contact().agentId)
-        setExpandedAgents(
-          (current) => new Set([...current, props.contact().id])
-        )
-    })
-    const agentLane = useAppScopedThreads({
-      provider: () => "",
-      agentId: () => props.contact().agentId ?? "",
-      search: () => "",
-      enabled: () =>
-        view() === "apps" &&
-        (props.topLevel || expandedApps().has("ditto")) &&
-        expanded(),
-    })
-    const threadsForAgent = createMemo(() => {
-      const contact = props.contact()
-      // The contact's native-chat rail omits MCP data sessions. The studio
-      // tree must include all saved conversations under their owning agent.
-      const loaded = contact.conversations
-        .map((conversation) => conversation.session)
-        .filter((session): session is Session => !!session)
-      const mainThreadId = contact.threads?.[0]?.id
-      const sessions = dedupeSessions([
-        ...loaded,
-        ...agentLane.sessions(),
-      ]).filter(
-        (session) =>
-          session.status !== "archived" &&
-          session.status !== "deleted" &&
-          !isDittoCodeSession(session) &&
-          !liveRemoteThreadIds().includes(session.id) &&
-          !(
-            contact.kind === "ditto" &&
-            mainThreadId === null &&
-            session.id === "main"
-          )
-      )
-      return sessions.sort(
-        (left, right) =>
-          Number(right.id === mainThreadId) -
-            Number(left.id === mainThreadId) ||
-          activityAt(right) - activityAt(left) ||
-          left.id.localeCompare(right.id)
-      )
-    })
-    const listId = () =>
-      `v2-studio-agent-${props.contact().id.replace(/[^a-zA-Z0-9_-]/g, "-")}`
-    return (
-      <section
-        class={[
-          "v2-studio-agent-group",
-          { "is-client-root": !!props.topLevel },
-        ]}
-        aria-label={`${props.contact().name} threads`}
-        data-chat-agent-id={props.contact().agentId}
-      >
-        <div class="v2-studio-agent-head">
-          <button
-            type="button"
-            class="v2-studio-agent-toggle"
-            aria-label={`${expanded() ? "Collapse" : "Expand"} ${props.contact().name} threads`}
-            aria-expanded={expanded() ? "true" : "false"}
-            aria-controls={listId()}
-            onClick={() => toggleAgent(props.contact().id)}
-          >
-            <V2Icon
-              name="down"
-              size={13}
-              class={expanded() ? "" : "is-collapsed"}
-            />
-            <Show when={props.contact().logoKey}>
-              {(logoKey) => (
-                <ConnectorLogo
-                  logoKey={logoKey()}
-                  size={props.topLevel ? 16 : 18}
-                  decorative
-                  mcpClient
-                />
-              )}
-            </Show>
-            <span class="v2-studio-agent-name">{props.contact().name}</span>
-          </button>
-          <Show when={props.contact().agentId}>
-            {(agentId) => (
-              <V2AgentRowMenu
-                agentId={agentId()}
-                agentName={props.contact().name}
-                mainThreadId={props.contact().mainThreadId}
-                onNavigate={onNavigate}
-              />
-            )}
-          </Show>
-        </div>
-        <div id={listId()} hidden={!expanded()} class="v2-studio-agent-threads">
-          <Show
-            when={props.topLevel && remoteHarnessForContact(props.contact())}
-          >
-            {(harness) => (
-              <V2RemoteSessions
-                harness={harness()}
-                compact
-                onThreadIds={setLiveRemoteThreadIds}
-                onNavigate={onNavigate}
-              />
-            )}
-          </Show>
-          <Show when={ownsPendingThread() && !draftIsMainChat()}>
-            <PendingThreadRow />
-          </Show>
-          <Show when={draftIsMainChat() && !hasMainChatRow()}>
-            <PendingThreadRow title="Main chat" />
-          </Show>
-          <Show when={hasMainChatRow()}>
-            <div
-              class={[
-                "v2-studio-recent-row is-agent-thread",
-                { "is-selected": draftIsMainChat() },
-              ]}
-            >
-              <button
-                type="button"
-                class="v2-studio-recent v2-studio-agent-main-chat"
-                aria-current={draftIsMainChat() ? "page" : undefined}
-                onClick={() => {
-                  surfaces.openMainAgent()
-                  onNavigate?.()
-                }}
-              >
-                <V2Icon name="chat" size={15} />
-                <span>Main chat</span>
-              </button>
-            </div>
-          </Show>
-          <For each={threadsForAgent()} keyed={(item) => item.id}>
-            {(session) => (
-              <ThreadRow
-                session={session}
-                displayTitle={
-                  props.contact().kind === "agent" &&
-                  session().id === props.contact().threads?.[0]?.id
-                    ? "Main chat"
-                    : undefined
-                }
-                nested
-              />
-            )}
-          </For>
-          <Show when={agentLane.isPending() && !threadsForAgent().length}>
-            <p class="v2-studio-sidebar-status" role="status">
-              Loading chats…
-            </p>
-          </Show>
-          <Show when={agentLane.isError() && !threadsForAgent().length}>
-            <p class="v2-studio-sidebar-status" role="status">
-              Couldn’t load chats.
-            </p>
-            <button
-              type="button"
-              class="v2-studio-sidebar-retry"
-              onClick={() => void agentLane.refetch()}
-            >
-              Try again
-            </button>
-          </Show>
-          <InfiniteListSentinel
-            hasMore={agentLane.hasNextPage}
-            isFetching={agentLane.isFetching}
-            isError={agentLane.isError}
-            fetchNext={() => void agentLane.fetchNextPage()}
-            label={`${props.contact().name} chats`}
-            quiet
-          />
-        </div>
-      </section>
-    )
-  }
-  const DittoAgents = (props: { sessions: Accessor<Session[]> }) => {
-    const contacts = createMemo(() =>
-      contactsForDitto(props.sessions()).filter((contact) => !contact.logoKey)
-    )
-    return (
-      <div class="v2-studio-agents" aria-label="Ditto agents and threads">
-        <Show when={directory.isPending() && !directory.agents().length}>
-          <p class="v2-studio-sidebar-status" role="status">
-            Loading Ditto agents…
-          </p>
-        </Show>
-        <Show when={!directory.isPending() || directory.agents().length}>
-          <For each={contacts()} keyed={(item) => item.id}>
-            {(contact) => <DittoAgent contact={contact} />}
-          </For>
-        </Show>
-        <Show when={directory.isError()}>
-          <p class="v2-studio-sidebar-status" role="status">
-            Couldn’t load all agents.
-          </p>
-          <button
-            type="button"
-            class="v2-studio-sidebar-retry"
-            onClick={() => void directory.refetch()}
-          >
-            Try again
-          </button>
-        </Show>
-        <InfiniteListSentinel
-          hasMore={directory.hasNextPage}
-          isFetching={directory.isFetching}
-          isError={directory.isError}
-          fetchNext={() => void directory.fetchNextPage()}
-          label="more Ditto agents"
-          quiet
-        />
-      </div>
-    )
-  }
-  const PendingThreadRow = (rowProps: { title?: string }) => (
-    <div
-      class="v2-studio-recent-row is-selected is-agent-thread"
-      data-pending-agent-thread={pendingThread()?.agentId}
-    >
-      <button
-        type="button"
-        class="v2-studio-recent"
-        aria-current="page"
-        onClick={() => onNavigate?.()}
-      >
-        <V2Icon name="chat" size={15} />
-        <Show
-          when={rowProps.title}
-          fallback={
-            <em class="v2-studio-pending-thread-title">
-              <T>New thread</T>
-            </em>
-          }
-        >
-          {(title) => <span>{title()}</span>}
-        </Show>
-      </button>
-    </div>
-  )
-  const Group = (group: {
-    label: string
-    rows: Session[]
-    provider?: string
-    id?: string
-    collapsible?: boolean
-    total?: number
-    scoped?: boolean
-  }) => {
-    const isCollapsed = () =>
-      !!group.collapsible && !!group.id && !expandedApps().has(group.id)
-    const lane = useAppScopedThreads({
-      provider: () =>
-        group.scoped
-          ? (group.provider ?? (group.id === "ditto" ? "ditto" : ""))
-          : "",
-      search: () => "",
-      enabled: () => !!group.scoped && !isCollapsed(),
-    })
-    const visibleRows = createMemo(() => {
-      if (!group.scoped) return group.rows
-      const rows = dedupeSessions([...group.rows, ...lane.sessions()]).filter(
-        (session) =>
-          !session.pinned &&
-          !inCustomSection(session) &&
-          !isDittoCodeSession(session)
-      )
-      if (!group.provider) return rows
-      // Connector thread shells can refresh independently of messages. Keep
-      // the expanded app list in message-activity order when a selected row
-      // re-enters the recent lane with a newer shell timestamp.
-      return sortRows(rows)
-    })
-    const contentId = () =>
-      group.id ? `v2-studio-app-group-${group.id}` : undefined
-    const GroupName = () => (
-      <>
-        <Show
-          when={group.provider}
-          fallback={
-            <Show when={group.id === "ditto"}>
-              <V2AppMark size={18} />
-            </Show>
-          }
-        >
-          {(provider) => <ConnectorLogo provider={provider()} size={18} />}
-        </Show>
-        <span class="v2-studio-group-title">{group.label}</span>
-        <Show when={group.collapsible}>
-          <V2Icon name="down" size={14} />
-        </Show>
-      </>
-    )
-    return (
-      <Show when={group.rows.length > 0 || (group.total ?? 0) > 0}>
-        <section class="v2-studio-chat-group" aria-label={group.label}>
-          <div class="v2-studio-group-label">
-            <Show
-              when={group.collapsible && group.id}
-              fallback={
-                <span class="v2-studio-group-name">
-                  <GroupName />
-                </span>
-              }
-            >
-              <button
-                type="button"
-                class="v2-studio-group-name v2-studio-app-group-toggle"
-                aria-label={`${isCollapsed() ? "Expand" : "Collapse"} ${group.label} chats`}
-                aria-expanded={!isCollapsed() ? "true" : "false"}
-                aria-controls={contentId()}
-                onClick={() => toggleAppGroup(group.id!)}
-              >
-                <GroupName />
-              </button>
-            </Show>
-            <Show when={group.id === "ditto"}>
-              <div class="v2-studio-group-actions">
-                <V2DittoGroupMenu onNavigate={onNavigate} />
-              </div>
-            </Show>
-          </div>
-          <div id={contentId()} hidden={isCollapsed()}>
-            <Show
-              when={group.scoped && lane.isPending() && !visibleRows().length}
-            >
-              <p class="v2-studio-sidebar-status" role="status">
-                Loading {group.label} chats…
-              </p>
-            </Show>
-            <Show
-              when={group.scoped && lane.isError() && !visibleRows().length}
-            >
-              <p class="v2-studio-sidebar-status" role="status">
-                Couldn’t load {group.label} chats.
-              </p>
-              <button
-                type="button"
-                class="v2-studio-sidebar-retry"
-                onClick={() => void lane.refetch()}
-              >
-                Try again
-              </button>
-            </Show>
-            <Show
-              when={group.id === "ditto" && group.scoped}
-              fallback={
-                <For each={visibleRows()} keyed={(item) => item.id}>
-                  {(session) => (
-                    <ThreadRow
-                      session={session}
-                      avatarEnabled={!isCollapsed()}
-                    />
-                  )}
-                </For>
-              }
-            >
-              <DittoAgents sessions={visibleRows} />
-            </Show>
-            <Show when={group.scoped}>
-              <InfiniteListSentinel
-                hasMore={lane.hasNextPage}
-                isFetching={lane.isFetching}
-                isError={lane.isError}
-                fetchNext={() => void lane.fetchNextPage()}
-                label={`${group.label} chats`}
-                quiet
-              />
-            </Show>
-          </div>
-        </section>
-      </Show>
-    )
-  }
-  const chatsLabel = () => (view() === "recent" ? "Recents" : "Chats")
   return (
     <>
       <Show when={pinned().length > 0}>
@@ -1884,110 +1267,11 @@ function V2StudioRecentChats(props: {
       </Show>
       <Section
         id="chats"
-        label={chatsLabel()}
+        label="Bots"
         actions={props.optionsMount ? undefined : <ChatOptions />}
       >
-        <Show
-          when={
-            !rows().length &&
-            // The "all" and "apps" views always list the Ditto directory
-            // below (Ditto → Main Ditto → Main chat), so an empty-state line
-            // there sat above a populated tree and read as a contradiction on
-            // fresh accounts. Only the flat Recent list can be truly empty.
-            // Loading and errors still show everywhere.
-            (view() === "recent" || threads.isPending() || threads.isError())
-          }
-        >
-          <p class="v2-studio-sidebar-status" role="status">
-            {threads.isPending()
-              ? "Loading chats…"
-              : threads.isError()
-                ? "Couldn’t load chats."
-                : "Your conversations will appear here."}
-          </p>
-          <Show when={threads.isError()}>
-            <button
-              type="button"
-              class="v2-studio-sidebar-retry"
-              onClick={() => void threads.refetchThreads()}
-            >
-              Try again
-            </button>
-          </Show>
-        </Show>
-        <Switch>
-          <Match when={view() === "all"}>
-            <V2ChatContactsSidebar onNavigate={props.onNavigate} />
-          </Match>
-          <Match when={view() === "apps"}>
-            <V2RemoteSessions
-              excludeHarnesses={clientContacts()
-                .map(clientHarness)
-                .filter((harness): harness is string => !!harness)}
-              onNavigate={props.onNavigate}
-            />
-            <For each={appGroups()} keyed={(item) => item.id}>
-              {(group) => (
-                <>
-                  <Group
-                    label={group().label}
-                    rows={group().rows}
-                    provider={group().provider}
-                    id={group().id}
-                    collapsible
-                    scoped
-                    total={group().total}
-                  />
-                  <Show when={group().id === "ditto"}>
-                    <For each={clientContacts()} keyed={(item) => item.id}>
-                      {(contact) => <DittoAgent contact={contact} topLevel />}
-                    </For>
-                  </Show>
-                </>
-              )}
-            </For>
-          </Match>
-          <Match when={view() === "recent"}>
-            <Show when={pendingThread()}>
-              <PendingThreadRow />
-            </Show>
-            <For each={recent()} keyed={(item) => item.id}>
-              {(session) => <ThreadRow session={session} avatarEnabled />}
-            </For>
-          </Match>
-        </Switch>
-        <Show when={view() !== "all"}>
-          <InfiniteListSentinel
-            hasMore={threads.hasNextPage}
-            isFetching={threads.isFetchingNextPage}
-            isError={threads.isError}
-            fetchNext={() => void threads.fetchNextPage()}
-            label="chats"
-            quiet
-          />
-        </Show>
+        <V2BotSidebar onNavigate={props.onNavigate} />
       </Section>
     </>
-  )
-}
-
-function appLabel(provider: string): string {
-  const known: Record<string, string> = {
-    discord: "Discord",
-    googlemessages: "Google Messages",
-    messenger: "Messenger",
-    signal: "Signal",
-    slack: "Slack",
-    telegram: "Telegram",
-    whatsapp: "WhatsApp",
-    groupme: "GroupMe",
-  }
-  return (
-    known[provider.replace(/[^a-z0-9]/g, "")] ||
-    provider.replace(
-      /(^|[-_\s]+)(\w)/g,
-      (_, gap: string, letter: string) =>
-        `${gap ? " " : ""}${letter.toUpperCase()}`
-    )
   )
 }
