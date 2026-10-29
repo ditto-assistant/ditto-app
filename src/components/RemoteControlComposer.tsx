@@ -16,6 +16,7 @@ import {
   isRemoteControlTierError,
   parseCommandInput,
   placementLabel,
+  type PromptDeliveryMode,
   REMOTE_CONTROL_TIER,
   type SessionCommand,
   type SubmitTurnParams,
@@ -42,6 +43,7 @@ import { notifyError } from "@/lib/errors"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { sessionConnectionLabel } from "@/lib/remoteSessions"
+import { getErrorCode } from "@/types/errors"
 
 export type RemoteControlComposerProps = {
   threadId: string
@@ -92,45 +94,23 @@ export default function RemoteControlComposer(
     scope: props.remote.scope,
     lastTurn: () => control().lastTurn,
   })
-  // This composer's own in-flight remote writes. Rendering reads this flag,
-  // not the controller's mutation state: a Solid 2 mutation runs as an action,
-  // and a render read of its pending state entangles unrelated control updates
-  // (a failed host receipt, a new permission prompt) with that action, holding
-  // them off screen until the admission response returns. Handlers still check
-  // props.remote.pending() so no write overlaps another controller mutation.
-  const [inFlight, setInFlight] = createSignal(0)
-  const busy = () => inFlight() > 0
-  const remoteBusy = () => busy() || props.remote.pending()
-  const inFlightWrite = async <T,>(run: () => Promise<T>): Promise<T> => {
-    setInFlight((count) => count + 1)
-    // Commit the pending flag before the action starts so it paints now.
-    flush()
-    try {
-      return await run()
-    } finally {
-      setInFlight((count) => count - 1)
-    }
-  }
+  // The controller uses scope-fenced plain async writes rather than Solid
+  // actions, so their independent pending signals cannot entangle delivery,
+  // receipts, and physical Stop in one transition.
+  const remoteBusy = () => props.remote.pending()
   const submit = {
-    get isPending() {
-      return busy()
-    },
-    mutate: (params: SubmitTurnParams) =>
-      inFlightWrite(() => props.remote.submit(params)),
+    get isPending() { return props.remote.submitting() },
+    mutate: (params: SubmitTurnParams) => props.remote.submit(params),
   }
   const interrupt = {
-    get isPending() {
-      return busy()
-    },
-    mutate: () => inFlightWrite(() => props.remote.interrupt()),
+    get isPending() { return props.remote.interrupting() },
+    mutate: () => props.remote.interrupt(),
   }
   const commands = { catalog: () => props.remote.catalog() }
   const answer = {
-    get isPending() {
-      return busy()
-    },
+    get isPending() { return props.remote.answering() },
     mutate: (params: { promptId: string; value: string }) =>
-      inFlightWrite(() => props.remote.answer(params.promptId, params.value)),
+      props.remote.answer(params.promptId, params.value),
   }
   let fileInput: HTMLInputElement | undefined
   let textarea: HTMLTextAreaElement | undefined
@@ -276,14 +256,47 @@ export default function RemoteControlComposer(
       ) || t(msg("harness"))
   )
   const isLocal = () => control().placement.kind === "local"
+  const deliveryCapabilities = () => control().capabilities.promptDelivery
+  const claude = () => control().harness === "claude-code"
+  const nativeScheduling = () =>
+    claude() && deliveryCapabilities()?.nativeScheduling === true
+  const queueAdvertised = () =>
+    claude() && deliveryCapabilities()?.queue === true
   const channels = () =>
-    props.session?.metadata?.remoteControl?.transport === "channels"
+    deliveryCapabilities()
+      ? nativeScheduling()
+      : props.session?.metadata?.remoteControl?.transport === "channels"
   const online = () => (isLocal() ? control().host?.online === true : true)
-  const turnRunning = () =>
+  const turnActive = () =>
     control().lastTurn?.status === "running" ||
     control().lastTurn?.status === "unknown" ||
-    (!channels() && control().lastTurn?.status === "delivered") ||
-    submit.isPending
+    (!channels() && control().lastTurn?.status === "delivered")
+  const turnRunning = () => turnActive() || submit.isPending
+  const commandForBody = (body: string) => {
+    const parsed = parseCommandInput(body)
+    return parsed
+      ? catalog().find((item) => item.name === parsed.name)
+      : undefined
+  }
+  const offerSteer = () =>
+    canPrompt() &&
+    control().permissionReason === "owner" &&
+    claude() &&
+    control().mode === "tui" &&
+    deliveryCapabilities()?.steer === true
+  const deliveryAllowed = (mode: PromptDeliveryMode, body: string) => {
+    if (control().lastTurn?.status === "unknown") return false
+    if (mode === "steer") return offerSteer() && !commandForBody(body)
+    return (
+      !turnActive() ||
+      (!commandForBody(body) && (queueAdvertised() || nativeScheduling()))
+    )
+  }
+  const offerStop = () =>
+    control().capabilities.canInterrupt &&
+    (deliveryCapabilities()
+      ? deliveryCapabilities()?.interrupt === true
+      : !channels())
   const capsuleId = () =>
     props.session?.metadata?.inference?.teleport?.capsuleId
   const unchangedAdmission = () => {
@@ -299,14 +312,14 @@ export default function RemoteControlComposer(
     const turn = control().lastTurn
     return turn?.turnId !== retained.turnId || turn.status !== "failed"
   }
-  const canSend = () =>
+  const canSend = (mode: PromptDeliveryMode = "queue") =>
     canPrompt() &&
     !unchangedAdmission() &&
     !invalidTrustedText() &&
     files.missing().length === 0 &&
     (files.count() === 0 || canAttach()) &&
     !uploading() &&
-    !turnRunning() &&
+    deliveryAllowed(mode, text()) &&
     !submit.isPending &&
     (text().trim().length > 0 || files.count() > 0)
 
@@ -391,13 +404,13 @@ export default function RemoteControlComposer(
   const addFiles = files.add
   const removeAttachment = files.remove
 
-  const send = async () => {
-    if (!canSend() || props.remote.pending()) return
+  const send = async (mode: PromptDeliveryMode = "queue") => {
+    if (!canSend(mode)) return
     const scope = props.remote.scope()
     if (!scope) return
     const sending = ++sendGeneration
     const revision = inputRevision
-    const body = text().trim()
+    const body = text()
     setTierLocked(false)
     setHostOffline(false)
     const uploaded = await files.stage(scope)
@@ -430,6 +443,9 @@ export default function RemoteControlComposer(
       toast.error(t(msg("Remove attachments to send text to this session")))
       return
     }
+    // Recheck the exact session's latest mode after staging; a capability
+    // revoked during upload must not silently become normal queued input.
+    if (!deliveryAllowed(mode, body)) return
     const attachmentIds = uploaded.ids
     const stagedFiles = files.snapshot(uploaded.keys)
     const parsed = parseCommandInput(body)
@@ -458,6 +474,11 @@ export default function RemoteControlComposer(
             attachmentIds,
             ...(uploaded.names.length ? { attachments: uploaded.names } : {}),
             kind: "prompt",
+            ...(mode === "steer"
+              ? { deliveryMode: "steer" as const }
+              : queueAdvertised()
+                ? { deliveryMode: "queue" as const }
+                : {}),
           }
     const recoveryAttempt = recovery.prepare(scope, uploaded.api)
     if (!recoveryAttempt) return
@@ -509,19 +530,33 @@ export default function RemoteControlComposer(
       }
       threads.touchSession(scope.threadId)
       if (res.status === "queued")
-        toast.message(t(msg("Queued — it runs when the host is free")))
+        toast.message(
+          t(
+            nativeScheduling()
+              ? msg("Queued for delivery to Claude.")
+              : msg("Queued — it runs when the host is free")
+          )
+        )
     } catch (error) {
       if (!stillCurrent(scope)) return
       if (isRemoteControlTierError(error)) {
         setTierLocked(true)
         return
       }
-      notifyError(error, t, { operation: t(msg("Could not send turn")) })
+      notifyError(error, t, {
+        operation: t(
+          getErrorCode(error) === "session_delivery_unconfirmed"
+            ? msg(
+                "Send now was not confirmed. Check the terminal before trying again."
+              )
+            : msg("Could not send turn")
+        ),
+      })
     }
   }
 
   const stop = async () => {
-    if (remoteBusy() || !control().capabilities.canInterrupt) return
+    if (interrupt.isPending || !control().capabilities.canInterrupt) return
     const scope = props.remote.scope()
     if (!scope) return
     try {
@@ -588,7 +623,19 @@ export default function RemoteControlComposer(
   }
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (!canPrompt()) return
+    if (!canPrompt() || event.isComposing) return
+    if (
+      event.key === "Enter" &&
+      event.ctrlKey &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.metaKey &&
+      !event.isComposing
+    ) {
+      event.preventDefault()
+      void send("steer")
+      return
+    }
     if (canPrompt() && control().capabilities.canRunCommands && paletteOpen()) {
       const items = paletteItems()
       if (event.key === "ArrowDown" && items.length) {
@@ -1174,7 +1221,7 @@ export default function RemoteControlComposer(
         </p>
       </Show>
 
-      <div class="flex min-w-0 items-end gap-2">
+      <div class="flex min-w-0 flex-wrap items-end gap-2">
         <input
           ref={(el) => {
             fileInput = el
@@ -1232,41 +1279,57 @@ export default function RemoteControlComposer(
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />
-        <Show
-          when={
-            turnRunning() &&
-            !submit.isPending &&
-            !channels() &&
-            control().capabilities.canInterrupt
-          }
-          fallback={
+        <div
+          class="flex w-full min-w-0 flex-wrap items-center justify-end gap-2 sm:w-auto"
+          data-testid="remote-control-actions"
+        >
+          <Show when={turnRunning() && offerStop()}>
             <button
               type="button"
-              class="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
-              disabled={!canSend()}
-              onClick={() => void send()}
-              data-testid="remote-control-send"
+              class="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              disabled={interrupt.isPending}
+              onClick={() => void stop()}
+              data-testid="remote-control-interrupt"
             >
-              <Show
-                when={!uploading() && !submit.isPending}
-                fallback={<Loader2 class="h-4 w-4 animate-spin" />}
-              >
-                <T>Send</T>
-              </Show>
+              <Square class="h-3.5 w-3.5" aria-hidden="true" />
+              <T>Stop</T>
             </button>
-          }
-        >
+          </Show>
           <button
             type="button"
-            class="inline-flex items-center gap-1 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
-            disabled={interrupt.isPending}
-            onClick={() => void stop()}
-            data-testid="remote-control-interrupt"
+            class="min-h-11 min-w-11 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            disabled={!canSend()}
+            onClick={() => void send()}
+            aria-keyshortcuts="Enter"
+            data-testid="remote-control-send"
           >
-            <Square class="h-3.5 w-3.5" />
-            <T>Interrupt</T>
+            <Show
+              when={!uploading() && !submit.isPending}
+              fallback={<Loader2 class="h-4 w-4 animate-spin" />}
+            >
+              {channels() ? (
+                <T>Send to Claude</T>
+              ) : turnActive() && queueAdvertised() ? (
+                <T>Queue</T>
+              ) : (
+                <T>Send</T>
+              )}
+            </Show>
           </button>
-        </Show>
+          <Show when={offerSteer()}>
+            <button
+              type="button"
+              class="min-h-11 min-w-11 rounded-md border border-border px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              disabled={!canSend("steer")}
+              onClick={() => void send("steer")}
+              title={t(msg("Send now (Ctrl+Enter)"))}
+              aria-keyshortcuts="Control+Enter"
+              data-testid="remote-control-send-now"
+            >
+              <T>Send now</T>
+            </button>
+          </Show>
+        </div>
       </div>
     </div>
   )

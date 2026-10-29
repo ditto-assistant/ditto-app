@@ -241,6 +241,9 @@ function renderComposer(
         permissionReason: "owner",
         ...access?.(),
       }),
+      submitting: () => submit.isPending,
+      interrupting: () => interrupt.isPending,
+      answering: () => answer.isPending,
       pending: () =>
         submit.isPending || interrupt.isPending || answer.isPending,
       submit: (params: unknown) => submit.mutate(params),
@@ -1733,6 +1736,307 @@ it("reports staging invalidated by the API without sending or losing input", asy
   expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
   expect(input().value).toBe("Keep this snapshot")
   expect(screen.getByText("old-api.png")).toBeTruthy()
+describe("capability-driven Claude delivery modes", () => {
+  const tuiDelivery = {
+    queue: true,
+    steer: true,
+    interrupt: true,
+    nativeScheduling: false,
+  }
+  const owner = (
+    promptDelivery = tuiDelivery
+  ): Pick<RemoteSessionControl, "capabilities" | "permissionReason"> => ({
+    capabilities: {
+      canPrompt: true,
+      canManageAccess: true,
+      canInterrupt: true,
+      canRunCommands: true,
+      canAnswerPrompts: true,
+      canContinueInCloud: true,
+      promptDelivery,
+    },
+    permissionReason: "owner",
+  })
+  const running: SessionControl = {
+    ...localOnline,
+    lastTurn: { turnId: "active", status: "running" },
+  }
+  const choose = (file: File) => {
+    const picker = document.getElementById(
+      "remote-control-file-input"
+    ) as HTMLInputElement
+    Object.defineProperty(picker, "files", {
+      configurable: true,
+      value: [file],
+    })
+    fireEvent.change(picker)
+  }
+  beforeEach(() => {
+    mocks.submitSessionTurn
+      .mockReset()
+      .mockResolvedValue({ turnId: "new-mode-turn", status: "delivered" })
+    mocks.interruptSessionTurn.mockReset().mockResolvedValue(undefined)
+    mocks.uploadFile.mockReset().mockResolvedValue(blobReceipt)
+    mocks.getSessionCommands.mockResolvedValue({ mode: "tui", commands: [] })
+  })
+
+  it.each(["queue", "steer"] as const)(
+    "uses %s while working and keeps Stop independent",
+    async (mode) => {
+      renderComposer(running, session, () => owner())
+      fireEvent.input(input(), { target: { value: "new direction" } })
+      expect(screen.getByTestId("remote-control-send").textContent).toBe(
+        "Queue"
+      )
+      expect(
+        screen.getByTestId("remote-control-interrupt").textContent
+      ).toContain("Stop")
+      fireEvent.keyDown(input(), { key: "Enter", ctrlKey: mode === "steer" })
+      await waitFor(() =>
+        expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      )
+      expect(mocks.submitSessionTurn.mock.calls[0][1]).toMatchObject({
+        kind: "prompt",
+        deliveryMode: mode,
+        text: "new direction",
+      })
+      expect(mocks.interruptSessionTurn).not.toHaveBeenCalled()
+    }
+  )
+
+  it("keeps Stop usable during attachment staging and a held Queue POST", async () => {
+    let upload!: (value: EagerUpload) => void
+    let admitted!: (value: unknown) => void
+    mocks.uploadFile.mockReturnValue(
+      new Promise<EagerUpload>((resolve) => {
+        upload = resolve
+      })
+    )
+    mocks.submitSessionTurn.mockReturnValue(
+      new Promise((resolve) => {
+        admitted = resolve
+      })
+    )
+    renderComposer(running, session, () => owner())
+    choose(new File(["image"], "during-work.png"))
+    fireEvent.input(input(), { target: { value: "queue this image" } })
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1))
+    const stop = screen.getByTestId(
+      "remote-control-interrupt"
+    ) as HTMLButtonElement
+    expect(stop.disabled).toBe(false)
+    fireEvent.click(stop)
+    await waitFor(() =>
+      expect(mocks.interruptSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    await waitFor(() => expect(stop.disabled).toBe(false))
+    expect(input().value).toBe("queue this image")
+    upload(blobReceipt)
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    expect(
+      (screen.getByTestId("remote-control-interrupt") as HTMLButtonElement)
+        .disabled
+    ).toBe(false)
+    fireEvent.click(screen.getByTestId("remote-control-interrupt"))
+    await waitFor(() =>
+      expect(mocks.interruptSessionTurn).toHaveBeenCalledTimes(2)
+    )
+    expect(input().value).toBe("queue this image")
+    expect(screen.getByText("during-work.png")).toBeTruthy()
+    admitted({ turnId: "queued-image", status: "queued" })
+    await waitFor(() => expect(input().value).toBe(""))
+    expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+  })
+
+  it("uses native scheduling for Channels without offering Queue, Send now or Stop", async () => {
+    const access = owner({
+      queue: false,
+      steer: false,
+      interrupt: false,
+      nativeScheduling: true,
+    })
+    access.capabilities.canInterrupt = false
+    renderComposer(running, session, () => access)
+    fireEvent.input(input(), { target: { value: "native scheduled input" } })
+    expect(screen.getByTestId("remote-control-send").textContent).toBe(
+      "Send to Claude"
+    )
+    expect(screen.queryByTestId("remote-control-send-now")).toBeNull()
+    expect(screen.queryByTestId("remote-control-interrupt")).toBeNull()
+    fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    fireEvent.keyDown(input(), { key: "Enter" })
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    expect(
+      mocks.submitSessionTurn.mock.calls[0][1].deliveryMode
+    ).toBeUndefined()
+  })
+
+  it("keeps grantees on trusted text without steering, Stop or attachments", async () => {
+    const access = {
+      capabilities: {
+        ...noRemoteSessionCapabilities,
+        canPrompt: true,
+        promptDelivery: tuiDelivery,
+      },
+      permissionReason: "granted" as const,
+    }
+    renderComposer(running, session, () => access)
+    fireEvent.input(input(), { target: { value: "trusted text" } })
+    expect(screen.queryByTestId("remote-control-send-now")).toBeNull()
+    expect(screen.queryByTestId("remote-control-interrupt")).toBeNull()
+    expect(
+      (screen.getByLabelText("Attach files") as HTMLButtonElement).disabled
+    ).toBe(true)
+    fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    fireEvent.keyDown(input(), { key: "Enter" })
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    expect(mocks.submitSessionTurn.mock.calls[0][1].deliveryMode).toBe("queue")
+  })
+
+  it("does not use new modes for an unknown receipt or a non-Claude harness", () => {
+    const [control, setControl] = createSignal<SessionControl>({
+      ...running,
+      lastTurn: { turnId: "future", status: "unknown" },
+    })
+    renderComposer(
+      running,
+      session,
+      () => owner(),
+      () => true,
+      control
+    )
+    fireEvent.input(input(), { target: { value: "keep this draft" } })
+    fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+    fireEvent.keyDown(input(), { key: "Enter" })
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    const field = input()
+    setControl({ ...running, harness: "codex" })
+    expect(screen.queryByTestId("remote-control-send-now")).toBeNull()
+    expect(
+      (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
+    ).toBe(true)
+    expect(field.value).toBe("keep this draft")
+  })
+
+  it("rechecks steering capability after upload and reuses the Ready image for a normal Queue", async () => {
+    let upload!: (value: EagerUpload) => void
+    mocks.uploadFile.mockReturnValue(
+      new Promise<EagerUpload>((resolve) => {
+        upload = resolve
+      })
+    )
+    const [access, setAccess] = createSignal(owner())
+    renderComposer(running, session, access)
+    choose(new File(["image"], "capability-change.png"))
+    fireEvent.input(input(), { target: { value: "keep my intent" } })
+    fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1))
+    setAccess(owner({ ...tuiDelivery, steer: false }))
+    upload(blobReceipt)
+    await waitFor(() =>
+      expect(screen.getByRole("status", { name: "Ready" })).toBeTruthy()
+    )
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    expect(input().value).toBe("keep my intent")
+    await waitFor(() =>
+      expect(
+        (screen.getByTestId("remote-control-send") as HTMLButtonElement)
+          .disabled
+      ).toBe(false)
+    )
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    expect(mocks.submitSessionTurn.mock.calls[0][1].deliveryMode).toBe("queue")
+    expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+  })
+
+  it("preserves actual leading indentation and trailing whitespace in the submitted prompt", async () => {
+    renderComposer(localOnline, session, () => owner())
+    const body = "  indented context\n\tsecond line 🖼️  \n"
+    fireEvent.input(input(), { target: { value: body } })
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    expect(mocks.submitSessionTurn.mock.calls[0][1].text).toBe(body)
+  })
+
+  it("keeps IME, newlines and known command completion separate from Send now", async () => {
+    mocks.getSessionCommands.mockResolvedValue({
+      mode: "tui",
+      commands: [
+        {
+          name: "compact",
+          description: "Compact",
+          source: "builtin",
+          headless: true,
+        },
+      ],
+    })
+    renderComposer(localOnline, session, () => owner())
+    fireEvent.input(input(), { target: { value: "/compact" } })
+    await waitFor(() =>
+      expect(screen.getByTestId("remote-control-palette")).toBeTruthy()
+    )
+    fireEvent.keyDown(input(), { key: "Enter", isComposing: true })
+    expect(input().value).toBe("/compact")
+    fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+    expect(input().value).toBe("/compact")
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    fireEvent.keyDown(input(), { key: "Enter" })
+    fireEvent.keyDown(input(), { key: "Enter" })
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    expect(mocks.submitSessionTurn.mock.calls[0][1]).toMatchObject({
+      kind: "command",
+      command: { name: "compact" },
+    })
+    expect(
+      mocks.submitSessionTurn.mock.calls[0][1].deliveryMode
+    ).toBeUndefined()
+    fireEvent.input(input(), { target: { value: "line one" } })
+    fireEvent.keyDown(input(), { key: "Enter", shiftKey: true })
+    fireEvent.keyDown(input(), {
+      key: "Enter",
+      ctrlKey: true,
+      isComposing: true,
+    })
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it("preserves the draft and Ready image on unconfirmed ACK without retrying or dropping capability", async () => {
+    mocks.submitSessionTurn.mockRejectedValue({
+      status: 409,
+      code: "session_delivery_unconfirmed",
+      message: "PRIVATE_DELIVERY_URL",
+    })
+    renderComposer(running, session, () => owner())
+    choose(new File(["image"], "uncertain.png"))
+    fireEvent.input(input(), { target: { value: "check native first" } })
+    fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    await waitFor(() => expect(mocks.fileErrorNotification).toHaveBeenCalled())
+    expect(input().value).toBe("check native first")
+    expect(screen.getByRole("status", { name: "Ready" })).toBeTruthy()
+    expect(screen.getByTestId("remote-control-send-now")).toBeTruthy()
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    expect(document.body.textContent).not.toContain("PRIVATE_DELIVERY_URL")
+    expect(JSON.stringify(mocks.fileErrorNotification.mock.calls)).toContain(
+      "Check the terminal"
+    )
+    expect(screen.queryByTestId("remote-control-host-offline")).toBeNull()
+  })
 })
 
 it("warns when protected-only quota prevents saving the current draft, without deleting backups or losing input", async () => {
