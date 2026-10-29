@@ -38,6 +38,10 @@ import type {
   RemoteSessionController,
   RemoteSessionScope,
 } from "@/hooks/useRemoteSession"
+import { useRouterSuggestion } from "@/hooks/useRouterSuggestion"
+import { usePromptAutocomplete } from "@/hooks/usePromptAutocompletePreference"
+import { PromptSuggestionGhost } from "@/components/composer/PromptSuggestionGhost"
+import "@/components/composer/remoteRouterSuggestion.css"
 import RemoteSessionAccessDialog from "@/components/RemoteSessionAccessDialog"
 import { notifyError } from "@/lib/errors"
 import { useThreads } from "@/hooks/useThreads"
@@ -113,7 +117,8 @@ export default function RemoteControlComposer(
   }
   let fileInput: HTMLInputElement | undefined
   let textarea: HTMLTextAreaElement | undefined
-  let inputRevision = 0
+  const [inputRevision, setInputRevision] = createSignal(0)
+  const [composing, setComposing] = createSignal(false)
   const [retainedAdmission, setRetainedAdmission] = createSignal<{
     scope: RemoteSessionScope
     api: string
@@ -146,7 +151,7 @@ export default function RemoteControlComposer(
     if (key === hydratedDraftKey && scope === hydratedScope) return
     hydratedDraftKey = key
     hydratedScope = scope
-    inputRevision++
+    setInputRevision((revision) => revision + 1)
     const restored = untrack(() => draft.hydration())
     setText(restored?.prompt ?? "")
     setRetainedAdmission(null)
@@ -161,10 +166,12 @@ export default function RemoteControlComposer(
   })
   const editText = (value: string) => {
     if (!canPrompt()) return
-    inputRevision++
-    setRetainedAdmission(null)
-    setText(value)
-    persistDraft(value)
+    batch(() => {
+      setInputRevision((revision) => revision + 1)
+      setRetainedAdmission(null)
+      setText(value)
+      persistDraft(value)
+    })
   }
   const invalidTrustedText = () =>
     control().permissionReason === "granted" && !validTrustedSessionText(text())
@@ -223,6 +230,7 @@ export default function RemoteControlComposer(
     if (answer.isPending || !control().capabilities.canAnswerPrompts) return
     const scope = props.remote.scope()
     if (!scope) return
+    routerSuggestion.invalidate()
     try {
       await answer.mutateAsync({ promptId, value })
       if (!stillCurrent(scope)) return
@@ -269,7 +277,7 @@ export default function RemoteControlComposer(
       !retained ||
       !stillCurrent(retained.scope) ||
       retained.api !== getAPIBaseURL() ||
-      retained.inputRevision !== inputRevision ||
+      retained.inputRevision !== inputRevision() ||
       retained.fileRevision !== files.revision()
     )
       return false
@@ -286,6 +294,84 @@ export default function RemoteControlComposer(
     !turnRunning() &&
     !submit.isPending &&
     (text().trim().length > 0 || files.count() > 0)
+
+  const suggestionTarget = createMemo(() => {
+    const scope = props.remote.scope()
+    const remote = props.session?.metadata?.remoteControl
+    const inference = props.session?.metadata?.inference
+    if (
+      !scope ||
+      remote?.inference !== "router" ||
+      !remote.nativeSessionId ||
+      !inference?.endpointId ||
+      (remote.harness ?? inference.harness ?? control().harness) !==
+        "claude-code"
+    )
+      return null
+    return {
+      ...scope,
+      nativeSessionId: remote.nativeSessionId,
+      endpointId: inference.endpointId,
+    }
+  })
+  const promptAutocompleteEnabled = usePromptAutocomplete()
+  const suggestionEnabled = () =>
+    promptAutocompleteEnabled() &&
+    canPrompt() &&
+    control().permissionReason === "owner"
+  const routerSuggestion = useRouterSuggestion({
+    scope: props.remote.scope,
+    target: suggestionTarget,
+    enabled: suggestionEnabled,
+    blocked: () =>
+      text() !== "" ||
+      files.count() > 0 ||
+      uploading() ||
+      continuing() ||
+      turnRunning() ||
+      !!pendingPrompt() ||
+      composing(),
+    draftRevision: inputRevision,
+    localTurn: () => control().lastTurn?.turnId ?? "",
+  })
+  const ghost = createMemo(() => {
+    const candidate = routerSuggestion.candidate()
+    return candidate
+      ? {
+          text: candidate.text,
+          prefix: "",
+          mode: "followup" as const,
+          complete: true,
+        }
+      : null
+  })
+  const acceptRouterSuggestion = async () => {
+    const api = getAPIBaseURL()
+    const scope = props.remote.scope()
+    const revision = inputRevision()
+    const fileRevision = files.revision()
+    const suggestion = await routerSuggestion.accept()
+    if (
+      !suggestion ||
+      !scope ||
+      !stillCurrent(scope) ||
+      api !== getAPIBaseURL() ||
+      inputRevision() !== revision ||
+      files.revision() !== fileRevision ||
+      files.count() > 0 ||
+      text() !== "" ||
+      !promptAutocompleteEnabled() ||
+      control().permissionReason !== "owner" ||
+      !canPrompt()
+    )
+      return
+    editText(suggestion)
+    const acceptedRevision = inputRevision()
+    queueMicrotask(() => {
+      if (stillCurrent(scope) && inputRevision() === acceptedRevision)
+        textarea?.setSelectionRange(suggestion.length, suggestion.length)
+    })
+  }
 
   const failedTurn = () => {
     const turn = control().lastTurn
@@ -331,12 +417,12 @@ export default function RemoteControlComposer(
   const restoreFailure = () => {
     const saved = recovery.failure()
     if (!saved || !canRestoreFailure()) return
-    const revision = inputRevision
+    const revision = inputRevision()
     const fileRevision = files.revision()
     if (
       !stillCurrent(saved.scope) ||
       recovery.failure() !== saved ||
-      inputRevision !== revision ||
+      inputRevision() !== revision ||
       files.revision() !== fileRevision
     )
       return
@@ -345,7 +431,7 @@ export default function RemoteControlComposer(
       if (saved.refs.length > 0 && !files.restore(saved.files, saved.refs))
         return
       restored = true
-      inputRevision++
+      setInputRevision((revision) => revision + 1)
       setRetainedAdmission(null)
       setText(saved.prompt)
       persistDraft(saved.prompt)
@@ -371,7 +457,8 @@ export default function RemoteControlComposer(
     const scope = props.remote.scope()
     if (!scope) return
     const sending = ++sendGeneration
-    const revision = inputRevision
+    const revision = inputRevision()
+    routerSuggestion.invalidate()
     const body = text().trim()
     setTierLocked(false)
     setHostOffline(false)
@@ -455,7 +542,8 @@ export default function RemoteControlComposer(
         setRetainedAdmission(null)
         batch(() => {
           const ownsDraft =
-            inputRevision === revision && files.revision() === uploaded.revision
+            inputRevision() === revision &&
+            files.revision() === uploaded.revision
           if (ownsDraft) setText("")
           files.consume(uploaded.keys)
           if (ownsDraft && files.count() === 0) draft.discard()
@@ -493,6 +581,7 @@ export default function RemoteControlComposer(
     if (!control().capabilities.canInterrupt) return
     const scope = props.remote.scope()
     if (!scope) return
+    routerSuggestion.invalidate()
     try {
       await interrupt.mutateAsync()
     } catch (error) {
@@ -510,8 +599,9 @@ export default function RemoteControlComposer(
       toast.message(t(msg("Remove attachments before continuing in the cloud")))
       return
     }
-    const revision = inputRevision
+    const revision = inputRevision()
     const fileRevision = files.revision()
+    routerSuggestion.invalidate()
     const prompt =
       text().trim() || t(msg("Continue where the local session left off."))
     setContinuing(true)
@@ -527,7 +617,7 @@ export default function RemoteControlComposer(
       )
       if (!stillCurrent(scope)) return
       if (
-        inputRevision === revision &&
+        inputRevision() === revision &&
         files.revision() === fileRevision &&
         files.count() === 0
       ) {
@@ -558,6 +648,24 @@ export default function RemoteControlComposer(
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (!canPrompt()) return
+    if (!event.isComposing && !composing() && ghost()) {
+      if (
+        event.key === "Tab" &&
+        !event.shiftKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
+        event.preventDefault()
+        void acceptRouterSuggestion()
+        return
+      }
+      if (event.key === "Escape") {
+        event.preventDefault()
+        routerSuggestion.dismiss()
+        return
+      }
+    }
     if (canPrompt() && control().capabilities.canRunCommands && paletteOpen()) {
       const items = paletteItems()
       if (event.key === "ArrowDown" && items.length) {
@@ -1152,39 +1260,63 @@ export default function RemoteControlComposer(
         >
           <Paperclip class="h-4 w-4" />
         </button>
-        <textarea
-          ref={(el) => {
-            textarea = el
+        <div
+          class="relative min-w-0 flex-1"
+          classList={{
+            "remote-router-suggestion":
+              !!suggestionTarget() && suggestionEnabled(),
           }}
-          id="remote-control-input"
-          aria-autocomplete={
-            control().capabilities.canRunCommands ? "list" : "none"
-          }
-          aria-expanded={paletteOpen()}
-          aria-describedby={
-            !canPrompt()
-              ? "remote-control-permission-status"
-              : invalidTrustedText()
-                ? "remote-control-input-restriction"
-                : undefined
-          }
-          class="max-h-40 min-h-[40px] min-w-0 flex-1 resize-none rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          rows={1}
-          placeholder={t(
-            channels()
-              ? msg("Tell {{harness}} what to do next…")
-              : msg("Tell {{harness}} what to do next, or / for commands…"),
-            {
-              harness: harness(),
+        >
+          <textarea
+            ref={(el) => {
+              textarea = el
+            }}
+            id="remote-control-input"
+            aria-autocomplete={
+              control().capabilities.canRunCommands ? "list" : "none"
             }
-          )}
-          value={text()}
-          readOnly={!canPrompt()}
-          aria-disabled={!canPrompt()}
-          onInput={(e) => editText(e.currentTarget.value)}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-        />
+            aria-expanded={paletteOpen()}
+            aria-describedby={
+              !canPrompt()
+                ? "remote-control-permission-status"
+                : invalidTrustedText()
+                  ? "remote-control-input-restriction"
+                  : undefined
+            }
+            class="max-h-40 min-h-[40px] w-full min-w-0 resize-none rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            rows={1}
+            placeholder={
+              ghost()
+                ? ""
+                : t(
+                    channels()
+                      ? msg("Tell {{harness}} what to do next…")
+                      : msg(
+                          "Tell {{harness}} what to do next, or / for commands…"
+                        ),
+                    {
+                      harness: harness(),
+                    }
+                  )
+            }
+            value={text()}
+            readOnly={!canPrompt()}
+            aria-disabled={!canPrompt()}
+            onInput={(e) => editText(e.currentTarget.value)}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={() => setComposing(false)}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+          />
+          <PromptSuggestionGhost
+            suggestion={ghost()}
+            textarea={textarea}
+            scrollTop={0}
+            onHeight={() => {}}
+            onAccept={() => void acceptRouterSuggestion()}
+            onDismiss={routerSuggestion.dismiss}
+          />
+        </div>
         <Show
           when={
             turnRunning() &&
