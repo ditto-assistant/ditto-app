@@ -1265,9 +1265,8 @@ describe("OAuth consent scope labels", () => {
   })
 
   it("lists only what a bare client is granted, once per permission", () => {
+    // Partner CRM is an opt-in checkbox, never a listed grant.
     expect(grantedConsentScopes(advertised, true)).toEqual([
-      "partner:crm:read",
-      "partner:crm:write",
       "memory:read",
       "memory:write",
       "memory:delete",
@@ -1277,8 +1276,6 @@ describe("OAuth consent scope labels", () => {
     // A registered app, or an audience not yet known, keeps the identity and
     // spending lines; the legacy mcp:* scopes still read as one line each.
     expect(grantedConsentScopes(advertised, false)).toEqual([
-      "partner:crm:read",
-      "partner:crm:write",
       "openid",
       "email",
       "profile",
