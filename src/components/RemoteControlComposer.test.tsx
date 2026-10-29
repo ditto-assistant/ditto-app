@@ -7,6 +7,7 @@ import {
   useQuery,
 } from "@tanstack/solid-query"
 import type { User } from "firebase/auth"
+import type { EagerUpload } from "@/api/eagerUploads"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SessionControl } from "@/api/sessionControl"
@@ -83,8 +84,11 @@ vi.mock("@/lib/useDittoQuery", () => ({
       }
     }),
 }))
-vi.mock("@/api/userContent", () => ({
-  uploadFile: (...args: unknown[]) => mocks.uploadFile(...args),
+vi.mock("@/api/eagerUploads", () => ({
+  uploadEagerFile: (...args: unknown[]) => mocks.uploadFile(...args),
+}))
+vi.mock("@/firebaseConfig", () => ({
+  getAPIBaseURL: () => "https://pr-test-api.heyditto.ai",
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -123,6 +127,15 @@ const localOnline: SessionControl = {
   },
   harness: "claude-code",
   mode: "tui",
+}
+const blobReceipt: EagerUpload = {
+  contentId: "62a0b3c9-50a6-44bd-a755-ff1a772106e1",
+  hash: "a".repeat(64),
+  storageKey: "qa/blob",
+  url: "https://storage.example.test/qa",
+  mime: "image/png",
+  size: 3,
+  deduped: false,
 }
 
 const session = {
@@ -240,7 +253,7 @@ describe("RemoteControlComposer", () => {
     Object.values(mocks).forEach((m) => {
       if (typeof m === "function") (m as ReturnType<typeof vi.fn>).mockReset()
     })
-    mocks.uploadFile.mockResolvedValue({ fileID: "file-1" })
+    mocks.uploadFile.mockResolvedValue(blobReceipt)
     mocks.getSessionCommands.mockResolvedValue({
       mode: "tui",
       commands: [
@@ -300,11 +313,17 @@ describe("RemoteControlComposer", () => {
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledWith(
         "external:inference-abc",
-        { text: "read notes.txt", attachmentIds: ["file-1"], kind: "prompt" }
+        {
+          text: "read notes.txt",
+          attachmentIds: [blobReceipt.contentId],
+          attachments: [{ id: blobReceipt.contentId, name: "notes.txt" }],
+          kind: "prompt",
+        }
       )
     )
-    expect(mocks.uploadFile).toHaveBeenCalledWith(file, "remote-control", {
+    expect(mocks.uploadFile).toHaveBeenCalledWith(file, {
       user: mocks.authUser,
+      signal: expect.any(AbortSignal),
     })
     await waitFor(() => expect(input().value).toBe(""))
     expect(mocks.touchSession).toHaveBeenCalledWith("external:inference-abc")
@@ -756,9 +775,9 @@ it("does not restore an ordinary Ditto-chat draft into terminal input", () => {
 
 it("rechecks owner attachment permission after a held upload", async () => {
   const [owner, setOwner] = createSignal(true)
-  let finish!: (value: { fileID: string }) => void
+  let finish!: (value: EagerUpload) => void
   mocks.uploadFile.mockReturnValue(
-    new Promise<{ fileID: string }>((resolve) => {
+    new Promise<EagerUpload>((resolve) => {
       finish = resolve
     })
   )
@@ -781,7 +800,7 @@ it("rechecks owner attachment permission after a held upload", async () => {
   fireEvent.click(screen.getByTestId("remote-control-send"))
   await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalled())
   setOwner(false)
-  finish({ fileID: "owner-upload" })
+  finish(blobReceipt)
   await waitFor(() =>
     expect(screen.getByTestId("remote-control-send").textContent).toContain(
       "Send"

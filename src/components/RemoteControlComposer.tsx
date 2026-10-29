@@ -279,6 +279,10 @@ export default function RemoteControlComposer(
       toast.message(t(msg("Attachments changed. Review and send again.")))
       return
     }
+    if (canPrompt() && files.count() > 0 && !canAttach()) {
+      toast.error(t(msg("Remove attachments to send text to this session")))
+      return
+    }
     if (
       uploaded.kind !== "ready" ||
       !canPrompt() ||
