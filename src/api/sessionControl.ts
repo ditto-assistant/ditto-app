@@ -64,7 +64,7 @@ export const SessionControlSchema = z.object({
   lastTurn: z
     .object({
       turnId: z.string(),
-      status: SessionTurnStatusSchema.catch("finished"),
+      status: SessionTurnStatusSchema,
       startedAt: z.string().optional(),
       reason: z.string().optional(),
       response: z.string().optional(),

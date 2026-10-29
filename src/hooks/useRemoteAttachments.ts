@@ -116,6 +116,36 @@ export function useRemoteAttachments(options: {
     options.onChange()
   }
   const count = () => selected().length + missing().length
+  const snapshot = (keys: readonly string[]) =>
+    selected().filter((item) => keys.includes(item.key))
+  const restore = (
+    items: RemoteAttachment[],
+    refs: readonly DraftAttachmentRef[]
+  ): boolean => {
+    const scope = options.scope()
+    if (
+      count() ||
+      !scope ||
+      !options.canUpload() ||
+      items.some(
+        (item) =>
+          item.uploaded?.scope !== scope ||
+          item.uploaded.api !== getAPIBaseURL()
+      )
+    )
+      return false
+    batch(() => {
+      setRevision((value) => value + 1)
+      setSelected(items)
+      setMissing(
+        items.length
+          ? []
+          : refs.map((ref) => ({ ...ref, key: crypto.randomUUID() }))
+      )
+      options.onChange()
+    })
+    return true
+  }
 
   const stage = async (scope: RemoteSessionScope): Promise<StageResult> => {
     if (disposed || scope !== options.scope()) return { kind: "stale" }
@@ -227,6 +257,8 @@ export function useRemoteAttachments(options: {
     remove,
     draftRefs,
     count,
+    snapshot,
+    restore,
     stage,
     consume,
   }

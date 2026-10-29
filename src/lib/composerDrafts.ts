@@ -248,7 +248,8 @@ const evictOldestDrafts = (store: Storage, keepKey: string): boolean => {
  */
 export const writeLocalDraft = (
   scope: DraftScope,
-  record: DraftRecord
+  record: DraftRecord,
+  { evictOnQuota = true }: { evictOnQuota?: boolean } = {}
 ): boolean => {
   const store = storage()
   if (!store) return false
@@ -258,6 +259,8 @@ export const writeLocalDraft = (
     store.setItem(key, payload)
     return true
   } catch {
+    // A recovery copy must never evict the person's current unsent input.
+    if (!evictOnQuota) return false
     // Quota: make room once, then give up rather than loop.
     try {
       if (!evictOldestDrafts(store, key)) return false

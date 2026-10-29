@@ -33,7 +33,7 @@ describe("sessionControl API", () => {
     mocks.fetchDittoAPIOrThrow.mockReset()
   })
 
-  it("parses a local placement with its host and tolerates unknown statuses", () => {
+  it("parses a local placement with its host and explicit turn status", () => {
     const parsed = SessionControlSchema.parse({
       placement: { kind: "local", hostId: "h1" },
       host: {
@@ -44,16 +44,28 @@ describe("sessionControl API", () => {
         lastSeenAt: null,
       },
       mode: "tui",
-      lastTurn: { turnId: "t1", status: "something_new" },
+      lastTurn: { turnId: "t1", status: "running" },
     })
     expect(parsed.placement.kind).toBe("local")
     expect(parsed.host?.name).toBe("MacBook")
-    expect(parsed.lastTurn?.status).toBe("finished")
+    expect(parsed.lastTurn?.status).toBe("running")
     expect(placementLabel(parsed)).toBe("MacBook")
     expect(placementLabel({ placement: { kind: "cloud" } } as never)).toBe(
       "Ditto Code"
     )
   })
+
+  it.each(["something_new", undefined])(
+    "never treats an unrecognized turn status (%s) as successful completion",
+    (status) => {
+      expect(
+        SessionControlSchema.safeParse({
+          placement: { kind: "local", hostId: "h1" },
+          lastTurn: { turnId: "t1", status },
+        }).success
+      ).toBe(false)
+    }
+  )
 
   it("encodes the thread id in the session path", () => {
     expect(sessionPath("external:inference-abc")).toBe(

@@ -25,6 +25,7 @@ import { inferenceHarnessLabel, type Session } from "@/api/sessions"
 import { continueSessionInCloud } from "@/api/sessionControl"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useRemoteAttachments } from "@/hooks/useRemoteAttachments"
+import { useRemoteTurnRecovery } from "@/hooks/useRemoteTurnRecovery"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { usePlanTierName } from "@/hooks/usePlanTierName"
 import {
@@ -83,6 +84,10 @@ export default function RemoteControlComposer(
     }
   const canPrompt = () => control().capabilities.canPrompt
   const canAttach = () => canPrompt() && control().permissionReason === "owner"
+  const recovery = useRemoteTurnRecovery({
+    scope: props.remote.scope,
+    lastTurn: () => control().lastTurn,
+  })
   const submit = {
     get isPending() {
       return props.remote.pending()
@@ -255,6 +260,69 @@ export default function RemoteControlComposer(
     !submit.isPending &&
     (text().trim().length > 0 || files.count() > 0)
 
+  const failedTurn = () => {
+    const turn = control().lastTurn
+    return turn?.status === "failed" ? turn : undefined
+  }
+  const reportedFailures = new Set<string>()
+  createEffect(() => {
+    const scope = props.remote.scope()
+    const turn = failedTurn()
+    if (!scope || !turn) return
+    const key = JSON.stringify([
+      scope.user.uid,
+      scope.accountVersion,
+      scope.graphKgId,
+      scope.threadId,
+      scope.controlId,
+      turn.turnId,
+    ])
+    if (reportedFailures.has(key)) return
+    reportedFailures.add(key)
+    // The host's free-form reason can contain private signed URLs. The wire
+    // carries no structured request ref here; retain the turn identity for
+    // normal feedback instead of guessing one from that text.
+    notifyError({ status: 502, code: "remote_host_turn_failed" }, t, {
+      operation: t(msg("Remote message failed")),
+      where: `Remote session ${scope.threadId}, turn ${turn.turnId}`,
+      id: `remote-host-failure:${key}`,
+    })
+  })
+  const canRestoreFailure = () => {
+    const saved = recovery.failure()
+    return (
+      !!saved &&
+      stillCurrent(saved.scope) &&
+      saved.api === getAPIBaseURL() &&
+      canPrompt() &&
+      !text() &&
+      files.count() === 0 &&
+      !submit.isPending &&
+      (saved.refs.length === 0 || canAttach())
+    )
+  }
+  const restoreFailure = () => {
+    const saved = recovery.failure()
+    if (!saved || !canRestoreFailure()) return
+    const revision = inputRevision
+    const fileRevision = files.revision()
+    if (
+      !stillCurrent(saved.scope) ||
+      recovery.failure() !== saved ||
+      inputRevision !== revision ||
+      files.revision() !== fileRevision
+    )
+      return
+    batch(() => {
+      if (saved.refs.length > 0 && !files.restore(saved.files, saved.refs))
+        return
+      inputRevision++
+      setText(saved.prompt)
+      persistDraft(saved.prompt)
+    })
+    textarea?.focus()
+  }
+
   const addFiles = files.add
   const removeAttachment = files.remove
 
@@ -297,6 +365,7 @@ export default function RemoteControlComposer(
       return
     }
     const attachmentIds = uploaded.ids
+    const stagedFiles = files.snapshot(uploaded.keys)
     const parsed = parseCommandInput(body)
     const known = parsed
       ? catalog().find((c) => c.name === parsed.name)
@@ -326,20 +395,37 @@ export default function RemoteControlComposer(
           }
     try {
       const res = await submit.mutateAsync(params)
-      if (!stillCurrent(scope)) return
+      if (!stillCurrent(scope) || uploaded.api !== getAPIBaseURL()) return
       if (res.status === "host_offline") {
         setHostOffline(true)
         return
       }
       if (!["queued", "delivered", "running", "finished"].includes(res.status))
         return
-      batch(() => {
-        const ownsDraft =
-          inputRevision === revision && files.revision() === uploaded.revision
-        if (ownsDraft) setText("")
-        files.consume(uploaded.keys)
-        if (ownsDraft && files.count() === 0) draft.discard()
-      })
+      const saved = recovery.remember(
+        scope,
+        uploaded.api,
+        res.turnId,
+        body,
+        stagedFiles
+      )
+      if (saved) {
+        batch(() => {
+          const ownsDraft =
+            inputRevision === revision && files.revision() === uploaded.revision
+          if (ownsDraft) setText("")
+          files.consume(uploaded.keys)
+          if (ownsDraft && files.count() === 0) draft.discard()
+        })
+      } else {
+        toast.warning(
+          t(
+            msg(
+              "Message submitted. Your draft is kept because recovery could not be saved."
+            )
+          )
+        )
+      }
       threads.touchSession(scope.threadId)
       if (res.status === "queued")
         toast.message(t(msg("Queued — it runs when the host is free")))
@@ -762,6 +848,40 @@ export default function RemoteControlComposer(
             </Show>
           </div>
         )}
+      </Show>
+
+      <Show when={failedTurn()}>
+        <div
+          class="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-destructive/40 px-3 py-2 text-sm"
+          data-testid="remote-control-failed"
+          role="alert"
+        >
+          <CircleAlert class="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            <T>
+              The remote message failed. Review the session before trying again.
+            </T>
+          </span>
+          <Show when={recovery.failure()}>
+            <button
+              type="button"
+              class="ml-auto min-h-11 underline disabled:opacity-50"
+              disabled={!canRestoreFailure()}
+              onClick={restoreFailure}
+              data-testid="remote-control-restore-failed"
+            >
+              <T>Restore to retry</T>
+            </button>
+            <Show when={text() || files.count() > 0}>
+              <span class="basis-full text-muted-foreground">
+                <T>
+                  Your current draft is kept. Clear it before restoring the
+                  failed message.
+                </T>
+              </span>
+            </Show>
+          </Show>
+        </div>
       </Show>
 
       <Show when={unsupportedTurn()}>

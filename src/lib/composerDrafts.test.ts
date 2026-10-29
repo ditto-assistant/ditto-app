@@ -58,6 +58,26 @@ beforeEach(() => {
   setDraftWriteGuard(null)
 })
 
+it("refuses a recovery copy without evicting another unsent draft on quota failure", () => {
+  const active = scope()
+  writeLocalDraft(active, { prompt: "newer unsent input", updatedAt: 1 })
+  const blocked = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new DOMException("quota", "QuotaExceededError")
+  })
+  try {
+    expect(
+      writeLocalDraft(
+        scope({ agentID: "recovery" }),
+        { prompt: "previously submitted message", updatedAt: 2 },
+        { evictOnQuota: false }
+      )
+    ).toBe(false)
+    expect(readLocalDraft(active)?.prompt).toBe("newer unsent input")
+  } finally {
+    blocked.mockRestore()
+  }
+})
+
 it.each([false, true])(
   "queues a refused mirror only when local durability is not required: required=%s",
   async (required) => {

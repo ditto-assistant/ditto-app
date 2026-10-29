@@ -31,6 +31,7 @@ import RemoteControlComposer from "./RemoteControlComposer"
 
 const mocks = vi.hoisted(() => ({
   authUser: { uid: "test-user" },
+  api: "https://pr-test-api.heyditto.ai",
   submitSessionTurn: vi.fn(),
   interruptSessionTurn: vi.fn(),
   continueSessionInCloud: vi.fn(),
@@ -109,7 +110,7 @@ vi.mock("@/hooks/useRemoteAttachments", async (importOriginal) => {
   }
 })
 vi.mock("@/firebaseConfig", () => ({
-  getAPIBaseURL: () => "https://pr-test-api.heyditto.ai",
+  getAPIBaseURL: () => mocks.api,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -183,7 +184,8 @@ function renderComposer(
     RemoteSessionControl,
     "capabilities" | "permissionReason"
   >,
-  scopeActive: () => boolean = () => true
+  scopeActive: () => boolean = () => true,
+  viewControl?: () => SessionControl
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -223,7 +225,7 @@ function renderComposer(
         candidate === scope && scopeActive(),
       control: (): RemoteSessionControl => ({
         ...scope,
-        ...control,
+        ...(viewControl?.() ?? control),
         capabilities: Object.fromEntries(
           Object.keys(noRemoteSessionCapabilities).map((k) => [k, true])
         ) as RemoteSessionControl["capabilities"],
@@ -268,6 +270,7 @@ beforeEach(() => {
   cancelDraftWrites()
   clearAllLocalDrafts()
   mocks.afterStage = undefined
+  mocks.api = "https://pr-test-api.heyditto.ai"
 })
 
 describe("RemoteControlComposer", () => {
@@ -1126,5 +1129,210 @@ describe("blob-backed remote input", () => {
     expect(mocks.submitSessionTurn.mock.calls[0][1].attachmentIds).toEqual([
       blobReceipt.contentId,
     ])
+  })
+
+  it.each(["delivered", "queued"])(
+    "restores an admitted %s message only after explicit action on a failed host receipt",
+    async (status) => {
+      mocks.submitSessionTurn.mockResolvedValue({
+        turnId: "host-failed",
+        status,
+      })
+      const [control, setControl] = createSignal<SessionControl>(localOnline)
+      renderComposer(localOnline, session, undefined, () => true, control)
+      select(new File(["image"], "retry.png"))
+      fireEvent.input(input(), { target: { value: "inspect this image" } })
+      send()
+      await waitFor(() => expect(input().value).toBe(""))
+      expect(screen.queryByText("retry.png")).toBeNull()
+      setControl({
+        ...localOnline,
+        lastTurn: {
+          turnId: "host-failed",
+          status: "failed",
+          reason: "PRIVATE_SIGNED_URL_SENTINEL",
+        },
+      })
+      await waitFor(() =>
+        expect(screen.getByTestId("remote-control-failed")).toBeTruthy()
+      )
+      expect(input().value).toBe("")
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      expect(document.body.textContent).not.toContain(
+        "PRIVATE_SIGNED_URL_SENTINEL"
+      )
+      expect(
+        JSON.stringify(mocks.fileErrorNotification.mock.calls)
+      ).not.toContain("PRIVATE_SIGNED_URL_SENTINEL")
+      fireEvent.click(screen.getByTestId("remote-control-restore-failed"))
+      expect(input().value).toBe("inspect this image")
+      expect(screen.getByText("retry.png")).toBeTruthy()
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      expect(mirror()?.prompt).toBe("inspect this image")
+      expect(mirror()?.meta?.attachments?.[0].name).toBe("retry.png")
+      mocks.submitSessionTurn.mockResolvedValue({
+        turnId: "retry",
+        status: "delivered",
+      })
+      send()
+      await waitFor(() =>
+        expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(2)
+      )
+      expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+      expect(mocks.submitSessionTurn.mock.calls[1][1].attachmentIds).toEqual([
+        blobReceipt.contentId,
+      ])
+    }
+  )
+
+  it.each(["text", "file", "both"])(
+    "keeps newer %s data when an older admitted message later fails",
+    async (kind) => {
+      let finish!: (receipt: unknown) => void
+      mocks.submitSessionTurn.mockReturnValue(
+        new Promise((resolve) => (finish = resolve))
+      )
+      const [control, setControl] = createSignal<SessionControl>(localOnline)
+      renderComposer(localOnline, session, undefined, () => true, control)
+      select(new File(["old"], "old.png"))
+      fireEvent.input(input(), { target: { value: "old body" } })
+      send()
+      await waitFor(() =>
+        expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      )
+      const newerText = kind === "file" ? "" : "new body"
+      fireEvent.input(input(), { target: { value: newerText } })
+      if (kind !== "text") select(new File(["new"], "new.png"))
+      const field = input()
+      field.focus()
+      field.setSelectionRange(
+        Math.min(3, newerText.length),
+        Math.min(3, newerText.length)
+      )
+      finish({ turnId: "old-turn", status: "delivered" })
+      await waitFor(() => expect(screen.queryByText("old.png")).toBeNull())
+      setControl({
+        ...localOnline,
+        lastTurn: { turnId: "old-turn", status: "failed" },
+      })
+      await waitFor(() =>
+        expect(screen.getByTestId("remote-control-failed")).toBeTruthy()
+      )
+      expect(
+        (
+          screen.getByTestId(
+            "remote-control-restore-failed"
+          ) as HTMLButtonElement
+        ).disabled
+      ).toBe(true)
+      fireEvent.click(screen.getByTestId("remote-control-restore-failed"))
+      expect(input()).toBe(field)
+      expect(field.value).toBe(newerText)
+      expect(field.selectionStart).toBe(Math.min(3, newerText.length))
+      expect(document.activeElement).toBe(field)
+      if (kind !== "text") expect(screen.getByText("new.png")).toBeTruthy()
+      expect(mirror()?.prompt).toBe(newerText)
+      expect(
+        (mirror()?.meta?.attachments ?? []).map((file) => file.name)
+      ).toEqual(kind === "text" ? [] : ["new.png"])
+    }
+  )
+
+  it("restores an ACKed recovery after remount with explicit file reattachment", async () => {
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "after-reload",
+      status: "delivered",
+    })
+    const view = renderComposer(localOnline)
+    select(new File(["image"], "reattach.png"))
+    fireEvent.input(input(), { target: { value: "recover after reload" } })
+    send()
+    await waitFor(() => expect(input().value).toBe(""))
+    view.unmount()
+    renderComposer({
+      ...localOnline,
+      lastTurn: { turnId: "after-reload", status: "failed" },
+    })
+    expect(input().value).toBe("")
+    fireEvent.click(screen.getByTestId("remote-control-restore-failed"))
+    expect(mirror()?.prompt).toBe("recover after reload")
+    expect(mirror()?.meta?.attachments?.[0].name).toBe("reattach.png")
+    expect(input().value).toBe("recover after reload")
+    expect(screen.getByText("Reattach")).toBeTruthy()
+    expect(
+      (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
+    ).toBe(true)
+    expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows a failed host receipt before the admission response without automatically restoring", async () => {
+    let finish!: (receipt: unknown) => void
+    mocks.submitSessionTurn.mockReturnValue(
+      new Promise((resolve) => (finish = resolve))
+    )
+    const [control, setControl] = createSignal<SessionControl>(localOnline)
+    renderComposer(localOnline, session, undefined, () => true, control)
+    fireEvent.input(input(), { target: { value: "failed before ACK" } })
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    setControl({
+      ...localOnline,
+      lastTurn: { turnId: "early-failure", status: "failed" },
+    })
+    expect(screen.getByTestId("remote-control-failed")).toBeTruthy()
+    finish({ turnId: "early-failure", status: "delivered" })
+    await waitFor(() => expect(input().value).toBe(""))
+    expect(screen.getByTestId("remote-control-restore-failed")).toBeTruthy()
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not clear a current draft when the API changes during admission", async () => {
+    let finish!: (receipt: unknown) => void
+    mocks.submitSessionTurn.mockReturnValue(
+      new Promise((resolve) => (finish = resolve))
+    )
+    renderComposer(localOnline)
+    select(new File(["image"], "keep.png"))
+    fireEvent.input(input(), { target: { value: "keep this draft" } })
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    mocks.api = "https://other-api.example.test"
+    finish({ turnId: "old-api", status: "delivered" })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(input().value).toBe("keep this draft")
+    expect(screen.getByText("keep.png")).toBeTruthy()
+    expect(mirror()?.prompt).toBe("keep this draft")
+    expect(mirror()?.meta?.attachments?.[0].name).toBe("keep.png")
+    expect(mocks.touchSession).not.toHaveBeenCalled()
+    expect(mocks.toast.warning).not.toHaveBeenCalled()
+  })
+
+  it("keeps the draft and files if an admitted message's recovery mirror cannot be saved", async () => {
+    renderComposer(localOnline)
+    select(new File(["image"], "quota.png"))
+    fireEvent.input(input(), { target: { value: "keep on quota failure" } })
+    const blocked = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError")
+    })
+    try {
+      send()
+      await waitFor(() =>
+        expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+      )
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(input().value).toBe("keep on quota failure")
+      expect(screen.getByText("quota.png")).toBeTruthy()
+      expect(mirror()?.prompt).toBe("keep on quota failure")
+      expect(mirror()?.meta?.attachments?.[0].name).toBe("quota.png")
+      expect(mocks.toast.warning).toHaveBeenCalledWith(
+        "Message submitted. Your draft is kept because recovery could not be saved."
+      )
+    } finally {
+      blocked.mockRestore()
+    }
   })
 })
