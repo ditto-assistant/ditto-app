@@ -40,6 +40,7 @@ const withQuery = (
 const mocks = vi.hoisted(() => ({
   featureFetch: vi.fn(),
   features: {} as Record<string, boolean>,
+  setUid: (_uid: string) => {},
   authorize: vi.fn(),
   deny: vi.fn(),
   profile: null as null | {
@@ -87,38 +88,43 @@ vi.mock("@solidjs/router", () => ({
   useLocation: () => mocks.location,
   useSearchParams: () => [mocks.params],
 }))
-vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({
-    user: () => ({
-      uid: "user",
-      email: "personal@example.com",
-      displayName: "Personal User",
-      photoURL: null,
-    }),
-    isLoading: () => false,
-    accountSessions: () => [
-      {
-        id: "default",
-        uid: "user",
+vi.mock("@/hooks/useAuth", async () => {
+  const { createSignal } = await import("solid-js")
+  const [uid, setUid] = createSignal("user")
+  mocks.setUid = setUid
+  return {
+    useAuth: () => ({
+      user: () => ({
+        uid: uid(),
         email: "personal@example.com",
         displayName: "Personal User",
         photoURL: null,
-        lastActiveAt: 2,
-      },
-      {
-        id: "work",
-        uid: "work-uid",
-        email: "work@example.com",
-        displayName: "Work User",
-        photoURL: null,
-        lastActiveAt: 1,
-      },
-    ],
-    activeAccountID: () => "default",
-    switchAccount: mocks.switchAccount,
-    addAccount: mocks.addAccount,
-  }),
-}))
+      }),
+      isLoading: () => false,
+      accountSessions: () => [
+        {
+          id: "default",
+          uid: "user",
+          email: "personal@example.com",
+          displayName: "Personal User",
+          photoURL: null,
+          lastActiveAt: 2,
+        },
+        {
+          id: "work",
+          uid: "work-uid",
+          email: "work@example.com",
+          displayName: "Work User",
+          photoURL: null,
+          lastActiveAt: 1,
+        },
+      ],
+      activeAccountID: () => "default",
+      switchAccount: mocks.switchAccount,
+      addAccount: mocks.addAccount,
+    }),
+  }
+})
 vi.mock("@/lib/authAccess", () => ({
   canAccessAuthenticatedRoutes: () => true,
 }))
@@ -165,6 +171,7 @@ describe("OAuth multi-agent consent UI", () => {
     mocks.context = null
     mocks.featureFetch.mockReset()
     mocks.features = {}
+    mocks.setUid("user")
     mocks.authorize.mockReset()
     mocks.authorize.mockResolvedValue({
       err: new Error("Stop before redirect"),
@@ -274,6 +281,18 @@ describe("OAuth multi-agent consent UI", () => {
     // Features are read only to offer partner CRM; routing never depends on them.
     expect(screen.queryByText("Optional access")).toBeNull()
     expect(mocks.agentsFetch).not.toHaveBeenCalled()
+  })
+
+  it("clears ticked CRM opt-ins when the acting account changes", async () => {
+    mocks.features = { partner_program: true }
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByText("Optional access")
+    const read = () =>
+      screen.getByRole("checkbox", { name: /Read the partner leads/ })
+    await fireEvent.click(read())
+    expect(read()).toBeChecked()
+    mocks.setUid("work-uid")
+    await waitFor(() => expect(read()).not.toBeChecked())
   })
 
   it("offers partner CRM opt-ins to a partner member on a memory connection", async () => {

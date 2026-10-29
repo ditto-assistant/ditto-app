@@ -12,6 +12,7 @@ import {
   createMemo,
   createSignal,
   For,
+  on,
   Show,
   untrack,
 } from "solid-js"
@@ -563,6 +564,15 @@ export default function OAuthConsent() {
         ? [...new Set([...current, scope])]
         : current.filter((s) => s !== scope)
     )
+  // A tick is one account holder's consent: switching the acting account
+  // starts over rather than carrying it to the next account.
+  createEffect(
+    on(
+      () => user()?.uid,
+      () => setConfirmedOptIns([]),
+      { defer: true }
+    )
+  )
   const [dailySpendTokens, setDailySpendTokens] = createSignal(
     DEFAULT_DAILY_SPEND_TOKENS
   )
@@ -600,7 +610,7 @@ export default function OAuthConsent() {
     url: () => consentAPIURL("/api/v5/features", apiBase()),
     schema: FeaturesResponseSchema,
     enabled: () => usesAgentConnection(scope()),
-    retry: false,
+    retry: 1,
     // Read once: a failed refetch on focus would drop isSuccess and silently
     // retract a CRM box the person already ticked.
     staleTime: Infinity,
