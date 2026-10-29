@@ -3287,14 +3287,29 @@ export default function SendMessage(props: SendMessageProps) {
   }
   // The bot this composer talks to, by name, when it is not Main Ditto:
   // "Message Ditto" in another bot's chat misdirects the reader.
-  const activeBotName = createMemo(
-    (): string =>
+  const activeBotName = createMemo((): string => {
+    // A new thread started from an agent's + has no thread yet: name the
+    // agent it is addressed to, not Ditto.
+    const pending = pendingAgentThread()
+    const pendingIsMain =
+      pending?.agentId === "main" ||
+      (sidebarAgents?.() ?? []).some(
+        (agent) => agent.id === pending?.agentId && agent.kind === "main"
+      )
+    if (pending && !pending.main && !pendingIsMain && !activeThreadId())
+      return pending.agentName?.trim() ?? ""
+    return (
       activeBotFor(
         activeThreadId(),
         threadSessions(),
         sidebarAgents?.() ?? []
       )?.name.trim() ?? ""
-  )
+    )
+  })
+  const typingPlaceholder = (): string =>
+    activeBotName()
+      ? t(msg("{{name}} is typing..."), { name: activeBotName() })
+      : t(msg("Ditto is typing..."))
   const defaultComposerPlaceholder = (): string =>
     codeComposerActive()
       ? t(msg("What should Ditto Code do?"))
@@ -9224,10 +9239,10 @@ export default function SendMessage(props: SendMessageProps) {
                                 count: activeQueuedCount(),
                               })
                             : isVisibleAgentStreaming()
-                              ? t(msg("Ditto is typing..."))
+                              ? typingPlaceholder()
                               : defaultComposerPlaceholder()
                         : isVisibleAgentStreaming() && !composerHasText()
-                          ? t(msg("Ditto is typing..."))
+                          ? typingPlaceholder()
                           : defaultComposerPlaceholder()
                   }
                   disabled={isUploading()}

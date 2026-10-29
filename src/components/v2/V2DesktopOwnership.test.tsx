@@ -182,6 +182,15 @@ vi.mock("@/hooks/useThreads", () => ({
 // These ownership tests render the shell without FullApp's conversation
 // provider. Streaming badges are outside the ownership contract, so keep the
 // sidebar's stream indicator inert instead of mounting the whole chat context.
+// The agents pane archives through the app's confirmation dialog, which
+// App.tsx provides above the shell; this suite renders the shell alone.
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
+}))
+vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useChatAgents")>()),
+  useUpdateChatAgent: () => ({ mutate: vi.fn(async () => ({})) }),
+}))
 vi.mock("@/hooks/useThreadStreaming", () => ({
   useThreadStreaming: () => ({ isThreadStreaming: () => false }),
 }))
@@ -822,9 +831,20 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.getAllByRole("navigation", { name: "File folders" })
     ).toHaveLength(1)
+    // No icon rail (DITTO-1753): the panel itself names the destination and
+    // offers the way back to the agents.
     expect(
-      within(sidebar).getByRole("link", { name: "Library" })
-    ).toHaveAttribute("aria-current", "page")
+      document.getElementById("v2-desktop-context-pane")
+    ).toHaveAccessibleName("Library")
+    expect(
+      within(sidebar).queryByRole("navigation", { name: "Primary navigation" })
+    ).toBeNull()
+    expect(
+      within(sidebar).getByRole("button", { name: "Back to agents" })
+    ).toBeVisible()
+    expect(
+      within(sidebar).getByRole("button", { name: "Apps, code and tools" })
+    ).toBeVisible()
     expect(
       within(sidebar).queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
@@ -1248,7 +1268,13 @@ describe("V2 desktop content ownership", () => {
     const drawer = await screen.findByRole("dialog", { name: "App menu" })
     const drawerQueries = within(drawer)
     expect(
-      drawerQueries.getByRole("link", { name: "Chats" })
+      drawerQueries.queryByRole("navigation", { name: "Primary navigation" })
+    ).toBeNull()
+    expect(
+      drawerQueries.getByRole("button", { name: "Apps, code and tools" })
+    ).toBeInTheDocument()
+    expect(
+      drawerQueries.getByRole("button", { name: "New chat" })
     ).toBeInTheDocument()
     expect(
       drawerQueries.getByRole("button", { name: "Settings" })

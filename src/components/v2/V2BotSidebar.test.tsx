@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import V2BotSidebar from "./V2BotSidebar"
+import { setSidebarDrill } from "./v2AgentPane"
 
 const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
   id,
@@ -36,11 +37,13 @@ const mocks = vi.hoisted(() => ({
   agents: (() => []) as () => ChatAgent[],
   pending: false,
   error: false,
+  hasMore: false,
   counts: null as null | {
     providers: { provider: string; total: number; unread?: number }[]
   },
   laneOptions: [] as { agentId?: () => string; enabled?: () => boolean }[],
   laneRows: [] as Session[],
+  sessions: [] as Session[],
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
   openNewChat: vi.fn(),
@@ -48,6 +51,9 @@ const mocks = vi.hoisted(() => ({
   openModal: vi.fn(),
   fetchNextPage: vi.fn(),
   refetch: vi.fn(),
+  updateAgent: vi.fn(async () => ({})),
+  confirm: vi.fn(),
+  toastSuccess: vi.fn(),
 }))
 
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
@@ -56,7 +62,7 @@ vi.mock("@/hooks/useChatAgentDirectory", () => ({
     isPending: () => mocks.pending,
     isError: () => mocks.error,
     isFetching: () => false,
-    hasNextPage: () => false,
+    hasNextPage: () => mocks.hasMore,
     fetchNextPage: mocks.fetchNextPage,
     refetch: mocks.refetch,
   }),
@@ -64,6 +70,8 @@ vi.mock("@/hooks/useChatAgentDirectory", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => null,
+    sessions: () => mocks.sessions,
+    isThreadUnread: () => false,
     sidebarCounts: () => mocks.counts,
     registerThreadMetadata: mocks.register,
     setEditingSession: vi.fn(),
@@ -76,6 +84,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openNewChat: mocks.openNewChat,
   }),
 }))
+vi.mock("@/hooks/useHomeScreen", () => ({ mainSurface: () => "chat" }))
 vi.mock("@/hooks/useThreadStreaming", () => ({
   useThreadStreaming: () => ({ isThreadStreaming: () => false }),
 }))
@@ -112,9 +121,41 @@ vi.mock("./V2RemoteSessions", () => ({
   ),
 }))
 vi.mock("./V2AgentRowMenu", () => ({
-  default: (props: { agentName: string }) => (
-    <button aria-label={`Ditto actions for ${props.agentName}`}>Actions</button>
+  default: (props: {
+    agentName: string
+    onShowHistory?: () => void
+    onArchive?: () => void
+  }) => (
+    <>
+      <button aria-label={`Ditto actions for ${props.agentName}`}>
+        Actions
+      </button>
+      {props.onShowHistory && (
+        <button
+          aria-label={`${props.agentName} chats`}
+          onClick={() => props.onShowHistory?.()}
+        />
+      )}
+      {props.onArchive && (
+        <button
+          aria-label={`Archive ${props.agentName}`}
+          onClick={() => props.onArchive?.()}
+        />
+      )}
+    </>
   ),
+}))
+vi.mock("@/hooks/useChatAgents", () => ({
+  useUpdateChatAgent: () => ({ mutate: mocks.updateAgent }),
+}))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({
+    showConfirmationDialog: (config: { onConfirm?: () => unknown }) =>
+      mocks.confirm(config),
+  }),
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: { success: mocks.toastSuccess, error: vi.fn() },
 }))
 vi.mock("./V2ThreadRowMenu", () => ({ default: () => null }))
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
@@ -134,30 +175,47 @@ describe("V2BotSidebar", () => {
         name: "Ditto Code",
         metadata: { system: "ditto-code" },
       }),
+      agent("claude", {
+        kind: "mcp",
+        name: "Claude Code",
+        metadata: { mcpHarness: { id: "claude-code" } },
+      }),
+      agent("codex", {
+        kind: "mcp",
+        name: "Codex",
+        metadata: { logoKey: "codex" },
+      }),
       agent("telegram-bridge", { kind: "connector", name: "Telegram" }),
     ]
     mocks.pending = false
     mocks.error = false
+    mocks.hasMore = false
     mocks.counts = null
+    mocks.sessions = []
     mocks.laneOptions = []
     mocks.laneRows = []
+    setSidebarDrill(null)
+    localStorage.removeItem("ditto.v2.agentPane.collapsed")
     vi.clearAllMocks()
   })
   afterEach(cleanup)
 
-  it("lists bots from the directory with Main Ditto as the primary card", () => {
+  it("lists only Ditto agents, with Ditto as the primary card", () => {
+    mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
     render(() => <V2BotSidebar />)
-    expect(screen.getByRole("button", { name: "Main Ditto" })).toBeVisible()
-    const bots = screen.getByRole("list", { name: "Bots" })
-    expect(bots.textContent).toContain("Ops agent")
-    expect(bots.textContent).toContain("Keeps the lights on")
-    // Ditto Code lives in Code; connector agents are apps, not bots.
-    expect(bots.textContent).not.toContain("Ditto Code")
-    expect(bots.textContent).not.toContain("Telegram")
-    expect(bots.textContent).not.toContain("Main Ditto")
+    expect(
+      screen.getByRole("button", { name: /^Ditto Your main agent/ })
+    ).toBeVisible()
+    const agents = screen.getByRole("list", { name: "Agents" })
+    expect(agents.textContent).toContain("Ops agent")
+    expect(agents.textContent).toContain("Keeps the lights on")
+    // Ditto Code, coding clients and messaging apps are in the launcher.
+    for (const name of ["Ditto Code", "Claude Code", "Codex", "Telegram"])
+      expect(document.body.textContent).not.toContain(name)
+    expect(agents.textContent).not.toContain("Main Ditto")
   })
 
-  it("loads no thread lane until a bot is drilled into", async () => {
+  it("loads no thread lane until an agent's history is opened", async () => {
     render(() => <V2BotSidebar />)
     expect(mocks.laneOptions).toHaveLength(0)
     fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
@@ -170,7 +228,7 @@ describe("V2BotSidebar", () => {
     ).toBeVisible()
   })
 
-  it("opens a bot's main chat, registering it first", async () => {
+  it("opens an agent's main chat, registering it first, and Ditto's", () => {
     render(() => <V2BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
     expect(mocks.register).toHaveBeenCalledWith(
@@ -178,55 +236,150 @@ describe("V2BotSidebar", () => {
       [expect.objectContaining({ id: "ops" })]
     )
     expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
-    fireEvent.click(screen.getByRole("button", { name: "Main Ditto" }))
+    fireEvent.click(screen.getByRole("button", { name: /^Ditto Your main/ }))
     expect(mocks.openMainAgent).toHaveBeenCalled()
   })
 
-  it("opens a thread from the drill-in and returns to the bots", async () => {
+  it("shows only pinned threads and threads active today under their agent", () => {
+    const hoursAgo = (hours: number) =>
+      new Date(Date.now() - hours * 3_600_000).toISOString()
+    mocks.sessions = [
+      thread("ops-today", { agentId: "ops", lastActivityAt: hoursAgo(2) }),
+      thread("ops-old", { agentId: "ops", lastActivityAt: hoursAgo(72) }),
+      thread("ops-pinned", {
+        agentId: "ops",
+        pinned: true,
+        lastActivityAt: hoursAgo(300),
+      }),
+      thread("ops-main", { agentId: "ops", lastActivityAt: hoursAgo(1) }),
+      thread("ditto-today", { agentId: "main", lastActivityAt: hoursAgo(5) }),
+      thread("slack-dm", {
+        agentId: "ops",
+        type: "external",
+        lastActivityAt: hoursAgo(1),
+      }),
+    ]
+    render(() => <V2BotSidebar />)
+    const ops = screen.getByRole("list", { name: "Recent Ops agent chats" })
+    expect(ops.textContent).toContain("ops-today")
+    expect(ops.textContent).toContain("ops-pinned")
+    expect(ops.textContent).not.toContain("ops-old")
+    // The agent row opens its main chat; connector chats are apps.
+    expect(ops.textContent).not.toContain("ops-main")
+    expect(ops.textContent).not.toContain("slack-dm")
+    const ditto = screen.getByRole("list", { name: "Recent Ditto chats" })
+    expect(ditto.textContent).toContain("ditto-today")
+    fireEvent.click(screen.getByRole("button", { name: /^ops-today/ }))
+    expect(mocks.openThread).toHaveBeenCalledWith("ops-today")
+  })
+
+  it("starts a thread with another agent only from that agent's +", () => {
+    render(() => <V2BotSidebar />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "New thread with Ops agent" })
+    )
+    expect(mocks.openNewChat).toHaveBeenCalledWith({
+      agentId: "ops",
+      agentName: "Ops agent",
+    })
+  })
+
+  it("opens a thread from an agent's history and returns to the agents", async () => {
     mocks.laneRows = [thread("incident-7", { title: "Incident 7" })]
     render(() => <V2BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
     flush()
     fireEvent.click(screen.getByRole("button", { name: /^Incident 7/ }))
     expect(mocks.openThread).toHaveBeenCalledWith("incident-7")
-    fireEvent.click(screen.getByRole("button", { name: "Back to bots" }))
+    fireEvent.click(screen.getByRole("button", { name: "Back to agents" }))
     flush()
-    expect(screen.getByRole("list", { name: "Bots" })).toBeVisible()
+    expect(screen.getByRole("list", { name: "Agents" })).toBeVisible()
   })
 
-  it("lists a coding client's live remote sessions in its drill-in", async () => {
-    mocks.agents = () => [
-      agent("claude", {
-        kind: "mcp",
-        name: "Claude Code",
-        threadCount: 3,
-        metadata: { mcpHarness: { id: "claude-code" } },
-      }),
-    ]
+  it("lists a coding client's live remote sessions when the launcher opens it", async () => {
     render(() => <V2BotSidebar />)
-    fireEvent.click(screen.getByRole("button", { name: "Claude Code chats" }))
+    setSidebarDrill({ kind: "agent", agent: mocks.agents()[3]! })
     flush()
     expect(screen.getByText("remote sessions for claude-code")).toBeVisible()
   })
 
-  it("shows messaging apps that have chats", () => {
-    mocks.counts = {
-      providers: [
-        { provider: "telegram", total: 12, unread: 2 },
-        { provider: "slack", total: 0 },
-        { provider: "ditto", total: 40 },
-      ],
-    }
+  it("keeps loading the directory itself when a page has nothing to list, with no Load older button", () => {
+    // A real account's first page: only things the pane filters out.
+    mocks.agents = () => [
+      agent("code", { name: "Ditto Code", metadata: { system: "ditto-code" } }),
+      agent("telegram-bridge", { kind: "connector", name: "Telegram" }),
+    ]
+    mocks.hasMore = true
     render(() => <V2BotSidebar />)
-    const apps = screen.getByRole("list", { name: "Messaging apps" })
-    expect(apps.textContent).toContain("Telegram")
-    expect(apps.textContent).toContain("12 chats")
-    expect(apps.textContent).not.toContain("Slack")
+    flush()
+    expect(mocks.fetchNextPage).toHaveBeenCalled()
+    expect(screen.queryByRole("button", { name: /Load older/ })).toBeNull()
   })
 
-  it("creates a bot from the list header", async () => {
+  it("folds an agent's recent threads and remembers it", () => {
+    mocks.sessions = [
+      thread("ops-today", {
+        agentId: "ops",
+        lastActivityAt: new Date().toISOString(),
+      }),
+    ]
     render(() => <V2BotSidebar />)
-    fireEvent.click(screen.getByRole("button", { name: "New bot" }))
+    const toggle = screen.getByRole("button", {
+      name: "Recent Ops agent chats",
+    })
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(
+      screen.getByRole("list", { name: "Recent Ops agent chats" })
+    ).toBeVisible()
+    fireEvent.click(toggle)
+    flush()
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(
+      screen.queryByRole("list", { name: "Recent Ops agent chats" })
+    ).toBeNull()
+    cleanup()
+    render(() => <V2BotSidebar />)
+    expect(
+      screen.queryByRole("list", { name: "Recent Ops agent chats" })
+    ).toBeNull()
+  })
+
+  it("archives an agent after confirming, hides it at once and offers undo", async () => {
+    render(() => <V2BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Archive Ops agent" }))
+    expect(mocks.updateAgent).not.toHaveBeenCalled()
+    const config = mocks.confirm.mock.calls[0]![0] as {
+      onConfirm: () => Promise<void>
+    }
+    await config.onConfirm()
+    flush()
+    expect(mocks.updateAgent).toHaveBeenCalledWith({
+      agentId: "ops",
+      input: { status: "archived" },
+    })
+    expect(
+      screen.queryByRole("button", { name: /^Ops agent Keeps/ })
+    ).toBeNull()
+    const undo = mocks.toastSuccess.mock.calls[0]![1] as {
+      action: { onClick: () => void }
+    }
+    undo.action.onClick()
+    await Promise.resolve()
+    flush()
+    expect(mocks.updateAgent).toHaveBeenLastCalledWith({
+      agentId: "ops",
+      input: { status: "active" },
+    })
+    expect(
+      screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    ).toBeVisible()
+    // Ditto, the main agent, cannot be archived.
+    expect(screen.queryByRole("button", { name: "Archive Ditto" })).toBeNull()
+  })
+
+  it("creates an agent from the list heading", async () => {
+    render(() => <V2BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "New agent" }))
     expect(mocks.openModal).toHaveBeenCalledWith(10, undefined, "agent")
   })
 

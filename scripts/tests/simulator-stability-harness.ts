@@ -2835,8 +2835,7 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
     await openMobileAppMenu(page)
     await page
       .getByRole("dialog", { name: "App menu", exact: true })
-      .getByRole("navigation", { name: "Primary navigation", exact: true })
-      .getByRole("link", { name: "Chats", exact: true })
+      .getByRole("button", { name: "Back to agents", exact: true })
       .click()
     await openMobileAppMenu(page)
     const appMenu = page.getByRole("dialog", {

@@ -26,6 +26,7 @@ import { V2GroupMeAvatar } from "./V2GroupMeAvatar"
 import V2MobileAppMenu from "@/components/v2/V2MobileAppMenu"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import V2StudioSidebar from "./V2StudioSidebar"
+import V2Launcher from "./V2Launcher"
 import V2StudioHeaderCard from "./V2StudioHeaderCard"
 import V2SettingsHeaderSwitcher from "./V2SettingsHeaderSwitcher"
 import type { NavigationSpace } from "@/lib/navigationSpaces"
@@ -796,10 +797,10 @@ export default function V2Shell(props: V2ShellProps) {
         </Show>
 
         <Show when={isDesktop()}>
-          {/* Codex/ChatGPT desktop: the sidebar button lives in the top bar,
-              just past the icon rail, and never moves. It folds only the
-              context panel; the rail stays. While folded, New chat sits
-              beside it so the most common action is still one click. */}
+          {/* Codex/ChatGPT desktop: the sidebar button lives in the top bar
+              and never moves. It folds the whole pane (there is no icon
+              rail, DITTO-1753). While folded, New chat and the launcher sit
+              beside it, so chatting and every tool stay one click away. */}
           <div class="v2-shell-sidebar-controls">
             <button
               type="button"
@@ -830,6 +831,9 @@ export default function V2Shell(props: V2ShellProps) {
               >
                 <V2Icon name="chat-plus" />
               </button>
+              {/* Library, Code and Customize stay one click away while the
+                  pane is folded: there is no icon rail any more. */}
+              <V2Launcher placement="bottom-start" />
             </Show>
           </div>
         </Show>

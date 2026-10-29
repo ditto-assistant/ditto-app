@@ -104,7 +104,7 @@ export function V2DestinationButton(props: {
   )
 }
 
-function destinationIcon(destination: V2PrimaryDestination): V2IconName {
+export function destinationIcon(destination: V2PrimaryDestination): V2IconName {
   switch (destination) {
     case "chats":
       return "chats"
