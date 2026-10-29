@@ -3,6 +3,7 @@
 const MCP_HARNESSES: Readonly<
   Record<string, { name: string; logoKey: string }>
 > = {
+  grok: { name: "Grok", logoKey: "grok" },
   codex: { name: "Codex", logoKey: "codex" },
   "claude-code": { name: "Claude Code", logoKey: "claude" },
   cursor: { name: "Cursor", logoKey: "cursor" },

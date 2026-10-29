@@ -1,5 +1,6 @@
 import { MessageCircle } from "lucide-solid"
 import { Component, type JSX, Show, splitProps } from "solid-js"
+import grokSvg from "@lobehub/icons-static-svg/icons/grok.svg?raw"
 import codexSvg from "@lobehub/icons-static-svg/icons/codex.svg?raw"
 import claudeSvg from "@lobehub/icons-static-svg/icons/claude.svg?raw"
 import cursorSvg from "@lobehub/icons-static-svg/icons/cursor.svg?raw"
@@ -38,6 +39,7 @@ const BRAND_SVGS: Record<string, string> = {
 }
 
 const MCP_BRAND_SVGS: Record<string, string> = {
+  grok: grokSvg,
   codex: codexSvg,
   claude: claudeSvg,
   cursor: cursorSvg,

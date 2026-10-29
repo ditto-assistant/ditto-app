@@ -51,6 +51,7 @@ it.each(["constructor", "__proto__", "toString"])(
 )
 
 it.each([
+  "grok",
   "codex",
   "claude",
   "cursor",

@@ -1191,108 +1191,98 @@ describe("Studio sidebar live navigation", () => {
       })
     ).toBeVisible()
   })
-  it.each([true, false])(
-    "shows opted-in clients as peers immediately after Ditto (flag %s)",
-    async (enabled) => {
-      mocks.featureFlags = { mcp_auto_routing: enabled }
-      mocks.agents = ["codex", "claude-code", "cursor", "unverified"].map(
-        (id) => ({
-          id,
-          kind: "chat",
-          name:
-            (
-              {
-                codex: "Codex",
-                "claude-code": "Claude Code",
-                cursor: "Cursor",
-              } as Record<string, string>
-            )[id] ?? "Codex lookalike",
-          mainThreadId: `${id}-main`,
-          kgId: "",
-          status: "active",
-          pinned: false,
-          threadCount: 2,
-          lastActivityAt: null,
-          connections: [],
-          metadata:
-            id === "unverified"
-              ? { source: "codex" }
-              : { mcpHarness: { id, evidence: "initialize" } },
-        })
-      )
-      mocks.rows = () =>
-        mocks.agents.flatMap((agent) => [
-          session(agent.mainThreadId, {
-            agentId: agent.id,
-            threadKind: "main",
-          }),
-          session(`${agent.id}-saved`, {
-            title: `${agent.id} task memory`,
-            agentId: agent.id,
-            threadKind: "mcp_session",
-          }),
-        ])
-      render(() => <V2StudioSidebar />)
-      const ditto = screen.getByRole("region", { name: "Ditto" })
-      // Client groups work with Ditto collapsed; flag-off keeps the old tree.
-      if (!enabled)
-        await fireEvent.click(
-          within(ditto).getByRole("button", { name: "Expand Ditto chats" })
-        )
-      for (const [id, name] of [
-        ["codex", "Codex"],
-        ["claude-code", "Claude Code"],
-        ["cursor", "Cursor"],
-      ]) {
-        const group = screen.getByRole("region", {
-          name: `${name} threads`,
-        })
-        expect(ditto.contains(group)).toBe(!enabled)
-        expect(group.classList.contains("is-client-root")).toBe(enabled)
-        expect(
-          screen.getAllByRole("region", { name: `${name} threads` })
-        ).toHaveLength(1)
-        if (enabled) expect(group.parentElement).toBe(ditto.parentElement)
-        expect(
-          group.querySelector(
-            ".v2-studio-agent-toggle span[aria-hidden='true'] svg"
-          ) !== null
-        ).toBe(enabled)
-        expect(within(group).queryByRole("img")).toBeNull()
-        await fireEvent.click(
-          within(group).getByRole("button", { name: `Expand ${name} threads` })
-        )
-        await fireEvent.click(
-          within(group).getByRole("button", { name: `${id} task memory` })
-        )
-        expect(mocks.openThread).toHaveBeenCalledWith(`${id}-saved`)
-      }
-      if (enabled) {
-        const peers = Array.from(ditto.parentElement!.children)
-        expect(
-          peers
-            .slice(peers.indexOf(ditto) + 1, peers.indexOf(ditto) + 4)
-            .map((peer) => peer.getAttribute("aria-label"))
-        ).toEqual(
-          expect.arrayContaining([
-            "Codex threads",
-            "Claude Code threads",
-            "Cursor threads",
-          ])
-        )
-        await fireEvent.click(
-          within(ditto).getByRole("button", { name: "Expand Ditto chats" })
-        )
-      }
-      const unverified = within(ditto).getByRole("region", {
-        name: "Codex lookalike threads",
+  it("shows recorded clients as peers immediately after Ditto without flags", async () => {
+    mocks.agents = ["codex", "claude-code", "cursor", "unverified"].map(
+      (id) => ({
+        id,
+        kind: "chat",
+        name:
+          (
+            {
+              codex: "Codex",
+              "claude-code": "Claude Code",
+              cursor: "Cursor",
+            } as Record<string, string>
+          )[id] ?? "Codex lookalike",
+        mainThreadId: `${id}-main`,
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 2,
+        lastActivityAt: null,
+        connections: [],
+        metadata:
+          id === "unverified"
+            ? { source: "codex" }
+            : { mcpHarness: { id, evidence: "initialize" } },
       })
-      expect(within(unverified).queryByRole("img")).toBeNull()
+    )
+    mocks.rows = () =>
+      mocks.agents.flatMap((agent) => [
+        session(agent.mainThreadId, {
+          agentId: agent.id,
+          threadKind: "main",
+        }),
+        session(`${agent.id}-saved`, {
+          title: `${agent.id} task memory`,
+          agentId: agent.id,
+          threadKind: "mcp_session",
+        }),
+      ])
+    render(() => <V2StudioSidebar />)
+    const ditto = screen.getByRole("region", { name: "Ditto" })
+    for (const [id, name] of [
+      ["codex", "Codex"],
+      ["claude-code", "Claude Code"],
+      ["cursor", "Cursor"],
+    ]) {
+      const group = screen.getByRole("region", {
+        name: `${name} threads`,
+      })
+      expect(ditto.contains(group)).toBe(false)
+      expect(group.classList.contains("is-client-root")).toBe(true)
+      expect(
+        screen.getAllByRole("region", { name: `${name} threads` })
+      ).toHaveLength(1)
+      expect(group.parentElement).toBe(ditto.parentElement)
+      expect(
+        group.querySelector(
+          ".v2-studio-agent-toggle span[aria-hidden='true'] svg"
+        ) !== null
+      ).toBe(true)
+      expect(within(group).queryByRole("img")).toBeNull()
+      await fireEvent.click(
+        within(group).getByRole("button", { name: `Expand ${name} threads` })
+      )
+      await fireEvent.click(
+        within(group).getByRole("button", { name: `${id} task memory` })
+      )
+      expect(mocks.openThread).toHaveBeenCalledWith(`${id}-saved`)
     }
-  )
+    {
+      const peers = Array.from(ditto.parentElement!.children)
+      expect(
+        peers
+          .slice(peers.indexOf(ditto) + 1, peers.indexOf(ditto) + 4)
+          .map((peer) => peer.getAttribute("aria-label"))
+      ).toEqual(
+        expect.arrayContaining([
+          "Codex threads",
+          "Claude Code threads",
+          "Cursor threads",
+        ])
+      )
+      await fireEvent.click(
+        within(ditto).getByRole("button", { name: "Expand Ditto chats" })
+      )
+    }
+    const unverified = within(ditto).getByRole("region", {
+      name: "Codex lookalike threads",
+    })
+    expect(within(unverified).queryByRole("img")).toBeNull()
+  })
 
   it("loads a root client's older threads without expanding Ditto", async () => {
-    mocks.featureFlags = { mcp_auto_routing: true }
     mocks.agents = [
       {
         id: "codex",
