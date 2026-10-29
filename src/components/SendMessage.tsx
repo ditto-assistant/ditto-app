@@ -9371,13 +9371,13 @@ export default function SendMessage(props: SendMessageProps) {
                             ]}
                           >
                             <V2Icon name="bookmark" />
-                            {/* Recall on is the norm, so it rests as an icon;
-                                only the exception earns a word. */}
-                            <Show when={!memoryRecallEnabled()}>
-                              <span class="v2-composer-recall-label">
-                                <T>Memory off</T>
-                              </span>
-                            </Show>
+                            {/* One word, not a status line: "on" is the
+                                norm, so only the exception says so. */}
+                            <span class="v2-composer-recall-label">
+                              {memoryRecallEnabled()
+                                ? t(msg("Memory"))
+                                : t(msg("Memory off"))}
+                            </span>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent
                             onEscapeKeyDown={() => setIsV2ContextFocused(true)}

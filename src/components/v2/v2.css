@@ -13380,12 +13380,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   font-weight: 500;
 }
 
-.v2-composer-recall-chip:not(:has(.v2-composer-recall-label)) {
-  width: var(--v2-target-min);
-  justify-content: center;
-  padding: 0;
-}
-
 @media (max-width: 1023px) {
   .v2-composer-recall-chip {
     width: var(--v2-target-min);
