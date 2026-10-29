@@ -25,6 +25,7 @@ import {
   teleportMirrorLabel,
   teleportSessionGraphAlias,
 } from "@/api/teleport"
+import DesktopTeleport from "@/components/desktop/DesktopTeleport"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -376,6 +377,9 @@ const TeleportTabContent: Component = () => {
 
   return (
     <V2SettingsPage class="v2-teleport-settings-page grid-cols-1">
+      <Show when={window.dittoDesktop?.identity}>
+        <DesktopTeleport />
+      </Show>
       <section class="space-y-2">
         <div class="flex flex-wrap items-center gap-2">
           <Rocket class="h-5 w-5 text-primary" />

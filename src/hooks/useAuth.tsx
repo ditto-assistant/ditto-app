@@ -3,6 +3,10 @@ import { Capacitor } from "@capacitor/core"
 import { Auth, User } from "firebase/auth"
 import { toast } from "@/lib/toast"
 import {
+  declareDesktopAccount,
+  forgetDesktopAccount,
+} from "@/lib/desktopIdentity"
+import {
   Accessor,
   createContext,
   createEffect,
@@ -284,6 +288,14 @@ export const AuthProvider = (props: AuthProviderProps) => {
     void hydrateSharedAccounts()
   })
 
+  // The desktop shell scopes its device key and pairings to this account.
+  createEffect(
+    () => (isLoading() ? undefined : (user()?.uid ?? null)),
+    (uid) => {
+      if (uid !== undefined) declareDesktopAccount(uid)
+    }
+  )
+
   createEffect(user, (currentUser) => {
     if (!currentUser) return
 
@@ -398,6 +410,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       resetAccountScopedState()
     }
     await removeAccountSession(accountID)
+    await forgetDesktopAccount(removedUID)
     void mirrorRemove(removedUID)
     if (!removingActiveAccount) {
       resetAccountScopedState()
@@ -416,6 +429,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
 
     await removeAccountSession(accountID)
+    await forgetDesktopAccount(signedOutUID)
     if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
     void mirrorRemove(signedOutUID)
     resetAccountScopedState()

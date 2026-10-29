@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
+import DesktopDevicesPanel from "@/components/desktop/DesktopDevicesPanel"
 import DesktopLocalTasks from "@/components/desktop/DesktopLocalTasks"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
@@ -393,6 +394,9 @@ const DittoCodeTabContent: Component = () => {
       <div class="v2-settings-stack">
         <Show when={window.dittoDesktop?.local}>
           <DesktopLocalTasks />
+        </Show>
+        <Show when={window.dittoDesktop?.identity}>
+          <DesktopDevicesPanel />
         </Show>
         <SettingsGroup title={t(msg("Ditto Code"))}>
           <Show when={multiHarness()}>

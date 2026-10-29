@@ -159,6 +159,8 @@ export class DesktopIdentity {
         return this.status()
       case "account.sign-out":
         return this.signOut(args[0])
+      case "account.unlink":
+        return this.unlink()
       case "link.start":
         return this.startLink()
       case "link.poll":
@@ -315,6 +317,18 @@ export class DesktopIdentity {
         await this.deps.tailscale.serveOff(tailnet.servePort).catch(() => {})
       this.active = null
     }
+    this.deps.vault.clear(uid)
+    return this.publish()
+  }
+
+  /** Unlinks this computer from the active account; the person stays signed in. */
+  async unlink(): Promise<IdentityStatus> {
+    const uid = this.requireAccount()
+    const tailnet = this.deps.vault.readSettings(uid).tailnet
+    this.pending = null
+    await this.stopAccountServices()
+    if (tailnet?.enrolled)
+      await this.deps.tailscale.serveOff(tailnet.servePort).catch(() => {})
     this.deps.vault.clear(uid)
     return this.publish()
   }
