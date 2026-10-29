@@ -1463,6 +1463,66 @@ describe("blob-backed remote input", () => {
     }
   })
 
+  it("unlocks an explicit restored draft after a different retained admission and a cloud handoff without navigation", async () => {
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "quota-A",
+      status: "delivered",
+    })
+    mocks.continueSessionInCloud.mockResolvedValue({ jobId: "cloud-job" })
+    const [control, setControl] = createSignal<SessionControl>(localOnline)
+    renderComposer(localOnline, session, undefined, () => true, control)
+    fireEvent.input(input(), {
+      target: { value: "A retained after backup failure" },
+    })
+    const blocked = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError")
+    })
+    try {
+      send()
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("remote-control-retained-admission")
+        ).toBeTruthy()
+      )
+    } finally {
+      blocked.mockRestore()
+    }
+    setControl({
+      ...localOnline,
+      host: { ...localOnline.host!, online: false },
+      lastTurn: { turnId: "quota-A", status: "failed" },
+    })
+    fireEvent.click(screen.getByTestId("remote-control-continue-cloud"))
+    await waitFor(() => expect(input().value).toBe(""))
+    expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
+    writeLocalDraft(
+      {
+        uid: "test-user",
+        accountVersion: 1,
+        kgID: "",
+        agentID: `remote-recovery:${JSON.stringify([mocks.api, "external:inference-abc", "abc", "other-tab-B"])}`,
+        localOnly: true,
+      },
+      { prompt: "B explicitly restored", updatedAt: Date.now() }
+    )
+    setControl({
+      ...localOnline,
+      lastTurn: { turnId: "other-tab-B", status: "failed" },
+    })
+    expect(screen.getByTestId("remote-control-retained-admission")).toBeTruthy()
+    fireEvent.click(screen.getByTestId("remote-control-restore-failed"))
+    expect(input().value).toBe("B explicitly restored")
+    expect(
+      (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
+    ).toBe(false)
+    expect(screen.queryByTestId("remote-control-retained-admission")).toBeNull()
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    send()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(2)
+    )
+  })
+
   it("keeps the draft and files if an admitted message's recovery mirror cannot be saved", async () => {
     renderComposer(localOnline)
     select(new File(["image"], "quota.png"))

@@ -12,6 +12,7 @@ import type { RemoteSessionScope } from "@/hooks/useRemoteSession"
 import {
   clearLocalDraft,
   type DraftAttachmentRef,
+  type DraftMeta,
   type DraftScope,
   localDraftAgentIDs,
   readLocalDraft,
@@ -19,6 +20,9 @@ import {
 } from "@/lib/composerDrafts"
 
 const RECOVERY_PREFIX = "remote-recovery:"
+// Local-only lifecycle proof for this record's exact turn, never server draft
+// metadata. Unknown/live predecessors must survive a different tab's ACK.
+type RecoveryMeta = DraftMeta & { remoteRecoveryTerminal?: true }
 type PreparedRecovery = {
   scope: RemoteSessionScope
   api: string
@@ -76,13 +80,24 @@ export function useRemoteTurnRecovery(options: {
       if (!agentID.startsWith(RECOVERY_PREFIX)) return false
       try {
         const tuple: unknown = JSON.parse(agentID.slice(RECOVERY_PREFIX.length))
+        if (
+          !(
+            Array.isArray(tuple) &&
+            tuple.length === 4 &&
+            tuple[0] === api &&
+            tuple[1] === scope.threadId &&
+            tuple[2] === scope.controlId &&
+            typeof tuple[3] === "string"
+          )
+        )
+          return false
+        const record = readLocalDraft(remoteRecoveryScope(scope, api, tuple[3]))
+        const observed = options.lastTurn()
         return (
-          Array.isArray(tuple) &&
-          tuple.length === 4 &&
-          tuple[0] === api &&
-          tuple[1] === scope.threadId &&
-          tuple[2] === scope.controlId &&
-          typeof tuple[3] === "string"
+          (record?.meta as RecoveryMeta | undefined)?.remoteRecoveryTerminal ===
+            true ||
+          (observed?.turnId === tuple[3] &&
+            ["failed", "unsupported", "finished"].includes(observed.status))
         )
       } catch {
         return false
@@ -113,9 +128,9 @@ export function useRemoteTurnRecovery(options: {
     )
     if (saved) {
       const current = remoteRecoveryScope(scope, api, turnId)
-      // These records already existed before this turn was submitted, so
-      // they cannot be its successor. Never enumerate again after the ACK:
-      // another tab may have admitted a newer, still-actionable turn.
+      // Only confirmed terminal predecessors captured before POST may retire.
+      // A different tab's live turn or a newer admission is still recoverable.
+      // Never enumerate again after ACK.
       for (const agentID of prepared.previousAgentIDs)
         if (agentID !== current.agentID)
           clearLocalDraft({ ...current, agentID })
@@ -132,9 +147,23 @@ export function useRemoteTurnRecovery(options: {
     if (current && (current.scope !== scope || current.api !== api))
       setRecent(null)
     const turn = options.lastTurn()
-    if (!scope || !turn || turn.status !== "finished") return
+    if (!scope || !turn) return
     const key = remoteRecoveryScope(scope, api, turn.turnId)
     const record = readLocalDraft(key)
+    if (turn.status === "failed" || turn.status === "unsupported") {
+      if (
+        record &&
+        !(record.meta as RecoveryMeta | undefined)?.remoteRecoveryTerminal
+      ) {
+        const meta: RecoveryMeta = {
+          ...record.meta,
+          remoteRecoveryTerminal: true,
+        }
+        writeLocalDraft(key, { ...record, meta }, { evictOnQuota: false })
+      }
+      return
+    }
+    if (turn.status !== "finished") return
     if (record?.prompt || record?.meta?.attachments?.length) {
       clearLocalDraft(key)
       setRevision((value) => value + 1)

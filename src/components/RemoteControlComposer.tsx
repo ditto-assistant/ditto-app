@@ -344,6 +344,7 @@ export default function RemoteControlComposer(
       if (saved.refs.length > 0 && !files.restore(saved.files, saved.refs))
         return
       inputRevision++
+      setRetainedAdmission(null)
       setText(saved.prompt)
       persistDraft(saved.prompt)
     })
