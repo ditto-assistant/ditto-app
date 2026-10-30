@@ -39909,6 +39909,18 @@
     "The agent pane opens more quickly, and large agent directories load in fewer steps so you can get to the agent you need sooner.": {
       "hash": "66508a2b80278373",
       "source": "The agent pane opens more quickly, and large agent directories load in fewer steps so you can get to the agent you need sooner."
+    },
+    "A cleaner sidebar": {
+      "hash": "41f3a7ce8c3cfd0a",
+      "source": "A cleaner sidebar"
+    },
+    "Less clutter in the chat sidebar": {
+      "hash": "05a8464df2883e04",
+      "source": "Less clutter in the chat sidebar"
+    },
+    "We removed the extra New chat row from the sidebar, making it easier to focus on your agents and conversations.": {
+      "hash": "7cb1d5a95501922b",
+      "source": "We removed the extra New chat row from the sidebar, making it easier to focus on your agents and conversations."
     }
   }
 }
