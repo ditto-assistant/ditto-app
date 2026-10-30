@@ -1640,6 +1640,7 @@ export default function RemoteControlComposer(
               onClick={() => void send("steer")}
               title={t(msg("Send now (Ctrl+Enter)"))}
               aria-keyshortcuts="Control+Enter"
+              aria-describedby="remote-control-steer-dialog-note"
               data-testid="remote-control-send-now"
             >
               <T>Send now</T>
@@ -1647,6 +1648,18 @@ export default function RemoteControlComposer(
           </Show>
         </div>
       </div>
+      <Show when={offerSteer()}>
+        <p
+          id="remote-control-steer-dialog-note"
+          class="mt-2 text-xs text-muted-foreground"
+          data-testid="remote-control-steer-dialog-note"
+        >
+          <T>
+            After Send now, handle permission prompts and questions in the
+            device’s terminal. Stop stays available.
+          </T>
+        </p>
+      </Show>
     </div>
   )
 }

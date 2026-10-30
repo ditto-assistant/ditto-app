@@ -1799,6 +1799,77 @@ describe("capability-driven Claude delivery modes", () => {
     mocks.getSessionCommands.mockResolvedValue({ mode: "tui", commands: [] })
   })
 
+  it("explains terminal dialog handling only for offered steering without remounting input", () => {
+    const [access, setAccess] = createSignal(owner())
+    renderComposer(running, session, access)
+    const field = input()
+    choose(new File(["image"], "caption-draft.png"))
+    fireEvent.input(field, { target: { value: "Keep this unsent intent" } })
+    field.focus()
+    field.setSelectionRange(7, 7)
+    const note = screen.getByTestId("remote-control-steer-dialog-note")
+    expect(note.textContent).toBe(
+      "After Send now, handle permission prompts and questions in the device’s terminal. Stop stays available."
+    )
+    expect(
+      screen
+        .getByTestId("remote-control-send-now")
+        .getAttribute("aria-describedby")
+    ).toBe(note.id)
+    expect(
+      (screen.getByTestId("remote-control-interrupt") as HTMLButtonElement)
+        .disabled
+    ).toBe(false)
+    setAccess(owner({ ...tuiDelivery, steer: false }))
+    expect(screen.queryByTestId("remote-control-steer-dialog-note")).toBeNull()
+    expect(input()).toBe(field)
+    expect(document.activeElement).toBe(field)
+    expect(field.selectionStart).toBe(7)
+    expect(field.value).toBe("Keep this unsent intent")
+    expect(screen.getByText("caption-draft.png")).toBeTruthy()
+    expect(
+      readLocalDraft({
+        uid: "test-user",
+        accountVersion: 1,
+        agentID: "remote-control:external:inference-abc",
+        kgID: "",
+        localOnly: true,
+      })?.prompt
+    ).toBe("Keep this unsent intent")
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+  })
+
+  it.each(["channels", "grantee", "legacy", "no-steer"])(
+    "omits the post-steer dialog caption for %s",
+    (kind) => {
+      let state: SessionControl = running
+      let access = owner()
+      if (kind === "channels") {
+        state = { ...running, mode: "headless" }
+        access = owner({
+          queue: false,
+          steer: false,
+          interrupt: false,
+          nativeScheduling: true,
+        })
+      } else if (kind === "grantee") {
+        access = {
+          capabilities: { ...noRemoteSessionCapabilities, canPrompt: true },
+          permissionReason: "granted",
+        }
+      } else if (kind === "legacy") {
+        const capabilities = { ...access.capabilities }
+        delete capabilities.promptDelivery
+        access = { ...access, capabilities }
+      } else access = owner({ ...tuiDelivery, steer: false })
+      renderComposer(state, session, () => access)
+      expect(
+        screen.queryByTestId("remote-control-steer-dialog-note")
+      ).toBeNull()
+      expect(screen.queryByTestId("remote-control-send-now")).toBeNull()
+    }
+  )
+
   it.each(["queue", "steer"] as const)(
     "uses %s while working and keeps Stop independent",
     async (mode) => {
