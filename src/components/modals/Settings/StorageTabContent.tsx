@@ -1,4 +1,4 @@
-import { queryData } from "@/lib/queryData"
+import { deepData, queryData } from "@/lib/queryData"
 import {
   ExternalLink,
   Loader2,
@@ -16,7 +16,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  deep,
   For,
   Match,
   Show,
@@ -344,7 +343,7 @@ const StorageTabContent: Component = () => {
   createEffect(
     () => ({
       uid: user()?.uid,
-      next: user()?.uid ? deep(queryData(statusQuery)) : undefined,
+      next: user()?.uid ? deepData(queryData(statusQuery)) : undefined,
       error: statusQuery.error,
       editingID: editingBucketID(),
     }),

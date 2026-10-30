@@ -1,4 +1,4 @@
-import { queryData } from "@/lib/queryData"
+import { deepData, queryData } from "@/lib/queryData"
 import {
   Check,
   Loader2,
@@ -11,7 +11,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  deep,
   For,
   onCleanup,
   Show,
@@ -142,7 +141,7 @@ const VoiceSettingsContent: Component = () => {
   let previewAbort: AbortController | null = null
 
   createEffect(
-    () => deep(queryData(query)),
+    () => deepData(queryData(query)),
     (data) => {
       if (data) setRetainedVoices(reconcile(data.voices, "name"))
     }

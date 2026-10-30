@@ -16,16 +16,9 @@ import {
   Search,
   X,
 } from "lucide-solid"
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  deep,
-  For,
-  Show,
-} from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { createStore, reconcile } from "solid-js"
-import { queryData } from "@/lib/queryData"
+import { deepData, queryData } from "@/lib/queryData"
 import { createHotkey } from "@/lib/hotkeys"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { toast } from "@/lib/toast"
@@ -157,7 +150,7 @@ export default function GraphSwitcher(props: {
     () => ({
       uid: authUser()?.uid,
       error: accessible.error,
-      data: deep(queryData(accessible)),
+      data: deepData(queryData(accessible)),
     }),
     ({ uid, error, data }) => {
       const identityChanged =

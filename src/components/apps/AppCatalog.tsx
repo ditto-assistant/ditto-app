@@ -55,7 +55,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  deep,
   For,
   onSettled,
   Show,
@@ -63,7 +62,7 @@ import {
   untrack,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js"
-import { queryData } from "@/lib/queryData"
+import { deepData, queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import { notifyError } from "@/lib/errors"
 import type {
@@ -669,7 +668,7 @@ export const AppCatalog: Component<{
       error: catalog.error,
       data:
         catalog.isSuccess && !catalog.isPlaceholderData && authUser()?.uid
-          ? snapshot(deep(queryData(catalog)))
+          ? snapshot(deepData(queryData(catalog)))
           : undefined,
       key: requestKey(),
       updatedAt: catalog.dataUpdatedAt,

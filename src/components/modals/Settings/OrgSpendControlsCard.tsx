@@ -1,10 +1,9 @@
-import { queryData } from "@/lib/queryData"
+import { deepData, queryData } from "@/lib/queryData"
 import { useMutation } from "@tanstack/solid-query"
 import {
   type Component,
   createEffect,
   createSignal,
-  deep,
   For,
   onCleanup,
   Show,
@@ -95,7 +94,7 @@ const OrgSpendControlsCard: Component<{
   const [memberNames, setMemberNames] = createSignal<Record<string, string>>({})
   createEffect(
     () => ({
-      data: deep(queryData(membersQuery)),
+      data: deepData(queryData(membersQuery)),
       error: membersQuery.isError,
       fallback: t(msg("Member")),
     }),
@@ -177,7 +176,7 @@ const OrgSpendControlsCard: Component<{
   let fundingOwnerUID = ""
   createEffect(
     () => ({
-      data: deep(queryData(query)),
+      data: deepData(queryData(query)),
       success: query.isSuccess,
       error: query.isError,
       cause: query.error,

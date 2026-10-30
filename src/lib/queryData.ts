@@ -1,3 +1,5 @@
+import { deep } from "solid-js"
+
 /**
  * Reads a query's data without suspending or throwing.
  *
@@ -14,4 +16,14 @@ export function queryData<T>(query: {
   readonly isRefetchError: boolean
 }): T | undefined {
   return query.isSuccess || query.isRefetchError ? query.data : undefined
+}
+
+/**
+ * `deep()` for optional query data. Solid 2's `deep` throws on `undefined`,
+ * which is exactly what `queryData` returns before a query has data, so a
+ * `deep(queryData(query))` crashed every surface that rendered before its
+ * first answer.
+ */
+export function deepData<T>(value: T | undefined): T | undefined {
+  return value === undefined ? undefined : deep(value)
 }

@@ -1,4 +1,4 @@
-import { queryData } from "@/lib/queryData"
+import { deepData, queryData } from "@/lib/queryData"
 import {
   Building2,
   type DittoAppIconProps,
@@ -694,7 +694,7 @@ export function GraphSharingPanel(props: { kg: Accessor<string> }) {
     () => [
       sharesQuery.error,
       sharesQuery.isSuccess,
-      deep(queryData(sharesQuery)),
+      deepData(queryData(sharesQuery)),
     ],
     () => {
       if (
@@ -712,7 +712,7 @@ export function GraphSharingPanel(props: { kg: Accessor<string> }) {
     () => [
       settingsQuery.error,
       settingsQuery.isSuccess,
-      deep(queryData(settingsQuery)),
+      deepData(queryData(settingsQuery)),
     ],
     () => {
       if (
@@ -1085,7 +1085,7 @@ function SubscriptionsList() {
     () => [
       subscriptionsQuery.error,
       subscriptionsQuery.isSuccess,
-      deep(queryData(subscriptionsQuery)),
+      deepData(queryData(subscriptionsQuery)),
     ],
     () => {
       if (
@@ -1177,7 +1177,7 @@ function SubscribersList(props: { kg: Accessor<string> }) {
     () => [
       subscribersQuery.error,
       subscribersQuery.isSuccess,
-      deep(queryData(subscribersQuery)),
+      deepData(queryData(subscribersQuery)),
     ],
     () => {
       if (
@@ -1414,8 +1414,8 @@ export default function KnowledgeGraphsTabContent() {
       companiesQuery.error,
       accessibleQuery.isSuccess,
       companiesQuery.isSuccess,
-      deep(queryData(accessibleQuery)),
-      deep(queryData(companiesQuery)),
+      deepData(queryData(accessibleQuery)),
+      deepData(queryData(companiesQuery)),
     ],
     () => {
       const revoked =
