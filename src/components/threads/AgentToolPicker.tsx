@@ -151,7 +151,11 @@ export function AgentToolPicker(props: {
       .filter((name) => !known.has(name))
       .map((name) => ({
         name,
-        label: name.replaceAll("_", " "),
+        // Saved selections may outlive partner admission or belong to a
+        // shared agent. Keep them removable without disclosing partner tools.
+        label: /(^|_)partner_/.test(name)
+          ? t(msg("Unavailable tool"))
+          : name.replaceAll("_", " "),
         description: "This tool is not currently connected.",
         group: "mcp",
         connectionId: "unavailable",
