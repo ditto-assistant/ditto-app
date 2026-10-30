@@ -17,6 +17,7 @@ import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
 
 const AppSchema = z.object({
+  setupInstructions: z.string().max(2000).optional(),
   slug: z.string().min(1).max(64),
   name: z.string().trim().min(1).max(200),
   source: z.enum(["ditto", "composio"]),
@@ -277,6 +278,18 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
             }}
           </For>
         </div>
+        <For
+          each={props.apps.filter(
+            (app) =>
+              app.setupInstructions && app.connectionStatus !== "connected"
+          )}
+        >
+          {(app) => (
+            <p class="mt-3 text-sm leading-relaxed text-muted-foreground">
+              {app.setupInstructions}
+            </p>
+          )}
+        </For>
       </section>
     </Show>
   )

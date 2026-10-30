@@ -2272,12 +2272,14 @@ const CatalogApp: Component<{
               <p
                 class={cn(
                   "mt-0.5 text-xs text-muted-foreground",
-                  props.view === "list"
-                    ? "line-clamp-1 leading-5"
-                    : "line-clamp-2 leading-4"
+                  props.app.setupInstructions
+                    ? "leading-5"
+                    : props.view === "list"
+                      ? "line-clamp-1 leading-5"
+                      : "line-clamp-2 leading-4"
                 )}
               >
-                {props.app.description}
+                {props.app.setupInstructions || props.app.description}
               </p>
             </div>
           </div>
@@ -2365,7 +2367,7 @@ const CatalogApp: Component<{
                 ) : props.app.recommendationReason === "workflow" ? (
                   <T>Fits the work you do with Ditto.</T>
                 ) : (
-                  props.app.description
+                  props.app.setupInstructions || props.app.description
                 )
               }
             >
