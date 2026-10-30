@@ -283,7 +283,7 @@ describe("mobile Settings section picker", () => {
   it("reveals the last option on ArrowUp and the first on reopening without moving the page", async () => {
     const { trigger, change } = setup()
     const menu = document.querySelector<HTMLElement>(
-      ".v2-studio-settings-section-groups"
+      ".studio-settings-section-groups"
     )!
     const rows = menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')
     const first = rows[0]

@@ -3,7 +3,7 @@
  *
  * The v5 connector-threads API returns per-message rows (newest-first pages).
  * This module turns those pages into the flat, decorated list the
- * V2ConnectorChatSurface renders: oldest→newest order, same-sender
+ * ConnectorChatSurface renders: oldest→newest order, same-sender
  * continuation grouping, day separators, run-boundary timestamps, plus the
  * composer gating matrix and the native-vs-legacy surface decision. Pure so
  * every branch is unit-testable without mounting the surface.

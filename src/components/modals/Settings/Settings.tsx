@@ -20,7 +20,7 @@ import {
 import { deleteUserAccount } from "@/api/userContent"
 import AboutTabContent from "@/components/modals/Settings/AboutTabContent"
 import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
-import V2AgentsSurface from "@/components/v2/V2AgentsSurface"
+import AgentsSurface from "@/components/shell/AgentsSurface"
 import WorkflowsSurface from "@/components/workflows/WorkflowsSurface"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import ArchivedTabContent from "@/components/modals/Settings/ArchivedTabContent"
@@ -49,10 +49,10 @@ import ModelPreferencesModal from "@/components/model-preferences/ModelPreferenc
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
 import {
-  V2SettingsGroup,
-  V2SettingsPage,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsPage,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import {
   requestSettings,
   settingsSurfaceTab,
@@ -60,7 +60,7 @@ import {
 } from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -83,8 +83,8 @@ import {
   type NavigationSpace,
   navigationSpaceTitle,
 } from "@/lib/navigationSpaces"
-import "./V2SettingsMobileCraft.css"
-import V2StudioSettingsLayout from "@/components/v2/V2StudioSettingsLayout"
+import "./SettingsMobileCraft.css"
+import StudioSettingsLayout from "@/components/shell/StudioSettingsLayout"
 import type { JSX } from "@solidjs/web"
 
 const SETTINGS_SURFACE_PANEL_ID = "settings-surface-panel"
@@ -176,9 +176,9 @@ function useSettingsContent(
 
   // Create the tab content for the danger zone
   const dangerTabContent = (
-    <V2SettingsPage>
-      <V2SettingsGroup title={<T>Privacy</T>}>
-        <V2SettingsRow
+    <SettingsPage>
+      <SettingsGroup title={<T>Privacy</T>}>
+        <SettingsRow
           title={<T>Memory sharing</T>}
           description={
             <T>Review who can access your memories and shared graphs.</T>
@@ -189,7 +189,7 @@ function useSettingsContent(
             </ModalButton>
           }
         />
-        <V2SettingsRow
+        <SettingsRow
           title={<T>Export & backup</T>}
           description={<T>Keep a copy of your conversations and memory.</T>}
           action={
@@ -198,7 +198,7 @@ function useSettingsContent(
             </ModalButton>
           }
         />
-        <V2SettingsRow
+        <SettingsRow
           title={<T>Account security</T>}
           description={
             <T>Manage sign-in methods and account access from your profile.</T>
@@ -209,9 +209,9 @@ function useSettingsContent(
             </ModalButton>
           }
         />
-      </V2SettingsGroup>
-      <V2SettingsGroup title={<T>Delete account</T>}>
-        <V2SettingsRow
+      </SettingsGroup>
+      <SettingsGroup title={<T>Delete account</T>}>
+        <SettingsRow
           title={<T>Delete account</T>}
           description={
             <T>
@@ -224,14 +224,14 @@ function useSettingsContent(
               variant="destructive"
               onClick={openDeleteDialog}
               fixedWidth
-              class="v2-danger-delete-action"
+              class="danger-delete-action"
             >
               <T>Delete account</T>
             </ModalButton>
           }
         />
-      </V2SettingsGroup>
-    </V2SettingsPage>
+      </SettingsGroup>
+    </SettingsPage>
   )
 
   const tabContent = (tabId: string) => {
@@ -250,9 +250,9 @@ function useSettingsContent(
         return <PreferencesTabContent onTabChange={onTabChange} />
       case "instructions":
         return (
-          <V2SettingsPage class="v2-instructions-page">
+          <SettingsPage class="instructions-page">
             <InstructionExtensionsSection />
-          </V2SettingsPage>
+          </SettingsPage>
         )
       case "keyboard":
         return <KeyboardShortcutsTabContent />
@@ -271,7 +271,7 @@ function useSettingsContent(
       case "apps":
         return <AppsTabContent showTitle={showPageTitle()} />
       case "agents":
-        return <V2AgentsSurface />
+        return <AgentsSurface />
       case "workflows":
         return <WorkflowsSurface />
       case "archived":
@@ -288,10 +288,10 @@ function useSettingsContent(
         return <TeleportTabContent />
       case "mcp":
         return (
-          <V2SettingsPage class="v2-settings-mcp-page">
+          <SettingsPage class="settings-mcp-page">
             <MCPKeysTabContent />
             <MCPServersTabContent />
-          </V2SettingsPage>
+          </SettingsPage>
         )
       case "secrets":
         return <SecretsTabContent />
@@ -325,7 +325,7 @@ export function SettingsSurfaceContent(props: {
   space?: NavigationSpace
 }) {
   const t = useT()
-  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const hasSectionOwner = useContext(MobileSettingsSectionOwnerContext)
   const activeTab = (): SettingsSurfaceTab =>
     props.activeTab?.() ?? settingsSurfaceTab()
@@ -472,7 +472,7 @@ export function SettingsSurfaceContent(props: {
   }
 
   return (
-    <V2StudioSettingsLayout
+    <StudioSettingsLayout
       enabled={!!props.studioNavigation && !hasSectionOwner}
       space={space()}
       activeTab={activeTab()}
@@ -480,7 +480,7 @@ export function SettingsSurfaceContent(props: {
       pickerItems={customizePickerItems()}
       onSelect={selectTab}
     >
-      <div class="settings-surface-content v2-settings-panel-system flex h-full min-h-0 bg-background text-foreground">
+      <div class="settings-surface-content settings-panel-system flex h-full min-h-0 bg-background text-foreground">
         <ShowDesktopSettingsSidebar
           when={!props.studioNavigation && props.showDesktopSidebar !== false}
           label={t(msg("{{space}} sections"), { space: spaceTitle() })}
@@ -555,19 +555,19 @@ export function SettingsSurfaceContent(props: {
             data-navigation-space={space()}
             class="settings-surface-scroll native-bottom-reachability-scroll min-h-0 flex-1 overflow-auto"
           >
-            <div class="v2-settings-route">
+            <div class="settings-route">
               <Loading on={activeTab()} fallback={<SettingsSkeleton />}>
                 <Show
                   when={activeTabIsVisible()}
                   fallback={
-                    <div class="v2-settings-state" role="status">
+                    <div class="settings-state" role="status">
                       <T>Loading…</T>
                     </div>
                   }
                 >
                   <Switch
                     fallback={
-                      <div class="v2-settings-state" role="status">
+                      <div class="settings-state" role="status">
                         <T>This page is not available.</T>
                       </div>
                     }
@@ -665,7 +665,7 @@ export function SettingsSurfaceContent(props: {
           </div>
         </div>
       </div>
-    </V2StudioSettingsLayout>
+    </StudioSettingsLayout>
   )
 }
 

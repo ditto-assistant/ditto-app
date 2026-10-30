@@ -32,7 +32,7 @@ const mount = (markdown = "A document", pane: number | boolean = 1100) => {
     class {
       constructor(private callback: ResizeObserverCallback) {}
       observe(element: Element) {
-        if (element.matches(".v2-doc-toolbar"))
+        if (element.matches(".doc-toolbar"))
           notifyResize = () =>
             this.callback([], this as unknown as ResizeObserver)
       }

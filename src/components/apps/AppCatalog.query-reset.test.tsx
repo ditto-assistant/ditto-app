@@ -186,7 +186,7 @@ describe("AppCatalog query resets", () => {
     ))
     await screen.findByRole("button", { name: "Connect Zoom" })
     const names = () =>
-      [...container.querySelectorAll(".v2-settings-row-title")].map(
+      [...container.querySelectorAll(".settings-row-title")].map(
         (node) => node.textContent
       )
     expect(names()).toEqual(["Zoom", "Airtable", "Telegram"])

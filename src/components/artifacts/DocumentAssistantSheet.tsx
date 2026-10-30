@@ -130,7 +130,7 @@ export default function DocumentAssistantSheet(props: {
       queueMicrotask(() => {
         if (sheet?.isConnected) {
           for (const control of sheet.querySelectorAll<HTMLElement>(
-            ".v2-document-assistant-preview :is(a, button, input, select, textarea, [tabindex])"
+            ".document-assistant-preview :is(a, button, input, select, textarea, [tabindex])"
           )) {
             control.tabIndex = -1
             if (
@@ -222,9 +222,9 @@ export default function DocumentAssistantSheet(props: {
   })
   return (
     <Portal mount={document.getElementById("modal-root") ?? document.body}>
-      <div class="v2-portal-scope v2-document-assistant-overlay">
+      <div class="portal-scope document-assistant-overlay">
         <button
-          class="v2-document-assistant-scrim"
+          class="document-assistant-scrim"
           type="button"
           aria-label={t(msg("Close document assistant"))}
           tabindex="-1"
@@ -234,7 +234,7 @@ export default function DocumentAssistantSheet(props: {
           ref={(element) => {
             sheet = element
           }}
-          class="v2-document-assistant-sheet"
+          class="document-assistant-sheet"
           role="dialog"
           aria-modal="true"
           aria-label={t(msg("Edit with Ditto"))}
@@ -246,7 +246,7 @@ export default function DocumentAssistantSheet(props: {
             "--assistant-keyboard-inset": `${keyboardInset()}px`,
           }}
         >
-          <header class="v2-document-assistant-header">
+          <header class="document-assistant-header">
             <div>
               <h2>{t(msg("Edit with Ditto"))}</h2>
               <p>
@@ -259,22 +259,22 @@ export default function DocumentAssistantSheet(props: {
             </div>
             <button
               type="button"
-              class="v2-document-assistant-icon"
+              class="document-assistant-icon"
               aria-label={t(msg("Close document assistant"))}
               onClick={props.onClose}
             >
               <X size={20} aria-hidden="true" />
             </button>
           </header>
-          <div class="v2-document-assistant-body">
+          <div class="document-assistant-body">
             <Show when={props.selectionText && props.messages.length === 0}>
-              <blockquote class="v2-document-assistant-selection">
+              <blockquote class="document-assistant-selection">
                 {props.selectionText}
               </blockquote>
             </Show>
             <Show when={props.messages.length > 0}>
               <div
-                class="v2-document-assistant-messages"
+                class="document-assistant-messages"
                 ref={(element) => {
                   conversation = element
                 }}
@@ -308,14 +308,14 @@ export default function DocumentAssistantSheet(props: {
               </div>
             </Show>
             <Show when={props.busy}>
-              <p class="v2-document-assistant-working" role="status">
+              <p class="document-assistant-working" role="status">
                 <LoaderCircle size={16} aria-hidden="true" />
                 {t(msg("Working on your edit…"))}
               </p>
             </Show>
             <Show when={props.clarification}>
               {(question) => (
-                <div class="v2-document-assistant-question">
+                <div class="document-assistant-question">
                   <p>{question().message}</p>
                   <div>
                     <For each={question().choices}>
@@ -334,24 +334,24 @@ export default function DocumentAssistantSheet(props: {
               )}
             </Show>
             <Show when={props.reviewNotice}>
-              <p class="v2-document-assistant-summary" role="status">
+              <p class="document-assistant-summary" role="status">
                 {props.reviewNotice}
               </p>
             </Show>
             <Show when={props.variants.length > 0 && selected()}>
               {(variant) => (
                 <section
-                  class="v2-document-assistant-review"
+                  class="document-assistant-review"
                   aria-label={t(msg("Review document changes"))}
                 >
-                  <div class="v2-document-assistant-review-heading">
+                  <div class="document-assistant-review-heading">
                     <h3>
                       {props.variants.length > 1
                         ? t(msg("Choose a direction"))
                         : t(msg("Review changes"))}
                     </h3>
                     <div
-                      class="v2-document-assistant-compare-switch"
+                      class="document-assistant-compare-switch"
                       role="group"
                       aria-label={t(msg("Preview version"))}
                     >
@@ -377,7 +377,7 @@ export default function DocumentAssistantSheet(props: {
                   </div>
                   <Show when={props.variants.length > 1}>
                     <div
-                      class="v2-document-assistant-variants"
+                      class="document-assistant-variants"
                       role="group"
                       aria-label={t(msg("Edit variations"))}
                     >
@@ -397,43 +397,43 @@ export default function DocumentAssistantSheet(props: {
                     </div>
                   </Show>
                   <Show when={variant().summary}>
-                    <p class="v2-document-assistant-summary">
+                    <p class="document-assistant-summary">
                       {variant().summary}
                     </p>
                   </Show>
                   <div
-                    class="v2-document-assistant-comparison"
+                    class="document-assistant-comparison"
                     data-mobile-preview={mobilePreview()}
                     onClick={(event) => {
                       if (
                         event.target instanceof Element &&
                         event.target.closest(
-                          ".v2-document-assistant-preview :is(a, button, input, select, textarea)"
+                          ".document-assistant-preview :is(a, button, input, select, textarea)"
                         )
                       )
                         event.preventDefault()
                     }}
                   >
                     <div
-                      class="v2-document-assistant-version"
+                      class="document-assistant-version"
                       data-version="before"
                     >
                       <h4>{t(msg("Before"))}</h4>
-                      <div class="v2-document-assistant-preview v2-file-preview">
-                        <div class="v2-doc-page" innerHTML={beforeHTML()} />
+                      <div class="document-assistant-preview file-preview">
+                        <div class="doc-page" innerHTML={beforeHTML()} />
                       </div>
                     </div>
                     <div
-                      class="v2-document-assistant-version"
+                      class="document-assistant-version"
                       data-version="after"
                     >
                       <h4>{t(msg("After"))}</h4>
-                      <div class="v2-document-assistant-preview v2-file-preview">
-                        <div class="v2-doc-page" innerHTML={afterHTML()} />
+                      <div class="document-assistant-preview file-preview">
+                        <div class="doc-page" innerHTML={afterHTML()} />
                       </div>
                     </div>
                   </div>
-                  <div class="v2-document-assistant-review-actions">
+                  <div class="document-assistant-review-actions">
                     <button
                       type="button"
                       onClick={() => {
@@ -468,7 +468,7 @@ export default function DocumentAssistantSheet(props: {
               )}
             </Show>
             <Show when={props.applied}>
-              <div class="v2-document-assistant-applied" role="status">
+              <div class="document-assistant-applied" role="status">
                 <span>
                   <Check size={16} aria-hidden="true" />
                   {t(msg("Changes applied"))}
@@ -491,7 +491,7 @@ export default function DocumentAssistantSheet(props: {
             </Show>
             <For each={props.failedInstructions ?? []}>
               {(failedInstruction) => (
-                <div class="v2-document-assistant-question">
+                <div class="document-assistant-question">
                   <p>{failedInstruction}</p>
                   <div>
                     <button
@@ -515,7 +515,7 @@ export default function DocumentAssistantSheet(props: {
               )}
             </For>
             <Show when={props.failedRequestLimitReached}>
-              <p class="v2-document-assistant-summary" role="status">
+              <p class="document-assistant-summary" role="status">
                 {t(
                   msg(
                     "Retry or discard a failed request before sending another."
@@ -524,18 +524,18 @@ export default function DocumentAssistantSheet(props: {
               </p>
             </Show>
             <Show when={props.error}>
-              <p class="v2-document-assistant-error" role="alert">
+              <p class="document-assistant-error" role="alert">
                 {props.error}
               </p>
             </Show>
             <Show when={props.reviewError && props.reviewError !== props.error}>
-              <p class="v2-document-assistant-error" role="alert">
+              <p class="document-assistant-error" role="alert">
                 {props.reviewError}
               </p>
             </Show>
           </div>
           <form
-            class="v2-document-assistant-composer"
+            class="document-assistant-composer"
             onSubmit={(event) => {
               event.preventDefault()
               void send()
@@ -574,7 +574,7 @@ export default function DocumentAssistantSheet(props: {
               fallback={
                 <button
                   type="submit"
-                  class="v2-document-assistant-send"
+                  class="document-assistant-send"
                   aria-label={t(msg("Send editing request"))}
                   disabled={
                     !instruction().trim() ||
@@ -588,7 +588,7 @@ export default function DocumentAssistantSheet(props: {
             >
               <button
                 type="button"
-                class="v2-document-assistant-send"
+                class="document-assistant-send"
                 aria-label={t(msg("Stop editing request"))}
                 onClick={props.onStop}
               >

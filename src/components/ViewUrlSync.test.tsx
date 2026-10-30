@@ -12,10 +12,10 @@ import type { BeforeLeaveEventArgs } from "@solidjs/router"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import ViewUrlSync from "./ViewUrlSync"
 import {
-  showV2Cards,
-  showV2Chat,
-  v2CardSurfaceView,
-} from "@/components/v2/v2CardSurfaceState"
+  cardSurfaceView,
+  showCards,
+  showChat,
+} from "@/components/files/cardSurfaceState"
 
 const [pathname, setPathname] = createSignal("/chat/research-main")
 const [search, setSearch] = createSignal("?graph=team-space")
@@ -93,7 +93,7 @@ beforeEach(() => {
     flush()
     setEmailVerified(true)
     flush()
-    showV2Chat()
+    showChat()
     flush()
     setMainSurface("new-chat")
     flush()
@@ -237,13 +237,13 @@ describe("ViewUrlSync", () => {
     flush()
     startNewAgentThread({ agentId: "research", agentName: "Research" })
     flush()
-    showV2Cards()
+    showCards()
     flush()
     render(() => <ViewUrlSync />)
     flush()
     expect(pendingAgentThread()?.agentId).toBe("research")
     flush()
-    expect(v2CardSurfaceView()).toBe("cards")
+    expect(cardSurfaceView()).toBe("cards")
   })
 
   it.each(["/", "/chat"])(

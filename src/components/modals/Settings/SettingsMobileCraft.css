@@ -1,0 +1,565 @@
+.settings-mobile-section {
+  display: grid;
+  flex: none;
+  min-width: 0;
+  gap: 0;
+  padding: 4px 16px;
+}
+
+.settings-mobile-section label {
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+
+.settings-section-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 0;
+  background: transparent;
+  color: var(--v2-muted);
+  font: inherit;
+  font-size: 0.875rem;
+  text-align: start;
+}
+
+.settings-section-trigger > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings-section-trigger > svg {
+  flex: none;
+  color: var(--v2-muted);
+}
+
+.settings-section-trigger:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.settings-section-menu {
+  min-width: 0;
+  width: min(20rem, calc(100vw - 32px));
+  max-width: calc(100vw - 24px);
+  max-height: min(60dvh, var(--kb-popper-content-available-height, 60dvh));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+}
+
+.settings-section-option {
+  min-height: 44px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.settings-section-option[aria-checked="true"] {
+  background: var(--v2-raised);
+  font-weight: 600;
+}
+
+.settings-section-option[data-highlighted],
+.settings-section-option:focus-visible {
+  background: var(--v2-raised);
+  outline: 1px solid var(--v2-ink);
+  outline-offset: -2px;
+}
+
+/* Craft-inspired mobile Settings rhythm -----------------------------------
+   Settings is a directory of pushed screens, not a compressed desktop form.
+   This layer gives every migrated and bridged Settings screen one calm mobile
+   control vocabulary while preserving the existing components and behavior. */
+@media (max-width: 559px) {
+  .settings-panel-system {
+    --v2-settings-panel-gutter: 16px;
+  }
+
+  .settings-panel-system .settings-page {
+    gap: 24px;
+    padding: 20px var(--v2-settings-panel-gutter)
+      calc(32px + env(safe-area-inset-bottom));
+  }
+
+  .settings-panel-system .settings-intro {
+    gap: 8px;
+    padding-bottom: 18px;
+  }
+
+  .settings-panel-system .settings-intro-copy :is(h1, h2) {
+    font-size: 1.375rem;
+    line-height: 1.2;
+  }
+
+  .settings-panel-system .settings-intro-copy p {
+    margin-top: 7px;
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+
+  .settings-panel-system .directory-intro {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .settings-panel-system .directory-intro .settings-intro-action,
+  .settings-panel-system
+    .directory-intro
+    .settings-intro-action
+    > :is(button, a) {
+    width: auto;
+  }
+
+  .settings-panel-system .settings-group-heading {
+    align-items: flex-start;
+  }
+
+  .settings-panel-system .settings-group-heading h3 {
+    font-size: 0.9375rem;
+  }
+
+  .settings-panel-system .settings-group-heading p {
+    margin-top: 4px;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+
+  /* One grouped surface per section mirrors Craft's quiet mobile hierarchy.
+     Child rows remain flat; the section itself owns the border and radius. */
+  .settings-panel-system .settings-group-body,
+  .settings-panel-system
+    .personalization-settings
+    .interface-settings-group-body {
+    overflow: hidden;
+    border: 1px solid var(--v2-line);
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--v2-raised) 20%, var(--v2-surface));
+  }
+
+  .settings-panel-system .settings-group-body > [data-slot="card"] {
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+  }
+
+  /* Standard rows keep their control or status on the trailing edge instead
+     of wrapping every action underneath the label. */
+  .settings-panel-system .settings-row {
+    min-height: 72px;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 10px;
+    padding: 14px;
+  }
+
+  .settings-panel-system .settings-row-icon {
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .settings-panel-system .settings-row-title {
+    font-size: 0.9375rem;
+    line-height: 20px;
+  }
+
+  .settings-panel-system .settings-row-description {
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .settings-panel-system
+    .settings-row:not(.settings-row-expanded)
+    > .settings-row-action {
+    width: auto;
+    max-width: 46%;
+    margin-left: auto;
+  }
+
+  .settings-panel-system
+    .settings-row:not(.settings-row-expanded)
+    > .settings-row-action
+    > :is(button, a, [data-slot="select-trigger"]) {
+    width: auto;
+  }
+
+  .settings-panel-system .settings-row-expanded {
+    align-items: stretch;
+    gap: 14px;
+  }
+
+  .settings-panel-system .settings-row-expanded > .settings-row-icon {
+    align-self: flex-start;
+  }
+
+  .settings-panel-system .settings-row-controls {
+    margin-top: 16px;
+  }
+
+  .settings-panel-system .settings-action-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 12px;
+    row-gap: 4px;
+  }
+
+  .settings-panel-system .settings-action-row[data-has-icon="true"] {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+  }
+
+  .settings-panel-system .settings-action-row > .settings-row-icon {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .settings-panel-system
+    .settings-action-row
+    > :is(.settings-row-copy, .settings-row-content) {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .settings-panel-system
+    .settings-action-row[data-has-icon="true"]
+    > :is(.settings-row-copy, .settings-row-content) {
+    grid-column: 2;
+  }
+
+  .settings-panel-system .settings-action-row > .settings-row-meta {
+    width: auto;
+    grid-column: 2;
+    grid-row: 1;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+  }
+
+  .settings-panel-system
+    .settings-action-row[data-has-icon="true"]
+    > .settings-row-meta {
+    grid-column: 3;
+  }
+
+  /* Buttons, fields, and selectors use one control geometry. Icon-only and
+     stretched row hit targets keep their own intentional shapes. */
+  .settings-panel-system
+    .settings-surface-scroll:not([data-settings-tab="models"])
+    :is(
+      [data-slot="button"],
+      [data-slot="select-trigger"],
+      .settings-row-action > button:not(.ditto-switch-hit),
+      .settings-row-action > a
+    ):not(.settings-row-open) {
+    border-radius: 12px !important;
+    font-size: 0.875rem;
+  }
+
+  .settings-panel-system
+    .settings-surface-scroll:not([data-settings-tab="models"])
+    :is(
+      [data-slot="input"],
+      [data-slot="textarea"],
+      [data-slot="select-trigger"],
+      input:not(.directory-search-input):not([type="checkbox"]):not(
+          [type="radio"]
+        ):not([type="range"]):not([type="file"]),
+      select:not(.agent-directory-sort-input),
+      textarea
+    ) {
+    min-height: 48px !important;
+    border-radius: 12px !important;
+    font-size: 1rem;
+  }
+
+  .settings-panel-system
+    .settings-surface-scroll:not([data-settings-tab="models"])
+    .settings-intro-action
+    > :is(button, a),
+  .settings-panel-system
+    .settings-surface-scroll:not([data-settings-tab="models"])
+    .settings-empty-action
+    > :is(button, a),
+  .settings-panel-system
+    .settings-surface-scroll:not([data-settings-tab="models"])
+    .settings-form-body
+    :is([data-slot="button"], button:not(.ditto-switch-hit)) {
+    min-height: 48px !important;
+    border-radius: 12px !important;
+    font-size: 0.9375rem;
+  }
+
+  /* Both switch implementations become the same readable mobile control. */
+  .settings-panel-system .ditto-switch-hit {
+    width: 52px;
+    min-width: 52px !important;
+    min-height: 44px !important;
+  }
+
+  .settings-panel-system .ditto-switch-track {
+    width: 46px;
+    height: 28px;
+  }
+
+  .settings-panel-system .ditto-switch-thumb {
+    width: 24px;
+    height: 24px;
+  }
+
+  .settings-panel-system
+    .ditto-switch-track[data-on="true"]
+    .ditto-switch-thumb {
+    transform: translateX(18px);
+  }
+
+  .settings-panel-system div[role="group"]:has(> input[role="switch"]) {
+    min-width: 52px;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .settings-panel-system div[role="group"] > input[role="switch"] + div {
+    width: 46px !important;
+    height: 28px !important;
+    border: 1px solid var(--v2-line) !important;
+    background: var(--v2-raised) !important;
+  }
+
+  .settings-panel-system
+    div[role="group"]
+    > input[role="switch"]
+    + div[data-checked] {
+    border-color: var(--v2-ink) !important;
+    background: var(--v2-ink) !important;
+  }
+
+  .settings-panel-system
+    div[role="group"]
+    > input[role="switch"]:focus-visible
+    + div {
+    box-shadow: var(--v2-focus-ring) !important;
+  }
+
+  .settings-panel-system div[role="group"] > input[role="switch"] + div > div {
+    width: 24px !important;
+    height: 24px !important;
+    /* Tailwind v4 uses the independent translate property; do not add its
+       checked offset to the mobile track's transform below. */
+    translate: none !important;
+    transform: translateX(0) !important;
+  }
+
+  .settings-panel-system
+    div[role="group"]
+    > input[role="switch"]
+    + div
+    > div[data-checked] {
+    transform: translateX(18px) !important;
+  }
+
+  /* Personalization keeps the live preview and gives every choice the same
+     legibility as the rest of the pushed Settings screens. */
+  .settings-panel-system
+    .settings-surface-scroll[data-settings-tab="preferences"]
+    .personalization-settings {
+    padding: 24px var(--v2-settings-panel-gutter)
+      calc(112px + env(safe-area-inset-bottom));
+  }
+
+  .settings-panel-system .personalization-settings .interface-settings-list {
+    gap: 28px;
+  }
+
+  .settings-panel-system
+    .personalization-settings
+    .interface-settings-group-title {
+    margin-bottom: 10px;
+    font-size: 0.9375rem;
+  }
+
+  .settings-panel-system .personalization-settings .interface-settings-row {
+    padding: 15px 14px;
+    column-gap: 12px;
+    row-gap: 14px;
+  }
+
+  /* Theme choices are already visual cards. Their section uses the page as
+     its surface so the previews do not become cards nested inside a card. */
+  .settings-panel-system
+    .personalization-settings
+    .interface-settings-group-body:has(.personalization-primary-themes) {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .settings-panel-system
+    .personalization-settings
+    .interface-settings-group-body:has(.personalization-primary-themes)
+    > .interface-settings-row {
+    padding: 0;
+  }
+
+  .settings-panel-system .personalization-settings .interface-setting-copy h3 {
+    font-size: 0.9375rem;
+    line-height: 20px;
+  }
+
+  .settings-panel-system .personalization-settings .interface-setting-copy p {
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .settings-panel-system
+    .settings-surface-scroll[data-settings-tab="preferences"]
+    .personalization-theme-card {
+    min-height: 124px;
+    border-radius: 14px;
+  }
+
+  .settings-panel-system .personalization-theme-card-label {
+    font-size: 0.875rem;
+  }
+
+  .settings-panel-system
+    .settings-surface-scroll[data-settings-tab="preferences"]
+    .personalization-advanced-theme {
+    min-height: 52px;
+    border-radius: 12px;
+    font-size: 0.875rem;
+  }
+
+  .settings-panel-system .personalization-settings .interface-segmented {
+    padding: 4px;
+    border-radius: 14px;
+    gap: 4px;
+  }
+
+  .settings-panel-system
+    .settings-surface-scroll[data-settings-tab="preferences"]
+    .personalization-settings
+    .interface-segment {
+    min-height: 46px;
+    border-radius: 10px;
+    font-size: 0.875rem;
+  }
+
+  .settings-panel-system .personalization-language,
+  .settings-panel-system .personalization-destination-actions button,
+  .settings-panel-system .personalization-jump-action {
+    min-height: 48px;
+    border-radius: 12px;
+    font-size: 0.875rem;
+  }
+
+  /* The Settings directory should feel like the parent screen of the detail
+     routes: roomy rows, readable labels, and one quiet selected state. */
+  :is(.mobile-utility-directory, .mobile-settings-directory)
+    .sidebar-settings-group-trigger {
+    min-height: 52px;
+    border-radius: 14px;
+    padding-inline: 12px;
+    font-size: 0.9375rem;
+  }
+
+  :is(.mobile-utility-directory, .mobile-settings-directory)
+    .sidebar-settings-link {
+    min-height: 48px;
+    border-radius: 12px;
+    padding: 8px 12px;
+    font-size: 0.875rem;
+  }
+
+  :is(.mobile-utility-directory, .mobile-settings-directory)
+    .sidebar-settings-link.is-active {
+    background: color-mix(in srgb, var(--v2-raised) 72%, transparent);
+  }
+}
+
+@media (max-width: 359px) {
+  .settings-panel-system .personalization-primary-themes {
+    display: flex;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+
+  .settings-panel-system .personalization-primary-themes::-webkit-scrollbar {
+    display: none;
+  }
+
+  .settings-panel-system .personalization-theme-card {
+    min-width: 112px;
+    flex: 0 0 112px;
+    scroll-snap-align: start;
+  }
+
+  .settings-panel-system
+    .settings-row:not(.settings-action-row):not(
+      .settings-row-compact-action
+    ):has(> .settings-row-action) {
+    align-items: stretch;
+    flex-wrap: wrap;
+  }
+
+  .settings-panel-system
+    .settings-row:not(.settings-action-row):not(.settings-row-compact-action)
+    > .settings-row-action {
+    width: 100%;
+    max-width: none;
+    margin-left: 0;
+  }
+
+  .settings-panel-system
+    .settings-row:not(.settings-action-row):not(.settings-row-compact-action)
+    > .settings-row-action
+    > :is(button, a, [data-slot="select-trigger"]) {
+    width: 100%;
+  }
+}
+
+/* Models owns its catalog scroller. Its compact section picker also supplies
+   the mobile page heading, avoiding two stacked copies of the same title. */
+.settings-surface:has(.settings-mobile-section.is-page-title)
+  > .navigation-space-header {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.settings-mobile-section.is-page-title {
+  padding: 8px 16px;
+}
+.settings-mobile-section.is-page-title .settings-section-trigger {
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  padding-inline: 0;
+}
+.settings-mobile-section.is-page-title .settings-section-trigger > span {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.settings-surface .settings-surface-scroll[data-settings-tab="models"] {
+  padding-bottom: env(safe-area-inset-bottom) !important;
+}

@@ -3,7 +3,7 @@ import {
   openWhatsNewVersion,
   selectedWhatsNewVersion,
 } from "@/components/WhatsNew/whatsNewState"
-import { markV2NotificationSeen } from "@/components/v2/v2Notifications"
+import { markNotificationSeen } from "@/components/notifications/notificationList"
 import { getUpdateState } from "@/lib/updateService"
 import {
   useSaveWhatsNewDismissedVersions,
@@ -45,7 +45,7 @@ export default function useWhatsNew() {
   ]
 
   const acknowledgeVersion = async (version: string): Promise<void> => {
-    markV2NotificationSeen(`app-updated:${version}`)
+    markNotificationSeen(`app-updated:${version}`)
     const versions = dismissedVersions()
     if (versions.includes(version)) return
 

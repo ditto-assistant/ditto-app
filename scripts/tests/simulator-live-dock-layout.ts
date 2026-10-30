@@ -280,7 +280,7 @@ async function runCase(testCase: (typeof cases)[number]) {
               `${key} ${JSON.stringify(b[key])}`
             )
         }
-        const peeks = await boxes(page, { peek: ".v2-top-drawer-peek" })
+        const peeks = await boxes(page, { peek: ".top-drawer-peek" })
         if (peeks.peek?.visible) {
           peeksSeen++
           for (const key of ["orb", "capsule", "caption"] as const) {
@@ -605,8 +605,7 @@ async function runNarrowSweep() {
         if (process.env.LIVE_DOCK_SELFTEST === "entry-order") {
           // Probe self-test: put Live after Send; this must go red.
           await page.addStyleTag({
-            content:
-              ".v2-composer-submit-actions .live-mode-button { order: 9; }",
+            content: ".composer-submit-actions .live-mode-button { order: 9; }",
           })
         }
         if (process.env.LIVE_DOCK_SELFTEST === "composer-overlap") {

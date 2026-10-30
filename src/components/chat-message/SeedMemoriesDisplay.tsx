@@ -1,4 +1,4 @@
-import type { DittoAppIcon } from "@/components/v2/V2AppIcons"
+import type { DittoAppIcon } from "@/components/shell/AppIcons"
 import {
   ArrowDown,
   ArrowUp,
@@ -17,7 +17,7 @@ import {
   Search,
   Sparkles,
   Target,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createMemo,

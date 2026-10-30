@@ -1008,7 +1008,7 @@ describe("Models settings controls", () => {
       expect(item.querySelector("[class*='!size-5']")).not.toBeNull()
     }
     expect(screen.getByRole("menu", { name: "Model catalog" })).toHaveClass(
-      "v2-portal-scope"
+      "portal-scope"
     )
 
     fireEvent.keyDown(screen.getByRole("menuitemradio", { name: "Engy" }), {

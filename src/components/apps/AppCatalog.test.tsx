@@ -620,7 +620,7 @@ describe("AppCatalog", () => {
       const manage = await screen.findByRole("button", {
         name: /(?:Open|Manage) GroupMe/,
       })
-      const row = manage.closest<HTMLElement>(".v2-settings-row")!
+      const row = manage.closest<HTMLElement>(".settings-row")!
       await waitFor(() => expect(within(row).getByText(label)).toBeVisible())
       expect(within(row).queryByText("Needs attention")).toBeNull()
     }
@@ -669,7 +669,7 @@ describe("AppCatalog", () => {
     flush()
     await screen.findByText("TeamSnap Classic")
     const one = await screen.findByText("TeamSnap ONE")
-    const row = one.closest(".v2-settings-row") as HTMLElement
+    const row = one.closest(".settings-row") as HTMLElement
     expect(row).toBeTruthy()
     expect(within(row).getByText("Coming soon")).toBeTruthy()
     expect(within(row).queryByRole("button")).toBeNull()
@@ -706,7 +706,7 @@ describe("AppCatalog", () => {
     flush()
     const row = (
       await screen.findByRole("button", { name: "Open TeamSnap Classic" })
-    ).closest(".v2-settings-row") as HTMLElement
+    ).closest(".settings-row") as HTMLElement
     await fireEvent.click(
       within(row).getByRole("button", { name: /^Connect$/ })
     )
@@ -790,7 +790,7 @@ describe("AppCatalog", () => {
     ))
     const button = screen.getByRole("button", { name: "Manage Paused app" })
     expect(
-      within(button.closest(".v2-settings-row") as HTMLElement).getAllByText(
+      within(button.closest(".settings-row") as HTMLElement).getAllByText(
         "Manage"
       ).length
     ).toBeGreaterThan(0)
@@ -1538,7 +1538,7 @@ describe("AppCatalog", () => {
     expect(
       screen
         .getByRole("button", { name: "Reconnect GitHub" })
-        .closest(".v2-connection-row")
+        .closest(".connection-row")
     ).toHaveTextContent("Code access expired")
     expect(
       screen.queryByRole("radio", { name: "Card view" })
@@ -2192,7 +2192,7 @@ describe("AppCatalog", () => {
       screen.getByRole("button", { name: "Open Zulip" })
     ).toBeInTheDocument()
     expect(
-      [...container.querySelectorAll(".v2-settings-row-title")].map(
+      [...container.querySelectorAll(".settings-row-title")].map(
         (node) => node.textContent
       )
     ).toEqual(["Notion", "Zulip"])
@@ -2221,7 +2221,7 @@ describe("AppCatalog", () => {
     mocks.catalogHasNextPage = false
     const last = render(() => <AppCatalog connectionDirectory />)
     expect(
-      [...last.container.querySelectorAll(".v2-settings-row-title")].map(
+      [...last.container.querySelectorAll(".settings-row-title")].map(
         (node) => node.textContent
       )
     ).toEqual(["WhatsApp Business", "WhatsApp Automations"])
@@ -2255,7 +2255,7 @@ describe("AppCatalog", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Connected$/ }))
     flush()
     expect(
-      [...last.container.querySelectorAll(".v2-settings-row-title")].map(
+      [...last.container.querySelectorAll(".settings-row-title")].map(
         (node) => node.textContent
       )
     ).toEqual(["WhatsApp Business", "WhatsApp Automations", "Gmail"])
@@ -2361,10 +2361,10 @@ describe("AppCatalog", () => {
     const nativeIssue = screen.getByRole("button", {
       name: "Reconnect GitHub",
     })
-    expect(nativeIssue.closest(".v2-connection-row")).toHaveTextContent(
+    expect(nativeIssue.closest(".connection-row")).toHaveTextContent(
       "Code access expired"
     )
-    expect(nativeIssue.closest(".v2-connection-row")).toHaveTextContent(
+    expect(nativeIssue.closest(".connection-row")).toHaveTextContent(
       "Reconnect"
     )
     fireEvent.click(nativeIssue)
@@ -2471,8 +2471,8 @@ describe("AppCatalog", () => {
       const review = screen.getByRole("button", {
         name: "Review Slack connection",
       })
-      expect(review.closest(".v2-connection-row")).toHaveTextContent(reason)
-      expect(review.closest(".v2-connection-row")).toHaveTextContent(
+      expect(review.closest(".connection-row")).toHaveTextContent(reason)
+      expect(review.closest(".connection-row")).toHaveTextContent(
         "Review connection"
       )
       fireEvent.click(review)

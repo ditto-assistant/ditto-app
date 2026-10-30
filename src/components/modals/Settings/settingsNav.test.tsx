@@ -280,7 +280,7 @@ describe("settingsNavItems", () => {
     expect(icon).toHaveAttribute("width", "16")
     expect(icon).toHaveAttribute("height", "16")
     expect(icon).toHaveAttribute("aria-hidden", "true")
-    expect(container.querySelector(".v2-app-mark")).toBeNull()
+    expect(container.querySelector(".app-mark")).toBeNull()
   })
 
   it("uses the supplied Agents Settings glyph only for the Agents destination", () => {

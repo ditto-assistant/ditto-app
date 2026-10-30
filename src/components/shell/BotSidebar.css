@@ -1,0 +1,529 @@
+/* The agents-only pane (BotSidebar, DITTO-1753). Rows follow the Grok Bot
+   reference: one avatar, one name, one quiet line, nothing else until hover.
+   Today's threads sit indented under the agent they belong to. */
+.bot-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 8px 12px;
+}
+
+.bot-primary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 8px;
+}
+
+.bot-primary__card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 12px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--v2-ink);
+  text-align: left;
+  transition: background var(--v2-motion-state) var(--v2-ease-out-quart);
+}
+
+.bot-primary__card:hover {
+  background: color-mix(in srgb, var(--v2-ink) 5%, transparent);
+}
+
+.bot-primary__card[aria-current="page"] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--v2-ink) 10%, transparent);
+}
+
+.bot-primary__copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.bot-primary__name {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.bot-row__threads,
+.bot-threads__new {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  color: var(--v2-muted);
+}
+
+/* Older threads live in the agent's history, one quiet link away. */
+.bot-history {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 8px 4px 60px;
+  border-radius: 10px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  text-align: left;
+}
+
+.bot-history:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.bot-row__threads:hover,
+.bot-threads__back:hover,
+.bot-threads__new:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.bot-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0 4px 8px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.bot-heading__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+
+.bot-heading__action:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+.bot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bot-row {
+  display: flex;
+  flex-direction: column;
+}
+
+.bot-row__line,
+.bot-thread {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 12px;
+}
+
+.bot-row__line:hover,
+.bot-thread:hover,
+.bot-row__line:has(> [aria-current="page"]),
+.bot-thread:has([aria-current="page"]) {
+  background: var(--v2-control-hover);
+}
+
+/* Today's threads, indented to the agent's name. */
+.bot-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0 0 4px;
+  padding: 0 0 0 48px;
+  list-style: none;
+}
+
+.bot-recent .bot-thread__open {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 6px 10px;
+  color: var(--v2-muted);
+  font-size: 13px;
+}
+
+.bot-recent .bot-thread__open > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.bot-recent .bot-thread__open[aria-current="page"],
+.bot-recent .bot-thread__open:hover {
+  color: var(--v2-ink);
+}
+
+.bot-row__open {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px;
+  text-align: left;
+}
+
+.bot-row__copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.bot-row__name {
+  overflow: hidden;
+  color: var(--v2-ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-row__subtitle {
+  overflow: hidden;
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-row__line .bot-row__threads {
+  opacity: 0;
+  transition: opacity var(--v2-motion-state) var(--v2-ease-out-quart);
+}
+
+.bot-row__line .bot-row__threads:last-child {
+  margin-right: 4px;
+}
+
+.bot-row__line:hover .bot-row__threads,
+.bot-row__line .bot-row__threads:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .bot-row__line .bot-row__threads {
+    opacity: 1;
+  }
+}
+
+.bot-row__logo {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--v2-raised);
+}
+
+.bot-row__live,
+.bot-row__unread {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--v2-action, #4c8dff);
+}
+
+.bot-row__live {
+  animation: bot-live 1.4s ease-in-out infinite;
+}
+
+@keyframes bot-live {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-row__live {
+    animation: none;
+  }
+}
+
+.agent-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+  background: hsl(var(--agent-hue) 38% 30%);
+  color: hsl(var(--agent-hue) 80% 86%);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.agent-avatar[data-paper] {
+  background: none;
+}
+
+/* Paper family tints (light paper on every theme, like printed stock). */
+.paper-avatar {
+  --pa-fill: oklch(85% 0.06 220);
+  --pa-fold: oklch(91% 0.032 88);
+  --pa-ink: oklch(20% 0.045 245);
+  display: block;
+  overflow: visible;
+}
+.paper-avatar[data-tint="signal"] {
+  --pa-fill: oklch(84% 0.08 155);
+  --pa-fold: oklch(89% 0.06 153);
+  --pa-ink: oklch(18% 0.03 164);
+}
+.paper-avatar[data-tint="vermilion"] {
+  --pa-fill: oklch(86% 0.035 30);
+  --pa-fold: oklch(91% 0.025 68);
+  --pa-ink: oklch(19% 0.012 30);
+}
+.paper-avatar[data-tint="parchment"] {
+  --pa-fill: oklch(86% 0.04 72);
+  --pa-fold: oklch(93% 0.024 75);
+  --pa-ink: oklch(21% 0.028 52);
+}
+.paper-avatar[data-tint="carbon"] {
+  --pa-fill: oklch(86% 0.007 270);
+  --pa-fold: oklch(93% 0.004 85);
+  --pa-ink: oklch(18% 0.008 60);
+}
+
+.agent-avatar[data-kind="main"] {
+  background: var(--v2-ink);
+  color: var(--v2-canvas);
+}
+
+.bot-status {
+  margin: 8px;
+  color: var(--v2-muted);
+  font-size: 13px;
+}
+
+.bot-status button {
+  text-decoration: underline;
+}
+
+.bot-threads {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bot-threads__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.bot-threads__identity h3 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--v2-ink);
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-threads__search {
+  height: 36px;
+  margin: 0 4px 4px;
+  padding: 0 12px;
+  border: 1px solid var(--v2-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-ink);
+  font-size: 14px;
+}
+
+.bot-thread__open {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  color: var(--v2-ink);
+  font-size: 14px;
+  text-align: left;
+}
+
+.bot-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bot-skeleton__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px;
+}
+
+.bot-skeleton__avatar,
+.bot-skeleton__line {
+  background: var(--v2-raised);
+  animation: bot-live 1.6s ease-in-out infinite;
+}
+
+.bot-skeleton__avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+}
+
+.bot-skeleton__line {
+  width: 55%;
+  height: 12px;
+  border-radius: 6px;
+}
+
+.bot-threads__back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 10px 0 6px;
+  border-radius: 999px;
+  color: var(--v2-muted);
+  font-size: 13px;
+}
+
+.bot-threads__back:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+.bot-threads__spacer {
+  flex: 1;
+}
+
+.bot-threads__identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px 8px;
+}
+
+.bot-thread__when {
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* Touch and the phone drawer: every pane action is a 44px target. */
+@media (pointer: coarse) {
+  .bot-row__threads,
+  .bot-threads__new {
+    width: 44px;
+    height: 44px;
+  }
+  .bot-history,
+  .bot-heading__action,
+  .bot-recent .bot-thread__open {
+    min-height: 44px;
+  }
+}
+.studio-sidebar.is-mobile :is(.bot-row__threads, .bot-threads__new) {
+  width: 44px;
+  height: 44px;
+}
+.studio-sidebar.is-mobile
+  :is(.bot-history, .bot-heading__action, .bot-recent .bot-thread__open) {
+  min-height: 44px;
+}
+
+/* Ditto's card shares its line with the fold toggle and its menu. */
+.bot-primary__line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.bot-primary__line > .bot-primary__card {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Folds an agent's recent threads: a quiet line above them, indented to
+   the agent's name. */
+.bot-row__toggle {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  margin-left: 48px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.bot-row__toggle:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+
+/* The agent's ··· menu sits in the hover slot; it stays while open. */
+.bot-row__line .bot-row__menu {
+  display: inline-grid;
+  place-items: center;
+  width: auto;
+  height: auto;
+  margin-right: 4px;
+}
+
+.bot-row__line:has([data-expanded]) .bot-row__threads {
+  opacity: 1;
+}
+
+.agent-row-menu__danger {
+  color: var(--v2-danger, #e5484d);
+}
+
+@media (pointer: coarse) {
+  .bot-row__toggle {
+    min-height: 44px;
+  }
+}
+.studio-sidebar.is-mobile .bot-row__toggle {
+  min-height: 44px;
+}
+.studio-sidebar.is-mobile .agent-row-menu {
+  width: 44px;
+  height: 44px;
+  flex-basis: 44px;
+}
+
+/* Phone drawer: the + is also the first item of the ··· menu, so the row
+   drops it and gives the agent's name the room. */
+.studio-sidebar.is-mobile .bot-row__line .bot-row__threads:not(.bot-row__menu) {
+  display: none;
+}

@@ -10,7 +10,7 @@ import {
   Trash2,
   Wifi,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
@@ -40,9 +40,9 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import {
-  V2SettingsIntro,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useDeleteHippiusStorage,
@@ -932,8 +932,8 @@ const StorageTabContent: Component = () => {
   }
 
   return (
-    <V2SettingsPage class="v2-storage-settings-page">
-      <V2SettingsIntro
+    <SettingsPage class="storage-settings-page">
+      <SettingsIntro
         title={<T>Storage destination</T>}
         description={
           <T>
@@ -1365,7 +1365,7 @@ const StorageTabContent: Component = () => {
           </div>
         </Match>
       </SolidSwitch>
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 

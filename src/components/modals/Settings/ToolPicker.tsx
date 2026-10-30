@@ -1,4 +1,4 @@
-import { Check, Search } from "@/components/v2/V2AppIcons"
+import { Check, Search } from "@/components/shell/AppIcons"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { MCPTool } from "@/api/mcpTools"
 import { Input } from "@/components/ui/input"

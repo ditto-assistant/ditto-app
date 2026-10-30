@@ -71,8 +71,8 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   ),
 }))
 
-vi.mock("@/components/v2/V2Brand", () => ({
-  V2Icon: (props: { name: string }) => (
+vi.mock("@/components/shell/Brand", () => ({
+  BrandIcon: (props: { name: string }) => (
     <svg aria-hidden="true" data-v2-icon={props.name} />
   ),
 }))

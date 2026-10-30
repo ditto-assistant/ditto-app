@@ -1051,7 +1051,7 @@ describe("GenUICard options sections", () => {
       expect(getByRole("button", { name: "Sent" })).toBeInTheDocument()
     )
     expect(
-      container.querySelectorAll(".v2-gen-ui-item.is-selectable")
+      container.querySelectorAll(".gen-ui-item.is-selectable")
     ).toHaveLength(0)
     stop()
   })

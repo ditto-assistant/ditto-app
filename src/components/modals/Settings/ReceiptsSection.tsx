@@ -1,5 +1,5 @@
 import { deepData, queryData } from "@/lib/queryData"
-import "./V2UsageSettings.css"
+import "./UsageSettings.css"
 import { Receipt as ReceiptIcon } from "lucide-solid"
 import {
   Component,
@@ -110,7 +110,7 @@ const ReceiptsSection: Component = () => {
         </div>
       </div>
 
-      <div class="v2-receipt-filters mt-3 flex min-w-0 flex-wrap items-center gap-2">
+      <div class="receipt-filters mt-3 flex min-w-0 flex-wrap items-center gap-2">
         <For each={LEG_FILTERS}>
           {(f) => (
             <Button
@@ -123,7 +123,7 @@ const ReceiptsSection: Component = () => {
             </Button>
           )}
         </For>
-        <label class="v2-receipt-app-filter ml-auto flex min-w-0 items-center gap-2 text-sm">
+        <label class="receipt-app-filter ml-auto flex min-w-0 items-center gap-2 text-sm">
           <span class="text-muted-foreground">
             <T>App</T>
           </span>
@@ -183,7 +183,7 @@ const ReceiptsSection: Component = () => {
       </Show>
       <Show when={query.isSuccess && (data()?.receipts.length ?? 0) > 0}>
         <div class="mt-3 overflow-x-auto">
-          <table class="v2-receipts-table w-full text-left text-sm">
+          <table class="receipts-table w-full text-left text-sm">
             <thead class="text-xs text-muted-foreground">
               <tr>
                 <th class="py-1 pr-3 font-medium">

@@ -174,19 +174,19 @@ export function NativeNotificationPermissionDialog(props: {
     >
       <DialogContent
         hideCloseButton
-        class="v2-feedback-dialog sm:max-w-sm"
+        class="feedback-dialog sm:max-w-sm"
         aria-busy={props.busy}
       >
-        <DialogHeader class="v2-feedback-dialog-header">
-          <div class="v2-top-drawer-feedback-heading">
-            <span class="v2-top-drawer-feedback-icon">
+        <DialogHeader class="feedback-dialog-header">
+          <div class="top-drawer-feedback-heading">
+            <span class="top-drawer-feedback-icon">
               <Info size={20} aria-hidden="true" />
             </span>
-            <DialogTitle class="v2-top-drawer-feedback-title">
+            <DialogTitle class="top-drawer-feedback-title">
               <T>Enable notifications?</T>
             </DialogTitle>
           </div>
-          <DialogDescription class="v2-top-drawer-feedback-description">
+          <DialogDescription class="top-drawer-feedback-description">
             <T>
               Get notified when replies and tasks are ready, even while Ditto is
               closed. You can change this in Settings anytime.
@@ -194,21 +194,21 @@ export function NativeNotificationPermissionDialog(props: {
           </DialogDescription>
         </DialogHeader>
         <Show when={props.error}>
-          <div role="alert" class="v2-feedback-dialog-error">
+          <div role="alert" class="feedback-dialog-error">
             <TriangleAlert size={20} aria-hidden="true" />
             <p>
               <T>Couldn't request notification access. Please try again.</T>
             </p>
           </div>
         </Show>
-        <div class="v2-confirmation-actions flex flex-col items-center gap-2">
+        <div class="confirmation-actions flex flex-col items-center gap-2">
           <Button
             variant="ghost"
-            class="v2-notification-action is-primary"
+            class="notification-action is-primary"
             disabled={props.busy}
             onClick={() => void props.onAllow()}
           >
-            <span class="v2-notification-action-label">
+            <span class="notification-action-label">
               <span class="is-reserved" aria-hidden="true">
                 <T>Allow notifications</T>
               </span>
@@ -221,7 +221,7 @@ export function NativeNotificationPermissionDialog(props: {
             </span>
           </Button>
           <Button
-            class="v2-notification-action"
+            class="notification-action"
             variant="ghost"
             disabled={props.busy}
             onClick={props.onIgnore}
@@ -229,7 +229,7 @@ export function NativeNotificationPermissionDialog(props: {
             <T>Not now</T>
           </Button>
           <Button
-            class="v2-notification-action"
+            class="notification-action"
             variant="ghost"
             disabled={props.busy}
             onClick={props.onIgnoreForever}

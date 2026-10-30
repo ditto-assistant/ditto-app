@@ -5,7 +5,7 @@ import {
   Loader2,
   Repeat,
   Workflow,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,

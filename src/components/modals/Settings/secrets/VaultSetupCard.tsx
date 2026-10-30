@@ -1,4 +1,4 @@
-import { ShieldCheck } from "@/components/v2/V2AppIcons"
+import { ShieldCheck } from "@/components/shell/AppIcons"
 import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
@@ -32,7 +32,7 @@ interface VaultSetupCardProps {
  * First-time vault setup, and the recovery-code handoff.
  *
  * Ported from `v2` (same path). Differences from `v2`, all deliberate:
- * - the icon comes from lucide-solid, because `main` has no V2AppIcons;
+ * - the icon comes from lucide-solid, because `main` has no AppIcons;
  * - `mutate` is not given its own `onError`, because useSetupVault already
  *   toasts — passing both showed every failure twice;
  * - `onRecoveryCodeShown`, see above;

@@ -21,7 +21,7 @@ import DittoGlyph from "@/components/brand/DittoGlyph"
 import DittoLoader from "@/components/brand/DittoLoader"
 import DittoLogo from "@/components/brand/DittoLogo"
 import DittoThinking from "@/components/brand/DittoThinking"
-import { V2AppMark, V2Icon } from "@/components/v2/V2Brand"
+import { AppMark, BrandIcon } from "@/components/shell/Brand"
 import { cn } from "@/lib/utils"
 import {
   resolveBoolean,
@@ -93,10 +93,10 @@ function A2UIIcon(props: { name: IconName; size?: number; class?: string }) {
     <Show
       when={props.name !== "ditto"}
       fallback={
-        <V2AppMark size={props.size ?? 20} label="" class={props.class} />
+        <AppMark size={props.size ?? 20} label="" class={props.class} />
       }
     >
-      <V2Icon
+      <BrandIcon
         name={props.name as Exclude<IconName, "ditto">}
         size={props.size ?? 20}
         class={props.class}
@@ -2033,11 +2033,11 @@ export function A2UISurface(props: A2UISurfaceProps) {
   // tree must be built INSIDE the provider below to see the file host.
   const content = () => (
     <div
-      // `v2-portal-scope` resolves the --v2-* tokens when this renders
+      // `portal-scope` resolves the --v2-* tokens when this renders
       // outside the shell (portals, docs, exports).
       class={cn(
         "ditto-a2ui",
-        !props.inShell && "v2-portal-scope",
+        !props.inShell && "portal-scope",
         props.theme === "dark" && "dark",
         props.class
       )}

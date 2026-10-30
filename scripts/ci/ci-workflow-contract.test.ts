@@ -303,8 +303,8 @@ test("native platform, composer, and runner changes select automatic coverage", 
     "src/App.tsx",
     "src/lib/nativeKeyboardMotion.ts",
     "src/lib/androidNavigationSurface.ts",
-    "src/components/v2/V2Chat.tsx",
-    "src/components/v2/v2.css",
+    "src/components/shell/Chat.tsx",
+    "src/components/shell/app.css",
     "src/components/SendMessage.tsx",
     "src/styles/layouts/chat.css",
     "scripts/tests/run-native-android-ci.sh",
@@ -337,9 +337,9 @@ test("keyboard, composer, viewport and native changes select the iOS keyboard su
     "src/lib/nativeKeyboardMotion.ts",
     "src/lib/platform.ts",
     "src/components/SendMessage.tsx",
-    "src/components/v2/V2Chat.tsx",
-    "src/components/v2/V2FilePreview.tsx",
-    "src/components/v2/v2.css",
+    "src/components/shell/Chat.tsx",
+    "src/components/files/FilePreview.tsx",
+    "src/components/shell/app.css",
     "src/styles/layouts/chat.css",
     "src/App.tsx",
     "index.html",
@@ -364,6 +364,6 @@ test("keyboard, composer, viewport and native changes select the iOS keyboard su
     classify(["docs/readme.md", "src/api/services.ts"]),
     "keyboard=false"
   )
-  assert.equal(classify(["src/components/v2/V2Sidebar.tsx"]), "keyboard=false")
+  assert.equal(classify(["src/components/shell/Sidebar.tsx"]), "keyboard=false")
   assert.equal(classify([]), "keyboard=true", "Empty diff fails closed")
 })

@@ -127,7 +127,7 @@ export default function DocumentToolbarScrollbar(
     event.preventDefault()
     const isThumb =
       event.target instanceof Element &&
-      !!event.target.closest(".v2-doc-toolbar-scrollbar-thumb")
+      !!event.target.closest(".doc-toolbar-scrollbar-thumb")
     grabOffset = isThumb
       ? event.clientX - element.getBoundingClientRect().left - thumbOffset()
       : thumbWidth() / 2
@@ -187,7 +187,7 @@ export default function DocumentToolbarScrollbar(
     <Show when={maxOffset() > 1}>
       <div
         ref={setTrack}
-        class={["v2-doc-toolbar-scrollbar", { "is-dragging": dragging() }]}
+        class={["doc-toolbar-scrollbar", { "is-dragging": dragging() }]}
         role="scrollbar"
         tabindex={0}
         aria-label={t("Scroll formatting tools")}
@@ -204,7 +204,7 @@ export default function DocumentToolbarScrollbar(
         onKeyDown={handleKeyDown}
       >
         <div
-          class="v2-doc-toolbar-scrollbar-thumb"
+          class="doc-toolbar-scrollbar-thumb"
           aria-hidden="true"
           style={{
             width: `${thumbWidth()}px`,

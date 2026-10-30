@@ -274,7 +274,7 @@ describe("QuickSearch keyboard navigation", () => {
     flush()
     const picker = await screen.findByRole("dialog", { name: "Quick search" })
     expect(picker.closest("#v2-top-drawer-root")).not.toBeNull()
-    expect(picker).toHaveClass("v2-top-drawer-dialog")
+    expect(picker).toHaveClass("top-drawer-dialog")
     expect(screen.getAllByRole("dialog")).toHaveLength(1)
     await waitFor(() => expect(searchInput()).toHaveFocus())
     fireEvent.click(screen.getByRole("button", { name: /Ditto Features/ }))
@@ -822,7 +822,7 @@ describe("QuickSearch keyboard navigation", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(search).not.toHaveAttribute("aria-modal")
     expect(search).not.toHaveAttribute("data-modal-root")
-    expect(search.querySelector(".v2-quick-search-backdrop")).toBeNull()
+    expect(search.querySelector(".quick-search-backdrop")).toBeNull()
     expect(
       screen
         .getByRole("button", { name: "Page action" })
@@ -888,7 +888,7 @@ describe("QuickSearch keyboard navigation", () => {
     ))
     const search = screen.getByRole("search", { name: "Search Ditto" })
     const input = searchInput()
-    const results = search.querySelector(".v2-quick-search-results")
+    const results = search.querySelector(".quick-search-results")
     const availableHeight = () =>
       search.style.getPropertyValue("--v2-search-available-height")
     fireEvent.input(input, { target: { value: "ditto" } })
@@ -908,7 +908,7 @@ describe("QuickSearch keyboard navigation", () => {
     expect(availableHeight()).toBe("358px")
     expect(searchInput()).toBe(input)
     expect(input).toHaveValue("ditto")
-    expect(search.querySelector(".v2-quick-search-results")).toBe(results)
+    expect(search.querySelector(".quick-search-results")).toBe(results)
     expect(screen.getByText("Ditto Features")).toBeInTheDocument()
 
     viewport.height = 20
@@ -1014,7 +1014,7 @@ describe("QuickSearch keyboard navigation", () => {
     ]
     const [open, setOpen] = createSignal(true)
     const view = render(() => (
-      <header class="v2-shell-header" style={{ "--v2-motion-state": "190ms" }}>
+      <header class="shell-header" style={{ "--v2-motion-state": "190ms" }}>
         <QuickSearch
           isOpen={open()}
           presentation="header"
@@ -1033,7 +1033,7 @@ describe("QuickSearch keyboard navigation", () => {
     expect(fileMocks.enabled?.()).toBe(true)
     setOpen(false)
     flush()
-    expect(view.container.querySelector(".v2-quick-search")).toBe(search)
+    expect(view.container.querySelector(".quick-search")).toBe(search)
     expect(row.isConnected).toBe(true)
     expect(input).toHaveValue("research")
     expect(search).toHaveAttribute("data-closing", "true")
@@ -1103,7 +1103,7 @@ describe("QuickSearch keyboard navigation", () => {
       ))
       setOpen(false)
       flush()
-      expect(view.container.querySelector(".v2-quick-search")).toBeNull()
+      expect(view.container.querySelector(".quick-search")).toBeNull()
       expect(mockUnifiedSearchState.clear).toHaveBeenCalledOnce()
     }
   )
@@ -1122,7 +1122,7 @@ describe("QuickSearch keyboard navigation", () => {
       ))
       setOpen(false)
       flush()
-      expect(view.container.querySelector(".v2-quick-search")).toBeNull()
+      expect(view.container.querySelector(".quick-search")).toBeNull()
       expect(mockUnifiedSearchState.clear).toHaveBeenCalledOnce()
     }
   )
@@ -1143,7 +1143,7 @@ describe("QuickSearch keyboard navigation", () => {
     motionPolicy.spatial = false
     document.documentElement.dataset.interfaceMotion = "reduced"
     await Promise.resolve()
-    expect(view.container.querySelector(".v2-quick-search")).toBeNull()
+    expect(view.container.querySelector(".quick-search")).toBeNull()
     expect(mockUnifiedSearchState.clear).toHaveBeenCalledOnce()
   })
 

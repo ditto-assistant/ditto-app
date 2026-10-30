@@ -1,4 +1,4 @@
-import "@/components/code/V2Code.css"
+import "@/components/code/Code.css"
 import { useQuery } from "@tanstack/solid-query"
 import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js"
 import { listAgentProjects, setAgentProjects } from "@/api/projects"
@@ -91,17 +91,17 @@ export function AgentProjectsDialog(props: {
         </DialogHeader>
         <Switch>
           <Match when={attached.status === "error"}>
-            <p class="v2-code-repo-note" role="status">
+            <p class="code-repo-note" role="status">
               <T>Couldn't load this Ditto's projects.</T>
             </p>
           </Match>
           <Match when={!selected()}>
-            <p class="v2-code-repo-note" role="status">
+            <p class="code-repo-note" role="status">
               <T>Loading projects…</T>
             </p>
           </Match>
           <Match when={projects.projects().length === 0}>
-            <p class="v2-code-repo-note">
+            <p class="code-repo-note">
               <T>
                 No projects in this space yet. Start a Ditto Code task in a
                 repository and it becomes a project.
@@ -109,7 +109,7 @@ export function AgentProjectsDialog(props: {
             </p>
           </Match>
           <Match when={true}>
-            <div class="v2-code-repo-list" role="group">
+            <div class="code-repo-list" role="group">
               <For each={projects.projects()}>
                 {(project) => (
                   <button
@@ -119,7 +119,7 @@ export function AgentProjectsDialog(props: {
                       (selected()?.has(project.id) ?? false) ? "true" : "false"
                     }
                     class={[
-                      "v2-code-repo-option",
+                      "code-repo-option",
                       {
                         "is-current": selected()?.has(project.id) ?? false,
                       },
@@ -128,11 +128,11 @@ export function AgentProjectsDialog(props: {
                     data-project-id={project.id}
                     onClick={() => toggle(project.id)}
                   >
-                    <span class="v2-code-repo-check" aria-hidden="true">
+                    <span class="code-repo-check" aria-hidden="true">
                       <Show when={selected()?.has(project.id)}>✓</Show>
                     </span>
-                    <span class="v2-code-repo-option-name">{project.name}</span>
-                    <span class="v2-code-repo-option-meta">
+                    <span class="code-repo-option-name">{project.name}</span>
+                    <span class="code-repo-option-meta">
                       {project.repos.map((repo) => repo.name).join(", ")}
                     </span>
                   </button>

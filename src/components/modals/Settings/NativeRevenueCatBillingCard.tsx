@@ -8,7 +8,7 @@ import {
   Loader2,
   RotateCcw,
   Sparkles,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
@@ -25,9 +25,9 @@ import {
 } from "@/api/subscriptions"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsGroup,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAppStorefront } from "@/hooks/useAppStorefront"
 import { useAuth } from "@/hooks/useAuth"
@@ -1031,7 +1031,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
           : "mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 md:p-6"
       }
     >
-      <V2SettingsGroup
+      <SettingsGroup
         title={
           <span class="flex items-center gap-2">
             <CreditCard class="h-4 w-4 text-muted-foreground" />
@@ -1053,7 +1053,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         }
       >
         <Show when={userQuery.isError}>
-          <V2SettingsRow
+          <SettingsRow
             tone="warning"
             role="alert"
             title={<T>Billing profile unavailable</T>}
@@ -1077,7 +1077,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
           />
         </Show>
         <Show when={!hasActiveWebBilling()}>
-          <V2SettingsRow
+          <SettingsRow
             title={<T>Status</T>}
             action={
               <Show
@@ -1093,7 +1093,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
             }
           />
         </Show>
-        <V2SettingsRow
+        <SettingsRow
           title={balanceLabel()}
           action={
             <Show
@@ -1114,7 +1114,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
             canShowTestFlightBillingFields(account(), billingEnvironment())
           }
         >
-          <V2SettingsRow
+          <SettingsRow
             title={<T>Status - TestFlight</T>}
             tone="warning"
             action={
@@ -1128,7 +1128,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
             hasVisibleTestBalance(account(), billingEnvironment())
           }
         >
-          <V2SettingsRow
+          <SettingsRow
             title={testBalanceLabel()}
             tone="warning"
             action={
@@ -1138,10 +1138,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
             }
           />
         </Show>
-      </V2SettingsGroup>
+      </SettingsGroup>
 
       <Show when={!hasActiveWebBilling() || canShowExternalWebBilling()}>
-        <V2SettingsGroup title={<T>Subscription</T>} bodyClass="space-y-3 p-4">
+        <SettingsGroup title={<T>Subscription</T>} bodyClass="space-y-3 p-4">
           <Show
             when={hasActiveWebBilling()}
             fallback={
@@ -1614,16 +1614,16 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
               </Button>
             </div>
           </Show>
-        </V2SettingsGroup>
+        </SettingsGroup>
       </Show>
 
-      <V2SettingsGroup title={<T>Top up credits</T>} bodyClass="p-4">
+      <SettingsGroup title={<T>Top up credits</T>} bodyClass="p-4">
         <NativeCreditTopUpSection
           onPurchaseConfirmed={handleCreditTopUpConfirmed}
           showWebPurchaseLink={canShowExternalWebBilling()}
           footer={<ApplePurchaseLegalCopy />}
         />
-      </V2SettingsGroup>
+      </SettingsGroup>
     </div>
   )
 }

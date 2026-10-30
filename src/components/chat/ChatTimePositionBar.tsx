@@ -6,7 +6,7 @@ import {
   onSettled,
   Show,
 } from "solid-js"
-import { ArrowDown, ArrowUp, ChevronDown } from "@/components/v2/V2AppIcons"
+import { ArrowDown, ArrowUp, ChevronDown } from "@/components/shell/AppIcons"
 import {
   DropdownMenu,
   DropdownMenuContent,

@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from "@/components/v2/V2AppIcons"
+import { ChevronLeft, ChevronRight } from "@/components/shell/AppIcons"
 import { Component, createSignal, For, onCleanup, onSettled } from "solid-js"
 import { ContentV2 } from "@/api/getMemories"
 import { msg, useT } from "@/i18n"

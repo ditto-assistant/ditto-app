@@ -56,7 +56,7 @@ export default function DocumentEditorFind(props: {
   }
   return (
     <section
-      class="v2-doc-search-panel"
+      class="doc-search-panel"
       role="search"
       aria-label={t(msg("Find in document"))}
       onKeyDown={(event) => {
@@ -68,7 +68,7 @@ export default function DocumentEditorFind(props: {
         }
       }}
     >
-      <div class="v2-doc-find-row">
+      <div class="doc-find-row">
         <label class="sr-only" for={id}>
           {t(msg("Find in document"))}
         </label>
@@ -117,7 +117,7 @@ export default function DocumentEditorFind(props: {
           <X size={18} />
         </button>
       </div>
-      <div class="v2-doc-find-meta">
+      <div class="doc-find-meta">
         <span role="status" aria-live="polite">
           {notice() ||
             (query()
@@ -149,7 +149,7 @@ export default function DocumentEditorFind(props: {
           placeholder={t(msg("Replace with"))}
           onInput={(event) => setReplacement(event.currentTarget.value)}
         />
-        <div class="v2-doc-find-actions">
+        <div class="doc-find-actions">
           <button
             type="button"
             disabled={!matches().length}

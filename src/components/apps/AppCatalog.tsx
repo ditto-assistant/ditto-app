@@ -104,9 +104,9 @@ import {
   SettingsAppStatusPill,
 } from "../modals/Settings/SettingsAppShell"
 import ConnectorLogo from "../connectors/ConnectorLogo"
-import { V2DirectorySearch } from "../v2/V2DirectorySearch"
-import "../v2/V2StudioDirectories.css"
-import "../v2/V2StudioConnections.css"
+import { DirectorySearch } from "../files/DirectorySearch"
+import "../shell/StudioDirectories.css"
+import "../shell/StudioConnections.css"
 import {
   compareCatalogSearchResults,
   presentComposioApp,
@@ -1288,7 +1288,7 @@ export const AppCatalog: Component<{
 
   return (
     <section
-      class="space-y-4 v2-studio-catalog"
+      class="space-y-4 studio-catalog"
       data-directory={props.connectionDirectory ? "true" : undefined}
       data-view={props.connectionDirectory ? "directory" : view()}
       aria-label={
@@ -1425,8 +1425,8 @@ export const AppCatalog: Component<{
         </header>
       </Show>
 
-      <div class="v2-connection-filters flex flex-col gap-2 sm:flex-row sm:flex-wrap xl:flex-nowrap">
-        <V2DirectorySearch
+      <div class="connection-filters flex flex-col gap-2 sm:flex-row sm:flex-wrap xl:flex-nowrap">
+        <DirectorySearch
           value={searchInput()}
           onInput={setSearchInput}
           ariaLabel={
@@ -1489,7 +1489,7 @@ export const AppCatalog: Component<{
 
       <Show when={props.connectionDirectory}>
         <div
-          class="v2-connector-status-pills flex flex-wrap gap-2"
+          class="connector-status-pills flex flex-wrap gap-2"
           role="group"
           aria-label={t(msg("Connection views"))}
         >
@@ -1516,7 +1516,7 @@ export const AppCatalog: Component<{
                   )
                 }
                 class={cn(
-                  "v2-connector-status-pill min-h-11 min-w-0 rounded-full px-3 py-2 text-sm! font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "connector-status-pill min-h-11 min-w-0 rounded-full px-3 py-2 text-sm! font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   !suggested() && directoryView() === item.id
                     ? "bg-foreground text-background!"
                     : "bg-muted text-muted-foreground hover:bg-accent/50 hover:text-foreground"
@@ -1536,7 +1536,7 @@ export const AppCatalog: Component<{
                 setSuggested(next)
               }}
               class={cn(
-                "v2-connector-status-pill min-h-11 min-w-0 rounded-full px-3 py-2 text-sm! font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "connector-status-pill min-h-11 min-w-0 rounded-full px-3 py-2 text-sm! font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 suggested()
                   ? "bg-foreground text-background!"
                   : "bg-muted text-muted-foreground hover:bg-accent/50 hover:text-foreground"
@@ -1558,7 +1558,7 @@ export const AppCatalog: Component<{
                 )
               }
               class={cn(
-                "v2-connector-status-pill min-h-11 min-w-0 rounded-full px-3 py-2 text-sm! font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "connector-status-pill min-h-11 min-w-0 rounded-full px-3 py-2 text-sm! font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 directoryView() === "attention"
                   ? "bg-foreground text-background!"
                   : "bg-muted text-muted-foreground hover:bg-accent/50 hover:text-foreground"
@@ -1576,7 +1576,7 @@ export const AppCatalog: Component<{
         {(app) => (
           <section
             ref={connectionReview}
-            class="v2-connection-capability-preview"
+            class="connection-capability-preview"
             tabindex="-1"
             onKeyDown={(event) => {
               if (event.key === "Escape") {
@@ -1588,9 +1588,9 @@ export const AppCatalog: Component<{
               name: app().name,
             })}
           >
-            <div class="v2-connection-preview-heading">
+            <div class="connection-preview-heading">
               <AppIcon url={app().iconUrl} alt="" class="h-10 w-10 shrink-0" />
-              <div class="v2-connection-preview-copy">
+              <div class="connection-preview-copy">
                 <h2>{app().name}</h2>
                 <p>
                   <T>What this connection adds</T>
@@ -1605,8 +1605,8 @@ export const AppCatalog: Component<{
                 ×
               </Button>
             </div>
-            <p class="v2-connection-preview-description">{app().description}</p>
-            <div class="v2-connection-preview-facts">
+            <p class="connection-preview-description">{app().description}</p>
+            <div class="connection-preview-facts">
               <span>
                 <T>
                   <Var>{app().toolCount}</Var> tools
@@ -1621,7 +1621,7 @@ export const AppCatalog: Component<{
               </Show>
               <For each={app().categories}>{(name) => <span>{name}</span>}</For>
             </div>
-            <p class="v2-connection-preview-access">
+            <p class="connection-preview-access">
               <T>
                 Choose an account and review the requested access in the
                 connection window.
@@ -1829,7 +1829,7 @@ export const AppCatalog: Component<{
           >
             <div
               class={cn(
-                "v2-studio-catalog-results",
+                "studio-catalog-results",
                 view() === "list"
                   ? "overflow-hidden rounded-lg border border-border divide-y divide-border"
                   : "grid grid-cols-2 gap-1 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
@@ -1892,7 +1892,7 @@ export const AppCatalog: Component<{
                                 </Button>
                               ) : (
                                 <span
-                                  class="v2-connection-action-label"
+                                  class="connection-action-label"
                                   aria-hidden="true"
                                 >
                                   {app.manageOnly
@@ -2340,13 +2340,13 @@ const CatalogApp: Component<{
       <SettingsAppRow
         statusInSummary
         icon={
-          <AppIcon url={props.app.iconUrl} alt="" class="v2-connection-logo" />
+          <AppIcon url={props.app.iconUrl} alt="" class="connection-logo" />
         }
         name={props.app.name}
         summary={
           <>
             <Show when={props.app.connections.length > 0}>
-              <span class="v2-connection-account-summary block">
+              <span class="connection-account-summary block">
                 {props.app.connections
                   .map((connection) =>
                     connectionAccountName(
@@ -2384,7 +2384,7 @@ const CatalogApp: Component<{
         }
         action={
           <Show when={canConnect()}>
-            <span class="v2-connection-action-label" aria-hidden="true">
+            <span class="connection-action-label" aria-hidden="true">
               {needsAttention()
                 ? t(msg("Review connection"))
                 : props.app.connections.length > 0

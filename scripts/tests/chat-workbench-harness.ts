@@ -386,7 +386,7 @@ async function run(page: Page, result: Result) {
     .getByRole("button", { name: "Open document", exact: true })
     .click()
 
-  const preview = page.locator(".v2-file-preview:visible").last()
+  const preview = page.locator(".file-preview:visible").last()
   const editor = preview.getByRole("textbox", {
     name: "Markdown artifact content",
     exact: true,
@@ -418,7 +418,7 @@ async function run(page: Page, result: Result) {
   await editor.pressSequentially(suffix)
   const dirtyText = await editor.innerText()
   assert(dirtyText.includes(suffix))
-  const back = preview.locator(".v2-preview-back")
+  const back = preview.locator(".preview-back")
   await back.click()
   const leave = page.getByRole("dialog", {
     name: "Save changes before leaving?",

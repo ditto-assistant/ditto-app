@@ -27,8 +27,8 @@ import assets from "./assets.json"
 import elementIconAssets from "./element-icon-assets.json"
 import { elementIconSource } from "./elementIconSource"
 import "@/styles/global.css"
-import "@/components/v2/v2.css"
-import "@/components/v2/V2StudioTheme.css"
+import "@/components/shell/app.css"
+import "@/components/shell/StudioTheme.css"
 import "./frame.css"
 
 configurePassivePreview()
@@ -126,7 +126,7 @@ function Frame() {
     <Errored fallback={error}>
       <Loading fallback={<div class="catalog-context">Loading</div>}>
         <div
-          class="v2-product-shell v2-studio-shell catalog-element-root"
+          class="product-shell studio-shell catalog-element-root"
           data-catalog-ready
         >
           <Content />

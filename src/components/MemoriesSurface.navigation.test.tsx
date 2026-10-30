@@ -77,7 +77,7 @@ vi.mock("@/components/SubjectSurface", () => {
   }
 })
 
-vi.mock("@/components/v2/V2ProfileMenu", () => ({
+vi.mock("@/components/shell/ProfileMenu", () => ({
   default: () => <button type="button">Profile</button>,
 }))
 
