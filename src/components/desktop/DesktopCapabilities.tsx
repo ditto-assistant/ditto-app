@@ -96,7 +96,16 @@ export default function DesktopCapabilities() {
     if (value) setOmnisynth(value)
   }
 
+  // The native browser and terminal are owned per account; close the previous
+  // account's by its own uid before this panel switches to the next one.
+  let shownAccount: string | undefined
   createEffect(uid, (account) => {
+    const previous = shownAccount
+    shownAccount = account
+    if (previous && previous !== account) {
+      if (browserOpen()) void api?.browserHide(previous)
+      if (terminalOpen()) void api?.terminalClose(previous, TERMINAL_KEY)
+    }
     setMemory(undefined)
     setMatches([])
     setPi(undefined)

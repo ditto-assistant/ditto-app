@@ -74,7 +74,10 @@ function createAuraWindow({ getSetting, setSetting, onGone = () => {} }) {
 
   const open = async () => {
     if (window && !window.isDestroyed()) return window;
-    await ensureMicrophoneAccess();
+    if (!(await ensureMicrophoneAccess()))
+      throw new Error(
+        "Live needs microphone access. Allow Ditto in System Settings > Privacy & Security > Microphone.",
+      );
     const { x, y } = clampAuraPosition(getSetting(POSITION_SETTING, null), workAreas());
     window = new BrowserWindow({
       x,

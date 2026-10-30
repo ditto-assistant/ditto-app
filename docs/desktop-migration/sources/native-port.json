@@ -129,7 +129,8 @@
     "destination": "desktop/runtime/src/live/aura-window.cjs",
     "sha256": "95f164171cefda1e0dac0ebe9d446d766eebfadd6b3f77c896660c69ea47b586",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "95f164171cefda1e0dac0ebe9d446d766eebfadd6b3f77c896660c69ea47b586"
+    "destinationSha256": "ed91b6eb8cfdc4288a97c637de766970aa9c775956f9b8d9301a95a1de223b1a",
+    "adaptation": "Refuse to open the Live aura when microphone access is denied (Ditto Review High)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -176,7 +177,8 @@
     "destination": "desktop/runtime/src/memory.cjs",
     "sha256": "8bacab95316497948d78e3d09b67ad5383a73a758e5f1b2bf2dd1d2c9706314d",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "8bacab95316497948d78e3d09b67ad5383a73a758e5f1b2bf2dd1d2c9706314d"
+    "destinationSha256": "5f538e74f77c48c044fd8fd5ad129541aaecf57a0f58448df2e9960135d4daf3",
+    "adaptation": "Reject cloud bundle export on stream errors and remove the partial file (Ditto Review High)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -351,7 +353,8 @@
     "destination": "desktop/runtime/tests/memory.node-test.cjs",
     "sha256": "d01887b737e95de717589fbdeddab1710444d187d2ecfce4ab254dc9a010a740",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "d01887b737e95de717589fbdeddab1710444d187d2ecfce4ab254dc9a010a740"
+    "destinationSha256": "eb7fd464c1e475721bbabcf3bfad9323477b009075bfc54c325aef08f962c929",
+    "adaptation": "Add a write-failure export regression test (Ditto Review High)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

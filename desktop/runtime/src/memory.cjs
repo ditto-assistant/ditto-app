@@ -709,25 +709,50 @@ class MemoryStore {
     const destination = path.join(this.dataDir, "cloud-upload-ready.jsonl");
     const temp = `${destination}.tmp`;
     const out = fs.createWriteStream(temp, { mode: 0o600 });
-    const seenCode = new Set();
-    for (const doc of this.db
-      .prepare(
-        "SELECT source,path,part,role,title,body,modified_at,digest FROM docs ORDER BY source,path,part",
-      )
-      .iterate()) {
-      if (doc.source === "code") {
-        if (seenCode.has(doc.digest)) continue;
-        seenCode.add(doc.digest);
-      }
-      const { digest: _digest, ...payload } = doc;
-      if (!out.write(`${JSON.stringify({ format: "ditto-local-memory-v1", ...payload })}\n`)) {
-        await new Promise((resolve) => out.once("drain", resolve));
-      }
-    }
-    await new Promise((resolve, reject) => {
-      out.on("error", reject);
-      out.end(resolve);
+    // Listen before the first write: a full disk must reject the export, not
+    // surface as an uncaught stream error in the host process.
+    let failure = null;
+    out.on("error", (error) => {
+      failure ??= error;
     });
+    const settled = () =>
+      new Promise((resolve, reject) => {
+        if (failure) return reject(failure);
+        const done = (error) => {
+          out.off("drain", done);
+          out.off("error", done);
+          if (error) reject(error);
+          else resolve();
+        };
+        out.once("drain", done);
+        out.once("error", done);
+      });
+    try {
+      const seenCode = new Set();
+      for (const doc of this.db
+        .prepare(
+          "SELECT source,path,part,role,title,body,modified_at,digest FROM docs ORDER BY source,path,part",
+        )
+        .iterate()) {
+        if (failure) throw failure;
+        if (doc.source === "code") {
+          if (seenCode.has(doc.digest)) continue;
+          seenCode.add(doc.digest);
+        }
+        const { digest: _digest, ...payload } = doc;
+        if (!out.write(`${JSON.stringify({ format: "ditto-local-memory-v1", ...payload })}\n`))
+          await settled();
+      }
+      await new Promise((resolve, reject) => {
+        if (failure) return reject(failure);
+        // end()'s callback receives the stream error instead of firing "error".
+        out.end((error) => (error || failure ? reject(error || failure) : resolve()));
+      });
+    } catch (error) {
+      out.destroy();
+      await fsp.rm(temp, { force: true });
+      throw error;
+    }
     await fsp.rename(temp, destination);
     return destination;
   }

@@ -421,3 +421,26 @@ for (const source of ["codex", "cursor"]) {
     },
   );
 }
+
+test("a cloud bundle write failure rejects the export instead of crashing the host", async (t) => {
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-export-failure-"));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const repo = path.join(root, "project");
+  await fsp.mkdir(repo);
+  execFileSync("git", ["init", "-q", repo]);
+  await fsp.writeFile(path.join(repo, "worker.cjs"), 'module.exports = "EXPORT_FAILURE_FIXTURE";\n');
+  const data = path.join(root, "data");
+  const store = new MemoryStore(data);
+  t.after(() => store.close());
+  await store.scan({ roots: [repo], trajectoryRoots: [] });
+  // A directory where the temporary file belongs makes the write stream fail.
+  await fsp.mkdir(path.join(data, "cloud-upload-ready.jsonl.tmp"));
+  const uncaught = [];
+  const onUncaught = (error) => uncaught.push(error);
+  process.on("uncaughtException", onUncaught);
+  t.after(() => process.off("uncaughtException", onUncaught));
+  await assert.rejects(store.exportCloudBundle(), /EISDIR|illegal operation/);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(uncaught, []);
+  assert.equal(fs.existsSync(path.join(data, "cloud-upload-ready.jsonl")), false);
+});

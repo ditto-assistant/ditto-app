@@ -156,7 +156,12 @@ export class TailnetEndpoint {
   async listen(): Promise<number> {
     if (this.server) return this.port!
     const server = createServer((request, response) => {
-      void this.onHttp(request, response)
+      // A peer that disconnects mid-body rejects the read; answer instead of
+      // letting the rejection reach the main process unhandled.
+      this.onHttp(request, response).catch(() => {
+        if (!response.headersSent) response.statusCode = 500
+        response.end()
+      })
     })
     const sockets = new this.options.ws.WebSocketServer({
       noServer: true,
