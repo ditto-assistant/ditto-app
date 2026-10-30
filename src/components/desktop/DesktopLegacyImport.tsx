@@ -3,7 +3,6 @@ import {
   createSignal,
   For,
   Match,
-  on,
   Show,
   Switch,
 } from "solid-js"
@@ -37,14 +36,12 @@ export default function DesktopLegacyImport() {
     else setFailed(true)
   }
   createEffect(
-    on(
-      () => user()?.uid,
-      (uid) => {
-        setStatus(undefined)
-        setFailed(false)
-        void refresh(uid)
-      }
-    )
+    () => user()?.uid,
+    (uid) => {
+      setStatus(undefined)
+      setFailed(false)
+      void refresh(uid)
+    }
   )
 
   const schedule = async (reviewID: string) => {
