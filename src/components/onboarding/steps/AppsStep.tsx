@@ -478,6 +478,7 @@ function AppMark(props: { app: OnboardingAppOption; icon: string }) {
           url={props.icon}
           alt=""
           fallbackLabel={props.app.name}
+          loading="eager"
           class="h-7 w-7 rounded-md"
         />
       </Show>
