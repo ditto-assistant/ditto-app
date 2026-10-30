@@ -13,6 +13,7 @@ import { createRequire } from "node:module"
 import { readDeviceNetworkStatus } from "./transport/status"
 import { installLegacyImport } from "./legacyImport"
 import { registerDesktopCapabilities } from "./capabilities"
+import { registerDesktopIdentity } from "./identity/register"
 import {
   appendFileSync,
   existsSync,
@@ -71,6 +72,7 @@ const nativeRequire = createRequire(import.meta.url)
 let localRuntime:
   | {
       status(): unknown
+      currentWorkspace(): string | null
       selectWorkspace(folder: string): unknown
       run(
         provider: string,
@@ -225,6 +227,10 @@ ipcMain.handle(
         case "status":
           return { ok: true, value: runtime.status() }
         case "choose-workspace": {
+          // The disposable smoke profile cannot drive a native folder dialog.
+          const smokeFolder = process.env.DITTO_DESKTOP_SMOKE_WORKSPACE
+          if (areSmokeHooksEnabled() && smokeFolder)
+            return { ok: true, value: runtime.selectWorkspace(smokeFolder) }
           const selection = await dialog.showOpenDialog({
             properties: ["openDirectory"],
           })
@@ -268,6 +274,18 @@ registerDesktopCapabilities({
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
+})
+
+registerDesktopIdentity({
+  trustedSender,
+  isQuitting: () => quitting,
+  appWebContents: desktopAppWebContents,
+  log: logDesktopError,
+  openExternal: openExternalAllowlisted,
+  selectedWorkspace: () => getLocalRuntime().currentWorkspace(),
+  smokeHooks: areSmokeHooksEnabled(),
+  desktopAppOrigin: desktopAppURL.origin,
+  authProviderOrigins: DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
 })
 
 let drained = false

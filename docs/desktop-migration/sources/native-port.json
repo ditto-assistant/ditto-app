@@ -231,7 +231,8 @@
     "destination": "desktop/runtime/src/remote.cjs",
     "sha256": "f01f4073f8df8e9edb5fca73423c417ef1e19f82d801fe0bb03189b035bfe32b",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "f01f4073f8df8e9edb5fca73423c417ef1e19f82d801fe0bb03189b035bfe32b"
+    "destinationSha256": "37ac08034c70c38cc4a7272975ecc9437028cc6635cd6edf3015363d7db5f770",
+    "adaptation": "Falls back to the self-contained CLI staged at desktop/runtime/cli when the package cannot be resolved (packaged app)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

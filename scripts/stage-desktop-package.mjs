@@ -76,7 +76,7 @@ writeFileSync(
 
 // Main and provider workers are already bundled. These activated native CJS
 // modules need QR and archive libraries; bundle those closures into the snapshot.
-for (const module of ["channels", "memory"]) {
+for (const module of ["channels", "memory", "devices", "ws"]) {
   await build({
     entryPoints: [resolve(`desktop/runtime/src/${module}.cjs`)],
     outfile: join(app, `desktop/runtime/src/${module}.cjs`),
@@ -87,7 +87,41 @@ for (const module of ["channels", "memory"]) {
     legalComments: "eof",
   })
 }
+// Remote Control and Teleport run the bundled Ditto CLI as a child process.
+// The builder's file patterns exclude node_modules, so stage it as one
+// self-contained file beside the runtime, where remote.cjs falls back to it.
+const cliPackage = JSON.parse(
+  readFileSync("node_modules/@heyditto/cli/package.json", "utf8")
+)
+const cliDir = join(app, "desktop/runtime/cli")
+await build({
+  entryPoints: [resolve("node_modules/@heyditto/cli/dist/cli.js")],
+  outfile: join(cliDir, "dist/cli.js"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  target: "node22",
+  legalComments: "eof",
+  banner: {
+    js: 'import { createRequire as __dittoCreateRequire } from "node:module"; const require = __dittoCreateRequire(import.meta.url);',
+  },
+})
+writeFileSync(
+  join(cliDir, "package.json"),
+  JSON.stringify(
+    {
+      name: cliPackage.name,
+      version: cliPackage.version,
+      type: "module",
+      license: cliPackage.license,
+    },
+    null,
+    2
+  ) + "\n"
+)
 for (const dependency of [
+  "@heyditto/cli",
+  "ws",
   "qrcode",
   "pngjs",
   "dijkstrajs",

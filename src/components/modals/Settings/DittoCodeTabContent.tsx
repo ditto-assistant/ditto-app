@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import DesktopLegacyImport from "@/components/desktop/DesktopLegacyImport"
 import DesktopCapabilities from "@/components/desktop/DesktopCapabilities"
+import DesktopDevicesPanel from "@/components/desktop/DesktopDevicesPanel"
 import DesktopLocalTasks from "@/components/desktop/DesktopLocalTasks"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
@@ -401,6 +402,9 @@ const DittoCodeTabContent: Component = () => {
         </Show>
         <Show when={window.dittoDesktop?.capabilities}>
           <DesktopCapabilities />
+        </Show>
+        <Show when={window.dittoDesktop?.identity}>
+          <DesktopDevicesPanel />
         </Show>
         <SettingsGroup title={t(msg("Ditto Code"))}>
           <Show when={multiHarness()}>

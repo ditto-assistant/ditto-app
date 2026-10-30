@@ -33,8 +33,8 @@
     "source": "desktop/main.ts",
     "destination": "desktop/main.ts",
     "sha256": "8ac4a799810e1e0a26e36fe210fe47f11062dc860992d8a9385b2aead1faa123",
-    "destinationSha256": "6a7cbce30d48ef2bbbb4a58b157da0a25efabfa627c3ab2077742b1dc9511365",
-    "adaptation": "Integrate trusted native task IPC, owned runtime drain and explicit approval dialogs; resolve packaged/dev runtime paths; canonical Carbon background. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: register the capability IPC module and pass Google Messages sign-in/keychain options to the channel host. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Register the reviewed ditto-desktop data import IPC and run a pending import before any local runtime opens its databases."
+    "destinationSha256": "db3101c81126bbc3ac512dc4ec47f0d18ce8516bb00bbe9d993070b110555d25",
+    "adaptation": "Integrate trusted native task IPC, owned runtime drain and explicit approval dialogs; resolve packaged/dev runtime paths; canonical Carbon background. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: register the capability IPC module and pass Google Messages sign-in/keychain options to the channel host. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Register the reviewed ditto-desktop data import IPC and run a pending import before any local runtime opens its databases. Registers the desktop identity IPC module (desktop/identity) with one call, adds a smoke-only choose-workspace folder hook and types LocalRuntime.currentWorkspace."
   },
   {
     "repository": "ditto-assistant/ditto-app",
@@ -61,8 +61,8 @@
     "source": "desktop/preload.ts",
     "destination": "desktop/preload.ts",
     "sha256": "ac9a12d16fac5b05cd2477d5a4c7cc5ce6dc1c80715ccbbad4d40245b9b3d937",
-    "destinationSha256": "a92a8ce28a61c748bc460a41f33426e5cfdccfb3ededa20d459c1c53ea64813d",
-    "adaptation": "Expose bounded local-task and read-only network IPC methods. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: expose the account-scoped capability bridge; pass the Google sign-in method and verified iMessage recipient through enumerated channel operations. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Expose the bounded legacy-import inspect/schedule/restart bridge."
+    "destinationSha256": "c3049555bdde2993ba118f57277441b2c4ab8a1dabd38d0e6a9cbfd27c9a4ebe",
+    "adaptation": "Expose bounded local-task and read-only network IPC methods. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: expose the account-scoped capability bridge; pass the Google sign-in method and verified iMessage recipient through enumerated channel operations. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Expose the bounded legacy-import inspect/schedule/restart bridge. Exposes the enumerated desktop identity bridge (desktop/identity/preload.ts)."
   },
   {
     "repository": "ditto-assistant/ditto-app",
@@ -118,7 +118,8 @@
     "source": "electron.vite.config.ts",
     "destination": "electron.vite.config.ts",
     "sha256": "24d9cfd168dddf4cc339c9688207c3c045a8b747fcfc158da002102c349bc279",
-    "destinationSha256": "24d9cfd168dddf4cc339c9688207c3c045a8b747fcfc158da002102c349bc279"
+    "destinationSha256": "a3418e60fd5275e361a42890b9b7fa6a635920de5a5b061ed10515006ba005e7",
+    "adaptation": "Defines __DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP__ for signed builds that enable Touch ID passkeys."
   },
   {
     "repository": "ditto-assistant/ditto-app",
@@ -304,8 +305,8 @@
     "source": "src/types/desktop.d.ts",
     "destination": "src/types/desktop.d.ts",
     "sha256": "0228b6e4806154a53633f87e471d45ba0294b6a85a606c86a7309cab502c4fc4",
-    "destinationSha256": "0c8ccb9072cd54fdbcccd447de02363173459ffbeb661f8bd820c43cc9c3e8ab",
-    "adaptation": "Type bounded local task/status/event/continuation and read-only network bridge. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: type the capability bridge. Type the legacy-import status and bridge."
+    "destinationSha256": "41e44a3ed084478da76c52a66b5ab47a8fdd8e24ae38fc14377bd66a83eeeffe",
+    "adaptation": "Type bounded local task/status/event/continuation and read-only network bridge. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: type the capability bridge. Type the legacy-import status and bridge. Types the desktop identity bridge, its status and events, and DesktopLocalStatus.workspaceReplaced."
   },
   {
     "repository": "ditto-assistant/ditto-app",
