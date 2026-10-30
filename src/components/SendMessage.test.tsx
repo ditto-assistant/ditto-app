@@ -10588,6 +10588,38 @@ describe("SendMessage", () => {
       expect(mockUploadFile).not.toHaveBeenCalled()
     })
 
+    it("offers no Retry for a failed file once the composer switches to Temporary Chat", async () => {
+      const previousSurface = mainSurface()
+      try {
+        mockUploadFile.mockImplementation(
+          async () => new Error("Failed to upload file: HTTP 403 - nope")
+        )
+        const { container } = renderSendMessage()
+        const pdfInput = container.querySelector(
+          'input[aria-label="Upload document"]'
+        ) as HTMLInputElement
+        Object.defineProperty(pdfInput, "files", {
+          value: createMockFileList([
+            createTestFile("private.pdf", "application/pdf"),
+          ]),
+          writable: true,
+        })
+        fireEvent.input(pdfInput)
+        await screen.findByLabelText("Upload failed. Retry private.pdf")
+        const uploads = mockUploadFile.mock.calls.length
+
+        setMainSurface("temporary")
+        await vi.waitFor(() =>
+          expect(
+            screen.queryByLabelText("Upload failed. Retry private.pdf")
+          ).not.toBeInTheDocument()
+        )
+        expect(mockUploadFile).toHaveBeenCalledTimes(uploads)
+      } finally {
+        setMainSurface(previousSurface)
+      }
+    })
+
     it("passes the target thread id to image uploads made at Send", async () => {
       // Without AI-processing consent nothing uploads on attach; the upload
       // waits for the send, which knows the new thread.

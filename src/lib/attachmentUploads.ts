@@ -115,6 +115,8 @@ type Entry<R> = {
   pins: number
   /** Called when the entry starts waiting for the network. */
   offlineListeners: Set<() => void>
+  /** Removed while a send held it: dropped when the last pin is released. */
+  discardWhenUnpinned: boolean
 }
 
 const HTTP_STATUS_IN_MESSAGE = /\bHTTP (\d{3})\b/
@@ -293,11 +295,15 @@ export class AttachmentUploadQueue<R> {
 
   /**
    * Cancel and forget one attachment (the user removed it). An attempt a send
-   * is already awaiting is left to finish; `retain` drops it afterwards.
+   * is already awaiting is left to finish and dropped once that send is done.
    */
   remove(item: AttachmentUploadItem): void {
     const entry = this.entries.get(item)
-    if (!entry || entry.pins > 0) return
+    if (!entry) return
+    if (entry.pins > 0) {
+      entry.discardWhenUnpinned = true
+      return
+    }
     entry.controller.abort()
     this.entries.delete(item)
     this.onChange()
@@ -311,7 +317,15 @@ export class AttachmentUploadQueue<R> {
     const keep = new Set(live)
     let changed = false
     for (const [item, entry] of [...this.entries]) {
-      if (keep.has(item) || entry.pins > 0) continue
+      if (keep.has(item)) {
+        // Back in the composer (e.g. a failed send restored the draft).
+        entry.discardWhenUnpinned = false
+        continue
+      }
+      if (entry.pins > 0) {
+        entry.discardWhenUnpinned = true
+        continue
+      }
       entry.controller.abort()
       this.entries.delete(item)
       changed = true
@@ -383,6 +397,15 @@ export class AttachmentUploadQueue<R> {
       } finally {
         stopListening()
         awaited.pins -= 1
+        if (
+          awaited.pins === 0 &&
+          awaited.discardWhenUnpinned &&
+          this.entries.get(item) === awaited
+        ) {
+          awaited.controller.abort()
+          this.entries.delete(item)
+          this.onChange()
+        }
       }
     }
   }
@@ -405,6 +428,7 @@ export class AttachmentUploadQueue<R> {
       promise: Promise.resolve() as unknown as Promise<R>,
       pins: 0,
       offlineListeners: new Set(),
+      discardWhenUnpinned: false,
     }
     this.entries.set(item, entry)
     entry.promise = this.run(entry)

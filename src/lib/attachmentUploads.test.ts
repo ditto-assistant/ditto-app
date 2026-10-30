@@ -381,6 +381,36 @@ describe("AttachmentUploadQueue", () => {
     expect(upload).toHaveBeenCalledTimes(1)
   })
 
+  it("a file removed while a send awaits it is dropped once the send is done", async () => {
+    const gate = deferred<string>()
+    const upload = vi.fn<AttachmentUploadFn<string>>(() => gate.promise)
+    const { queue } = makeQueue(upload)
+    const removed = new File(["a"], "a.png")
+    const cleared = new File(["b"], "b.png")
+    const sentRemoved = queue.resultFor(removed, "image", scope)
+    const sentCleared = queue.resultFor(cleared, "image", scope)
+    queue.remove(removed)
+    queue.retain([])
+    gate.resolve("url")
+    await expect(sentRemoved).resolves.toBe("url")
+    await expect(sentCleared).resolves.toBe("url")
+    expect(queue.snapshot(removed)).toBeUndefined()
+    expect(queue.snapshot(cleared)).toBeUndefined()
+  })
+
+  it("a file restored to the composer during a send is kept afterwards", async () => {
+    const gate = deferred<string>()
+    const upload = vi.fn<AttachmentUploadFn<string>>(() => gate.promise)
+    const { queue } = makeQueue(upload)
+    const file = new File(["a"], "a.png")
+    const sent = queue.resultFor(file, "image", scope)
+    queue.retain([])
+    queue.retain([file])
+    gate.resolve("url")
+    await sent
+    expect(queue.snapshot(file)?.status).toBe("ready")
+  })
+
   it("a send follows a manual retry that superseded its attempt", async () => {
     const gates = [deferred<string>(), deferred<string>(), deferred<string>()]
     let call = 0

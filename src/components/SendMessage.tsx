@@ -1645,8 +1645,14 @@ export default function SendMessage(props: SendMessageProps) {
         !codeComposerActive(),
     }),
     ({ images, documents, audios, user, sessionId, eligible }) => {
+      // An ineligible composer (no consent, Temporary Chat, code task) holds
+      // no upload state, so a failed chip there offers no Retry to upload
+      // with. A send already awaiting an upload is unaffected (pinned).
+      if (!user || !eligible) {
+        composerAttachmentUploads.retain([])
+        return
+      }
       composerAttachmentUploads.retain([...images, ...documents, ...audios])
-      if (!user || !eligible) return
       const scope = { uid: user.uid, sessionId, user }
       for (const image of images) {
         composerAttachmentUploads.start(image, "image", scope)
