@@ -39601,6 +39601,22 @@
     "Showing subjects still ingesting": {
       "hash": "9414749ed907590c",
       "source": "Showing subjects still ingesting"
+    },
+    "Math in replies and reasoning now appears as formatted notation instead of raw LaTeX. Copying a message still gives you the original LaTeX source.": {
+      "hash": "14f4953aff706731",
+      "source": "Math in replies and reasoning now appears as formatted notation instead of raw LaTeX. Copying a message still gives you the original LaTeX source."
+    },
+    "Read math in chat replies": {
+      "hash": "462ee202c36739ee",
+      "source": "Read math in chat replies"
+    },
+    "Return to all subjects from the ingesting view": {
+      "hash": "d28cb62b0e634195",
+      "source": "Return to all subjects from the ingesting view"
+    },
+    "When you filter subjects to show only those currently ingesting, use “Show all subjects” to return to the full list.": {
+      "hash": "5a6a25db55a63ded",
+      "source": "When you filter subjects to show only those currently ingesting, use “Show all subjects” to return to the full list."
     }
   }
 }
