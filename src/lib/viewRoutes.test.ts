@@ -2,17 +2,22 @@ import { describe, expect, it } from "vitest"
 import {
   buildViewPath,
   isDefaultChatLaunch,
+  isKnownViewPath,
   parsePathToView,
 } from "./viewRoutes"
 
 describe("ordinary chat launch", () => {
-  it.each(["/", "/chat", "/chat/", "/?shell=v2", "/chat?snapshotTheme=light"])(
+  it.each(["/", "/?shell=v2", "/?snapshotTheme=light"])(
     "accepts %s",
     (path) => {
       expect(isDefaultChatLaunch(new URL(path, "https://app.test"))).toBe(true)
     }
   )
   it.each([
+    // /chat is the Main chat's own path (DITTO-1771), not a fresh draft.
+    "/chat",
+    "/chat/",
+    "/chat?snapshotTheme=light",
     "/?graph=space",
     "/chat?graph=main",
     "/?graph=",
@@ -36,6 +41,58 @@ describe("ordinary chat launch", () => {
     "/?tokenSuccess=true",
   ])("preserves intentional destination %s", (path) => {
     expect(isDefaultChatLaunch(new URL(path, "https://app.test"))).toBe(false)
+  })
+})
+
+describe("known view paths", () => {
+  it.each([
+    "/",
+    "/chat",
+    "/chat/abc",
+    "/chat/archive",
+    "/files/graph",
+    "/friends",
+    "/studio",
+    "/browser",
+    "/search",
+    "/temporary",
+    "/ai/models",
+    "/connections/apps",
+    "/settings/not-a-tab",
+    "/memories",
+    "/code",
+    "/tasks",
+    "/agents",
+    "/automations/code-mode",
+  ])("owns %s", (path) => {
+    expect(isKnownViewPath(path)).toBe(true)
+  })
+
+  it.each(["/nope", "/nonexistent-xyz", "/chats", "/home", "/connect"])(
+    "does not own %s (DITTO-1771)",
+    (path) => {
+      expect(isKnownViewPath(path)).toBe(false)
+    }
+  )
+
+  it("canonical surface paths round-trip as known", () => {
+    for (const path of [
+      buildViewPath({
+        surface: "chat",
+        threadId: null,
+        settingsTab: "general",
+        memoriesTab: "map",
+      }),
+      buildViewPath({
+        surface: "agent-tasks",
+        threadId: null,
+        settingsTab: "general",
+        memoriesTab: "map",
+        agentTasksView: "code",
+      }),
+    ]) {
+      expect(isKnownViewPath(path)).toBe(true)
+    }
   })
 })
 

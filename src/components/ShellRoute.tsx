@@ -1,0 +1,30 @@
+import { useLocation } from "@solidjs/router"
+import { Show } from "solid-js"
+import HomeScreen from "@/components/HomeScreen"
+import Layout from "@/components/ui/Layout"
+import ViewUrlSync from "@/components/ViewUrlSync"
+import { WebPushLaunchTap } from "@/components/WebPushNotificationsController"
+import { ErrorActionHost } from "@/lib/errors/ErrorActionHost"
+import { isKnownViewPath } from "@/lib/viewRoutes"
+import NotFound from "@/screens/NotFound"
+
+/**
+ * The authenticated catch-all's body (FullApp.tsx). A path the shell has no
+ * surface for shows a not-found page. ViewUrlSync stays unmounted there, so it
+ * cannot rewrite the address to "/" and quietly open home over a broken link.
+ * Navigating between known paths keeps the same branch, so HomeScreen is never
+ * remounted by a surface change.
+ */
+export default function ShellRoute() {
+  const location = useLocation()
+  return (
+    <Show when={isKnownViewPath(location.pathname)} fallback={<NotFound />}>
+      <Layout class="main-layout">
+        <ViewUrlSync />
+        <WebPushLaunchTap />
+        <ErrorActionHost />
+        <HomeScreen />
+      </Layout>
+    </Show>
+  )
+}
