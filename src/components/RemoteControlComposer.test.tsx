@@ -4,7 +4,6 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import {
   QueryClient,
   QueryClientProvider,
-  useMutation,
   useQuery,
 } from "@tanstack/solid-query"
 import type { User } from "firebase/auth"
@@ -191,7 +190,8 @@ function renderComposer(
     "capabilities" | "permissionReason"
   >,
   scopeActive: () => boolean = () => true,
-  viewControl?: () => SessionControl
+  viewControl?: () => SessionControl,
+  queryBacked = false
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -205,24 +205,48 @@ function renderComposer(
       accountVersion: 1,
       generation: 1,
     }
-    const submit = useMutation(() => ({
-      mutationFn: (params: unknown) =>
-        mocks.submitSessionTurn(scope.threadId, params),
-    }))
-    const interrupt = useMutation(() => ({
-      mutationFn: () => mocks.interruptSessionTurn(scope.threadId),
-    }))
-    const answer = useMutation(() => ({
-      mutationFn: (params: { promptId: string; value: string }) =>
-        mocks.answerSessionPrompt(
-          scope.threadId,
-          params.promptId,
-          params.value
-        ),
-    }))
+    // Match the production controller's scope-fenced plain async writes.
+    // Query v6 actions would entangle unrelated scope/receipt updates in this
+    // fixture even though the production remote controller deliberately avoids them.
+    function pendingWrite<T, A extends unknown[]>(
+      run: (...args: A) => Promise<T>
+    ) {
+      const [pending, setPending] = createSignal(false)
+      return {
+        get isPending() {
+          return pending()
+        },
+        async mutate(...args: A) {
+          setPending(true)
+          flush()
+          try {
+            return await run(...args)
+          } finally {
+            setPending(false)
+            flush()
+          }
+        },
+      }
+    }
+    const submit = pendingWrite((params: unknown) =>
+      mocks.submitSessionTurn(scope.threadId, params)
+    )
+    const interrupt = pendingWrite(() =>
+      mocks.interruptSessionTurn(scope.threadId)
+    )
+    const answer = pendingWrite((params: { promptId: string; value: string }) =>
+      mocks.answerSessionPrompt(scope.threadId, params.promptId, params.value)
+    )
     const catalog = useQuery(() => ({
       queryKey: ["composer-test-commands"],
       queryFn: () => mocks.getSessionCommands(),
+    }))
+    const queriedControl = useQuery(() => ({
+      queryKey: ["composer-test-control"],
+      queryFn: async () => ({ generation: scope.generation, control }),
+      initialData: { generation: scope.generation, control },
+      enabled: queryBacked,
+      staleTime: Infinity,
     }))
     const [accessOpen, setAccessOpen] = createSignal(false)
     const remote = {
@@ -231,7 +255,9 @@ function renderComposer(
         candidate === scope && scopeActive(),
       control: (): RemoteSessionControl => ({
         ...scope,
-        ...(viewControl?.() ?? control),
+        ...(queryBacked
+          ? untrackedQueryData(queriedControl)!.control
+          : (viewControl?.() ?? control)),
         capabilities: {
           canPrompt: true,
           canManageAccess: true,
@@ -270,11 +296,12 @@ function renderComposer(
       />
     )
   }
-  return render(() => (
+  const rendered = render(() => (
     <QueryClientProvider client={client}>
       <Probe />
     </QueryClientProvider>
   ))
+  return { ...rendered, client }
 }
 
 const input = () =>
@@ -1789,6 +1816,7 @@ describe("capability-driven Claude delivery modes", () => {
       value: [file],
     })
     fireEvent.change(picker)
+    flush()
   }
   beforeEach(() => {
     mocks.submitSessionTurn
@@ -1805,6 +1833,7 @@ describe("capability-driven Claude delivery modes", () => {
     const field = input()
     choose(new File(["image"], "caption-draft.png"))
     fireEvent.input(field, { target: { value: "Keep this unsent intent" } })
+    flush()
     field.focus()
     field.setSelectionRange(7, 7)
     const note = screen.getByTestId("remote-control-steer-dialog-note")
@@ -1821,6 +1850,7 @@ describe("capability-driven Claude delivery modes", () => {
         .disabled
     ).toBe(false)
     setAccess(owner({ ...tuiDelivery, steer: false }))
+    flush()
     expect(screen.queryByTestId("remote-control-steer-dialog-note")).toBeNull()
     expect(input()).toBe(field)
     expect(document.activeElement).toBe(field)
@@ -1875,6 +1905,7 @@ describe("capability-driven Claude delivery modes", () => {
     async (mode) => {
       renderComposer(running, session, () => owner())
       fireEvent.input(input(), { target: { value: "new direction" } })
+      flush()
       expect(screen.getByTestId("remote-control-send").textContent).toBe(
         "Queue"
       )
@@ -1882,6 +1913,7 @@ describe("capability-driven Claude delivery modes", () => {
         screen.getByTestId("remote-control-interrupt").textContent
       ).toContain("Stop")
       fireEvent.keyDown(input(), { key: "Enter", ctrlKey: mode === "steer" })
+      flush()
       await waitFor(() =>
         expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
       )
@@ -1910,13 +1942,16 @@ describe("capability-driven Claude delivery modes", () => {
     renderComposer(running, session, () => owner())
     choose(new File(["image"], "during-work.png"))
     fireEvent.input(input(), { target: { value: "queue this image" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send"))
+    flush()
     await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1))
     const stop = screen.getByTestId(
       "remote-control-interrupt"
     ) as HTMLButtonElement
     expect(stop.disabled).toBe(false)
     fireEvent.click(stop)
+    flush()
     await waitFor(() =>
       expect(mocks.interruptSessionTurn).toHaveBeenCalledTimes(1)
     )
@@ -1931,6 +1966,7 @@ describe("capability-driven Claude delivery modes", () => {
         .disabled
     ).toBe(false)
     fireEvent.click(screen.getByTestId("remote-control-interrupt"))
+    flush()
     await waitFor(() =>
       expect(mocks.interruptSessionTurn).toHaveBeenCalledTimes(2)
     )
@@ -1951,14 +1987,17 @@ describe("capability-driven Claude delivery modes", () => {
     access.capabilities.canInterrupt = false
     renderComposer(running, session, () => access)
     fireEvent.input(input(), { target: { value: "native scheduled input" } })
+    flush()
     expect(screen.getByTestId("remote-control-send").textContent).toBe(
       "Send to Claude"
     )
     expect(screen.queryByTestId("remote-control-send-now")).toBeNull()
     expect(screen.queryByTestId("remote-control-interrupt")).toBeNull()
     fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+    flush()
     expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
     fireEvent.keyDown(input(), { key: "Enter" })
+    flush()
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
     )
@@ -1978,14 +2017,17 @@ describe("capability-driven Claude delivery modes", () => {
     }
     renderComposer(running, session, () => access)
     fireEvent.input(input(), { target: { value: "trusted text" } })
+    flush()
     expect(screen.queryByTestId("remote-control-send-now")).toBeNull()
     expect(screen.queryByTestId("remote-control-interrupt")).toBeNull()
     expect(
       (screen.getByLabelText("Attach files") as HTMLButtonElement).disabled
     ).toBe(true)
     fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+    flush()
     expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
     fireEvent.keyDown(input(), { key: "Enter" })
+    flush()
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
     )
@@ -2005,11 +2047,15 @@ describe("capability-driven Claude delivery modes", () => {
       control
     )
     fireEvent.input(input(), { target: { value: "keep this draft" } })
+    flush()
     fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+    flush()
     fireEvent.keyDown(input(), { key: "Enter" })
+    flush()
     expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
     const field = input()
     setControl({ ...running, harness: "codex" })
+    flush()
     expect(screen.queryByTestId("remote-control-send-now")).toBeNull()
     expect(
       (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
@@ -2028,9 +2074,12 @@ describe("capability-driven Claude delivery modes", () => {
     renderComposer(running, session, access)
     choose(new File(["image"], "capability-change.png"))
     fireEvent.input(input(), { target: { value: "keep my intent" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    flush()
     await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1))
     setAccess(owner({ ...tuiDelivery, steer: false }))
+    flush()
     upload(blobReceipt)
     await waitFor(() =>
       expect(screen.getByRole("status", { name: "Ready" })).toBeTruthy()
@@ -2053,6 +2102,7 @@ describe("capability-driven Claude delivery modes", () => {
       "You no longer have access to send to this session. Your draft is kept."
     )
     fireEvent.click(screen.getByTestId("remote-control-send"))
+    flush()
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
     )
@@ -2075,7 +2125,9 @@ describe("capability-driven Claude delivery modes", () => {
       choose(new File(["image"], "permission-change.png"))
       const draft = "  retain exact intent\n"
       fireEvent.input(input(), { target: { value: draft } })
+      flush()
       fireEvent.click(screen.getByTestId("remote-control-send-now"))
+      flush()
       await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1))
       // The real upload finishes; interleave the change before send resumes
       // its awaited stage(), after Ready and its content ID are retained.
@@ -2088,6 +2140,7 @@ describe("capability-driven Claude delivery modes", () => {
         else if (loss === "api")
           mocks.api = "https://other-preview-api.heyditto.ai"
         else setActive(false)
+        flush()
       }
       upload(blobReceipt)
       await new Promise((resolve) => setTimeout(resolve, 0))
@@ -2110,7 +2163,9 @@ describe("capability-driven Claude delivery modes", () => {
     renderComposer(localOnline, session, () => owner())
     const body = "  indented context\n\tsecond line 🖼️  \n"
     fireEvent.input(input(), { target: { value: body } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send"))
+    flush()
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
     )
@@ -2131,15 +2186,19 @@ describe("capability-driven Claude delivery modes", () => {
     })
     renderComposer(localOnline, session, () => owner())
     fireEvent.input(input(), { target: { value: "/compact" } })
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("remote-control-palette")).toBeTruthy()
     )
     fireEvent.keyDown(input(), { key: "Enter", isComposing: true })
+    flush()
     expect(input().value).toBe("/compact")
     fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+    flush()
     expect(input().value).toBe("/compact ")
     expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
     fireEvent.keyDown(input(), { key: "Enter" })
+    flush()
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
     )
@@ -2151,12 +2210,15 @@ describe("capability-driven Claude delivery modes", () => {
       mocks.submitSessionTurn.mock.calls[0][1].deliveryMode
     ).toBeUndefined()
     fireEvent.input(input(), { target: { value: "line one" } })
+    flush()
     fireEvent.keyDown(input(), { key: "Enter", shiftKey: true })
+    flush()
     fireEvent.keyDown(input(), {
       key: "Enter",
       ctrlKey: true,
       isComposing: true,
     })
+    flush()
     expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
   })
 
@@ -2169,7 +2231,9 @@ describe("capability-driven Claude delivery modes", () => {
     renderComposer(running, session, () => owner())
     choose(new File(["image"], "uncertain.png"))
     fireEvent.input(input(), { target: { value: "check native first" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    flush()
     await waitFor(() => expect(mocks.fileErrorNotification).toHaveBeenCalled())
     expect(input().value).toBe("check native first")
     expect(screen.getByRole("status", { name: "Ready" })).toBeTruthy()
@@ -2188,9 +2252,12 @@ describe("capability-driven Claude delivery modes", () => {
         .disabled
     ).toBe(true)
     fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send"))
+    flush()
     expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByTestId("remote-control-allow-retry"))
+    flush()
     await waitFor(() =>
       expect(screen.queryByTestId("remote-control-unconfirmed")).toBeNull()
     )
@@ -2202,6 +2269,7 @@ describe("capability-driven Claude delivery modes", () => {
       status: "delivered",
     })
     fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    flush()
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(2)
     )
@@ -2221,7 +2289,9 @@ describe("capability-driven Claude delivery modes", () => {
         : { ...tuiDelivery, steer: false }
       renderComposer(localOnline, session, () => owner(caps))
       fireEvent.input(input(), { target: { value: "normal idle send" } })
+      flush()
       fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+      flush()
       await waitFor(() =>
         expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
       )
@@ -2236,7 +2306,9 @@ describe("capability-driven Claude delivery modes", () => {
       owner({ ...tuiDelivery, steer: false })
     )
     fireEvent.input(input(), { target: { value: "keep my steering intent" } })
+    flush()
     fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+    flush()
     expect(mocks.toast.message).toHaveBeenCalledWith(
       "Send now isn't supported for this session. Use its normal Send action."
     )
@@ -2253,11 +2325,13 @@ describe("capability-driven Claude delivery modes", () => {
     renderComposer(running, session, () => owner())
     choose(new File(["image"], "capacity-steer.png"))
     fireEvent.input(input(), { target: { value: "keep this image and text" } })
+    flush()
     const blocked = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
       throw new DOMException("QuotaExceededError")
     })
     try {
       fireEvent.click(screen.getByTestId("remote-control-send-now"))
+      flush()
       await waitFor(() =>
         expect(screen.getByTestId("remote-control-prepare-failed")).toBeTruthy()
       )
@@ -2265,6 +2339,7 @@ describe("capability-driven Claude delivery modes", () => {
       expect(input().value).toBe("keep this image and text")
       expect(screen.getByRole("status", { name: "Ready" })).toBeTruthy()
       fireEvent.click(screen.getByTestId("remote-control-interrupt"))
+      flush()
       await waitFor(() =>
         expect(mocks.interruptSessionTurn).toHaveBeenCalledTimes(1)
       )
@@ -2282,7 +2357,9 @@ describe("capability-driven Claude delivery modes", () => {
     mocks.interruptSessionTurn.mockResolvedValue({ status: "interrupting" })
     const first = renderComposer(localOnline, session, () => owner())
     fireEvent.input(input(), { target: { value: "same uncertain text" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    flush()
     await waitFor(() => expect(mocks.fileErrorNotification).toHaveBeenCalled())
     first.unmount()
     renderComposer(localOnline, session, () => owner())
@@ -2292,11 +2369,13 @@ describe("capability-driven Claude delivery modes", () => {
       (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
     ).toBe(true)
     fireEvent.click(screen.getByTestId("remote-control-interrupt"))
+    flush()
     await waitFor(() =>
       expect(mocks.interruptSessionTurn).toHaveBeenCalledTimes(1)
     )
     expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByTestId("remote-control-allow-retry"))
+    flush()
     await waitFor(() =>
       expect(screen.queryByTestId("remote-control-unconfirmed")).toBeNull()
     )
@@ -2311,18 +2390,23 @@ describe("capability-driven Claude delivery modes", () => {
     )
     renderComposer(running, session, () => owner())
     fireEvent.input(input(), { target: { value: "original intent" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    flush()
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
     )
     fireEvent.input(input(), { target: { value: "newer intent" } })
+    flush()
     fail({ status: 409, code: "session_delivery_unconfirmed" })
     await waitFor(() => expect(mocks.fileErrorNotification).toHaveBeenCalled())
     expect(input().value).toBe("newer intent")
     expect(screen.queryByTestId("remote-control-unconfirmed")).toBeNull()
     fireEvent.input(input(), { target: { value: "original intent" } })
+    flush()
     expect(screen.getByTestId("remote-control-unconfirmed")).toBeTruthy()
     fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+    flush()
     expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
   })
 
@@ -2334,10 +2418,13 @@ describe("capability-driven Claude delivery modes", () => {
     )
     renderComposer(localOnline, session, () => owner())
     fireEvent.input(input(), { target: { value: "definite refusal" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    flush()
     await waitFor(() => expect(mocks.fileErrorNotification).toHaveBeenCalled())
     expect(screen.queryByTestId("remote-control-unconfirmed")).toBeNull()
     fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    flush()
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(2)
     )
@@ -2352,11 +2439,13 @@ describe("capability-driven Claude delivery modes", () => {
       })
       renderComposer(running, session, () => owner())
       fireEvent.input(input(), { target: { value: "keep input" } })
+      flush()
       fireEvent.click(
         screen.getByTestId(
           mode === "steer" ? "remote-control-send-now" : "remote-control-send"
         )
       )
+      flush()
       await waitFor(() =>
         expect(mocks.fileErrorNotification).toHaveBeenCalled()
       )
@@ -2400,7 +2489,9 @@ describe("capability-driven Claude delivery modes", () => {
       })
       renderComposer(running, session, () => owner(), active)
       fireEvent.input(input(), { target: { value: "never left preparation" } })
+      flush()
       fireEvent.click(screen.getByTestId("remote-control-send-now"))
+      flush()
       await waitFor(() => expect(prepared).toBe(1))
       await waitFor(() => expect(submissionKeys()).toEqual([]))
       expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
@@ -2422,7 +2513,9 @@ describe("capability-driven Claude delivery modes", () => {
     mocks.interruptSessionTurn.mockResolvedValue({ status: "interrupting" })
     renderComposer(running, session, () => owner())
     fireEvent.input(input(), { target: { value: "old steer" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    flush()
     await waitFor(() => expect(resume).toBeTypeOf("function"))
     expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
     expect(
@@ -2430,10 +2523,12 @@ describe("capability-driven Claude delivery modes", () => {
         .disabled
     ).toBe(false)
     fireEvent.click(screen.getByTestId("remote-control-interrupt"))
+    flush()
     await waitFor(() =>
       expect(mocks.interruptSessionTurn).toHaveBeenCalledTimes(1)
     )
     fireEvent.input(input(), { target: { value: "newer input" } })
+    flush()
     resume()
     await waitFor(() =>
       expect(
@@ -2454,7 +2549,9 @@ describe("capability-driven Claude delivery modes", () => {
     mocks.interruptSessionTurn.mockResolvedValue({ status: "interrupting" })
     renderComposer(running, session, () => owner())
     fireEvent.input(input(), { target: { value: "uncertain original" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    flush()
     await waitFor(() => expect(mocks.fileErrorNotification).toHaveBeenCalled())
     let resume!: () => void
     Object.defineProperty(navigator, "locks", {
@@ -2467,9 +2564,12 @@ describe("capability-driven Claude delivery modes", () => {
       },
     })
     fireEvent.click(screen.getByTestId("remote-control-allow-retry"))
+    flush()
     await waitFor(() => expect(resume).toBeTypeOf("function"))
     fireEvent.input(input(), { target: { value: "new draft wins" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-interrupt"))
+    flush()
     await waitFor(() =>
       expect(mocks.interruptSessionTurn).toHaveBeenCalledTimes(1)
     )
@@ -2482,6 +2582,7 @@ describe("capability-driven Claude delivery modes", () => {
     )
     expect(input().value).toBe("new draft wins")
     fireEvent.input(input(), { target: { value: "uncertain original" } })
+    flush()
     expect(screen.getByTestId("remote-control-unconfirmed")).toBeTruthy()
     expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
   })
@@ -2494,12 +2595,15 @@ describe("capability-driven Claude delivery modes", () => {
     const original = renderComposer(running, session, () => owner())
     choose(new File(["image"], "same-image.png"))
     fireEvent.input(input(), { target: { value: "uncertain image" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    flush()
     await waitFor(() => expect(mocks.fileErrorNotification).toHaveBeenCalled())
     original.unmount()
     renderComposer(running, session, () => owner())
     choose(new File(["image"], "same-image.png"))
     fireEvent.click(screen.getByTestId("remote-control-send"))
+    flush()
     await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(2))
     await waitFor(() =>
       expect(screen.getByTestId("remote-control-unconfirmed")).toBeTruthy()
@@ -2509,6 +2613,7 @@ describe("capability-driven Claude delivery modes", () => {
     expect(input().value).toBe("uncertain image")
     expect(screen.getByRole("status", { name: "Ready" })).toBeTruthy()
     fireEvent.click(screen.getByTestId("remote-control-allow-retry"))
+    flush()
     await waitFor(() =>
       expect(screen.queryByTestId("remote-control-unconfirmed")).toBeNull()
     )
@@ -2519,6 +2624,7 @@ describe("capability-driven Claude delivery modes", () => {
       status: "queued",
     })
     fireEvent.click(screen.getByTestId("remote-control-send"))
+    flush()
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(2)
     )
@@ -2534,7 +2640,9 @@ describe("capability-driven Claude delivery modes", () => {
     mocks.interruptSessionTurn.mockResolvedValue({ status: "interrupting" })
     renderComposer(localOnline, session, () => owner())
     fireEvent.input(input(), { target: { value: "keep unresolved" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    flush()
     await waitFor(() => expect(mocks.fileErrorNotification).toHaveBeenCalled())
     const deny = vi.spyOn(localStorage, "key").mockImplementation(() => {
       throw new DOMException("SecurityError")
@@ -2544,6 +2652,7 @@ describe("capability-driven Claude delivery modes", () => {
         key: "ditto:composer-draft:v1:remote-submission:",
       })
     )
+    flush()
     expect(
       screen.getByTestId("remote-control-confirmations-unavailable")
     ).toBeTruthy()
@@ -2551,14 +2660,18 @@ describe("capability-driven Claude delivery modes", () => {
       (screen.getByTestId("remote-control-send") as HTMLButtonElement).disabled
     ).toBe(true)
     fireEvent.click(screen.getByTestId("remote-control-check-storage"))
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    flush()
     expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByTestId("remote-control-interrupt"))
+    flush()
     await waitFor(() =>
       expect(mocks.interruptSessionTurn).toHaveBeenCalledTimes(1)
     )
     deny.mockRestore()
     fireEvent.click(screen.getByTestId("remote-control-check-storage"))
+    flush()
     expect(
       screen.queryByTestId("remote-control-confirmations-unavailable")
     ).toBeNull()
@@ -2576,7 +2689,9 @@ describe("capability-driven Claude delivery modes", () => {
     fireEvent.input(input(), {
       target: { value: "wait for the actual receipt" },
     })
+    flush()
     fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+    flush()
     expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
     expect(mocks.toast.message).not.toHaveBeenCalled()
     expect(input().value).toBe("wait for the actual receipt")
@@ -2589,7 +2704,9 @@ describe("capability-driven Claude delivery modes", () => {
     mocks.submitSessionTurn.mockRejectedValue(new TypeError("connection lost"))
     renderComposer(running, session, () => owner())
     fireEvent.input(input(), { target: { value: "check before retrying" } })
+    flush()
     fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    flush()
     await waitFor(() => expect(mocks.fileErrorNotification).toHaveBeenCalled())
     expect(screen.getByTestId("remote-control-unconfirmed")).toBeTruthy()
     expect(JSON.stringify(mocks.fileErrorNotification.mock.calls)).toContain(
@@ -2617,9 +2734,11 @@ describe("capability-driven Claude delivery modes", () => {
       })
       renderComposer(active ? running : localOnline, session, () => owner())
       fireEvent.input(input(), { target: { value: "/revie" } })
+      flush()
       await screen.findByRole("option")
       const field = input()
       fireEvent.keyDown(field, { key: "Enter", ctrlKey: true })
+      flush()
       expect(input()).toBe(field)
       expect(input().value).toBe("/review-pr ")
       await new Promise((resolve) => setTimeout(resolve, 0))
@@ -2645,9 +2764,11 @@ describe("capability-driven Claude delivery modes", () => {
         owner()
       )
       fireEvent.input(input(), { target: { value: query } })
+      flush()
       await screen.findByRole("option")
       const field = input()
       fireEvent.keyDown(field, { key: "Enter", ctrlKey: true })
+      flush()
       expect(input()).toBe(field)
       expect(input().value).toBe(query)
       expect(mocks.toast.error).toHaveBeenCalledWith(
@@ -2682,9 +2803,11 @@ describe("capability-driven Claude delivery modes", () => {
         owner()
       )
       fireEvent.input(input(), { target: { value: query } })
+      flush()
       await screen.findByRole("option")
       const field = input()
       fireEvent.keyDown(field, { key })
+      flush()
       expect(input()).toBe(field)
       expect(input().value).toBe(query)
       expect(mocks.toast.error).toHaveBeenCalledWith(
@@ -2712,8 +2835,10 @@ describe("capability-driven Claude delivery modes", () => {
       owner({ ...tuiDelivery, steer: false })
     )
     fireEvent.input(input(), { target: { value: "/revie" } })
+    flush()
     await screen.findByRole("option")
     fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+    flush()
     expect(input().value).toBe("/revie")
     expect(mocks.toast.message).toHaveBeenCalledWith(
       "Send now isn't supported for this session. Use its normal Send action."
@@ -2796,4 +2921,194 @@ it("warns when protected-only quota prevents saving the current draft, without d
     })?.prompt
   ).toBe("Latest saved text")
   expect(screen.getByText("keep-local.png")).toBeTruthy()
+})
+
+describe("prompt actions through real Solid Query reconciliation", () => {
+  const nativePrompt = (
+    promptId: string,
+    text: string,
+    question = false
+  ): SessionControl => ({
+    ...localOnline,
+    pendingPrompt: {
+      promptId,
+      kind: question ? "question" : "permission",
+      text,
+      options: question
+        ? []
+        : [
+            { id: "1", label: "Yes once" },
+            { id: "cancel", label: "Cancel" },
+          ],
+    },
+  })
+  const replacePrompt = (client: QueryClient, control: SessionControl) =>
+    client.setQueryData(["composer-test-control"], { generation: 1, control })
+
+  it("retires a pressed permission action on a fresh parsed prompt without remounting the composer", async () => {
+    const h = renderComposer(
+      nativePrompt("pressed-first", "Allow first?"),
+      session,
+      undefined,
+      undefined,
+      undefined,
+      true
+    )
+    const field = input()
+    fireEvent.input(field, { target: { value: "Preserve this main draft" } })
+    flush()
+    const picker = document.getElementById(
+      "remote-control-file-input"
+    ) as HTMLInputElement
+    Object.defineProperty(picker, "files", {
+      configurable: true,
+      value: [new File(["image"], "prompt-draft.png")],
+    })
+    fireEvent.change(picker)
+    flush()
+    field.focus()
+    field.setSelectionRange(8, 8)
+    const pressed = await screen.findByTestId("remote-control-prompt-option-1")
+    fireEvent.pointerDown(pressed)
+    replacePrompt(
+      h.client,
+      nativePrompt("successor-second", "Allow successor?")
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("remote-control-prompt").textContent).toContain(
+        "Allow successor?"
+      )
+    )
+    expect(pressed.isConnected).toBe(false)
+    fireEvent.pointerUp(pressed)
+    fireEvent.click(pressed)
+    flush()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(mocks.answerSessionPrompt).not.toHaveBeenCalled()
+    expect(input()).toBe(field)
+    expect(field.value).toBe("Preserve this main draft")
+    expect(document.activeElement).toBe(field)
+    expect(field.selectionStart).toBe(8)
+    expect(screen.getByText("prompt-draft.png")).toBeTruthy()
+    fireEvent.click(screen.getByTestId("remote-control-prompt-option-1"))
+    flush()
+    await waitFor(() =>
+      expect(mocks.answerSessionPrompt).toHaveBeenCalledWith(
+        "external:inference-abc",
+        "successor-second",
+        "1"
+      )
+    )
+    expect(mocks.answerSessionPrompt).toHaveBeenCalledTimes(1)
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+  })
+
+  it("binds a freeform answer to its prompt and rejects the detached old form", async () => {
+    const h = renderComposer(
+      nativePrompt("question-first", "First question?", true),
+      session,
+      undefined,
+      undefined,
+      undefined,
+      true
+    )
+    const field = input()
+    fireEvent.input(field, { target: { value: "Keep main question draft" } })
+    flush()
+    const first = (await screen.findByTestId(
+      "remote-control-prompt-input"
+    )) as HTMLInputElement
+    fireEvent.input(first, {
+      target: { value: "First answer must stay private to first" },
+    })
+    flush()
+    const oldForm = first.closest("form")!
+    replacePrompt(
+      h.client,
+      nativePrompt("question-second", "Second question?", true)
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("remote-control-prompt").textContent).toContain(
+        "Second question?"
+      )
+    )
+    const second = screen.getByTestId(
+      "remote-control-prompt-input"
+    ) as HTMLInputElement
+    expect(second).not.toBe(first)
+    expect(second.value).toBe("")
+    expect(first.isConnected).toBe(false)
+    fireEvent.submit(oldForm)
+    flush()
+    expect(mocks.answerSessionPrompt).not.toHaveBeenCalled()
+    fireEvent.input(second, { target: { value: "Second answer" } })
+    flush()
+    fireEvent.submit(second.closest("form")!)
+    flush()
+    await waitFor(() =>
+      expect(mocks.answerSessionPrompt).toHaveBeenCalledWith(
+        "external:inference-abc",
+        "question-second",
+        "Second answer"
+      )
+    )
+    expect(input()).toBe(field)
+    expect(field.value).toBe("Keep main question draft")
+  })
+
+  it("does not clear a successor's answer when an older response settles", async () => {
+    let finish!: () => void
+    mocks.answerSessionPrompt.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finish = resolve
+      })
+    )
+    const h = renderComposer(
+      nativePrompt("answer-in-flight", "Original question?", true),
+      session,
+      undefined,
+      undefined,
+      undefined,
+      true
+    )
+    const first = (await screen.findByTestId(
+      "remote-control-prompt-input"
+    )) as HTMLInputElement
+    fireEvent.input(first, { target: { value: "Original answer" } })
+    flush()
+    fireEvent.submit(first.closest("form")!)
+    flush()
+    await waitFor(() =>
+      expect(mocks.answerSessionPrompt).toHaveBeenCalledTimes(1)
+    )
+    replacePrompt(
+      h.client,
+      nativePrompt("new-answer-draft", "Replacement question?", true)
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("remote-control-prompt").textContent).toContain(
+        "Replacement question?"
+      )
+    )
+    const second = screen.getByTestId(
+      "remote-control-prompt-input"
+    ) as HTMLInputElement
+    fireEvent.input(second, { target: { value: "Newer unsent answer" } })
+    flush()
+    finish()
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByTestId(
+            "remote-control-prompt-answer"
+          ) as HTMLButtonElement
+        ).disabled
+      ).toBe(false)
+    )
+    // A controller flight may clear before the outer respond() continuation.
+    // Drain that continuation too, so an older answer cannot clear this draft.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(second.value).toBe("Newer unsent answer")
+    expect(mocks.answerSessionPrompt).toHaveBeenCalledTimes(1)
+  })
 })

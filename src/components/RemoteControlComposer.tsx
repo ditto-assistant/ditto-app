@@ -1,5 +1,4 @@
 import { Check, CircleAlert, Loader2, Paperclip, Square, X } from "lucide-solid"
-import { Key } from "@solid-primitives/keyed"
 import {
   createEffect,
   createMemo,
@@ -7,7 +6,7 @@ import {
   flush,
   For,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
 import { toast } from "@/lib/toast"
@@ -107,16 +106,22 @@ export default function RemoteControlComposer(
   // receipts, and physical Stop in one transition.
   const remoteBusy = () => props.remote.pending()
   const submit = {
-    get isPending() { return props.remote.submitting() },
+    get isPending() {
+      return props.remote.submitting()
+    },
     mutate: (params: SubmitTurnParams) => props.remote.submit(params),
   }
   const interrupt = {
-    get isPending() { return props.remote.interrupting() },
+    get isPending() {
+      return props.remote.interrupting()
+    },
     mutate: () => props.remote.interrupt(),
   }
   const commands = { catalog: () => props.remote.catalog() }
   const answer = {
-    get isPending() { return props.remote.answering() },
+    get isPending() {
+      return props.remote.answering()
+    },
     mutate: (params: { promptId: string; value: string }) =>
       props.remote.answer(params.promptId, params.value),
   }
@@ -140,12 +145,12 @@ export default function RemoteControlComposer(
   const [acknowledging, setAcknowledging] = createSignal(false)
   const [preparationFailed, setPreparationFailed] = createSignal(false)
   const refreshIntents = () => setIntentRevision((value) => value + 1)
-  onMount(() => {
+  onSettled(() => {
     const changed = (event: StorageEvent) => {
       if (event.key?.includes("remote-submission:")) refreshIntents()
     }
     window.addEventListener("storage", changed)
-    onCleanup(() => window.removeEventListener("storage", changed))
+    return () => window.removeEventListener("storage", changed)
   })
   onCleanup(() => {
     disposed = true
@@ -182,7 +187,7 @@ export default function RemoteControlComposer(
       setHostOffline(false)
       setTierLocked(false)
       setContinuing(false)
-      setPromptAnswer("")
+      setPromptAnswerState(null)
       setAnsweredPromptId(null)
       setDismissedTurnId(null)
       setPaletteDismissedFor(null)
@@ -314,18 +319,32 @@ export default function RemoteControlComposer(
     const prompt = control().pendingPrompt
     return prompt && prompt.promptId !== answeredPromptId() ? prompt : undefined
   }
-  const [promptAnswer, setPromptAnswer] = createSignal("")
+  const [promptAnswerState, setPromptAnswerState] = createSignal<{
+    promptId: string
+    value: string
+  } | null>(null)
+  const promptAnswer = () => {
+    const saved = promptAnswerState()
+    return saved && saved.promptId === pendingPrompt()?.promptId
+      ? saved.value
+      : ""
+  }
   const respond = async (promptId: string, value: string) => {
-    if (remoteBusy() || !control().capabilities.canAnswerPrompts) return
+    if (
+      remoteBusy() ||
+      !control().capabilities.canAnswerPrompts ||
+      pendingPrompt()?.promptId !== promptId
+    )
+      return
     const scope = props.remote.scope()
     if (!scope) return
     try {
       await answer.mutate({ promptId, value })
-      if (!stillCurrent(scope)) return
+      if (!stillCurrent(scope) || pendingPrompt()?.promptId !== promptId) return
       setAnsweredPromptId(promptId)
-      setPromptAnswer("")
+      setPromptAnswerState(null)
     } catch (error) {
-      if (stillCurrent(scope))
+      if (stillCurrent(scope) && pendingPrompt()?.promptId === promptId)
         notifyError(error, t, { operation: t(msg("Could not answer")) })
     }
   }
@@ -1241,97 +1260,119 @@ export default function RemoteControlComposer(
         </div>
       </Show>
 
-      <Show when={pendingPrompt()}>
-        {(prompt) => (
-          <div
-            class="mb-2 rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm"
-            data-testid="remote-control-prompt"
-            role="group"
-            aria-label={t(msg("{{harness}} is asking"), { harness: harness() })}
-          >
-            <div class="mb-1 flex items-center gap-2">
-              <span class="rounded-full bg-sky-500/20 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
-                {prompt().kind === "permission"
-                  ? t(msg("Permission"))
-                  : prompt().kind === "choice"
-                    ? t(msg("Choice"))
-                    : t(msg("Question"))}
-              </span>
-              <span class="text-xs text-muted-foreground">
-                {t(msg("{{harness}} is waiting for you"), {
-                  harness: harness(),
-                })}
-              </span>
-            </div>
-            <p class="whitespace-pre-wrap">{prompt().text}</p>
-            <Show
-              when={
-                (prompt().options?.length ?? 0) > 0 ||
-                prompt().kind === "permission"
-              }
-              fallback={
-                <form
-                  class="mt-2 flex items-end gap-2"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    const value = promptAnswer().trim()
-                    if (value) void respond(prompt().promptId, value)
-                  }}
-                >
-                  <input
-                    type="text"
-                    class="flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    placeholder={prompt().default ?? t(msg("Your answer"))}
-                    value={promptAnswer()}
-                    onInput={(e) => {
-                      setPromptAnswer(e.currentTarget.value)
-                    }}
-                    data-testid="remote-control-prompt-input"
-                  />
-                  <button
-                    type="submit"
-                    class="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
-                    disabled={answer.isPending || !promptAnswer().trim()}
-                    data-testid="remote-control-prompt-answer"
-                  >
-                    <T>Answer</T>
-                  </button>
-                </form>
-              }
+      <Show keyed when={pendingPrompt()?.promptId}>
+        {(promptId) => {
+          // Query v6 reconciles prompt objects in place. The ID is an immutable
+          // action binding; only this prompt subtree changes identity.
+          const initial = pendingPrompt()!
+          const previous = {
+            ...initial,
+            options: initial.options?.map((option) => ({ ...option })),
+          }
+          const prompt = () => {
+            const current = pendingPrompt()
+            return current?.promptId === promptId ? current : previous
+          }
+          return (
+            <div
+              class="mb-2 rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm"
+              data-testid="remote-control-prompt"
+              role="group"
+              aria-label={t(msg("{{harness}} is asking"), {
+                harness: harness(),
+              })}
             >
-              <div class="mt-2 flex flex-wrap gap-2">
-                <For
-                  each={
-                    prompt().options?.length
-                      ? prompt().options
-                      : [
-                          { id: "allow", label: t(msg("Allow")) },
-                          { id: "deny", label: t(msg("Deny")) },
-                        ]
-                  }
-                >
-                  {(option) => (
-                    <button
-                      type="button"
-                      class={[
-                        "rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50",
-                        {
-                          "bg-primary text-primary-foreground border-primary":
-                            option.id === prompt().default,
-                        },
-                      ]}
-                      disabled={answer.isPending}
-                      onClick={() => void respond(prompt().promptId, option.id)}
-                      data-testid={`remote-control-prompt-option-${option.id}`}
-                    >
-                      {option.label}
-                    </button>
-                  )}
-                </For>
+              <div class="mb-1 flex items-center gap-2">
+                <span class="rounded-full bg-sky-500/20 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
+                  {prompt().kind === "permission"
+                    ? t(msg("Permission"))
+                    : prompt().kind === "choice"
+                      ? t(msg("Choice"))
+                      : t(msg("Question"))}
+                </span>
+                <span class="text-xs text-muted-foreground">
+                  {t(msg("{{harness}} is waiting for you"), {
+                    harness: harness(),
+                  })}
+                </span>
               </div>
-            </Show>
-          </div>
-        )}
+              <p class="whitespace-pre-wrap">{prompt().text}</p>
+              <Show
+                when={
+                  (prompt().options?.length ?? 0) > 0 ||
+                  prompt().kind === "permission"
+                }
+                fallback={
+                  <form
+                    class="mt-2 flex items-end gap-2"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      const value = promptAnswer().trim()
+                      if (value) void respond(promptId, value)
+                    }}
+                  >
+                    <input
+                      type="text"
+                      class="flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      placeholder={prompt().default ?? t(msg("Your answer"))}
+                      value={promptAnswer()}
+                      onInput={(e) => {
+                        if (pendingPrompt()?.promptId === promptId)
+                          setPromptAnswerState({
+                            promptId,
+                            value: e.currentTarget.value,
+                          })
+                      }}
+                      data-testid="remote-control-prompt-input"
+                    />
+                    <button
+                      type="submit"
+                      class="rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
+                      disabled={answer.isPending || !promptAnswer().trim()}
+                      data-testid="remote-control-prompt-answer"
+                    >
+                      <T>Answer</T>
+                    </button>
+                  </form>
+                }
+              >
+                <div class="mt-2 flex flex-wrap gap-2">
+                  <For
+                    each={
+                      prompt().options?.length
+                        ? prompt().options
+                        : [
+                            { id: "allow", label: t(msg("Allow")) },
+                            { id: "deny", label: t(msg("Deny")) },
+                          ]
+                    }
+                  >
+                    {(option) => {
+                      const optionId = option.id
+                      return (
+                        <button
+                          type="button"
+                          class={[
+                            "rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50",
+                            {
+                              "bg-primary text-primary-foreground border-primary":
+                                option.id === prompt().default,
+                            },
+                          ]}
+                          disabled={answer.isPending}
+                          onClick={() => void respond(promptId, optionId)}
+                          data-testid={`remote-control-prompt-option-${optionId}`}
+                        >
+                          {option.label}
+                        </button>
+                      )
+                    }}
+                  </For>
+                </div>
+              </Show>
+            </div>
+          )
+        }}
       </Show>
 
       <Show when={failedTurn()}>
@@ -1454,7 +1495,7 @@ export default function RemoteControlComposer(
 
       <Show when={files.count() > 0}>
         <ul class="mb-2 flex flex-wrap gap-1.5" aria-label="Attachments">
-          <Key each={attachments()} by="key">
+          <For each={attachments()} keyed={(attachment) => attachment.key}>
             {(a) => (
               <li class="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs">
                 <span class="truncate">{a().file.name}</span>
@@ -1492,7 +1533,7 @@ export default function RemoteControlComposer(
                 </button>
               </li>
             )}
-          </Key>
+          </For>
           <For each={files.missing()}>
             {(item) => (
               <li class="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs">
