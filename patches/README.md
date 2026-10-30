@@ -23,6 +23,25 @@ checks the latest computed hash first and treats an unreadable committed hash
 as no match. Verified in the simulator (repeated scroll-to-end and reload
 cycles); a unit repro was not found, so this half has no dedicated test.
 
+## Disabled queries with an empty cache (DITTO-1789)
+
+Unpatched rc.5 gives a disabled query whose cache is empty a data node parked
+on a promise that never settles. On the server it already commits the idle
+value instead. On a cold load, while `PersistQueryClientProvider` restored the
+cache from IndexedDB, such a node held the nearest `<Loading>` on its fallback
+even though nothing read it. Reloading Connections > Connectors, Workflows or
+Usage stayed on the Settings skeleton forever, because each panel creates the
+active-graph alias lookup, which is disabled for the main graph. In-app
+navigation and the simulator were unaffected.
+
+The client now commits the idle value too. Status reads still report
+`isPending`, so guarded reads (which the `require-guarded-query-data` lint
+enforces) are unchanged, and enabling the query re-runs the compute and loads
+it. On a preview reproduction, disabling the persister alone made the hang
+disappear, and so did this change alone. `src/lib/queryRestoreDisabled.test.tsx`
+fails without the patch. Remove it when upstream stops parking disabled queries
+on the client.
+
 ## TanStack hotkeys on Solid 2
 
 `@tanstack/hotkeys@0.18.0` verifies document/window listeners using
