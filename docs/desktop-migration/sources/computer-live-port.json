@@ -264,8 +264,8 @@
     "destination": "src/desktop/DesktopComputerController.tsx",
     "sha256": "54ead6e3ff92bf283f4e028a8b52b27b25cacf1a4a0eab2e6ba1ec0889e2975c",
     "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
-    "destinationSha256": "d164d42c96a672ba4a50def0382861e6ba004a298787e574f01045b11567228b",
-    "adaptation": "Reports the desktop_live_mode flag as availability; no cloud computer link (backend#3477 unserved)."
+    "destinationSha256": "6be459be90b2f6fd24efb0858b53e782d165268b23bbc2b2a2d290fa1ed94fb8",
+    "adaptation": "Reports the desktop_live_mode flag as availability; no cloud computer link (backend#3477 unserved). Ported to Solid 2 in e4a76dbc."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
