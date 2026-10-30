@@ -1714,10 +1714,9 @@ async function runSettingsUsageQueryStability(page: Page) {
   await keyInput.fill(`sk-${"u".repeat(48)}`)
   const baseURLInput = panel.getByRole("textbox", { name: "Base URL" })
   await baseURLInput.fill("https://example.invalid/v1")
-  const orgInput = panel.getByRole("textbox", {
-    name: "Credits to transfer to Omni Aura",
-  })
-  await orgInput.fill("123456")
+  // The org-usage card and its credit-transfer draft moved to the admin
+  // console (#3404, DITTO-1198); the provider-key form is the draft-bearing
+  // surface Usage still owns.
   await page.waitForFunction(
     () =>
       !window
@@ -1741,16 +1740,10 @@ async function runSettingsUsageQueryStability(page: Page) {
     const keyInput = element.querySelector<HTMLInputElement>(
       "input[placeholder='Paste API key']"
     )
-    const orgInput = element.querySelector<HTMLInputElement>(
-      "input[aria-label='Credits to transfer to Omni Aura']"
-    )
-    const orgCard = element.querySelector(
-      "[data-testid='org-usage-sim-company']"
-    )
     const provider = Array.from(element.querySelectorAll("button")).find(
       (button) => button.textContent?.includes("OpenAI-compatible")
     )
-    if (!root || !keyInput || !orgInput || !orgCard || !provider)
+    if (!root || !keyInput || !provider)
       throw new Error("Usage probe targets are not mounted")
     element.scrollTop = Math.floor(
       (element.scrollHeight - element.clientHeight) * 0.42
@@ -1760,12 +1753,10 @@ async function runSettingsUsageQueryStability(page: Page) {
       panel: 0,
       root: 0,
       keyInput: 0,
-      orgInput: 0,
-      orgCard: 0,
       provider: 0,
     }
     const scrollEvents = [element.scrollTop]
-    const targets = { root, keyInput, orgInput, orgCard, provider }
+    const targets = { root, keyInput, provider }
     const removedTarget = (node: Node, target: Element) =>
       node === target ||
       (node.nodeType === Node.ELEMENT_NODE &&
@@ -1808,20 +1799,12 @@ async function runSettingsUsageQueryStability(page: Page) {
         samePanel: p.panel === element && p.panel.isConnected,
         sameRoot: p.root.isConnected,
         sameKeyInput: p.keyInput.isConnected,
-        sameOrgInput: p.orgInput.isConnected,
-        sameOrgCard: p.orgCard.isConnected,
         sameProvider: p.provider.isConnected,
         keyDraft: p.keyInput.value,
         baseURLDraft:
           element.querySelector<HTMLInputElement>("#provider-base-url")?.value,
-        orgDraft: p.orgInput.value,
         selectedProvider: p.provider.className.includes("border-primary"),
-        focused:
-          document.activeElement === p.keyInput
-            ? "key"
-            : document.activeElement === p.orgInput
-              ? "org"
-              : "other",
+        focused: document.activeElement === p.keyInput ? "key" : "other",
         removals: p.removals,
         scrollEvents: p.scrollEvents,
       }
@@ -1829,7 +1812,7 @@ async function runSettingsUsageQueryStability(page: Page) {
   const expectedKey = `sk-${"u".repeat(48)}`
   const assertStable = (
     state: Awaited<ReturnType<typeof snapshot>>,
-    focus: "key" | "org",
+    focus: "key",
     phase: string
   ) => {
     if (
@@ -1837,12 +1820,9 @@ async function runSettingsUsageQueryStability(page: Page) {
       !state.samePanel ||
       !state.sameRoot ||
       !state.sameKeyInput ||
-      !state.sameOrgInput ||
-      !state.sameOrgCard ||
       !state.sameProvider ||
       state.keyDraft !== expectedKey ||
       state.baseURLDraft !== "https://example.invalid/v1" ||
-      state.orgDraft !== "123456" ||
       !state.selectedProvider ||
       state.focused !== focus ||
       Object.values<number>(state.removals).some((count) => count > 0)
@@ -1853,17 +1833,15 @@ async function runSettingsUsageQueryStability(page: Page) {
   const cases = [
     { source: "providers", focus: "key" },
     { source: "keys", focus: "key" },
-    { source: "companies", focus: "org" },
-    { source: "credits", focus: "org" },
-    { source: "usage", focus: "org" },
-    { source: "user", focus: "org" },
-    { source: "tiers", focus: "org" },
+    // Company credits and usage fed only the org card that moved to the
+    // admin console; nothing on this page observes them any more.
+    { source: "companies", focus: "key" },
+    { source: "user", focus: "key" },
+    { source: "tiers", focus: "key" },
   ] as const
   const subcases: Array<Record<string, unknown>> = []
   for (const item of cases) {
-    await (item.focus === "key" ? keyInput : orgInput).evaluate((el) =>
-      el.focus({ preventScroll: true })
-    )
+    await keyInput.evaluate((el) => el.focus({ preventScroll: true }))
     await page.evaluate(
       ({ source, companyId }) =>
         void window.__dittoSimulator!.resetUsageQuery(source, companyId, 800),
@@ -1877,10 +1855,10 @@ async function runSettingsUsageQueryStability(page: Page) {
     assertStable(settled, item.focus, `after ${item.source} settled`)
     subcases.push({ source: item.source, pending, settled })
   }
-  await orgInput.evaluate((el) => el.focus({ preventScroll: true }))
+  await keyInput.evaluate((el) => el.focus({ preventScroll: true }))
   await page.evaluate(() => window.__dittoSimulator!.refetchUsage())
   const refetched = await snapshot()
-  assertStable(refetched, "org", "after normal refetch")
+  assertStable(refetched, "key", "after normal refetch")
   await panel.evaluate(() => (window as any).__dittoUsageProbe.dispose())
   return { before, subcases, refetched }
 }
@@ -2832,28 +2810,28 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
 
   await textarea.fill("ux-leak-test")
   if (await page.locator(".v2-studio-shell").count()) {
+    // "Back to agents" returns to the chat that was open (DITTO-1753). The
+    // pane no longer lists this older thread under its agent, so this is the
+    // user's way back to it.
     await openMobileAppMenu(page)
-    await page
-      .getByRole("dialog", { name: "App menu", exact: true })
+    const appMenu = page.getByRole("dialog", { name: "App menu", exact: true })
+    await appMenu
       .getByRole("button", { name: "Back to agents", exact: true })
       .click()
-    await openMobileAppMenu(page)
-    const appMenu = page.getByRole("dialog", {
-      name: "App menu",
-      exact: true,
-    })
-    const expandDittoChats = appMenu.getByRole("button", {
-      name: "Expand Ditto chats",
-      exact: true,
-    })
-    if (await expandDittoChats.count()) await expandDittoChats.click()
-    const owningAgent = appMenu.locator(`[data-chat-agent-id="${threadId}"]`)
-    const expandAgentThreads = owningAgent.getByRole("button", {
-      name: "Expand Launch threads",
-      exact: true,
-    })
-    if (await expandAgentThreads.count()) await expandAgentThreads.click()
-    await owningAgent.locator(`[data-chat-thread-id="${threadId}"]`).click()
+    await appMenu.waitFor({ state: "detached", timeout: 30_000 })
+    await page.waitForFunction(
+      (id) => {
+        const surface = document
+          .querySelector("[data-main-surface]")
+          ?.getAttribute("data-main-surface")
+        return (
+          surface !== "temporary" &&
+          window.__dittoSimulator!.activeChat().threadId === id
+        )
+      },
+      threadId,
+      { timeout: 30_000 }
+    )
   } else {
     await openAgentChatDirectory(page)
     const contacts = page.getByRole("region", {
@@ -3049,14 +3027,15 @@ async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
         : "Settings section"
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-  // Agents & AI and Connections are the two halves of the rail's Customize
-  // entry; the page's switch picks the half.
-  await menu
-    .getByRole(destination === "Settings" ? "button" : "link", {
-      name: destination === "Settings" ? "Settings" : "Customize",
-      exact: true,
-    })
-    .click()
+  // Agents & AI and Connections are the two halves of Customize, which is a
+  // launcher item since the rail left the drawer (DITTO-1753); the page's
+  // switch picks the half. Settings stays the drawer's footer gear.
+  if (destination === "Settings") {
+    await menu.getByRole("button", { name: "Settings", exact: true }).click()
+  } else {
+    await menu.getByRole("button", { name: /^Apps, code and tools/ }).click()
+    await page.getByRole("menuitem", { name: "Customize", exact: true }).click()
+  }
   await menu.waitFor({
     state: "detached",
     timeout: 30_000,
@@ -3460,17 +3439,30 @@ async function openSimulatorConnectorThread(page: Page) {
   await dismissBlockingOverlays(page)
   const composer = page.locator("[data-testid=v2-connector-composer] textarea")
   if (await composer.isVisible().catch(() => false)) return
-  // The sole narrow directory is in the drawer. Open it without changing the
-  // underlying surface; the gestures below drive the real connector UI.
+  // Messaging apps left the agent list for the launcher (DITTO-1753):
+  // "Apps, code and tools" -> Telegram drills the pane into Telegram's chats.
+  // On a narrow layout the pane is the App menu drawer, which closes on the
+  // launcher choice, so reopen it to reach the drilled-in chat list.
   const narrow = await page.evaluate(
     () => !matchMedia("(min-width: 1024px)").matches
   )
-  if (narrow) {
-    await openAgentChatDirectory(page)
-  }
-  const thread = page.getByText("Aurora Launch Crew", { exact: false }).first()
+  const pane = () =>
+    narrow
+      ? page.getByRole("dialog", { name: "App menu", exact: true })
+      : page.locator(".v2-studio-panel")
+  if (narrow) await openMobileAppMenu(page)
+  const thread = pane()
+    .locator("section.v2-bot-threads")
+    .getByText("Aurora Launch Crew", { exact: false })
+    .first()
   if (!(await thread.isVisible().catch(() => false))) {
-    await page.getByText("Telegram", { exact: false }).first().click()
+    await pane()
+      .getByRole("button", { name: /^Apps, code and tools/ })
+      .filter({ visible: true })
+      .first()
+      .click()
+    await page.getByRole("menuitem", { name: /^Telegram\b/ }).click()
+    if (narrow) await openMobileAppMenu(page)
     await thread.waitFor({ state: "visible", timeout: 30_000 })
   }
   await thread.click()

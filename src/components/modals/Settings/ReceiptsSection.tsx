@@ -1,4 +1,4 @@
-import { queryData } from "@/lib/queryData"
+import { deepData, queryData } from "@/lib/queryData"
 import "./V2UsageSettings.css"
 import { Receipt as ReceiptIcon } from "lucide-solid"
 import {
@@ -6,7 +6,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  deep,
   For,
   Show,
 } from "solid-js"
@@ -71,7 +70,7 @@ const ReceiptsSection: Component = () => {
     }
   )
   createEffect(
-    () => deep(data()?.summary),
+    () => deepData(data()?.summary),
     (summary) => {
       if (!summary) return
       // Options outlive individual filter responses so loading, empty results,

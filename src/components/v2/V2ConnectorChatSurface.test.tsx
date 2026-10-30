@@ -3862,6 +3862,44 @@ describe("V2ConnectorChatSurface send-completion ownership", () => {
     )
   })
 
+  it("clears the reply target once its send is confirmed", async () => {
+    const open = session()
+    mocks.messages = [platformMessage]
+    render(() => <V2ConnectorChatSurface session={open} />)
+    const row = document.querySelector<HTMLElement>(
+      `[data-message-id="${platformMessage.messageId}"]`
+    )!
+    fireEvent.contextMenu(row, { clientX: 10, clientY: 10 })
+    flush()
+    await Promise.resolve()
+    const reply = [
+      ...screen.getByTestId("message-menu").querySelectorAll("button"),
+    ].find((button) => button.textContent === "Reply")!
+    fireEvent.click(reply)
+    flush()
+    type("all good")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalled())
+    const [sentText, options] = mocks.threadSend.mock.calls[0]
+
+    mocks.threadOnSendSuccess?.({
+      ...options,
+      text: sentText,
+      sessionID: open.id,
+      actionId: options.retryActionId,
+    })
+    flush()
+    // Let the draft save's own hydration land: it must not bring the sent
+    // message's reply chip back.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    flush()
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("composer-context")).toBeNull()
+    )
+    expect(field().value).toBe("")
+  })
+
   it("keeps identical text retyped while an older send was in flight", async () => {
     const open = session()
     mocks.messages = [platformMessage]
