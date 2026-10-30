@@ -9,13 +9,12 @@ const { createKnowledgePacket } = require("./src/packets.cjs")
 const services = new Set([
   "discord",
   "telegram",
-  "googlemessages",
   ...(process.platform === "darwin" ? ["imessage"] : []),
 ])
 // Messages on this Mac has no per-account identity; the local database is the account.
 const IMESSAGE_ACCOUNT = "this-mac"
-// Only the Go helpers implement a read-only receipt lookup. Google Messages and
-// iMessage cannot prove an earlier attempt landed, so their uncertain sends stay fenced.
+// Only the Go helpers implement a read-only receipt lookup. iMessage cannot prove
+// an earlier attempt landed, so its uncertain sends stay fenced.
 const receiptServices = new Set(["discord", "telegram"])
 const conversation = (value) => {
   if (typeof value !== "string" || !value || value.length > 150)
@@ -32,11 +31,10 @@ class ChannelRuntime {
     emit = () => {},
     Channels = LocalChannels,
     Sync = DesktopChatSync,
-    channelOptions = {},
   }) {
     fs.mkdirSync(home, { recursive: true, mode: 0o700 })
     this.home = fs.realpathSync(home)
-    this.channels = new Channels(binaryDir, this.home, emit, channelOptions)
+    this.channels = new Channels(binaryDir, this.home, emit)
     this.sync = new Sync(this.home, this.channels)
     this.sends = new SendClaims(path.join(this.home, "send-claims.sqlite"))
     this.tails = new Map()
@@ -71,15 +69,8 @@ class ChannelRuntime {
         return this.status(service)
       case "conversations":
         return this.channels.conversations(service)
-      case "login": {
-        const method = args[0] ?? "qr"
-        if (
-          method !== "qr" &&
-          !(service === "googlemessages" && method === "google")
-        )
-          throw new Error("Choose a supported sign-in method.")
-        return this.channels.startLogin(service, method)
-      }
+      case "login":
+        return this.channels.startLogin(service)
       case "cancel-login":
         return this.channels.cancelLogin(service)
       case "logout":

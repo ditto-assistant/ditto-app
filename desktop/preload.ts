@@ -19,8 +19,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       channelCall("conversations", service),
     channelMessages: (service: string, id: string, limit: number) =>
       channelCall("messages", service, id, limit),
-    channelLogin: (service: string, method?: string) =>
-      channelCall("login", service, method),
+    channelLogin: (service: string) => channelCall("login", service),
     channelCancelLogin: (service: string) =>
       channelCall("cancel-login", service),
     channelLogout: (service: string) => channelCall("logout", service),

@@ -4,7 +4,7 @@ const crypto = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const CONSENT_VERSION = "2026-10-desktop-chat-v1";
 const digest = (value) => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
-const allowed = (provider) => ["discord", "googlemessages"].includes(provider);
+const allowed = (provider) => provider === "discord";
 function normalizedMessage(conversation, message) {
   if (!message.id || !Number.isFinite(Date.parse(message.timestamp)))
     throw new Error("A local message has no stable identity or timestamp.");
@@ -216,7 +216,7 @@ class DesktopChatSync {
         );
         const keepPaging =
           rows.length === 100 &&
-          (source.provider === "googlemessages" || !currentChat.complete || !hasKnown);
+          (!currentChat.complete || !hasKnown);
         const progress = {
           before: keepPaging ? oldest : "",
           complete: currentChat.complete || rows.length < 100,

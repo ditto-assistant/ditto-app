@@ -6,7 +6,6 @@ const { spawn, execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const readline = require("node:readline");
 const QRCode = require("qrcode");
-const { GoogleMessagesLocal } = require("./googlemessages-local.cjs");
 const { imessageText } = require("./imessage-text.cjs");
 
 const execFileAsync = promisify(execFile);
@@ -134,16 +133,7 @@ async function sqliteRows(database, sql) {
 }
 
 class LocalChannels {
-  constructor(binaryDir, stateDir, onEvent = () => {}, options = {}) {
-    this._googleMessages = null;
-    this.cancelGoogleSignIn = options.googleCancelSignIn;
-    this.createGoogleMessages = () =>
-      new GoogleMessagesLocal(
-        binaryDir,
-        stateDir,
-        options.secureStorage || { isEncryptionAvailable: () => false },
-        options.googleSignIn,
-      );
+  constructor(binaryDir, stateDir, onEvent = () => {}) {
     const hooks = (service) => ({
       onEvent: (message) => {
         if (["login.completed", "connection.ready", "connection.status"].includes(message.event))
@@ -189,10 +179,6 @@ class LocalChannels {
     this.loginCodes = new Map();
   }
 
-  get googleMessages() {
-    return (this._googleMessages ||= this.createGoogleMessages());
-  }
-
   sidecar(service) {
     if (!["discord", "telegram"].includes(service))
       throw new Error("Unsupported local chat service.");
@@ -225,7 +211,6 @@ class LocalChannels {
   }
 
   async readStatus(service) {
-    if (service === "googlemessages") return this.googleMessages.status();
     if (service === "imessage") {
       try {
         await sqliteRows(this.imessageDatabase, "SELECT COUNT(*) AS count FROM chat LIMIT 1");
@@ -270,8 +255,7 @@ class LocalChannels {
     return { ...current, restoring: true, detail: "Checking saved Telegram sign-in…" };
   }
 
-  async startLogin(service, method) {
-    if (service === "googlemessages") return this.googleMessages.login(method);
+  async startLogin(service) {
     const client = this.sidecar(service);
     this.invalidateConversations(service);
     const current = await client.request("status");
@@ -295,11 +279,6 @@ class LocalChannels {
   }
 
   async cancelLogin(service) {
-    if (service === "googlemessages") {
-      this.cancelGoogleSignIn?.();
-      this.googleMessages.cancelLogin();
-      return this.googleMessages.status();
-    }
     if (service === "discord") {
       this.loginCodes.delete(service);
       return this.sidecar(service).request("login.cancel");
@@ -308,7 +287,6 @@ class LocalChannels {
   }
 
   async logout(service) {
-    if (service === "googlemessages") return this.googleMessages.logout();
     this.invalidateConversations(service);
     this.loginCodes.delete(service);
     return this.sidecar(service).request("logout");
@@ -320,7 +298,6 @@ class LocalChannels {
   }
 
   async conversations(service) {
-    if (service === "googlemessages") return this.googleMessages.conversations();
     const cached = this.cache.get(service);
     if (cached && Date.now() - cached.at < 15000) return cached.value;
     const version = this.conversationVersions.get(service);
@@ -352,12 +329,6 @@ class LocalChannels {
   }
 
   async messages(service, conversationId, limit = 80, beforeId = "") {
-    if (service === "googlemessages")
-      return this.googleMessages.messages(
-        conversationId,
-        Math.max(1, Math.min(200, Math.trunc(limit))),
-        beforeId,
-      );
     const safeLimit = Math.max(1, Math.min(200, Math.trunc(limit)));
     if (service === "imessage") {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");
@@ -392,7 +363,6 @@ class LocalChannels {
   async send(service, conversationId, content, handle, actionId = crypto.randomUUID()) {
     if (typeof content !== "string" || !content.trim() || content.length > 8000)
       throw new Error("Enter a message under 8,000 characters.");
-    if (service === "googlemessages") return this.googleMessages.send(conversationId, content);
     if (service === "imessage") {
       if (!/^\d+$/.test(conversationId)) throw new Error("Invalid iMessage conversation.");
       // Recheck the database rather than trusting a renderer's cached recipient.
@@ -431,7 +401,6 @@ class LocalChannels {
   }
 
   close() {
-    this._googleMessages?.close();
     for (const client of Object.values(this.clients)) client.close();
   }
 }

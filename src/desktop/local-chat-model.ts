@@ -1,8 +1,4 @@
-export type LocalService =
-  | "discord"
-  | "telegram"
-  | "imessage"
-  | "googlemessages"
+export type LocalService = "discord" | "telegram" | "imessage"
 // Messages on this Mac (iMessage) exists only on macOS; the main process also
 // refuses it elsewhere.
 export const localServices: LocalService[] =
@@ -10,7 +6,6 @@ export const localServices: LocalService[] =
     ? [
         "discord",
         "telegram",
-        "googlemessages",
         ...(/Mac/i.test(navigator.userAgent) ? (["imessage"] as const) : []),
       ]
     : []
@@ -19,7 +14,6 @@ export const localServiceName = (service: LocalService) =>
     discord: "Discord",
     telegram: "Telegram",
     imessage: "iMessage",
-    googlemessages: "Google Messages",
   })[service]
 
 export interface LocalConversation {

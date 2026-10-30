@@ -192,8 +192,7 @@ export function LocalChatCloudSync(props: {
   return (
     <Show
       when={
-        ["discord", "googlemessages"].includes(props.selection.service) &&
-        props.selection.conversation
+        props.selection.service === "discord" && props.selection.conversation
       }
     >
       <div class="ditto-chat-sync">

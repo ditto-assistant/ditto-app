@@ -33,8 +33,8 @@
     "source": "desktop/main.ts",
     "destination": "desktop/main.ts",
     "sha256": "8ac4a799810e1e0a26e36fe210fe47f11062dc860992d8a9385b2aead1faa123",
-    "destinationSha256": "dc0315c829f35284839e52a20321373960d4b5b66eb768b6f85cd39124ccd6d3",
-    "adaptation": "Integrate trusted native task IPC, owned runtime drain and explicit approval dialogs; resolve packaged/dev runtime paths; canonical Carbon background. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: register the capability IPC module and pass Google Messages sign-in/keychain options to the channel host."
+    "destinationSha256": "3b2cba9c27904cda1c2700538e1f5cf62cd4eba67280b66c0141cd5ac6dd8cca",
+    "adaptation": "Integrate trusted native task IPC, owned runtime drain and explicit approval dialogs; resolve packaged/dev runtime paths; canonical Carbon background. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: register the capability IPC module and pass Google Messages sign-in/keychain options to the channel host. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
   },
   {
     "repository": "ditto-assistant/ditto-app",
@@ -61,8 +61,8 @@
     "source": "desktop/preload.ts",
     "destination": "desktop/preload.ts",
     "sha256": "ac9a12d16fac5b05cd2477d5a4c7cc5ce6dc1c80715ccbbad4d40245b9b3d937",
-    "destinationSha256": "0c991fd731a8a15e7703fb92eda42c7b66bd36b60548549274c55d5d7d5a7a9d",
-    "adaptation": "Expose bounded local-task and read-only network IPC methods. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: expose the account-scoped capability bridge; pass the Google sign-in method and verified iMessage recipient through enumerated channel operations."
+    "destinationSha256": "16ddc1863ef55b90428aea089f048df8b784b824e055a1a410cf90a4ef90c897",
+    "adaptation": "Expose bounded local-task and read-only network IPC methods. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: expose the account-scoped capability bridge; pass the Google sign-in method and verified iMessage recipient through enumerated channel operations. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
   },
   {
     "repository": "ditto-assistant/ditto-app",
@@ -108,8 +108,8 @@
     "source": "electron-builder.yml",
     "destination": "electron-builder.yml",
     "sha256": "b3a9ba1a743e682053db314e68197673d98285f8bd14a7e69fe6d72cabff5e99",
-    "destinationSha256": "8d8fd10d5ca740623249c3835d5ef41e8821960b780840fbdf09eedc05399908",
-    "adaptation": "Package bounded native runtime resources; no upstream application. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: package the optional Google Messages bridge, memory harness and Grok binaries plus their notices beside the channel sidecars."
+    "destinationSha256": "f3ed659aa8b6d48c91d5e223be4618749e1ae5ed17389ea1562274ea2a7d7182",
+    "adaptation": "Package bounded native runtime resources; no upstream application. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: package the optional Google Messages bridge, memory harness and Grok binaries plus their notices beside the channel sidecars. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
   },
   {
     "repository": "ditto-assistant/ditto-app",

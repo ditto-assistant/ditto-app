@@ -6,7 +6,7 @@ const fs = require("node:fs/promises");
 const crypto = require("node:crypto");
 const { createKnowledgePacket } = require("../src/packets.cjs");
 
-for (const service of ["discord", "telegram", "imessage", "googlemessages"])
+for (const service of ["discord", "telegram", "imessage"])
   test(`a selected ${service} chat becomes a private, source-labelled coding packet`, async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "ditto-packet-test-"));
     try {
@@ -213,7 +213,7 @@ test("distinct attachments retain their own bytes when names and identifiers col
         conversations: async () => [{ id: "123", title: "Attachment identities" }],
         messages: async () => [{ id: "m1", content: "Fixture", attachments }],
       },
-      "googlemessages",
+      "telegram",
       "123",
     );
     const manifest = JSON.parse(
@@ -239,11 +239,11 @@ test("version 2 packet caches are preserved without reusing attachment paths", a
   const digest = crypto
     .createHash("sha256")
     .update(
-      JSON.stringify({ version: 2, service: "googlemessages", conversationId: "123", messages }),
+      JSON.stringify({ version: 2, service: "telegram", conversationId: "123", messages }),
     )
     .digest("hex")
     .slice(0, 16);
-  const legacy = path.join(dir, "knowledge-packets", `googlemessages-Cached-chat-${digest}`);
+  const legacy = path.join(dir, "knowledge-packets", `telegram-Cached-chat-${digest}`);
   const oldManifest = JSON.stringify({ version: 2, marker: "Preserve this packet" });
   try {
     await fs.mkdir(legacy, { recursive: true });
@@ -255,7 +255,7 @@ test("version 2 packet caches are preserved without reusing attachment paths", a
         conversations: async () => [{ id: "123", title: "Cached chat" }],
         messages: async () => messages,
       },
-      "googlemessages",
+      "telegram",
       "123",
     );
     assert.notEqual(packet.folder, legacy);

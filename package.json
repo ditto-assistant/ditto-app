@@ -106,7 +106,6 @@
     "test:desktop-policy": "vitest run --config vitest.desktop.config.ts",
     "desktop:build:channels": "node scripts/desktop/build-local-channels.mjs",
     "desktop:build:grok": "node scripts/desktop/bundle-grok.mjs",
-    "desktop:build:google-messages": "node scripts/desktop/build-google-messages-bridge.mjs",
     "desktop:build:memory-harness": "node scripts/desktop/build-memory-harness.mjs"
   },
   "dependencies": {
