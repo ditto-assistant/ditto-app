@@ -119,10 +119,19 @@ describe("tailnet pairing between two computers", () => {
       laptop.identity as unknown as { readPeers(uid: string): never[] }
     ).readPeers("uid-a")[0]
     const id = "22222222-2222-4222-8222-222222222222"
-    await callTailnetPeer(peer, "desktop.status", undefined, { id })
-    await callTailnetPeer(peer, "desktop.status", undefined, { id })
+    await callTailnetPeer(peer, "desktop.status", undefined, {
+      id,
+      ws: { WebSocket, WebSocketServer },
+    })
+    await callTailnetPeer(peer, "desktop.status", undefined, {
+      id,
+      ws: { WebSocket, WebSocketServer },
+    })
     await expect(
-      callTailnetPeer(peer, "engines.status", undefined, { id })
+      callTailnetPeer(peer, "engines.status", undefined, {
+        id,
+        ws: { WebSocket, WebSocketServer },
+      })
     ).rejects.toThrow(/disconnected/)
 
     // Restart: a new loopback port, the same serve port, the same pairing.

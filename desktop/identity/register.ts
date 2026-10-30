@@ -146,6 +146,7 @@ export function registerDesktopIdentity(options: {
     const { DesktopDevices } = nativeModule("devices.cjs")
     const { EngineMaintenance } = nativeModule("maintenance.cjs")
     const { binaryFor } = nativeModule("code-providers.cjs")
+    const ws = nativeModule("ws.cjs")
     // remote.cjs resolves the bundled CLI when it loads; load it only on use.
     const remote = () => nativeModule("remote.cjs")
     let remoteHost: { child?: unknown } | null = null
@@ -184,6 +185,7 @@ export function registerDesktopIdentity(options: {
       homeDir: homedir(),
       openExternal: options.openExternal,
       tailscale,
+      ws,
       allowLoopbackPeers: options.smokeHooks,
     })
     return identity
