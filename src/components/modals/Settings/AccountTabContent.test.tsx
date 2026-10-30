@@ -10,6 +10,7 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { User } from "@/api/getUser"
+import { DittoBackendError } from "@/types/errors"
 import AccountTabContent, { AccountProfileEditor } from "./AccountTabContent"
 
 const mocks = vi.hoisted(() => ({
@@ -511,6 +512,39 @@ describe("AccountTabContent", () => {
       profileLinks: [{ title: "Website", url: "https://example.com" }],
     })
   })
+  it("shows a reserved handle inline in the app's words, never the raw HTTP error", async () => {
+    const { toast } = await import("@/lib/toast")
+    vi.mocked(toast.error).mockClear()
+    mocks.setDittoHandle.mockRejectedValueOnce(
+      new DittoBackendError({
+        status: 400,
+        code: "username_reserved",
+        action: "fix_input",
+        message: "username is reserved",
+      })
+    )
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const field = screen.getByLabelText("Ditto handle")
+    expect(field).toHaveAttribute("maxlength", "20")
+    await fireEvent.input(field, { target: { value: "admin" } })
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+
+    const alert = await screen.findByTestId("settings-handle-error")
+    expect(alert).toHaveTextContent("That handle is reserved. Try another one.")
+    expect(field).toHaveAttribute("aria-invalid", "true")
+    expect(field).toHaveAttribute("aria-describedby", alert.id)
+    expect(document.body.textContent).not.toContain("HTTP 400")
+    expect(document.body.textContent).not.toContain("username is reserved")
+    for (const call of vi.mocked(toast.error).mock.calls) {
+      expect(JSON.stringify(call)).not.toContain("username is reserved")
+    }
+
+    // Editing the handle clears the refusal.
+    await fireEvent.input(field, { target: { value: "admin_two" } })
+    expect(screen.queryByTestId("settings-handle-error")).toBeNull()
+  })
+
   it("keeps successful name changes and retries only the remaining profile fields", async () => {
     mocks.setDittoHandle.mockRejectedValueOnce(new Error("Handle is taken"))
     renderAccount()

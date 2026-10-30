@@ -7,7 +7,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useHandleAvailability, useSetDittoHandle } from "@/hooks/useUser"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
-import { getErrorMessage } from "@/types/errors"
+import { toUserFacingError } from "@/lib/errors"
 import type { JSX } from "@solidjs/web"
 
 /**
@@ -59,7 +59,8 @@ export default function HandleStep(props: {
       await setHandle.mutate(handle)
       props.onClaimed()
     } catch (claimError) {
-      setError(getErrorMessage(claimError))
+      // The app's copy for the error's code, never the backend's text.
+      setError(toUserFacingError(claimError, t).message)
     }
   }
 

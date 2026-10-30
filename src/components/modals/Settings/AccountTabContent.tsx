@@ -65,6 +65,7 @@ import { userQueryKey, useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { isNativeIOSPlatform } from "@/lib/platform"
+import { handleRefusalMessage, notifyError } from "@/lib/errors"
 import { getErrorMessage } from "@/types/errors"
 
 const MAX_PROFILE_DESCRIPTION_LENGTH = 280
@@ -221,6 +222,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       firstNameInput?.focus({ preventScroll: true })
   })
   const [pending, setPending] = createSignal(false)
+  // Why the backend refused the last handle, shown under the field.
+  const [handleError, setHandleError] = createSignal("")
+  const handleErrorId = createUniqueId()
   // A successful field write advances the baseline without replacing the
   // mounted form or overwriting other unsaved fields.
   const [baseline, setBaseline] = createSignal(props.user)
@@ -330,11 +334,15 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               form.handle = savedHandle
             })
         } catch (error) {
-          toast.error(
-            t(msg("Failed to update handle: {{error}}"), {
-              error: getErrorMessage(error),
+          // A refused handle is the person's to fix, so say why next to the
+          // field. Anything else is a fault: toast it with a reference.
+          const refusal = handleRefusalMessage(error, t)
+          if (refusal) setHandleError(refusal)
+          else
+            notifyError(error, t, {
+              operation: t(msg("Couldn't update your handle")),
+              where: "Settings › Profile",
             })
-          )
           return
         }
       }
@@ -458,8 +466,12 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                 setProfileForm((form) => {
                   form.handle = value
                 })
+                setHandleError("")
               }}
               class="h-10 pl-7 font-mono"
+              maxlength={20}
+              aria-invalid={handleError() ? "true" : undefined}
+              aria-describedby={handleError() ? handleErrorId : undefined}
               autocapitalize="none"
               autocomplete="off"
               spellcheck={false}
@@ -468,9 +480,25 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               placeholder={t(msg("yourname"))}
             />
           </div>
-          <p class="text-xs text-muted-foreground">
-            <T>Use 3-20 letters, numbers, or underscores.</T>
-          </p>
+          <Show
+            when={handleError()}
+            fallback={
+              <p class="text-xs text-muted-foreground">
+                <T>Use 3-20 letters, numbers, or underscores.</T>
+              </p>
+            }
+          >
+            {(message) => (
+              <p
+                id={handleErrorId}
+                role="alert"
+                class="text-xs text-destructive"
+                data-testid="settings-handle-error"
+              >
+                {message()}
+              </p>
+            )}
+          </Show>
         </div>
       </div>
 
