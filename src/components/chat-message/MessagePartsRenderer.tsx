@@ -2975,7 +2975,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               </CollapsibleTrigger>
               <CollapsibleContent class="px-3 pb-3">
                 <div class="text-sm text-blue-800 dark:text-blue-200 leading-relaxed">
-                  <MarkdownRenderer>{part.content}</MarkdownRenderer>
+                  <MarkdownRenderer math>{part.content}</MarkdownRenderer>
                 </div>
               </CollapsibleContent>
             </div>
