@@ -41,6 +41,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import {
   agentTasksView,
+  filesMemoryView,
   mainSurface,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
@@ -1122,6 +1123,9 @@ function ShellHeader(props: {
   const headerTitle = createMemo(() => {
     const surface = mainSurface()
     if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
+    // The memory list and graph live under /files but are what the Launcher
+    // calls Memory (DITTO-1789).
+    if (surface === "files" && filesMemoryView() !== "closed") return "Memory"
     if (surface !== "chat") {
       return {
         "agent-tasks": "Tasks",
