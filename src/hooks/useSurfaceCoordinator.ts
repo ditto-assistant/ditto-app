@@ -85,6 +85,11 @@ export interface SurfaceCoordinator {
   openPrimary: (destination: PrimarySurfaceDestination) => void
   openNewChat: (agent?: PendingAgentThread) => void
   /**
+   * Ditto, the main agent, as the agents pane opens it: the empty Home screen
+   * whose first send continues Main's one conversation. Creates no thread.
+   */
+  openMainChat: () => void
+  /**
    * The pending draft was opened as Main and that Main has nothing in it yet,
    * so its first send writes Main itself rather than a child thread.
    */
@@ -160,6 +165,16 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       )
       requestNewChat()
     }
+  }
+
+  const openMainChat = (): void => {
+    const main = mainIdentity()
+    openNewChat({
+      agentId: main.agentId,
+      agentName: main.name,
+      main: true,
+      continueMain: true,
+    })
   }
 
   // Decided when read, not when the draft opened: launch opens the draft
@@ -416,6 +431,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     setFriendsSearchQuery,
     openPrimary: guarded(openPrimary),
     openNewChat: guarded(openNewChat),
+    openMainChat: guarded(openMainChat),
     mainDraftWritesMain,
     mainDraftMainThread,
     openChatDirectory: guarded(openChatDirectory),

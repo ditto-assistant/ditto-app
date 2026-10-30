@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => ({
   sessions: [] as Session[],
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
+  openMainChat: vi.fn(),
   openNewChat: vi.fn(),
   register: vi.fn(),
   openModal: vi.fn(),
@@ -81,6 +82,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openThread: mocks.openThread,
     openMainAgent: mocks.openMainAgent,
+    openMainChat: mocks.openMainChat,
     openNewChat: mocks.openNewChat,
   }),
 }))
@@ -236,8 +238,16 @@ describe("BotSidebar", () => {
       [expect.objectContaining({ id: "ops" })]
     )
     expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
+  })
+
+  it("opens Ditto on its empty Home screen without starting a thread", () => {
+    render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: /^Ditto Your main/ }))
-    expect(mocks.openMainAgent).toHaveBeenCalled()
+    // Main's one conversation, on the new-chat screen: not a New Thread draft
+    // (openNewChat with an agent), not the old history view.
+    expect(mocks.openMainChat).toHaveBeenCalledOnce()
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
+    expect(mocks.openMainAgent).not.toHaveBeenCalled()
   })
 
   it("shows only pinned threads and threads active today under their agent", () => {

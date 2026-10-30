@@ -18,6 +18,7 @@ import { useUpdateChatAgent } from "@/hooks/useChatAgents"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
@@ -148,6 +149,13 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     agent.kind === "main" ? "main" : agent.mainThreadId || agent.id
   const onChat = () => mainSurface() === "chat"
   const isActive = (agent: ChatAgent): boolean => {
+    // Ditto's empty Home screen is Ditto's conversation too.
+    if (
+      agent.kind === "main" &&
+      mainSurface() === "new-chat" &&
+      pendingAgentThread()?.continueMain
+    )
+      return true
     if (!onChat()) return false
     const active = threads.activeThreadId()
     return agent.kind === "main"
@@ -157,8 +165,11 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const agentName = (agent: ChatAgent): string =>
     agent.kind === "main" ? t(msg("Ditto")) : agent.name
 
+  // Ditto opens on its empty Home screen and the send continues its one Main
+  // conversation; no thread is created. Threads are started only on purpose
+  // (New Thread in the ··· menu) or opened from the list (DITTO-1753).
   const openBot = (agent: ChatAgent): void => {
-    if (agent.kind === "main") surfaces.openMainAgent()
+    if (agent.kind === "main") surfaces.openMainChat()
     else {
       threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
       surfaces.openThread(mainThreadOf(agent))

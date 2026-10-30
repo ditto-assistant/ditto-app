@@ -12446,15 +12446,102 @@ describe("local card submission", () => {
       )
     })
 
-    it("keeps today's child thread while the feature is off", async () => {
-      vi.useFakeTimers()
-      typeOnHome("how do I get from the airport to Alfama")
-      // Past the typing pause, so a prefetch would have been asked by now.
-      flush()
-      vi.advanceTimersByTime(PAST_PREFETCH_DEBOUNCE_MS)
-      expect(homePlacement.resolve).not.toHaveBeenCalled()
-      vi.useRealTimers()
+    it("sends into Main, not a new child thread, while the feature is off", async () => {
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        vi.useFakeTimers()
+        typeOnHome("how do I get from the airport to Alfama")
+        // Past the typing pause, so a prefetch would have been asked by now.
+        flush()
+        vi.advanceTimersByTime(PAST_PREFETCH_DEBOUNCE_MS)
+        expect(homePlacement.resolve).not.toHaveBeenCalled()
+        vi.useRealTimers()
 
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        expect(homePlacement.resolve).not.toHaveBeenCalled()
+        // New threads are made only on purpose (New Thread), never by New chat.
+        expect(agentThreads.create).not.toHaveBeenCalled()
+        expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+        expect(pendingAgentThread()).toBeNull()
+        expect(mockPrompt.mock.calls[0]![0]).toMatchObject({ sessionId: null })
+        expect(mockPrompt.mock.calls[0]![0].conversationStart).toBeUndefined()
+        expect(mainSurface()).toBe("chat")
+      } finally {
+        setMainSurface(previousSurface)
+      }
+    })
+
+    it("sends from Ditto's row into Main without placing it elsewhere", async () => {
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        homePlacement.enabled = true
+        homePlacement.resolve.mockResolvedValue({
+          kind: "thread",
+          threadId: "thread-lisbon",
+          title: "Lisbon trip in May",
+        })
+        startNewAgentThread({
+          agentId: "main",
+          agentName: "Main Ditto",
+          main: true,
+          continueMain: true,
+        })
+        renderSendMessage()
+        fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+          target: { value: "how do I get from the airport to Alfama" },
+        })
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        expect(homePlacement.resolve).not.toHaveBeenCalled()
+        expect(agentThreads.create).not.toHaveBeenCalled()
+        expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+        expect(pendingAgentThread()).toBeNull()
+        expect(mockPrompt.mock.calls[0]![0]).toMatchObject({ sessionId: null })
+        expect(mainSurface()).toBe("chat")
+      } finally {
+        setMainSurface(previousSurface)
+      }
+    })
+
+    it("sends from Ditto's row into Main before Main's identity settles", async () => {
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        // A Main identity the coordinator does not recognise yet, so
+        // mainDraftMainThread() has no answer for this draft.
+        startNewAgentThread({
+          agentId: "unsettled-main",
+          agentName: "Main Ditto",
+          main: true,
+          continueMain: true,
+        })
+        renderSendMessage()
+        fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+          target: { value: "still Main, not a new thread" },
+        })
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        expect(agentThreads.create).not.toHaveBeenCalled()
+        expect(pendingAgentThread()).toBeNull()
+        expect(mockPrompt.mock.calls[0]![0]).toMatchObject({ sessionId: null })
+      } finally {
+        setMainSurface(previousSurface)
+      }
+    })
+
+    it("still creates a thread from an explicit New Thread on Ditto", async () => {
+      homePlacement.enabled = true
+      startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "a deliberate side thread" },
+      })
       fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
@@ -12464,7 +12551,6 @@ describe("local card submission", () => {
         {},
         ""
       )
-      expect(mockPrompt.mock.calls[0]![0].conversationStart).toBeUndefined()
     })
   })
 
