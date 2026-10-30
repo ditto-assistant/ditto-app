@@ -5,9 +5,9 @@
     "source": "apps/desktop/renderer/local-chats.tsx",
     "destination": "src/desktop/local-chats.tsx",
     "sourceSha256": "749d3f1c0ee50c39fe33295824df11a2aa31cc5418a0dc256034204a6e7821f4",
-    "destinationSha256": "d42b8174d6af7e5f7db4ee0c2dd39ca8223e4f15a68d224746d9911dce3ad0c1",
+    "destinationSha256": "612e4e972b53aff1bf0619c25b390e9d74152964d8f355c9569c7eec3339240d",
     "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
-    "adaptation": "Preserve native chat UI in current app; extract independent shared state/transport; current toast API; local-only drafts and native receipt intents; desktop-only lazy loading. Current app formatting and explicit native-account access retained."
+    "adaptation": "Preserve native chat UI in current app; extract independent shared state/transport; current toast API; local-only drafts and native receipt intents; desktop-only lazy loading. Current app formatting and explicit native-account access retained. Ported to Solid 2 in bf661ccd."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -25,9 +25,9 @@
     "source": "apps/desktop/renderer/chat-sync.tsx",
     "destination": "src/desktop/chat-sync.tsx",
     "sourceSha256": "146c41b8b83d6fabec0b4afa38ef7a9a18f313ed936dda5c45188e3f6cf73e1e",
-    "destinationSha256": "bc70fcd3e7dd9949ac0326cdf84f7bf1b03666d9b990b2581aa8b594adaef7dc",
+    "destinationSha256": "2be231cacb90657e39b1fa0e3c5cf0fd8643e95e3cfafb3069fbb4697d954d9b",
     "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
-    "adaptation": "Use typed bounded bridge; guard initialization on native presence; retain captured Firebase principal/consent and exact receipt handling. Current app formatting and explicit native-account access retained."
+    "adaptation": "Use typed bounded bridge; guard initialization on native presence; retain captured Firebase principal/consent and exact receipt handling. Current app formatting and explicit native-account access retained. Ported to Solid 2 in bf661ccd."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -44,8 +44,8 @@
     "source": "apps/desktop/renderer/local-chats.tsx",
     "destination": "src/desktop/local-chat-transport.ts",
     "sourceSha256": "749d3f1c0ee50c39fe33295824df11a2aa31cc5418a0dc256034204a6e7821f4",
-    "adaptation": "Extract local transcript/composer transport; capture principal, account and retry identity; adapt current result types. Current app formatting and explicit native-account access retained.",
-    "destinationSha256": "dd20606dd11ad17e1b2b34b8fb1e2a789f1aa828cd4bd7be6476c43bb31c7615"
+    "adaptation": "Extract local transcript/composer transport; capture principal, account and retry identity; adapt current result types. Current app formatting and explicit native-account access retained. Ported to Solid 2 in bf661ccd.",
+    "destinationSha256": "7f8931ab58a9cad481a4d61b962f8dc387d537acb1a620c39ee316e48a07e554"
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
