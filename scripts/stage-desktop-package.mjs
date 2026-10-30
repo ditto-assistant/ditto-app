@@ -58,7 +58,7 @@ writeFileSync(
 
 // Main and provider workers are already bundled. These activated native CJS
 // modules need QR and archive libraries; bundle those closures into the snapshot.
-for (const module of ["channels", "memory", "devices"]) {
+for (const module of ["channels", "memory", "devices", "ws"]) {
   await build({
     entryPoints: [resolve(`desktop/runtime/src/${module}.cjs`)],
     outfile: join(app, `desktop/runtime/src/${module}.cjs`),

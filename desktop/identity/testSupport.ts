@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { createServer, type Server, Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import WebSocket, { WebSocketServer } from "ws"
 import { AccountVault, type SecretCipher } from "./accountVault"
 import {
   DesktopIdentity,
@@ -202,6 +203,7 @@ export function harness(
       return true
     },
     tailscale,
+    ws: { WebSocket, WebSocketServer },
     allowLoopbackPeers: true,
     now: () => clock.now,
     ...overrides,

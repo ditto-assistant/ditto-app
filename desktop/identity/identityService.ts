@@ -12,6 +12,7 @@ import {
   type TailnetMethod,
   type TailnetPeer,
   type TailscaleControl,
+  type WsModule,
 } from "./tailnet"
 
 /** The extracted ditto-desktop DesktopDevices surface this service drives. */
@@ -83,6 +84,8 @@ export interface IdentityDeps {
   /** Opens an allowlisted URL in the system browser (approval fallback). */
   openExternal(url: string): Promise<boolean>
   tailscale: TailscaleControl
+  /** The `ws` module, loaded outside the ESM main bundle. */
+  ws: WsModule
   /** Fixture-only: lets fake tailnet peers listen on plain loopback HTTP. */
   allowLoopbackPeers?: boolean
   now?: () => number
@@ -642,6 +645,7 @@ export class DesktopIdentity {
   private async listenTailnet(uid: string): Promise<number> {
     if (!this.endpoint) {
       this.endpoint = new TailnetEndpoint({
+        ws: this.deps.ws,
         name: hostname().replace(/\.local$/, ""),
         version: this.deps.version,
         now: this.deps.now,
@@ -824,7 +828,9 @@ export class DesktopIdentity {
     try {
       return {
         online: true,
-        status: await callTailnetPeer(peer, "desktop.status"),
+        status: await callTailnetPeer(peer, "desktop.status", undefined, {
+          ws: this.deps.ws,
+        }),
       }
     } catch (error) {
       throw new IdentityError(
@@ -840,6 +846,8 @@ export class DesktopIdentity {
   ): Promise<unknown> {
     if (!TAILNET_METHODS.includes(method as TailnetMethod))
       throw new IdentityError("Unsupported Desktop request.")
-    return callTailnetPeer(this.peer(peerId), method as TailnetMethod, params)
+    return callTailnetPeer(this.peer(peerId), method as TailnetMethod, params, {
+      ws: this.deps.ws,
+    })
   }
 }

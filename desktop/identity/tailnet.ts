@@ -6,7 +6,8 @@ import {
 } from "node:crypto"
 import { createServer, type IncomingMessage, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
-import WebSocket, { WebSocketServer } from "ws"
+import type WebSocket from "ws"
+import type { WebSocketServer } from "ws"
 import {
   resolveRemotePairingTarget,
   setPairingTokenOnUrl,
@@ -20,6 +21,16 @@ import { buildTailscaleHttpsBaseUrl } from "../transport/tailscale"
  * per-peer token that is stored encrypted and can be revoked one peer at a time.
  * Requests carry ids; a reconnect that redelivers one is answered from cache.
  */
+
+/**
+ * The `ws` module, passed in rather than imported: the Electron main bundle is
+ * ESM and must not inline CommonJS `ws` (its `__dirname` shim fails the desktop
+ * security audit). The app loads it from desktop/runtime/src/ws.cjs.
+ */
+export interface WsModule {
+  WebSocket: typeof WebSocket
+  WebSocketServer: typeof WebSocketServer
+}
 
 export const TAILNET_RPC_PATH = "/ditto-desktop/v1"
 export const TAILNET_PAIR_PATH = "/ditto-desktop/v1/pair"
@@ -127,6 +138,7 @@ export class TailnetEndpoint {
 
   constructor(
     private readonly options: {
+      ws: WsModule
       handlers: TailnetHandlers
       grants(): TailnetGrant[]
       saveGrants(grants: TailnetGrant[]): void
@@ -146,7 +158,7 @@ export class TailnetEndpoint {
     const server = createServer((request, response) => {
       void this.onHttp(request, response)
     })
-    const sockets = new WebSocketServer({
+    const sockets = new this.options.ws.WebSocketServer({
       noServer: true,
       maxPayload: MAX_FRAME,
     })
@@ -323,7 +335,7 @@ export class TailnetEndpoint {
       }
       try {
         const response = await entry.result
-        if (client.readyState === WebSocket.OPEN)
+        if (client.readyState === this.options.ws.WebSocket.OPEN)
           client.send(JSON.stringify(response))
       } finally {
         pending--
@@ -434,12 +446,12 @@ export async function probeTailnetPeer(
 export function callTailnetPeer(
   peer: TailnetPeer,
   method: TailnetMethod,
-  params?: unknown,
+  params: unknown,
   {
     id = randomUUID(),
     timeoutMs = method === "engines.update" ? 330_000 : 30_000,
-    WebSocketImpl = WebSocket,
-  }: { id?: string; timeoutMs?: number; WebSocketImpl?: typeof WebSocket } = {}
+    ws,
+  }: { id?: string; timeoutMs?: number; ws: WsModule }
 ): Promise<unknown> {
   const request = validateTailnetRequest({
     version: 1,
@@ -449,14 +461,11 @@ export function callTailnetPeer(
   })
   if (!request) return Promise.reject(new Error("Unsupported Desktop request."))
   return new Promise((resolve, reject) => {
-    const client = new WebSocketImpl(
-      new URL(TAILNET_RPC_PATH, peer.wsBaseUrl),
-      {
-        headers: { Authorization: `Bearer ${peer.token}` },
-        maxPayload: MAX_FRAME,
-        handshakeTimeout: 15_000,
-      }
-    )
+    const client = new ws.WebSocket(new URL(TAILNET_RPC_PATH, peer.wsBaseUrl), {
+      headers: { Authorization: `Bearer ${peer.token}` },
+      maxPayload: MAX_FRAME,
+      handshakeTimeout: 15_000,
+    })
     let settled = false
     const finish = (error: Error | null, result?: unknown) => {
       if (settled) return
