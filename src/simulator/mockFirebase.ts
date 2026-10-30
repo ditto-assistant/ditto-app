@@ -69,6 +69,13 @@ export function getActiveAuth() {
   return auth
 }
 
+// One account, so the active auth never changes and listeners never fire.
+export function onActiveAuthChanged(
+  _listener: (nextAuth: typeof auth) => void
+): () => boolean {
+  return () => true
+}
+
 // The simulator's single fake account always occupies the default slot, so
 // credential operations comparing this before and after a re-authentication
 // never see it change.

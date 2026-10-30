@@ -21174,6 +21174,68 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   }
 }
 
+/* Live app bar above a deployed Ditto Code project's files (DITTO-818). */
+.v2-live-app-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  border-bottom: 1px solid var(--v2-line);
+  padding: 8px 14px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font-size: 13px;
+}
+
+.v2-live-app-label {
+  font-weight: 600;
+}
+
+.v2-live-app-access {
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: color-mix(in srgb, var(--v2-ink) 8%, transparent);
+  font-size: 12px;
+}
+
+.v2-live-app-access[data-access="space"] {
+  background: color-mix(in srgb, #059669 14%, transparent);
+}
+
+.v2-live-app-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.v2-live-app-actions button {
+  min-height: 32px;
+  border: 1px solid var(--v2-line);
+  border-radius: 8px;
+  padding: 4px 12px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.v2-live-app-actions button.is-primary {
+  border-color: var(--v2-ink);
+  background: var(--v2-ink);
+  color: var(--v2-surface);
+}
+
+.v2-live-app-actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.v2-live-app-actions button:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+}
+
 /* Standalone text actions need a visible boundary at rest, including outside
    Settings. Keep navigation rows, icon controls and menu items in their own
    interaction vocabulary. */

@@ -282,6 +282,11 @@ import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { suppressNextAgentTaskAutoOpen } from "@/lib/agentTaskAutoOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import {
+  copyDeployedAppLink,
+  openDeployedAppInNewTab,
+  watchDeployedAppUrl,
+} from "@/lib/deployedAppUrl"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { queryClient } from "@/lib/queryClient"
 import { setArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
@@ -649,6 +654,12 @@ export const reconcileArtifactEditorRead = (input: {
       ? input.currentBaseRevision
       : input.nextRevision,
   }
+}
+
+/** A plain page for an app the viewer may not open (DITTO-818). */
+function privateAppNotice(text: string): string {
+  const escaped = text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+  return `<!doctype html><body style="font:14px system-ui;display:grid;place-items:center;height:100vh;margin:0;color:#555">${escaped}</body>`
 }
 
 function extractHtmlFromCodeBlock(content: string): string {
@@ -12052,6 +12063,17 @@ export const ArtifactBody: Component<{
         {(() => {
           const meta = () =>
             props.artifact.metadata as Record<string, unknown> | undefined
+          // A Space-only app refuses its own URL; it loads through a session
+          // the backend opens for a member (DITTO-818). Resolved in an effect
+          // so this never suspends the preview.
+          const [liveSrc, setLiveSrc] = createSignal<string | null>()
+          createEffect(
+            on(serviceUrl, (url) => {
+              setLiveSrc(undefined)
+              if (!url) return
+              onCleanup(watchDeployedAppUrl(url, setLiveSrc))
+            })
+          )
           return (
             <div class="flex h-full flex-col">
               <div class="flex items-center gap-2 border-b border-border bg-muted/30 px-4 py-2">
@@ -12074,13 +12096,20 @@ export const ArtifactBody: Component<{
                       </DropdownMenuTrigger>
                       <DropdownMenuContent>
                         <DropdownMenuItem
-                          onClick={() => {
-                            navigator.clipboard.writeText(serviceUrl()!)
-                            toast.success(t(msg("App link copied")))
-                          }}
+                          onClick={() =>
+                            void copyDeployedAppLink(serviceUrl()!, t)
+                          }
                         >
                           <ExternalLink class="h-4 w-4" />
                           <T>Copy app URL</T>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() =>
+                            void openDeployedAppInNewTab(serviceUrl()!, t)
+                          }
+                        >
+                          <ExternalLink class="h-4 w-4" />
+                          <T>Open in new tab</T>
                         </DropdownMenuItem>
                         <Show when={props.onRedeployProject}>
                           <DropdownMenuItem
@@ -12124,14 +12153,15 @@ export const ArtifactBody: Component<{
               </div>
               {/* A srcdoc frame would share the app's origin, so inline HTML
                   never gets allow-same-origin. serviceUrl has already passed
-                  deployedAppFrameURL, so the live frame is always an https
-                  run.app URL with the supported deployment shape. These
-                  full-stack apps keep their origin for relative fetches,
-                  storage and cookies. One frame per mode, so a stale srcdoc never
-                  covers a live URL. */}
+                  deployedAppFrameURL. A public app loads that run.app URL; a
+                  Space-only one loads a member's session URL on the API
+                  (DITTO-818), which keeps its origin on the same terms
+                  (deployedAppSessionFrameURL). These full-stack apps keep
+                  their origin for relative fetches, storage and cookies. One
+                  frame per address, so a stale srcdoc never covers a live
+                  URL and changed sandbox flags apply. */}
               <Show
                 when={serviceUrl()}
-                keyed
                 fallback={
                   <iframe
                     sandbox={legacyHtmlFrameSandbox()}
@@ -12141,14 +12171,39 @@ export const ArtifactBody: Component<{
                   />
                 }
               >
-                {(url) => (
-                  <iframe
-                    sandbox={legacyHtmlFrameSandbox(url)}
-                    class="flex-1 border-0 bg-white"
-                    src={url}
-                    title={t(msg("Live App"))}
-                  />
-                )}
+                <Switch>
+                  {/* While the address resolves there is nothing to load
+                      yet: say so rather than show an empty frame. */}
+                  <Match when={liveSrc() === undefined}>
+                    <div
+                      class="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground"
+                      role="status"
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                      <T>Opening the live app…</T>
+                    </div>
+                  </Match>
+                  <Match when={liveSrc() === null}>
+                    <iframe
+                      sandbox={legacyHtmlFrameSandbox()}
+                      class="flex-1 border-0 bg-white"
+                      srcdoc={privateAppNotice(
+                        t(msg("This app is private to its Space."))
+                      )}
+                      title={t(msg("Live App"))}
+                    />
+                  </Match>
+                  <Match when={liveSrc()} keyed>
+                    {(url) => (
+                      <iframe
+                        sandbox={legacyHtmlFrameSandbox(url)}
+                        class="flex-1 border-0 bg-white"
+                        src={url}
+                        title={t(msg("Live App"))}
+                      />
+                    )}
+                  </Match>
+                </Switch>
               </Show>
             </div>
           )
@@ -12795,10 +12850,9 @@ function ProjectCardList(props: {
                     </DropdownMenuItem>
                     <Show when={project.serviceUrl}>
                       <DropdownMenuItem
-                        onSelect={() => {
-                          navigator.clipboard.writeText(project.serviceUrl)
-                          toast.success(t(msg("App URL copied")))
-                        }}
+                        onSelect={() =>
+                          void copyDeployedAppLink(project.serviceUrl, t)
+                        }
                       >
                         <ExternalLink class="h-4 w-4" />
                         <T>Copy app URL</T>

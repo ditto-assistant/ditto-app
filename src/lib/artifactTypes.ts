@@ -2,6 +2,7 @@ import type {
   AgentArtifact,
   AgentArtifactAttachment,
 } from "@/api/agentArtifacts"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import { DOCX_CONTENT_TYPE } from "@/lib/docx"
 
 export type ArtifactDisplayKind =
@@ -347,9 +348,40 @@ export const deployedAppFrameURL = (value: string | undefined): string => {
     : ""
 }
 
+// A Space-only Ditto Code app (DITTO-818) refuses its run.app URL and is served
+// through Ditto's proxy inside a member's session. That is the same deployed
+// code as its run.app URL, so it keeps its origin on the same terms; any other
+// path on the API host stays opaque.
+const DEPLOYED_APP_SESSION_PATH =
+  /^\/api\/v2\/apps\/ditto-app-[a-f0-9]{12}\/~s\.[a-f0-9]{64}\//
+
+/**
+ * `value` when it is a deployed app's session URL on this build's API origin
+ * (`<API>/api/v2/apps/ditto-app-<12 hex>/~s.<64 hex>/...`); "" otherwise. Like
+ * deployedAppFrameURL, a shape check, not proof of ownership, and never the
+ * app's own origin.
+ */
+export const deployedAppSessionFrameURL = (
+  value: string | undefined
+): string => {
+  const safe = crossOriginFrameURL(value)
+  if (!safe) return ""
+  const url = new URL(safe)
+  let apiOrigin: string
+  try {
+    apiOrigin = new URL(getAPIBaseURL()).origin
+  } catch {
+    return ""
+  }
+  return url.origin === apiOrigin &&
+    DEPLOYED_APP_SESSION_PATH.test(url.pathname)
+    ? url.href
+    : ""
+}
+
 /** Generic HTML previews stay opaque; supported full-stack apps keep their origin. */
 export const htmlFrameSandbox = (src: string): string =>
-  deployedAppFrameURL(src)
+  deployedAppFrameURL(src) || deployedAppSessionFrameURL(src)
     ? CROSS_ORIGIN_HTML_FRAME_SANDBOX
     : OPAQUE_HTML_FRAME_SANDBOX
 

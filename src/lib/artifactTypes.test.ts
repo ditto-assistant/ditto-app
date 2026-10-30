@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import type {
   AgentArtifact,
   AgentArtifactAttachment,
@@ -13,6 +14,7 @@ import {
   CROSS_ORIGIN_HTML_FRAME_SANDBOX,
   crossOriginFrameURL,
   deployedAppFrameURL,
+  deployedAppSessionFrameURL,
   getArtifactKindLabel,
   htmlFrameSandbox,
   isAudioArtifact,
@@ -655,5 +657,36 @@ describe("HTML frame sandboxes (DITTO-400)", () => {
     "https://ditto-app-xyz-uc.a.run.app",
   ])("refuses %s as a deployed app", (value) => {
     expect(deployedAppFrameURL(value)).toBe("")
+  })
+
+  // A Space-only app loads through a member's session on the API (DITTO-818).
+  const api = new URL(getAPIBaseURL()).origin
+  const sessionPath =
+    "/api/v2/apps/ditto-app-0123456789ab/~s." + "a".repeat(64) + "/"
+
+  it("lets a Space-only app's session URL keep its origin", () => {
+    for (const value of [api + sessionPath, api + sessionPath + "deals?x=1"]) {
+      expect(deployedAppSessionFrameURL(value)).toBe(new URL(value).href)
+      expect(htmlFrameSandbox(value)).toBe(CROSS_ORIGIN_HTML_FRAME_SANDBOX)
+    }
+  })
+
+  it.each([
+    // Any other path on the API host.
+    "/api/v2/apps/ditto-app-0123456789ab/",
+    "/api/v2/apps/ditto-app-0123456789ab/~s." + "a".repeat(63) + "/",
+    "/api/v2/apps/ditto-app-xyz/~s." + "a".repeat(64) + "/",
+    "/api/v5/files/page.html",
+  ])("keeps %s on the API host opaque", (path) => {
+    expect(deployedAppSessionFrameURL(api + path)).toBe("")
+    expect(htmlFrameSandbox(api + path)).toBe(OPAQUE_HTML_FRAME_SANDBOX)
+  })
+
+  it.each([
+    "https://attacker.example" + sessionPath,
+    "https://ditto-app-0123456789ab-uc.a.run.app" + sessionPath,
+    `${window.location.origin}${sessionPath}`,
+  ])("refuses a session path off this build's API origin: %s", (value) => {
+    expect(deployedAppSessionFrameURL(value)).toBe("")
   })
 })

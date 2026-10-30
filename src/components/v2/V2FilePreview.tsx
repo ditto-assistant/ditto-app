@@ -73,6 +73,7 @@ import {
 } from "@/components/ui/dialog"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import V2DocumentWorkspace from "@/components/v2/V2DocumentWorkspace"
+import V2LiveAppBar from "@/components/v2/V2LiveAppBar"
 import { v2FileKind } from "@/components/v2/V2FileDirectoryControls"
 import type { V2FilePreviewTarget } from "@/components/v2/V2FilesDirectory"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -118,6 +119,7 @@ import {
 } from "@/lib/artifactTypes"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { watchDeployedAppUrl } from "@/lib/deployedAppUrl"
 import { parseCsv } from "@/lib/csvUtils"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { formatTimestamp } from "@/lib/time"
@@ -274,6 +276,19 @@ export default function V2FilePreview(props: {
   const attachment = createMemo<AgentArtifactAttachment | undefined>(
     () => detail()?.attachment
   )
+  // A file of a deployed Ditto Code project: the bar above it opens the live
+  // app and sets who may open it. A string, so a refetch that returns the
+  // same project does not remount the bar.
+  const liveAppURL = createMemo(() => {
+    const meta = artifact()?.metadata
+    const projectDir =
+      typeof meta?.projectDir === "string" ? meta.projectDir.trim() : ""
+    const url =
+      typeof meta?.serviceUrl === "string"
+        ? safeBrowserURL(meta.serviceUrl)
+        : undefined
+    return projectDir && url ? url : undefined
+  })
   const shareURL = createMemo(() =>
     shareQuery.isPending || shareQuery.isLoading
       ? ""
@@ -1857,6 +1872,10 @@ export default function V2FilePreview(props: {
         </div>
       </Show>
 
+      <Show when={liveAppURL()}>
+        {(url) => <V2LiveAppBar serviceUrl={url()} />}
+      </Show>
+
       <div class="v2-preview-canvas">
         <Switch>
           <Match when={readQuery.isPending || readQuery.isLoading}>
@@ -2094,6 +2113,32 @@ function V2ArtifactPreview(props: {
           : undefined
     )
   }
+  // A Space-only app refuses its own URL and loads through a session the
+  // backend opens for a member (DITTO-818). Resolved in an effect so the
+  // preview never suspends on it.
+  const [liveURL, setLiveURL] = createSignal<string | null>()
+  // Only when the live frame is what renders: stored HTML and other kinds
+  // never load it, and resolving can open a space session.
+  const liveServiceURL = () =>
+    props.displayKind === "html" && !storedHtml() ? serviceURL() : ""
+  createEffect(
+    on(liveServiceURL, (url) => {
+      setLiveURL(undefined)
+      if (!url) return
+      // Pending until resolved: loading the stored URL first would flash the
+      // platform's refusal page for a space app. A space session is renewed
+      // before it expires.
+      onCleanup(
+        watchDeployedAppUrl(url, (resolved) =>
+          setLiveURL(
+            resolved === null || resolved === undefined
+              ? resolved
+              : safeBrowserURL(resolved)
+          )
+        )
+      )
+    })
+  )
   const csvRows = createMemo(() =>
     props.displayKind === "csv" ? parseCsv(props.content) : []
   )
@@ -2165,7 +2210,33 @@ function V2ArtifactPreview(props: {
         when={
           props.displayKind === "html" &&
           !storedHtml() &&
-          (serviceURL() || openURL())
+          !!serviceURL() &&
+          liveURL() === undefined
+        }
+      >
+        <div class="v2-directory-state" role="status">
+          <T>Opening the live app…</T>
+        </div>
+      </Match>
+      <Match
+        when={
+          props.displayKind === "html" &&
+          !storedHtml() &&
+          !!serviceURL() &&
+          liveURL() === null
+        }
+      >
+        <div class="v2-binary-file">
+          <strong>
+            <T>This app is private to its Space.</T>
+          </strong>
+        </div>
+      </Match>
+      <Match
+        when={
+          props.displayKind === "html" &&
+          !storedHtml() &&
+          (serviceURL() ? liveURL() : openURL())
         }
       >
         {(url) => (
