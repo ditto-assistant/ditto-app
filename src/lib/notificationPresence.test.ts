@@ -16,6 +16,7 @@ afterEach(() => {
 
 describe("ChatFeed notification presence binding", () => {
   const scope = {
+    userId: "user-1",
     graphId: "" as string | undefined,
     sessionId: "main",
     surface: "chat",
@@ -24,6 +25,17 @@ describe("ChatFeed notification presence binding", () => {
   }
   const witnessed = (graph = "", session = "main") =>
     isViewedTurnCompletion("turn_completed", graph, session)
+
+  it("matches the current user's explicit main graph, but not another user's", () => {
+    const [current, setCurrent] = createSignal(scope)
+    renderHook(() => useChatNotificationPresence(current))
+    expect(witnessed("user_memories_user-1")).toBe(true)
+    expect(witnessed("user_memories_user-2")).toBe(false)
+    expect(witnessed("user_memories_user-1", "other-thread")).toBe(false)
+    setCurrent({ ...scope, userId: "user-2" })
+    expect(witnessed("user_memories_user-1")).toBe(false)
+    expect(witnessed("user_memories_user-2")).toBe(true)
+  })
 
   it("does not consume Personal Main replies while the selected graph is unresolved", () => {
     const [current, setCurrent] = createSignal(scope)

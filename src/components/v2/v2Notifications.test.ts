@@ -474,6 +474,34 @@ describe("main-conversation thread key", () => {
 // popover and did nothing (reported from testing).
 describe("turn notifications carry a thread target", () => {
   it.each([
+    { graph: "user_memories_user-1", expected: "", unread: 0 },
+    {
+      graph: "user_memories_user-2",
+      expected: "user_memories_user-2",
+      unread: 1,
+    },
+  ])("maps only the signed-in user's main graph: $graph", (row) => {
+    setV2VisibleThread("", "main")
+    ingestV2SocketNotification(
+      {
+        type: "notification",
+        data: {
+          notificationId: "explicit-main",
+          kind: "turn_completed",
+          title: "Ditto replied",
+          agentId: "main",
+          kgId: row.graph,
+        },
+      },
+      { userId: "user-1" }
+    )
+    expect(v2Notifications()[0].thread).toEqual({
+      graphId: row.expected,
+      sessionId: "main",
+    })
+    expect(v2UnreadNotificationCount()).toBe(row.unread)
+  })
+  it.each([
     { envelope: "company", payload: undefined, expected: "company", unread: 1 },
     { envelope: "company", payload: "", expected: "", unread: 0 },
     { envelope: undefined, payload: undefined, expected: "", unread: 0 },

@@ -7,6 +7,7 @@ import {
 import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
 import {
   isVisibleNotificationThread,
+  notificationGraphForUser,
   setVisibleNotificationThread,
 } from "@/lib/notificationPresence"
 
@@ -459,7 +460,10 @@ export function ingestV2SocketNotification(
     // legacy producers (workflow alerts) that carry no row.
     const serverId = data.notificationId ?? ""
     const serverKind = data.kind || data.type || "system"
-    const graphId = data.kgId ?? ""
+    const graphId = notificationGraphForUser(
+      data.kgId ?? "",
+      taskScope?.userId ?? ""
+    )
     upsertV2Notification({
       id: `srv:${serverId || data.refId || data.refID || event.eventID || event.id || data.title}`,
       kind: v2KindFromServerKind(serverKind),

@@ -2,16 +2,27 @@ import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
 import { isNativePlatform } from "@/lib/platform"
 
 const [visibleThread, setVisibleThread] = createSignal("")
+const [visibleExplicitMainThread, setVisibleExplicitMainThread] =
+  createSignal("")
 let visibleThreadOwner: symbol | undefined
 // The first native mount starts foregrounded; cleanup and remount use the
 // controller's authoritative Capacitor lifecycle state.
 let nativeAppActive = true
+
+/** Only the signed-in user's own explicit main graph has the empty alias. */
+export function notificationGraphForUser(
+  graphId: string,
+  userId: string
+): string {
+  return userId && graphId === `user_memories_${userId}` ? "" : graphId
+}
 
 export function setVisibleNotificationThread(
   graphId: string | undefined,
   sessionId: string
 ): void {
   visibleThreadOwner = undefined
+  setVisibleExplicitMainThread("")
   setVisibleThread(
     graphId !== undefined && sessionId ? `${graphId}:${sessionId}` : ""
   )
@@ -23,6 +34,7 @@ export function setVisibleNotificationThread(
  */
 export function useChatNotificationPresence(
   scope: Accessor<{
+    userId: string
     graphId: string | undefined
     sessionId: string
     surface: string
@@ -43,11 +55,22 @@ export function useChatNotificationPresence(
         ? `${current.graphId}:${current.sessionId}`
         : ""
     )
+    setVisibleExplicitMainThread(
+      current.graphId === "" &&
+        current.userId &&
+        current.sessionId &&
+        current.surface === "chat" &&
+        !current.cardsOpen &&
+        current.transcriptVisible
+        ? `user_memories_${current.userId}:${current.sessionId}`
+        : ""
+    )
   })
   onCleanup(() => {
     if (visibleThreadOwner !== owner) return
     visibleThreadOwner = undefined
     setVisibleThread("")
+    setVisibleExplicitMainThread("")
   })
 }
 
@@ -68,7 +91,8 @@ export function isVisibleNotificationThread(
 ): boolean {
   return Boolean(
     threadKey &&
-    visibleThread() === threadKey &&
+    (visibleThread() === threadKey ||
+      visibleExplicitMainThread() === threadKey) &&
     typeof document !== "undefined" &&
     document.visibilityState === "visible" &&
     nativeNotificationAppIsActive()
