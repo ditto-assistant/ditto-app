@@ -2474,6 +2474,10 @@
       "hash": "9387b45fe672a784",
       "source": "Ditto billing"
     },
+    "Ditto can read your Slack conversations and files, send messages and upload files as you, and manage conversations. Review the requested permissions in Slack before connecting.": {
+      "hash": "15d370c8cd89d7ee",
+      "source": "Ditto can read your Slack conversations and files, send messages and upload files as you, and manage conversations. Review the requested permissions in Slack before connecting."
+    },
     "Ditto can update their understanding again in {{hours}} hours": {
       "hash": "807ef5c468a14be4",
       "source": "Ditto can update their understanding again in {{hours}} hours"

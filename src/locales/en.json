@@ -3014,6 +3014,7 @@
   "Ditto behavior": "Ditto behavior",
   "Ditto billing": "Ditto billing",
   "Ditto can now search through your conversation topics to find exactly what you've talked about before. Ask about a past topic and Ditto will dig into the right subject area to pull up the most relevant memories — giving you answers grounded in your actual history.": "Ditto can now search through your conversation topics to find exactly what you've talked about before. Ask about a past topic and Ditto will dig into the right subject area to pull up the most relevant memories — giving you answers grounded in your actual history.",
+  "Ditto can read your Slack conversations and files, send messages and upload files as you, and manage conversations. Review the requested permissions in Slack before connecting.": "Ditto can read your Slack conversations and files, send messages and upload files as you, and manage conversations. Review the requested permissions in Slack before connecting.",
   "Ditto can update their understanding again in {{hours}} hours": "Ditto can update their understanding again in {{hours}} hours",
   "Ditto can update their understanding once per day. Come back later for fresh insights!": "Ditto can update their understanding once per day. Come back later for fresh insights!",
   "Ditto can't build this yet": "Ditto can't build this yet",

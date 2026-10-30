@@ -3014,6 +3014,7 @@
   "Ditto behavior": "Ditto 行为",
   "Ditto billing": "Ditto 账单",
   "Ditto can now search through your conversation topics to find exactly what you've talked about before. Ask about a past topic and Ditto will dig into the right subject area to pull up the most relevant memories — giving you answers grounded in your actual history.": "Ditto 现在可以搜索你的对话主题，准确找到你之前聊过的内容。询问过去的话题，Ditto 会深入相关主题领域，调取最相关的记忆——根据你的真实经历为你提供有据可依的答案。",
+  "Ditto can read your Slack conversations and files, send messages and upload files as you, and manage conversations. Review the requested permissions in Slack before connecting.": "Ditto 可以读取您的 Slack 对话和文件，以您的身份发送消息和上传文件，并管理对话。连接前，请在 Slack 中查看请求的权限。",
   "Ditto can update their understanding again in {{hours}} hours": "Ditto 可以在 {{hours}} 小时后再次更新其理解",
   "Ditto can update their understanding once per day. Come back later for fresh insights!": "Ditto 每天可以更新一次其理解。稍后回来获取新的见解！",
   "Ditto can't build this yet": "Ditto 目前还无法构建此内容",
