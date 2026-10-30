@@ -1,12 +1,4 @@
-import {
-  createEffect,
-  createSignal,
-  For,
-  on,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { createEffect, createSignal, For, onSettled, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
@@ -104,24 +96,22 @@ export default function DesktopCapabilities() {
     if (value) setOmnisynth(value)
   }
 
-  createEffect(
-    on(uid, (account) => {
-      setMemory(undefined)
-      setMatches([])
-      setPi(undefined)
-      setSessionId(undefined)
-      setStreaming("")
-      setTerminalOpen(false)
-      setTerminalOutput("")
-      setBrowserOpen(false)
-      setOmnisynth(undefined)
-      if (!account) return
-      void refreshMemory()
-      void refreshPi()
-      void refreshEngines()
-      void refreshOmniSynth()
-    })
-  )
+  createEffect(uid, (account) => {
+    setMemory(undefined)
+    setMatches([])
+    setPi(undefined)
+    setSessionId(undefined)
+    setStreaming("")
+    setTerminalOpen(false)
+    setTerminalOutput("")
+    setBrowserOpen(false)
+    setOmnisynth(undefined)
+    if (!account) return
+    void refreshMemory()
+    void refreshPi()
+    void refreshEngines()
+    void refreshOmniSynth()
+  })
 
   const draft = useComposerDraft({
     agentID: () =>
@@ -133,14 +123,16 @@ export default function DesktopCapabilities() {
     kgID: () => null,
     localOnly: true,
   })
-  createEffect(() => {
-    void draft.scopeKey()
-    setPrompt(draft.hydration()?.prompt ?? "")
-  })
+  createEffect(
+    () => [draft.scopeKey(), draft.hydration()] as const,
+    ([, saved]) => {
+      setPrompt(saved?.prompt ?? "")
+    }
+  )
 
-  onMount(() => {
+  onSettled(() => {
     if (!api) return
-    const remove = api.onEvent((event) => {
+    return api.onEvent((event) => {
       if (event.scope === "memory") {
         setProgress(event.type === "done" ? "" : (event.message ?? ""))
         if (event.type === "done") void refreshMemory()
@@ -165,7 +157,6 @@ export default function DesktopCapabilities() {
         if (!event.updating) void refreshEngines()
       }
     })
-    onCleanup(remove)
   })
 
   // The native page sits over this element; follow its geometry, and remove the
@@ -184,25 +175,23 @@ export default function DesktopCapabilities() {
       t(msg("Couldn't open the browser panel."))
     )
   }
-  createEffect(
-    on(browserOpen, (open) => {
-      if (!open) {
-        void run((id) => api?.browserHide(id), "")
-        return
-      }
-      queueMicrotask(placeBrowser)
-      const observer = new ResizeObserver(placeBrowser)
-      if (browserFrame) observer.observe(browserFrame)
-      window.addEventListener("resize", placeBrowser)
-      window.addEventListener("scroll", placeBrowser, true)
-      onCleanup(() => {
-        observer.disconnect()
-        window.removeEventListener("resize", placeBrowser)
-        window.removeEventListener("scroll", placeBrowser, true)
-      })
-    })
-  )
-  onCleanup(() => {
+  createEffect(browserOpen, (open) => {
+    if (!open) {
+      void run((id) => api?.browserHide(id), "")
+      return
+    }
+    queueMicrotask(placeBrowser)
+    const observer = new ResizeObserver(placeBrowser)
+    if (browserFrame) observer.observe(browserFrame)
+    window.addEventListener("resize", placeBrowser)
+    window.addEventListener("scroll", placeBrowser, true)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener("resize", placeBrowser)
+      window.removeEventListener("scroll", placeBrowser, true)
+    }
+  })
+  onSettled(() => () => {
     const account = uid()
     if (account && browserOpen()) void api?.browserHide(account)
     if (account && terminalOpen())
@@ -352,7 +341,7 @@ export default function DesktopCapabilities() {
             <Input
               aria-label={t(msg("Search local memory"))}
               value={query()}
-              maxLength={500}
+              maxlength={500}
               placeholder={t(msg("Search local memory"))}
               onInput={(event) => setQuery(event.currentTarget.value)}
             />
@@ -438,7 +427,7 @@ export default function DesktopCapabilities() {
           <Textarea
             aria-label={t(msg("Ditto Code task"))}
             value={prompt()}
-            maxLength={12000}
+            maxlength={12000}
             placeholder={t(msg("What would you like Ditto Code to do?"))}
             onInput={(event) => {
               setPrompt(event.currentTarget.value)
@@ -631,7 +620,7 @@ export default function DesktopCapabilities() {
             <Input
               aria-label={t(msg("Web address"))}
               value={address()}
-              maxLength={2048}
+              maxlength={2048}
               placeholder="https://"
               onInput={(event) => setAddress(event.currentTarget.value)}
             />
