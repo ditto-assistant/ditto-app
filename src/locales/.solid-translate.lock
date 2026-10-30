@@ -40057,6 +40057,42 @@
     "When a workflow needs more setup, the proposal explains why you can’t save it and lists each missing or invalid value, including apps you need to connect. Choose an item to jump to the field that needs attention; once setup is complete, the card confirms that saving is available.": {
       "hash": "a8ead58405a08119",
       "source": "When a workflow needs more setup, the proposal explains why you can’t save it and lists each missing or invalid value, including apps you need to connect. Choose an item to jump to the field that needs attention; once setup is complete, the card confirms that saving is available."
+    },
+    "A smoother composer": {
+      "hash": "05c4d8b72c36e1c1",
+      "source": "A smoother composer"
+    },
+    "Attachments upload as you compose": {
+      "hash": "657579b43b31e3e1",
+      "source": "Attachments upload as you compose"
+    },
+    "Files begin uploading when you attach them, so they’re ready when you send. If a connection drops, uploads wait and resume when you’re back online; you can retry a failed upload, and your message won’t send without its attachments.": {
+      "hash": "bba65a040190c945",
+      "source": "Files begin uploading when you attach them, so they’re ready when you send. If a connection drops, uploads wait and resume when you’re back online; you can retry a failed upload, and your message won’t send without its attachments."
+    },
+    "Retrying upload of {{name}}": {
+      "hash": "5bed422a064d38a8",
+      "source": "Retrying upload of {{name}}"
+    },
+    "Upload failed. Retry {{name}}": {
+      "hash": "5dc9be253e086c85",
+      "source": "Upload failed. Retry {{name}}"
+    },
+    "Upload failed. Tap to retry.": {
+      "hash": "9bdc192ca3134490",
+      "source": "Upload failed. Tap to retry."
+    },
+    "Uploading {{name}}": {
+      "hash": "b04fbba630800e74",
+      "source": "Uploading {{name}}"
+    },
+    "Waiting for network to upload {{name}}": {
+      "hash": "f6f1dd59c88b2b84",
+      "source": "Waiting for network to upload {{name}}"
+    },
+    "You're offline. Your attachments will finish uploading when you reconnect; send again then.": {
+      "hash": "0e1483a4842d076c",
+      "source": "You're offline. Your attachments will finish uploading when you reconnect; send again then."
     }
   }
 }
