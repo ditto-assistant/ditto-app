@@ -40105,6 +40105,98 @@
     "Unavailable tools are easier to identify": {
       "hash": "ecf8aa497055d628",
       "source": "Unavailable tools are easier to identify"
+    },
+    "A sidebar built around your agents": {
+      "hash": "bb24c21a7983eb1c",
+      "source": "A sidebar built around your agents"
+    },
+    "Agent chats show that agent’s name and avatar, and the composer makes clear who will receive your message. Empty chats offer suggestions based on what the agent does, so it’s easier to get started.": {
+      "hash": "0665f26b5cbbd86a",
+      "source": "Agent chats show that agent’s name and avatar, and the composer makes clear who will receive your message. Empty chats offer suggestions based on what the agent does, so it’s easier to get started."
+    },
+    "Agents and chats stay available after the section is deleted.": {
+      "hash": "d6da2bdb7afd0c52",
+      "source": "Agents and chats stay available after the section is deleted."
+    },
+    "Agents have distinctive paper-style avatars that stay consistent across the app, making them easier to recognize in your sidebar and chats.": {
+      "hash": "6abba85910ab8e53",
+      "source": "Agents have distinctive paper-style avatars that stay consistent across the app, making them easier to recognize in your sidebar and chats."
+    },
+    "Couldn’t create the section": {
+      "hash": "334ada50cfc749c6",
+      "source": "Couldn’t create the section"
+    },
+    "Couldn’t move the agent": {
+      "hash": "9757713bdc10f57e",
+      "source": "Couldn’t move the agent"
+    },
+    "Create sections in the sidebar and move agents between them to match the way you work. You can rename or delete sections, and your organization stays up to date as you switch graphs.": {
+      "hash": "cdd38787dfc06053",
+      "source": "Create sections in the sidebar and move agents between them to match the way you work. You can rename or delete sections, and your organization stays up to date as you switch graphs."
+    },
+    "Delete section {{name}}": {
+      "hash": "97961552c64dea14",
+      "source": "Delete section {{name}}"
+    },
+    "Delete section {{name}}?": {
+      "hash": "5425eafffed2f099",
+      "source": "Delete section {{name}}?"
+    },
+    "Find agents and their chats in one place": {
+      "hash": "2184a56b825c570f",
+      "source": "Find agents and their chats in one place"
+    },
+    "Give agents their own look": {
+      "hash": "23fd852e406eaf10",
+      "source": "Give agents their own look"
+    },
+    "If a reply stops after the app sends your message to Ditto, the conversation keeps your prompt and any partial response, with an option to retry.": {
+      "hash": "bb6d9f505da3fd90",
+      "source": "If a reply stops after the app sends your message to Ditto, the conversation keeps your prompt and any partial response, with an option to retry."
+    },
+    "Know which agent you’re chatting with": {
+      "hash": "fb466243ac00f10b",
+      "source": "Know which agent you’re chatting with"
+    },
+    "More helpful agent chats": {
+      "hash": "52fda56c08c79d98",
+      "source": "More helpful agent chats"
+    },
+    "Move to {{name}}": {
+      "hash": "6cd33188739d6108",
+      "source": "Move to {{name}}"
+    },
+    "Move to new section": {
+      "hash": "0af5c96cee30203c",
+      "source": "Move to new section"
+    },
+    "Move to unassigned": {
+      "hash": "b9767d47403acd3e",
+      "source": "Move to unassigned"
+    },
+    "Organize agents into sections": {
+      "hash": "1fc398f1a7829e6a",
+      "source": "Organize agents into sections"
+    },
+    "Read replies as they stream": {
+      "hash": "e99aec539b32eb1e",
+      "source": "Read replies as they stream"
+    },
+    "Rename {{name}}": {
+      "hash": "4862f2751eb06fd3",
+      "source": "Rename {{name}}"
+    },
+    "The chat renders partially written Markdown more cleanly while Ditto responds, so unfinished formatting is less distracting.": {
+      "hash": "9acaa87a16ce30c4",
+      "source": "The chat renders partially written Markdown more cleanly while Ditto responds, so unfinished formatting is less distracting."
+    },
+    "The sidebar puts Ditto and your other agents first. Open an agent to find its chats, start a new one, or search its history; pinned and recent chats stay close at hand. A launcher keeps tools, apps, and coding clients within reach.": {
+      "hash": "5848ff8af88d2cbb",
+      "source": "The sidebar puts Ditto and your other agents first. Open an agent to find its chats, start a new one, or search its history; pinned and recent chats stay close at hand. A launcher keeps tools, apps, and coding clients within reach."
+    },
+    "Unassigned": {
+      "hash": "14d33bd014e6b4e7",
+      "source": "Unassigned"
     }
   }
 }
