@@ -22,6 +22,7 @@ import {
   resolveContextMentionDisplay,
 } from "@/lib/contextMentionPresentation"
 import { artifactMentionId } from "@/lib/contextMentions"
+import { markdownMath, mathRendererReady, withMath } from "@/lib/markdownMath"
 import { useArtifactMention } from "@/hooks/useArtifactMention"
 import { useMemoryShare } from "@/hooks/useMemoryShare"
 import { isShareId } from "@/lib/memoryLinks"
@@ -728,13 +729,22 @@ marked.use({
   },
 })
 
+// Typeset \(…\), $…$, \[…\] and $$…$$ (DITTO-1496). Registered on the
+// shared instance but inert outside withMath, which the `math` prop and chat
+// copy (MessageActions) turn on.
+marked.use(markdownMath())
+
 // Last line of defence over the whole rendered string. The renderers above
 // already escape and allowlist, so this should be a no-op; it exists so one
 // missed escape cannot become script. It keeps what they legitimately emit:
 // styles, data-/aria- attributes, copy buttons, inline SVG icons and links'
 // target="_blank".
+// KaTeX's MathML wraps each formula in <semantics> with its TeX in an
+// <annotation>; both hold only text, so they are kept for screen readers
+// (annotation-xml, which can carry HTML, stays forbidden).
 const renderedMarkdownPurifyConfig: DOMPurifyConfig = {
-  ADD_ATTR: ["target"],
+  ADD_ATTR: ["target", "encoding"],
+  ADD_TAGS: ["semantics", "annotation"],
 }
 
 const renderMarkdownToHtml = (source: string) => {
@@ -758,6 +768,11 @@ interface MarkdownRendererProps {
   class?: string
   className?: string
   children?: string
+  /**
+   * Typeset \(…\), $…$, \[…\] and $$…$$ (chat replies). Off elsewhere: in
+   * CommonMark documents "\(" is an escaped parenthesis.
+   */
+  math?: boolean
 }
 
 const MarkdownRenderer = (props: MarkdownRendererProps) => {
@@ -812,7 +827,10 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const htmlContent = createMemo(() => {
     const source = parseSource()
     if (!source) return ""
-    return renderMarkdownToHtml(source)
+    if (!props.math) return renderMarkdownToHtml(source)
+    // Re-render once KaTeX has loaded: until then math shows its TeX source.
+    mathRendererReady()
+    return withMath(() => renderMarkdownToHtml(source))
   })
 
   let contentElement: HTMLDivElement | undefined
