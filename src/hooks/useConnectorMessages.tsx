@@ -335,29 +335,36 @@ export function useConnectorSurfaceDecision(
   nativeWhenEmpty?: Accessor<boolean>
 ): Accessor<ConnectorSurfaceDecision> {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   const query = useInfiniteQuery(() => ({
     ...connectorMessagesQueryOptions(user()?.uid, sessionID()),
     select: (data: InfiniteData<ConnectorMessagesPage>) =>
       flattenConnectorPages(data.pages).length,
   }))
-  // The count is read UNTRACKED (see untrackedQueryData): this memo lives in
-  // ChatFeed, above every per-surface boundary, so a tracked `.data` read here
-  // would register the shell's boundary and detach the whole feed on the next
-  // poll. And it is read whatever the status, so rows already loaded keep the
-  // native view through a failed refetch. The key is read here too: the
-  // helper cannot tell two threads' caches apart when one realtime event wrote
-  // both in the same millisecond.
+  // The count comes from the CACHE ENTRY, not the observer's `.data`: this
+  // memo lives in ChatFeed, above every per-surface boundary, so a tracked
+  // `.data` read here would register the shell's boundary and detach the whole
+  // feed on the next poll. Nor is an untracked `.data` read safe: `untrack`
+  // does not opt out of Solid 2 async reads, and a thread reopened with cached
+  // rows (a stale refetch in flight) threw NotReady here, holding the
+  // connector skeleton forever. The cache revision re-runs this on every write
+  // to the entry, and it is read whatever the status, so rows already loaded
+  // keep the native view through a failed refetch. The key is read here too:
+  // one realtime event can write two threads' caches in the same millisecond.
   const revision = useQueryCacheRevision(() =>
     messagesQueryKey(user()?.uid, sessionID())
   )
   return createMemo(() => {
-    void sessionID()
-    void user()?.uid
+    const uid = user()?.uid
+    const id = sessionID()
     void revision()
+    const cached = queryClient.getQueryData<
+      InfiniteData<ConnectorMessagesPage>
+    >(messagesQueryKey(uid, id))
     return connectorSurfaceDecision({
       isSuccess: query.isSuccess,
       isError: query.isError,
-      messageCount: untrackedQueryData(query) ?? 0,
+      messageCount: flattenConnectorPages(cached?.pages).length,
       nativeWhenEmpty: nativeWhenEmpty?.() ?? false,
     })
   })

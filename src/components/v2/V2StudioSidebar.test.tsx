@@ -17,6 +17,7 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { FLAG_APPS, FLAG_NOTIFICATIONS } from "@/api/features"
 import V2StudioSidebar from "./V2StudioSidebar"
+import { setSidebarDrill, sidebarDrill } from "./v2AgentPane"
 vi.mock("./V2BotSidebar", () => ({
   default: () => (
     <nav aria-label="Bots">
@@ -608,6 +609,39 @@ describe("Studio sidebar: the agents pane", () => {
     )
     flush()
     expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
+  })
+  it("keeps the phone drawer open when the launcher drills into an app, and closes it for a full-view tool", async () => {
+    mocks.counts = () => ({
+      total: 1,
+      pinnedTotal: 0,
+      unreadTotal: 0,
+      unreadMessages: 0,
+      agentsTotal: 1,
+      providers: [{ provider: "telegram", total: 4, unread: 0 } as never],
+    })
+    const onNavigate = vi.fn()
+    render(() => <V2StudioSidebar mobile onNavigate={onNavigate} />)
+    try {
+      await openMenu(
+        screen.getByRole("button", { name: "Apps, code and tools" })
+      )
+      let menu = await screen.findByRole("menu")
+      await choose(within(menu).getByRole("menuitem", { name: /^Telegram/ }))
+      // The drawer is the pane: the app's chats show in it, so it stays open.
+      expect(sidebarDrill()).toEqual({ kind: "app", provider: "telegram" })
+      expect(onNavigate).not.toHaveBeenCalled()
+
+      await openMenu(
+        screen.getByRole("button", { name: "Apps, code and tools" })
+      )
+      menu = await screen.findByRole("menu")
+      await choose(within(menu).getByRole("menuitem", { name: "Library" }))
+      expect(mocks.openPrimary).toHaveBeenCalledWith("files")
+      expect(onNavigate).toHaveBeenCalledTimes(1)
+    } finally {
+      setSidebarDrill(null)
+      flush()
+    }
   })
   it("keeps temporary history, starting a new draft, reopening and deleting connected to the real local store", async () => {
     mocks.surface = "temporary"
