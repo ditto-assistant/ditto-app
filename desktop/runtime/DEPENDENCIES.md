@@ -14,22 +14,31 @@ licensing-policy decision or authorization to distribute a release.
 - Telegram is a separate executable. Its source NOTICE describes the helper
   and gotd/td and go-keyring under MIT; credential material is not bundled by
   ordinary private builds.
-- Discord is a separate executable. The active source is AGPL-3.0-only, with
-  its original LICENSE, NOTICE, SPDX headers and upstream attribution retained.
-  Its Beeper discordgo dependency at 8051e14a447170269a615268c4d83b55e6fcf2fe is
-  BSD-3-Clause; the AGPL adaptation attribution is to mautrix-discord at
-  c62165a46109d7c824bc0b4bb067ba02ea6528f1. See the native source NOTICE.
+- Discord is a separate executable under the repository license. Its Beeper
+  discordgo dependency at 8051e14a447170269a615268c4d83b55e6fcf2fe is
+  BSD-3-Clause, gorilla/websocket is BSD-2-Clause and go-keyring is MIT; their
+  texts are in the helper's `THIRD_PARTY_LICENSES/`. See the native source NOTICE.
 
-The top-level desktop `native/discord-sidecar/LICENSE` MIT copy was introduced
-by Peyton Spencer in 1e10c5e3cf1746c5befc33d8ae7daec872c1b41f (PR #5,
-August 30). The active `apps/desktop/native/local-channels/discord-sidecar`
-AGPL copy was introduced by 660793bf1439226b6ab3b8d5c3cc564aaebbecfa (PR #30,
-October 16). The migration follows the active build source and preserves both
-lineage records. The older MIT file is not permission to relabel the active code.
+Discord helper lineage (DITTO-1606):
+
+| Part                                                                                             | Origin                                                                                                             | Status                                  |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------- |
+| Stdio protocol, session, directory, messages, receipts, nonce (`main.go` outside the rows below) | Peyton Spencer, ditto-desktop c6ddd65f1 through 68adc4526 (PR #5)                                                  | Retained                                |
+| Login recovery, QR-expired message, guild cache/concurrency, REST error codes                    | Omar Barazanji, ditto-desktop e83990a02, 36492a649, 37f0d18de, ae627fbde (PR #30)                                  | Retained                                |
+| `message.receipt` / `receipt.go`                                                                 | Peyton Spencer, ditto-app dfcbf9dc                                                                                 | Retained                                |
+| QR remote auth (`remoteauth.go`)                                                                 | Was adapted from mautrix-discord c62165a46109d7c824bc0b4bb067ba02ea6528f1 (GNU Affero General Public License v3.0) | Replaced by a clean-room implementation |
+| Prepared-attachment upload and `sendMessage` attachment/referer/reply step                       | Was adapted from mautrix-discord in ditto-desktop 4f2e37360                                                        | Replaced by a clean-room implementation |
+
+The clean-room behavior specification and method are in
+`docs/desktop-migration/discord-sidecar-clean-room-spec.md`. The helper no
+longer carries the earlier copyleft LICENSE, SPDX headers or adapted source.
+Relicensing the retained Peyton- and Omar-authored code from its earlier
+copyleft label to the repository license is a copyright-holder decision. The
+owner directed it for DITTO-1606; Peyton's acknowledgement for his code is
+requested on the PR, and DITTO-1273 / app issue #360 record the review.
 
 Native helpers communicate over versioned stdio; the app does not import their
 Go code into the renderer or Electron modules. Packaging retains helper and
 dependency notices alongside the local executables. These architecture facts
-alone do not settle the policy question. DITTO-1273 and app issue #360 remain
-the owner/reviewer licensing gate before final landing or distribution. Private
-draft work and fixture tests continue while that policy is resolved.
+alone do not settle distribution policy; DITTO-1273 and app issue #360 remain
+the owner/reviewer gate before final landing or distribution.
