@@ -1,4 +1,5 @@
-import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js"
+import type { JSX } from "@solidjs/web"
+import { createSignal, For, onSettled, Show } from "solid-js"
 import { verifyDeviceCode } from "@/api/mcpKeys"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -81,19 +82,18 @@ export default function DesktopDevicesPanel() {
     setNetwork(tailnet)
   }
 
-  let removeListener: (() => void) | undefined
-  onMount(() => {
+  onSettled(() => {
     if (!api) return
     void refresh()
-    removeListener = api.onEvent((event) => {
+    const removeListener = api.onEvent((event) => {
       if (event.type === "status") setStatus(event.status)
       else if (event.type === "devices") setDevices(event.status)
       else if (event.type === "remote") setRemote(event.status)
     })
-  })
-  onCleanup(() => {
-    removeListener?.()
-    clearTimeout(pollTimer)
+    return () => {
+      removeListener()
+      clearTimeout(pollTimer)
+    }
   })
 
   const poll = (intervalSeconds: number) => {
@@ -325,8 +325,8 @@ export default function DesktopDevicesPanel() {
                   >
                     <Input
                       aria-label={t(msg("Pairing code from another computer"))}
-                      inputMode="numeric"
-                      maxLength={6}
+                      inputmode="numeric"
+                      maxlength={6}
                       value={claimCode()}
                       onInput={(event) =>
                         setClaimCode(event.currentTarget.value)

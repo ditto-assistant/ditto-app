@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount, Show } from "solid-js"
+import { createSignal, onSettled, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
 import { msg, T, useT } from "@/i18n"
@@ -22,14 +22,12 @@ export default function DesktopTeleport() {
   const [busy, setBusy] = createSignal(false)
   const [done, setDone] = createSignal(false)
   const [problem, setProblem] = createSignal<string>()
-  let removeListener: (() => void) | undefined
-  onMount(() => {
-    removeListener = api?.onEvent((event) => {
+  onSettled(() =>
+    api?.onEvent((event) => {
       if (event.type === "teleport-progress")
         setProgress(event.progress.trim().split("\n").at(-1) ?? "")
     })
-  })
-  onCleanup(() => removeListener?.())
+  )
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true)
