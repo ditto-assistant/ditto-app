@@ -136,25 +136,6 @@ test("pause after a lost cloud receipt reconciles the committed checkpoint witho
   assert.equal(f.queue.status("owner")[0].queued, false);
 });
 
-test("one failing local account cannot starve another provider's outbox", async (t) => {
-  const f = fixture(t);
-  await f.queue.select("owner", "discord", "room", true);
-  await f.queue.select("owner", "googlemessages", "room", true);
-  const google = f.queue.status("owner").find((s) => s.provider === "googlemessages");
-  f.queue.registered("owner", google.key, { sourceId, cursor: "" });
-  f.channels.status = async (provider) => {
-    if (provider === "discord") throw new Error("private provider diagnostics must stay local");
-    return { connected: true, user: { id: "discord-account", displayName: "QA" } };
-  };
-  const work = await f.queue.prepare("owner");
-  assert.equal(work.provider, "googlemessages");
-  const failed = f.queue.status("owner").find((s) => s.provider === "discord");
-  assert.ok(failed.error);
-  assert.doesNotMatch(failed.error, /private provider/);
-  f.restart();
-  assert.equal(f.queue.status("owner").find((s) => s.provider === "discord").error, failed.error);
-});
-
 test("a local transport failure retains its queued page across restart and restoration", async (t) => {
   const f = fixture(t);
   await f.queue.select("owner", "discord", "room", true);
@@ -173,7 +154,7 @@ test("a local transport failure retains its queued page across restart and resto
   assert.deepEqual((await f.queue.prepare("owner")).batch, queued.batch);
 });
 
-for (const provider of ["discord", "googlemessages"]) {
+for (const provider of ["discord"]) {
   for (const change of ["pause", "disconnect"]) {
     test(`${provider} history cannot queue after ${change} during the final account check`, async (t) => {
       const f = fixture(t);
@@ -219,7 +200,7 @@ for (const provider of ["discord", "googlemessages"]) {
   }
 }
 
-for (const provider of ["discord", "googlemessages"]) {
+for (const provider of ["discord"]) {
   for (const resumed of [false, true]) {
     test(`${provider} late ${resumed ? "resume" : "initial"} registration receipt preserves a newer pause across restart`, async (t) => {
       const f = fixture(t);

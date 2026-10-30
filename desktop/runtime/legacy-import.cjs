@@ -11,6 +11,7 @@ const {
   copyReviewedMigration,
   verifyMigration,
 } = require("./migration.cjs")
+const { accountKey } = require("./account-key.cjs")
 
 const PENDING = "legacy-import-pending.json"
 const RECEIPT = "legacy-import.json"
@@ -28,13 +29,6 @@ const PLACEMENT = {
 }
 const SIDECARS = ["", "-wal", "-shm", "-journal"]
 const hash = (value) => crypto.createHash("sha256").update(value).digest("hex")
-
-// Must match accountKey in desktop/runtime/capability-host.cjs.
-function accountKey(uid) {
-  if (typeof uid !== "string" || !uid || uid.length > 256)
-    throw new Error("Sign in to import.")
-  return hash(`ditto-desktop-account\0${uid}`).slice(0, 32)
-}
 
 function legacyImportPaths({ source, userData }) {
   const homeDirectory = (root, account) =>

@@ -21,6 +21,9 @@ extraResources:
     filter:
       - ditto-discord-sidecar
       - ditto-telegram-sidecar
+      # Present only when their explicit build steps ran; see DEPENDENCIES.md.
+      - ditto-harness.node
+      - grok
   - from: desktop/runtime/native-src
     to: channel-sidecars/licenses
     filter:

@@ -11,6 +11,11 @@ for manifest in sorted((root / "docs/desktop-migration/sources").glob("*port.jso
     for row in json.loads(manifest.read_text()):
         destination = root / row["destination"]
         inspected += 1
+        if row.get("excluded"):
+            # A deliberate removal keeps its provenance row; the file must stay gone.
+            if destination.exists() or destination.is_symlink():
+                failures.append(f"excluded but present: {row['destination']}")
+            continue
         if not destination.is_file() or destination.is_symlink():
             failures.append(f"missing or symlink: {row['destination']}")
             continue

@@ -6,7 +6,16 @@ const { LocalChannels } = require("./src/channels.cjs")
 const { DesktopChatSync } = require("./src/chat-sync.cjs")
 const { createKnowledgePacket } = require("./src/packets.cjs")
 
-const services = new Set(["discord", "telegram"])
+const services = new Set([
+  "discord",
+  "telegram",
+  ...(process.platform === "darwin" ? ["imessage"] : []),
+])
+// Messages on this Mac has no per-account identity; the local database is the account.
+const IMESSAGE_ACCOUNT = "this-mac"
+// Only the Go helpers implement a read-only receipt lookup. iMessage cannot prove
+// an earlier attempt landed, so its uncertain sends stay fenced.
+const receiptServices = new Set(["discord", "telegram"])
 const conversation = (value) => {
   if (typeof value !== "string" || !value || value.length > 150)
     throw new Error("Choose a conversation.")
@@ -57,7 +66,7 @@ class ChannelRuntime {
     if (!services.has(service)) throw new Error("Choose a local chat service.")
     switch (method) {
       case "status":
-        return this.channels.status(service)
+        return this.status(service)
       case "conversations":
         return this.channels.conversations(service)
       case "login":
@@ -92,19 +101,36 @@ class ChannelRuntime {
           accountId.length > 256
         )
           throw new Error("Refresh this local account before sending.")
-        const status = await this.channels.status(service)
+        const handle = args[4]
+        if (
+          service === "imessage" &&
+          (typeof handle !== "string" || !handle || handle.length > 100)
+        )
+          throw new Error("This iMessage chat needs a verified recipient.")
+        const status = await this.status(service)
         if (!status.connected || status.user?.id !== accountId)
           throw new Error("This local account changed. Refresh before sending.")
         return this.sends.run(
           { service, actionId, accountId, conversationId: id, text: content },
-          () => this.channels.send(service, id, content, undefined, actionId),
+          () =>
+            this.channels.send(
+              service,
+              id,
+              content,
+              service === "imessage" ? handle : undefined,
+              actionId
+            ),
           async () =>
-            (
-              await this.channels.sidecar(service).request("message.receipt", {
-                channelId: id,
-                idempotencyKey: actionId,
-              })
-            )?.receipt
+            receiptServices.has(service)
+              ? (
+                  await this.channels
+                    .sidecar(service)
+                    .request("message.receipt", {
+                      channelId: id,
+                      idempotencyKey: actionId,
+                    })
+                )?.receipt
+              : null
         )
       }
       case "packet":
@@ -117,6 +143,12 @@ class ChannelRuntime {
       default:
         throw new Error("Unsupported local chat operation.")
     }
+  }
+  async status(service) {
+    const status = await this.channels.status(service)
+    return service === "imessage" && status.connected
+      ? { ...status, user: { id: IMESSAGE_ACCOUNT, displayName: "This Mac" } }
+      : status
   }
   syncCall(method, uid, ...args) {
     return this.track(this.performSync(method, uid, ...args))

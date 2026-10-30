@@ -87,7 +87,7 @@
     "test:auth-emulator": "./scripts/tests/run-auth-emulator-tests.sh",
     "desktop:dev": "bun scripts/desktop-dev.ts",
     "desktop:install-electron": "node node_modules/electron/install.js",
-    "desktop:build": "bun run desktop:build:providers && bun run desktop:build:channels && electron-vite build --config electron.vite.config.ts",
+    "desktop:build": "bun run desktop:build:providers && bun run desktop:build:channels && bun run desktop:build:grok && electron-vite build --config electron.vite.config.ts",
     "desktop:typecheck": "tsgo -p tsconfig.desktop.json",
     "desktop:pack": "bun run desktop:build && node scripts/stage-desktop-package.mjs",
     "desktop:dist": "bun run desktop:build && electron-builder --publish never --publish never",
@@ -104,7 +104,9 @@
     "desktop:build:providers": "node scripts/build-desktop-provider-runtime.mjs",
     "test:desktop-native": "node scripts/build-desktop-provider-runtime.mjs --fixtures && node --test desktop/runtime/tests/*.node-test.cjs",
     "test:desktop-policy": "vitest run --config vitest.desktop.config.ts",
-    "desktop:build:channels": "node scripts/desktop/build-local-channels.mjs"
+    "desktop:build:channels": "node scripts/desktop/build-local-channels.mjs",
+    "desktop:build:grok": "node scripts/desktop/bundle-grok.mjs",
+    "desktop:build:memory-harness": "node scripts/desktop/build-memory-harness.mjs"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.276",

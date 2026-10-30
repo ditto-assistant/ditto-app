@@ -12,6 +12,7 @@ import type { WebContents } from "electron"
 import { createRequire } from "node:module"
 import { readDeviceNetworkStatus } from "./transport/status"
 import { installLegacyImport } from "./legacyImport"
+import { registerDesktopCapabilities } from "./capabilities"
 import {
   appendFileSync,
   existsSync,
@@ -260,6 +261,12 @@ const legacyImport = installLegacyImport({
   smokeHooksEnabled: areSmokeHooksEnabled(),
   trustedSender,
   isQuitting: () => quitting,
+  logError: logDesktopError,
+})
+
+registerDesktopCapabilities({
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
 })
 

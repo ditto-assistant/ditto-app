@@ -2952,79 +2952,84 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     }
   }
 
-  const thread = (local() ? useLocalConnectorMessages : useConnectorMessages)(() => props.session.id, {
-    onSendError: restoreThreadDraftAfterSendError,
-    onSendSuccess: (sent) => {
-      const captured = sentDrafts.get(sent.sessionID)
-      if (!captured || sent.actionId !== captured.actionId) return
-      const ownsIntent = sendIntent()?.actionId === captured.actionId
-      composerDraft.discardSent(captured.scope, captured.actionId)
-      sentDrafts.delete(sent.sessionID)
-      if (sent.sessionID !== props.session.id) return
-      if (
-        captured &&
-        (captured.scope.uid !== user()?.uid ||
-          captured.scope.accountVersion !== accountScopedStateVersion())
-      )
-        return
-      if (props.privateMode) {
-        // The private composer shares the draft endpoint and may now hold a
-        // newer question. Clear only this hidden provider composer's signals.
-        untrack(() => resetComposerForSession(false))
-        return
-      }
-      // The provider has now acknowledged this operation. Newer text still
-      // belongs to the user, but a future send must not retry this receipt.
-      if (sendIntent()?.actionId === captured.actionId) setSendIntent(undefined)
-      if (retryIntent()?.actionId === captured.actionId)
-        setRetryIntent(undefined)
-      // The files this send CONSUMED always come out of the tray, whoever owns
-      // the composer now: they were delivered, and leaving them would have the
-      // user send them twice. Identity-based, so a newly staged file stays.
-      setFiles((current) =>
-        current.filter((file) => !sent.files.includes(file))
-      )
-      // The send consumed the files, so the "re-attach" note loses its
-      // subject: leaving it up kept a confirmed send looking like a failed
-      // one (the 2026-09-15 live report — banner still visible after the
-      // message had delivered).
-      setRestoredAttachments([])
-      // Everything else is the composer's CURRENT intent, and is cleared only
-      // if the composer has not moved on since this send was launched.
-      // Ownership, not value equality: "send ok, then retype ok while it is in
-      // flight" produces matching strings, so string equality would clear the
-      // second one. A snapshot of the contents cannot tell them apart either.
-      //
-      // The sent reply target and mentions are cleared BEFORE the draft below
-      // is persisted. Solid 2 applies the draft hydration of that save on the
-      // next flush, after this handler; saved with the reply still attached,
-      // that hydration found no reply on screen and restored the chip of the
-      // message that had just been sent.
-      if (ownsIntent) {
-        if (replyTo()?.messageId === sent.replyToMessageId) {
-          setReplyTo(null)
-          pendingReplyToMessageId = ""
-        }
-        setMentions((current) =>
-          current.filter(
-            (mention) =>
-              !sent.mentions.some(
-                (item) =>
-                  item.userId === mention.userId && item.label === mention.label
-              )
-          )
+  const thread = (local() ? useLocalConnectorMessages : useConnectorMessages)(
+    () => props.session.id,
+    {
+      onSendError: restoreThreadDraftAfterSendError,
+      onSendSuccess: (sent) => {
+        const captured = sentDrafts.get(sent.sessionID)
+        if (!captured || sent.actionId !== captured.actionId) return
+        const ownsIntent = sendIntent()?.actionId === captured.actionId
+        composerDraft.discardSent(captured.scope, captured.actionId)
+        sentDrafts.delete(sent.sessionID)
+        if (sent.sessionID !== props.session.id) return
+        if (
+          captured &&
+          (captured.scope.uid !== user()?.uid ||
+            captured.scope.accountVersion !== accountScopedStateVersion())
         )
-      }
-      flush()
-      persistDraft(draft())
-      if (!ownsIntent) return
-      if (draft().trim() === sent.text) {
-        setDraft("")
-        if (fieldRef) fieldRef.style.height = ""
-      }
-      if (fieldRef && !draft() && !editing()) fieldRef.style.height = ""
-    },
-  })
+          return
+        if (props.privateMode) {
+          // The private composer shares the draft endpoint and may now hold a
+          // newer question. Clear only this hidden provider composer's signals.
+          untrack(() => resetComposerForSession(false))
+          return
+        }
+        // The provider has now acknowledged this operation. Newer text still
+        // belongs to the user, but a future send must not retry this receipt.
+        if (sendIntent()?.actionId === captured.actionId)
+          setSendIntent(undefined)
+        if (retryIntent()?.actionId === captured.actionId)
+          setRetryIntent(undefined)
+        // The files this send CONSUMED always come out of the tray, whoever owns
+        // the composer now: they were delivered, and leaving them would have the
+        // user send them twice. Identity-based, so a newly staged file stays.
+        setFiles((current) =>
+          current.filter((file) => !sent.files.includes(file))
+        )
+        // The send consumed the files, so the "re-attach" note loses its
+        // subject: leaving it up kept a confirmed send looking like a failed
+        // one (the 2026-09-15 live report — banner still visible after the
+        // message had delivered).
+        setRestoredAttachments([])
+        // Everything else is the composer's CURRENT intent, and is cleared only
+        // if the composer has not moved on since this send was launched.
+        // Ownership, not value equality: "send ok, then retype ok while it is in
+        // flight" produces matching strings, so string equality would clear the
+        // second one. A snapshot of the contents cannot tell them apart either.
+        //
+        // The sent reply target and mentions are cleared BEFORE the draft below
+        // is persisted. Solid 2 applies the draft hydration of that save on the
+        // next flush, after this handler; saved with the reply still attached,
+        // that hydration found no reply on screen and restored the chip of the
+        // message that had just been sent.
+        if (ownsIntent) {
+          if (replyTo()?.messageId === sent.replyToMessageId) {
+            setReplyTo(null)
+            pendingReplyToMessageId = ""
+          }
+          setMentions((current) =>
+            current.filter(
+              (mention) =>
+                !sent.mentions.some(
+                  (item) =>
+                    item.userId === mention.userId &&
+                    item.label === mention.label
+                )
+            )
+          )
+        }
+        flush()
+        persistDraft(draft())
+        if (!ownsIntent) return
+        if (draft().trim() === sent.text) {
+          setDraft("")
+          if (fieldRef) fieldRef.style.height = ""
+        }
+        if (fieldRef && !draft() && !editing()) fieldRef.style.height = ""
+      },
+    }
+  )
   createEffect(
     () => thread.messages().map((message) => ({ ...message })),
     (messages) => {

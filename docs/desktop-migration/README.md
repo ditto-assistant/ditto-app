@@ -35,19 +35,19 @@ unclassified means unresolved, never intentionally omitted.
 
 ## Capability map and implementation order
 
-| Source                                                          | Capability                                                                                                                                                | Destination                                              | Validation needed                                                                                  | Disposition                                                                                |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| app main                                                        | Mature Ditto product, auth, chat, files, settings                                                                                                         | Existing src/                                            | Existing focused tests, simulator and packaged app                                                 | Foundation retained                                                                        |
-| app #1494, Nick Allen, 004a62c060ad5a53720798557d5b7d79d6fd2ae4 | Electron shell, navigation/permission policy, auth popup, native commands, packaging/smokes                                                               | desktop/, src/lib/desktop\*, build scripts               | Port original focused tests; current-app packaged auth, passkeys, OAuth callback and install smoke | Selective shell integrated; native auth/passkeys still pending                             |
-| desktop main                                                    | Local memory/index, channels/chat sync, browser, native Computer Use, Pi, Codex/Claude/Cursor/Grok, device network, remote control, Teleport, maintenance | desktop/runtime/, native bridge; existing Ditto surfaces | Source node tests, isolated data, real local harness, multi-harness/recovery                       | 43 modules extracted; coding/channel slice integrated; remaining activation pending        |
-| desktop #31, Omar, ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703     | Shared T3 provider runtime                                                                                                                                | desktop/runtime/provider adapters                        | Compare actual changed modules, protocol tests and real CLI sessions                               | Isolated worker and protocol fixtures integrated; live CLI accounts pending                |
-| desktop #32, Omar, d30f75371f4d6dfec39c394e58cda65adeacfec7     | Agent Computer Use                                                                                                                                        | Native consent/tool boundary                             | Fixture denials, real approved device use, revoke/recover                                          | Latest native modules extracted; consent/helper activation pending                         |
-| desktop #29, Omar, d734e95d6bb84dfb928d1efaaec0c87b2c9d7bab     | OmniSynth MCP tools                                                                                                                                       | Bounded native tool module                               | Tool contract and DAW fixture/real supported smoke                                                 | Pending                                                                                    |
-| desktop #16, Peyton, 04c20839c104247d069b3d7cd7228f7d1a5a369f   | Telegram build/fork operations                                                                                                                            | Native channel build/operations where applicable         | Inspect delta versus shipped channels                                                              | Credential validator/build helper retained; active local channel Go/UI integrated in draft |
-| desktop #35, 7dc5c038a0dcefa24db573fd9977079d4bcbf2d4           | Closed unmerged agent merge-command permissions                                                                                                           | Contributor guidance only if still applicable            | Inspect actual patch                                                                               | Inspected: old fork CLI permission only; current repository authorization retained         |
-| app #3539, 48053e4788 (full SHA in manifest)                    | Solid 2 RC                                                                                                                                                | Existing src/ after intended base reconciliation         | Framework migration owner's checks plus desktop tests                                              | Active independent work; do not overwrite                                                  |
-| app #3549, ccff898285d1bcd6b705fdf7a61988c03fc92b49             | Agent message provenance                                                                                                                                  | Existing chat renderer/protocol                          | DITTO-1610 owner regression and latest backend save-path repair                                    | Active WIP, not completed; recheck before integration                                      |
-| All other branch/PR heads in manifests                          | Shipped, unfinished, competing, historical or asset-only work                                                                                             | Per-source destination required after delta inspection   | Exact patch, overlap, authorship, tests and drift                                                  | Unclassified; migration cannot be called complete                                          |
+| Source                                                          | Capability                                                                                                                                                | Destination                                              | Validation needed                                                                                  | Disposition                                                                                                                              |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| app main                                                        | Mature Ditto product, auth, chat, files, settings                                                                                                         | Existing src/                                            | Existing focused tests, simulator and packaged app                                                 | Foundation retained                                                                                                                      |
+| app #1494, Nick Allen, 004a62c060ad5a53720798557d5b7d79d6fd2ae4 | Electron shell, navigation/permission policy, auth popup, native commands, packaging/smokes                                                               | desktop/, src/lib/desktop\*, build scripts               | Port original focused tests; current-app packaged auth, passkeys, OAuth callback and install smoke | Selective shell integrated; native auth/passkeys still pending                                                                           |
+| desktop main                                                    | Local memory/index, channels/chat sync, browser, native Computer Use, Pi, Codex/Claude/Cursor/Grok, device network, remote control, Teleport, maintenance | desktop/runtime/, native bridge; existing Ditto surfaces | Source node tests, isolated data, real local harness, multi-harness/recovery                       | 43 modules extracted; coding/channel slice and local capabilities integrated (see below); accessibility helpers and Pi packaging pending |
+| desktop #31, Omar, ce5949545b3a1ca69f6e75d2b8b5a8ec4c687703     | Shared T3 provider runtime                                                                                                                                | desktop/runtime/provider adapters                        | Compare actual changed modules, protocol tests and real CLI sessions                               | Isolated worker and protocol fixtures integrated; live CLI accounts pending                                                              |
+| desktop #32, Omar, d30f75371f4d6dfec39c394e58cda65adeacfec7     | Agent Computer Use                                                                                                                                        | Native consent/tool boundary                             | Fixture denials, real approved device use, revoke/recover                                          | Latest native modules extracted; consent/helper activation pending                                                                       |
+| desktop #29, Omar, d734e95d6bb84dfb928d1efaaec0c87b2c9d7bab     | OmniSynth MCP tools                                                                                                                                       | Bounded native tool module                               | Tool contract and DAW fixture/real supported smoke                                                 | Pending                                                                                                                                  |
+| desktop #16, Peyton, 04c20839c104247d069b3d7cd7228f7d1a5a369f   | Telegram build/fork operations                                                                                                                            | Native channel build/operations where applicable         | Inspect delta versus shipped channels                                                              | Credential validator/build helper retained; active local channel Go/UI integrated in draft                                               |
+| desktop #35, 7dc5c038a0dcefa24db573fd9977079d4bcbf2d4           | Closed unmerged agent merge-command permissions                                                                                                           | Contributor guidance only if still applicable            | Inspect actual patch                                                                               | Inspected: old fork CLI permission only; current repository authorization retained                                                       |
+| app #3539, 48053e4788 (full SHA in manifest)                    | Solid 2 RC                                                                                                                                                | Existing src/ after intended base reconciliation         | Framework migration owner's checks plus desktop tests                                              | Active independent work; do not overwrite                                                                                                |
+| app #3549, ccff898285d1bcd6b705fdf7a61988c03fc92b49             | Agent message provenance                                                                                                                                  | Existing chat renderer/protocol                          | DITTO-1610 owner regression and latest backend save-path repair                                    | Active WIP, not completed; recheck before integration                                                                                    |
+| All other branch/PR heads in manifests                          | Shipped, unfinished, competing, historical or asset-only work                                                                                             | Per-source destination required after delta inspection   | Exact patch, overlap, authorship, tests and drift                                                  | Unclassified; migration cannot be called complete                                                                                        |
 
 Incompatible alternatives require an explicit disposition from Peyton.
 Examples already surfaced to the coordinating chat: #1405 explicitly competes
@@ -283,6 +283,66 @@ Claude SDK has its own Anthropic notice. DITTO-1273/app #360 track the review.
 Final landing, signing and distribution remain gated. Local account QR approval,
 real send acceptance, full data/identity migration, account-switch coverage and
 other native capabilities remain unfinished.
+
+## Local capabilities: activated, fixture QA only
+
+`desktop/runtime/capability-host.cjs` activates the extracted local systems
+behind one enumerated IPC channel (`desktop:capabilities`, registered by
+`desktop/capabilities.ts`). Every call carries the signed-in Ditto uid. Each
+account has its own directory under `local-capabilities/accounts/<sha256>`
+holding its memory index, roots, settings, Pi runs and Pi model sign-in, plus
+its own browser partition. Switching accounts cancels the previous account's
+Pi task, closes its terminals and hides its browser; its data stays on disk.
+Renderer verbs never name a filesystem path: folders come from native
+choosers in the main process. The UI is in Settings → Ditto Code.
+
+| Capability                                   | Source                                | State                                                                    |
+| -------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------ |
+| Local memory scan/search/roots/export        | main.cjs 620-686, memory.cjs          | Wired, fixture tested                                                    |
+| Rust memory engine (ditto-harness.node)      | main.cjs 165                          | Wired and packaged when built (`desktop:build:memory-harness`); optional |
+| Browser panel                                | main.cjs 404-416, browser.cjs         | Wired, per-account partition; fixture tested, no Electron run            |
+| Agent browser for Pi                         | browser-agent.cjs                     | Wired into Pi tasks                                                      |
+| Ditto Code (Pi) with memory context          | main.cjs 753-977                      | Wired via `pi-runner.cjs`, fixture tested; not in the private package    |
+| Engine status/update                         | maintenance.cjs                       | Wired, fixture tested                                                    |
+| Engine sign-in (Codex, Claude, Cursor, Grok) | main.cjs 521-539                      | Wired; opens the engine's own login in Terminal                          |
+| Terminal                                     | terminal.cjs                          | Wired, fixture tested; node-pty packaged unpacked                        |
+| Google Messages                              | channels.cjs, GoogleMessagesSignIn.ts | Excluded: AGPL via libgm; owner decision 2026-10-29                      |
+| iMessage                                     | channels.cjs                          | Wired on macOS; reads need Full Disk Access                              |
+| Grok binary packaging                        | build-channels.cjs                    | Wired, skipped unless the CLI is provided                                |
+| OmniSynth tools (PR #29)                     | OmniSynthService.ts, tools.ts         | Wired as a per-account, off-by-default Pi extension                      |
+| Discord/Telegram accessibility reply helpers | native/\*-accessibility               | Deferred                                                                 |
+| Mac computer control in Pi tasks             | computer.cjs                          | Deferred to the Computer Use stack                                       |
+
+Google Messages is not in the desktop build. Its only bridge is AGPL-3.0-only
+through mautrix libgm and no permissive protocol library exists, so the owner
+removed it (2026-10-29): no bridge build step, sign-in window, runtime module,
+service allowlist entry or UI. The extracted modules are recorded as excluded
+in the source manifests, and packaging refuses a stale bridge binary.
+
+iMessage sends use the same durable intent claims as Discord and Telegram. It
+has no read-only receipt lookup, so an uncertain send stays fenced and is never
+submitted again; the person checks the conversation and sends a new message. iMessage keeps its existing rule that
+only one-recipient direct chats with a verified handle can send.
+
+OmniSynth: ditto-app has no MCP server host, so the five `omnisynth_*` tools
+are a Pi extension. A per-task loopback bridge (`omnisynth-agent.cjs`, same
+pattern as the agent browser) holds OmniSynth's discovery token; the sandboxed
+agent gets only a random per-task token, revoked when the task ends. Tool names
+and arguments are validated before they reach OmniSynth. When ditto-app gains
+an MCP host, the same `OmniSynth` client can back an MCP toolkit for the other
+coding engines without changing the access setting.
+
+Accessibility reply helpers are deferred. In the source they are Swift
+executables driven by T3's `DiscordAccessibilityTransport`; ditto-app has no
+consumer, the Discord sidecar is being rewritten in a parallel stack, and the
+Accessibility permission flow belongs with Computer Use. The narrow design is
+a `channels.accessibility-reply` operation that builds the helpers with
+`swiftc` into `native/bin`, packages them through the same filter, and asks for
+Accessibility consent before the first reply.
+
+Not proven: real accounts, real iMessage sends, real provider sign-in or CLI sessions, a real OmniSynth, the
+Rust engine binding (not built here) and the packaged app with these
+capabilities. Pi is not yet in the private package.
 
 ## Profile preservation rehearsal
 

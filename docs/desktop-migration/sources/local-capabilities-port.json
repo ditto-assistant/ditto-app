@@ -1,0 +1,122 @@
+[
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "3af5058c8a4308d303e682537bf053d5fbdbce65",
+    "source": "apps/desktop/tests/browser.node-test.cjs",
+    "destination": "desktop/runtime/tests/browser.node-test.cjs",
+    "sha256": "a4acd4049edefb2349ca6918b476cf4b3cc70e2f908a73d28c9d4487abe93d66",
+    "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
+    "destinationSha256": "a4acd4049edefb2349ca6918b476cf4b3cc70e2f908a73d28c9d4487abe93d66"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "3af5058c8a4308d303e682537bf053d5fbdbce65",
+    "source": "apps/desktop/tests/imessage.node-test.cjs",
+    "destination": "desktop/runtime/tests/imessage.node-test.cjs",
+    "sha256": "cffe0113346da2c1bc5b1163f8091f745b74a4a3167e7d87501b8fd832e70d02",
+    "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
+    "destinationSha256": "cffe0113346da2c1bc5b1163f8091f745b74a4a3167e7d87501b8fd832e70d02"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "3af5058c8a4308d303e682537bf053d5fbdbce65",
+    "source": "apps/desktop/tests/imessage-archives.json",
+    "destination": "desktop/runtime/tests/imessage-archives.json",
+    "sha256": "d6d70ac6b15313c3ccee0f1d646d85eb0552738cf82b9b3bd59597ac1440e893",
+    "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
+    "destinationSha256": "d6d70ac6b15313c3ccee0f1d646d85eb0552738cf82b9b3bd59597ac1440e893"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "3af5058c8a4308d303e682537bf053d5fbdbce65",
+    "source": "apps/desktop/tests/googlemessages-local.node-test.cjs",
+    "destination": "desktop/runtime/tests/googlemessages-local.node-test.cjs",
+    "sha256": "3b56f71f890f3acdc3a241bafd4b9904b8e2a52caf7f6b1a1c71456d4c094224",
+    "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
+    "destinationSha256": "3b56f71f890f3acdc3a241bafd4b9904b8e2a52caf7f6b1a1c71456d4c094224",
+    "excluded": "AGPL via libgm; owner decision 2026-10-29"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "3af5058c8a4308d303e682537bf053d5fbdbce65",
+    "source": "apps/desktop/tests/pi-local-tools.node-test.cjs",
+    "destination": "desktop/runtime/tests/pi-local-tools.node-test.cjs",
+    "sha256": "880735ee99bcdf832d3cb7ed264cc376ff3a95b4ac4e4fa3ff74fd85eff8725c",
+    "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
+    "destinationSha256": "8d14a78dfa02d8d6a8fe448b6651594b013c5e345d8d2505b51048b47f76db00",
+    "adaptation": "Resolve the Pi CLI from the ditto-app root node_modules."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "3af5058c8a4308d303e682537bf053d5fbdbce65",
+    "source": "apps/desktop/tests/local-continuation.node-test.cjs",
+    "destination": "desktop/runtime/tests/local-continuation.node-test.cjs",
+    "sha256": "7214f74bf6eb0800b2cd2cfc90ca27a06bbd36d57075b349fb18cfcdfcccfd27",
+    "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
+    "destinationSha256": "6ba1d330131c53e9b44b011dee4382e2860fc8ed3895daa25d4ad4c9622187f2",
+    "adaptation": "Resolve the Pi CLI from the ditto-app root node_modules."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "3af5058c8a4308d303e682537bf053d5fbdbce65",
+    "source": "apps/desktop/src/googlemessages/googleMessagesCookies.ts",
+    "destination": "desktop/googleMessagesCookies.ts",
+    "sha256": "7ad582e1a4e01721610713ec623e164864366864ba980a7b4dbcc56aca106ab3",
+    "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
+    "destinationSha256": "9c567a734b29a970d2e4ecfb4cf3ba63df875adaecbd7dcfaa7c3a5e74f42e52",
+    "adaptation": "Module header points at the source path; behavior unchanged.",
+    "excluded": "AGPL via libgm; owner decision 2026-10-29"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "3af5058c8a4308d303e682537bf053d5fbdbce65",
+    "source": "apps/desktop/src/googlemessages/googleMessagesCookies.test.ts",
+    "destination": "desktop/googleMessagesCookies.test.ts",
+    "sha256": "512e4128708ebe1ab4b9879894531b89b0bfdb6c6c38d1fa651ee07e3dd8730b",
+    "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
+    "destinationSha256": "64af0149e4af2f8eb498b7faf2091f20714eedeca9bab9261422abeb0caa06be",
+    "adaptation": "Import from vitest and the extensionless sibling module; oxfmt formatting.",
+    "excluded": "AGPL via libgm; owner decision 2026-10-29"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "3af5058c8a4308d303e682537bf053d5fbdbce65",
+    "source": "apps/desktop/src/googlemessages/GoogleMessagesSignIn.ts",
+    "destination": "desktop/googleMessagesSignIn.ts",
+    "sha256": "9689e7d0444c271ce2300a4a509b5dd969db981ce646194055bf80db92979b15",
+    "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
+    "destinationSha256": "2edc4c61b81cdef6760303522db4274e6a991cb72e9394e98c5ca7103f2cb119",
+    "adaptation": "Inline T3's stripEmbeddedBrowserTokens (window/authPopup.ts) and add googleMessagesChannelOptions for the channel host; drop the Effect diagnostics pragma; oxfmt formatting. Sign-in window, in-memory partition and cookie wipe unchanged.",
+    "excluded": "AGPL via libgm; owner decision 2026-10-29"
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "3af5058c8a4308d303e682537bf053d5fbdbce65",
+    "source": "apps/desktop/src/main.cjs",
+    "destination": "desktop/runtime/pi-runner.cjs",
+    "sha256": "7d70ead2f3130f67c481d33d2c1e6e81cf9ee92417d53980470bf04f985f9b92",
+    "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
+    "destinationSha256": "5e6cca5bd03116c7888e289476a7b21156d49a6dfdcb593fc0949e15337c27ba",
+    "adaptation": "Bounded port of localPi (lines 753-977) as one task function. The host supplies account-scoped store, agent dir and workspace; Mac computer control is not attached (owned by the Computer Use stack); OmniSynth extension attaches only with per-account access."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d734e95d6bb84dfb928d1efaaec0c87b2c9d7bab",
+    "source": "apps/server/src/omnisynth/OmniSynthService.ts",
+    "destination": "desktop/runtime/src/omnisynth.cjs",
+    "sha256": "835ba8b3b5265d7f85e0754fcbccf58c918b0677ec0e312031f8e6bf746d1f5e",
+    "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
+    "destinationSha256": "9fa3adfcecd4efc312e5db08a6ed223c4dc89d2853bf5a857d4c71598e4fe949",
+    "adaptation": "Plain-Node port of the Effect service (discovery file, health probe, status/state/callTool/generate/launch, same timeouts) plus quickStart from handlers.ts. Tool names and arguments are validated before reaching the loopback bridge."
+  },
+  {
+    "repository": "ditto-assistant/ditto-desktop",
+    "revision": "d734e95d6bb84dfb928d1efaaec0c87b2c9d7bab",
+    "source": "apps/server/src/mcp/toolkits/omnisynth/tools.ts",
+    "destination": "desktop/runtime/src/pi-omnisynth-extension.mjs",
+    "sha256": "f024744ebd45387a269d186d6a7faf2d93ebfc0256f5bc052fb7dc618ecfc6ca",
+    "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
+    "destinationSha256": "11dfd218f5d00ee03c0a7125234fcedc03493ea45736cb76b45abc56c3f41afe",
+    "adaptation": "The five omnisynth_* tools as a Pi extension instead of an MCP toolkit, since ditto-app has no MCP server host; calls go to a per-task loopback bridge (omnisynth-agent.cjs) that holds OmniSynth's token."
+  }
+]

@@ -15,7 +15,8 @@
     "destination": "desktop/runtime/src/browser.cjs",
     "sha256": "e65de2693e2b0ebf61fc60fd5da4b6872580ed50e318045cfaf17d8f81071ec0",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "e65de2693e2b0ebf61fc60fd5da4b6872580ed50e318045cfaf17d8f81071ec0"
+    "destinationSha256": "b52afd403b9f7918a6e54bfaa7de81f2f9d576999f910d87202e4e0b4840894a",
+    "adaptation": "DITTO-1606: accept a per-account session partition (default unchanged) so each Ditto account keeps its own browser cookies and storage."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -24,8 +25,8 @@
     "destination": "desktop/runtime/src/channels.cjs",
     "sha256": "6b690939baf469bb0341ad0b443668b20111ccd8a7dd6b9325514e436960f403",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "8efa51394502bd959a8e3b23a4304155deb2dd725cc77498f191859d4bbca5d2",
-    "adaptation": "Carry stable UI intent through native sends; prevent helper restart after closure. Original service/receipt behavior otherwise retained."
+    "destinationSha256": "ba32f1b2beb4a8c1b35554dbe0148e27ac3dc6266a0e4e9f690212b56db76396",
+    "adaptation": "Carry stable UI intent through native sends; prevent helper restart after closure. Original service/receipt behavior otherwise retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -34,7 +35,8 @@
     "destination": "desktop/runtime/src/chat-sync.cjs",
     "sha256": "4c18a646a3f9a1d2c496f29cef868e3fde6bcf98c44f6bf05ebd59620bfa88d1",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "4c18a646a3f9a1d2c496f29cef868e3fde6bcf98c44f6bf05ebd59620bfa88d1"
+    "destinationSha256": "4e77a34514e669921134433bbcd5f54a761dae67bb53d6eec1116b685045cdb3",
+    "adaptation": "Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -90,7 +92,8 @@
     "destination": "desktop/runtime/src/googlemessages-local.cjs",
     "sha256": "77f86584819c706178416df5380cfa807a9ea4893bec48f26c870db58ddc80a5",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "77f86584819c706178416df5380cfa807a9ea4893bec48f26c870db58ddc80a5"
+    "destinationSha256": "77f86584819c706178416df5380cfa807a9ea4893bec48f26c870db58ddc80a5",
+    "excluded": "AGPL via libgm; owner decision 2026-10-29"
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -182,7 +185,8 @@
     "destination": "desktop/runtime/src/packets.cjs",
     "sha256": "adabb8ffcaefc988ca0f8da221610c2b1ecab7aa5f20c51c8ceab6a2af7cdc7d",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "adabb8ffcaefc988ca0f8da221610c2b1ecab7aa5f20c51c8ceab6a2af7cdc7d"
+    "destinationSha256": "22bab37d52097e0901bf0150d03a2b09159d824624b62e095cf679e0c36da9aa",
+    "adaptation": "Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -281,7 +285,8 @@
     "destination": "desktop/runtime/tests/chat-sync.node-test.cjs",
     "sha256": "823cc2b1120b22f600ea876c9ae691b97be573448e7cdd6fee3fd2faf6987705",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "823cc2b1120b22f600ea876c9ae691b97be573448e7cdd6fee3fd2faf6987705"
+    "destinationSha256": "d02a13424da86ce1565a5d9a464d1e2c338b924a300f24d56d71490cb48d1172",
+    "adaptation": "Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -354,7 +359,8 @@
     "destination": "desktop/runtime/tests/packets.node-test.cjs",
     "sha256": "df4d2fcc82106ed57372558f3c100dc5ec151a50da17700216da004c28e4b114",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "df4d2fcc82106ed57372558f3c100dc5ec151a50da17700216da004c28e4b114"
+    "destinationSha256": "d9cc4403ddd5a635ef3dac089d252400fd4bddc856aecfa83f36b17dd3f733e8",
+    "adaptation": "Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

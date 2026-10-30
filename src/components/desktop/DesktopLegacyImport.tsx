@@ -1,11 +1,4 @@
-import {
-  createEffect,
-  createSignal,
-  For,
-  Match,
-  Show,
-  Switch,
-} from "solid-js"
+import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
