@@ -1423,9 +1423,10 @@ export const RecipeApprovalCard: Component<{
                 <div
                   id={saveHelpId}
                   data-save-blocked
-                  class="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3"
+                  class={cn(insetBox, "mt-3")}
                 >
-                  <p class="text-sm font-medium text-amber-700 dark:text-amber-300">
+                  <p class="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                    <AlertTriangle size={14} aria-hidden="true" />
                     <T>Setup incomplete. To save this workflow:</T>
                   </p>
                   <ul class="mt-2 flex flex-wrap gap-2">
