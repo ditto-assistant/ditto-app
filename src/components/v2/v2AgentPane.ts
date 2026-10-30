@@ -126,10 +126,14 @@ export function recentThreadsByAgent(
   limit: (agent: ChatAgent) => number
 ): Map<string, Session[]> {
   const main = agents.find((agent) => agent.kind === "main")
+  // Indexed once: a large account lists hundreds of agents, and a scan per
+  // session made this agents × sessions on every directory page.
+  const byId = new Map<string, ChatAgent>()
+  for (const agent of agents) if (!byId.has(agent.id)) byId.set(agent.id, agent)
   const owner = (session: Session): ChatAgent | undefined => {
     const id = sessionAgentId(session)
     if (main && (id === "main" || id === main.id)) return main
-    return agents.find((agent) => agent.id === id)
+    return byId.get(id)
   }
   const result = new Map<string, Session[]>()
   for (const session of sessions) {
@@ -150,7 +154,7 @@ export function recentThreadsByAgent(
     else result.set(agent.id, [session])
   }
   for (const [id, list] of result) {
-    const agent = agents.find((candidate) => candidate.id === id)!
+    const agent = byId.get(id)!
     list.sort(
       (left, right) =>
         Number(!!right.pinned) - Number(!!left.pinned) ||

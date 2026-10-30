@@ -1,4 +1,12 @@
-import { createEffect, createSignal, onCleanup, Show } from "solid-js"
+import {
+  type Accessor,
+  createEffect,
+  createSignal,
+  getOwner,
+  onCleanup,
+  runWithOwner,
+  Show,
+} from "solid-js"
 import { toast } from "@/lib/toast"
 import { SessionSchema } from "@/api/sessions"
 import { isMainThread } from "@/components/threads/agentFolders"
@@ -15,7 +23,10 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { AgentProjectsDialog } from "@/components/agents/AgentProjectsDialog"
 import { AgentSkillsDialog } from "@/components/agents/AgentSkillsDialog"
-import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  type SurfaceCoordinator,
+  useSurfaceCoordinator,
+} from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { isCanonicalSpaceMainSession } from "@/lib/mainAgentIdentity"
@@ -33,10 +44,8 @@ export default function V2AgentRowMenu(props: {
 }) {
   const t = useT()
   const { user } = useAuth()
-  const kg = useActiveGraphKgID()
   const threads = useThreads()
   const modal = useModal()
-  const surfaces = useSurfaceCoordinator()
   const [loading, setLoading] = createSignal(false)
   // The dialog owns the projects queries: a row menu per agent must not.
   const [projectsOpen, setProjectsOpen] = createSignal(false)
@@ -48,18 +57,36 @@ export default function V2AgentRowMenu(props: {
     request = undefined
     setLoading(false)
   }
-  createEffect(
-    () => [user()?.uid, kg()],
-    (_, previous) => {
-      if (previous !== undefined) cancel()
-    }
-  )
   onCleanup(cancel)
+
+  // The workspace and surface hooks each build their own active-graph
+  // queries and memos. The agent pane renders one menu per agent, so on a
+  // large account building them per row dominated the pane's first render
+  // (DITTO-1753). Only a menu someone opens needs them: build them then,
+  // under this row's owner, so they are disposed with it.
+  const owner = getOwner()
+  let scope: { kg: Accessor<string | undefined>; surfaces: SurfaceCoordinator }
+  let scoped = false
+  const actions = () => {
+    if (scoped) return scope
+    scoped = true
+    scope = runWithOwner(owner, () => {
+      const kg = useActiveGraphKgID()
+      createEffect(
+        () => [user()?.uid, kg()],
+        (_, previous) => {
+          if (previous !== undefined) cancel()
+        }
+      )
+      return { kg, surfaces: useSurfaceCoordinator() }
+    })
+    return scope
+  }
 
   const configure = async (): Promise<void> => {
     if (loading()) return
     const principal = user()
-    const graph = kg()
+    const graph = actions().kg()
     const agentId = props.agentId
     const threadId = props.mainThreadId || agentId
     if (!principal || graph === undefined || !threadId) return
@@ -111,7 +138,12 @@ export default function V2AgentRowMenu(props: {
   }
 
   return (
-    <DropdownMenu modal={false}>
+    <DropdownMenu
+      modal={false}
+      onOpenChange={(open: boolean) => {
+        if (open) actions()
+      }}
+    >
       <DropdownMenuTrigger
         as="button"
         type="button"
@@ -126,7 +158,7 @@ export default function V2AgentRowMenu(props: {
       <DropdownMenuContent class="v2-floating-menu v2-portal-scope">
         <DropdownMenuItem
           onSelect={() => {
-            surfaces.openNewChat({
+            actions().surfaces.openNewChat({
               agentId: props.agentId,
               agentName: props.agentName,
             })
