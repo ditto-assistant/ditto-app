@@ -63,10 +63,17 @@ export const loadMathRenderer = (): Promise<void> => {
     import("katex"),
     import("katex/dist/katex.min.css"),
     import("@/styles/math.css"),
-  ]).then(([module]) => {
-    katex = module.default
-    setReady(true)
-  })
+  ])
+    .then(([module]) => {
+      katex = module.default
+      setReady(true)
+    })
+    .catch((error: unknown) => {
+      // Forget the failure so a later render retries (a dropped chunk fetch
+      // would otherwise leave math as source for the rest of the session).
+      loading = undefined
+      throw error
+    })
   return loading
 }
 
@@ -91,7 +98,9 @@ const renderMath = ({ raw, tex, display }: MathToken) => {
   const classes = display ? "math-tex math-display" : "math-tex"
   const source = escapeAttribute(raw.trim())
   if (!katex) {
-    void loadMathRenderer()
+    loadMathRenderer().catch((error: unknown) =>
+      console.error("Failed to load KaTeX", error)
+    )
     return `<span class="${classes} math-pending" data-tex="${source}">${escapeText(raw.trim())}</span>`
   }
   const html = katex.renderToString(tex, {
