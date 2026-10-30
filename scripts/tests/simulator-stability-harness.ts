@@ -3441,8 +3441,9 @@ async function openSimulatorConnectorThread(page: Page) {
   if (await composer.isVisible().catch(() => false)) return
   // Messaging apps left the agent list for the launcher (DITTO-1753):
   // "Apps, code and tools" -> Telegram drills the pane into Telegram's chats.
-  // On a narrow layout the pane is the App menu drawer, which closes on the
-  // launcher choice, so reopen it to reach the drilled-in chat list.
+  // On a narrow layout the pane is the App menu drawer, which stays open on
+  // an app choice so the drilled-in chat list is right there; only picking
+  // the chat closes it.
   const narrow = await page.evaluate(
     () => !matchMedia("(min-width: 1024px)").matches
   )
@@ -3462,7 +3463,6 @@ async function openSimulatorConnectorThread(page: Page) {
       .first()
       .click()
     await page.getByRole("menuitem", { name: /^Telegram\b/ }).click()
-    if (narrow) await openMobileAppMenu(page)
     await thread.waitFor({ state: "visible", timeout: 30_000 })
   }
   await thread.click()
