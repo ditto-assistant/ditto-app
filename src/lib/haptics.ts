@@ -164,6 +164,13 @@ const WEB_GESTURE_PATTERN: Record<HapticGesture, HapticPattern> = {
  *
  * Returns whether anything was actually played, so a caller that wants to
  * report honestly can. Most callers ignore it.
+ *
+ * On the native path `true` means "handed to an available native engine", not
+ * "the motor ran": it stays synchronous because gesture handlers call it
+ * inline, and awaiting would not prove more: the iOS plugin resolves before it
+ * queues the haptic on the main thread, and Android resolves once the vibrator
+ * request is submitted. A later bridge rejection is swallowed by `fire()` and
+ * cannot change this return value.
  */
 export function triggerGestureHaptic(gesture: HapticGesture): boolean {
   const plugin = nativeHaptics()
