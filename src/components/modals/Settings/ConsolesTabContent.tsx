@@ -1,14 +1,14 @@
 import {
   CompaniesSettings,
   DeveloperSettings,
-} from "@/components/v2/V2AppIcons"
-import { V2Icon } from "@/components/v2/V2Brand"
+} from "@/components/shell/AppIcons"
+import { BrandIcon } from "@/components/shell/Brand"
 import {
-  V2SettingsActionRow,
-  V2SettingsGroup,
-  V2SettingsIntro,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsActionRow,
+  SettingsGroup,
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { msg, T, useT } from "@/i18n"
 import { serviceURL } from "@/lib/previewEnvironment"
 
@@ -26,8 +26,8 @@ export default function ConsolesTabContent() {
   const developerURL = () => serviceURL("platform")
 
   return (
-    <V2SettingsPage class="v2-settings-consoles-page">
-      <V2SettingsIntro
+    <SettingsPage class="v2-settings-consoles-page">
+      <SettingsIntro
         description={
           <T>
             Organizations and developer tools have their own consoles. They open
@@ -35,8 +35,8 @@ export default function ConsolesTabContent() {
           </T>
         }
       />
-      <V2SettingsGroup>
-        <V2SettingsActionRow
+      <SettingsGroup>
+        <SettingsActionRow
           title={<T>Admin console</T>}
           description={
             <T>
@@ -46,9 +46,9 @@ export default function ConsolesTabContent() {
           }
           icon={<CompaniesSettings size={16} />}
           trailing={
-            <span class="v2-settings-console-link">
+            <span class="settings-console-link">
               <span>{displayHost(adminURL())}</span>
-              <V2Icon name="external" size={14} />
+              <BrandIcon name="external" size={14} />
             </span>
           }
           href={adminURL()}
@@ -56,7 +56,7 @@ export default function ConsolesTabContent() {
           rel="noopener noreferrer"
           ariaLabel={t(msg("Open the Admin console in a new tab"))}
         />
-        <V2SettingsActionRow
+        <SettingsActionRow
           title={<T>Developer console</T>}
           description={
             <T>
@@ -66,9 +66,9 @@ export default function ConsolesTabContent() {
           }
           icon={<DeveloperSettings size={16} />}
           trailing={
-            <span class="v2-settings-console-link">
+            <span class="settings-console-link">
               <span>{displayHost(developerURL())}</span>
-              <V2Icon name="external" size={14} />
+              <BrandIcon name="external" size={14} />
             </span>
           }
           href={developerURL()}
@@ -76,7 +76,7 @@ export default function ConsolesTabContent() {
           rel="noopener noreferrer"
           ariaLabel={t(msg("Open the Developer console in a new tab"))}
         />
-      </V2SettingsGroup>
-    </V2SettingsPage>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }

@@ -9,10 +9,10 @@ import { resolve } from "node:path"
 
 const workspaceCSS = readFileSync(
   process.env.OUTLINE_WORKSPACE_CSS ??
-    "src/components/v2/V2DocumentWorkspace.css",
+    "src/components/files/DocumentWorkspace.css",
   "utf8"
 )
-const baseCSS = readFileSync("src/components/v2/v2.css", "utf8")
+const baseCSS = readFileSync("src/components/shell/app.css", "utf8")
 const editorCSS = readFileSync(
   "src/components/artifacts/DocumentEditor.css",
   "utf8"
@@ -38,35 +38,33 @@ function fixture(v: Variant) {
     (_, i) =>
       `<h2>Partner Note ${i + 1}</h2><p>Keep workspace access opt-in, explainable, and tied to the customer workflow. Preserve the visible document while reviewing its outline.</p>`
   ).join("")
-  const page = `<div class="artifact-markdown-preview ${v.canvas ? "v2-doc-page" : ""}" role="textbox" aria-label="Document content" contenteditable="${v.canvas && v.editing}"><h1>${heading}</h1>${notes}</div>`
+  const page = `<div class="artifact-markdown-preview ${v.canvas ? "doc-page" : ""}" role="textbox" aria-label="Document content" contenteditable="${v.canvas && v.editing}"><h1>${heading}</h1>${notes}</div>`
   const toolbar = v.editing
-    ? '<div class="v2-doc-toolbar-shell" data-narrow="false"><div class="v2-doc-toolbar v2-doc-toolbar-adaptive" role="toolbar">Document formatting</div><div class="v2-doc-toolbar-scrollbar"></div></div>'
-    : '<div class="v2-doc-toolbar v2-doc-reading-toolbar" role="toolbar">Document tools</div>'
+    ? '<div class="doc-toolbar-shell" data-narrow="false"><div class="doc-toolbar doc-toolbar-adaptive" role="toolbar">Document formatting</div><div class="doc-toolbar-scrollbar"></div></div>'
+    : '<div class="doc-toolbar doc-reading-toolbar" role="toolbar">Document tools</div>'
   const content = v.canvas
-    ? `${toolbar}<div class="v2-document-content-scroll v2-doc-canvas">${page}</div>`
-    : `<p class="v2-doc-compatibility" role="status">This document includes formatting that needs source editing.</p><div class="v2-document-editor" style="display:flex;flex-direction:column;height:100%;min-height:0;overflow:auto"><div class="v2-document-content-scroll">${page}</div><footer class="v2-document-status">Document words</footer></div>`
+    ? `${toolbar}<div class="document-content-scroll doc-canvas">${page}</div>`
+    : `<p class="doc-compatibility" role="status">This document includes formatting that needs source editing.</p><div class="document-editor" style="display:flex;flex-direction:column;height:100%;min-height:0;overflow:auto"><div class="document-content-scroll">${page}</div><footer class="document-status">Document words</footer></div>`
   const outline = v.open
-    ? `<aside class="v2-document-outline" aria-label="Outline"><div class="v2-document-outline-heading">Outline</div><nav aria-label="Document outline"><ol><li><button>${heading}</button></li>${Array.from({ length: 36 }, (_, i) => `<li><button>Partner Note ${i + 1}</button></li>`).join("")}</ol></nav></aside>`
+    ? `<aside class="document-outline" aria-label="Outline"><div class="document-outline-heading">Outline</div><nav aria-label="Document outline"><ol><li><button>${heading}</button></li>${Array.from({ length: 36 }, (_, i) => `<li><button>Partner Note ${i + 1}</button></li>`).join("")}</ol></nav></aside>`
     : ""
   const id = JSON.stringify(v)
   const css = v.workspaceLast
     ? baseCSS + editorCSS + toolbarCSS + workspaceCSS
     : baseCSS + workspaceCSS + editorCSS + toolbarCSS
-  return `<!doctype html><html><head><title>Outline layout fixture</title><style>${css}</style><style>html,body{margin:0;height:100%;font-family:Arial,sans-serif}.fixture-shell{position:absolute;left:${v.width >= 1024 ? 288 : 0}px;right:0;top:112px;bottom:0;--v2-surface:#fff;--v2-ink:#202124;--v2-canvas:#eee;--v2-raised:#eee;--v2-line:#ccc;--v2-muted:#555}.v2-preview-canvas{height:100%}</style></head><body><main data-outline-fixture='${id}' class="fixture-shell v2-file-preview is-document"><div class="v2-preview-canvas"><div class="v2-document-workspace ${v.open ? "is-outline-open" : "is-outline-collapsed"} ${narrow ? "is-outline-narrow" : ""}">${outline}<div class="v2-document-workspace-content"><div class="v2-preview-wysiwyg"><div class="v2-document-editor v2-doc-editor">${content}</div></div></div></div></div></main></body></html>`
+  return `<!doctype html><html><head><title>Outline layout fixture</title><style>${css}</style><style>html,body{margin:0;height:100%;font-family:Arial,sans-serif}.fixture-shell{position:absolute;left:${v.width >= 1024 ? 288 : 0}px;right:0;top:112px;bottom:0;--v2-surface:#fff;--v2-ink:#202124;--v2-canvas:#eee;--v2-raised:#eee;--v2-line:#ccc;--v2-muted:#555}.preview-canvas{height:100%}</style></head><body><main data-outline-fixture='${id}' class="fixture-shell file-preview is-document"><div class="preview-canvas"><div class="document-workspace ${v.open ? "is-outline-open" : "is-outline-collapsed"} ${narrow ? "is-outline-narrow" : ""}">${outline}<div class="document-workspace-content"><div class="preview-wysiwyg"><div class="document-editor doc-editor">${content}</div></div></div></div></div></main></body></html>`
 }
 
 // Read actual rectangles; zero/missing elements are failures, never empty passes.
 function measure() {
   const root = document.querySelector<HTMLElement>("[data-outline-fixture]")
-  const workspace = document.querySelector<HTMLElement>(
-    ".v2-document-workspace"
-  )
+  const workspace = document.querySelector<HTMLElement>(".document-workspace")
   const documentContent = document.querySelector<HTMLElement>(
     '[aria-label="Document content"]'
   )
   const heading = documentContent?.querySelector<HTMLElement>("h1")
   const scroll = documentContent?.closest<HTMLElement>(
-    ".v2-document-content-scroll"
+    ".document-content-scroll"
   )
   const outline = document.querySelector<HTMLElement>('[aria-label="Outline"]')
   const toolbar = document.querySelector<HTMLElement>('[role="toolbar"]')
@@ -93,10 +91,9 @@ function measure() {
     toolbar: rect(toolbar),
     outlinePosition: outline && getComputedStyle(outline).position,
     contentDisplay:
-      document.querySelector(".v2-document-workspace-content") &&
-      getComputedStyle(
-        document.querySelector(".v2-document-workspace-content")!
-      ).display,
+      document.querySelector(".document-workspace-content") &&
+      getComputedStyle(document.querySelector(".document-workspace-content")!)
+        .display,
   }
 }
 type Measurement = ReturnType<typeof measure>

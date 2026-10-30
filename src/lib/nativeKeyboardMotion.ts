@@ -56,7 +56,7 @@ export function installNativeKeyboardMotion() {
       "textarea,input,select,[contenteditable='true']"
     )
     if (!editable) return
-    const composer = !!editable.closest(".v2-mobile-command-region")
+    const composer = !!editable.closest(".mobile-command-region")
     if (composer === ownsAndroidKeyboard) return
     ownsAndroidKeyboard = composer
     // Opt in before the composer requests the IME. Other inputs (including
@@ -83,7 +83,7 @@ export function installNativeKeyboardMotion() {
       return
 
     const iosFooter = document.body.classList.contains("platform-ios")
-      ? document.querySelector<HTMLElement>(".v2-mobile-command-region")
+      ? document.querySelector<HTMLElement>(".mobile-command-region")
       : null
     const iosPadding = iosFooter
       ? parseFloat(getComputedStyle(iosFooter).paddingBottom)
@@ -110,7 +110,7 @@ export function installNativeKeyboardMotion() {
       root.style.setProperty("--ios-keyboard-height", `${keyboardHeight}px`)
     }
 
-    const shell = document.querySelector<HTMLElement>(".v2-product-shell")
+    const shell = document.querySelector<HTMLElement>(".product-shell")
     // Reconcile the clocks at delivery: performance.now() can pause while the
     // device sleeps, so timeOrigin is no longer the native wall-clock offset.
     const startTime = performance.now() - (Date.now() - motion.startedAt)
@@ -163,7 +163,7 @@ export function installNativeKeyboardMotion() {
     // startTime preserves the native clock even if bridge delivery is delayed.
     layout.startTime = startTime
     let restoreComposer: (() => void) | undefined
-    const footer = shell.querySelector<HTMLElement>(".v2-mobile-command-region")
+    const footer = shell.querySelector<HTMLElement>(".mobile-command-region")
     if (footer && window.matchMedia("(max-width: 1023px)").matches) {
       // Keep the focused DOM node mounted, reserving its normal flow space.
       // Transform motion is composited independently of transcript layout.

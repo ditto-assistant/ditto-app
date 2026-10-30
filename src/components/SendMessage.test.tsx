@@ -1555,10 +1555,10 @@ vi.mock("lucide-solid", () => ({
 
 import { toast } from "@/lib/toast"
 import {
-  getV2Notification,
-  getV2NotificationIds,
-  resetV2NotificationsForTest,
-} from "@/components/v2/v2Notifications"
+  getNotification,
+  getNotificationIds,
+  resetNotificationsForTest,
+} from "@/components/notifications/notificationList"
 import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
 import {
   cancelQueuedConversationMove,
@@ -1579,7 +1579,7 @@ import SendMessage, {
   routeAttachmentFiles,
 } from "./SendMessage"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { v2TemporaryChatSendRequest } from "@/components/v2/v2TemporaryChatComposer"
+import { temporaryChatSendRequest } from "@/components/shell/temporaryChatComposer"
 import {
   codeTaskDraft,
   registerCodeTaskStarter,
@@ -1666,15 +1666,15 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
 
 // notifyError files errors into the V2 notification drawer, not a toast.
 function filedErrors() {
-  return getV2NotificationIds()
-    .map((id) => getV2Notification(id))
+  return getNotificationIds()
+    .map((id) => getNotification(id))
     .filter((entry) => entry?.kind === "error")
 }
 
 beforeEach(() => {
   mockPromptAutocomplete[1](false)
   mockPromptSuggestionStream.mockReset().mockResolvedValue(true)
-  resetV2NotificationsForTest()
+  resetNotificationsForTest()
   resetErrorInboxForTest()
   composerBilling.read = undefined
   clearPendingAgentThread()
@@ -2612,7 +2612,7 @@ describe("SendMessage", () => {
         name: "Send message",
       })
 
-      const row = send.closest(".v2-composer-submit-actions")
+      const row = send.closest(".composer-submit-actions")
       expect(row).not.toBeNull()
       expect(Array.from(row!.querySelectorAll("button"))).toEqual([live, send])
       // Temporary chat moved to the header.
@@ -2668,7 +2668,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const context = screen.getByTestId("composer-workspace-context")
-      expect(context).toHaveClass("v2-composer-status")
+      expect(context).toHaveClass("composer-status")
       expect(screen.getByText("Read-only workspace")).toHaveClass(
         "truncate",
         "max-w-full"
@@ -2678,7 +2678,7 @@ describe("SendMessage", () => {
     it("exposes the composer state for the V2 send-button transition", () => {
       renderSendMessage()
 
-      const sendSlot = document.querySelector(".v2-composer-send-slot")
+      const sendSlot = document.querySelector(".composer-send-slot")
       expect(sendSlot).toHaveAttribute("data-composer-mode", "idle")
 
       fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
@@ -3720,7 +3720,7 @@ describe("SendMessage", () => {
 
       it("focuses during capture without canceling default selection, then leaves visible-keyboard taps alone", () => {
         const { container } = renderSendMessage()
-        container.classList.add("v2-mobile-command-region")
+        container.classList.add("mobile-command-region")
         const textarea = screen.getByTestId(
           "chat-composer-textarea"
         ) as HTMLTextAreaElement
@@ -3741,7 +3741,7 @@ describe("SendMessage", () => {
 
       it("refocuses an active composer explicitly tapped after interactive keyboard dismissal", () => {
         const { container } = renderSendMessage()
-        container.classList.add("v2-mobile-command-region")
+        container.classList.add("mobile-command-region")
         const textarea = screen.getByTestId(
           "chat-composer-textarea"
         ) as HTMLTextAreaElement
@@ -3766,7 +3766,7 @@ describe("SendMessage", () => {
           if (blockedBy === "browser") mockIsNativePlatform = false
           const { container } = renderSendMessage()
           if (blockedBy !== "outside-footer")
-            container.classList.add("v2-mobile-command-region")
+            container.classList.add("mobile-command-region")
           const textarea = screen.getByTestId(
             "chat-composer-textarea"
           ) as HTMLTextAreaElement
@@ -4632,7 +4632,7 @@ describe("SendMessage", () => {
 
       expect(addControl).toHaveTextContent("Add")
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
-      expect(mediaIcon).toHaveClass("v2-icon")
+      expect(mediaIcon).toHaveClass("brand-icon")
       expect(mediaIcon).toHaveAttribute("data-v2-utility-icon", "chat-plus")
       expect(mediaIcon).toHaveAttribute("data-v2-icon-source", "provided")
       expect(mediaIcon).toHaveAttribute(
@@ -4644,7 +4644,7 @@ describe("SendMessage", () => {
         "stroke-width",
         "1.5"
       )
-      expect(sendIcon).toHaveClass("v2-icon")
+      expect(sendIcon).toHaveClass("brand-icon")
       expect(sendIcon).toHaveAttribute("data-v2-utility-icon", "send")
       expect(sendIcon).toHaveAttribute("data-v2-icon-source", "provided")
       expect(sendIcon).toHaveAttribute(
@@ -4662,7 +4662,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const textarea = screen.getByTestId("chat-composer-textarea")
-      const deck = document.querySelector(".v2-composer-context-deck")
+      const deck = document.querySelector(".composer-context-deck")
       expect(deck).toHaveAttribute("data-layout", "idle")
 
       fireEvent.focus(textarea)
@@ -4687,7 +4687,7 @@ describe("SendMessage", () => {
       renderSendMessage()
       const textarea = screen.getByTestId("chat-composer-textarea")
       const deck = document.querySelector(
-        ".v2-composer-context-deck"
+        ".composer-context-deck"
       ) as HTMLElement
       fireEvent.focus(textarea)
       flush()
@@ -4704,7 +4704,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const textarea = screen.getByTestId("chat-composer-textarea")
-      const deck = document.querySelector(".v2-composer-context-deck")
+      const deck = document.querySelector(".composer-context-deck")
 
       fireEvent.focus(textarea)
       flush()
@@ -4733,7 +4733,7 @@ describe("SendMessage", () => {
 
       const textarea = screen.getByTestId("chat-composer-textarea")
       const deck = document.querySelector(
-        ".v2-composer-context-deck"
+        ".composer-context-deck"
       ) as HTMLElement
 
       fireEvent.focus(textarea)
@@ -4797,7 +4797,7 @@ describe("SendMessage", () => {
           renderSendMessage()
           const textarea = screen.getByTestId("chat-composer-textarea")
           const deck = document.querySelector(
-            ".v2-composer-context-deck"
+            ".composer-context-deck"
           ) as HTMLElement
           textarea.focus()
           flush()
@@ -4850,10 +4850,8 @@ describe("SendMessage", () => {
             within(drawer).getByRole("menuitemradio", { name: "Automatic" })
           ).toHaveAttribute("aria-checked", "false")
           expect(screen.queryByText("Model settings")).not.toBeInTheDocument()
-          expect(document.querySelector(".v2-composer-context-menu")).toBeNull()
-          expect(
-            document.querySelector(".v2-composer-context-submenu")
-          ).toBeNull()
+          expect(document.querySelector(".composer-context-menu")).toBeNull()
+          expect(document.querySelector(".composer-context-submenu")).toBeNull()
 
           const high = within(drawer).getByRole("menuitemradio", {
             name: "High",
@@ -4970,7 +4968,7 @@ describe("SendMessage", () => {
       try {
         renderSendMessage()
         const deck = document.querySelector(
-          ".v2-composer-context-deck"
+          ".composer-context-deck"
         ) as HTMLElement
         const textarea = screen.getByTestId("chat-composer-textarea")
         expect(deck).toHaveAttribute("data-layout", "summary-preview")
@@ -5074,7 +5072,7 @@ describe("SendMessage", () => {
       })
 
       const textarea = screen.getByTestId("chat-composer-textarea")
-      const deck = document.querySelector(".v2-composer-context-deck")
+      const deck = document.querySelector(".composer-context-deck")
       expect(deck).toHaveAttribute("data-layout", "scroll")
 
       fireEvent.focus(textarea)
@@ -5106,7 +5104,7 @@ describe("SendMessage", () => {
       screen.getByTestId("chat-composer-textarea").focus()
       flush()
       const deck = document.querySelector(
-        ".v2-composer-context-deck"
+        ".composer-context-deck"
       ) as HTMLElement
       const trigger = within(deck).getByRole("button", {
         name: "Claude Sonnet 4, reasoning Auto",
@@ -7662,7 +7660,7 @@ describe("SendMessage", () => {
         const queue = screen.getByLabelText("Queue message")
         expect(queue).toBeEnabled()
         expect(within(queue).getByText("Queue")).toBeVisible()
-        expect(queue.closest(".v2-composer-send-slot")).toHaveAttribute(
+        expect(queue.closest(".composer-send-slot")).toHaveAttribute(
           "data-composer-mode",
           "queue"
         )
@@ -11641,14 +11639,14 @@ describe("Temporary Chats composer text lifecycle", () => {
     ) as HTMLTextAreaElement
     expect(textarea).toHaveAttribute("placeholder", "Temporary message")
 
-    const before = v2TemporaryChatSendRequest().seq
+    const before = temporaryChatSendRequest().seq
     fireEvent.input(textarea, { target: { value: "world news" } })
     fireEvent.keyDown(textarea, { key: "Enter" })
 
     // The text travels WITH the request rather than the surface re-reading the
     // shared draft, so the clear below cannot race the send.
-    expect(v2TemporaryChatSendRequest().seq).toBe(before + 1)
-    expect(v2TemporaryChatSendRequest().text).toBe("world news")
+    expect(temporaryChatSendRequest().seq).toBe(before + 1)
+    expect(temporaryChatSendRequest().text).toBe("world news")
     expect(textarea.value).toBe("")
     // And the saved-chat machinery never saw it.
     expect(mockPrompt).not.toHaveBeenCalled()

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { GitHubRepo } from "@/api/github"
-import { buildRepoOptions } from "./V2CodeWorkspacePicker"
+import { buildRepoOptions } from "./CodeWorkspacePicker"
 
 const repo = (
   fullName: string,

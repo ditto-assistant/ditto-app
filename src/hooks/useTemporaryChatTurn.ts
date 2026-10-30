@@ -3,7 +3,7 @@ import { cancelPrompt, prompt, type ToolCallInfo } from "@/api/LLM"
 import { TEMPORARY_CHAT_SURFACE_CONTEXT } from "@/api/sessions"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
-import { setV2TemporaryChatStreaming } from "@/components/v2/v2TemporaryChatComposer"
+import { setTemporaryChatStreaming } from "@/components/shell/temporaryChatComposer"
 import {
   activeTemporaryChatID,
   beginTemporaryChatTurn,
@@ -167,7 +167,7 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
   const markIdle = (): void => {
     inFlightMessageID = null
     setStreamingMessageID(null)
-    setV2TemporaryChatStreaming(false)
+    setTemporaryChatStreaming(false)
   }
 
   onCleanup(() => {
@@ -219,7 +219,7 @@ export function useTemporaryChatTurn(): TemporaryChatTurn {
     ])
     inFlightMessageID = messageID
     setStreamingMessageID(messageID)
-    setV2TemporaryChatStreaming(true)
+    setTemporaryChatStreaming(true)
     const edit = (update: (output: ContentV2[]) => void): void => {
       if (isCurrent()) updateTemporaryChatOutput(chatID, messageID, update)
     }

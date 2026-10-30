@@ -319,7 +319,7 @@ export const CompactionSummaryDialog: Component<
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <Dynamic
         component={isDrawer() ? "section" : DialogContent}
-        class={isDrawer() ? "v2-composer-summary-content" : "max-w-lg"}
+        class={isDrawer() ? "composer-summary-content" : "max-w-lg"}
         hideCloseButton={isDrawer() ? undefined : true}
         role={isDrawer() ? "region" : undefined}
         aria-label={isDrawer() ? t(msg("Conversation summary")) : undefined}
@@ -559,7 +559,7 @@ export const CompactionDrawerEntry: Component<CompactionDrawerEntryProps> = (
         when={props.latest}
         fallback={
           <div
-            class="v2-composer-context-chip min-w-0"
+            class="composer-context-chip min-w-0"
             role="status"
             aria-live="polite"
           >
@@ -576,7 +576,7 @@ export const CompactionDrawerEntry: Component<CompactionDrawerEntryProps> = (
         <button
           type="button"
           class={cn(
-            "v2-composer-context-chip v2-composer-summary-chip",
+            "composer-context-chip composer-summary-chip",
             props.compact && "is-compact"
           )}
           data-testid="compaction-drawer-trigger"

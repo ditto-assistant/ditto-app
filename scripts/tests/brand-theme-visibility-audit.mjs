@@ -114,7 +114,7 @@ async function inspect(page) {
     )) {
       if (
         el.closest(
-          '[aria-hidden="true"], [inert], [disabled], [aria-disabled="true"], [data-preview-tone], .v2-personalization-theme-thumbnail, .sr-only'
+          '[aria-hidden="true"], [inert], [disabled], [aria-disabled="true"], [data-preview-tone], .personalization-theme-thumbnail, .sr-only'
         )
       )
         continue
@@ -212,13 +212,13 @@ async function inspect(page) {
     )) {
       if (
         svg.closest(
-          ".v2-chat-contact-mark, .v2-model-icon, .v2-social-provider-icon"
+          ".chat-contact-mark, .v2-model-icon, .v2-social-provider-icon"
         )
       )
         continue // Third-party logos retain their prescribed brand colors.
       if (
         svg.closest(
-          '[disabled], [aria-disabled="true"], [inert], .v2-personalization-theme-thumbnail'
+          '[disabled], [aria-disabled="true"], [inert], .personalization-theme-thumbnail'
         )
       )
         continue
@@ -247,7 +247,7 @@ async function inspect(page) {
           )
         })
       )
-      if (paints.size > 1 || svg.classList.contains("v2-app-mark")) {
+      if (paints.size > 1 || svg.classList.contains("app-mark")) {
         review.push({
           selector: selector(svg),
           text: svg.closest("button,a")?.textContent?.trim().slice(0, 100),
@@ -300,11 +300,11 @@ async function inspect(page) {
     for (const query of [
       "#main-content",
       ".v2-shell-main",
-      ".v2-create-sheet",
+      ".create-sheet",
       ".v2-quick-search-dialog",
       ".v2-sidebar-menu-popover",
-      ".v2-file-filter-popover",
-      ".v2-notifications-popover",
+      ".file-filter-popover",
+      ".notifications-popover",
     ]) {
       const el = document.querySelector(query)
       if (!el) continue
@@ -330,7 +330,7 @@ async function inspect(page) {
       return v ? rgba(v).slice(0, 3).map(Math.round) : null
     }
     const shellStyle = getComputedStyle(
-      document.querySelector(".v2-product-shell")
+      document.querySelector(".product-shell")
     )
     // The notification backdrop intercepts pointer hit tests while the bell
     // remains visible above the panel; assess its active ink pair explicitly.
@@ -359,9 +359,9 @@ async function inspect(page) {
         active: el.classList.contains("is-active"),
       }
     }
-    const notificationControl = controlPair(".v2-card-indicator-toggle")
+    const notificationControl = controlPair(".card-indicator-toggle")
     const memorySelection = controlPair(
-      '.v2-shell-header:has([aria-controls="v2-header-memory-drawer"][aria-expanded="true"]) .v2-header-memory-drawer [role="menuitemradio"][aria-checked="true"]'
+      '.shell-header:has([aria-controls="header-memory-drawer"][aria-expanded="true"]) .header-memory-drawer [role="menuitemradio"][aria-checked="true"]'
     )
     const modelDiagnostics = [
       ...document.querySelectorAll("button,span,strong,div"),
@@ -527,10 +527,10 @@ async function snapshot(page, viewport, theme, state) {
 }
 async function closeOverlays(page) {
   for (const selector of [
-    '.v2-create-sheet button[aria-label="Close"]',
+    '.create-sheet button[aria-label="Close"]',
     'button[aria-label="Close search"]',
-    '#v2-mobile-sidebar button[aria-label="Close sidebar"]',
-    '#v2-mobile-sidebar button[aria-label="Close settings navigation"]',
+    '#mobile-sidebar button[aria-label="Close sidebar"]',
+    '#mobile-sidebar button[aria-label="Close settings navigation"]',
   ]) {
     const close = page.locator(selector).first()
     if (await close.isVisible()) {
@@ -580,7 +580,7 @@ async function auditTheme(viewport, theme) {
       window.__dittoSimulator.openSettingsTab("preferences")
     )
     await page
-      .locator(".v2-personalization-primary-themes")
+      .locator(".personalization-primary-themes")
       .waitFor({ state: "visible" })
     const value = theme.startsWith("system-")
       ? "system"
@@ -588,7 +588,7 @@ async function auditTheme(viewport, theme) {
         ? "custom"
         : theme
     if (!["system", "light", "dark"].includes(value)) {
-      const details = page.locator("details.v2-personalization-advanced")
+      const details = page.locator("details.personalization-advanced")
       if (
         !(await details.getAttribute("open")) &&
         !(await details.evaluate((el) => el.open))
@@ -623,7 +623,7 @@ async function auditTheme(viewport, theme) {
             }
       for (const [label, color] of Object.entries(palette)) {
         await page
-          .locator(".v2-personalization-palette")
+          .locator(".personalization-palette")
           .getByLabel(label, { exact: true })
           .fill(color)
       }
@@ -649,9 +649,9 @@ async function auditTheme(viewport, theme) {
     await page.waitForTimeout(230)
     await snapshot(page, viewport.id, theme, "chats")
     await page.evaluate(async () => {
-      const { upsertV2Notification } =
-        await import("/src/components/v2/v2Notifications.ts")
-      upsertV2Notification({
+      const { upsertNotification } =
+        await import("/src/components/notifications/notificationList.ts")
+      upsertNotification({
         id: "audit-approval",
         kind: "tool_approval",
         title: "Approval needed: Update draft",
@@ -662,7 +662,7 @@ async function auditTheme(viewport, theme) {
         timestamp: Date.now(),
       })
     })
-    await page.locator(".v2-card-indicator-toggle").click()
+    await page.locator(".card-indicator-toggle").click()
     await page
       .getByRole("dialog", { name: "Notifications", exact: true })
       .waitFor({ state: "visible" })
@@ -674,9 +674,7 @@ async function auditTheme(viewport, theme) {
     await closeOverlays(page)
     if (process.env.BRAND_AUDIT_STATES?.split(",").includes("memory-drawer")) {
       await page.getByRole("button", { name: /^Memory: Main memory/ }).click()
-      await page
-        .locator(".v2-header-memory-drawer")
-        .waitFor({ state: "visible" })
+      await page.locator(".header-memory-drawer").waitFor({ state: "visible" })
       await snapshot(page, viewport.id, theme, "memory-drawer")
       await closeOverlays(page)
     }
@@ -700,12 +698,12 @@ async function auditTheme(viewport, theme) {
     await snapshot(page, viewport.id, theme, "files-filter")
     if (process.env.BRAND_AUDIT_STATES?.split(",").includes("files-empty")) {
       await page
-        .locator(".v2-file-filter-agent-list label")
+        .locator(".file-filter-agent-list label")
         .filter({ hasText: "Launch" })
         .first()
         .click()
       await page
-        .locator(".v2-file-filter-source-list")
+        .locator(".file-filter-source-list")
         .getByRole("button", { name: "Shared with me", exact: true })
         .click()
       await closeOverlays(page)
@@ -719,7 +717,7 @@ async function auditTheme(viewport, theme) {
     await page.waitForTimeout(300)
     await snapshot(page, viewport.id, theme, "social")
     await page
-      .locator(".v2-person-row")
+      .locator(".person-row")
       .filter({ hasText: "Jordan" })
       .first()
       .click()
@@ -750,7 +748,7 @@ async function auditTheme(viewport, theme) {
     }
     await closeOverlays(page)
     await page
-      .locator(".v2-shell-header")
+      .locator(".shell-header")
       .getByRole("button", { name: "Search everything", exact: true })
       .click()
     await page.waitForTimeout(200)

@@ -1,4 +1,4 @@
-import type { V2FileCategory } from "@/components/v2/v2FilesState"
+import type { FileCategory } from "@/components/files/filesState"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import {
   type FilesMemoryView,
@@ -51,7 +51,7 @@ import {
 
 export interface ParsedView {
   surface: MainSurface
-  filesCategory?: V2FileCategory
+  filesCategory?: FileCategory
   filesMemoryView?: FilesMemoryView
   artifactId?: string | null
   ownerAgentId?: string | null
@@ -287,7 +287,7 @@ export function buildViewPath(args: {
   threadId: string | null
   settingsTab: SettingsSurfaceTab
   memoriesTab: MemoriesTab
-  filesCategory?: V2FileCategory
+  filesCategory?: FileCategory
   filesMemoryView?: FilesMemoryView
   agentTasksView?: "tasks" | "code"
 }): string {
@@ -355,7 +355,7 @@ function safeDecodeRouteSegment(value: string): string | null {
   }
 }
 /** `/files` alone is the Library's Suggested tab (`recents`). */
-function normalizeFilesCategory(value: string): V2FileCategory {
+function normalizeFilesCategory(value: string): FileCategory {
   return [
     "recents",
     "favorites",
@@ -366,6 +366,6 @@ function normalizeFilesCategory(value: string): V2FileCategory {
     "images",
     "audio",
   ].includes(value)
-    ? (value as V2FileCategory)
+    ? (value as FileCategory)
     : "recents"
 }

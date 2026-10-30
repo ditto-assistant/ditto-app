@@ -1,5 +1,5 @@
 import { toast } from "@/lib/toast"
-import { getV2NotificationScopeRevision } from "@/components/v2/v2Notifications"
+import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
 import {
   approveToolApproval,
   rejectToolApproval,
@@ -11,7 +11,7 @@ import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
  * Decide one gated tool call.
  *
  * Plain async functions rather than mutation hooks, for the reason
- * `dismissV2Notification` already documents next door: the notification panel
+ * `dismissInboxNotification` already documents next door: the notification panel
  * renders standalone — in tests, and inside surfaces that are not wrapped in a
  * QueryClientProvider — and a hook here would make a provider a hard
  * requirement of a presentational component. The caller owns the in-flight
@@ -37,37 +37,35 @@ import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
  * side effect twice — it answers 409 instead.
  */
 export async function allowToolApproval(id: string): Promise<boolean> {
-  const revision = getV2NotificationScopeRevision()
+  const revision = getNotificationScopeRevision()
   try {
     const approval = await approveToolApproval(id)
-    if (revision !== getV2NotificationScopeRevision()) return false
+    if (revision !== getNotificationScopeRevision()) return false
     reportDecision(approval)
     return true
   } catch (error) {
-    if (revision === getV2NotificationScopeRevision())
+    if (revision === getNotificationScopeRevision())
       toast.error(errorText(error, "Could not run that tool"))
     return false
   } finally {
-    if (revision === getV2NotificationScopeRevision())
-      refreshNotificationInbox()
+    if (revision === getNotificationScopeRevision()) refreshNotificationInbox()
   }
 }
 
 /** Decline: the tool never runs. */
 export async function declineToolApproval(id: string): Promise<boolean> {
-  const revision = getV2NotificationScopeRevision()
+  const revision = getNotificationScopeRevision()
   try {
     const approval = await rejectToolApproval(id)
-    if (revision !== getV2NotificationScopeRevision()) return false
+    if (revision !== getNotificationScopeRevision()) return false
     toast.success(`${label(approval)} was not run`)
     return true
   } catch (error) {
-    if (revision === getV2NotificationScopeRevision())
+    if (revision === getNotificationScopeRevision())
       toast.error(errorText(error, "Could not decline that tool"))
     return false
   } finally {
-    if (revision === getV2NotificationScopeRevision())
-      refreshNotificationInbox()
+    if (revision === getNotificationScopeRevision()) refreshNotificationInbox()
   }
 }
 

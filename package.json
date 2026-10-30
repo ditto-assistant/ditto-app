@@ -26,7 +26,7 @@
     "check": "oxlint && oxfmt --check",
     "check:fix": "oxlint --fix && oxfmt",
     "test": "vitest run",
-    "test:gen-ui": "vitest run src/components/chat-message/genUIProtocol.test.ts src/components/chat-message/GenUISettingControl.test.tsx src/components/chat-message/GenUICard.test.tsx src/components/chat-message/GenUIFields.test.tsx src/lib/genUIDrafts.test.ts src/components/chat-message/GenerativeCardRuntime.test.ts src/components/chat-message/MessagePartsRenderer.test.tsx src/lib/genUIEvents.test.ts src/api/LLM.test.ts src/components/v2/V2ActivityIsland.test.tsx src/components/SendMessage.test.tsx",
+    "test:gen-ui": "vitest run src/components/chat-message/genUIProtocol.test.ts src/components/chat-message/GenUISettingControl.test.tsx src/components/chat-message/GenUICard.test.tsx src/components/chat-message/GenUIFields.test.tsx src/lib/genUIDrafts.test.ts src/components/chat-message/GenerativeCardRuntime.test.ts src/components/chat-message/MessagePartsRenderer.test.tsx src/lib/genUIEvents.test.ts src/api/LLM.test.ts src/components/shell/ActivityIsland.test.tsx src/components/SendMessage.test.tsx",
     "test:lint-rules": "vitest run --config vite.config.lint.ts",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",

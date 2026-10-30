@@ -48,13 +48,7 @@
 /* The V2 sheets load with lazy surfaces, so the html qualifier keeps those
    older OS-only font declarations from replacing the supplied brand face.
    Chat text still reads --font-user / --font-agent from its own role classes. */
-html
-  :is(
-    .v2-product-shell,
-    .v2-portal-scope,
-    .v2-auth-shell,
-    .v2-settings-detail
-  ) {
+html :is(.product-shell, .portal-scope, .auth-shell, .settings-detail) {
   font-family: var(--font-brand);
   font-weight: 400;
   font-synthesis: none;
@@ -62,7 +56,7 @@ html
 }
 
 html
-  :is(.v2-product-shell, .v2-portal-scope, .v2-auth-shell)
+  :is(.product-shell, .portal-scope, .auth-shell)
   :is(button, label, summary, th, [role="tab"], [role="menuitem"]) {
   font-family: var(--font-brand);
   font-weight: 600;
@@ -70,14 +64,14 @@ html
 }
 
 html
-  :is(.v2-product-shell, .v2-portal-scope, .v2-auth-shell)
+  :is(.product-shell, .portal-scope, .auth-shell)
   :is(strong, b, .font-medium, .font-semibold) {
   font-weight: 600;
 }
 
 html
-  :is(.v2-product-shell, .v2-portal-scope, .v2-auth-shell)
-  :is(h1, h2, h3, h4, h5, h6, .font-heading, .v2-header-title):not(
+  :is(.product-shell, .portal-scope, .auth-shell)
+  :is(h1, h2, h3, h4, h5, h6, .font-heading, .header-title):not(
     :where(.chat-text-user *, .chat-text-agent *)
   ) {
   font-family: var(--font-brand);
@@ -86,20 +80,20 @@ html
 }
 
 html
-  :is(.v2-product-shell, .v2-portal-scope, .v2-auth-shell)
-  :is(h1, h2, h3, h4, h5, h6, .v2-header-title)
+  :is(.product-shell, .portal-scope, .auth-shell)
+  :is(h1, h2, h3, h4, h5, h6, .header-title)
   :is(strong, b) {
   font-weight: 800;
 }
 
 html
-  :is(.v2-product-shell, .v2-portal-scope, .v2-auth-shell)
+  :is(.product-shell, .portal-scope, .auth-shell)
   :is(
-    .v2-card-indicator-count,
-    .v2-chat-filter-count,
-    .v2-unread-count,
-    .v2-connector-folder-count,
-    .v2-external-agents-count,
+    .card-indicator-count,
+    .chat-filter-count,
+    .unread-count,
+    .connector-folder-count,
+    .external-agents-count,
     .tabular-nums
   ) {
   font-weight: 600;
@@ -108,12 +102,12 @@ html
 
 /* Legacy tracked uppercase labels are ordinary UI labels in the kit. */
 html
-  :is(.v2-product-shell, .v2-portal-scope, .v2-auth-shell)
+  :is(.product-shell, .portal-scope, .auth-shell)
   :is(
-    .v2-attention-eyebrow,
-    .v2-gen-ui-eyebrow,
-    .v2-files-sidebar-eyebrow,
-    .v2-surface-landing-heading > p:first-child
+    .attention-eyebrow,
+    .gen-ui-eyebrow,
+    .files-sidebar-eyebrow,
+    .surface-landing-heading > p:first-child
   ) {
   font-weight: 600;
   letter-spacing: normal;

@@ -7,7 +7,7 @@ import {
   Show,
 } from "solid-js"
 import "./ChatFeed.css"
-import { ChevronDown } from "@/components/v2/V2AppIcons"
+import { ChevronDown } from "@/components/shell/AppIcons"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"

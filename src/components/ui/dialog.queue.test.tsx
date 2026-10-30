@@ -13,7 +13,7 @@ import {
   useConfirmationDialog,
 } from "@/hooks/useConfirmationDialog"
 import { Dialog, DialogContent, DialogTitle } from "./dialog"
-import { setV2NotificationScope } from "@/components/v2/v2Notifications"
+import { setNotificationScope } from "@/components/notifications/notificationList"
 
 afterEach(() => {
   cleanup()
@@ -89,7 +89,7 @@ describe("top drawer dialog queue", () => {
   })
 
   it("opens a confirmation after an idle provider receives initial account scope", async () => {
-    setV2NotificationScope("before-provider-mount")
+    setNotificationScope("before-provider-mount")
     let api!: ReturnType<typeof useConfirmationDialog>
     const Capture = () => {
       api = useConfirmationDialog()
@@ -100,7 +100,7 @@ describe("top drawer dialog queue", () => {
         <Capture />
       </ConfirmationDialogProvider>
     ))
-    setV2NotificationScope("initial-signed-in-account")
+    setNotificationScope("initial-signed-in-account")
     const result = api.requestConfirmation({
       title: "First account decision",
       content: "The provider was mounted before the account was ready.",
@@ -191,7 +191,7 @@ describe("top drawer dialog queue", () => {
   })
 
   it("cancels active and queued confirmations when the account changes", async () => {
-    setV2NotificationScope("queue-account-a")
+    setNotificationScope("queue-account-a")
     let api!: ReturnType<typeof useConfirmationDialog>
     const Capture = () => {
       api = useConfirmationDialog()
@@ -211,7 +211,7 @@ describe("top drawer dialog queue", () => {
       content: "Account A",
     })
     await screen.findByRole("dialog", { name: "Delete old account file?" })
-    setV2NotificationScope("queue-account-b")
+    setNotificationScope("queue-account-b")
     await expect(first).resolves.toBe(false)
     await expect(second).resolves.toBe(false)
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())

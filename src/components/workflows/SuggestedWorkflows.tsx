@@ -1,4 +1,4 @@
-import { Loader2 } from "@/components/v2/V2AppIcons"
+import { Loader2 } from "@/components/shell/AppIcons"
 import {
   type Accessor,
   type Component,

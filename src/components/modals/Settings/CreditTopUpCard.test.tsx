@@ -194,7 +194,7 @@ describe("CreditTopUpCard", () => {
     ).toBeInTheDocument()
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
     expect(
-      screen.getByText("Current balance").closest(".v2-settings-row")
+      screen.getByText("Current balance").closest(".settings-row")
     ).not.toBeNull()
     expect(screen.getByText("Top up credits")).toBeInTheDocument()
     expect(screen.getByText("$2.50")).toBeInTheDocument()

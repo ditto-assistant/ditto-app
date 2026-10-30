@@ -61,7 +61,7 @@ for (const scenario of cases) {
           )
           const content = page
             .locator(
-              '.v2-studio-settings-layout[data-space="settings"] .v2-studio-settings-content'
+              '.studio-settings-layout[data-space="settings"] .studio-settings-content'
             )
             .first()
           if (tab === "usage" && scenario.platform === "android") {
@@ -75,8 +75,8 @@ for (const scenario of cases) {
             await content
               .locator(
                 tab === "general"
-                  ? ".v2-profile-identity"
-                  : ".v2-settings-shortcut-item"
+                  ? ".profile-identity"
+                  : ".settings-shortcut-item"
               )
               .first()
               .waitFor()
@@ -88,7 +88,7 @@ for (const scenario of cases) {
             // and the strip above Usage (outside its nested panel).
             const layers = [
               ...element.querySelectorAll<HTMLElement>(
-                '.v2-account-surface, .v2-settings-surface, .main-surface-shell[data-main-surface="settings"], .main-surface-body, .settings-surface-panel'
+                '.account-surface, .settings-surface, .main-surface-shell[data-main-surface="settings"], .main-surface-body, .settings-surface-panel'
               ),
             ]
               .filter((node) => node.getBoundingClientRect().height > 0)

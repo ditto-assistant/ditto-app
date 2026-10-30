@@ -1,7 +1,7 @@
 // Generated from the actual application asset inventory. Catalog only.
 import { type Component, Errored, For, lazy, Loading, Show } from "solid-js"
 import { Dynamic } from "@solidjs/web"
-import { isV2ProvidedIconName } from "@/components/v2/V2ProvidedIcons"
+import { isProvidedIconName } from "@/components/shell/ProvidedIcons"
 import type { IconSvgObject } from "@hugeicons/core-free-icons/types"
 import {
   AlertCircle as L0,
@@ -364,13 +364,13 @@ function componentProps(
         queuedCount: 2,
         children: <span>AI</span>,
       }
-    case "V2FileStarIcon":
+    case "FileStarIcon":
       return { filled: props.variant === "filled" }
-    case "V2ResponseActionIcon":
+    case "ResponseActionIcon":
       return { name: props.variant ?? "copy" }
-    case "V2Icon":
+    case "BrandIcon":
       return { size, name: props.variant ?? "chat" }
-    case "V2ProvidedGlyph":
+    case "ProvidedGlyph":
       return { name: props.variant ?? "doc" }
     case "ConnectorLogo":
       return { size, provider: props.variant ?? "slack" }
@@ -427,7 +427,7 @@ function customIcon(
     return {
       default: (props: RenderProps) => (
         <Show
-          when={name === "V2ProvidedGlyph"}
+          when={name === "ProvidedGlyph"}
           fallback={
             <Show
               when={name === "BrandWaveBanner"}
@@ -462,7 +462,7 @@ function customIcon(
           }
         >
           <Show
-            when={isV2ProvidedIconName(props.variant ?? "doc")}
+            when={isProvidedIconName(props.variant ?? "doc")}
             fallback={<span class="catalog-asset-error">Unavailable</span>}
           >
             <svg
@@ -505,11 +505,11 @@ const module16 = () => import("@/components/brand/LiveFaceWordmarkMorph")
 const module17 = () => import("@/components/brand/icons")
 const module18 = () => import("@/components/connectors/ConnectorLogo")
 const module19 = () => import("@/components/threads/ThreadItem")
-const module20 = () => import("@/components/v2/V2AppIcons")
-const module21 = () => import("@/components/v2/V2Brand")
-const module22 = () => import("@/components/v2/V2FileDirectoryControls")
-const module23 = () => import("@/components/v2/V2ProvidedIcons")
-const module24 = () => import("@/components/v2/V2ResponseActions")
+const module20 = () => import("@/components/shell/AppIcons")
+const module21 = () => import("@/components/shell/Brand")
+const module22 = () => import("@/components/files/FileDirectoryControls")
+const module23 = () => import("@/components/shell/ProvidedIcons")
+const module24 = () => import("@/components/shell/ResponseActions")
 const module25 = () => import("@/lib/brand-icons")
 const icons: Record<string, CatalogIcon> = {
   "node_modules/lucide-solid/dist/esm/icons/circle-alert.js": (props) => (
@@ -1734,40 +1734,40 @@ const icons: Record<string, CatalogIcon> = {
     "LiveModeFaceMark",
     "LiveModeFaceMark"
   ),
-  "src/components/v2/V2Brand.tsx#V2AppMark": customIcon(
+  "src/components/shell/Brand.tsx#AppMark": customIcon(
     module21,
-    "V2AppMark",
-    "V2AppMark"
+    "AppMark",
+    "AppMark"
   ),
-  "src/components/v2/V2FileDirectoryControls.tsx#V2FileStarIcon": customIcon(
+  "src/components/files/FileDirectoryControls.tsx#FileStarIcon": customIcon(
     module22,
-    "V2FileStarIcon",
-    "V2FileStarIcon"
+    "FileStarIcon",
+    "FileStarIcon"
   ),
-  "src/components/v2/V2Brand.tsx#V2Glyph": customIcon(
+  "src/components/shell/Brand.tsx#Glyph": customIcon(
     module21,
-    "V2Glyph",
-    "V2Glyph"
+    "Glyph",
+    "Glyph"
   ),
-  "src/components/v2/V2Brand.tsx#V2Icon": customIcon(
+  "src/components/shell/Brand.tsx#BrandIcon": customIcon(
     module21,
-    "V2Icon",
-    "V2Icon"
+    "BrandIcon",
+    "BrandIcon"
   ),
-  "src/components/v2/V2ProvidedIcons.tsx#V2ProvidedGlyph": customIcon(
+  "src/components/shell/ProvidedIcons.tsx#ProvidedGlyph": customIcon(
     module23,
-    "V2ProvidedGlyph",
-    "V2ProvidedGlyph"
+    "ProvidedGlyph",
+    "ProvidedGlyph"
   ),
-  "src/components/v2/V2ResponseActions.tsx#V2ResponseActionIcon": customIcon(
+  "src/components/shell/ResponseActions.tsx#ResponseActionIcon": customIcon(
     module24,
-    "V2ResponseActionIcon",
-    "V2ResponseActionIcon"
+    "ResponseActionIcon",
+    "ResponseActionIcon"
   ),
-  "src/components/v2/V2Brand.tsx#V2Wordmark": customIcon(
+  "src/components/shell/Brand.tsx#Wordmark": customIcon(
     module21,
-    "V2Wordmark",
-    "V2Wordmark"
+    "Wordmark",
+    "Wordmark"
   ),
   "src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.calendar": customIcon(
     module2,
@@ -1902,749 +1902,829 @@ const icons: Record<string, CatalogIcon> = {
   ),
   "src/lib/brand-icons.tsx#SiX": customIcon(module25, "SiX", "SiX"),
   "src/lib/brand-icons.tsx#SiZhipu": customIcon(module25, "SiZhipu", "SiZhipu"),
-  "src/components/v2/V2AppIcons.tsx#AccountSettings": customIcon(
+  "src/components/shell/AppIcons.tsx#AccountSettings": customIcon(
     module20,
     "AccountSettings",
     "AccountSettings"
   ),
-  "src/components/v2/V2AppIcons.tsx#AgentsSettings": customIcon(
+  "src/components/shell/AppIcons.tsx#AgentsSettings": customIcon(
     module20,
     "AgentsSettings",
     "AgentsSettings"
   ),
-  "src/components/v2/V2AppIcons.tsx#AlertCircle": customIcon(
+  "src/components/shell/AppIcons.tsx#AlertCircle": customIcon(
     module20,
     "AlertCircle",
     "AlertCircle"
   ),
-  "src/components/v2/V2AppIcons.tsx#AlertTriangle": customIcon(
+  "src/components/shell/AppIcons.tsx#AlertTriangle": customIcon(
     module20,
     "AlertTriangle",
     "AlertTriangle"
   ),
-  "src/components/v2/V2AppIcons.tsx#Archive": customIcon(
+  "src/components/shell/AppIcons.tsx#Archive": customIcon(
     module20,
     "Archive",
     "Archive"
   ),
-  "src/components/v2/V2AppIcons.tsx#ArchivedSettings": customIcon(
+  "src/components/shell/AppIcons.tsx#ArchivedSettings": customIcon(
     module20,
     "ArchivedSettings",
     "ArchivedSettings"
   ),
-  "src/components/v2/V2AppIcons.tsx#ArchiveRestore": customIcon(
+  "src/components/shell/AppIcons.tsx#ArchiveRestore": customIcon(
     module20,
     "ArchiveRestore",
     "ArchiveRestore"
   ),
-  "src/components/v2/V2AppIcons.tsx#ArrowDown": customIcon(
+  "src/components/shell/AppIcons.tsx#ArrowDown": customIcon(
     module20,
     "ArrowDown",
     "ArrowDown"
   ),
-  "src/components/v2/V2AppIcons.tsx#ArrowLeft": customIcon(
+  "src/components/shell/AppIcons.tsx#ArrowLeft": customIcon(
     module20,
     "ArrowLeft",
     "ArrowLeft"
   ),
-  "src/components/v2/V2AppIcons.tsx#ArrowLeftRight": customIcon(
+  "src/components/shell/AppIcons.tsx#ArrowLeftRight": customIcon(
     module20,
     "ArrowLeftRight",
     "ArrowLeftRight"
   ),
-  "src/components/v2/V2AppIcons.tsx#ArrowRight": customIcon(
+  "src/components/shell/AppIcons.tsx#ArrowRight": customIcon(
     module20,
     "ArrowRight",
     "ArrowRight"
   ),
-  "src/components/v2/V2AppIcons.tsx#ArrowRightLeft": customIcon(
+  "src/components/shell/AppIcons.tsx#ArrowRightLeft": customIcon(
     module20,
     "ArrowRightLeft",
     "ArrowRightLeft"
   ),
-  "src/components/v2/V2AppIcons.tsx#ArrowUp": customIcon(
+  "src/components/shell/AppIcons.tsx#ArrowUp": customIcon(
     module20,
     "ArrowUp",
     "ArrowUp"
   ),
-  "src/components/v2/V2AppIcons.tsx#ArrowUpDown": customIcon(
+  "src/components/shell/AppIcons.tsx#ArrowUpDown": customIcon(
     module20,
     "ArrowUpDown",
     "ArrowUpDown"
   ),
-  "src/components/v2/V2AppIcons.tsx#AtSign": customIcon(
+  "src/components/shell/AppIcons.tsx#AtSign": customIcon(
     module20,
     "AtSign",
     "AtSign"
   ),
-  "src/components/v2/V2AppIcons.tsx#AudioLines": customIcon(
+  "src/components/shell/AppIcons.tsx#AudioLines": customIcon(
     module20,
     "AudioLines",
     "AudioLines"
   ),
-  "src/components/v2/V2AppIcons.tsx#Bell": customIcon(module20, "Bell", "Bell"),
-  "src/components/v2/V2AppIcons.tsx#Bookmark": customIcon(
+  "src/components/shell/AppIcons.tsx#Bell": customIcon(
+    module20,
+    "Bell",
+    "Bell"
+  ),
+  "src/components/shell/AppIcons.tsx#Bookmark": customIcon(
     module20,
     "Bookmark",
     "Bookmark"
   ),
-  "src/components/v2/V2AppIcons.tsx#BookmarkCheck": customIcon(
+  "src/components/shell/AppIcons.tsx#BookmarkCheck": customIcon(
     module20,
     "BookmarkCheck",
     "BookmarkCheck"
   ),
-  "src/components/v2/V2AppIcons.tsx#BookOpen": customIcon(
+  "src/components/shell/AppIcons.tsx#BookOpen": customIcon(
     module20,
     "BookOpen",
     "BookOpen"
   ),
-  "src/components/v2/V2AppIcons.tsx#Bot": customIcon(module20, "Bot", "Bot"),
-  "src/components/v2/V2AppIcons.tsx#Brain": customIcon(
+  "src/components/shell/AppIcons.tsx#Bot": customIcon(module20, "Bot", "Bot"),
+  "src/components/shell/AppIcons.tsx#Brain": customIcon(
     module20,
     "Brain",
     "Brain"
   ),
-  "src/components/v2/V2AppIcons.tsx#BrainCircuit": customIcon(
+  "src/components/shell/AppIcons.tsx#BrainCircuit": customIcon(
     module20,
     "BrainCircuit",
     "BrainCircuit"
   ),
-  "src/components/v2/V2AppIcons.tsx#Briefcase": customIcon(
+  "src/components/shell/AppIcons.tsx#Briefcase": customIcon(
     module20,
     "Briefcase",
     "Briefcase"
   ),
-  "src/components/v2/V2AppIcons.tsx#Building2": customIcon(
+  "src/components/shell/AppIcons.tsx#Building2": customIcon(
     module20,
     "Building2",
     "Building2"
   ),
-  "src/components/v2/V2AppIcons.tsx#CalendarClock": customIcon(
+  "src/components/shell/AppIcons.tsx#CalendarClock": customIcon(
     module20,
     "CalendarClock",
     "CalendarClock"
   ),
-  "src/components/v2/V2AppIcons.tsx#Camera": customIcon(
+  "src/components/shell/AppIcons.tsx#Camera": customIcon(
     module20,
     "Camera",
     "Camera"
   ),
-  "src/components/v2/V2AppIcons.tsx#Check": customIcon(
+  "src/components/shell/AppIcons.tsx#Check": customIcon(
     module20,
     "Check",
     "Check"
   ),
-  "src/components/v2/V2AppIcons.tsx#CheckCircle2": customIcon(
+  "src/components/shell/AppIcons.tsx#CheckCircle2": customIcon(
     module20,
     "CheckCircle2",
     "CheckCircle2"
   ),
-  "src/components/v2/V2AppIcons.tsx#ChefHat": customIcon(
+  "src/components/shell/AppIcons.tsx#ChefHat": customIcon(
     module20,
     "ChefHat",
     "ChefHat"
   ),
-  "src/components/v2/V2AppIcons.tsx#ChevronDown": customIcon(
+  "src/components/shell/AppIcons.tsx#ChevronDown": customIcon(
     module20,
     "ChevronDown",
     "ChevronDown"
   ),
-  "src/components/v2/V2AppIcons.tsx#ChevronLeft": customIcon(
+  "src/components/shell/AppIcons.tsx#ChevronLeft": customIcon(
     module20,
     "ChevronLeft",
     "ChevronLeft"
   ),
-  "src/components/v2/V2AppIcons.tsx#ChevronRight": customIcon(
+  "src/components/shell/AppIcons.tsx#ChevronRight": customIcon(
     module20,
     "ChevronRight",
     "ChevronRight"
   ),
-  "src/components/v2/V2AppIcons.tsx#ChevronUp": customIcon(
+  "src/components/shell/AppIcons.tsx#ChevronUp": customIcon(
     module20,
     "ChevronUp",
     "ChevronUp"
   ),
-  "src/components/v2/V2AppIcons.tsx#Clapperboard": customIcon(
+  "src/components/shell/AppIcons.tsx#Clapperboard": customIcon(
     module20,
     "Clapperboard",
     "Clapperboard"
   ),
-  "src/components/v2/V2AppIcons.tsx#ClipboardCopy": customIcon(
+  "src/components/shell/AppIcons.tsx#ClipboardCopy": customIcon(
     module20,
     "ClipboardCopy",
     "ClipboardCopy"
   ),
-  "src/components/v2/V2AppIcons.tsx#Clock": customIcon(
+  "src/components/shell/AppIcons.tsx#Clock": customIcon(
     module20,
     "Clock",
     "Clock"
   ),
-  "src/components/v2/V2AppIcons.tsx#Code2": customIcon(
+  "src/components/shell/AppIcons.tsx#Code2": customIcon(
     module20,
     "Code2",
     "Code2"
   ),
-  "src/components/v2/V2AppIcons.tsx#Coins": customIcon(
+  "src/components/shell/AppIcons.tsx#Coins": customIcon(
     module20,
     "Coins",
     "Coins"
   ),
-  "src/components/v2/V2AppIcons.tsx#CompaniesSettings": customIcon(
+  "src/components/shell/AppIcons.tsx#CompaniesSettings": customIcon(
     module20,
     "CompaniesSettings",
     "CompaniesSettings"
   ),
-  "src/components/v2/V2AppIcons.tsx#Compass": customIcon(
+  "src/components/shell/AppIcons.tsx#Compass": customIcon(
     module20,
     "Compass",
     "Compass"
   ),
-  "src/components/v2/V2AppIcons.tsx#ConnectionsSettings": customIcon(
+  "src/components/shell/AppIcons.tsx#ConnectionsSettings": customIcon(
     module20,
     "ConnectionsSettings",
     "ConnectionsSettings"
   ),
-  "src/components/v2/V2AppIcons.tsx#Copy": customIcon(module20, "Copy", "Copy"),
-  "src/components/v2/V2AppIcons.tsx#CornerDownRight": customIcon(
+  "src/components/shell/AppIcons.tsx#Copy": customIcon(
+    module20,
+    "Copy",
+    "Copy"
+  ),
+  "src/components/shell/AppIcons.tsx#CornerDownRight": customIcon(
     module20,
     "CornerDownRight",
     "CornerDownRight"
   ),
-  "src/components/v2/V2AppIcons.tsx#CreditCard": customIcon(
+  "src/components/shell/AppIcons.tsx#CreditCard": customIcon(
     module20,
     "CreditCard",
     "CreditCard"
   ),
-  "src/components/v2/V2AppIcons.tsx#DangerZoneSettings": customIcon(
+  "src/components/shell/AppIcons.tsx#DangerZoneSettings": customIcon(
     module20,
     "DangerZoneSettings",
     "DangerZoneSettings"
   ),
-  "src/components/v2/V2AppIcons.tsx#Database": customIcon(
+  "src/components/shell/AppIcons.tsx#Database": customIcon(
     module20,
     "Database",
     "Database"
   ),
-  "src/components/v2/V2AppIcons.tsx#DeveloperSettings": customIcon(
+  "src/components/shell/AppIcons.tsx#DeveloperSettings": customIcon(
     module20,
     "DeveloperSettings",
     "DeveloperSettings"
   ),
-  "src/components/v2/V2AppIcons.tsx#DevSettings": customIcon(
+  "src/components/shell/AppIcons.tsx#DevSettings": customIcon(
     module20,
     "DevSettings",
     "DevSettings"
   ),
-  "src/components/v2/V2AppIcons.tsx#DittoCodeSettings": customIcon(
+  "src/components/shell/AppIcons.tsx#DittoCodeSettings": customIcon(
     module20,
     "DittoCodeSettings",
     "DittoCodeSettings"
   ),
-  "src/components/v2/V2AppIcons.tsx#Download": customIcon(
+  "src/components/shell/AppIcons.tsx#Download": customIcon(
     module20,
     "Download",
     "Download"
   ),
-  "src/components/v2/V2AppIcons.tsx#Edit3": customIcon(
+  "src/components/shell/AppIcons.tsx#Edit3": customIcon(
     module20,
     "Edit3",
     "Edit3"
   ),
-  "src/components/v2/V2AppIcons.tsx#EllipsisVertical": customIcon(
+  "src/components/shell/AppIcons.tsx#EllipsisVertical": customIcon(
     module20,
     "EllipsisVertical",
     "EllipsisVertical"
   ),
-  "src/components/v2/V2AppIcons.tsx#ExportBackupSettings": customIcon(
+  "src/components/shell/AppIcons.tsx#ExportBackupSettings": customIcon(
     module20,
     "ExportBackupSettings",
     "ExportBackupSettings"
   ),
-  "src/components/v2/V2AppIcons.tsx#ExternalLink": customIcon(
+  "src/components/shell/AppIcons.tsx#ExternalLink": customIcon(
     module20,
     "ExternalLink",
     "ExternalLink"
   ),
-  "src/components/v2/V2AppIcons.tsx#Eye": customIcon(module20, "Eye", "Eye"),
-  "src/components/v2/V2AppIcons.tsx#File": customIcon(module20, "File", "File"),
-  "src/components/v2/V2AppIcons.tsx#FileAudio": customIcon(
+  "src/components/shell/AppIcons.tsx#Eye": customIcon(module20, "Eye", "Eye"),
+  "src/components/shell/AppIcons.tsx#File": customIcon(
+    module20,
+    "File",
+    "File"
+  ),
+  "src/components/shell/AppIcons.tsx#FileAudio": customIcon(
     module20,
     "FileAudio",
     "FileAudio"
   ),
-  "src/components/v2/V2AppIcons.tsx#FileImage": customIcon(
+  "src/components/shell/AppIcons.tsx#FileImage": customIcon(
     module20,
     "FileImage",
     "FileImage"
   ),
-  "src/components/v2/V2AppIcons.tsx#FileJson": customIcon(
+  "src/components/shell/AppIcons.tsx#FileJson": customIcon(
     module20,
     "FileJson",
     "FileJson"
   ),
-  "src/components/v2/V2AppIcons.tsx#FilePlus": customIcon(
+  "src/components/shell/AppIcons.tsx#FilePlus": customIcon(
     module20,
     "FilePlus",
     "FilePlus"
   ),
-  "src/components/v2/V2AppIcons.tsx#FileText": customIcon(
+  "src/components/shell/AppIcons.tsx#FileText": customIcon(
     module20,
     "FileText",
     "FileText"
   ),
-  "src/components/v2/V2AppIcons.tsx#Flag": customIcon(module20, "Flag", "Flag"),
-  "src/components/v2/V2AppIcons.tsx#FlaskConical": customIcon(
+  "src/components/shell/AppIcons.tsx#Flag": customIcon(
+    module20,
+    "Flag",
+    "Flag"
+  ),
+  "src/components/shell/AppIcons.tsx#FlaskConical": customIcon(
     module20,
     "FlaskConical",
     "FlaskConical"
   ),
-  "src/components/v2/V2AppIcons.tsx#FolderGit2": customIcon(
+  "src/components/shell/AppIcons.tsx#FolderGit2": customIcon(
     module20,
     "FolderGit2",
     "FolderGit2"
   ),
-  "src/components/v2/V2AppIcons.tsx#FolderOpen": customIcon(
+  "src/components/shell/AppIcons.tsx#FolderOpen": customIcon(
     module20,
     "FolderOpen",
     "FolderOpen"
   ),
-  "src/components/v2/V2AppIcons.tsx#GitBranch": customIcon(
+  "src/components/shell/AppIcons.tsx#GitBranch": customIcon(
     module20,
     "GitBranch",
     "GitBranch"
   ),
-  "src/components/v2/V2AppIcons.tsx#Github": customIcon(
+  "src/components/shell/AppIcons.tsx#Github": customIcon(
     module20,
     "Github",
     "Github"
   ),
-  "src/components/v2/V2AppIcons.tsx#Globe": customIcon(
+  "src/components/shell/AppIcons.tsx#Globe": customIcon(
     module20,
     "Globe",
     "Globe"
   ),
-  "src/components/v2/V2AppIcons.tsx#GripVertical": customIcon(
+  "src/components/shell/AppIcons.tsx#GripVertical": customIcon(
     module20,
     "GripVertical",
     "GripVertical"
   ),
-  "src/components/v2/V2AppIcons.tsx#Handshake": customIcon(
+  "src/components/shell/AppIcons.tsx#Handshake": customIcon(
     module20,
     "Handshake",
     "Handshake"
   ),
-  "src/components/v2/V2AppIcons.tsx#HardDrive": customIcon(
+  "src/components/shell/AppIcons.tsx#HardDrive": customIcon(
     module20,
     "HardDrive",
     "HardDrive"
   ),
-  "src/components/v2/V2AppIcons.tsx#Hash": customIcon(module20, "Hash", "Hash"),
-  "src/components/v2/V2AppIcons.tsx#Home": customIcon(module20, "Home", "Home"),
-  "src/components/v2/V2AppIcons.tsx#Image": customIcon(
+  "src/components/shell/AppIcons.tsx#Hash": customIcon(
+    module20,
+    "Hash",
+    "Hash"
+  ),
+  "src/components/shell/AppIcons.tsx#Home": customIcon(
+    module20,
+    "Home",
+    "Home"
+  ),
+  "src/components/shell/AppIcons.tsx#Image": customIcon(
     module20,
     "Image",
     "Image"
   ),
-  "src/components/v2/V2AppIcons.tsx#Import": customIcon(
+  "src/components/shell/AppIcons.tsx#Import": customIcon(
     module20,
     "Import",
     "Import"
   ),
-  "src/components/v2/V2AppIcons.tsx#ImportSettings": customIcon(
+  "src/components/shell/AppIcons.tsx#ImportSettings": customIcon(
     module20,
     "ImportSettings",
     "ImportSettings"
   ),
-  "src/components/v2/V2AppIcons.tsx#Info": customIcon(module20, "Info", "Info"),
-  "src/components/v2/V2AppIcons.tsx#InterfaceSettings": customIcon(
+  "src/components/shell/AppIcons.tsx#Info": customIcon(
+    module20,
+    "Info",
+    "Info"
+  ),
+  "src/components/shell/AppIcons.tsx#InterfaceSettings": customIcon(
     module20,
     "InterfaceSettings",
     "InterfaceSettings"
   ),
-  "src/components/v2/V2AppIcons.tsx#Key": customIcon(module20, "Key", "Key"),
-  "src/components/v2/V2AppIcons.tsx#Keyboard": customIcon(
+  "src/components/shell/AppIcons.tsx#Key": customIcon(module20, "Key", "Key"),
+  "src/components/shell/AppIcons.tsx#Keyboard": customIcon(
     module20,
     "Keyboard",
     "Keyboard"
   ),
-  "src/components/v2/V2AppIcons.tsx#KeyRound": customIcon(
+  "src/components/shell/AppIcons.tsx#KeyRound": customIcon(
     module20,
     "KeyRound",
     "KeyRound"
   ),
-  "src/components/v2/V2AppIcons.tsx#Languages": customIcon(
+  "src/components/shell/AppIcons.tsx#Languages": customIcon(
     module20,
     "Languages",
     "Languages"
   ),
-  "src/components/v2/V2AppIcons.tsx#Layers": customIcon(
+  "src/components/shell/AppIcons.tsx#Layers": customIcon(
     module20,
     "Layers",
     "Layers"
   ),
-  "src/components/v2/V2AppIcons.tsx#LayoutGrid": customIcon(
+  "src/components/shell/AppIcons.tsx#LayoutGrid": customIcon(
     module20,
     "LayoutGrid",
     "LayoutGrid"
   ),
-  "src/components/v2/V2AppIcons.tsx#Lightbulb": customIcon(
+  "src/components/shell/AppIcons.tsx#Lightbulb": customIcon(
     module20,
     "Lightbulb",
     "Lightbulb"
   ),
-  "src/components/v2/V2AppIcons.tsx#Link": customIcon(module20, "Link", "Link"),
-  "src/components/v2/V2AppIcons.tsx#Link2": customIcon(
+  "src/components/shell/AppIcons.tsx#Link": customIcon(
+    module20,
+    "Link",
+    "Link"
+  ),
+  "src/components/shell/AppIcons.tsx#Link2": customIcon(
     module20,
     "Link2",
     "Link2"
   ),
-  "src/components/v2/V2AppIcons.tsx#ListFilter": customIcon(
+  "src/components/shell/AppIcons.tsx#ListFilter": customIcon(
     module20,
     "ListFilter",
     "ListFilter"
   ),
-  "src/components/v2/V2AppIcons.tsx#ListTree": customIcon(
+  "src/components/shell/AppIcons.tsx#ListTree": customIcon(
     module20,
     "ListTree",
     "ListTree"
   ),
-  "src/components/v2/V2AppIcons.tsx#Loader2": customIcon(
+  "src/components/shell/AppIcons.tsx#Loader2": customIcon(
     module20,
     "Loader2",
     "Loader2"
   ),
-  "src/components/v2/V2AppIcons.tsx#LoaderCircle": customIcon(
+  "src/components/shell/AppIcons.tsx#LoaderCircle": customIcon(
     module20,
     "LoaderCircle",
     "LoaderCircle"
   ),
-  "src/components/v2/V2AppIcons.tsx#Lock": customIcon(module20, "Lock", "Lock"),
-  "src/components/v2/V2AppIcons.tsx#LogOut": customIcon(
+  "src/components/shell/AppIcons.tsx#Lock": customIcon(
+    module20,
+    "Lock",
+    "Lock"
+  ),
+  "src/components/shell/AppIcons.tsx#LogOut": customIcon(
     module20,
     "LogOut",
     "LogOut"
   ),
-  "src/components/v2/V2AppIcons.tsx#Luggage": customIcon(
+  "src/components/shell/AppIcons.tsx#Luggage": customIcon(
     module20,
     "Luggage",
     "Luggage"
   ),
-  "src/components/v2/V2AppIcons.tsx#Mail": customIcon(module20, "Mail", "Mail"),
-  "src/components/v2/V2AppIcons.tsx#McpSettings": customIcon(
+  "src/components/shell/AppIcons.tsx#Mail": customIcon(
+    module20,
+    "Mail",
+    "Mail"
+  ),
+  "src/components/shell/AppIcons.tsx#McpSettings": customIcon(
     module20,
     "McpSettings",
     "McpSettings"
   ),
-  "src/components/v2/V2AppIcons.tsx#Megaphone": customIcon(
+  "src/components/shell/AppIcons.tsx#Megaphone": customIcon(
     module20,
     "Megaphone",
     "Megaphone"
   ),
-  "src/components/v2/V2AppIcons.tsx#MemorySettings": customIcon(
+  "src/components/shell/AppIcons.tsx#MemorySettings": customIcon(
     module20,
     "MemorySettings",
     "MemorySettings"
   ),
-  "src/components/v2/V2AppIcons.tsx#MemoryStick": customIcon(
+  "src/components/shell/AppIcons.tsx#MemoryStick": customIcon(
     module20,
     "MemoryStick",
     "MemoryStick"
   ),
-  "src/components/v2/V2AppIcons.tsx#Menu": customIcon(module20, "Menu", "Menu"),
-  "src/components/v2/V2AppIcons.tsx#MessageCircleQuestion": customIcon(
+  "src/components/shell/AppIcons.tsx#Menu": customIcon(
+    module20,
+    "Menu",
+    "Menu"
+  ),
+  "src/components/shell/AppIcons.tsx#MessageCircleQuestion": customIcon(
     module20,
     "MessageCircleQuestion",
     "MessageCircleQuestion"
   ),
-  "src/components/v2/V2AppIcons.tsx#MessageSquare": customIcon(
+  "src/components/shell/AppIcons.tsx#MessageSquare": customIcon(
     module20,
     "MessageSquare",
     "MessageSquare"
   ),
-  "src/components/v2/V2AppIcons.tsx#Mic": customIcon(module20, "Mic", "Mic"),
-  "src/components/v2/V2AppIcons.tsx#Minus": customIcon(
+  "src/components/shell/AppIcons.tsx#Mic": customIcon(module20, "Mic", "Mic"),
+  "src/components/shell/AppIcons.tsx#Minus": customIcon(
     module20,
     "Minus",
     "Minus"
   ),
-  "src/components/v2/V2AppIcons.tsx#Models": customIcon(
+  "src/components/shell/AppIcons.tsx#Models": customIcon(
     module20,
     "Models",
     "Models"
   ),
-  "src/components/v2/V2AppIcons.tsx#MoreHorizontal": customIcon(
+  "src/components/shell/AppIcons.tsx#MoreHorizontal": customIcon(
     module20,
     "MoreHorizontal",
     "MoreHorizontal"
   ),
-  "src/components/v2/V2AppIcons.tsx#Navigation": customIcon(
+  "src/components/shell/AppIcons.tsx#Navigation": customIcon(
     module20,
     "Navigation",
     "Navigation"
   ),
-  "src/components/v2/V2AppIcons.tsx#Network": customIcon(
+  "src/components/shell/AppIcons.tsx#Network": customIcon(
     module20,
     "Network",
     "Network"
   ),
-  "src/components/v2/V2AppIcons.tsx#Palette": customIcon(
+  "src/components/shell/AppIcons.tsx#Palette": customIcon(
     module20,
     "Palette",
     "Palette"
   ),
-  "src/components/v2/V2AppIcons.tsx#PanelLeftClose": customIcon(
+  "src/components/shell/AppIcons.tsx#PanelLeftClose": customIcon(
     module20,
     "PanelLeftClose",
     "PanelLeftClose"
   ),
-  "src/components/v2/V2AppIcons.tsx#PanelLeftOpen": customIcon(
+  "src/components/shell/AppIcons.tsx#PanelLeftOpen": customIcon(
     module20,
     "PanelLeftOpen",
     "PanelLeftOpen"
   ),
-  "src/components/v2/V2AppIcons.tsx#Paperclip": customIcon(
+  "src/components/shell/AppIcons.tsx#Paperclip": customIcon(
     module20,
     "Paperclip",
     "Paperclip"
   ),
-  "src/components/v2/V2AppIcons.tsx#Pause": customIcon(
+  "src/components/shell/AppIcons.tsx#Pause": customIcon(
     module20,
     "Pause",
     "Pause"
   ),
-  "src/components/v2/V2AppIcons.tsx#Pencil": customIcon(
+  "src/components/shell/AppIcons.tsx#Pencil": customIcon(
     module20,
     "Pencil",
     "Pencil"
   ),
-  "src/components/v2/V2AppIcons.tsx#PencilLine": customIcon(
+  "src/components/shell/AppIcons.tsx#PencilLine": customIcon(
     module20,
     "PencilLine",
     "PencilLine"
   ),
-  "src/components/v2/V2AppIcons.tsx#PhoneCall": customIcon(
+  "src/components/shell/AppIcons.tsx#PhoneCall": customIcon(
     module20,
     "PhoneCall",
     "PhoneCall"
   ),
-  "src/components/v2/V2AppIcons.tsx#Pin": customIcon(module20, "Pin", "Pin"),
-  "src/components/v2/V2AppIcons.tsx#Play": customIcon(module20, "Play", "Play"),
-  "src/components/v2/V2AppIcons.tsx#Plug": customIcon(module20, "Plug", "Plug"),
-  "src/components/v2/V2AppIcons.tsx#Plug2": customIcon(
+  "src/components/shell/AppIcons.tsx#Pin": customIcon(module20, "Pin", "Pin"),
+  "src/components/shell/AppIcons.tsx#Play": customIcon(
+    module20,
+    "Play",
+    "Play"
+  ),
+  "src/components/shell/AppIcons.tsx#Plug": customIcon(
+    module20,
+    "Plug",
+    "Plug"
+  ),
+  "src/components/shell/AppIcons.tsx#Plug2": customIcon(
     module20,
     "Plug2",
     "Plug2"
   ),
-  "src/components/v2/V2AppIcons.tsx#Plus": customIcon(module20, "Plus", "Plus"),
-  "src/components/v2/V2AppIcons.tsx#RefreshCw": customIcon(
+  "src/components/shell/AppIcons.tsx#Plus": customIcon(
+    module20,
+    "Plus",
+    "Plus"
+  ),
+  "src/components/shell/AppIcons.tsx#RefreshCw": customIcon(
     module20,
     "RefreshCw",
     "RefreshCw"
   ),
-  "src/components/v2/V2AppIcons.tsx#Repeat": customIcon(
+  "src/components/shell/AppIcons.tsx#Repeat": customIcon(
     module20,
     "Repeat",
     "Repeat"
   ),
-  "src/components/v2/V2AppIcons.tsx#Reply": customIcon(
+  "src/components/shell/AppIcons.tsx#Reply": customIcon(
     module20,
     "Reply",
     "Reply"
   ),
-  "src/components/v2/V2AppIcons.tsx#Rocket": customIcon(
+  "src/components/shell/AppIcons.tsx#Rocket": customIcon(
     module20,
     "Rocket",
     "Rocket"
   ),
-  "src/components/v2/V2AppIcons.tsx#RotateCcw": customIcon(
+  "src/components/shell/AppIcons.tsx#RotateCcw": customIcon(
     module20,
     "RotateCcw",
     "RotateCcw"
   ),
-  "src/components/v2/V2AppIcons.tsx#Save": customIcon(module20, "Save", "Save"),
-  "src/components/v2/V2AppIcons.tsx#Search": customIcon(
+  "src/components/shell/AppIcons.tsx#Save": customIcon(
+    module20,
+    "Save",
+    "Save"
+  ),
+  "src/components/shell/AppIcons.tsx#Search": customIcon(
     module20,
     "Search",
     "Search"
   ),
-  "src/components/v2/V2AppIcons.tsx#Send": customIcon(module20, "Send", "Send"),
-  "src/components/v2/V2AppIcons.tsx#SendHorizonal": customIcon(
+  "src/components/shell/AppIcons.tsx#Send": customIcon(
+    module20,
+    "Send",
+    "Send"
+  ),
+  "src/components/shell/AppIcons.tsx#SendHorizonal": customIcon(
     module20,
     "SendHorizonal",
     "SendHorizonal"
   ),
-  "src/components/v2/V2AppIcons.tsx#Server": customIcon(
+  "src/components/shell/AppIcons.tsx#Server": customIcon(
     module20,
     "Server",
     "Server"
   ),
-  "src/components/v2/V2AppIcons.tsx#ServerCog": customIcon(
+  "src/components/shell/AppIcons.tsx#ServerCog": customIcon(
     module20,
     "ServerCog",
     "ServerCog"
   ),
-  "src/components/v2/V2AppIcons.tsx#Settings": customIcon(
+  "src/components/shell/AppIcons.tsx#Settings": customIcon(
     module20,
     "Settings",
     "Settings"
   ),
-  "src/components/v2/V2AppIcons.tsx#Settings2": customIcon(
+  "src/components/shell/AppIcons.tsx#Settings2": customIcon(
     module20,
     "Settings2",
     "Settings2"
   ),
-  "src/components/v2/V2AppIcons.tsx#Share2": customIcon(
+  "src/components/shell/AppIcons.tsx#Share2": customIcon(
     module20,
     "Share2",
     "Share2"
   ),
-  "src/components/v2/V2AppIcons.tsx#Shield": customIcon(
+  "src/components/shell/AppIcons.tsx#Shield": customIcon(
     module20,
     "Shield",
     "Shield"
   ),
-  "src/components/v2/V2AppIcons.tsx#ShieldCheck": customIcon(
+  "src/components/shell/AppIcons.tsx#ShieldCheck": customIcon(
     module20,
     "ShieldCheck",
     "ShieldCheck"
   ),
-  "src/components/v2/V2AppIcons.tsx#Skull": customIcon(
+  "src/components/shell/AppIcons.tsx#Skull": customIcon(
     module20,
     "Skull",
     "Skull"
   ),
-  "src/components/v2/V2AppIcons.tsx#Slack": customIcon(
+  "src/components/shell/AppIcons.tsx#Slack": customIcon(
     module20,
     "Slack",
     "Slack"
   ),
-  "src/components/v2/V2AppIcons.tsx#SlidersHorizontal": customIcon(
+  "src/components/shell/AppIcons.tsx#SlidersHorizontal": customIcon(
     module20,
     "SlidersHorizontal",
     "SlidersHorizontal"
   ),
-  "src/components/v2/V2AppIcons.tsx#SmilePlus": customIcon(
+  "src/components/shell/AppIcons.tsx#SmilePlus": customIcon(
     module20,
     "SmilePlus",
     "SmilePlus"
   ),
-  "src/components/v2/V2AppIcons.tsx#Sparkles": customIcon(
+  "src/components/shell/AppIcons.tsx#Sparkles": customIcon(
     module20,
     "Sparkles",
     "Sparkles"
   ),
-  "src/components/v2/V2AppIcons.tsx#Square": customIcon(
+  "src/components/shell/AppIcons.tsx#Square": customIcon(
     module20,
     "Square",
     "Square"
   ),
-  "src/components/v2/V2AppIcons.tsx#SquarePen": customIcon(
+  "src/components/shell/AppIcons.tsx#SquarePen": customIcon(
     module20,
     "SquarePen",
     "SquarePen"
   ),
-  "src/components/v2/V2AppIcons.tsx#Star": customIcon(module20, "Star", "Star"),
-  "src/components/v2/V2AppIcons.tsx#Sun": customIcon(module20, "Sun", "Sun"),
-  "src/components/v2/V2AppIcons.tsx#Tag": customIcon(module20, "Tag", "Tag"),
-  "src/components/v2/V2AppIcons.tsx#Target": customIcon(
+  "src/components/shell/AppIcons.tsx#Star": customIcon(
+    module20,
+    "Star",
+    "Star"
+  ),
+  "src/components/shell/AppIcons.tsx#Sun": customIcon(module20, "Sun", "Sun"),
+  "src/components/shell/AppIcons.tsx#Tag": customIcon(module20, "Tag", "Tag"),
+  "src/components/shell/AppIcons.tsx#Target": customIcon(
     module20,
     "Target",
     "Target"
   ),
-  "src/components/v2/V2AppIcons.tsx#Terminal": customIcon(
+  "src/components/shell/AppIcons.tsx#Terminal": customIcon(
     module20,
     "Terminal",
     "Terminal"
   ),
-  "src/components/v2/V2AppIcons.tsx#ThumbsDown": customIcon(
+  "src/components/shell/AppIcons.tsx#ThumbsDown": customIcon(
     module20,
     "ThumbsDown",
     "ThumbsDown"
   ),
-  "src/components/v2/V2AppIcons.tsx#ThumbsUp": customIcon(
+  "src/components/shell/AppIcons.tsx#ThumbsUp": customIcon(
     module20,
     "ThumbsUp",
     "ThumbsUp"
   ),
-  "src/components/v2/V2AppIcons.tsx#Trash": customIcon(
+  "src/components/shell/AppIcons.tsx#Trash": customIcon(
     module20,
     "Trash",
     "Trash"
   ),
-  "src/components/v2/V2AppIcons.tsx#Trash2": customIcon(
+  "src/components/shell/AppIcons.tsx#Trash2": customIcon(
     module20,
     "Trash2",
     "Trash2"
   ),
-  "src/components/v2/V2AppIcons.tsx#Type": customIcon(module20, "Type", "Type"),
-  "src/components/v2/V2AppIcons.tsx#Unlink": customIcon(
+  "src/components/shell/AppIcons.tsx#Type": customIcon(
+    module20,
+    "Type",
+    "Type"
+  ),
+  "src/components/shell/AppIcons.tsx#Unlink": customIcon(
     module20,
     "Unlink",
     "Unlink"
   ),
-  "src/components/v2/V2AppIcons.tsx#Upload": customIcon(
+  "src/components/shell/AppIcons.tsx#Upload": customIcon(
     module20,
     "Upload",
     "Upload"
   ),
-  "src/components/v2/V2AppIcons.tsx#UploadCloud": customIcon(
+  "src/components/shell/AppIcons.tsx#UploadCloud": customIcon(
     module20,
     "UploadCloud",
     "UploadCloud"
   ),
-  "src/components/v2/V2AppIcons.tsx#UsageSettings": customIcon(
+  "src/components/shell/AppIcons.tsx#UsageSettings": customIcon(
     module20,
     "UsageSettings",
     "UsageSettings"
   ),
-  "src/components/v2/V2AppIcons.tsx#User": customIcon(module20, "User", "User"),
-  "src/components/v2/V2AppIcons.tsx#UserCircle": customIcon(
+  "src/components/shell/AppIcons.tsx#User": customIcon(
+    module20,
+    "User",
+    "User"
+  ),
+  "src/components/shell/AppIcons.tsx#UserCircle": customIcon(
     module20,
     "UserCircle",
     "UserCircle"
   ),
-  "src/components/v2/V2AppIcons.tsx#UserPlus": customIcon(
+  "src/components/shell/AppIcons.tsx#UserPlus": customIcon(
     module20,
     "UserPlus",
     "UserPlus"
   ),
-  "src/components/v2/V2AppIcons.tsx#UserRoundMinus": customIcon(
+  "src/components/shell/AppIcons.tsx#UserRoundMinus": customIcon(
     module20,
     "UserRoundMinus",
     "UserRoundMinus"
   ),
-  "src/components/v2/V2AppIcons.tsx#UserRoundPlus": customIcon(
+  "src/components/shell/AppIcons.tsx#UserRoundPlus": customIcon(
     module20,
     "UserRoundPlus",
     "UserRoundPlus"
   ),
-  "src/components/v2/V2AppIcons.tsx#Users": customIcon(
+  "src/components/shell/AppIcons.tsx#Users": customIcon(
     module20,
     "Users",
     "Users"
   ),
-  "src/components/v2/V2AppIcons.tsx#VoiceSettings": customIcon(
+  "src/components/shell/AppIcons.tsx#VoiceSettings": customIcon(
     module20,
     "VoiceSettings",
     "VoiceSettings"
   ),
-  "src/components/v2/V2AppIcons.tsx#Volume2": customIcon(
+  "src/components/shell/AppIcons.tsx#Volume2": customIcon(
     module20,
     "Volume2",
     "Volume2"
   ),
-  "src/components/v2/V2AppIcons.tsx#Waypoints": customIcon(
+  "src/components/shell/AppIcons.tsx#Waypoints": customIcon(
     module20,
     "Waypoints",
     "Waypoints"
   ),
-  "src/components/v2/V2AppIcons.tsx#Wifi": customIcon(module20, "Wifi", "Wifi"),
-  "src/components/v2/V2AppIcons.tsx#Workflow": customIcon(
+  "src/components/shell/AppIcons.tsx#Wifi": customIcon(
+    module20,
+    "Wifi",
+    "Wifi"
+  ),
+  "src/components/shell/AppIcons.tsx#Workflow": customIcon(
     module20,
     "Workflow",
     "Workflow"
   ),
-  "src/components/v2/V2AppIcons.tsx#Wrench": customIcon(
+  "src/components/shell/AppIcons.tsx#Wrench": customIcon(
     module20,
     "Wrench",
     "Wrench"

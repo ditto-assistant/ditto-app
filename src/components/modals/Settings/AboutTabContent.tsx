@@ -1,5 +1,5 @@
 import { App } from "@capacitor/app"
-import { BookOpen, ExternalLink } from "@/components/v2/V2AppIcons"
+import { BookOpen, ExternalLink } from "@/components/shell/AppIcons"
 import {
   Component,
   createSignal,
@@ -16,9 +16,9 @@ import {
 import "@/components/WhatsNew/WhatsNew.css"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsGroup,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import {
   Collapsible,
   CollapsibleContent,
@@ -57,7 +57,7 @@ const VersionRow: Component<{
       }}
     >
       <CollapsibleTrigger
-        class="v2-settings-release-trigger flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium transition-colors hover:bg-muted/50"
+        class="settings-release-trigger flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium transition-colors hover:bg-muted/50"
         aria-label={t(msg("Release notes for v{{version}}"), {
           version: props.entry.version,
         })}
@@ -77,7 +77,7 @@ const VersionRow: Component<{
           {open() ? "−" : "+"}
         </span>
       </CollapsibleTrigger>
-      <CollapsibleContent class="v2-settings-release-content border-t border-border px-4 pb-4 pt-1">
+      <CollapsibleContent class="settings-release-content border-t border-border px-4 pb-4 pt-1">
         <Loading
           fallback={
             <div class="flex items-center justify-center py-6">
@@ -126,25 +126,25 @@ const AboutTabContent: Component = () => {
   }
 
   return (
-    <V2SettingsPage>
-      <V2SettingsGroup title={<T>Ditto</T>}>
-        <div class="v2-settings-row">
-          <span class="v2-settings-row-copy">
-            <span class="v2-settings-row-title">
+    <SettingsPage>
+      <SettingsGroup title={<T>Ditto</T>}>
+        <div class="settings-row">
+          <span class="settings-row-copy">
+            <span class="settings-row-title">
               <T>Ditto version</T>
             </span>
-            <span class="v2-settings-row-description">v{appVersion}</span>
+            <span class="settings-row-description">v{appVersion}</span>
           </span>
         </div>
 
         <Show when={nativeAppVersion()}>
           {(version) => (
-            <div class="v2-settings-row">
-              <span class="v2-settings-row-copy">
-                <span class="v2-settings-row-title">
+            <div class="settings-row">
+              <span class="settings-row-copy">
+                <span class="settings-row-title">
                   <T>App version</T>
                 </span>
-                <span class="v2-settings-row-description">v{version()}</span>
+                <span class="settings-row-description">v{version()}</span>
               </span>
             </div>
           )}
@@ -155,22 +155,22 @@ const AboutTabContent: Component = () => {
           target="_blank"
           rel="noopener noreferrer"
           onClick={handleDocsClick}
-          class="v2-settings-row group text-sm transition-colors hover:bg-muted/50"
+          class="settings-row group text-sm transition-colors hover:bg-muted/50"
         >
-          <span class="v2-settings-row-icon">
+          <span class="settings-row-icon">
             <BookOpen class="size-4" />
           </span>
-          <span class="v2-settings-row-copy">
-            <span class="v2-settings-row-title">
+          <span class="settings-row-copy">
+            <span class="settings-row-title">
               <T>Documentation</T>
             </span>
-            <span class="v2-settings-row-description">heyditto.ai/docs</span>
+            <span class="settings-row-description">heyditto.ai/docs</span>
           </span>
           <ExternalLink class="size-4 text-muted-foreground transition-colors group-hover:text-foreground" />
         </a>
-      </V2SettingsGroup>
+      </SettingsGroup>
 
-      <V2SettingsGroup
+      <SettingsGroup
         title={<T>Release notes</T>}
         action={
           <span class="text-xs text-muted-foreground">
@@ -180,7 +180,7 @@ const AboutTabContent: Component = () => {
           </span>
         }
       >
-        <div class="v2-settings-release-list">
+        <div class="settings-release-list">
           <For each={visibleVersionEntries()}>
             {(entry, i) => <VersionRow entry={entry} defaultOpen={i() === 0} />}
           </For>
@@ -205,8 +205,8 @@ const AboutTabContent: Component = () => {
             </Button>
           </Show>
         </div>
-      </V2SettingsGroup>
-    </V2SettingsPage>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }
 

@@ -12,7 +12,7 @@ import { createSignal } from "solid-js"
  * Two sources say a thread is a code task: the thread's own metadata
  * (`codeTask`, or the Ditto Code endpoint's `inference.systemKind`), and the
  * task list, which knows each task's thread before the session list has
- * loaded it. This module has no other imports so the shell (v2Shell) can read
+ * loaded it. This module has no other imports so the shell (shell) can read
  * it without a cycle.
  */
 

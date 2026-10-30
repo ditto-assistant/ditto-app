@@ -11,7 +11,7 @@ import {
 import { Portal } from "@solidjs/web"
 import { Button } from "@/components/ui/button"
 import { DrawerDialogContext } from "@/components/ui/dialog"
-import { onV2NotificationScopeReset } from "@/components/v2/v2Notifications"
+import { onNotificationScopeReset } from "@/components/notifications/notificationList"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEFAULT_MODAL_STATE, ModalId, useModal } from "@/hooks/useModal"
 import { msg, T, useT, Var } from "@/i18n"
@@ -195,7 +195,7 @@ export default function Modal({
   )
   onCleanup(drawerSlot.release)
   onCleanup(
-    onV2NotificationScopeReset(() => {
+    onNotificationScopeReset(() => {
       drawerSlot.release()
       if (usesTopDrawer) defaultCloseModal()
     })
@@ -572,7 +572,7 @@ export default function Modal({
         {/* Backdrop overlay for fixedCentered modals */}
         <Show when={usesTopDrawer && drawerSlot.isActive()}>
           <div
-            class="v2-top-drawer-backdrop fixed inset-0"
+            class="top-drawer-backdrop fixed inset-0"
             style={{ "z-index": zIndex - 1 }}
             onClick={closeModal}
           />
@@ -591,7 +591,7 @@ export default function Modal({
               (mobileDock === "top"
                 ? "rounded-t-none rounded-b-xl"
                 : "rounded-b-none rounded-t-xl"),
-            usesTopDrawer && "v2-top-drawer-dialog"
+            usesTopDrawer && "top-drawer-dialog"
           )}
           style={modalStyle()}
           role="dialog"

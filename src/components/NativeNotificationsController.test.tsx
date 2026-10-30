@@ -5,13 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { nativeNotificationPermission } from "@/lib/nativeNotificationPermission"
 import NativeNotificationsController from "./NativeNotificationsController"
 import {
-  getV2Notification,
-  isV2NotificationUnread,
-  resetV2NotificationsForTest,
-  setV2VisibleThread,
-  v2NotificationPeekQueue,
-  v2UnreadNotificationCount,
-} from "./v2/v2Notifications"
+  getNotification,
+  isNotificationUnread,
+  notificationPeekQueue,
+  resetNotificationsForTest,
+  setVisibleThread,
+  unreadNotificationCount,
+} from "./notifications/notificationList"
 import {
   presentForegroundNotification,
   resetForegroundNotificationsForTest,
@@ -89,11 +89,11 @@ beforeEach(() => {
   mocks.markRead.mockResolvedValue(undefined)
   mocks.listeners.clear()
   resetActivityIslandPresentationForTests(true)
-  resetV2NotificationsForTest()
+  resetNotificationsForTest()
   resetForegroundNotificationsForTest()
 })
 
-afterEach(() => resetV2NotificationsForTest())
+afterEach(() => resetNotificationsForTest())
 
 async function mount() {
   render(() => (
@@ -163,12 +163,12 @@ describe("tapped notifications", () => {
 describe("native foreground completion delivery", () => {
   it("suppresses the visible thread through the real FCM callback and deduplicates a later socket delivery", async () => {
     await mount()
-    setV2VisibleThread("graph-a", "main")
+    setVisibleThread("graph-a", "main")
     receive("active")
-    expect(v2NotificationPeekQueue()).toEqual([])
-    expect(isV2NotificationUnread("srv:active")).toBe(false)
-    expect(v2UnreadNotificationCount()).toBe(0)
-    setV2VisibleThread("", "")
+    expect(notificationPeekQueue()).toEqual([])
+    expect(isNotificationUnread("srv:active")).toBe(false)
+    expect(unreadNotificationCount()).toBe(0)
+    setVisibleThread("", "")
     expect(
       presentForegroundNotification({
         id: "active",
@@ -185,41 +185,41 @@ describe("native foreground completion delivery", () => {
     "keeps %s notifications",
     async (scenario) => {
       await mount()
-      setV2VisibleThread("graph-a", "main")
-      if (scenario === "settings") setV2VisibleThread("", "")
+      setVisibleThread("graph-a", "main")
+      if (scenario === "settings") setVisibleThread("", "")
       receive(
         scenario,
         scenario === "other-thread" ? "other" : "main",
         scenario === "other-graph" ? "graph-b" : "graph-a",
         scenario === "task" ? "agent_job_completed" : "turn_completed"
       )
-      expect(v2NotificationPeekQueue()).toEqual([`srv:${scenario}`])
-      expect(getV2Notification(`srv:${scenario}`)).toMatchObject({
+      expect(notificationPeekQueue()).toEqual([`srv:${scenario}`])
+      expect(getNotification(`srv:${scenario}`)).toMatchObject({
         severity: "info",
         feedback: { status: "info", retention: "history" },
       })
-      expect(isV2NotificationUnread(`srv:${scenario}`)).toBe(true)
-      expect(v2UnreadNotificationCount()).toBe(1)
+      expect(isNotificationUnread(`srv:${scenario}`)).toBe(true)
+      expect(unreadNotificationCount()).toBe(1)
     }
   )
 
   it("does not mark background completion read, and allows foreground redelivery", async () => {
     await mount()
-    setV2VisibleThread("graph-a", "main")
+    setVisibleThread("graph-a", "main")
     mocks.listeners.get("appStateChange")!({ isActive: false })
     receive("background")
-    expect(v2NotificationPeekQueue()).toEqual([])
-    expect(isV2NotificationUnread("srv:background")).toBe(true)
-    expect(v2UnreadNotificationCount()).toBe(1)
-    setV2VisibleThread("", "")
+    expect(notificationPeekQueue()).toEqual([])
+    expect(isNotificationUnread("srv:background")).toBe(true)
+    expect(unreadNotificationCount()).toBe(1)
+    setVisibleThread("", "")
     mocks.listeners.get("appStateChange")!({ isActive: true })
     receive("background")
-    expect(v2NotificationPeekQueue()).toEqual(["srv:background"])
-    expect(getV2Notification("srv:background")).toMatchObject({
+    expect(notificationPeekQueue()).toEqual(["srv:background"])
+    expect(getNotification("srv:background")).toMatchObject({
       severity: "info",
       feedback: { status: "info", retention: "history" },
     })
-    expect(isV2NotificationUnread("srv:background")).toBe(true)
+    expect(isNotificationUnread("srv:background")).toBe(true)
   })
 })
 

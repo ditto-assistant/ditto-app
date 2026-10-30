@@ -1,5 +1,5 @@
 import { queryData } from "@/lib/queryData"
-import "./V2UsageSettings.css"
+import "./UsageSettings.css"
 import { useQuery } from "@tanstack/solid-query"
 import {
   Check,
@@ -7,7 +7,7 @@ import {
   CreditCard,
   ExternalLink,
   Loader2,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createMemo,
@@ -33,9 +33,9 @@ import {
 } from "@/api/buyTokens"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsGroup,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -633,8 +633,8 @@ const CreditTopUpCard: Component<{
   }
 
   return (
-    <V2SettingsGroup
-      class="v2-credit-top-up-settings"
+    <SettingsGroup
+      class="credit-top-up-settings"
       title={
         <span class="flex items-center gap-2">
           <Coins class="h-4 w-4 text-muted-foreground" />
@@ -646,7 +646,7 @@ const CreditTopUpCard: Component<{
       }
     >
       <Show when={!props.companyId && props.showBalance !== false}>
-        <V2SettingsRow
+        <SettingsRow
           title={<T>Current balance</T>}
           action={
             <Show
@@ -664,7 +664,7 @@ const CreditTopUpCard: Component<{
       </Show>
 
       <Show when={!props.companyId && userQuery.isError}>
-        <V2SettingsRow
+        <SettingsRow
           tone="warning"
           role="alert"
           title={<T>Balance unavailable</T>}
@@ -688,7 +688,7 @@ const CreditTopUpCard: Component<{
         />
       </Show>
 
-      <div class="v2-credit-top-up-body p-4">
+      <div class="credit-top-up-body p-4">
         <Switch>
           <Match when={!isNativePlatform()}>
             <div class="space-y-3">
@@ -835,7 +835,7 @@ const CreditTopUpCard: Component<{
           </Match>
         </Switch>
       </div>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }
 

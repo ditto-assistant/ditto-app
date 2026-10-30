@@ -31,10 +31,10 @@ vi.mock("@/lib/updateService", () => ({
   UPDATE_ERROR: "update-error",
   UPDATE_COMPLETED: "update-completed",
 }))
-vi.mock("@/components/v2/v2Notifications", () => ({
-  setV2NotificationScope: mocks.scope,
-  upsertV2Notification: mocks.upsert,
-  removeV2Notification: mocks.remove,
+vi.mock("@/components/notifications/notificationList", () => ({
+  setNotificationScope: mocks.scope,
+  upsertNotification: mocks.upsert,
+  removeNotification: mocks.remove,
 }))
 
 beforeEach(() => {

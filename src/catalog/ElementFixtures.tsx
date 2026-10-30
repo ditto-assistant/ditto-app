@@ -49,9 +49,9 @@ import PageLoader from "@/components/ui/loading/PageLoader"
 import Layout from "@/components/ui/Layout"
 import * as Brand from "@/components/brand"
 import BrandWaveBanner from "@/components/brand/BrandWaveBanner"
-import * as Settings from "@/components/v2/V2SettingsPrimitives"
-import { V2DirectorySearch } from "@/components/v2/V2DirectorySearch"
-import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
+import * as Settings from "@/components/shell/SettingsPrimitives"
+import { DirectorySearch } from "@/components/files/DirectorySearch"
+import SurfaceSkeleton from "@/components/shell/SurfaceSkeleton"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import ChatMessageSkeleton from "@/components/skeletons/ChatMessageSkeleton"
 import ConversationSkeleton from "@/components/skeletons/ConversationSkeleton"
@@ -493,10 +493,10 @@ function SettingsRows() {
   const [checked, setChecked] = createSignal(true)
   const [open, setOpen] = createSignal(true)
   return (
-    <Settings.V2SettingsPage>
-      <Settings.V2SettingsIntro title="Preferences" />
-      <Settings.V2SettingsGroup title="Appearance">
-        <Settings.V2SettingsRow
+    <Settings.SettingsPage>
+      <Settings.SettingsIntro title="Preferences" />
+      <Settings.SettingsGroup title="Appearance">
+        <Settings.SettingsRow
           title="Dark mode"
           action={
             <Switch
@@ -506,37 +506,37 @@ function SettingsRows() {
             />
           }
         />
-        <Settings.V2SettingsActionRow
+        <Settings.SettingsActionRow
           title="Language"
           description="English"
           ariaLabel="Language"
           onActivate={noop}
         />
-        <Settings.V2SettingsDisclosure
+        <Settings.SettingsDisclosure
           label="Advanced appearance"
           title="Advanced"
           open={open()}
           onOpenChange={setOpen}
         >
-          <Settings.V2SettingsRow
+          <Settings.SettingsRow
             title="Reduce motion"
             action={<Switch aria-label="Reduce motion" />}
           />
-        </Settings.V2SettingsDisclosure>
-      </Settings.V2SettingsGroup>
-      <Settings.V2SettingsGroup title="Connections">
-        <Settings.V2SettingsEmpty
+        </Settings.SettingsDisclosure>
+      </Settings.SettingsGroup>
+      <Settings.SettingsGroup title="Connections">
+        <Settings.SettingsEmpty
           title="No connections"
           action={<Button variant="outline">Add connection</Button>}
         />
-      </Settings.V2SettingsGroup>
-    </Settings.V2SettingsPage>
+      </Settings.SettingsGroup>
+    </Settings.SettingsPage>
   )
 }
-function DirectorySearch() {
+function DirectorySearchFixture() {
   const [value, setValue] = createSignal("")
   return (
-    <V2DirectorySearch
+    <DirectorySearch
       value={value()}
       onInput={setValue}
       placeholder="Search files"
@@ -794,9 +794,9 @@ const familyComponents: Record<string, Component> = {
       <Brand.DittoWaveWordmark />
     </Row>
   ),
-  "v2/V2SettingsPrimitives": SettingsRows,
-  "v2/V2DirectorySearch": DirectorySearch,
-  "v2/V2SurfaceSkeleton": () => <V2SurfaceSkeleton />,
+  "v2/SettingsPrimitives": SettingsRows,
+  "v2/DirectorySearch": DirectorySearchFixture,
+  "v2/SurfaceSkeleton": () => <SurfaceSkeleton />,
   "skeletons/AppSkeleton": () => <AppSkeleton />,
   "skeletons/ChatMessageSkeleton": () => (
     <Stack>
@@ -961,24 +961,22 @@ const fixtureFamilies: Record<string, string> = {
   "element-ui-tooltip-tooltip": "ui/tooltip",
   "element-ui-tooltip-tooltip-trigger": "ui/tooltip",
   "element-ui-tooltip-tooltip-content": "ui/tooltip",
-  "element-v2-v2-directory-search-v2-directory-search": "v2/V2DirectorySearch",
-  "element-v2-v2-settings-primitives-v2-settings-page":
-    "v2/V2SettingsPrimitives",
+  "element-v2-v2-directory-search-v2-directory-search": "v2/DirectorySearch",
+  "element-v2-v2-settings-primitives-v2-settings-page": "v2/SettingsPrimitives",
   "element-v2-v2-settings-primitives-v2-settings-intro":
-    "v2/V2SettingsPrimitives",
+    "v2/SettingsPrimitives",
   "element-v2-v2-settings-primitives-v2-settings-group":
-    "v2/V2SettingsPrimitives",
+    "v2/SettingsPrimitives",
   "element-v2-v2-settings-primitives-v2-settings-row-content":
-    "v2/V2SettingsPrimitives",
-  "element-v2-v2-settings-primitives-v2-settings-row":
-    "v2/V2SettingsPrimitives",
+    "v2/SettingsPrimitives",
+  "element-v2-v2-settings-primitives-v2-settings-row": "v2/SettingsPrimitives",
   "element-v2-v2-settings-primitives-v2-settings-action-row":
-    "v2/V2SettingsPrimitives",
+    "v2/SettingsPrimitives",
   "element-v2-v2-settings-primitives-v2-settings-disclosure":
-    "v2/V2SettingsPrimitives",
+    "v2/SettingsPrimitives",
   "element-v2-v2-settings-primitives-v2-settings-empty":
-    "v2/V2SettingsPrimitives",
-  "element-v2-v2-surface-skeleton-v2-surface-skeleton": "v2/V2SurfaceSkeleton",
+    "v2/SettingsPrimitives",
+  "element-v2-v2-surface-skeleton-v2-surface-skeleton": "v2/SurfaceSkeleton",
   "element-whatsnew-versions-v0-11-54": "WhatsNew/versions/V0_11_54",
   "element-whatsnew-versions-v0-11-55": "WhatsNew/versions/V0_11_55",
   "element-whatsnew-versions-v0-11-56": "WhatsNew/versions/V0_11_56",

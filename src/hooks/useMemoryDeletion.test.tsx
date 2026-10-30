@@ -2,12 +2,12 @@ import { flush } from "solid-js"
 import { createRoot } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
-  resetV2NotificationsForTest,
-  setV2NotificationScope,
-  v2NotificationPeek,
-  v2NotificationPeekQueue,
-  v2Notifications,
-} from "@/components/v2/v2Notifications"
+  notificationList,
+  notificationPeek,
+  notificationPeekQueue,
+  resetNotificationsForTest,
+  setNotificationScope,
+} from "@/components/notifications/notificationList"
 import { createMemoryDeletion } from "./useMemoryDeletion"
 
 vi.unmock("@/lib/toast")
@@ -42,15 +42,15 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.user = { uid: "deletion-test" }
   localStorage.clear()
-  resetV2NotificationsForTest()
-  setV2NotificationScope("deletion-test")
+  resetNotificationsForTest()
+  setNotificationScope("deletion-test")
   vi.useFakeTimers()
   vi.spyOn(console, "error").mockImplementation(() => {})
 })
 afterEach(() => {
   dispose?.()
   dispose = undefined
-  resetV2NotificationsForTest()
+  resetNotificationsForTest()
   localStorage.clear()
   vi.restoreAllMocks()
   vi.useRealTimers()
@@ -72,16 +72,16 @@ describe("memory deletion feedback", () => {
       onSuccess,
     })
     flush()
-    const id = v2NotificationPeek()?.id
+    const id = notificationPeek()?.id
     expect(id).toBeDefined()
     flush()
-    expect(v2NotificationPeek()).toMatchObject({
+    expect(notificationPeek()).toMatchObject({
       title: "Deleting memory...",
       feedback: { status: "loading", duration: Infinity },
     })
     vi.advanceTimersByTime(60_000)
     flush()
-    expect(v2NotificationPeek()?.id).toBe(id)
+    expect(notificationPeek()?.id).toBe(id)
 
     const error = new Error("The delete request failed")
     reject(error)
@@ -99,20 +99,20 @@ describe("memory deletion feedback", () => {
     flush()
     expect(mocks.memoryUpdated).not.toHaveBeenCalled()
     flush()
-    expect(v2NotificationPeekQueue()).toEqual([id])
+    expect(notificationPeekQueue()).toEqual([id])
     flush()
-    expect(v2Notifications()).toHaveLength(1)
+    expect(notificationList()).toHaveLength(1)
     flush()
-    expect(v2NotificationPeek()).toMatchObject({
+    expect(notificationPeek()).toMatchObject({
       id,
       title: "Failed to delete memory",
       feedback: { status: "error", duration: 8000 },
     })
     vi.advanceTimersByTime(8000)
     flush()
-    expect(v2NotificationPeek()).toBeUndefined()
+    expect(notificationPeek()).toBeUndefined()
     flush()
-    expect(v2Notifications()[0].feedback?.status).toBe("error")
+    expect(notificationList()[0].feedback?.status).toBe("error")
   })
 
   it("does not start a delete or loading notice without auth or an id", async () => {
@@ -123,7 +123,7 @@ describe("memory deletion feedback", () => {
     flush()
     expect(mocks.deleteConversation).not.toHaveBeenCalled()
     flush()
-    expect(v2NotificationPeekQueue()).toEqual([])
+    expect(notificationPeekQueue()).toEqual([])
   })
 
   it("keeps unsaved placeholder messages out of the deletion request", async () => {
@@ -134,9 +134,9 @@ describe("memory deletion feedback", () => {
     flush()
     expect(onError).toHaveBeenCalledOnce()
     flush()
-    expect(v2Notifications()).toHaveLength(1)
+    expect(notificationList()).toHaveLength(1)
     flush()
-    expect(v2NotificationPeek()).toMatchObject({
+    expect(notificationPeek()).toMatchObject({
       title:
         "This message is still saving — try deleting it again in a moment.",
       feedback: { status: "error" },

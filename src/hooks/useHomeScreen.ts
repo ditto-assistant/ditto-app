@@ -1,4 +1,4 @@
-import type { V2FileCategory } from "@/components/v2/v2FilesState"
+import type { FileCategory } from "@/components/files/filesState"
 import { createSignal } from "solid-js"
 import { rememberChatSurfaceDeparture } from "@/lib/chat-scroll"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
@@ -31,7 +31,7 @@ type FilesReturnSurface = Exclude<MainSurface, "files">
 type AgentTasksReturnSurface = Exclude<MainSurface, "agent-tasks">
 
 export interface FilesRouteState {
-  category: V2FileCategory
+  category: FileCategory
   artifactId: string | null
   ownerAgentId: string | null
 }

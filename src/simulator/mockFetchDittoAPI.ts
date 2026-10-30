@@ -492,7 +492,7 @@ function simulatorArtifactProjectDir(artifact: SimulatorArtifact): string {
 }
 
 /**
- * The server's `kind` narrowing, mirroring v2ArtifactMatchesCategory exactly —
+ * The server's `kind` narrowing, mirroring artifactMatchesCategory exactly —
  * "doc" is that function's default branch: not media or a bookmark.
  */
 function simulatorArtifactMatchesKind(

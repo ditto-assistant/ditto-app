@@ -18,7 +18,7 @@ import {
   Check,
   FileText,
   Loader2,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { foundNothing, pendingQuestion } from "@/api/recipes"
 import {

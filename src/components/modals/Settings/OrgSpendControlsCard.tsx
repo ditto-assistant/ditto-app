@@ -20,7 +20,7 @@ import { hasErrorStatus } from "@/types/errors"
 import { dollarsToCreditUnits } from "@/api/billingResources"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanyMembers } from "@/hooks/useCompanies"
 import { msg, T, useT, Var } from "@/i18n"
@@ -410,7 +410,7 @@ const OrgSpendControlsCard: Component<{
     }
   }
   return (
-    <V2SettingsGroup
+    <SettingsGroup
       title={<T>Org spending limits</T>}
       description={
         <T>
@@ -705,7 +705,7 @@ const OrgSpendControlsCard: Component<{
           )}
         </Show>
       </div>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }
 export default OrgSpendControlsCard

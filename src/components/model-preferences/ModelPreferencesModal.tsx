@@ -42,10 +42,10 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { V2Icon } from "@/components/v2/V2Brand"
+import { BrandIcon } from "@/components/shell/Brand"
 import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { serviceURL } from "@/lib/previewEnvironment"
-import { V2DirectorySearch } from "@/components/v2/V2DirectorySearch"
+import { DirectorySearch } from "@/components/files/DirectorySearch"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useSavedKeys, useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -632,9 +632,9 @@ const ManualModelPreferences: Component<{
             rel="noopener noreferrer"
             class="inline-flex h-11 min-h-11 gap-2 rounded-full"
           >
-            <V2Icon name="connections-settings" size={18} />
+            <BrandIcon name="connections-settings" size={18} />
             <T>Model routing</T>
-            <V2Icon name="forward" size={14} />
+            <BrandIcon name="forward" size={14} />
           </Button>
           <div class="w-full">
             <ModelBillingSource
@@ -668,7 +668,7 @@ const ManualModelPreferences: Component<{
       </section>
       <div class="model-browser-toolbar flex shrink-0 flex-col gap-2 border-b px-4 py-2 md:px-6 lg:flex-row lg:items-center">
         <div class="model-browser-search-controls flex min-w-0 items-center gap-2 lg:flex-1">
-          <V2DirectorySearch
+          <DirectorySearch
             value={filters().search || ""}
             onInput={(search) => setFilters({ ...filters(), search })}
             placeholder={t(msg("Search models"))}
@@ -748,7 +748,7 @@ const ManualModelPreferences: Component<{
               </DropdownMenuTrigger>
               <DropdownMenuContent
                 aria-label={t(msg("Model catalog"))}
-                class="v2-portal-scope w-64 min-w-0 max-w-[calc(100vw-24px)] rounded-2xl p-1.5"
+                class="portal-scope w-64 min-w-0 max-w-[calc(100vw-24px)] rounded-2xl p-1.5"
                 gapSize={8}
               >
                 <DropdownMenuRadioGroup

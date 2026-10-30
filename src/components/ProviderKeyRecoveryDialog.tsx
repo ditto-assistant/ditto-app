@@ -1,6 +1,6 @@
-import { KeyRound } from "@/components/v2/V2AppIcons"
+import { KeyRound } from "@/components/shell/AppIcons"
 
-import { V2AppMark } from "@/components/v2/V2Brand"
+import { AppMark } from "@/components/shell/Brand"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -23,7 +23,7 @@ export function ProviderKeyRecoveryDialog(
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent
-        class="v2-message-dialog max-w-md gap-0 overflow-hidden rounded-3xl border p-0 shadow-2xl"
+        class="message-dialog max-w-md gap-0 overflow-hidden rounded-3xl border p-0 shadow-2xl"
         hideCloseButton
         style={{
           background: "var(--v2-surface, var(--background))",
@@ -39,7 +39,7 @@ export function ProviderKeyRecoveryDialog(
             }}
             aria-hidden="true"
           >
-            <V2AppMark class="h-7 w-7" />
+            <AppMark class="h-7 w-7" />
           </div>
 
           <DialogHeader class="min-w-0 gap-1.5 text-left">
@@ -59,7 +59,7 @@ export function ProviderKeyRecoveryDialog(
 
         <button
           type="button"
-          class="v2-message-dialog-primary flex min-h-16 w-full items-center gap-3 border-y bg-foreground px-6 py-4 text-left text-background transition-opacity duration-200 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          class="message-dialog-primary flex min-h-16 w-full items-center gap-3 border-y bg-foreground px-6 py-4 text-left text-background transition-opacity duration-200 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           style={{ "border-color": "var(--v2-line, var(--border))" }}
           onClick={props.onReconnect}
         >

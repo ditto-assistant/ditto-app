@@ -1,14 +1,14 @@
 /* Toolbar-only overrides: the workspace owns the page and scroll container. */
-.v2-doc-tool:focus-visible,
-.v2-doc-menu-trigger:focus-visible {
+.doc-tool:focus-visible,
+.doc-menu-trigger:focus-visible {
   outline: 2px solid var(--v2-ink);
   outline-offset: 2px;
 }
-.v2-doc-tool[aria-pressed="mixed"] {
+.doc-tool[aria-pressed="mixed"] {
   background: color-mix(in srgb, var(--v2-ink) 6%, transparent);
   box-shadow: inset 0 -2px var(--v2-muted);
 }
-.v2-doc-toolbar-shell {
+.doc-toolbar-shell {
   z-index: 5;
   display: flex;
   min-width: 0;
@@ -19,7 +19,7 @@
   flex-direction: column;
   margin: 0 12px 8px;
 }
-.v2-doc-toolbar-shell > .v2-doc-toolbar {
+.doc-toolbar-shell > .doc-toolbar {
   margin: 0;
   flex-wrap: nowrap;
   overflow-x: auto;
@@ -27,15 +27,15 @@
   overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
-.v2-doc-toolbar-shell > .v2-doc-toolbar::-webkit-scrollbar {
+.doc-toolbar-shell > .doc-toolbar::-webkit-scrollbar {
   display: none;
 }
-.v2-doc-toolbar.v2-doc-toolbar-adaptive[data-narrow="false"] {
+.doc-toolbar.doc-toolbar-adaptive[data-narrow="false"] {
   justify-content: space-between;
   touch-action: auto;
 }
 /* Separate from the tool row so macOS overlay-scrollbar settings cannot hide it. */
-.v2-doc-toolbar-scrollbar {
+.doc-toolbar-scrollbar {
   position: relative;
   height: 16px;
   flex: none;
@@ -45,14 +45,14 @@
   touch-action: none;
   user-select: none;
 }
-.v2-doc-toolbar-scrollbar::before {
+.doc-toolbar-scrollbar::before {
   position: absolute;
   inset: 5px 0;
   border-radius: 999px;
   background: color-mix(in srgb, var(--v2-ink) 10%, transparent);
   content: "";
 }
-.v2-doc-toolbar-scrollbar-thumb {
+.doc-toolbar-scrollbar-thumb {
   position: absolute;
   top: 4px;
   left: 0;
@@ -61,43 +61,43 @@
   background: var(--v2-muted);
   cursor: grab;
 }
-.v2-doc-toolbar-scrollbar:hover .v2-doc-toolbar-scrollbar-thumb,
-.v2-doc-toolbar-scrollbar:focus-visible .v2-doc-toolbar-scrollbar-thumb,
-.v2-doc-toolbar-scrollbar.is-dragging .v2-doc-toolbar-scrollbar-thumb {
+.doc-toolbar-scrollbar:hover .doc-toolbar-scrollbar-thumb,
+.doc-toolbar-scrollbar:focus-visible .doc-toolbar-scrollbar-thumb,
+.doc-toolbar-scrollbar.is-dragging .doc-toolbar-scrollbar-thumb {
   background: var(--v2-ink);
 }
-.v2-doc-toolbar-scrollbar.is-dragging,
-.v2-doc-toolbar-scrollbar.is-dragging .v2-doc-toolbar-scrollbar-thumb {
+.doc-toolbar-scrollbar.is-dragging,
+.doc-toolbar-scrollbar.is-dragging .doc-toolbar-scrollbar-thumb {
   cursor: grabbing;
 }
-.v2-doc-toolbar-scrollbar:focus-visible {
+.doc-toolbar-scrollbar:focus-visible {
   outline: 2px solid var(--v2-ink);
   outline-offset: 1px;
 }
-.v2-document-workspace:has(
-    .v2-doc-toolbar-shell[data-narrow="false"] .v2-doc-toolbar-scrollbar
+.document-workspace:has(
+    .doc-toolbar-shell[data-narrow="false"] .doc-toolbar-scrollbar
   )
-  .v2-doc-search-panel {
+  .doc-search-panel {
   top: 74px;
 }
-.v2-document-workspace.is-outline-open:not(.is-outline-narrow):has(
-    .v2-doc-toolbar-shell
+.document-workspace.is-outline-open:not(.is-outline-narrow):has(
+    .doc-toolbar-shell
   )
-  .v2-doc-canvas {
+  .doc-canvas {
   grid-column: 1;
 }
 @container v2-document-pane (min-width: 760px) {
-  .v2-document-workspace:has(.v2-doc-toolbar-shell):has(.v2-doc-canvas)
-    .v2-document-outline {
+  .document-workspace:has(.doc-toolbar-shell):has(.doc-canvas)
+    .document-outline {
     grid-row: 2 / -1;
   }
 }
 @media (max-width: 767px) {
-  .v2-doc-toolbar-shell {
+  .doc-toolbar-shell {
     margin: 0 4px 4px;
   }
 }
-.v2-doc-toolbar.v2-doc-toolbar-adaptive[data-narrow="true"] {
+.doc-toolbar.doc-toolbar-adaptive[data-narrow="true"] {
   flex-wrap: nowrap;
   justify-content: flex-start;
   overflow-x: auto;
@@ -109,47 +109,44 @@
   touch-action: pan-x;
   scrollbar-width: none;
 }
-.v2-doc-toolbar.v2-doc-toolbar-adaptive[data-narrow="true"]::-webkit-scrollbar {
+.doc-toolbar.doc-toolbar-adaptive[data-narrow="true"]::-webkit-scrollbar {
   display: none;
 }
-.v2-document-workspace.is-outline-collapsed
-  .v2-doc-toolbar.v2-doc-toolbar-adaptive[data-narrow="true"] {
+.document-workspace.is-outline-collapsed
+  .doc-toolbar.doc-toolbar-adaptive[data-narrow="true"] {
   padding-inline: 8px;
 }
-.v2-doc-toolbar[data-narrow="true"] > .v2-doc-group {
+.doc-toolbar[data-narrow="true"] > .doc-group {
   padding-inline: 0;
   gap: 2px;
   border: 0;
 }
-.v2-doc-toolbar[data-narrow="true"] .v2-doc-secondary {
+.doc-toolbar[data-narrow="true"] .doc-secondary {
   display: flex;
 }
-.v2-doc-toolbar[data-narrow="true"] .v2-doc-tool,
-.v2-doc-menu[data-narrow="true"] [role^="menuitem"] {
+.doc-toolbar[data-narrow="true"] .doc-tool,
+.doc-menu[data-narrow="true"] [role^="menuitem"] {
   min-height: 44px;
   min-width: 44px;
 }
-.v2-doc-toolbar[data-narrow="true"] .v2-doc-tool {
+.doc-toolbar[data-narrow="true"] .doc-tool {
   width: 44px;
 }
-.v2-doc-toolbar[data-narrow="true"] .v2-doc-find {
+.doc-toolbar[data-narrow="true"] .doc-find {
   flex: none;
   gap: 0;
 }
-.v2-doc-toolbar[data-narrow="true"]
-  .v2-doc-view-slot
-  > .v2-doc-menu-trigger
-  > span {
+.doc-toolbar[data-narrow="true"] .doc-view-slot > .doc-menu-trigger > span {
   display: none;
 }
-.v2-doc-toolbar[data-narrow="true"] .v2-doc-view-slot > .v2-doc-menu-trigger {
+.doc-toolbar[data-narrow="true"] .doc-view-slot > .doc-menu-trigger {
   flex: none;
   width: 44px;
   padding-inline: 0;
 }
 @media (pointer: coarse) {
-  .v2-doc-menu [role^="menuitem"],
-  .v2-doc-toolbar :is(.v2-doc-tool, .v2-doc-menu-trigger, input) {
+  .doc-menu [role^="menuitem"],
+  .doc-toolbar :is(.doc-tool, .doc-menu-trigger, input) {
     min-height: 44px;
     min-width: 44px;
   }

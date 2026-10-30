@@ -13,8 +13,8 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => () => mocks.isDesktop(),
 }))
 
-vi.mock("@/components/v2/V2FilesSurface", () => ({
-  V2FilesDesktopActions: (props: { tasksSelected?: boolean }) => (
+vi.mock("@/components/files/FilesSurface", () => ({
+  FilesDesktopActions: (props: { tasksSelected?: boolean }) => (
     <div
       role="group"
       aria-label="File actions"
@@ -24,7 +24,7 @@ vi.mock("@/components/v2/V2FilesSurface", () => ({
       <button type="button">Upload</button>
     </div>
   ),
-  V2FilesFolderBrowser: (props: {
+  FilesFolderBrowser: (props: {
     layout: "carousel" | "grid"
     tasksSelected?: boolean
   }) => (
@@ -95,7 +95,7 @@ describe("Tasks folder surface", () => {
     flush()
     expect(browser).toHaveAttribute("data-layout", "carousel")
     flush()
-    expect(browser.parentElement).toHaveClass("v2-depth-scroll")
+    expect(browser.parentElement).toHaveClass("depth-scroll")
     flush()
     expect(
       screen.getByRole("button", { name: "Open Tasks folder" })

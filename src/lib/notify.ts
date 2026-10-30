@@ -1,12 +1,12 @@
 import { toast, type ToastId } from "@/lib/toast"
-import type { V2NotificationKind } from "@/components/v2/v2Notifications"
+import type { NotificationKind } from "@/components/notifications/notificationList"
 
 /** Legacy names describe retention only. Every event appears in the V2 drawer. */
 type NotifySurface = "toast" | "notification" | "both"
 
 export type NotifyInput = {
   id?: string
-  kind?: V2NotificationKind
+  kind?: NotificationKind
   surface?: NotifySurface
   retention?: "transient" | "history"
   title: string

@@ -1,20 +1,20 @@
 import {
-  dismissV2NotificationPeek,
-  enqueueV2NotificationPeek,
-  getV2NotificationIds,
-  getV2NotificationScopeRevision,
-  removeV2Notification,
-  setV2NotificationRuntime,
-  upsertV2Notification,
-  type V2Notification,
-  type V2NotificationFeedback,
-  type V2NotificationRuntime,
-} from "@/components/v2/v2Notifications"
+  dismissNotificationPeek,
+  enqueueNotificationPeek,
+  getNotificationIds,
+  getNotificationScopeRevision,
+  type Notification,
+  type NotificationFeedback,
+  type NotificationRuntime,
+  removeNotification,
+  setNotificationRuntime,
+  upsertNotification,
+} from "@/components/notifications/notificationList"
 import type { JSX } from "@solidjs/web"
 
 export type ToastId = string | number
 export type ToastTypes =
-  | V2NotificationFeedback["status"]
+  | NotificationFeedback["status"]
   | "normal"
   | "default"
   | "action"
@@ -40,7 +40,7 @@ export type ExternalToast = Omit<ToastT, "id" | "title" | "type"> & {
   id?: ToastId
   retention?: "transient" | "history"
   href?: string
-  kind?: V2Notification["kind"]
+  kind?: Notification["kind"]
   progress?: number
   onDismiss?: (toast: ToastT) => void
   onAutoClose?: (toast: ToastT) => void
@@ -80,7 +80,7 @@ const sessionId = Array.from(
 ).join("")
 
 function nextId(): string {
-  return `receipt-${sessionId}-${getV2NotificationScopeRevision()}-${++sequence}`
+  return `receipt-${sessionId}-${getNotificationScopeRevision()}-${++sequence}`
 }
 
 function issuedScopeFor(id: ToastId): number | undefined {
@@ -106,7 +106,7 @@ export function toastNotificationId(id: ToastId): string {
 }
 
 function publish(
-  status: V2NotificationFeedback["status"],
+  status: NotificationFeedback["status"],
   message: JSX.Element,
   options: ExternalToast = {}
 ): ToastId {
@@ -114,7 +114,7 @@ function publish(
   const issuedScope = issuedScopeFor(id)
   if (
     issuedScope !== undefined &&
-    issuedScope !== getV2NotificationScopeRevision()
+    issuedScope !== getNotificationScopeRevision()
   )
     return id
   const notificationId = toastNotificationId(id)
@@ -142,8 +142,8 @@ function publish(
           ? 8000
           : 5000)
   const record: ToastT = { ...options, id, title: message, type: status }
-  const actions: NonNullable<V2NotificationFeedback["actions"]>[number][] = []
-  const handlers: NonNullable<V2NotificationRuntime["actions"]> = {}
+  const actions: NonNullable<NotificationFeedback["actions"]>[number][] = []
+  const handlers: NonNullable<NotificationRuntime["actions"]> = {}
   for (const [key, action] of [
     ["action", options.action],
     ["cancel", options.cancel],
@@ -155,15 +155,15 @@ function publish(
       role: key === "action" ? "primary" : "secondary",
     })
     handlers[key] =
-      action.onClick ?? (() => dismissV2NotificationPeek(notificationId))
+      action.onClick ?? (() => dismissNotificationPeek(notificationId))
   }
-  setV2NotificationRuntime(notificationId, {
+  setNotificationRuntime(notificationId, {
     actions: handlers,
     content: { title: message, description: options.description },
     onDismiss: () => options.onDismiss?.(record),
     onAutoClose: () => options.onAutoClose?.(record),
   })
-  upsertV2Notification({
+  upsertNotification({
     id: notificationId,
     kind: options.kind ?? "system",
     title: textContent(message) || "Notification",
@@ -185,18 +185,18 @@ function publish(
       progress: options.progress,
     },
   })
-  enqueueV2NotificationPeek(notificationId)
+  enqueueNotificationPeek(notificationId)
   return id
 }
 
 function dismiss(id?: ToastId): ToastId | undefined {
   const ids =
     id === undefined
-      ? getV2NotificationIds().filter((id) => id.startsWith("feedback:"))
+      ? getNotificationIds().filter((id) => id.startsWith("feedback:"))
       : [toastNotificationId(id)]
   for (const notificationId of ids) {
-    dismissV2NotificationPeek(notificationId)
-    removeV2Notification(notificationId)
+    dismissNotificationPeek(notificationId)
+    removeNotification(notificationId)
   }
   return id
 }
@@ -206,7 +206,7 @@ function promise<T>(
   options?: PromiseData<T>
 ): ToastId | undefined {
   if (!options) return undefined
-  const revision = getV2NotificationScopeRevision()
+  const revision = getNotificationScopeRevision()
   let id = options.id
   const initial = {
     ...options,
@@ -229,7 +229,7 @@ function promise<T>(
       : copy
   void task
     .then((value) => {
-      if (revision !== getV2NotificationScopeRevision()) return
+      if (revision !== getNotificationScopeRevision()) return
       if (
         value &&
         typeof value === "object" &&
@@ -252,7 +252,7 @@ function promise<T>(
       } else if (id !== undefined) dismiss(id)
     })
     .catch((error: unknown) => {
-      if (revision !== getV2NotificationScopeRevision()) return
+      if (revision !== getNotificationScopeRevision()) return
       if (options.error !== undefined) {
         const message =
           typeof options.error === "function"

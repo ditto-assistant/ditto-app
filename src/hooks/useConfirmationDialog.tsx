@@ -18,8 +18,8 @@ import {
   DrawerDialogContext,
 } from "@/components/ui/dialog"
 import { msg, useT } from "@/i18n"
-import { onV2NotificationScopeReset } from "@/components/v2/v2Notifications"
-import { getNotificationPendingLabel } from "@/components/v2/notificationActionLabel"
+import { onNotificationScopeReset } from "@/components/notifications/notificationList"
+import { getNotificationPendingLabel } from "@/components/notifications/notificationActionLabel"
 import type { JSX } from "@solidjs/web"
 
 export interface ConfirmationDialogConfig {
@@ -194,7 +194,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
     setPendingAction(null)
     setError("")
   }
-  onCleanup(onV2NotificationScopeReset(clearRequests))
+  onCleanup(onNotificationScopeReset(clearRequests))
   onCleanup(() => {
     disposed = true
     clearRequests()
@@ -223,7 +223,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
             dialogContent = element
           }}
           tabindex={-1}
-          class="v2-feedback-dialog v2-confirmation-drawer"
+          class="feedback-dialog v2-confirmation-drawer"
           aria-busy={pending()}
           hideCloseButton={pending()}
           onOpenAutoFocus={(event) => {
@@ -241,9 +241,9 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
           }}
         >
           <Show when={config()}>
-            <DialogHeader class="v2-feedback-dialog-header">
-              <div class="v2-top-drawer-feedback-heading">
-                <span class="v2-top-drawer-feedback-icon" aria-hidden="true">
+            <DialogHeader class="feedback-dialog-header">
+              <div class="top-drawer-feedback-heading">
+                <span class="top-drawer-feedback-icon" aria-hidden="true">
                   <Show
                     when={config()!.variant === "destructive"}
                     fallback={<Info size={20} />}
@@ -251,35 +251,35 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
                     <TriangleAlert size={20} />
                   </Show>
                 </span>
-                <DialogTitle class="v2-top-drawer-feedback-title">
+                <DialogTitle class="top-drawer-feedback-title">
                   {config()!.title}
                 </DialogTitle>
               </div>
               <DialogDescription
                 as="div"
-                class="v2-top-drawer-feedback-description w-full"
+                class="top-drawer-feedback-description w-full"
               >
                 {config()!.content}
               </DialogDescription>
             </DialogHeader>
             <Show when={error()}>
-              <div role="alert" class="v2-feedback-dialog-error">
+              <div role="alert" class="feedback-dialog-error">
                 <TriangleAlert size={20} aria-hidden="true" />
                 <p>{error()}</p>
               </div>
             </Show>
-            <DialogFooter class="v2-confirmation-actions">
+            <DialogFooter class="confirmation-actions">
               <Button
                 ref={(element: HTMLElement) => {
                   confirmButton = element as HTMLButtonElement
                 }}
                 variant="default"
-                class="v2-notification-action is-primary"
+                class="notification-action is-primary"
                 onClick={handleConfirm}
                 disabled={pending()}
                 aria-busy={pendingAction() === "confirm" ? "true" : "false"}
               >
-                <span class="v2-notification-action-label">
+                <span class="notification-action-label">
                   <span class="is-reserved" aria-hidden="true">
                     {config()!.confirmLabel || t(msg("Confirm"))}
                   </span>
@@ -308,12 +308,12 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
                   cancelButton = element as HTMLButtonElement
                 }}
                 variant="ghost"
-                class="v2-notification-action"
+                class="notification-action"
                 onClick={handleCancel}
                 disabled={pending()}
                 aria-busy={pendingAction() === "cancel" ? "true" : "false"}
               >
-                <span class="v2-notification-action-label">
+                <span class="notification-action-label">
                   <span class="is-reserved" aria-hidden="true">
                     {config()!.cancelLabel || t(msg("Cancel"))}
                   </span>

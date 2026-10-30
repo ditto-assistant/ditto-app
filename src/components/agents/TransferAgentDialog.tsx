@@ -286,7 +286,7 @@ export const TransferAgentDialog: Component<{
           }
         >
           {(transfer) => (
-            <div role="status" class="v2-feedback-callout space-y-1">
+            <div role="status" class="feedback-callout space-y-1">
               <p class="font-medium">
                 <T>
                   Waiting for @

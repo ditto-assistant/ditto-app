@@ -233,7 +233,7 @@ export function ModalProvider(props: ModalProviderProps) {
           </DialogHeader>
           <Show when={updateApplyError()}>
             {(error) => (
-              <p role="alert" class="v2-feedback-callout">
+              <p role="alert" class="feedback-callout">
                 {error()}
               </p>
             )}
@@ -250,7 +250,7 @@ export function ModalProvider(props: ModalProviderProps) {
                 applyUpdate()
               }}
             >
-              <span class="v2-notification-action-label">
+              <span class="notification-action-label">
                 <span class="is-reserved" aria-hidden="true">
                   {t(msg("Reload Ditto"))}
                 </span>

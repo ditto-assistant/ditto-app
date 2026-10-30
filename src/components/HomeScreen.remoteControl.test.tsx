@@ -85,10 +85,10 @@ vi.mock("@/hooks/useWhatsNew", () => ({
 vi.mock("@/lib/platform", () => ({ isNativePlatform: () => true }))
 vi.mock("@/lib/prefetchModals", () => ({ prefetchModals: vi.fn() }))
 vi.mock("@/lib/updateService", () => ({ getUpdateState: () => ({}) }))
-vi.mock("@/components/v2/V2FilesDirectory", () => ({
-  V2FilesDirectoryProvider: (props: any) => props.children,
+vi.mock("@/components/files/FilesDirectory", () => ({
+  FilesDirectoryProvider: (props: any) => props.children,
 }))
-vi.mock("@/components/v2/V2Shell", () => ({
+vi.mock("@/components/shell/Shell", () => ({
   default: (props: any) => props.chatFeed,
 }))
 vi.mock("@/components/PendingOnboardingSetups", () => ({

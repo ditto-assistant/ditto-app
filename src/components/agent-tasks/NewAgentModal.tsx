@@ -245,7 +245,7 @@ export function SingleAgentTab(props: {
       <BillingPicker current={billingMode()} onPick={setBillingMode} />
 
       <Show when={errorMsg()}>
-        <div role="alert" class="v2-feedback-callout">
+        <div role="alert" class="feedback-callout">
           {errorMsg()}
         </div>
       </Show>
@@ -440,7 +440,7 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
           <BillingPicker current={billingMode()} onPick={setBillingMode} />
 
           <Show when={errorMsg()}>
-            <div role="alert" class="v2-feedback-callout">
+            <div role="alert" class="feedback-callout">
               {errorMsg()}
             </div>
           </Show>
@@ -489,7 +489,7 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
           </Show>
 
           <Show when={errorMsg()}>
-            <div role="alert" class="v2-feedback-callout">
+            <div role="alert" class="feedback-callout">
               {errorMsg()}
             </div>
           </Show>
@@ -571,7 +571,7 @@ function PlannedPreview(props: { workflow: AgentWorkflow }) {
 
   return (
     <>
-      <div role="status" class="v2-feedback-callout">
+      <div role="status" class="feedback-callout">
         <div class="text-xs font-medium text-muted-foreground">
           <T>Planned:</T>{" "}
           <Plural

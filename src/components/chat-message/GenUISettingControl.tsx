@@ -1,4 +1,4 @@
-import { Check, Loader2, X } from "@/components/v2/V2AppIcons"
+import { Check, Loader2, X } from "@/components/shell/AppIcons"
 import {
   type Component,
   createMemo,
@@ -212,13 +212,13 @@ export const GenUISettingControl: Component<{
 
   return (
     <section
-      class="v2-gen-ui-setting-control"
+      class="gen-ui-setting-control"
       aria-label={`${props.control.label} setting`}
     >
       <Switch>
         <Match when={status() === "applied"}>
-          <div class="v2-gen-ui-setting-receipt" role="status">
-            <span class="v2-gen-ui-setting-receipt-icon" aria-hidden="true">
+          <div class="gen-ui-setting-receipt" role="status">
+            <span class="gen-ui-setting-receipt-icon" aria-hidden="true">
               <Check />
             </span>
             <span>
@@ -231,8 +231,8 @@ export const GenUISettingControl: Component<{
           </div>
         </Match>
         <Match when={status() === "dismissed"}>
-          <div class="v2-gen-ui-setting-receipt" role="status">
-            <span class="v2-gen-ui-setting-receipt-icon" aria-hidden="true">
+          <div class="gen-ui-setting-receipt" role="status">
+            <span class="gen-ui-setting-receipt-icon" aria-hidden="true">
               <X />
             </span>
             <span>
@@ -262,13 +262,13 @@ export const GenUISettingControl: Component<{
                 (!voices.isPending && !voices.isError)
               }
               fallback={
-                <div class="v2-gen-ui-setting-loading">
+                <div class="gen-ui-setting-loading">
                   <Loader2 aria-hidden="true" /> Loading choices…
                 </div>
               }
             >
               <div
-                class="v2-gen-ui-setting-options"
+                class="gen-ui-setting-options"
                 role="radiogroup"
                 aria-label={props.control.label}
               >
@@ -281,7 +281,7 @@ export const GenUISettingControl: Component<{
                         selected() === option.value ? "true" : "false"
                       }
                       class={cn(
-                        "v2-gen-ui-setting-option",
+                        "gen-ui-setting-option",
                         selected() === option.value && "is-selected"
                       )}
                       onClick={() => setSelected(option.value)}
@@ -303,12 +303,12 @@ export const GenUISettingControl: Component<{
           </Show>
 
           <Show when={status() === "error"}>
-            <p class="v2-gen-ui-error" role="alert">
+            <p class="gen-ui-error" role="alert">
               {error()}
             </p>
           </Show>
 
-          <div class="v2-gen-ui-setting-actions">
+          <div class="gen-ui-setting-actions">
             <Button
               type="button"
               variant="outline"

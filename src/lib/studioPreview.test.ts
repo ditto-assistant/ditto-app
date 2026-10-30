@@ -15,7 +15,7 @@ describe("Studio internal preview gate", () => {
       vi.stubEnv("VITE_STUDIO_INTERNAL_PREVIEW", flag)
       vi.resetModules()
       const { parsePathToView, buildViewPath } = await import("./viewRoutes")
-      const { V2_PRIMARY_DESTINATIONS } = await import("./v2Shell")
+      const { PRIMARY_DESTINATIONS } = await import("./shell")
 
       expect(parsePathToView("/studio").surface).toBe(
         enabled ? "studio" : "new-chat"
@@ -28,7 +28,7 @@ describe("Studio internal preview gate", () => {
           memoriesTab: "map",
         })
       ).toBe(enabled ? "/studio" : "/")
-      expect(V2_PRIMARY_DESTINATIONS.some((item) => item.id === "studio")).toBe(
+      expect(PRIMARY_DESTINATIONS.some((item) => item.id === "studio")).toBe(
         enabled
       )
     }

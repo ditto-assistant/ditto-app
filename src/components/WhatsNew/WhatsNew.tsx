@@ -73,7 +73,7 @@ function ReleaseNotesError(props: {
         fallback={
           <button
             type="button"
-            class="v2-notification-action is-primary"
+            class="notification-action is-primary"
             onClick={() => props.onRetry()}
           >
             <T>Try again</T>
@@ -82,12 +82,12 @@ function ReleaseNotesError(props: {
       >
         <button
           type="button"
-          class="v2-notification-action is-primary"
+          class="notification-action is-primary"
           disabled={updateApplying()}
           aria-busy={updateApplying() ? "true" : "false"}
           onClick={() => applyUpdate()}
         >
-          <span class="v2-notification-action-label">
+          <span class="notification-action-label">
             <span class="is-reserved" aria-hidden="true">
               <T>Reload Ditto</T>
             </span>
@@ -243,7 +243,7 @@ export default function WhatsNew() {
       onOpenChange={(open) => !open && !updateApplying() && closeWhatsNew()}
     >
       <DialogContent
-        class="v2-feedback-dialog whats-new-drawer"
+        class="feedback-dialog whats-new-drawer"
         hideCloseButton={updateApplying()}
         aria-busy={updateApplying() ? "true" : "false"}
         onEscapeKeyDown={(event) => {
@@ -253,16 +253,16 @@ export default function WhatsNew() {
           if (updateApplying()) event.preventDefault()
         }}
       >
-        <DialogHeader class="v2-feedback-dialog-header">
-          <div class="v2-top-drawer-feedback-heading">
-            <span class="v2-top-drawer-feedback-icon" aria-hidden="true">
+        <DialogHeader class="feedback-dialog-header">
+          <div class="top-drawer-feedback-heading">
+            <span class="top-drawer-feedback-icon" aria-hidden="true">
               <FileText size={20} />
             </span>
-            <DialogTitle class="v2-top-drawer-feedback-title">
+            <DialogTitle class="top-drawer-feedback-title">
               <T>What’s new</T>
             </DialogTitle>
           </div>
-          <DialogDescription class="v2-top-drawer-feedback-description">
+          <DialogDescription class="top-drawer-feedback-description">
             <T>
               Ditto <Var>v{selectedWhatsNewVersion()}</Var>
             </T>

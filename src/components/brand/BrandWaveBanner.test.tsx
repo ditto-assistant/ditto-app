@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import BrandWaveBanner from "./BrandWaveBanner"
 
-vi.mock("@/components/v2/V2MobileSidebarWave", () => ({
+vi.mock("@/components/shell/MobileSidebarWave", () => ({
   default: () => <div data-testid="shared-kit-wave" />,
 }))
 

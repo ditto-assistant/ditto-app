@@ -11,8 +11,8 @@ import {
   publishChatSocketConnected,
 } from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
-import V2RemoteSessions from "@/components/v2/V2RemoteSessions"
-import { v2ChatHeaderTitle } from "@/components/v2/v2ChatHeaderTitle"
+import RemoteSessions from "@/components/shell/RemoteSessions"
+import { chatHeaderTitle } from "@/components/shell/chatHeaderTitle"
 import {
   CONNECTOR_SESSIONS_RECOVERY_POLL_MS,
   connectorSessionsRecoveryInterval,
@@ -280,7 +280,7 @@ describe("ThreadProvider", () => {
       (context) => (
         <>
           <h1>
-            {v2ChatHeaderTitle(
+            {chatHeaderTitle(
               context.activeThreadId(),
               context.sessions(),
               context.sidebarAgents(),
@@ -289,7 +289,7 @@ describe("ThreadProvider", () => {
           </h1>
           <textarea aria-label="Draft" />
           <div data-testid="reading-position" />
-          <V2RemoteSessions />
+          <RemoteSessions />
         </>
       )
     )
