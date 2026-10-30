@@ -474,6 +474,40 @@ describe("ChatAppDialog connection diagnostics", () => {
 })
 
 describe("ChatAppDialog connection flow", () => {
+  it("explains Slack's read and write permissions before connecting", () => {
+    const app: ChatApp = {
+      id: "slack",
+      name: "Slack",
+      logoKey: "slack",
+      description: "",
+      connector: {
+        id: "slack",
+        name: "Slack",
+        authKind: "oauth",
+        logoKey: "slack",
+        description: "",
+        enabled: true,
+        comingSoon: false,
+        officialApi: true,
+        setupSummary: "",
+        setupUrl: "",
+      },
+      bot: null,
+      botInstalls: 0,
+      connected: false,
+      needsAttention: false,
+      comingSoon: false,
+    }
+    renderDialog(() => app)
+
+    expect(
+      screen.getByText(/Ditto can read your Slack conversations and files/)
+    ).toHaveTextContent(
+      "send messages and upload files as you, and manage conversations"
+    )
+    expect(screen.queryByText(/authorize read-only access/)).toBeNull()
+  })
+
   it.each([
     ["whatsapp", "WhatsApp"],
     ["googlemessages", "Google Messages"],
