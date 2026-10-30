@@ -70,7 +70,7 @@ const DocumentSearch = Extension.create({
             if (match)
               return DecorationSet.create(transaction.doc, [
                 Decoration.inline(match.from, match.to, {
-                  class: "v2-doc-search-match",
+                  "data-search-match": "",
                   style: "background-color: #ffdf80; color: #202124;",
                 }),
               ])

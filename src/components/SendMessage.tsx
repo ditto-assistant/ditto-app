@@ -9591,7 +9591,7 @@ export default function SendMessage(props: SendMessageProps) {
                           </For>
                         </div>
                       </div>
-                      <div class="composer-model-drawer-section v2-composer-model-identity-section">
+                      <div class="composer-model-drawer-section">
                         <div class="composer-context-menu-label">Model</div>
                         <button
                           type="button"
@@ -9964,7 +9964,7 @@ export default function SendMessage(props: SendMessageProps) {
                       class="flex shrink-0 items-center justify-end gap-1.5"
                     >
                       <Show when={!codeChromeActive()}>
-                        <div class="v2-composer-memory-slot">
+                        <div>
                           <DropdownMenu placement="top-end">
                             <Tooltip>
                               <TooltipTrigger asChild>

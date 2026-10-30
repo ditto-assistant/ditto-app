@@ -37,7 +37,7 @@ describe("ReceiptsSection charge precision", () => {
     const reported = vi.spyOn(console, "error").mockImplementation(() => {})
     try {
       const { container } = render(() => <ReceiptsSection />)
-      expect(container.querySelector(".v2-receipts-settings")).not.toBeNull()
+      expect(container.querySelector(".receipts-settings")).not.toBeNull()
       expect(reported).not.toHaveBeenCalled()
     } finally {
       reported.mockRestore()

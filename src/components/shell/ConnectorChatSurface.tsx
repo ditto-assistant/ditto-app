@@ -5026,9 +5026,7 @@ const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
                         completeMention(participant)
                       }}
                     >
-                      <span class="v2-connector-mention-name">
-                        {participant.name}
-                      </span>
+                      <span>{participant.name}</span>
                       <Show when={participant.username}>
                         <span class="connector-mention-handle">
                           @{participant.username}

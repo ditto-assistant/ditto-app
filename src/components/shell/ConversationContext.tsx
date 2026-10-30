@@ -122,7 +122,7 @@ export function ConversationMemories() {
   const memories = useMemoryViewer()
   const context = createMemo(() => conversationContext(history.messages()))
   return (
-    <div class="conversation-context v2-context-memories">
+    <div class="conversation-context context-memories">
       <Show when={context().recalled.length > 0}>
         <details class="contact-resource-disclosure">
           <summary>

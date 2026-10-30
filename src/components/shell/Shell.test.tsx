@@ -987,7 +987,7 @@ describe("Shell desktop sidebar", () => {
     // One toggle, owned by the shell rather than the sidebar, so collapsing
     // the panel can never take the control with it.
     const toggle = screen.getByRole("button", { name: "Expand sidebar" })
-    expect(toggle).toHaveClass("v2-shell-sidebar-toggle")
+    expect(toggle).toHaveClass("shell-sidebar-toggle")
     expect(toggle.closest(".shell-sidebar-controls")).not.toBeNull()
     expect(studioSidebar).not.toContainElement(toggle)
     expect(sidebar).not.toContainElement(toggle)

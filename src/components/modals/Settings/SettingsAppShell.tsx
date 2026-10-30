@@ -147,7 +147,6 @@ export const SettingsAppRow: Component<{
                     status={props.status}
                     availableLabel={props.availableLabel}
                     compact
-                    class="v2-connection-summary-status"
                   />
                 </Show>
                 <span class="connection-summary-copy">{props.summary}</span>

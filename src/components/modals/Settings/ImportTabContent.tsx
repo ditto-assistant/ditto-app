@@ -498,7 +498,7 @@ export default function ImportTabContent() {
   )
 
   return (
-    <SettingsPage class="v2-settings-import-page">
+    <SettingsPage class="settings-import-page">
       <SettingsIntro
         title={<T>Import memory</T>}
         description={

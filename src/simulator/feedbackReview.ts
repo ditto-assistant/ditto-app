@@ -243,7 +243,7 @@ export function installSimulatorFeedbackReview(
       const button = await waitFor(() =>
         [
           ...document.querySelectorAll<HTMLButtonElement>(
-            ".v2-confirmation-drawer .confirmation-actions button"
+            ".confirmation-drawer .confirmation-actions button"
           ),
         ].find(
           (entry) =>
@@ -257,8 +257,8 @@ export function installSimulatorFeedbackReview(
       await waitFor(() =>
         visible(
           name === "confirmation-pending"
-            ? '.v2-confirmation-drawer[aria-busy="true"]'
-            : ".v2-confirmation-drawer .feedback-dialog-error"
+            ? '.confirmation-drawer[aria-busy="true"]'
+            : ".confirmation-drawer .feedback-dialog-error"
         )
       )
     } else if (name === "history-expanded" || name === "history-pending") {
@@ -886,7 +886,7 @@ export function installSimulatorFeedbackReview(
           },
         })
         await waitFor(() => {
-          const drawer = visible(".v2-confirmation-drawer")
+          const drawer = visible(".confirmation-drawer")
           return (
             !!drawer &&
             normalize(

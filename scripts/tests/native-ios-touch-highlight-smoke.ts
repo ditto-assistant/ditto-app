@@ -20,7 +20,7 @@ try {
       <button id="current" class="chat-contact-row is-active" aria-current="page">Main Ditto</button>
       <button id="other" class="chat-contact-row">Instruction keeper</button>
       <div class="chat-contact-group__list"><div class="chat-conversation-row">
-        <button id="thread" class="v2-chat-conversation-button">Another chat</button>
+        <button id="thread" class="chat-conversation-button">Another chat</button>
       </div></div>
       <button id="new" class="chat-contact-group__new">New chat</button>
       <div class="chat-contact-detail is-embedded">

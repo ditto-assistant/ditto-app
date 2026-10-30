@@ -281,7 +281,7 @@ const APIKeysTabContent: Component<{
           focusedProviderID = requested
           requestAnimationFrame(() => {
             detailHeading
-              ?.closest(".v2-usage-provider-disclosure")
+              ?.closest(".usage-provider-disclosure")
               ?.scrollIntoView({ block: "start" })
             detailHeading?.focus({ preventScroll: true })
           })
@@ -572,7 +572,7 @@ const APIKeysTabContent: Component<{
         )
       }
     >
-      <div class="v2-usage-provider-toolbar settings-toolbar min-w-0 overflow-x-auto">
+      <div class="settings-toolbar min-w-0 overflow-x-auto">
         <div
           class="usage-provider-categories flex min-w-0 rounded-md border bg-muted/30 p-1"
           role="group"

@@ -709,17 +709,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           {(provenance) => (
                             <button
                               type="button"
-                              class="v2-gen-ui-provenance"
+                              data-gen-ui-provenance
                               onClick={() => reviveGenUICard(provenance().uiId)}
                             >
                               <span aria-hidden="true">▣</span>
-                              <span class="v2-gen-ui-provenance-title">
-                                {provenance().cardTitle}
-                              </span>
+                              <span>{provenance().cardTitle}</span>
                               <Show when={provenance().actionLabel}>
-                                <span class="v2-gen-ui-provenance-action">
-                                  · {provenance().actionLabel}
-                                </span>
+                                <span>· {provenance().actionLabel}</span>
                               </Show>
                             </button>
                           )}

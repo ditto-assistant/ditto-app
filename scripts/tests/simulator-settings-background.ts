@@ -65,7 +65,7 @@ for (const scenario of cases) {
             )
             .first()
           if (tab === "usage" && scenario.platform === "android") {
-            await content.locator(".v2-usage-provider-disclosure").waitFor()
+            await content.locator(".usage-provider-disclosure").waitFor()
           } else if (tab === "usage") {
             await content
               .getByText("Ditto billing", { exact: true })

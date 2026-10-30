@@ -844,7 +844,7 @@ export const NotificationsPopover: Component = () => {
         <h2>Notifications</h2>
         <button
           type="button"
-          class="top-drawer-icon-button v2-notifications-close"
+          class="top-drawer-icon-button"
           aria-label="Close notifications"
           onClick={closeAndRestoreFocus}
         >

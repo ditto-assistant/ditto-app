@@ -13,7 +13,7 @@ export default function AgentsSurface() {
   return (
     <Loading
       fallback={
-        <div class="v2-settings-status" role="status">
+        <div class="settings-status" role="status">
           <T>Loading integrations…</T>
         </div>
       }

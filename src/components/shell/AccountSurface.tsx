@@ -922,7 +922,7 @@ function AccountLanding(props: {
         </Loading>
 
         <section
-          class="profile-section v2-profile-connections"
+          class="profile-section"
           aria-labelledby="v2-connected-services"
         >
           <header class="profile-section-heading">
@@ -962,7 +962,7 @@ function AccountLanding(props: {
 
         <Show when={connectedAgents().length > 0}>
           <section
-            class="profile-section v2-profile-agents"
+            class="profile-section"
             aria-labelledby="v2-connected-agents"
           >
             <header class="profile-section-heading">
@@ -995,10 +995,7 @@ function AccountLanding(props: {
         </Show>
 
         <Show when={sharedArtifacts().length > 0}>
-          <section
-            class="profile-section v2-profile-shared"
-            aria-labelledby="v2-shared-objects"
-          >
+          <section class="profile-section" aria-labelledby="v2-shared-objects">
             <header class="profile-section-heading">
               <h2 id="v2-shared-objects">{t(msg("Shared with you"))}</h2>
               <button

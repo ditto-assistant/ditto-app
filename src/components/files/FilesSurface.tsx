@@ -108,7 +108,7 @@ export default function FilesSurface() {
               <Show
                 when={memoriesSelected()}
                 fallback={
-                  <div class="depth-scroll v2-library-scroll">
+                  <div class="depth-scroll">
                     <Library
                       onOpenMemories={() => {
                         directory.showList()
@@ -319,11 +319,7 @@ function SelectedFilesTray(props: {
         <Show
           when={props.memoryGraphOpen}
           fallback={
-            <div
-              class="v2-memory-files-stack"
-              role="region"
-              aria-label={t(msg("Memories and subjects"))}
-            >
+            <div role="region" aria-label={t(msg("Memories and subjects"))}>
               <MemoryGraphFiles onOpenGraph={props.onOpenMemoryGraph} />
               <h3>{t(msg("Subjects"))}</h3>
               <SubjectDirectory fileTray />
@@ -336,11 +332,7 @@ function SelectedFilesTray(props: {
             aria-label={`${activeGraphTitle()} knowledge graph`}
           >
             <Loading
-              fallback={
-                <div class="v2-memory-files-graph-loading" role="status">
-                  Loading knowledge graph…
-                </div>
-              }
+              fallback={<div role="status">Loading knowledge graph…</div>}
             >
               <SidebarErrorBoundary context="files_memory_map">
                 <MemoryMapView />

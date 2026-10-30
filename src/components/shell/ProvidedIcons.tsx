@@ -531,7 +531,7 @@ export function ProvidedGlyph(props: { name: ProvidedIconName }): JSX.Element {
         stroke-linejoin="round"
       >
         <path
-          class="v2-chat-plus-bubble"
+          data-part="bubble"
           d="M21.4961 12C21.4961 17.2467 17.2428 21.5 11.9961 21.5C10.368 21.5 8.83549 21.0904 7.49609 20.3687C5.62786 19.362 4.37071 20.2979 3.26202 20.4658C3.09383 20.4913 2.92634 20.4302 2.80606 20.31C2.6235 20.1274 2.58875 19.8451 2.6896 19.6074C3.12475 18.5818 3.5243 16.6382 2.9795 15C2.6659 14.057 2.49609 13.0483 2.49609 12C2.49609 6.75329 6.74939 2.5 11.9961 2.5C17.2428 2.5 21.4961 6.75329 21.4961 12Z"
         />
         <g class="chat-plus-mark">
@@ -582,18 +582,18 @@ export function ProvidedGlyph(props: { name: ProvidedIconName }): JSX.Element {
         transform="translate(24 0) scale(-1 1)"
       >
         <path
-          class="v2-folder-stack-front"
+          data-part="front"
           d="M16.2627 9.25H10.75L9.5 10.5H7.73725C5.15571 10.5 3.86494 10.5 3.27143 11.3526C2.67793 12.2052 3.11904 13.4258 4.00126 15.867L5.08545 18.867C5.54545 20.1398 5.77545 20.7763 6.2889 21.1381C6.80235 21.5 7.47538 21.5 8.82143 21.5H15.1786C16.5246 21.5 17.1976 21.5 17.7111 21.1381C18.2245 20.7763 18.4545 20.1398 18.9146 18.867L19.9987 15.867C20.881 13.4258 21.3221 12.2052 20.7286 11.3526C20.1351 10.5 18.8443 9.25 16.2627 9.25Z"
           stroke-linecap="square"
         />
         <path
-          class="v2-folder-stack-middle"
+          data-part="middle"
           d="M5 8V7.25C5 6.55964 5.55964 6 6.25 6H9.25L10.5 4.75H17.5C18.3284 4.75 19 5.42157 19 6.25V8"
           stroke-linecap="round"
           stroke-linejoin="round"
         />
         <path
-          class="v2-folder-stack-rear"
+          data-part="rear"
           d="M7.5 4V3.5C7.5 2.94772 7.94772 2.5 8.5 2.5H10.5L11.5 1.5H15C15.8284 1.5 16.5 2.17157 16.5 3V4"
           stroke-linecap="round"
           stroke-linejoin="round"

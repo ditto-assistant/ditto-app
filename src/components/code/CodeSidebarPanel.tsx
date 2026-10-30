@@ -202,7 +202,7 @@ export function CodeSidebarPanel(props: {
       >
         <BrandIcon name="more" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent class="floating-menu portal-scope v2-studio-organize-menu">
+      <DropdownMenuContent class="floating-menu portal-scope">
         <DropdownMenuSub>
           <DropdownMenuSubTrigger class="composer-context-menu-item">
             <span>
@@ -428,7 +428,7 @@ export function CodeSidebarPanel(props: {
     const activeCount = () => props.entry.tasks.filter(isActiveCodeTask).length
     const label = () => props.entry.name || t(msg("Workflow run"))
     return (
-      <section class="v2-code-workflow-group" aria-label={label()}>
+      <section aria-label={label()}>
         <button
           type="button"
           class="code-workflow-toggle"
