@@ -3014,6 +3014,7 @@
   "Ditto behavior": "Comportamento do Ditto",
   "Ditto billing": "Faturamento Ditto",
   "Ditto can now search through your conversation topics to find exactly what you've talked about before. Ask about a past topic and Ditto will dig into the right subject area to pull up the most relevant memories — giving you answers grounded in your actual history.": "O Ditto agora pode pesquisar seus tópicos de conversa para encontrar exatamente aquilo sobre o que você já falou. Pergunte sobre um tópico anterior e o Ditto consultará a área de assunto correta para encontrar as memórias mais relevantes — oferecendo respostas baseadas no seu histórico real.",
+  "Ditto can read your Slack conversations and files, send messages and upload files as you, and manage conversations. Review the requested permissions in Slack before connecting.": "O Ditto pode ler suas conversas e arquivos do Slack, enviar mensagens e carregar arquivos em seu nome e gerenciar conversas. Confira as permissões solicitadas no Slack antes de conectar.",
   "Ditto can update their understanding again in {{hours}} hours": "Ditto pode atualizar seu entendimento novamente em {{hours}} horas",
   "Ditto can update their understanding once per day. Come back later for fresh insights!": "Ditto pode atualizar seu entendimento uma vez por dia. Volte mais tarde para novas informações!",
   "Ditto can't build this yet": "O Ditto ainda não consegue criar isso",
