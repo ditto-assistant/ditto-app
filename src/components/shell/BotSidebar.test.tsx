@@ -495,6 +495,65 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("button", { name: /Load older/ })).toBeNull()
   })
 
+  it("stops loading the directory by itself once 550 agents are loaded", () => {
+    mocks.agents = () =>
+      Array.from({ length: 550 }, (_, i) => agent(`agent-${i}`))
+    mocks.hasMore = true
+    render(() => <BotSidebar />)
+    flush()
+    expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+  })
+
+  it("shows an agent's newest message and unread count from the directory", () => {
+    mocks.agents = () => [
+      agent("main", {
+        kind: "main",
+        name: "Main Ditto",
+        mainThreadId: "",
+        unreadMessages: 120,
+      }),
+      agent("ops", {
+        name: "Ops agent",
+        metadata: { description: "Keeps the lights on" },
+        unreadChats: 1,
+        unreadMessages: 3,
+        lastMessage: {
+          at: new Date("2026-10-30T10:00:00Z"),
+          threadId: "ops-main",
+          text: "Deploy finished",
+          senderName: "",
+          fromSelf: false,
+        },
+      }),
+      agent("notes", {
+        name: "Notes",
+        unreadChats: 0,
+        unreadMessages: 0,
+        lastMessage: {
+          at: new Date("2026-10-30T09:00:00Z"),
+          threadId: "notes-main",
+          text: "remember the milk",
+          senderName: "",
+          fromSelf: true,
+        },
+      }),
+    ]
+    render(() => <BotSidebar />)
+    const ops = screen.getByText("Deploy finished").closest("button")!
+    // The newest message replaces the description, and the count shows.
+    expect(ops.textContent).toContain("Deploy finished")
+    expect(ops.textContent).not.toContain("Keeps the lights on")
+    expect(ops).toHaveAttribute("data-unread")
+    expect(screen.getByLabelText("3 unread messages")).toHaveTextContent("3")
+    const notes = screen.getByText("You: remember the milk").closest("button")!
+    expect(notes.textContent).toContain("You: remember the milk")
+    expect(notes).not.toHaveAttribute("data-unread")
+    expect(notes.querySelector(".bot-row__count")).toBeNull()
+    expect(screen.getByLabelText("120 unread messages")).toHaveTextContent(
+      "99+"
+    )
+  })
+
   it("folds an agent's recent threads and remembers it", () => {
     mocks.sessions = [
       thread("ops-today", {

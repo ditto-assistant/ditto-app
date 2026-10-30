@@ -1,0 +1,179 @@
+import {
+  type InfiniteData,
+  InfiniteQueryObserver,
+  QueryClient,
+} from "@tanstack/solid-query"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { type ChatSidebarList, ChatSidebarListSchema } from "@/api/chatSidebar"
+import {
+  markAgentDirectoryChatRead,
+  mergeAgentDirectoryHead,
+  refreshAgentDirectoryHeads,
+  refreshSessionsKeepingDirectoryPages,
+} from "./useChatAgentDirectory"
+
+const mocks = vi.hoisted(() => ({ fetch: vi.fn() }))
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: (url: () => string) => mocks.fetch(url()),
+}))
+
+type AgentSeed =
+  | string
+  | { id: string; unreadChats?: number; unreadMessages?: number }
+const page = (agents: AgentSeed[], cursor = ""): ChatSidebarList =>
+  ChatSidebarListSchema.parse({
+    agents: agents.map((agent) =>
+      typeof agent === "string"
+        ? { id: agent, name: agent }
+        : { name: agent.id, ...agent }
+    ),
+    agentNextCursor: cursor,
+  })
+const data = (...pages: ChatSidebarList[]): InfiniteData<ChatSidebarList> => ({
+  pages,
+  pageParams: pages.map((_, i) => (i === 0 ? "" : `c${i}`)),
+})
+const ids = (value: InfiniteData<ChatSidebarList> | undefined) =>
+  value?.pages.map((p) => p.agents.map((agent) => agent.id))
+
+const directoryKey = ["sessions", "", "user", "agent-directory", ""] as const
+/** The pane: an observer that keeps the directory active without fetching. */
+const observeDirectory = () =>
+  new InfiniteQueryObserver(client, {
+    queryKey: directoryKey,
+    queryFn: () => Promise.resolve(page([])),
+    initialPageParam: "",
+    getNextPageParam: () => undefined,
+    enabled: false,
+  }).subscribe(() => {})
+let client: QueryClient
+beforeEach(() => {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  mocks.fetch.mockReset()
+})
+afterEach(() => client.clear())
+
+describe("mergeAgentDirectoryHead", () => {
+  it("puts new agents first, keeps pushed-off ones on the first page and its cursor, and dedupes later pages", () => {
+    const old = data(
+      page(["a", "b", "c"], "after-c"),
+      page(["d", "e"], "after-e")
+    )
+    // "new" is created and "e" became active: both sort to the top.
+    const merged = mergeAgentDirectoryHead(
+      old,
+      page(["new", "e", "a"], "after-a")
+    )
+    expect(ids(merged)).toEqual([["new", "e", "a", "b", "c"], ["d"]])
+    // The old cursor still continues after "c", so "b" and "c" are not lost.
+    expect(merged.pages[0].agentNextCursor).toBe("after-c")
+    expect(merged.pageParams).toEqual(old.pageParams)
+  })
+
+  it("replaces a lone first page, cursor and all", () => {
+    const merged = mergeAgentDirectoryHead(
+      data(page(["a", "b"], "")),
+      page(["new", "a"], "after-a")
+    )
+    expect(ids(merged)).toEqual([["new", "a"]])
+    expect(merged.pages[0].agentNextCursor).toBe("after-a")
+  })
+})
+
+describe("refreshAgentDirectoryHeads", () => {
+  it("reads only the first page of a loaded directory", async () => {
+    client.setQueryData(
+      directoryKey,
+      data(page(["a"], "c1"), page(["b"], "c2"), page(["c"]))
+    )
+    observeDirectory()
+    mocks.fetch.mockResolvedValue(page(["new", "a"], "x"))
+    await refreshAgentDirectoryHeads(client)
+    expect(mocks.fetch).toHaveBeenCalledTimes(1)
+    expect(mocks.fetch.mock.calls[0][0]).toContain("view=agents")
+    expect(mocks.fetch.mock.calls[0][0]).toContain("agentLimit=50")
+    expect(mocks.fetch.mock.calls[0][0]).not.toContain("agentCursor")
+    expect(ids(client.getQueryData(directoryKey))).toEqual([
+      ["new", "a"],
+      ["b"],
+      ["c"],
+    ])
+  })
+
+  it("invalidates the other sessions lanes but not the loaded directory pages", async () => {
+    const recentKey = ["sessions", "", "user", "recent", ""]
+    client.setQueryData(recentKey, { pages: [], pageParams: [] })
+    client.setQueryData(directoryKey, data(page(["a"], "c1"), page(["b"])))
+    observeDirectory()
+    // Hold the head read open so the directory's state is observed before
+    // the merge writes it (a write would clear the invalidated flag).
+    let release!: (value: ChatSidebarList) => void
+    mocks.fetch.mockReturnValue(new Promise((resolve) => (release = resolve)))
+    const done = refreshSessionsKeepingDirectoryPages(client)
+    await vi.waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1))
+    expect(client.getQueryState(recentKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(directoryKey)?.isInvalidated).toBe(false)
+    release(page(["a"], "c1"))
+    await done
+    expect(mocks.fetch).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("refreshAgentDirectoryHeads while the directory is being read", () => {
+  it("waits for an in-flight page read and merges on top, without re-reading every page", async () => {
+    // The pane is paging in the rest of the directory when the socket acks.
+    client.setQueryData(directoryKey, data(page(["a", "b"], "c1")))
+    observeDirectory()
+    const query = client.getQueryCache().find({ queryKey: directoryKey })!
+    query.setState({ fetchStatus: "fetching" })
+    mocks.fetch.mockResolvedValue(page(["new", "a"], "after-a"))
+    const done = refreshAgentDirectoryHeads(client)
+    await vi.waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1))
+    // The continuation lands with the older pages it was reading.
+    client.setQueryData(directoryKey, data(page(["a", "b"], "c1"), page(["c"])))
+    query.setState({ fetchStatus: "idle" })
+    await done
+    expect(mocks.fetch).toHaveBeenCalledTimes(1)
+    expect(client.getQueryState(directoryKey)?.isInvalidated).toBe(false)
+    expect(ids(client.getQueryData(directoryKey))).toEqual([
+      ["new", "a", "b"],
+      ["c"],
+    ])
+  })
+
+  it("only marks an unobserved directory stale", async () => {
+    client.setQueryData(directoryKey, data(page(["a"], "c1"), page(["b"])))
+    await refreshAgentDirectoryHeads(client)
+    expect(mocks.fetch).not.toHaveBeenCalled()
+    expect(client.getQueryState(directoryKey)?.isInvalidated).toBe(true)
+  })
+
+  it("re-reads in full when the head read fails", async () => {
+    client.setQueryData(directoryKey, data(page(["a"], "c1"), page(["b"])))
+    observeDirectory()
+    mocks.fetch.mockRejectedValue(new Error("offline"))
+    await refreshAgentDirectoryHeads(client)
+    expect(client.getQueryState(directoryKey)?.isInvalidated).toBe(true)
+  })
+})
+
+describe("markAgentDirectoryChatRead", () => {
+  it("takes one chat and its messages off the agent's count", () => {
+    client.setQueryData(
+      directoryKey,
+      data(page([{ id: "helper", unreadChats: 2, unreadMessages: 5 }, "other"]))
+    )
+    markAgentDirectoryChatRead(client, { kgID: "", uid: "user" }, "helper", 3)
+    const helper =
+      client.getQueryData<InfiniteData<ChatSidebarList>>(directoryKey)?.pages[0]
+        .agents[0]
+    expect(helper?.unreadChats).toBe(1)
+    expect(helper?.unreadMessages).toBe(2)
+    markAgentDirectoryChatRead(client, { kgID: "", uid: "user" }, "helper", 9)
+    const cleared =
+      client.getQueryData<InfiniteData<ChatSidebarList>>(directoryKey)?.pages[0]
+        .agents[0]
+    expect(cleared?.unreadChats).toBe(0)
+    expect(cleared?.unreadMessages).toBe(0)
+  })
+})

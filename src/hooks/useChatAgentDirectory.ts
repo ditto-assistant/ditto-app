@@ -1,5 +1,8 @@
 import {
   type InfiniteData,
+  type Query,
+  type QueryClient,
+  type QueryKey,
   useInfiniteQuery,
   useQueryClient,
 } from "@tanstack/solid-query"
@@ -25,12 +28,211 @@ import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
  * Agents per directory page. The first page stays small: it is what the pane
  * and the contacts list wait on before showing anything, and the contacts
  * list pages the rest only on request. Continuation pages ask for the
- * backend's cap, 100 (`sidebarAgentLimit` in backend
- * pkg/api/v3/chat_sidebar.go; larger values are clamped to it), because the
- * agent pane reads the whole directory one round trip after another.
+ * backend's directory cap, 500 (`sidebarDirectoryAgentLimit` in backend
+ * pkg/api/v3/chat_sidebar.go; larger values are clamped to it), so the agent
+ * pane reads a heavy account's whole directory in one more round trip. An
+ * older backend clamps to 100 and the pane simply pages more.
  */
 export const AGENT_DIRECTORY_FIRST_PAGE = 50
-export const AGENT_DIRECTORY_NEXT_PAGE = 100
+export const AGENT_DIRECTORY_NEXT_PAGE = 500
+
+/** The directory's cache key: ["sessions", kg, uid, "agent-directory", q]. */
+export const isAgentDirectoryKey = (key: QueryKey): boolean =>
+  key[0] === "sessions" && key[3] === "agent-directory"
+
+function fetchAgentDirectoryPage(
+  key: QueryKey,
+  cursor: string
+): Promise<ChatSidebarList> {
+  const kg = key[1]
+  const uid = key[2]
+  if (typeof uid !== "string" || !uid || typeof kg !== "string")
+    return Promise.reject(new Error("Agent scope is not resolved"))
+  const q = typeof key[4] === "string" ? key[4] : ""
+  return fetchDittoAPIOrThrow(
+    () =>
+      chatSidebarListUrl(uid, {
+        kgID: kg,
+        view: "agents",
+        agentLimit: cursor
+          ? AGENT_DIRECTORY_NEXT_PAGE
+          : AGENT_DIRECTORY_FIRST_PAGE,
+        agentCursor: cursor || undefined,
+        q: q || undefined,
+      }),
+    ChatSidebarListSchema
+  )
+}
+
+/**
+ * Put a fresh first page in front of the pages already loaded, without
+ * re-reading them. Agents the new page carries are taken out of the later
+ * pages (they moved up). Agents the new page pushed off its end stay where
+ * they were, so the first page keeps its old cursor and nothing is skipped.
+ * With a single page loaded the fresh page simply replaces it, cursor and all.
+ *
+ * What this cannot see is an agent removed below the first page; that waits
+ * for the next full read (a resync, a scope change or the minute-long
+ * staleTime on remount).
+ */
+export function mergeAgentDirectoryHead(
+  old: InfiniteData<ChatSidebarList>,
+  head: ChatSidebarList
+): InfiniteData<ChatSidebarList> {
+  const [first, ...rest] = old.pages
+  if (!first || rest.length === 0)
+    return { pages: [head], pageParams: old.pageParams.slice(0, 1) }
+  const fresh = new Set(head.agents.map((agent) => agent.id))
+  const notFresh = (agent: { id: string }) => !fresh.has(agent.id)
+  return {
+    pageParams: old.pageParams,
+    pages: [
+      {
+        ...head,
+        agents: [...head.agents, ...first.agents.filter(notFresh)],
+        agentNextCursor: first.agentNextCursor,
+      },
+      ...rest.map((page) => ({
+        ...page,
+        agents: page.agents.filter(notFresh),
+      })),
+    ],
+  }
+}
+
+/** How long a head refresh waits for an in-flight directory read. */
+const DIRECTORY_SETTLE_TIMEOUT_MS = 30_000
+
+/** Resolves true once the query has no read in flight; false on timeout. */
+function directorySettled(
+  client: QueryClient,
+  query: Query<unknown, Error, unknown, QueryKey>
+): Promise<boolean> {
+  if (query.state.fetchStatus === "idle") return Promise.resolve(true)
+  return new Promise((resolve) => {
+    const finish = (settled: boolean) => {
+      clearTimeout(timer)
+      unsubscribe()
+      resolve(settled)
+    }
+    const timer = setTimeout(() => finish(false), DIRECTORY_SETTLE_TIMEOUT_MS)
+    const unsubscribe = client.getQueryCache().subscribe((event) => {
+      if (event.query === query && query.state.fetchStatus === "idle")
+        finish(true)
+    })
+  })
+}
+
+/**
+ * Refresh every loaded agent directory by its first page only. An infinite
+ * query's invalidation re-reads every loaded page in sequence, which for a
+ * large directory is several requests per socket subscribe. New or newly
+ * active agents sort to the top, so the first page is what can have changed.
+ *
+ * The head read starts now, after the event. A directory read already in
+ * flight (the first page, or the pane paging in the rest) may have started
+ * before it, so the merge waits for that read to land and goes on top of it;
+ * merging earlier would be overwritten by its older pages. A directory with
+ * nothing loaded, one nothing observes, or a read that fails or never
+ * settles, is invalidated instead.
+ */
+export async function refreshAgentDirectoryHeads(
+  client: QueryClient
+): Promise<void> {
+  const queries = client
+    .getQueryCache()
+    .findAll({ predicate: (query) => isAgentDirectoryKey(query.queryKey) })
+  await Promise.allSettled(
+    queries.map(async (query) => {
+      const key = query.queryKey
+      // Nothing shows an unobserved directory (an old search, another
+      // Space): mark it stale and read it if it is shown again.
+      if (query.getObserversCount() === 0) {
+        await client.invalidateQueries({ queryKey: key, exact: true })
+        return
+      }
+      // Settled now so a failure cannot go unhandled while the merge waits.
+      const head = fetchAgentDirectoryPage(key, "").catch(() => undefined)
+      const settled = await directorySettled(client, query)
+      const page = await head
+      if (!page || !settled || !(await directorySettled(client, query))) {
+        await client.invalidateQueries({ queryKey: key, exact: true })
+        return
+      }
+      const loaded = client.getQueryData<InfiniteData<ChatSidebarList>>(key)
+      if (!loaded?.pages.length) {
+        await client.invalidateQueries({ queryKey: key, exact: true })
+        return
+      }
+      client.setQueryData<InfiniteData<ChatSidebarList>>(
+        key,
+        mergeAgentDirectoryHead(loaded, page)
+      )
+    })
+  )
+}
+
+/**
+ * The socket's sessions refresh: every sessions lane is invalidated as before,
+ * except agent directories, which refresh by their first page only.
+ */
+export async function refreshSessionsKeepingDirectoryPages(
+  client: QueryClient
+): Promise<void> {
+  await Promise.all([
+    client.invalidateQueries({
+      queryKey: ["sessions"],
+      predicate: (query) => !isAgentDirectoryKey(query.queryKey),
+    }),
+    refreshAgentDirectoryHeads(client),
+  ])
+}
+
+/**
+ * Clear an agent's unread count by what one chat just stopped contributing,
+ * when that chat is marked read. The directory is not refetched for this.
+ */
+export function markAgentDirectoryChatRead(
+  client: QueryClient,
+  scope: { kgID: string; uid: string },
+  agentId: string,
+  unreadMessages: number
+): void {
+  if (!agentId) return
+  client.setQueriesData<InfiniteData<ChatSidebarList>>(
+    {
+      queryKey: ["sessions", scope.kgID, scope.uid, "agent-directory"],
+    },
+    (old) => {
+      if (
+        !old?.pages.some((page) =>
+          page.agents.some(
+            (agent) => agent.id === agentId && (agent.unreadChats ?? 0) > 0
+          )
+        )
+      )
+        return undefined
+      return {
+        ...old,
+        pages: old.pages.map((page) => ({
+          ...page,
+          agents: page.agents.map((agent) =>
+            agent.id === agentId && (agent.unreadChats ?? 0) > 0
+              ? {
+                  ...agent,
+                  unreadChats: Math.max(0, (agent.unreadChats ?? 0) - 1),
+                  unreadMessages: Math.max(
+                    0,
+                    (agent.unreadMessages ?? 0) - Math.max(1, unreadMessages)
+                  ),
+                }
+              : agent
+          ),
+        })),
+      }
+    }
+  )
+}
 
 /** Agent identities page independently of the activity of their chats. */
 export function useChatAgentDirectory(
@@ -63,25 +265,8 @@ export function useChatAgentDirectory(
   const query = useInfiniteQuery(() => ({
     queryKey: queryKey(),
     enabled: enabled() && !!user()?.uid && kgID() !== undefined,
-    queryFn: async ({ pageParam, queryKey: key }) => {
-      const uid = key[2]
-      const kg = key[1]
-      if (!uid || kg === undefined)
-        throw new Error("Agent scope is not resolved")
-      return fetchDittoAPIOrThrow(
-        () =>
-          chatSidebarListUrl(uid, {
-            kgID: kg,
-            view: "agents",
-            agentLimit: pageParam
-              ? AGENT_DIRECTORY_NEXT_PAGE
-              : AGENT_DIRECTORY_FIRST_PAGE,
-            agentCursor: pageParam || undefined,
-            q: key[4] || undefined,
-          }),
-        ChatSidebarListSchema
-      )
-    },
+    queryFn: ({ pageParam, queryKey: key }) =>
+      fetchAgentDirectoryPage(key, pageParam),
     initialPageParam: "",
     getNextPageParam: (page) => page.agentNextCursor || undefined,
     staleTime: 60_000,

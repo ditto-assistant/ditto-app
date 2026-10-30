@@ -92,8 +92,10 @@ import {
   planQueueSnapshot,
   planStreamEvent,
   type QueueSnapshotPatch,
+  SESSIONS_HEAD_REFRESH,
   workflowSuggestionFromChatEvent,
 } from "@/lib/chatSocketBridge"
+import { refreshSessionsKeepingDirectoryPages } from "@/hooks/useChatAgentDirectory"
 import { applyWorkflowSuggestion } from "@/lib/workflowSuggestions"
 import { mergeConnectorMessagePages } from "@/lib/connectorChat"
 import { reconcileConnectorReactionMessage } from "@/lib/connectorReactionReconciliation"
@@ -231,7 +233,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   const [client, setClient] = createSignal<ChatSocketClient | null>(null)
   const [capabilities, setCapabilities] = createSignal<readonly string[]>([])
   const connectorInvalidations = createQueryInvalidationQueue((queryKey) =>
-    invalidateConnectorQuery(queryClient, queryKey)
+    queryKey[0] === SESSIONS_HEAD_REFRESH[0]
+      ? refreshSessionsKeepingDirectoryPages(queryClient)
+      : invalidateConnectorQuery(queryClient, queryKey)
   )
 
   // Lifecycle state lives OUTSIDE signals so the create/teardown effect does

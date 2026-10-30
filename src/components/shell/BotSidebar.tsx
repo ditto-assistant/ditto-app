@@ -52,14 +52,15 @@ const agentDescription = (agent: ChatAgent): string => {
 }
 
 /**
- * Directory pages the pane loads by itself. The first page can hold nothing
+ * Directory agents the pane loads by itself. The first page can hold nothing
  * listable (Ditto Code, connector agents and coding clients are filtered out,
  * and Ditto may sort later), so the pane keeps reading until the directory
  * ends rather than showing a "Load older" button. Bounded so a huge directory
- * cannot download forever (550 agents: 50, then 100 a page); search still
- * reaches the rest.
+ * cannot download forever; search still reaches the rest. Counted in agents,
+ * not pages: the current backend sends 50 then 500 (two requests), and an
+ * older one that clamps pages to 100 still stops at the same size.
  */
-const AUTO_DIRECTORY_PAGES = 5
+const AUTO_DIRECTORY_AGENTS = 550
 
 /** Agents whose recent threads the person folded, remembered per browser. */
 const COLLAPSED_KEY = "ditto.v2.agentPane.collapsed"
@@ -179,17 +180,16 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     writeCollapsed(next)
   }
 
-  let autoPages = 0
   createEffect(
     () => ({
       more: directory.hasNextPage(),
       busy: directory.isFetching(),
       failed: directory.isError(),
+      loaded: directory.agents().length,
     }),
     (state) => {
       if (!state.more || state.busy || state.failed) return
-      if (autoPages >= AUTO_DIRECTORY_PAGES) return
-      autoPages += 1
+      if (state.loaded >= AUTO_DIRECTORY_AGENTS) return
       void directory.fetchNextPage()
     }
   )
@@ -308,11 +308,35 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     props.onNavigate?.()
   }
 
+  // The newest message when the directory sent one; otherwise what the
+  // agent is for, or how many chats it has.
+  const lastMessageLine = (agent: ChatAgent): string => {
+    const last = agent.lastMessage
+    if (!last?.text) return ""
+    return last.fromSelf
+      ? t(msg("You: {{text}}"), { text: last.text })
+      : last.text
+  }
   const subtitle = (agent: ChatAgent): string =>
+    lastMessageLine(agent) ||
     agentDescription(agent) ||
     (agent.threadCount > 1
       ? t(msg("{{count}} chats"), { count: agent.threadCount })
       : "")
+  const unreadOf = (agent: ChatAgent): number => agent.unreadMessages ?? 0
+
+  const UnreadCount = (row: { agent: ChatAgent }) => (
+    <Show when={unreadOf(row.agent) > 0}>
+      <span
+        class="bot-row__count"
+        aria-label={t(msg("{{count}} unread messages"), {
+          count: unreadOf(row.agent),
+        })}
+      >
+        {unreadOf(row.agent) > 99 ? "99+" : unreadOf(row.agent)}
+      </span>
+    </Show>
+  )
 
   // Folds an agent's recent threads. It sits on its own line above them,
   // so it costs no width beside the agent's name, and only exists when the
@@ -420,6 +444,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     type="button"
                     class="bot-primary__card"
                     aria-current={isActive(main()) ? "page" : undefined}
+                    data-unread={unreadOf(main()) > 0 ? "" : undefined}
                     onClick={() => openBot(main())}
                   >
                     <AgentAvatar agent={main()} size={40} />
@@ -431,6 +456,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                         <T>Your main agent</T>
                       </span>
                     </span>
+                    <UnreadCount agent={main()} />
                     <Show when={isThreadStreaming(mainThreadOf(main()))}>
                       <span
                         class="bot-row__live"
@@ -614,6 +640,9 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                               aria-current={
                                 isActive(agent()) ? "page" : undefined
                               }
+                              data-unread={
+                                unreadOf(agent()) > 0 ? "" : undefined
+                              }
                               onClick={() => openBot(agent())}
                             >
                               <AgentAvatar agent={agent()} size={36} />
@@ -627,6 +656,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                   </span>
                                 </Show>
                               </span>
+                              <UnreadCount agent={agent()} />
                               <Show
                                 when={isThreadStreaming(mainThreadOf(agent()))}
                               >

@@ -50,6 +50,7 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { markAgentDirectoryChatRead } from "@/hooks/useChatAgentDirectory"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 import { clearChatSurfaceReturn } from "@/lib/chat-scroll"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
@@ -816,6 +817,8 @@ export function ThreadProvider(props: {
     )
       return
     const provider = session.metadata?.provider
+    const agentId = session.agentId || (sessionId === "main" ? "main" : "")
+    const unreadBefore = session.unreadMessages ?? 0
     const requestKey = `${uid}\u0000${kgID}\u0000${sessionId}\u0000${readToken}`
     if (readRequestsInFlight.has(requestKey)) return
     readRequestsInFlight.add(requestKey)
@@ -854,6 +857,12 @@ export function ThreadProvider(props: {
         })
         return
       }
+      markAgentDirectoryChatRead(
+        queryClient,
+        { kgID, uid },
+        agentId,
+        unreadBefore
+      )
       locallyReadTokens.set(selectedRowKey(uid, kgID, sessionId), readToken)
       if (marked.item?.id === sessionId) {
         patchSidebarSession(sessionId, marked.item)
