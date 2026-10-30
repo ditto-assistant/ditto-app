@@ -264,8 +264,8 @@
     "destination": "src/desktop/DesktopComputerController.tsx",
     "sha256": "54ead6e3ff92bf283f4e028a8b52b27b25cacf1a4a0eab2e6ba1ec0889e2975c",
     "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
-    "destinationSha256": "6be459be90b2f6fd24efb0858b53e782d165268b23bbc2b2a2d290fa1ed94fb8",
-    "adaptation": "Reports the desktop_live_mode flag as availability; no cloud computer link (backend#3477 unserved). Solid 2 port (bb79a97b)."
+    "destinationSha256": "36650a0229d712f72e76a3d3c733e52e7cf41ffa2eb01af7bb1581bb70ff64d9",
+    "adaptation": "Reports the desktop_live_mode flag as availability; no cloud computer link (backend#3477 unserved). Solid 2 port (bb79a97b). Connect live client actions from the component body (Solid 2 forbids primitives under an onSettled owner)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

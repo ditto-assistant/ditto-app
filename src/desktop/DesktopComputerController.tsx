@@ -1,4 +1,4 @@
-import { createEffect, onSettled } from "solid-js"
+import { createEffect, onCleanup, onSettled } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { computerLiveBridge } from "./desktopComputerLive"
@@ -31,12 +31,13 @@ export default function DesktopComputerController() {
     }
   )
   createEffect(auth.user, (user) => answerDesktopLiveTokens(user, desktop))
+  // Connect from the component body: createLiveClientActions creates effects
+  // under the captured owner, and an onSettled owner may not own primitives.
+  onCleanup(connectDesktopLiveActions(desktop))
   onSettled(() => {
     const stopFollowing = followLiveActive(desktop, setDesktopLiveActive)
-    const disconnect = connectDesktopLiveActions(desktop)
     return () => {
       stopFollowing()
-      disconnect()
       setDesktopLiveRouted(false)
     }
   })
