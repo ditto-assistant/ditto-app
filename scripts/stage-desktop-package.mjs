@@ -16,6 +16,25 @@ import { dirname, join, relative, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 
 const root = resolve(".")
+// --release builds the distributable DMG and ZIP from the same immutable
+// snapshot; without it the package is an unpacked app for local smokes.
+const release = process.argv.includes("--release")
+const env = process.env
+// Developer ID signing needs a certificate; notarization needs either an App
+// Store Connect API key or an Apple ID app-specific password.
+const signing = Boolean(env.CSC_LINK || env.CSC_NAME)
+const notarizing = Boolean(
+  (env.APPLE_API_KEY && env.APPLE_API_KEY_ID && env.APPLE_API_ISSUER) ||
+  (env.APPLE_ID && env.APPLE_APP_SPECIFIC_PASSWORD && env.APPLE_TEAM_ID)
+)
+if (
+  release &&
+  env.DITTO_DESKTOP_REQUIRE_SIGNING === "true" &&
+  !(signing && notarizing)
+)
+  throw new Error(
+    "Signed release requested, but Developer ID (CSC_LINK) or notarization credentials are missing."
+  )
 mkdirSync(".tmp", { recursive: true })
 const snapshot = mkdtempSync(resolve(".tmp/desktop-package-"))
 const app = join(snapshot, "app")
@@ -164,6 +183,25 @@ for (const [platform, icon] of [
   ["linux", "icon.png"],
 ])
   config[platform].icon = join(app, "public/icons/desktop", icon)
+if (release) {
+  // The native helpers are built for the host architecture only, so a release
+  // is Apple silicon only until they are built universal.
+  config.mac.target = [
+    { target: "dmg", arch: ["arm64"] },
+    { target: "zip", arch: ["arm64"] },
+  ]
+  if (signing) {
+    delete config.mac.identity
+    config.mac.hardenedRuntime = true
+    config.mac.gatekeeperAssess = false
+    config.mac.entitlements = join(root, "desktop/entitlements.mac.plist")
+    config.mac.entitlementsInherit = join(
+      root,
+      "desktop/entitlements.mac.plist"
+    )
+    config.mac.notarize = notarizing
+  }
+}
 const configFile = join(snapshot, "electron-builder.yml")
 writeFileSync(configFile, stringify(config))
 const files = []
@@ -197,6 +235,10 @@ writeFileSync(
 console.log(
   `Immutable desktop package snapshot: ${snapshot}; files: ${files.length}`
 )
+if (release)
+  console.log(
+    `Desktop release: signing=${signing} notarization=${signing && notarizing}`
+  )
 writeFileSync(".tmp/desktop-package-path.txt", snapshot + "\n")
 const require = createRequire(import.meta.url)
 const result = spawnSync(
@@ -207,7 +249,7 @@ const result = spawnSync(
     configFile,
     "--publish",
     "never",
-    "--dir",
+    ...(release ? ["--mac", "--arm64"] : ["--dir"]),
   ],
   { cwd: root, stdio: "inherit" }
 )

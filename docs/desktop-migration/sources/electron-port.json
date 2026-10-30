@@ -237,15 +237,6 @@
     "repository": "ditto-assistant/ditto-app",
     "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
     "author": "Nick Allen (nicktallen)",
-    "source": "scripts/tests/desktop-release-audit.mjs",
-    "destination": "scripts/tests/desktop-release-audit.mjs",
-    "sha256": "2e3c1844aab257fbc36fce71b7824e5248fe6f5f40b717f1f06ff64e2c5a7472",
-    "destinationSha256": "2e3c1844aab257fbc36fce71b7824e5248fe6f5f40b717f1f06ff64e2c5a7472"
-  },
-  {
-    "repository": "ditto-assistant/ditto-app",
-    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
-    "author": "Nick Allen (nicktallen)",
     "source": "scripts/tests/desktop-security-audit.mjs",
     "destination": "scripts/tests/desktop-security-audit.mjs",
     "sha256": "d2798bd8db64649401179af3474b585657a18583d2f951f46183b7bf560fc8a3",

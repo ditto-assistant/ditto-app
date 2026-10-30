@@ -90,7 +90,7 @@
     "desktop:build": "bun run desktop:build:providers && bun run desktop:build:channels && bun run desktop:build:grok && bun run desktop:build:computer && electron-vite build --config electron.vite.config.ts",
     "desktop:typecheck": "tsgo -p tsconfig.desktop.json",
     "desktop:pack": "bun run desktop:build && node scripts/stage-desktop-package.mjs",
-    "desktop:dist": "bun run desktop:build && electron-builder --publish never --publish never",
+    "desktop:dist": "bun run desktop:build && node scripts/stage-desktop-package.mjs --release",
     "desktop:metrics": "node scripts/tests/desktop-metrics.mjs",
     "desktop:metrics-summary": "node scripts/desktop-metrics-summary.mjs",
     "desktop:artifact-manifest": "node scripts/desktop-artifact-manifest.mjs",
