@@ -144,6 +144,7 @@
     "graphology-layout-noverlap": "^0.4.2",
     "jsqr": "^1.4.0",
     "jszip": "^3.10.1",
+    "katex": "0.18.11",
     "libphonenumber-js": "^1.13.14",
     "lucide-solid": "^0.564.0",
     "marked": "^18.0.0",
