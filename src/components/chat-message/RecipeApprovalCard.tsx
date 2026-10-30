@@ -608,6 +608,10 @@ export const RecipeApprovalCard: Component<{
     }
     return needs
   })
+  // Shown while the person can still act on it; Save points at it only then,
+  // so its aria-describedby never names a node that is not there.
+  const showSetupGuidance = () =>
+    setupNeeds().length > 0 && (state() === "pending" || state() === "error")
   // Once something was missing, say plainly when it no longer is, so the
   // now-enabled Save does not have to be noticed by its colour alone.
   const [wasBlocked, setWasBlocked] = createSignal(false)
@@ -1078,7 +1082,12 @@ export const RecipeApprovalCard: Component<{
 
             {/* What the template still needs, connected right here — no trip
                 to Settings. Create waits until it's in. */}
-            <Show when={missing().length > 0 && state() === "pending"}>
+            <Show
+              when={
+                missing().length > 0 &&
+                (state() === "pending" || state() === "error")
+              }
+            >
               <div
                 ref={(el) => (connectBox = el)}
                 class="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3"
@@ -1398,10 +1407,7 @@ export const RecipeApprovalCard: Component<{
                 needed or filled is announced. */}
             <div aria-live="polite" data-save-guidance>
               <Show
-                when={
-                  setupNeeds().length > 0 &&
-                  (state() === "pending" || state() === "error")
-                }
+                when={showSetupGuidance()}
                 fallback={
                   <Show when={wasBlocked() && state() === "pending"}>
                     <p
@@ -1489,7 +1495,7 @@ export const RecipeApprovalCard: Component<{
                   onClick={() => void onApply()}
                   disabled={state() === "applying" || blocked()}
                   aria-describedby={
-                    setupNeeds().length > 0 ? saveHelpId : undefined
+                    showSetupGuidance() ? saveHelpId : undefined
                   }
                 >
                   <Show

@@ -305,7 +305,10 @@ export const GenUIField: Component<FieldProps> = (props) => {
   }
 
   return (
-    <div class="gen-ui-field" data-invalid={props.error ? "true" : undefined}>
+    <div
+      class="gen-ui-field"
+      data-invalid={props.error || props.invalid ? "true" : undefined}
+    >
       {/* A group of buttons is labelled by its own legend-like label, not by
           a `for` that points at nothing clickable. */}
       <Show

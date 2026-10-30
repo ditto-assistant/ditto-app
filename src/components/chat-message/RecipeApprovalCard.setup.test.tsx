@@ -1,9 +1,17 @@
 import { flush } from "solid-js"
 /// <reference lib="dom" />
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+afterEach(cleanup)
 
 const mocks = vi.hoisted(() => ({
   createRecipe: vi.fn(),
@@ -60,6 +68,12 @@ vi.mock("@/hooks/useAutomations", () => ({
   }),
   useUpdateAutomation: () => ({ isPending: false, mutate: vi.fn() }),
   useDeleteAutomation: () => ({ isPending: false, mutate: vi.fn() }),
+}))
+
+vi.mock("@/components/workflows/ConnectAppButton", () => ({
+  ConnectAppButton: (p: { requirement: { app: string } }) => (
+    <button type="button">Open {p.requirement.app} connection</button>
+  ),
 }))
 
 vi.mock("@/components/recipes/RecipeForm", () => ({
@@ -221,6 +235,25 @@ describe("RecipeApprovalCard missing setup guidance", () => {
     )
     await waitFor(() =>
       expect(screen.getByText(/workflow saved/i)).toBeInTheDocument()
+    )
+  })
+
+  it("names an app still to connect and takes the person to it", () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{ ...proposal, missing: [{ app: "Jira", tools: [] }] }}
+          idempotencyKey="setup-5"
+        />
+      ))
+    )
+    const help = document.getElementById(
+      saveButton().getAttribute("aria-describedby")!
+    )
+    expect(help).toHaveTextContent(/connect jira/i)
+    fireEvent.click(screen.getByRole("button", { name: /^connect jira$/i }))
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /open jira connection/i })
     )
   })
 
