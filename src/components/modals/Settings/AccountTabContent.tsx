@@ -264,6 +264,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
 
   const saveProfile = async (event: Event) => {
     event.preventDefault()
+    // Each save is a new attempt: an earlier refusal no longer describes it,
+    // whether this one fails for another reason or succeeds.
+    setHandleError("")
     const firstName = profileForm.firstName.trim()
     const lastName = profileForm.lastName.trim()
     const handle = profileForm.handle.trim()

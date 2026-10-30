@@ -545,6 +545,74 @@ describe("AccountTabContent", () => {
     expect(screen.queryByTestId("settings-handle-error")).toBeNull()
   })
 
+  it("clears an earlier refusal when the same handle is saved again and fails for another reason", async () => {
+    mocks.setDittoHandle
+      .mockRejectedValueOnce(
+        new DittoBackendError({
+          status: 400,
+          code: "username_reserved",
+          action: "fix_input",
+          message: "username is reserved",
+        })
+      )
+      .mockRejectedValueOnce(
+        new DittoBackendError({
+          status: 500,
+          message: "failed to set username",
+        })
+      )
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const field = screen.getByLabelText("Ditto handle")
+    await fireEvent.input(field, { target: { value: "admin" } })
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await screen.findByTestId("settings-handle-error")
+
+    // Save again without touching the field: the retry fails differently.
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await waitFor(() => expect(mocks.setDittoHandle).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(screen.queryByTestId("settings-handle-error")).toBeNull()
+    )
+    expect(field).not.toHaveAttribute("aria-invalid", "true")
+  })
+
+  it("clears the invalid mark when an embedded retry of the same handle succeeds", async () => {
+    mocks.setDittoHandle.mockRejectedValueOnce(
+      new DittoBackendError({
+        status: 409,
+        code: "username_taken",
+        action: "fix_input",
+        message: "username is already taken",
+      })
+    )
+    mocks.setDittoHandle.mockResolvedValueOnce({ handle: "freed_up" })
+    // The embedded editor stays mounted after a save, so nothing but the
+    // save path itself can clear a refusal shown by the previous attempt.
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    const field = screen.getByLabelText("Ditto handle")
+    await fireEvent.input(field, { target: { value: "freed_up" } })
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await screen.findByTestId("settings-handle-error")
+    expect(field).toHaveAttribute("aria-invalid", "true")
+
+    // The handle became free: saving again, with no input event, succeeds.
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await waitFor(() => expect(mocks.setDittoHandle).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["user", "user-123"])).toMatchObject({
+        handle: "freed_up",
+      })
+    )
+    expect(screen.getByLabelText("Ditto handle")).toBe(field)
+    expect(screen.queryByTestId("settings-handle-error")).toBeNull()
+    expect(field).not.toHaveAttribute("aria-invalid", "true")
+  })
+
   it("keeps successful name changes and retries only the remaining profile fields", async () => {
     mocks.setDittoHandle.mockRejectedValueOnce(new Error("Handle is taken"))
     renderAccount()

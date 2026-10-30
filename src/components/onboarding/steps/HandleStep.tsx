@@ -7,7 +7,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useHandleAvailability, useSetDittoHandle } from "@/hooks/useUser"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
-import { toUserFacingError } from "@/lib/errors"
+import { handleRefusalMessage, notifyError } from "@/lib/errors"
 import type { JSX } from "@solidjs/web"
 
 /**
@@ -59,8 +59,15 @@ export default function HandleStep(props: {
       await setHandle.mutate(handle)
       props.onClaimed()
     } catch (claimError) {
-      // The app's copy for the error's code, never the backend's text.
-      setError(toUserFacingError(claimError, t).message)
+      // A refused handle is the person's to fix, so say why inline. Anything
+      // else is a fault: toast it with a reference and the feedback path.
+      const refusal = handleRefusalMessage(claimError, t)
+      if (refusal) setError(refusal)
+      else
+        notifyError(claimError, t, {
+          operation: t(msg("Couldn't claim your handle")),
+          where: "Onboarding › Handle",
+        })
     }
   }
 
