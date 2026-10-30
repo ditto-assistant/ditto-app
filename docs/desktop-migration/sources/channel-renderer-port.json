@@ -35,8 +35,8 @@
     "source": "apps/desktop/renderer/local-chats.tsx",
     "destination": "src/desktop/local-chat-state.ts",
     "sourceSha256": "749d3f1c0ee50c39fe33295824df11a2aa31cc5418a0dc256034204a6e7821f4",
-    "adaptation": "Extract native channel state and session projections without importing UI/query hooks into shared web navigation. Current app formatting and explicit native-account access retained.",
-    "destinationSha256": "96d4156261dfedd77b440ade3b6fb6ca3fd3c6e72bc90281d376bfd835d556d0"
+    "adaptation": "Extract native channel state and session projections without importing UI/query hooks into shared web navigation. Current app formatting and explicit native-account access retained. Own the module-lifetime session memos with createRoot.",
+    "destinationSha256": "f284769513064e14a2f9452688ef18fac6a68206b510a1614570e1fc6718809d"
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

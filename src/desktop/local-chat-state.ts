@@ -1,4 +1,4 @@
-import { createMemo, createSignal } from "solid-js"
+import { createMemo, createRoot, createSignal } from "solid-js"
 import type { Connection } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
 import type { DesktopChannelBridge } from "@/types/desktopChannels"
@@ -81,40 +81,46 @@ export function initializeLocalChannels() {
       void refreshChannel(event.service)
   })
 }
-export const localSessions = createMemo<Session[]>(() =>
-  localServices.flatMap((service) =>
-    (channels()[service]?.rows ?? []).map((row) => ({
-      id: localSessionID(service, row.id),
-      type: "external" as const,
-      title: [row.title || "Untitled chat", row.guildName]
-        .filter(Boolean)
-        .join(" · "),
-      status: "active",
-      pinned: false,
-      createdAt: row.latestMessageAt || "",
-      updatedAt: row.latestMessageAt || "",
-      metadata: {
-        provider: service,
-        connector: localServiceName(service),
-        source: "desktop-local",
-        threadId: row.id,
-        threadKind: row.kind,
-        chat: row.title,
-        contactHandle: row.handle,
-      },
-    }))
+// Module-lifetime derivations, owned by their own root rather than whichever
+// component first imports this module.
+export const localSessions = createRoot(() =>
+  createMemo<Session[]>(() =>
+    localServices.flatMap((service) =>
+      (channels()[service]?.rows ?? []).map((row) => ({
+        id: localSessionID(service, row.id),
+        type: "external" as const,
+        title: [row.title || "Untitled chat", row.guildName]
+          .filter(Boolean)
+          .join(" · "),
+        status: "active",
+        pinned: false,
+        createdAt: row.latestMessageAt || "",
+        updatedAt: row.latestMessageAt || "",
+        metadata: {
+          provider: service,
+          connector: localServiceName(service),
+          source: "desktop-local",
+          threadId: row.id,
+          threadKind: row.kind,
+          chat: row.title,
+          contactHandle: row.handle,
+        },
+      }))
+    )
   )
 )
-export const localHeaderSession = createMemo(() => {
-  const selected = localSelection()
-  return selected?.conversation
-    ? (localSessions().find(
-        (session) =>
-          session.id ===
-          localSessionID(selected.service, selected.conversation!.id)
-      ) ?? null)
-    : null
-})
+export const localHeaderSession = createRoot(() =>
+  createMemo(() => {
+    const selected = localSelection()
+    return selected?.conversation
+      ? (localSessions().find(
+          (session) =>
+            session.id ===
+            localSessionID(selected.service, selected.conversation!.id)
+        ) ?? null)
+      : null
+  })
+)
 
 export function localConnection(session: Session): Connection | null {
   const selection = localSelection()

@@ -10,7 +10,6 @@ import {
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
-import DesktopComputerController from "@/desktop/DesktopComputerController"
 import WebPushNotificationsController, {
   WebPushLaunchTap,
 } from "@/components/WebPushNotificationsController"
@@ -66,6 +65,11 @@ import { installSimulatorControls } from "@/simulator/simulatorControls"
 import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
 import { installSimulatorSnapshotController } from "@/simulator/snapshotController"
 import type { JSX } from "@solidjs/web"
+
+// Desktop-only; never downloaded unless the Electron bridge exposes it.
+const DesktopComputerController = lazy(
+  () => import("@/desktop/DesktopComputerController")
+)
 
 const Login = lazy(() => import("@/components/Login"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
@@ -625,7 +629,11 @@ const FullApp = () => {
                             <BookmarkProvider>
                               <SimulatorSnapshotController />
                               <DesktopCommandController />
-                              <DesktopComputerController />
+                              <Show when={window.dittoDesktop?.computerLive}>
+                                <Loading fallback={null}>
+                                  <DesktopComputerController />
+                                </Loading>
+                              </Show>
                               <NativeNotificationsController />
                               <WebPushNotificationsController />
                               <TimezoneSync />
